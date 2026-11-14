@@ -462,12 +462,15 @@ struct BoardCardView: View {
             needsYou: bucket == "waiting",
             ended: card.sessionEnded && card.column != BoardColumn.done.rawValue,
             refining: isRefining,
-            working: bucket == "running"
+            working: bucket == "running",
+            attention: card.column != BoardColumn.done.rawValue
+                && (card.runHealth?.attention ?? false)
         ).map { word in
             switch word {
             case "MANUAL CHECK": return (word, Theme.amber)
             case "REFUSED", "ENDED": return (word, Color.orange)
             case "NEEDS YOU": return (word, Color.red)
+            case "ATTENTION": return (word, Theme.amber)
             case "REVIEW", "WORKING": return (word, Theme.phosphor)
             default: return (word, Theme.dim)
             }
@@ -480,13 +483,15 @@ struct BoardCardView: View {
     static func lineMarks(manualCheck: Bool, starting: Bool, queued: Bool,
                           waits: Bool, refused: Bool, review: Bool = false,
                           needsYou: Bool = false, ended: Bool = false,
-                          refining: Bool = false, working: Bool = false) -> [String] {
+                          refining: Bool = false, working: Bool = false,
+                          attention: Bool = false) -> [String] {
         var out: [String] = []
         if manualCheck { out.append("MANUAL CHECK") }
         if review { out.append("REVIEW") }
         if needsYou { out.append("NEEDS YOU") }
         if ended { out.append("ENDED") }
         if refused { out.append("REFUSED") }
+        if attention { out.append("ATTENTION") }
         if starting { out.append("STARTING") }
         if refining { out.append("REFINING") }
         if working { out.append("WORKING") }

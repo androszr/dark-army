@@ -306,8 +306,16 @@ Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
 `BoardView.swift`; the Mac's compact board, `BoardRowDensity`, at phone
 measure): the importance number, the title **in full** — it wraps, the
 line grows — and the first of the card's marks with a count of the rest
-(DELETING, MANUAL CHECK, REVIEW, REFUSED, NOTICE, STARTING, REFINING,
-WORKING, QUEUED, WAITS). **There is no choice and nothing stored**: the
+(DELETING, MANUAL CHECK, REVIEW,
+NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
+WORKING, QUEUED, WAITS). NEEDS YOU and WORKING read the bucket
+`Agents.row(session:)` returns for `card.sessionId` (`waiting` / `running`;
+empty for a Done card or a row the fleet no longer lists), the Mac's
+`BoardCardView.lineMarks` rule, never `needs_you` (the lost-session bit); so
+a live link with no fleet row shows no WORKING, by design. ATTENTION is
+`run_health.attention` drawn verbatim, amber, column not Done, even on a
+frozen reading. Pinned by `BoardSearchTests.swift` and `test_board_line_marks.py`.
+**There is no choice and nothing stored**: the
 phone has no standard board. A tap on a line draws that card in full in
 place, one at a time; a tap on the opened card does nothing (VIEW MORE
 under it is the one way on to its screen), and its chevron closes it. Select mode ticks lines; the swipe and the hold
