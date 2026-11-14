@@ -14,15 +14,15 @@ final class HeldButtonTests: XCTestCase {
     @MainActor
     func testTitleOnlyDraftIsNotHeld() {
         let state = BoardState()
-        state.draft.title = "A card"
+        state.editor.draft.title = "A card"
         XCTAssertNil(state.saveHoldReason(preparing: false))
     }
 
     @MainActor
     func testTruncatedPromptSaysWaitingForTheFullInstructions() {
         let state = BoardState()
-        state.draft.title = "A card"
-        state.draft.promptTruncated = true
+        state.editor.draft.title = "A card"
+        state.editor.draft.promptTruncated = true
         XCTAssertEqual(state.saveHoldReason(preparing: false),
                        "Waiting for the full instructions")
     }
@@ -30,11 +30,11 @@ final class HeldButtonTests: XCTestCase {
     @MainActor
     func testTruncatedSummarySaysWaitingForTheFullDescription() {
         let state = BoardState()
-        state.draft.title = "A card"
-        state.draft.summaryTruncated = true
+        state.editor.draft.title = "A card"
+        state.editor.draft.summaryTruncated = true
         XCTAssertEqual(state.saveHoldReason(preparing: false),
                        "Waiting for the full description")
-        state.draft.summaryTruncated = false
+        state.editor.draft.summaryTruncated = false
         XCTAssertNil(state.saveHoldReason(preparing: false))
     }
 
@@ -43,41 +43,41 @@ final class HeldButtonTests: XCTestCase {
     @MainActor
     func testFetchedCardDoesNotClobberAnUntruncatedSibling() {
         let state = BoardState()
-        state.draft.prompt = "typed while waiting"
-        state.draft.promptTruncated = false
-        state.draft.summary = "preview"
-        state.draft.summaryTruncated = true
+        state.editor.draft.prompt = "typed while waiting"
+        state.editor.draft.promptTruncated = false
+        state.editor.draft.summary = "preview"
+        state.editor.draft.summaryTruncated = true
         var full = BoardCard()
         full.prompt = "server prompt"
         full.summary = "full description"
         state.applyFetchedCard(full)
-        XCTAssertEqual(state.draft.prompt, "typed while waiting")
-        XCTAssertFalse(state.draft.promptTruncated)
-        XCTAssertEqual(state.draft.summary, "full description")
-        XCTAssertFalse(state.draft.summaryTruncated)
+        XCTAssertEqual(state.editor.draft.prompt, "typed while waiting")
+        XCTAssertFalse(state.editor.draft.promptTruncated)
+        XCTAssertEqual(state.editor.draft.summary, "full description")
+        XCTAssertFalse(state.editor.draft.summaryTruncated)
     }
 
     @MainActor
     func testFetchedCardDoesNotClobberATypedSummary() {
         let state = BoardState()
-        state.draft.prompt = "preview"
-        state.draft.promptTruncated = true
-        state.draft.summary = "typed while waiting"
-        state.draft.summaryTruncated = false
+        state.editor.draft.prompt = "preview"
+        state.editor.draft.promptTruncated = true
+        state.editor.draft.summary = "typed while waiting"
+        state.editor.draft.summaryTruncated = false
         var full = BoardCard()
         full.prompt = "full instructions"
         full.summary = "server summary"
         state.applyFetchedCard(full)
-        XCTAssertEqual(state.draft.prompt, "full instructions")
-        XCTAssertFalse(state.draft.promptTruncated)
-        XCTAssertEqual(state.draft.summary, "typed while waiting")
-        XCTAssertFalse(state.draft.summaryTruncated)
+        XCTAssertEqual(state.editor.draft.prompt, "full instructions")
+        XCTAssertFalse(state.editor.draft.promptTruncated)
+        XCTAssertEqual(state.editor.draft.summary, "typed while waiting")
+        XCTAssertFalse(state.editor.draft.summaryTruncated)
     }
 
     @MainActor
     func testPreparingSaysBobIsStillWriting() {
         let state = BoardState()
-        state.draft.title = "A card"
+        state.editor.draft.title = "A card"
         XCTAssertEqual(state.saveHoldReason(preparing: true),
                        "Dark Army is still writing the instructions")
     }
@@ -85,7 +85,7 @@ final class HeldButtonTests: XCTestCase {
     @MainActor
     func testStagingInFlightSaysStillCopyingFiles() {
         let state = BoardState()
-        state.draft.title = "A card"
+        state.editor.draft.title = "A card"
         state.stagingId = "abcd-efgh"
         state.beginStaging(for: "abcd-efgh")
         XCTAssertEqual(state.saveHoldReason(preparing: false), "Still copying files")
@@ -96,7 +96,7 @@ final class HeldButtonTests: XCTestCase {
     @MainActor
     func testComposerSavingSaysAddingTheCard() {
         let state = BoardState()
-        state.draft.title = "A card"
+        state.editor.draft.title = "A card"
         state.composerSaving = true
         XCTAssertEqual(state.saveHoldReason(preparing: false), "Adding the card…")
     }
@@ -118,23 +118,23 @@ final class HeldButtonTests: XCTestCase {
     func testHeldAndReasonCannotDrift() {
         let configurations: [(String, Bool, (BoardState) -> Void)] = [
             ("blank title", false, { _ in }),
-            ("titled draft", false, { $0.draft.title = "A card" }),
+            ("titled draft", false, { $0.editor.draft.title = "A card" }),
             ("truncated prompt", false, {
-                $0.draft.title = "A card"
-                $0.draft.promptTruncated = true
+                $0.editor.draft.title = "A card"
+                $0.editor.draft.promptTruncated = true
             }),
             ("truncated summary", false, {
-                $0.draft.title = "A card"
-                $0.draft.summaryTruncated = true
+                $0.editor.draft.title = "A card"
+                $0.editor.draft.summaryTruncated = true
             }),
-            ("preparing", true, { $0.draft.title = "A card" }),
+            ("preparing", true, { $0.editor.draft.title = "A card" }),
             ("copy in flight", false, {
-                $0.draft.title = "A card"
+                $0.editor.draft.title = "A card"
                 $0.stagingId = "abcd-efgh"
                 $0.beginStaging(for: "abcd-efgh")
             }),
             ("composer saving", false, {
-                $0.draft.title = "A card"
+                $0.editor.draft.title = "A card"
                 $0.composerSaving = true
             }),
         ]

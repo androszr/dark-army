@@ -38,7 +38,7 @@ def test_the_phone_carries_the_panels_rule_byte_for_byte():
 
 def test_both_editors_draw_the_problem_beside_the_box():
     sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
-    assert "PriorityInput.problem(state.draft.priority)" in sheet
+    assert "PriorityInput.problem(editor.draft.priority)" in sheet
     assert "PriorityInput.problem(draftPriority)" in PHONE.read_text()
 
 

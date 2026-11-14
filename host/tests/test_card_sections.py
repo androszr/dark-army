@@ -448,7 +448,7 @@ def test_the_mac_lead_assistant_row_is_the_tiles_and_writes_at_once():
     panel = _code(_read(PANEL_VIEW))
     identity = _block(panel, "private var identityLine: some View {")
     lead = _block(identity, 'field("Assistant", "Who takes it when it starts.") {')
-    assert "state.draft.tool" not in lead
+    assert "editor.draft.tool" not in lead
     assert "if canRetool(live) {" in lead
     assert "pick: { setTool(live, $0) }" in lead
     assert "ProviderSwitch.recordMark(selected: live.tool)" in lead
@@ -456,13 +456,13 @@ def test_the_mac_lead_assistant_row_is_the_tiles_and_writes_at_once():
     assert "if canRetool(live) || !live.tool.isEmpty {" in identity
     fields = _block(panel, "private var fields: some View {")
     draft = _block(fields, 'field("Assistant", "Who takes it when it starts.") {')
-    assert "pick: { state.draft.tool = $0 }" in draft
+    assert "pick: { editor.draft.tool = $0 }" in draft
     retool = _block(panel, "private func canRetool(_ live: BoardCard) -> Bool {")
     assert "live.sessionId.isEmpty && !live.isDispatching" in retool
     set_tool = _block(panel, "private func setTool(_ live: BoardCard, _ tool: String) {")
     assert "state.disarm()" in set_tool
     # Save sends `draft.tool` at `draft.revision`; this write moved both.
-    assert "state.draft.tool = tool" in set_tool
+    assert "editor.draft.tool = tool" in set_tool
 
 
 def test_the_mac_lead_assistant_pick_is_guarded_and_adopts_the_replys_revision():
@@ -479,23 +479,23 @@ def test_the_mac_lead_assistant_pick_is_guarded_and_adopts_the_replys_revision()
     set_tool = _block(panel, "private func setTool(_ live: BoardCard, _ tool: String) {")
     assert 'client.outcomeWrite(' in set_tool
     assert 'action: "board_update", cardId: live.id' in set_tool
-    assert '"expected_revision": String(state.draft.revision)' in set_tool
+    assert '"expected_revision": String(editor.draft.revision)' in set_tool
     assert "client.boardUpdate(" not in set_tool
     # The refusal arms Save anyway and touches no draft field.
     refused = _block(set_tool, "if result.isCardChangedRefusal {")
     assert "cardChangedAt = result.currentRevision" in refused
-    assert "state.draft" not in refused
+    assert "editor.draft" not in refused
     assert "return" in refused
     # Success adopts the reply's number and clears the arm there only.
-    assert "state.draft.revision = revision" in set_tool
+    assert "editor.draft.revision = revision" in set_tool
     assert "if let revision = result.cardRevision {" in set_tool
     assert "now.revision" not in set_tool
     assert set_tool.count("cardChangedAt = nil") == 1
     assert set_tool.index("guard result.ok else { return }") < set_tool.index("cardChangedAt = nil")
-    assert set_tool.index("state.draft.tool = tool") < set_tool.index("cardChangedAt = nil")
+    assert set_tool.index("editor.draft.tool = tool") < set_tool.index("cardChangedAt = nil")
     # `draft.tool` moves only off the reply, so a Save pressed during the
     # round-trip cannot re-send the old assistant as "Save anyway".
-    assert set_tool.index("guard result.ok else { return }") < set_tool.index("state.draft.tool = tool")
+    assert set_tool.index("guard result.ok else { return }") < set_tool.index("editor.draft.tool = tool")
 
 
 def test_closing_the_card_window_disarms_the_tiles_slots():

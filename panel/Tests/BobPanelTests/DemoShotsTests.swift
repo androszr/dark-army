@@ -156,8 +156,8 @@ final class DemoShotsTests: XCTestCase {
         let state = BoardState()
         state.openEditor(card, client: DaemonClient())
         XCTAssertEqual(state.editing, card.id)
-        XCTAssertEqual(state.draft.title, card.title)
-        XCTAssertTrue(state.draft.expanded)
+        XCTAssertEqual(state.editor.draft.title, card.title)
+        XCTAssertTrue(state.editor.draft.expanded)
         XCTAssertNil(state.saveHoldReason(preparing: false),
                      "a saved, titled card holds nothing back from Save")
     }
@@ -299,7 +299,7 @@ final class DemoShotsTests: XCTestCase {
         let cardState = BoardState()
         cardState.openEditor(widget, client: client)
         XCTAssertEqual(cardState.editing, widget.id)
-        XCTAssertEqual(cardState.draft.title, widget.title)
+        XCTAssertEqual(cardState.editor.draft.title, widget.title)
         XCTAssertNil(cardState.saveHoldReason(preparing: false),
                      "a saved, titled card holds nothing back from Save")
         let cardWindow = DemoWindow(size: NSSize(width: CardWindowMetrics.minWidth,

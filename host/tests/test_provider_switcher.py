@@ -132,7 +132,7 @@ def test_the_card_window_assistant_field_holds_no_picker():
     assert "ProviderChoice.wordChipOnly(" in field
     assert "showsNobody: true" in field
     # The model chooser beside it is untouched.
-    assert 'Picker("", selection: $state.draft.model)' in text
+    assert 'Picker("", selection: $editor.draft.model)' in text
 
 
 def test_the_adhoc_sheet_keeps_only_the_project_picker():

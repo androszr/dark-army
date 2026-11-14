@@ -915,11 +915,11 @@ def test_composer_hides_refine_for_a_scout_draft():
     start = sheet.index("private var footer: some View {")
     end = sheet.index("private var saveHeld: Bool {", start)
     footer = sheet[start:end]
-    assert 'state.draft.kind != "scout"' in footer
-    assert footer.index('state.draft.kind != "scout"') < footer.index(
+    assert 'editor.draft.kind != "scout"' in footer
+    assert footer.index('editor.draft.kind != "scout"') < footer.index(
         'Button("Add & Refine")')
-    assert footer.index('state.draft.kind != "scout"') < footer.index(
-        "state.draft.startWhenPlanned.toggle()")
+    assert footer.index('editor.draft.kind != "scout"') < footer.index(
+        "editor.draft.startWhenPlanned.toggle()")
 
 
 # --- the phone composer -------------------------------------------------------

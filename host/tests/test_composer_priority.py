@@ -217,7 +217,7 @@ def test_the_panel_draft_store_banks_the_priority():
     assert 'dict["priority"] as? String ?? ""' in drafts
     assert "draft.priority" in _body(drafts, "static func worthKeeping(")
     state = (PANEL / "BoardState.swift").read_text()
-    assert "priority: draft.priority," in state
+    assert "priority: editor.draft.priority," in state
     assert "next.priority = d.priority" in state
 
 

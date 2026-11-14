@@ -51,7 +51,7 @@ struct BoardTileFacts: Equatable {
         deleting = state.deleting.contains(id)
         refiningPressed = state.refining.contains(id)
         revealed = state.revealedCard == id
-        if case .card(let target) = state.dropTarget { dropTargeted = target == id }
+        if case .card(let target) = state.drag.dropTarget { dropTargeted = target == id }
         refusal = state.refusals[id] ?? ""
         if let row = state.selectingRow, row.rawValue == card.column {
             selectingRow = row

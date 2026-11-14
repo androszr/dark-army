@@ -330,8 +330,6 @@ struct PanelView: View {
                     review: snapshot.review)
     }
 
-    private var inboxGroups: [InboxGroup] { Inbox.groups(inboxItems) }
-
     /// The face an inbox entry wears: the fleet's own row for the session it
     /// names, resolved through the same single source `ProcessRow` reads, so
     /// one session cannot wear two faces on two surfaces. A session the
@@ -601,10 +599,14 @@ struct PanelView: View {
 
     /// The frame, without the watchers. Split from `body` so the modifier
     /// chain still type-checks.
+    @ViewBuilder
     private var scaffold: some View {
+        // Read once per pass: the brand bar, the tab badge and the inbox list
+        // share one result instead of building the list three times.
+        let inbox = inboxItems
         VStack(spacing: 0) {
             BrandBar(client: client, board: board,
-                     attention: inboxItems.count,
+                     attention: inbox.count,
                      keysShown: keysLegendShown,
                      onKeys: { keysLegendShown.toggle() })
             .onChange(of: board.searchFocused) { _, focused in
@@ -652,7 +654,7 @@ struct PanelView: View {
                 Rectangle()
                     .fill(Theme.rule)
                     .frame(width: 1)
-                rail
+                rail(inbox: inbox)
                     .frame(width: PanelMetrics.width)
                     .frame(maxHeight: .infinity, alignment: .top)
             }
@@ -1862,11 +1864,11 @@ struct PanelView: View {
     ///
     /// Token chips stay in `header` (`SidebarUsageBand`) — the htop table
     /// does not replace them.
-    private var rail: some View {
+    private func rail(inbox: [InboxItem]) -> some View {
         VStack(spacing: 0) {
             header
             VStack(spacing: 0) {
-                tabs
+                tabs(blocking: inbox.count)
                 if tab == .agents { projectTabStrip }
                 if tab == .agents, tabSlices != nil {
                     FleetRailSwitch(selection: Binding(
@@ -1906,7 +1908,7 @@ struct PanelView: View {
 
             if tab == .inbox {
                 InboxView(client: client, board: board,
-                          groups: inboxGroups, onOpen: open(item:),
+                          groups: Inbox.groups(inbox), onOpen: open(item:),
                           faceFor: inboxFace(for:))
                     .frame(maxHeight: .infinity)
             } else if tab == .comm {
@@ -2287,11 +2289,10 @@ struct PanelView: View {
         !snapshot.signals.isEmpty || snapshot.reconcilerAvailable == false
     }
 
-    private var tabs: some View {
-        // Read once: the badge and the top bar draw the same number — every
-        // entry, since nothing FYI is listed any more.
-        let blocking = inboxItems.count
-        return HStack(spacing: 0) {
+    private func tabs(blocking: Int) -> some View {
+        // The badge and the top bar draw the same number — every entry, since
+        // nothing FYI is listed any more.
+        HStack(spacing: 0) {
             ForEach(Tab.allCases, id: \.self) { item in
                 Button {
                     if item == .history || item == .reports || item == .review { selected = nil }

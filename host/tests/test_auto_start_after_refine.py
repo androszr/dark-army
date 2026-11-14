@@ -102,7 +102,7 @@ def test_the_panel_sheet_draws_both_ticks():
     # The saved card's immediate toggle.
     assert "if let live, canRefine(live) {" in text
     # The composer's draft tick.
-    assert "state.draft.startWhenPlanned.toggle()" in text
+    assert "editor.draft.startWhenPlanned.toggle()" in text
 
 
 def test_the_phone_gates_both_ticks_on_the_marker():
