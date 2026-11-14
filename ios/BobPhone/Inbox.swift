@@ -102,6 +102,15 @@ struct PhoneInboxItem: Identifiable, Hashable {
     /// What Dismiss's fingerprint is made of, for the entries whose subject
     /// is neither a session nor a card (a review run's picks).
     var material: String = ""
+    /// The permission ask this row drew, by its own identity; empty on every
+    /// other row. A verdict is aimed at this id and never at a newer ask.
+    /// Phone-only: the panel's reducer has no counterpart, so the parity dump
+    /// does not print it.
+    var requestId: String = ""
+    /// Whether the Mac says this ask can be answered from the phone.
+    var answerable: Bool = true
+    /// The Mac's own words when it cannot.
+    var answerNote: String = ""
 
     var kind: PhoneInboxKind { wire.kind }
 
@@ -151,6 +160,43 @@ enum InboxFingerprint {
         case .permission, .endedWork:
             return value(kind: name, material: "")
         }
+    }
+}
+
+/// What the Needs you row says about answering a permission ask. A verdict is
+/// offered only on a permission row, only where the Mac says the ask can be
+/// answered from the phone, and is aimed by request id: the arm is keyed
+/// `request_id|behavior` so an arm on one row can never confirm another, and
+/// the daemon refuses a verdict whose id is gone. One word table for the row
+/// and the agent screen. Foundation only (compiled under `swiftc` by the
+/// parity harness).
+enum PhoneInboxVerdict {
+    static func offered(_ item: PhoneInboxItem) -> Bool {
+        item.wire == .permission && !item.requestId.isEmpty && item.answerable
+    }
+
+    /// The Mac's note for a permission row that is not offered, else `""`.
+    static func note(_ item: PhoneInboxItem) -> String {
+        guard item.wire == .permission, !offered(item) else { return "" }
+        return item.answerNote
+    }
+
+    static func armId(requestId: String, behavior: String) -> String {
+        requestId + "|" + behavior
+    }
+
+    static func label(_ behavior: String, armed: Bool) -> String {
+        if behavior == "allow" { return armed ? "Really allow?" : "Allow" }
+        return armed ? "Really deny?" : "Deny"
+    }
+
+    static func spoken(_ behavior: String, armed: Bool) -> String {
+        if behavior == "allow" {
+            return armed ? "Confirm allow, step two of two"
+                : "Allow this tool call, step one of two"
+        }
+        return armed ? "Confirm deny, step two of two"
+            : "Deny this tool call, step one of two"
     }
 }
 
@@ -386,10 +432,19 @@ enum PhoneInbox {
                 since = snapshot.generatedAt > 0 && agent.idleSeconds > 0
                     ? snapshot.generatedAt - agent.idleSeconds : 0
             }
-            out.append(PhoneInboxItem(
-                wire: wire, project: agent.project, title: name, detail: detail,
-                target: .session(id), cardId: "", sessionId: id,
-                category: category, since: since))
+            if wire == .permission, let prompt = prompts.first {
+                out.append(PhoneInboxItem(
+                    wire: wire, project: agent.project, title: name,
+                    detail: detail, target: .session(id), cardId: "",
+                    sessionId: id, category: category, since: since,
+                    requestId: prompt.requestId, answerable: prompt.answerable,
+                    answerNote: prompt.answerNote))
+            } else {
+                out.append(PhoneInboxItem(
+                    wire: wire, project: agent.project, title: name,
+                    detail: detail, target: .session(id), cardId: "",
+                    sessionId: id, category: category, since: since))
+            }
         }
 
         for (id, prompts) in promptsBySession {
@@ -401,7 +456,8 @@ enum PhoneInbox {
                 wire: .permission, project: prompt.projectHint,
                 title: id, detail: detail,
                 target: .session(id), cardId: "", sessionId: id,
-                category: nil))
+                category: nil, requestId: prompt.requestId,
+                answerable: prompt.answerable, answerNote: prompt.answerNote))
         }
         return out
     }
