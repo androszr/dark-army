@@ -30,7 +30,7 @@ final class BoardTileFactsTests: XCTestCase {
         state.armed = "a"
         state.starting.insert("a")
         state.refusals["a"] = "no"
-        state.dropTarget = .card("a")
+        state.drag.dropTarget = .card("a")
         XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome), before)
         let facts = BoardTileFacts(card: a, state: state, chrome: chrome)
         XCTAssertTrue(facts.armed)

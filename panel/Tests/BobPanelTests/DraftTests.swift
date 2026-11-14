@@ -198,8 +198,8 @@ final class DraftTests: XCTestCase {
         let state = BoardState()
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: allTools)
-        XCTAssertEqual(state.draft.tool, "claude")
-        XCTAssertEqual(state.draft.model, "")
+        XCTAssertEqual(state.editor.draft.tool, "claude")
+        XCTAssertEqual(state.editor.draft.model, "")
     }
 
     /// Dispatch off or an older daemon offers nothing; a daemon that offers
@@ -209,11 +209,11 @@ final class DraftTests: XCTestCase {
         let state = BoardState()
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: [])
-        XCTAssertEqual(state.draft.tool, "")
+        XCTAssertEqual(state.editor.draft.tool, "")
 
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: ["codex"])
-        XCTAssertEqual(state.draft.tool, "")
+        XCTAssertEqual(state.editor.draft.tool, "")
     }
 
     /// The restore path copies the banked value verbatim — a draft banked
@@ -226,14 +226,14 @@ final class DraftTests: XCTestCase {
                                    tool: "", updatedAt: 1)
         CardDrafts.upsert(unassigned)
         state.resumeDraft(unassigned)
-        XCTAssertEqual(state.draft.tool, "")
+        XCTAssertEqual(state.editor.draft.tool, "")
 
         let grok = CardDraft(id: "d-grok", project: "proj",
                              root: "/tmp/proj", title: "Grok's",
                              tool: "grok", updatedAt: 2)
         CardDrafts.upsert(grok)
         state.resumeDraft(grok)
-        XCTAssertEqual(state.draft.tool, "grok")
+        XCTAssertEqual(state.editor.draft.tool, "grok")
     }
 
     /// The pre-selected assistant is seed state, not something typed: an
@@ -243,8 +243,8 @@ final class DraftTests: XCTestCase {
         let state = BoardState()
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: allTools)
-        XCTAssertEqual(state.draft.tool, "claude")
-        XCTAssertFalse(CardDrafts.worthKeeping(draft: state.draft, staged: []))
+        XCTAssertEqual(state.editor.draft.tool, "claude")
+        XCTAssertFalse(CardDrafts.worthKeeping(draft: state.editor.draft, staged: []))
 
         state.closeEditor()
         XCTAssertTrue(CardDrafts.all().isEmpty)
@@ -269,7 +269,7 @@ final class DraftTests: XCTestCase {
                            offeredTools: allTools)
         let id = state.stagingId
         try stageFile(id, named: "notes.txt")
-        state.draft.title = "Half typed"
+        state.editor.draft.title = "Half typed"
 
         state.closeEditor()
 
@@ -302,7 +302,7 @@ final class DraftTests: XCTestCase {
                            offeredTools: allTools)
         let id = state.stagingId
         try stageFile(id, named: "notes.txt")
-        state.draft.title = "Real card"
+        state.editor.draft.title = "Real card"
         state.autosaveDraftIfNeeded()
         XCTAssertEqual(CardDrafts.all().count, 1)
 
@@ -320,7 +320,7 @@ final class DraftTests: XCTestCase {
         let state = BoardState()
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: allTools)
-        state.draft.title = "Refused"
+        state.editor.draft.title = "Refused"
         state.composerSaving = true
 
         state.finishComposerCreate(ok: false, detail: "no")
@@ -338,7 +338,7 @@ final class DraftTests: XCTestCase {
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: allTools)
         let first = state.stagingId
-        state.draft.title = "First"
+        state.editor.draft.title = "First"
 
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: allTools)
@@ -352,7 +352,7 @@ final class DraftTests: XCTestCase {
         let state = BoardState()
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: allTools)
-        state.draft.title = "Held"
+        state.editor.draft.title = "Held"
         state.composerSaving = true
 
         state.autosaveDraftIfNeeded()
@@ -378,13 +378,13 @@ final class DraftTests: XCTestCase {
 
         XCTAssertEqual(state.editing, BoardState.newCard)
         XCTAssertEqual(state.stagingId, id)
-        XCTAssertEqual(state.draft.title, "Back")
-        XCTAssertEqual(state.draft.summary, "why")
-        XCTAssertEqual(state.draft.prompt, "do it")
-        XCTAssertEqual(state.draft.workflow, "reviewer")
-        XCTAssertEqual(state.draft.tool, "claude")
-        XCTAssertEqual(state.draft.model, "haiku")
-        XCTAssertEqual(state.stagedAttachments, [alive])
+        XCTAssertEqual(state.editor.draft.title, "Back")
+        XCTAssertEqual(state.editor.draft.summary, "why")
+        XCTAssertEqual(state.editor.draft.prompt, "do it")
+        XCTAssertEqual(state.editor.draft.workflow, "reviewer")
+        XCTAssertEqual(state.editor.draft.tool, "claude")
+        XCTAssertEqual(state.editor.draft.model, "haiku")
+        XCTAssertEqual(state.editor.stagedAttachments, [alive])
     }
 
     // MARK: - Clear all
@@ -468,7 +468,7 @@ final class DraftTests: XCTestCase {
 
         state.resumeDraft(state.drafts[0])
 
-        XCTAssertEqual(state.draft.idea, "one whole thought")
+        XCTAssertEqual(state.editor.draft.idea, "one whole thought")
     }
 
     /// A card has no idea field, so opening an existing card must not put a
@@ -521,7 +521,7 @@ final class DraftTests: XCTestCase {
 
         state.resumeDraft(state.drafts[0])
 
-        XCTAssertTrue(state.draft.expanded)
+        XCTAssertTrue(state.editor.draft.expanded)
     }
 
     func testACardOpenedForEditingIsExpanded() {

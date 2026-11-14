@@ -3,7 +3,17 @@ import SwiftUI
 struct OutcomeEditor: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var state: BoardState
+    /// The draft, staged files and staging count (`CardEditorState`): a
+    /// keystroke publishes this object, not `BoardState`.
+    @ObservedObject var editor: CardEditorState
     let card: BoardCard
+
+    init(client: DaemonClient, state: BoardState, card: BoardCard) {
+        _client = ObservedObject(wrappedValue: client)
+        _state = ObservedObject(wrappedValue: state)
+        _editor = ObservedObject(wrappedValue: state.editor)
+        self.card = card
+    }
     @State private var requests = OutcomeRequestState()
     private var report: OutcomeReport? { requests.report }
     @State private var evidence = ""
@@ -11,19 +21,19 @@ struct OutcomeEditor: View {
     @State private var note = ""
     @State private var key = UUID().uuidString
     @State private var lastFetch = Date.distantPast
-    private var draftMatches: Bool { state.draft.outcomeRevision == report?.card?.revision }
-    private var hasObjectiveEdits: Bool { state.draft.outcome != report?.card?.objective }
+    private var draftMatches: Bool { editor.draft.outcomeRevision == report?.card?.revision }
+    private var hasObjectiveEdits: Bool { editor.draft.outcome != report?.card?.objective }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Benefit and success").font(.headline)
             if let report, report.available {
-                TextField("Who benefits", text: $state.draft.outcome.beneficiary)
-                TextField("Intended benefit", text: $state.draft.outcome.intendedBenefit, axis: .vertical)
-                TextField("Success criterion", text: $state.draft.outcome.successCriterion, axis: .vertical)
-                TextField("Later check (YYYY-MM-DD, optional)", text: $state.draft.outcome.checkOn)
+                TextField("Who benefits", text: $editor.draft.outcome.beneficiary)
+                TextField("Intended benefit", text: $editor.draft.outcome.intendedBenefit, axis: .vertical)
+                TextField("Success criterion", text: $editor.draft.outcome.successCriterion, axis: .vertical)
+                TextField("Later check (YYYY-MM-DD, optional)", text: $editor.draft.outcome.checkOn)
                 if report.card?.accepted == true && hasObjectiveEdits {
-                    Toggle("Confirm objective change and remove current acceptance", isOn: $state.draft.confirmOutcomeScopeChange)
+                    Toggle("Confirm objective change and remove current acceptance", isOn: $editor.draft.confirmOutcomeScopeChange)
                 }
                 Text("Save the objective before recording a decision. Done and Reviewed do not accept an outcome.").font(.caption)
                 OutcomeReadView(report: report)
@@ -33,7 +43,7 @@ struct OutcomeEditor: View {
                 if !draftMatches {
                     Text("The outcome changed. Your draft is preserved. Review the current objective and evidence above.").foregroundStyle(.orange)
                     Button("Use current revision, keep my draft") {
-                        if let revision = report.card?.revision { state.draft.outcomeRevision = revision }
+                        if let revision = report.card?.revision { editor.draft.outcomeRevision = revision }
                         key = UUID().uuidString
                     }
                 }
@@ -56,7 +66,7 @@ struct OutcomeEditor: View {
     }
 
     private var currentRevision: Int {
-        max(state.draft.outcomeRevision,
+        max(editor.draft.outcomeRevision,
             client.snapshot.board.cards.first(where: { $0.id == card.id })?.outcomeRevision ?? card.outcomeRevision)
     }
 
@@ -77,14 +87,14 @@ struct OutcomeEditor: View {
         state.outcomeSaving = true
         defer { state.outcomeSaving = false }
         let wanted = card.id
-        let submittedRevision = state.draft.outcomeRevision
+        let submittedRevision = editor.draft.outcomeRevision
         requests.invalidate(cardId: wanted, revision: submittedRevision)
         let reply = await client.outcomeWrite(
             action: accept ? "board_accept_outcome" : "board_request_revision", cardId: wanted,
             fields: ["expected_outcome_revision": String(submittedRevision),
                      "request_key": key, "evidence": accept ? evidence : reason])
         guard state.applyOutcomeDecision(reply, cardId: wanted, expectedRevision: submittedRevision) else { return }
-        requests.invalidate(cardId: wanted, revision: state.draft.outcomeRevision)
+        requests.invalidate(cardId: wanted, revision: editor.draft.outcomeRevision)
         note = reply.detail
         if reply.ok, reply.revision != nil {
             key = UUID().uuidString

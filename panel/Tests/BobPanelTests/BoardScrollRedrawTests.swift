@@ -217,4 +217,69 @@ final class BoardScrollRedrawTests: XCTestCase {
                        "an agents-only frame redrew board tiles")
         #endif
     }
+
+    /// A keystroke in the card window publishes the editor's own object and
+    /// nothing on `BoardState` — the object every tile and row observes
+    /// (14 Nov 2026: each letter re-ran the whole board).
+    func testTypingInTheCardEditorPublishesNothingToTheTiles() throws {
+        let (client, state, window, host) = hostedBoard()
+        defer { window.close() }
+        settle(host, 0.6)
+        state.openEditor(client.snapshot.board.cards[0], client: client)
+        settle(host)
+
+        var publishes = 0
+        var editorPublishes = 0
+        let sink = state.objectWillChange.sink { publishes += 1 }
+        let editorSink = state.editor.objectWillChange.sink { editorPublishes += 1 }
+        defer { sink.cancel(); editorSink.cancel() }
+        #if DEBUG
+        BoardCardView.bodyEvaluations = 0
+        #endif
+        for _ in 0..<20 {
+            state.editor.draft.title.append("x")
+            settle(host, 0.05)
+        }
+        XCTAssertEqual(publishes, 0, "typing must not republish the board's state")
+        XCTAssertEqual(editorPublishes, 20, "each keystroke must reach the card window")
+        #if DEBUG
+        XCTAssertEqual(BoardCardView.bodyEvaluations, 0, "typing redrew board tiles")
+        #endif
+    }
+
+    /// A hover step over a tile publishes nothing on `BoardState`; only the
+    /// row it lands in re-runs, so the tile under the pointer draws lit and
+    /// the latch still resolves the drop to it.
+    func testADragHoverStepPublishesNothingToTheBoardAndLightsTheTargetedTile() throws {
+        let (client, state, window, host) = hostedBoard()
+        defer { window.close() }
+        settle(host, 0.6)
+        let id2 = client.snapshot.board.cards[1].id
+
+        var publishes = 0
+        let sink = state.objectWillChange.sink { publishes += 1 }
+        defer { sink.cancel() }
+        #if DEBUG
+        BoardCardView.bodyEvaluations = 0
+        BoardCardView.dropTargetedDrawn = []
+        #endif
+        state.noteHover(.card(id2), row: .backlog, hovering: true)
+        settle(host)
+        XCTAssertEqual(publishes, 0, "a hover step must not republish the board's state")
+        #if DEBUG
+        XCTAssertEqual(BoardCardView.dropTargetedDrawn, [id2],
+                       "the tile under the pointer must draw its lit face")
+        XCTAssertGreaterThan(BoardCardView.bodyEvaluations, 0)
+        XCTAssertLessThan(BoardCardView.bodyEvaluations, 6,
+                          "a hover step redrew more than the tile under the pointer")
+        #endif
+        state.noteHover(.card(id2), row: .backlog, hovering: false)
+        settle(host)
+        #if DEBUG
+        XCTAssertEqual(BoardCardView.dropTargetedDrawn, [], "leaving must unlight the tile")
+        #endif
+        XCTAssertEqual(publishes, 0)
+        XCTAssertEqual(state.takeDrop(fallback: .column(.backlog)), .card(id2),
+                       "the latch must survive the leave")
+    }
 }

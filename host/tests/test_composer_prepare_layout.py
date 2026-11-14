@@ -104,8 +104,8 @@ def test_prepare_fills_an_objective_box_only_when_it_is_empty():
     body = text[start:text.index("\n    private ", start + 1)]
     for key in ("beneficiary", "intendedBenefit", "successCriterion"):
         assert (f"if !result.{key}.isEmpty,\n"
-                f"                   state.draft.outcome.{key}.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {{\n"
-                f"                    state.draft.outcome.{key} = result.{key}"
+                f"                   editor.draft.outcome.{key}.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {{\n"
+                f"                    editor.draft.outcome.{key} = result.{key}"
                 in body), key
 
 
@@ -131,5 +131,5 @@ def test_the_draft_banks_and_restores_the_objective():
         assert key in drafts, key
     assert "draft.outcome.beneficiary" in drafts  # worthKeeping counts it
     state = _read(PANEL.parent / "BoardState.swift")
-    assert "beneficiary: draft.outcome.beneficiary," in state
+    assert "beneficiary: editor.draft.outcome.beneficiary," in state
     assert "next.outcome.successCriterion = d.successCriterion" in state

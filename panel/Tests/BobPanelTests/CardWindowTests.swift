@@ -151,14 +151,14 @@ final class CardWindowTests: XCTestCase {
         let (controller, state, _) = makeController()
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
-        state.draft.title = "half typed"
+        state.editor.draft.title = "half typed"
         let staged = "\(state.stagingId)/shot.png"
-        state.stagedAttachments = [staged]
+        state.editor.stagedAttachments = [staged]
         state.composerSaving = true
         controller.forceClose()
         XCTAssertEqual(state.editing, BoardState.newCard)
-        XCTAssertEqual(state.draft.title, "half typed")
-        XCTAssertEqual(state.stagedAttachments, [staged])
+        XCTAssertEqual(state.editor.draft.title, "half typed")
+        XCTAssertEqual(state.editor.stagedAttachments, [staged])
     }
 
     @MainActor
@@ -166,11 +166,11 @@ final class CardWindowTests: XCTestCase {
         let (controller, state, _) = makeController()
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
-        state.draft.title = "half typed"
-        state.stagedAttachments = ["\(state.stagingId)/shot.png"]
+        state.editor.draft.title = "half typed"
+        state.editor.stagedAttachments = ["\(state.stagingId)/shot.png"]
         controller.forceClose()
         XCTAssertNil(state.editing, "the close route lands in closeEditor()")
-        XCTAssertTrue(state.stagedAttachments.isEmpty)
+        XCTAssertTrue(state.editor.stagedAttachments.isEmpty)
         XCTAssertTrue(state.stagingId.isEmpty)
     }
 }
