@@ -97,7 +97,7 @@ def test_noteAttempt_is_called_from_one_site():
 
 def test_a_landed_poll_resets_and_only_unreachable_counts():
     body = _body(_read(CLIENT), NOTE_SIG)
-    assert "case .live: link.failures = 0" in body
+    assert "case .live: if link.failures != 0 { link.failures = 0 }" in body
     assert "case .unreachable: link.failures += 1" in body
     unpaired = re.search(r"case \.unpaired[^\n]*", body)
     assert unpaired, body
@@ -112,6 +112,14 @@ def test_the_note_is_published_and_written_only_here():
     assert text.count("link.nextAttemptAt =") == 1
     assert text.count("link.waitSeconds =") == 1
     assert text.count("link.route =") == 1
+    # A quiet check-in publishes nothing: each write sits under an inequality
+    # guard, and the countdown's stamp (a fresh `Date()` every pass) only
+    # while the phone is failing to reach the Mac.
+    body = _body(text, "private func noteAttempt()")
+    assert "if status != .live { link.nextAttemptAt =" in body
+    assert "if link.waitSeconds != Int(seconds) { link.waitSeconds =" in body
+    assert "if link.route != via { link.route =" in body
+    assert "if link.failures != 0 { link.failures = 0 }" in body
 
 
 def test_stop_clears_the_note():
@@ -217,11 +225,14 @@ def _phase_strings(client: str) -> list[str]:
 
 def test_the_phase_is_written_in_one_place():
     text = _read(CLIENT)
-    assert '@Published private(set) var phase = ""' in text
-    # The declaration, `notePhase`'s body and `stop()`'s reset. Every rung
-    # goes through `notePhase`; nothing else assigns the field.
-    assert text.count("phase = ") == 3
-    assert 'private func notePhase(_ text: String) { phase = text }' in text
+    # The field lives on `LinkClock` (a rung flips twice per check-in and
+    # must not publish the client); the client reads it through.
+    assert 'var phase: String { clock.phase }' in text
+    assert '@Published var phase = ""' in text
+    # The declaration and `notePhase`'s one guarded write. Every rung goes
+    # through `notePhase`, `stop()`'s reset too; nothing else assigns it.
+    assert text.count("phase = ") == 2
+    assert 'if clock.phase != text { clock.phase = text }' in text
     for path in (BRAND, APP, BACKGROUND, RELAY):
         assert "notePhase(" not in _read(path), path.name
 
@@ -249,7 +260,7 @@ def test_the_phase_is_stamped_at_every_rung():
     assert 'notePhase("")' in poll
     assert poll.index("await work.value") < poll.index('notePhase("")')
     stop = _body(text, STOP_SIG)
-    assert 'phase = ""' in stop
+    assert 'notePhase("")' in stop
     assert "channel?.onSent = nil" in stop
 
 

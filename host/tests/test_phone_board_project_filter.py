@@ -108,10 +108,13 @@ def test_the_board_resolves_through_fleet_s_step():
 
 def test_the_filter_narrows_every_row_before_the_search():
     board = _code(_read(BOARD))
-    project_cards = _block(board, "private func projectCards(in id: String)")
-    assert "BoardProjects.matches(project: $0.project, active: activeProject)" in project_cards
-    visible = _block(board, "private func visibleCards(in id: String)")
-    assert visible.split("{", 1)[1].lstrip().startswith("projectCards(in: id)")
+    partition = _block(board, "private var visibleCards: BoardVisibleCards<BoardCard>")
+    assert "BoardProjects.matches(project: $0.project, active: activeProject)" in partition
+    assert partition.index("keepProject:") < partition.index("keepSearch:")
+    # The project rule runs first inside the partition, the search on its result.
+    struct = _code(_read(PHONE / "BoardVisibleCards.swift"))
+    assert struct.index("cards(id).filter(keepProject)") \
+        < struct.index("inProject.filter(keepSearch)")
     heading = _block(board, "private func rowHeading(for item:")
     assert "searching || !activeProject.isEmpty" in heading
 
@@ -122,14 +125,23 @@ def test_a_draw_reads_the_choice_once_per_row_not_once_per_card():
     thread per publish on a 180-card board, the Board tab's frozen scroll.
     And a poll that moved no card redraws no tile."""
     board = _code(_read(BOARD))
-    project_cards = _block(board, "private func projectCards(in id: String)")
-    hoist = project_cards.index("let activeProject = activeProject")
-    assert hoist < project_cards.index(".filter")
+    # One partition per redraw: the project rule and the search rule are each
+    # written once, and the per-row helper that re-filtered is gone.
+    partition = _block(board, "private var visibleCards: BoardVisibleCards<BoardCard>")
+    hoist = partition.index("let activeProject = activeProject")
+    assert hoist < partition.index("BoardProjects.matches(")
+    assert board.count("BoardSearch.matches(") == 1
+    assert board.count("BoardProjects.matches(") == 1
+    assert "visibleCards(in" not in board
+    assert "func projectCards(in" not in board
+    assert "struct BoardVisibleCards" in _code(_read(PHONE / "BoardVisibleCards.swift"))
+    columns_body = _block(board, "private var columnsBody")
+    assert columns_body.count("visibleCards") == 1
     active = _block(board, "private var activeProject")
     assert active.index("guard !project.isEmpty") \
         < active.index("FleetProjects.resolve(")
     assert "extension PhoneBoardCard: Equatable {}" in board
-    link = _block(board, "private func cardLink(_ card: BoardCard)")
+    link = _block(board, "private func cardLink(_ card: BoardCard,")
     assert ".equatable()" in link
     tickable = _block(board, "private func tickableCard(_ card: BoardCard)")
     assert ".equatable()" in tickable
@@ -137,7 +149,7 @@ def test_a_draw_reads_the_choice_once_per_row_not_once_per_card():
 
 def test_a_filtered_out_list_says_so_in_words():
     board = _code(_read(BOARD))
-    body = _block(board, "private func rowBody(for id: String)")
+    body = _block(board, "private func rowBody(for id: String,")
     # Row genuinely empty first, then emptied by the filter, then by search.
     empty = body.index('CommentLine(text: "nothing here")')
     filtered = body.index("BoardProjects.rowLine(project: activeProject)")
@@ -145,7 +157,7 @@ def test_a_filtered_out_list_says_so_in_words():
     assert empty < filtered < searched
     columns = _block(board, "private var columnsBody")
     assert "BoardProjects.boardLine(project: activeProject)" in columns
-    assert "!activeProject.isEmpty && !anyVisible" in columns
+    assert "!activeProject.isEmpty && !visible.anyVisible" in columns
 
 
 # --- the rules, run -------------------------------------------------------------
@@ -219,3 +231,39 @@ def test_the_shared_resolution_step_keeps_and_forgets(probe):
     assert probe["keptOffline"] == "gone"
     assert probe["forgotten"] == ""
     assert probe["kept"] == "a"
+
+
+def test_the_one_pass_partition_runs(tmp_path):
+    """`BoardVisibleCards` is Foundation-only and generic, so it runs under
+    `swiftc` on plain strings: project first, search on its result, one pass
+    per column, an unknown column empty."""
+    swiftc = shutil.which("swiftc")
+    if not swiftc:
+        pytest.skip("Swift toolchain unavailable")
+    source = tmp_path / "main.swift"
+    source.write_text(_read(PHONE / "BoardVisibleCards.swift") + r'''
+var asked = 0
+let table = ["prep": ["alpha dark", "beta desk"], "backlog": ["gamma dark"]]
+let p = BoardVisibleCards<String>(
+    columns: ["prep", "backlog", "done"],
+    cards: { asked += 1; return table[$0] ?? [] },
+    keepProject: { $0.hasSuffix("dark") },
+    keepSearch: { $0.contains("alpha") })
+var out: [String: Any] = [:]
+out["asked"] = asked
+out["project"] = p.projectCards(in: "prep")
+out["visible"] = p.visible(in: "prep")
+out["backlog"] = p.visible(in: "backlog")
+out["unknown"] = p.visible(in: "nowhere")
+out["any"] = p.anyVisible
+print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
+''')
+    exe = tmp_path / "probe"
+    built = subprocess.run([swiftc, str(source), "-o", str(exe)],
+                           capture_output=True, text=True, timeout=180)
+    assert built.returncode == 0, built.stderr
+    ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+    assert ran.returncode == 0, ran.stderr
+    got = json.loads(ran.stdout)
+    assert got == {"asked": 3, "project": ["alpha dark"], "visible": ["alpha dark"],
+                   "backlog": [], "unknown": [], "any": True}

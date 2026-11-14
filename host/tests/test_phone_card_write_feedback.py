@@ -284,14 +284,14 @@ def test_a_card_being_deleted_is_drawn_dimmed_rather_than_hidden():
     count filters anything, and the chip and the list agree by construction
     rather than by two matching subtractions."""
     text = _read(BOARD_VIEW)
-    page = _body(text, "    private func rowBody(for id: String)")
+    page = _body(text, "    private func rowBody(for id: String,")
     counter = _body(text, "    private func count(for id: String) -> Int")
     assert "settlingCards" not in page, "the page filters a settling card out"
     assert "settlingCards" not in counter, (
         "the chip still subtracts a card the page now draws")
     assert "max(0" not in counter, (
         "nothing is subtracted any more, so nothing needs a floor")
-    link = _body(text, "    private func cardLink(_ card: BoardCard)")
+    link = _body(text, "    private func cardLink(_ card: BoardCard,")
     assert "client.cardLeaving(card.id)" in link, (
         "the row does not ask whether its card is on its way out")
     assert ".disabled(" in link, (

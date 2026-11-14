@@ -688,9 +688,6 @@ struct PhoneTabRoot<Content: View>: View {
     let onForget: () -> Void
     @ViewBuilder let content: () -> Content
 
-    /// Three missed polls. Below that a single slow response would cry wolf.
-    private static var staleAfter: TimeInterval { 12 }
-
     @State private var composing = false
     @State private var showingProfile = false
     /// The saved place's profile push is reapplied through here.
@@ -699,11 +696,13 @@ struct PhoneTabRoot<Content: View>: View {
     var body: some View {
         Group {
             if connecting {
-                ConnectingView(
-                    link: client.link,
-                    sentence: client.lastError.isEmpty
-                        ? "Could not reach the Mac." : client.lastError,
-                    phase: client.phase)
+                ClockReader(clock: client.clock) {
+                    ConnectingView(
+                        link: client.link,
+                        sentence: client.lastError.isEmpty
+                            ? "Could not reach the Mac." : client.lastError,
+                        phase: client.phase)
+                }
             } else {
                 content()
             }
@@ -734,16 +733,10 @@ struct PhoneTabRoot<Content: View>: View {
                     onCompose: { composing = true },
                     onProfile: { showingProfile = true }
                 )
-                if let heard = staleSince {
-                    StaleBanner(lastHeard: heard)
-                }
-                // A picture drawn while the Mac is out of reach says how old
-                // it is; `StaleBanner` and `ReconnectBar` are untouched and
-                // this line sits beside them, never in their place.
-                if let asOf = heldSince {
-                    HeldPictureBanner(asOf: asOf,
-                                      reaching: client.status != .unreachable)
-                }
+                // The two clocks a quiet check-in moves live on `client.clock`;
+                // only this small view watches them, so the tab root does not
+                // re-evaluate on a timestamp.
+                LinkBanners(client: client, clock: client.clock)
             }
         }
         .safeAreaInset(edge: .bottom) { statusBar }
@@ -772,22 +765,6 @@ struct PhoneTabRoot<Content: View>: View {
             && client.snapshot.generatedAt == 0
     }
 
-    /// The Mac has gone quiet. Measured on this phone's own clock — clock skew
-    /// between two machines must never fake staleness.
-    private var staleSince: Date? {
-        guard client.status == .live, let heard = client.lastHeard else { return nil }
-        return Date().timeIntervalSince(heard) > Self.staleAfter ? heard : nil
-    }
-
-    /// The picture on screen is a held one: the Mac is not answering and
-    /// something has been decoded — a restored picture on a cold launch, or
-    /// the last live one after the link dropped.
-    private var heldSince: Date? {
-        guard client.status != .live, client.status != .unpaired,
-              client.snapshot.generatedAt != 0 else { return nil }
-        return client.pictureAsOf
-    }
-
     @ViewBuilder
     private var statusBar: some View {
         if client.status == .unpaired {
@@ -803,11 +780,62 @@ struct PhoneTabRoot<Content: View>: View {
             // The sentence is the Mac's or the relay's own, verbatim; the
             // bar adds the standing of the retry beside it and invents
             // nothing — every figure is stamped by the poll loop.
-            ReconnectBar(
-                sentence: client.lastError.isEmpty
-                    ? "Could not reach the Mac." : client.lastError,
-                link: client.link,
-                phase: client.phase)
+            ClockReader(clock: client.clock) {
+                ReconnectBar(
+                    sentence: client.lastError.isEmpty
+                        ? "Could not reach the Mac." : client.lastError,
+                    link: client.link,
+                    phase: client.phase)
+            }
         }
     }
+}
+
+/// The stale banner and the held-picture line, apart from the tab root: they
+/// are the readers of the two clocks a quiet check-in moves (`LinkClock`), so
+/// a tick of either redraws these two lines and nothing else.
+struct LinkBanners: View {
+    @ObservedObject var client: PhoneClient
+    @ObservedObject var clock: LinkClock
+
+    /// Three missed polls. Below that a single slow response would cry wolf.
+    private static var staleAfter: TimeInterval { 12 }
+
+    var body: some View {
+        if let heard = staleSince {
+            StaleBanner(lastHeard: heard)
+        }
+        // A picture drawn while the Mac is out of reach says how old
+        // it is; `StaleBanner` and `ReconnectBar` are untouched and
+        // this line sits beside them, never in their place.
+        if let asOf = heldSince {
+            HeldPictureBanner(asOf: asOf,
+                              reaching: client.status != .unreachable)
+        }
+    }
+
+    /// The Mac has gone quiet. Measured on this phone's own clock — clock skew
+    /// between two machines must never fake staleness.
+    private var staleSince: Date? {
+        guard client.status == .live, let heard = client.lastHeard else { return nil }
+        return Date().timeIntervalSince(heard) > Self.staleAfter ? heard : nil
+    }
+
+    /// The picture on screen is a held one: the Mac is not answering and
+    /// something has been decoded — a restored picture on a cold launch, or
+    /// the last live one after the link dropped.
+    private var heldSince: Date? {
+        guard client.status != .live, client.status != .unpaired,
+              client.snapshot.generatedAt != 0 else { return nil }
+        return client.pictureAsOf
+    }
+}
+
+/// Redraws its content when the two clocks move, for a screen that reads one
+/// of them but must not take the clock's ticks into the rest of its body.
+struct ClockReader<Content: View>: View {
+    @ObservedObject var clock: LinkClock
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
 }

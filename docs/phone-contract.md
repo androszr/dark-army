@@ -955,6 +955,14 @@ no receipts, no widget: a held picture is not evidence. The tab roots draw
 `FleetAge`'s clock — whenever the Mac is not answering and something has
 been decoded, beside `StaleBanner` and `ReconnectBar`, never in their place.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
+A board that came as a per-card delta (`docs/transport-contract.md`, *The
+board rides as a per-card delta*) is merged by `BoardCardDelta.merge`
+against `heldWire.board.cards` before `heldWire = decoded` and `snapshot`,
+so the screen never holds a partial board; an id the wire copy lacks takes
+the mismatch rule, as does a delta answering a board digest other than the
+held one (a socket push landed mid-flight; `quotedBoard`). It is not a whole picture: it neither resets
+`fullStateFloor` nor reaches `HeldPictureStore`. `BoardCardDelta` is
+byte-pinned with the panel (`test_board_card_delta.py`).
 
 **And opens a buzz from it.** A tapped notification is resolved **held
 first**: `NotificationDestinationView` is a thin view over
@@ -1622,6 +1630,24 @@ took the frame); `ConnectingView` and `ReconnectBar` draw it and
 compose nothing, and it replaces the countdown only while an attempt
 is in flight. Pinned by `host/tests/test_phone_reconnect_display.py`;
 **no backoff, no jitter, no re-timing**.
+
+**A quiet check-in publishes nothing.** Over a whole check-in, not only
+`applyState`: the keep branch writes only what moved (`setIfChanged` for
+`status`, `lastError`, `via`; `setUsage` for the bars and attribution the
+short line carries; Combine publishes equal values too). What changes every
+poll by design lives on `LinkClock` (`client.clock`): `lastHeard`,
+`pictureAsOf` (a held review run needs it to keep moving), the check-in's
+`phase` and the widget note's `widgetWriteReport`. `client.lastHeard` etc. are
+forwarding reads, and only `LinkBanners`, `ClockReader` (the connecting
+view, `ReconnectBar`, the profile's widget rows), `ProfileView`,
+`CatchUpView` and `ReviewView` watch the clock; `LinkBanners` re-evaluates
+its stale gate on each tick of it. `noteAttempt()` writes each `link.` field
+only on a change and stamps `nextAttemptAt` only while `status != .live` (a
+countdown drawn while live must restamp). The Board tab filters once per
+redraw: `BoardVisibleCards` partitions the rows at the top of `columnsBody`.
+Pinned by `QuietPollTests` (0 client publishes across a whole check-in),
+`test_phone_unchanged_state.py`, `test_phone_reconnect_display.py`,
+`test_phone_held_picture.py` and `test_phone_board_project_filter.py`.
 
 ## The home-screen tile keeps moving with the app closed
 

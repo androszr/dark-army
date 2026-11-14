@@ -166,11 +166,13 @@ struct CatchUpView: View {
     @ViewBuilder private var seenOnThisPhone: some View {
         let seen = client.notificationLog.entries
         if !seen.isEmpty {
+            ClockReader(clock: client.clock) {
             if let asOf = client.pictureAsOf ?? seen.first.map({ Date(timeIntervalSince1970: $0.seenAt) }) {
                 // The fleet's rule for the tail: "checking with the Mac"
                 // until the poller has actually given up on it.
                 HeldPictureBanner(asOf: asOf, reaching: client.status != .unreachable)
                     .listRowInsets(EdgeInsets())
+            }
             }
             PhoneSectionHeader(title: "NOTIFICATIONS SEEN ON THIS PHONE")
             ForEach(seen) { entry in
@@ -338,9 +340,11 @@ struct NotificationDestinationView: View {
                     // has spoken, and a held view under "out of reach" would
                     // contradict it.
                     VStack(spacing: 0) {
-                        HeldPictureBanner(
-                            asOf: client.pictureAsOf ?? Date(timeIntervalSince1970: model.entry?.seenAt ?? 0),
-                            reaching: loading)
+                        ClockReader(clock: client.clock) {
+                            HeldPictureBanner(
+                                asOf: client.pictureAsOf ?? Date(timeIntervalSince1970: model.entry?.seenAt ?? 0),
+                                reaching: loading)
+                        }
                         HeldDestinationView(held: held, client: client)
                         if offline {
                             // A live Mac that answered nothing this once

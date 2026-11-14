@@ -241,6 +241,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     **`?cards=delta`**, the third opt-in, sends only the moved cards plus
     `card_order` and `cards_delta: true`, merged by `BoardCardDelta.merge`;
     the first board after an attach or overflow is whole.
+    The phone's `state` read has its own (`docs/transport-contract.md`,
+    *The board rides as a per-card delta*).
 
     Panel side, `Snapshot.carried` marks the absent sections and
     `DaemonClient.apply` fills each forward from the last frame that carried

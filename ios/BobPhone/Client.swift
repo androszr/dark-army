@@ -49,6 +49,26 @@ struct LinkAttempt: Equatable {
     var route: PhoneClient.Via = .lan
 }
 
+/// The two clocks a quiet check-in moves, kept off `PhoneClient`'s own
+/// publisher: a poll the Mac answers "unchanged" still stamps them (the stale
+/// banner, the "as of" line and a held review run read them), but the Board,
+/// Fleet and Needs you tabs observe the client and must not redraw for a
+/// timestamp. Written only by `PhoneClient`; observed by `LinkBanners`, the
+/// profile, the catch-up screen and the review screen.
+@MainActor
+final class LinkClock: ObservableObject {
+    /// When this phone last got a 200 - its own clock, never the snapshot's.
+    @Published var lastHeard: Date?
+    /// When the picture on screen was decoded - a live poll's `Date()`, or the
+    /// held picture's own stamp.
+    @Published var pictureAsOf: Date?
+    /// What the running check-in is doing (`PhoneClient.Phase`), or "".
+    @Published var phase = ""
+    /// The widget write's report line (`ok <stamp>`); the stamp moves every
+    /// poll, so it is published here and not on the client.
+    @Published var widgetWriteReport = ""
+}
+
 @MainActor
 final class PhoneClient: ObservableObject {
     @Published var snapshot = Snapshot()
@@ -71,7 +91,9 @@ final class PhoneClient: ObservableObject {
     /// check-ins. Stamped by `notePhase` at each rung of `pollOnce` /
     /// `pollDirect` / `pollViaRelay` and cleared when `poll` finishes; the
     /// screen draws it and composes nothing.
-    @Published private(set) var phase = ""
+    /// Read through `clock`: it changes twice per check-in, so it must not
+    /// ride the client's own publisher (a quiet poll would redraw every tab).
+    var phase: String { clock.phase }
 
     /// The check-in's rungs, in the words the screen shows. Written here,
     /// stamped by `notePhase` alone, held by no view.
@@ -89,7 +111,10 @@ final class PhoneClient: ObservableObject {
     /// When this phone last got a 200 — **its own clock**, never the
     /// snapshot's `generated_at`. Two machines' clocks drift, and clock skew
     /// must not fake staleness on a Mac that is answering perfectly.
-    @Published var lastHeard: Date?
+    /// Read through `clock`, which publishes it apart from the client.
+    var lastHeard: Date? { clock.lastHeard }
+    /// The two clocks a quiet check-in moves (`LinkClock`).
+    let clock = LinkClock()
     /// The multi-question dialog picks, shared by every `AnswerBox` on
     /// screen. Owned here so the "Needs you" row and the agent detail read
     /// one copy; pruned beside `pruneSettling`, at poll cadence.
@@ -241,7 +266,8 @@ final class PhoneClient: ObservableObject {
     let linkTiming = LinkTimingStore()
     /// When the picture on screen was decoded — a live poll's `Date()`, or
     /// the held picture's own stamp. What the "as of" line counts from.
-    @Published private(set) var pictureAsOf: Date?
+    /// Read through `clock`, which publishes it apart from the client.
+    var pictureAsOf: Date? { clock.pictureAsOf }
 
     private var task: Task<Void, Never>?
     /// The moment the app went to the background, or nil while it is
@@ -486,7 +512,7 @@ final class PhoneClient: ObservableObject {
     /// What the last summary write said: `"ok <epoch>"` or the failure in
     /// words, for the profile screen's WIDGET rows. Empty until the first
     /// check-in of this process.
-    @Published private(set) var widgetWriteReport = ""
+    var widgetWriteReport: String { clock.widgetWriteReport }
     /// Whether the widget has been reloaded at all since this process
     /// started: a fresh process reads what the tile holds out of
     /// `UserDefaults` (`WidgetReloadBudget.lastReload*Key`) on its first
@@ -762,7 +788,9 @@ final class PhoneClient: ObservableObject {
     }
 
     /// The one writer of `phase`.
-    private func notePhase(_ text: String) { phase = text }
+    private func notePhase(_ text: String) {
+        if clock.phase != text { clock.phase = text }
+    }
 
     /// The loop's own pause — 8s through the mailbox, 4s at home, exactly as
     /// before — **and** the stamp that publishes it. The two are one function
@@ -776,16 +804,20 @@ final class PhoneClient: ObservableObject {
         let pause: UInt64 = (via == .relay)
             ? 8_000_000_000 : 4_000_000_000
         switch status {
-        case .live: link.failures = 0
+        case .live: if link.failures != 0 { link.failures = 0 }
         case .unreachable: link.failures += 1
         // `.unpaired` is not a connectivity failure and `.connecting` /
         // `.idle` have not answered the question yet: neither moves the count.
         case .unpaired, .connecting, .idle: break
         }
         let seconds = Double(pause) / 1_000_000_000
-        link.waitSeconds = Int(seconds)
-        link.nextAttemptAt = Date().addingTimeInterval(seconds)
-        link.route = via
+        // Each write only on a change, and the countdown's stamp only while
+        // the phone is failing to reach the Mac: `Date()` differs on every
+        // pass, so a live phone stamping it would publish `link` every poll.
+        // Nothing reads it live (`ReconnectBar` sits behind `failures > 0`).
+        if link.waitSeconds != Int(seconds) { link.waitSeconds = Int(seconds) }
+        if status != .live { link.nextAttemptAt = Date().addingTimeInterval(seconds) }
+        if link.route != via { link.route = via }
         return pause
     }
 
@@ -836,7 +868,7 @@ final class PhoneClient: ObservableObject {
         // `start()` calls `stop()` first, so a fresh session begins at
         // attempt zero for free.
         link = LinkAttempt()
-        phase = ""
+        notePhase("")
     }
 
     /// The away channel, if this record carries one. A record paired before
@@ -880,7 +912,7 @@ final class PhoneClient: ObservableObject {
         }
         _ = takeUsage(from: body, record: record)
         publishWidgetSummary()
-        lastHeard = Date()
+        clock.lastHeard = Date()
         // Away, a pushed picture means something moved on the Mac: the
         // followed conversation is asked for now, not at the next 8s
         // check-in. No conversation text rides the push itself.
@@ -1563,7 +1595,9 @@ final class PhoneClient: ObservableObject {
             settlingCardTimeouts[id]?.cancel()
             settlingCardTimeouts[id] = nil
         }
-        settlingCards.subtract(done)
+        // Only when something left: `subtract` on a published set publishes
+        // even for an empty list, on every quiet poll (`QuietPollTests`).
+        if !done.isEmpty { settlingCards.subtract(done) }
         for key in boardNotices.keys where !listed.contains(key) {
             boardNotices[key] = nil
         }
@@ -2051,8 +2085,8 @@ final class PhoneClient: ObservableObject {
             return false
         }
         if status != .unpaired {
-            status = .unreachable
-            lastError = attempted ? "Could not reach the Mac." : "Bad address."
+            setIfChanged(\.status, .unreachable)
+            setIfChanged(\.lastError, attempted ? "Could not reach the Mac." : "Bad address.")
         }
     }
 
@@ -2079,14 +2113,28 @@ final class PhoneClient: ObservableObject {
               Date().timeIntervalSince(last) < Self.fullStateFloor else {
             return ["done": "review", "with_usage": true]
         }
+        // `"cards": "delta"` rides only beside `sections`: it is the opt-in to
+        // a board that is just the changed cards plus their order, and the
+        // Mac can only diff against a board digest this phone quotes. An
+        // older Mac ignores the key and sends the whole board.
         return ["digest": heldStateDigest, "done": "review", "with_usage": true]
-            .merging(heldSectionDigests.isEmpty ? [:] : ["sections": heldSectionDigests]) { held, _ in held }
+            .merging(heldSectionDigests.isEmpty ? [:]
+                     : ["sections": heldSectionDigests, "cards": "delta"]) { held, _ in held }
     }
 
     /// Whether the last state answer carried the usage bars — set by
     /// `takeUsage(from:record:)`, read by the two usage legs to skip
     /// their trip. Never persisted.
     private var usageRodeState = false
+
+    /// Take the bars, publishing only what differs: the unchanged short line
+    /// carries usage every poll and a quiet check-in must publish nothing.
+    private func setUsage(_ report: UsageReport, token: String) {
+        if usage != report.bars { usage = report.bars }
+        usageToken = token
+        let attributed = report.attribution ?? UsageAttribution()
+        if attribution != attributed { attribution = attributed }
+    }
 
     /// The bars off a state answer's `usage` key, applied exactly as the
     /// separate `usage` read applies them. Returns whether any rode.
@@ -2102,9 +2150,7 @@ final class PhoneClient: ObservableObject {
             usageRodeState = false
             return false
         }
-        usage = report.bars
-        usageToken = record.token
-        attribution = report.attribution ?? UsageAttribution()
+        setUsage(report, token: record.token)
         usageRodeState = true
         return true
     }
@@ -2254,6 +2300,43 @@ final class PhoneClient: ObservableObject {
         askForDoneArchive()
     }
 
+    /// Write a published value only when it differs: Combine publishes an
+    /// equal assignment too, and a quiet check-in must publish nothing.
+    ///
+    /// A key path, not `inout`: passing a published property `inout` writes it
+    /// back on return whether or not it changed, which publishes.
+    private func setIfChanged<T: Equatable>(
+        _ target: ReferenceWritableKeyPath<PhoneClient, T>, _ value: T) {
+        if self[keyPath: target] != value { self[keyPath: target] = value }
+    }
+
+    /// The test seam for the state applier, which stays private: a thin
+    /// forward, so the pins that anchor on its signature keep their anchor.
+    func applyStateForTests(_ body: Data, record: PairingRecord,
+                            route: Via, quotedBoard: String? = nil) -> StateOutcome {
+        applyState(body, record: record, route: route, quotedBoard: quotedBoard)
+    }
+
+    /// One whole check-in's synchronous work after the answer lands, in the
+    /// order `pollDirect` runs it (rung, state, usage, widget note) plus the
+    /// rung cleared when the poll ends - the nearest seam to a real pass,
+    /// which needs a sealed transport. `noteAttempt` is the loop's alone and
+    /// is not called here (its writes are guarded and pinned as text).
+    func checkInForTests(_ body: Data, record: PairingRecord,
+                         route: Via) -> StateOutcome {
+        self.record = record  // the pairing a running loop would hold
+        notePhase(Phase.homeOnFile)
+        let outcome = applyState(body, record: record, route: route)
+        _ = takeUsage(from: body, record: record)
+        publishWidgetSummary()
+        notePhase("")
+        return outcome
+    }
+
+    /// The same seam for the request body, so a test can see what the next
+    /// check-in quotes; the builder itself stays private.
+    func stateRequestBodyForTests() -> [String: Any] { stateRequestBody() }
+
     /// What happened to a `state` 200.
     enum StateOutcome { case applied, unchanged, unreadable }
 
@@ -2265,7 +2348,8 @@ final class PhoneClient: ObservableObject {
     /// would turn an unchanged body into a valid *empty* snapshot and blank
     /// the fleet, the board and the needs-you count on every quiet poll.
     private func applyState(_ body: Data, record: PairingRecord,
-                            route: Via, frame: StateFrame? = nil) -> StateOutcome {
+                            route: Via, frame: StateFrame? = nil,
+                            quotedBoard: String? = nil) -> StateOutcome {
         // A picture held past its day goes on the next state, opened or not.
         if imageMemo.count > 0 { imageMemo.prune() }
         // Decoded once and read twice: the `unchanged` marker here, the
@@ -2309,11 +2393,11 @@ final class PhoneClient: ObservableObject {
             receipts.releaseHolds()
             receipts.settled(against: snapshot)
             pruneAnswerDrafts()
-            status = .live
-            lastError = ""
-            lastHeard = Date()
-            pictureAsOf = Date()
-            via = route
+            setIfChanged(\.status, .live)
+            setIfChanged(\.lastError, "")
+            clock.lastHeard = Date()
+            clock.pictureAsOf = Date()
+            setIfChanged(\.via, route)
             // A check-in that lands while departed (in flight at
             // `.background`, finishing in the seconds before iOS suspends
             // the process) still applies the picture, the digest, the
@@ -2351,6 +2435,36 @@ final class PhoneClient: ObservableObject {
             }
             _ = decoded.carry(name, from: heldWire)
         }
+        // A board that came as a per-card delta is rebuilt here, from the
+        // wire copy and **before** `heldWire = decoded` and the assignment
+        // (the empty-snapshot trap, a third time: a partial board on screen
+        // is `Receipts.landed`, `Outbox.alreadyLanded` and
+        // `CardCacheStore.remember(board:)` reading a list with only the
+        // changed cards). An id the order names that the wire copy does not
+        // hold, or no wire copy at all, is the mismatch rule: apply nothing,
+        // drop the digests, and the next poll asks for the whole picture.
+        var wasDelta = false
+        if decoded.board.cardsDelta && !answer.sectionsUnchanged.contains("board") {
+            let merged = BoardCardDelta.merge(order: decoded.board.cardOrder,
+                                              changed: decoded.board.cards,
+                                              held: heldWire.board.cards)
+            // A delta is relative to the board digest the request quoted. A
+            // push that landed while the request was in flight moved the wire
+            // copy on, and merging against it would build a wrong board that
+            // every later delta then builds on: the mismatch rule instead.
+            let base = quotedBoard.map { $0 == (heldSectionDigests["board"] ?? "") } ?? true
+            guard base, merged.missing.isEmpty, heldWire.generatedAt != 0 else {
+                heldStateDigest = ""
+                heldSectionDigests = [:]
+                heldWire = Snapshot()
+                lastFullState = nil
+                return .unchanged
+            }
+            decoded.board.cards = merged.cards
+            wasDelta = true
+        }
+        decoded.board.cardsDelta = false
+        decoded.board.cardOrder = []
         // The wire copy is taken before the Done archive is spliced in, so
         // the next delta carries the Mac's own section and not ours.
         heldWire = decoded
@@ -2370,20 +2484,20 @@ final class PhoneClient: ObservableObject {
         // still decides only whether a control stops dimming.
         receipts.settled(against: snapshot)
         pruneAnswerDrafts()
-        status = .live
-        lastError = ""
-        lastHeard = Date()
-        via = route
+        setIfChanged(\.status, .live)
+        setIfChanged(\.lastError, "")
+        clock.lastHeard = Date()
+        setIfChanged(\.via, route)
         leaseExpiresAt = decoded.devices.leaseExpiresAt(
             deviceId: record.deviceId)
         heldStateDigest = decoded.stateDigest
         heldSectionDigests = answer.sectionDigests
         // A delta is not a whole picture: the floor keeps counting from the
         // last whole one, so a minute of deltas still ends in a full read.
-        if answer.sectionsUnchanged.isEmpty {
+        if answer.sectionsUnchanged.isEmpty && !wasDelta {
             lastFullState = Date()
         }
-        pictureAsOf = Date()
+        clock.pictureAsOf = Date()
         noteOfferedHosts(decoded.devices.hosts, record: record)
         // A banner about a row the desk has dealt with is a stale alert;
         // the Mac's own count is the reading that retires it.
@@ -2400,7 +2514,7 @@ final class PhoneClient: ObservableObject {
             // files are unwritable with the screen locked.
             // A delta answer is never remembered: the held picture is
             // always a whole one.
-            if answer.sectionsUnchanged.isEmpty {
+            if answer.sectionsUnchanged.isEmpty && !wasDelta {
                 heldPicture.remember(body: body, digest: decoded.stateDigest,
                                      token: record.token)
             }
@@ -2421,7 +2535,7 @@ final class PhoneClient: ObservableObject {
               let held = try? JSONDecoder().decode(Snapshot.self, from: body),
               held.generatedAt != 0 else { return }
         snapshot = held
-        pictureAsOf = savedAt
+        clock.pictureAsOf = savedAt
     }
 
     /// The home walk, on the addresses handed in. True when one of them gave
@@ -2454,6 +2568,9 @@ final class PhoneClient: ObservableObject {
             // nil is a transport error: nothing there. Only a failure to
             // *connect* moves the walk on — everything below is this Mac
             // answering.
+            // The board digest this request quotes (see `pollViaRelay`): a
+            // home probe while away can race a socket push.
+            let quotedBoard = heldSectionDigests["board"] ?? ""
             guard let answer = await home.request(
                 kind: "state", body: stateRequestBody(), host: host,
                 port: record.port, timeout: timeout) else { continue }
@@ -2494,7 +2611,8 @@ final class PhoneClient: ObservableObject {
                 return true
             }
             guard applyState(answer.body, record: record,
-                             route: .lan, frame: frame) != .unreadable else {
+                             route: .lan, frame: frame,
+                             quotedBoard: quotedBoard) != .unreadable else {
                 status = .unreachable
                 lastError = "The Mac sent something this app could not read."
                 return true
@@ -2531,6 +2649,9 @@ final class PhoneClient: ObservableObject {
         let stateLeg = Self.relayLeg(deadline)
         guard stateLeg > 0 else { return false }
         notePhase(Phase.relayAsking)
+        // The board digest this request quotes: a socket push may replace the
+        // held board before the answer comes back (`applyState`'s `base`).
+        let quotedBoard = heldSectionDigests["board"] ?? ""
         let answer = await channel.request(kind: "state",
                                            body: stateRequestBody(),
                                            timeout: stateLeg)
@@ -2550,7 +2671,8 @@ final class PhoneClient: ObservableObject {
         }
         guard answer.status == 200,
               applyState(answer.body, record: record,
-                         route: .relay, frame: frame) != .unreadable else {
+                         route: .relay, frame: frame,
+                         quotedBoard: quotedBoard) != .unreadable else {
             status = .unreachable
             lastError = answer.detail.isEmpty
                 ? "The Mac sent something this app could not read."
@@ -2595,9 +2717,7 @@ final class PhoneClient: ObservableObject {
         guard answer.failure.isEmpty, answer.status == 200 else { return }
         guard let report = try? JSONDecoder().decode(
             UsageReport.self, from: answer.body) else { return }
-        usage = report.bars
-        usageToken = record.token
-        attribution = report.attribution ?? UsageAttribution()
+        setUsage(report, token: record.token)
     }
 
     /// Same host, key and timeout as the state 200 that just landed — a
@@ -2620,9 +2740,7 @@ final class PhoneClient: ObservableObject {
         guard answer.failure.isEmpty, answer.status == 200 else { return }
         guard let report = try? JSONDecoder().decode(
             UsageReport.self, from: answer.body) else { return }
-        usage = report.bars
-        usageToken = record.token
-        attribution = report.attribution ?? UsageAttribution()
+        setUsage(report, token: record.token)
     }
 
     /// How often the diary is asked for behind the regular poll; the away
@@ -3221,10 +3339,12 @@ final class PhoneClient: ObservableObject {
         for entry in log where !entry.id.isEmpty { byId[entry.id] = entry }
         for entry in fresh where !entry.id.isEmpty { byId[entry.id] = entry }
         let floor = Date().timeIntervalSince1970 - Self.logRetention
-        log = Array(byId.values
+        let merged = Array(byId.values
             .filter { $0.ts >= floor }
             .sorted { $0.ts > $1.ts }
             .prefix(Self.logCap))
+        // Only a change: `log` is published and a quiet fetch finds nothing new.
+        if merged != log { log = merged }
     }
 
     /// The explicit un-pair press, from the profile screen. The 403 path
@@ -3270,7 +3390,7 @@ final class PhoneClient: ObservableObject {
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
         linkTiming.forget()
-        pictureAsOf = nil
+        clock.pictureAsOf = nil
         // No pairing, no Lock Screen card (the deliberate path unregistered).
         LiveActivityController.shared.endAll(unregistering: false)
         // No pairing, no window, no reminder about one.
@@ -3444,8 +3564,9 @@ final class PhoneClient: ObservableObject {
             bars: bars,
             faces: widgetFaces())
         let writeError = summary.store()
-        widgetWriteReport = writeError.isEmpty
+        let report = writeError.isEmpty
             ? "ok \(Int(summary.generatedAt))" : writeError
+        if clock.widgetWriteReport != report { clock.widgetWriteReport = report }
         loadReloadSlots()
         let changed = lastReloadFigures.map { $0.figures != summary.figures }
             ?? true

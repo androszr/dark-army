@@ -333,7 +333,7 @@ def test_wake_waits_out_a_cut_check_in_then_makes_one():
     suspend = _block(client, "func suspend()")
     for body in (wake, suspend):
         assert "phase" not in body and "link." not in body
-    assert client.count("phase = ") == 3
+    assert client.count("phase = ") == 2  # the clock's field and notePhase's write
 
 
 def test_a_late_check_in_lands_its_counters_again():

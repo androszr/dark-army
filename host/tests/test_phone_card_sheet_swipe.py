@@ -130,7 +130,7 @@ def test_the_board_row_draws_from_the_shared_groups():
     assert stack.count("BoardProjectHeader(title: group.name)") == 1
     assert "names.sorted()" not in stack
     assert 'BoardProjectHeader(title: "—")' not in stack
-    assert text.count("cardsStack(tickedFirst(visible, in: id))") == 1
+    assert text.count("cardsStack(tickedFirst(visible, in: id), all)") == 1
 
 
 def test_the_lane_reads_the_boards_order_under_its_project_choice():

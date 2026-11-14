@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The Menu's Review screen: pick a project, read in one line what will be
@@ -65,7 +66,10 @@ struct ReviewView: View {
         // waits here, memory only, and is dropped when the screen goes.
         .onChange(of: router.signal) { _, _ in openHeldRun() }
         .onChange(of: review) { _, _ in settleHeldRun() }
-        .onChange(of: client.pictureAsOf) { _, _ in settleHeldRun() }
+        // The clock publishes apart from the client (`LinkClock`), so this
+        // screen listens to it directly; the new value rides the event
+        // because the publisher fires before the property holds it.
+        .onReceive(client.clock.$pictureAsOf.dropFirst()) { settleHeldRun(asOf: $0) }
         .onDisappear { heldRun = "" }
         .onChange(of: root) { _, _ in refreshOffer() }
     }
@@ -76,10 +80,10 @@ struct ReviewView: View {
         settleHeldRun()
     }
 
-    private func settleHeldRun() {
+    private func settleHeldRun(asOf: Date? = nil) {
         guard !heldRun.isEmpty else { return }
         switch HeldReviewRun.decide(listed: review.run(id: heldRun) != nil,
-                                    pictureAsOf: client.pictureAsOf, heldAt: heldAt) {
+                                    pictureAsOf: asOf ?? client.pictureAsOf, heldAt: heldAt) {
         case .open: openRun = heldRun; heldRun = ""
         case .drop: heldRun = ""
         case .wait: break

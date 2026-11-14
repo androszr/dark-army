@@ -135,9 +135,11 @@ struct ProfileView: View {
                 row(label: "last error", value: client.lastError, faint: true)
                     .profileRow()
             }
-            if let heard = client.lastHeard {
-                lastHeardRow(heard)
-                    .profileRow()
+            ClockReader(clock: client.clock) {
+                if let heard = client.lastHeard {
+                    lastHeardRow(heard)
+                        .profileRow()
+                }
             }
 
             pendingSection
@@ -171,9 +173,11 @@ struct ProfileView: View {
             // reload asked of WidgetKit and the counted ones spent. A tile
             // sat on a day-old note for a day before anything could say
             // which of the three had stopped.
-            ForEach(WidgetDiagnostics.rows(client: client), id: \.0) { label, value in
-                row(label: label, value: value)
-                    .profileRow()
+            ClockReader(clock: client.clock) {
+                ForEach(WidgetDiagnostics.rows(client: client), id: \.0) { label, value in
+                    row(label: label, value: value)
+                        .profileRow()
+                }
             }
 
             prepareSection
