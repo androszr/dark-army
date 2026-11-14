@@ -202,17 +202,38 @@ def test_a_blocked_row_names_the_tool_and_what_it_wants_to_touch():
     assert "promptsBySession[prompt.sessionId" in inbox
     assert "prompt.toolName" in inbox
     assert "prompt.detail" in inbox
+    assert "requestId: prompt.requestId" in inbox
     source = _read(NEEDS)
     assert "Text(item.detail)" in source
     assert "snapshot.permissions.filter" not in source
 
 
-def test_the_verdict_stays_on_the_agent_screen():
-    """One arm-then-confirm surface per verdict. Two would be two ways to
-    half-answer the same question, and the agent screen already has it."""
+def test_the_verdict_is_armed_on_the_row_and_aimed_by_request_id():
+    """A permission ask answers on its own row (14 Nov 2026): armed, then
+    confirmed on an id that names the request, and sent as the one write the
+    agent screen and the banner already send. The words and the arm identity
+    are one table shared with the agent screen. The verdict is never a swipe."""
     source = _read(NEEDS)
-    for verb in ("Allow", "Deny", "permission_verdict", "pressPermission"):
-        assert verb not in source, f"{verb} belongs on the agent screen"
+    detail = _read(DETAIL)
+    inbox = _read(PHONE / "Inbox.swift")
+    assert "arm.confirm(.permission, id:" in source
+    assert "arm.arm(.permission, id:" in source
+    block = source.split("private func pressVerdict(", 1)[1].split("\n    }\n", 1)[0]
+    assert '"request_id": item.requestId' in block
+    assert "scope: scope(item)" in block
+    assert "PhoneInboxVerdict.offered(item)" in source
+    assert "PhoneInboxVerdict.armId(" in source
+    assert "PhoneInboxVerdict.armId(" in detail
+    assert '"Really allow?"' in inbox
+    assert '"Really allow?"' not in source
+    assert '"Really allow?"' not in detail
+    mod = source.split("private struct InboxSwipeModifier", 1)[1].split("\n}\n", 1)[0]
+    assert "permissionVerdict" not in mod
+    # In play only while the verdict is in the queue, so a Mac refusal that
+    # leaves the ask published frees the row to retry; the mark is spoken.
+    assert "client.queuedAction(for: scope(item))" in source
+    assert "== PhoneActions.permissionVerdict" in source
+    assert "spoken = mark" in source
 
 
 def test_classification_lives_in_the_reducer_not_the_view():
@@ -239,15 +260,16 @@ def test_cards_read_the_published_flag_and_keep_the_empty_state_honest():
     assert "} else if card.manualCheckDue {" in inbox
 
 
-def test_the_list_moves_no_card_and_arms_nothing():
+def test_the_list_moves_no_card_and_arms_only_the_permission_verdict():
     """Mark done and Send back are the card screen's (20 Sep 2026): the
-    list routes and does not answer, so it names neither board verb, keeps
-    no arm and scopes no confirmation."""
+    list names neither board verb and scopes no card confirmation. Its one
+    arm (14 Nov 2026) is the `permission` slot, keyed by request id."""
     source = _read(NEEDS)
     for gone in ("PhoneActions.boardUpdate", "PhoneActions.boardReset",
-                 '"column_name": "done"', "arm.confirm(", "arm.arm(",
-                 "scope: card.id", "Arm()"):
+                 '"column_name": "done"', "scope: card.id"):
         assert gone not in source, gone
+    arms = re.findall(r"arm\.(?:confirm|arm)\((\.\w+)", source)
+    assert arms and set(arms) == {".permission"}, arms
     detail = _read(PHONE / "CardDetailView.swift")
     assert '["card_id": card.id, "column_name": "done"]' in detail
     assert "PhoneActions.boardReset" in detail
@@ -304,4 +326,5 @@ def test_an_agent_row_offers_its_own_verbs_beside_dismiss():
     assert "client.enqueue(" in press and "scope: scope(item)" in press
     # Never the verdict, the answer or Delete from this list.
     assert "deleteAgent" not in source
-    assert "permissionVerdict" not in source
+    swipe = source.split("private struct InboxSwipeModifier", 1)[1].split("\n}\n", 1)[0]
+    assert "permissionVerdict" not in swipe

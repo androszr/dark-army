@@ -236,7 +236,7 @@ reason), drawn only where non-empty.
 **The inbox routes; it does not answer, on both surfaces.** The whole row
 is one press: a session entry calls `show(_ row:)`, a card entry
 `showCard(card:)`; the phone opens the agent or card sheet. Every board
-verb, the answer box and the permission verdict live on the destination. **One verb,
+verb and the answer box live on the destination, as does the Mac's permission verdict; the one exception is the phone's row, which answers a permission ask itself (`docs/phone-contract.md`, *The tab routes, and answers one thing*). **One verb,
 one meaning: Dismiss.** A row's Dismiss (a swipe on the phone) and the
 header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a

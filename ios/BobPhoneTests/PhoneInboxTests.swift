@@ -640,4 +640,77 @@ final class PhoneInboxTests: XCTestCase {
         """)
         XCTAssertEqual(snap.decisionItems.map(\.wire), [.question])
     }
+
+    // MARK: - the permission verdict on the row
+
+    func testOnlyAnAnswerablePermissionOffersAVerdict() throws {
+        let snap = try snapshot("""
+        {
+          "agents": {
+            "waiting": [
+              {"session_id":"ask","nickname":"Ask"},
+              {"session_id":"codex","nickname":"Codex"},
+              {"session_id":"quest","nickname":"Quest",
+               "questions":[{"text":"which?"}]}
+            ]
+          },
+          "permissions": [
+            {"request_id":"pr","session_id":"ask","tool_name":"Bash",
+             "description":"ls"},
+            {"request_id":"cx","session_id":"codex","tool_name":"Bash",
+             "answerable":false,
+             "answer_note":"Answer this in its Codex terminal"},
+            {"request_id":"orph","session_id":"ghost","tool_name":"Read"}
+          ]
+        }
+        """)
+        let byKey = Dictionary(uniqueKeysWithValues:
+            snap.decisionItems.map { ($0.target.key, $0) })
+        let ask = try XCTUnwrap(byKey["s:ask"])
+        XCTAssertEqual(ask.requestId, "pr")
+        XCTAssertTrue(PhoneInboxVerdict.offered(ask))
+        XCTAssertEqual(PhoneInboxVerdict.note(ask), "")
+
+        let codex = try XCTUnwrap(byKey["s:codex"])
+        XCTAssertFalse(PhoneInboxVerdict.offered(codex))
+        XCTAssertEqual(PhoneInboxVerdict.note(codex),
+                       "Answer this in its Codex terminal")
+
+        let orphan = try XCTUnwrap(byKey["s:ghost"])
+        XCTAssertNil(orphan.category)
+        XCTAssertEqual(orphan.requestId, "orph")
+        XCTAssertTrue(PhoneInboxVerdict.offered(orphan))
+
+        let question = try XCTUnwrap(byKey["s:quest"])
+        XCTAssertEqual(question.wire, .question)
+        XCTAssertFalse(PhoneInboxVerdict.offered(question))
+        XCTAssertEqual(question.requestId, "")
+        XCTAssertEqual(PhoneInboxVerdict.note(question), "")
+    }
+
+    func testVerdictArmIdNamesTheRequestAndTheBehavior() {
+        XCTAssertNotEqual(PhoneInboxVerdict.armId(requestId: "pr", behavior: "allow"),
+                          PhoneInboxVerdict.armId(requestId: "pr", behavior: "deny"))
+        XCTAssertNotEqual(PhoneInboxVerdict.armId(requestId: "pr", behavior: "allow"),
+                          PhoneInboxVerdict.armId(requestId: "qr", behavior: "allow"))
+    }
+
+    func testVerdictWordsArmAndSpeakInPairs() {
+        XCTAssertEqual(PhoneInboxVerdict.label("allow", armed: false), "Allow")
+        XCTAssertEqual(PhoneInboxVerdict.label("deny", armed: false), "Deny")
+        let labels = [
+            PhoneInboxVerdict.label("allow", armed: false),
+            PhoneInboxVerdict.label("allow", armed: true),
+            PhoneInboxVerdict.label("deny", armed: false),
+            PhoneInboxVerdict.label("deny", armed: true),
+        ]
+        XCTAssertEqual(Set(labels).count, 4)
+        let spoken = [
+            PhoneInboxVerdict.spoken("allow", armed: false),
+            PhoneInboxVerdict.spoken("allow", armed: true),
+            PhoneInboxVerdict.spoken("deny", armed: false),
+            PhoneInboxVerdict.spoken("deny", armed: true),
+        ]
+        XCTAssertEqual(Set(spoken).count, 4)
+    }
 }
