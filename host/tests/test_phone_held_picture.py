@@ -108,3 +108,24 @@ def test_the_widget_never_reads_the_held_picture():
     for name in ("HeldPicture", "NotificationLog", "HeldDestination",
                  "ConversationCache", "ConversationView"):
         assert name not in background, name
+
+
+def test_the_two_clocks_are_written_only_by_the_client():
+    """`LinkClock` carries `lastHeard` and `pictureAsOf` apart from the
+    client's own publisher; only `Client.swift` writes them, and the client's
+    own properties are forwarding reads, never `@Published` again."""
+    writers = sorted(
+        p.name for p in (ROOT / "ios" / "BobPhone").glob("*.swift")
+        if "clock.lastHeard =" in p.read_text()
+        or "clock.pictureAsOf =" in p.read_text())
+    assert writers == ["Client.swift"]
+    text = CLIENT.read_text()
+    assert "final class LinkClock: ObservableObject" in text
+    assert "var lastHeard: Date? { clock.lastHeard }" in text
+    assert "var pictureAsOf: Date? { clock.pictureAsOf }" in text
+    assert "@Published var lastHeard" in text  # on LinkClock
+    assert text.count("@Published var lastHeard") == 1
+    assert text.count("@Published var pictureAsOf") == 1
+    # A bare write (not through the clock) would publish the client again.
+    import re
+    assert not re.search(r"(?<![.\w])(lastHeard|pictureAsOf) = ", text)

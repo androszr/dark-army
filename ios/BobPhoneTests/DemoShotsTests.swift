@@ -83,7 +83,7 @@ final class DemoShotsTests: XCTestCase {
         let client = PhoneClient()
         client.snapshot = try Self.mainFrame()
         client.status = .live
-        client.lastHeard = Date()
+        client.clock.lastHeard = Date()
 
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1

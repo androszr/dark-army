@@ -80,7 +80,7 @@ def test_both_poll_legs_read_the_answer_off_the_main_actor():
     for name in ("private func pollDirect(", "private func pollViaRelay("):
         leg = _block(text, name)
         read = leg.index("await StateFrame.offMain(answer.body)")
-        assert read < leg.index("frame: frame) != .unreadable")
+        assert read < leg.index("frame: frame")
         assert "takeUsage(from: answer.body, record: record, frame: frame)" in leg
     # Both legs read the pairing again after the decode's await, so an
     # unpair while the picture was being read is never drawn over.
@@ -88,7 +88,7 @@ def test_both_poll_legs_read_the_answer_off_the_main_actor():
         leg = _block(text, name)
         assert leg.index("StateFrame.offMain") \
             < leg.index("guard record.token == self.record?.token") \
-            < leg.index("frame: frame) != .unreadable")
+            < leg.index("frame: frame")
     frame = _block(_read(MODELS), "struct StateFrame")
     assert frame.index("StateAnswer(from: decoder)") \
         < frame.index("if !frame.answer.unchanged") \
@@ -98,7 +98,8 @@ def test_both_poll_legs_read_the_answer_off_the_main_actor():
 
 def test_both_state_reads_send_the_conditional_body():
     text = _read(CLIENT)
-    assert text.count("stateRequestBody") == 3  # one definition, two callers
+    # one definition, two callers, and the test seam (its name and its forward)
+    assert text.count("stateRequestBody") == 5
     assert text.count('kind: "state"') == 2
     for line in text.splitlines():
         if 'kind: "state"' in line:
@@ -150,3 +151,54 @@ def test_the_check_in_cadence_is_untouched():
     # the mailbox. This is a payload rule, never a timing one.
     assert "8_000_000_000 : 4_000_000_000" in _block(
         text, "func noteAttempt(")
+
+
+def test_a_quiet_poll_writes_only_what_moved():
+    """The keep branch must publish nothing on the client: `status`,
+    `lastError` and `via` are written through `setIfChanged`, and the two
+    clocks live on `LinkClock`, so no bare `lastHeard =` / `pictureAsOf =`
+    names the branch (a bare write would republish every screen each poll)."""
+    import re
+    text = _read(CLIENT)
+    apply = _block(text, "private func applyState(")
+    keep = apply[:apply.index("guard var decoded")]
+    assert "setIfChanged(\\.status, .live)" in keep
+    assert 'setIfChanged(\\.lastError, "")' in keep
+    assert "setIfChanged(\\.via, route)" in keep
+    assert "clock.lastHeard = Date()" in keep
+    assert "clock.pictureAsOf = Date()" in keep
+    for bare in (r"(?<![.\w])status = ", r"(?<![.\w])lastError = ",
+                 r"(?<![.\w])via = ", r"(?<![.\w])lastHeard = ",
+                 r"(?<![.\w])pictureAsOf = "):
+        assert not re.search(bare, keep), bare
+    # The seam: a thin internal forward, and `applyState` itself stays private.
+    assert text.count("private func applyState(") == 1
+    assert text.count("func applyStateForTests(") == 1
+
+
+def test_the_other_per_poll_writes_are_guarded_too():
+    """Everything a quiet check-in reaches that is published: the outbox's
+    catalogue (`onLive`), the diary merge, the phase rungs and usage."""
+    outbox = _read(PHONE / "Outbox.swift")
+    remember = _block(outbox, "func remember(board: Board)")
+    assert remember.index("guard data != lastCatalogueBytes") \
+        < remember.index("catalogue = made")
+    client = _read(CLIENT)
+    merge = _block(client, "private func mergeLog(")
+    assert "if merged != log { log = merged }" in merge
+    # Both home and relay legs name the digest their request quoted.
+    for name in ("private func pollDirect(", "private func pollViaRelay("):
+        leg = _block(client, name)
+        assert 'let quotedBoard = heldSectionDigests["board"] ?? ""' in leg
+        assert "quotedBoard: quotedBoard" in leg
+
+
+def test_each_phase_reader_sits_inside_a_clock_reader():
+    """`phase` lives on `LinkClock`: a view that draws it outside a
+    `ClockReader` never sees a step change."""
+    app = _read(PHONE / "BobPhoneApp.swift")
+    assert app.count("phase: client.phase") == 2
+    for view in ("ConnectingView(", "ReconnectBar("):
+        at = app.index(view)
+        assert "ClockReader(clock: client.clock) {" in app[max(0, at - 120):at], view
+

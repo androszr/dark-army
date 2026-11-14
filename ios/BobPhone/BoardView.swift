@@ -167,7 +167,9 @@ struct BoardView: View {
     /// The column stack with its first handlers; `columnsHandled` adds the rest.
     /// Split in two so the type-checker takes each chain in reasonable time.
     private var columnsBody: some View {
-        VStack(spacing: 0) {
+        // Filtered once for all four rows; everything below reads this.
+        let visible = visibleCards
+        return VStack(spacing: 0) {
             if board.outcomesSupported {
                 PhoneOutcomeProjects(client: client)
             }
@@ -178,9 +180,9 @@ struct BoardView: View {
                 projectStrip
             }
             searchField
-            if searching && !anyVisible {
+            if searching && !visible.anyVisible {
                 CommentLine(text: BoardSearch.noMatchLine(query: query))
-            } else if !activeProject.isEmpty && !anyVisible {
+            } else if !activeProject.isEmpty && !visible.anyVisible {
                 // Said in words: a filter that hides every card is not an
                 // empty board.
                 CommentLine(text: BoardProjects.boardLine(project: activeProject))
@@ -196,10 +198,10 @@ struct BoardView: View {
                             .id("refresh")
                     }
                     ForEach(Self.columns, id: \.id) { item in
-                        rowHeading(for: item)
+                        rowHeading(for: item, visible: visible)
                         if !BoardRowFold.drawnFolded(item.id, flipped: rowFlips,
                                                      searching: searching) {
-                            rowBody(for: item.id)
+                            rowBody(for: item.id, visible: visible)
                         }
                     }
                 }
@@ -327,7 +329,7 @@ struct BoardView: View {
     /// is now drawn, greyed, so taking it off the chip would be the count
     /// and the list disagreeing rather than agreeing.
     ///
-    /// While a search is up the heading chip counts `visibleCards(in:)` —
+    /// While a search is up the heading chip counts the visible cards -
     /// the list actually drawn — instead of this tally. Clearing the field
     /// returns here.
     private func count(for id: String) -> Int {
@@ -336,27 +338,26 @@ struct BoardView: View {
             : (board.counts[id] ?? 0)
     }
 
-    /// The project filter first, then the search.
+    /// The project filter first, then the search, for every column, once.
     ///
     /// `activeProject` is read **once**, before the filter, and that hoist
     /// is load-bearing: it is a computed property (it once walked every
     /// card on the board through `projects`), so reading it inside the
-    /// closure made one call O(cards²). The body calls this a dozen times, and the
-    /// body re-runs on every publish of the client — about half a second of
-    /// main thread per poll on a 180-card board (measured in a debug build
-    /// on the live board: 457 ms before, 3 ms after), which is what froze
-    /// the Board tab's scroll. Pinned by `test_phone_board_project_filter.py`.
-    private func projectCards(in id: String) -> [BoardCard] {
+    /// closure made one call O(cards²). The body re-runs on every publish of
+    /// the client - about half a second of main thread per poll on a
+    /// 180-card board (measured in a debug build on the live board: 457 ms
+    /// before, 3 ms after), which is what froze the Board tab's scroll. The
+    /// partition is built once per redraw (`columnsBody`) and passed down,
+    /// and an action that runs outside a redraw builds its own. Pinned by
+    /// `test_phone_board_project_filter.py`.
+    private var visibleCards: BoardVisibleCards<BoardCard> {
         let activeProject = activeProject
-        return board.cards(in: id).filter { BoardProjects.matches(project: $0.project, active: activeProject) }
-    }
-
-    private func visibleCards(in id: String) -> [BoardCard] {
-        projectCards(in: id).filter { BoardSearch.matches(query: query, title: $0.title, summary: $0.summary, project: $0.project) }
-    }
-
-    private var anyVisible: Bool {
-        Self.columns.contains { !visibleCards(in: $0.id).isEmpty }
+        let query = query
+        return BoardVisibleCards(
+            columns: Self.columns.map(\.id),
+            cards: { board.cards(in: $0) },
+            keepProject: { BoardProjects.matches(project: $0.project, active: activeProject) },
+            keepSearch: { BoardSearch.matches(query: query, title: $0.title, summary: $0.summary, project: $0.project) })
     }
 
     /// The way through to the per-project pipeline. Drawn only where the Mac
@@ -435,12 +436,13 @@ struct BoardView: View {
     /// folded or open — a fold hides cards, never the number of them. The
     /// glyph is `RecentlyView`'s; the label is the old per-page heading's.
     /// No cap on the caption: it wraps.
-    private func rowHeading(for item: (id: String, title: String, caption: String)) -> some View {
+    private func rowHeading(for item: (id: String, title: String, caption: String),
+                            visible: BoardVisibleCards<BoardCard>) -> some View {
         let folded = BoardRowFold.drawnFolded(item.id, flipped: rowFlips, searching: searching)
         // A search or a project filter counts what is drawn: the daemon's
         // tally spans every project.
         let count = searching || !activeProject.isEmpty
-            ? visibleCards(in: item.id).count : count(for: item.id)
+            ? visible.visible(in: item.id).count : count(for: item.id)
         return DecryptButton {
             rowFlipsJoined = BoardRowFold.encode(joined: BoardRowFold.toggled(item.id, flipped: rowFlips))
         } label: {
@@ -474,19 +476,19 @@ struct BoardView: View {
     /// What an open row draws under its heading — the old page body minus
     /// its own `ScrollView`, since the four rows share one now.
     @ViewBuilder
-    private func rowBody(for id: String) -> some View {
+    private func rowBody(for id: String, visible all: BoardVisibleCards<BoardCard>) -> some View {
         // Every card the Mac listed, including one whose delete is in
         // flight — that one is drawn greyed and inert by `cardLink`, not
         // filtered away. `Board.cards(in:)` stays raw: the outbox's landed
         // check reads the same list.
         let cards = board.cards(in: id)
-        let visible = visibleCards(in: id)
+        let visible = all.visible(in: id)
         if id == "prep" {
-            prepBatchControl
+            prepBatchControl(all)
             waitingSection
         }
         if id == "backlog" {
-            backlogBatchControl
+            backlogBatchControl(all)
         }
         if id == "done" {
             clearDoneChrome
@@ -497,12 +499,12 @@ struct BoardView: View {
             } else {
                 CommentLine(text: "nothing here")
             }
-        } else if projectCards(in: id).isEmpty {
+        } else if all.projectCards(in: id).isEmpty {
             CommentLine(text: BoardProjects.rowLine(project: activeProject))
         } else if visible.isEmpty {
             CommentLine(text: "no cards match")
         } else {
-            cardsStack(tickedFirst(visible, in: id))
+            cardsStack(tickedFirst(visible, in: id), all)
         }
     }
 
@@ -557,20 +559,20 @@ struct BoardView: View {
     /// named project. 0–1 projects keep the flat snapshot order. The decision
     /// lives in `CardSheetSwipe.drawnGroups`, shared with the card sheet's swipe.
     @ViewBuilder
-    private func cardsStack(_ cards: [BoardCard]) -> some View {
+    private func cardsStack(_ cards: [BoardCard], _ all: BoardVisibleCards<BoardCard>) -> some View {
         let groups = CardSheetSwipe.drawnGroups(cards, project: \.project)
         ForEach(groups, id: \.name) { group in
             if groups.count > 1 {
                 BoardProjectHeader(title: group.name)
             }
             ForEach(group.cards) { card in
-                cardLink(card)
+                cardLink(card, all)
             }
         }
     }
 
     @ViewBuilder
-    private func cardLink(_ card: BoardCard) -> some View {
+    private func cardLink(_ card: BoardCard, _ all: BoardVisibleCards<BoardCard>) -> some View {
         if selectingRow == "prep" && card.column == "prep" {
             // Select mode: the tile is a tick box, and the press toggles it
             // rather than opening the card.
@@ -654,7 +656,7 @@ struct BoardView: View {
             .simultaneousGesture(LongPressGesture(minimumDuration: PhoneCardHold.minimumDuration, maximumDistance: PhoneCardHold.maximumDistance)
                 .onEnded { _ in hold(card, fromTouch: true) })
             let holdable = PhoneCardHold.entersSelect(
-                column: card.column, card: card, cards: visibleCards(in: card.column),
+                column: card.column, card: card, cards: all.visible(in: card.column),
                 supported: card.column == "prep" ? board.refineBatchSupported
                                                  : board.startBatchSupported,
                 pressOut: card.column == "prep" ? batchMark != nil : batchSending,
@@ -1078,7 +1080,7 @@ struct BoardView: View {
     private func hold(_ card: BoardCard, fromTouch: Bool = false) {
         // A card whose delete is in flight is inert, as its tap is.
         guard !client.cardLeaving(card.id), PhoneCardHold.entersSelect(
-            column: card.column, card: card, cards: visibleCards(in: card.column),
+            column: card.column, card: card, cards: visibleCards.visible(in: card.column),
             supported: card.column == "prep" ? board.refineBatchSupported
                                              : board.startBatchSupported,
             pressOut: card.column == "prep" ? batchMark != nil : batchSending,
@@ -1103,10 +1105,10 @@ struct BoardView: View {
     /// out: a select mode entered then would be a greyed QUEUED button over
     /// no ticks.
     @ViewBuilder
-    private var prepBatchControl: some View {
+    private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View {
         if selectingRow != "prep" {
             if board.refineBatchSupported && batchMark == nil && selectingRow == nil
-                && PhoneRowSelection.offersSelect("prep", cards: visibleCards(in: "prep"),
+                && PhoneRowSelection.offersSelect("prep", cards: all.visible(in: "prep"),
                                                   dispatchEnabled: board.dispatchEnabled) {
                 DecryptButton("SELECT") {
                     arm.disarm()
@@ -1344,7 +1346,7 @@ struct BoardView: View {
     /// inert — or, in select mode, CANCEL alone (the verb and the refusal
     /// are in `selectionBar`).
     @ViewBuilder
-    private var backlogBatchControl: some View {
+    private func backlogBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View {
         if selectingRow != "backlog" {
             if !startReport.isEmpty {
                 Text(startReport)
@@ -1354,7 +1356,7 @@ struct BoardView: View {
                     .accessibilityLabel(startReport)
             }
             if selectingRow == nil && board.startBatchSupported && !batchSending
-                && PhoneRowSelection.offersSelect("backlog", cards: visibleCards(in: "backlog"),
+                && PhoneRowSelection.offersSelect("backlog", cards: all.visible(in: "backlog"),
                                                   dispatchEnabled: board.dispatchEnabled) {
                 DecryptButton("SELECT") {
                     arm.disarm()

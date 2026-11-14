@@ -314,9 +314,12 @@ def test_spenders_have_per_provider_cap_measurement_coverage_and_replace_on_both
     assert "Partial local history" in view
     for method in ("pollUsageViaRelay", "pollUsage(host"):
         chunk = _brace_chunk(client, client.index("private func " + method))
-        assert "attribution = report.attribution ?? UsageAttribution()" in chunk
-        assert chunk.index("guard answer.failure.isEmpty") < chunk.index("attribution =")
+        # Both legs replace through `setUsage`, which publishes only a change.
+        assert "setUsage(report, token: record.token)" in chunk
+        assert chunk.index("guard answer.failure.isEmpty") < chunk.index("setUsage(")
         assert "record.token == self.record?.token" in chunk
+    assert "attribution = attributed" in _brace_chunk(
+        client, client.index("private func setUsage"))
     reset = _brace_chunk(client, client.index("private func forgetUsage"))
     assert "attribution = UsageAttribution()" in reset
 

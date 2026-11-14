@@ -349,9 +349,9 @@ def test_the_bar_is_a_bottom_inset_and_holds_the_verb():
 
 def test_the_headings_keep_cancel_alone_in_select_mode():
     board = _read(BOARD)
-    prep = board.split("private var prepBatchControl: some View", 1)[1].split(
+    prep = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var batchButton", 1)[0]
-    backlog = board.split("private var backlogBatchControl: some View", 1)[1].split(
+    backlog = board.split("private func backlogBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var startBatchButton", 1)[0]
     for control in (prep, backlog):
         assert "batchAssistantRow" not in control

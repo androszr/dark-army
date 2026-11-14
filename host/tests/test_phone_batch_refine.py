@@ -350,10 +350,10 @@ def test_the_batch_is_armed_then_confirmed_on_the_joined_ids():
 
 def test_select_is_drawn_only_where_the_mac_says_so():
     board = _read(BOARD)
-    control = board.split("private var prepBatchControl: some View", 1)[1].split(
+    control = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var batchButton", 1)[0]
     assert "board.refineBatchSupported" in control
-    assert 'PhoneRowSelection.offersSelect("prep", cards: visibleCards(in: "prep")' in control
+    assert 'PhoneRowSelection.offersSelect("prep", cards: all.visible(in: "prep")' in control
     assert 'DecryptButton("SELECT")' in control
     assert 'DecryptButton("CANCEL")' in control
     # The assistant row moved to the bar above the tab bar.
@@ -371,7 +371,7 @@ def test_cancel_stays_enabled_while_the_press_is_out_and_select_hides():
     CANCEL leaves select mode (the queued press stays on the QUEUE list),
     and SELECT is absent while the press is out."""
     board = _read(BOARD)
-    control = board.split("private var prepBatchControl: some View", 1)[1].split(
+    control = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var batchButton", 1)[0]
     select = control.split('DecryptButton("SELECT")', 1)[0]
     assert "batchMark == nil" in select
@@ -398,7 +398,7 @@ def test_a_barred_box_differs_in_shape_not_colour_alone():
 def test_a_tick_is_drawn_and_spoken_only_in_select_mode():
     board = _read(BOARD)
     assert "var tick: PhoneRowSelection.Tick? = nil" in board
-    link = board.split("private func cardLink(_ card: BoardCard)", 1)[1].split(
+    link = board.split("private func cardLink(_ card: BoardCard,", 1)[1].split(
         "// MARK: - Select mode", 1)[0]
     assert 'if selectingRow == "prep" && card.column == "prep"' in link
     # Outside select mode the tile opens the card, as before.
@@ -463,6 +463,6 @@ def test_ticks_outlive_leaving_the_tab_a_filter_and_a_fold():
     # so the folded heading no longer carries a copy of the controls.
     assert ".safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }" in board
     assert 'if item.id == "prep" { prepBatchControl }' not in board
-    assert "cardsStack(tickedFirst(visible, in: id))" in board
+    assert "cardsStack(tickedFirst(visible, in: id), all)" in board
     first = board.split("private func tickedFirst(", 1)[1].split("\n    }\n", 1)[0]
     assert "guard selectingRow == id" in first

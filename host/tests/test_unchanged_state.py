@@ -590,3 +590,25 @@ def test_each_source_stamps_quiet_since_from_its_own_clock(monkeypatch):
     assert {k: v["quiet_since"] for k, v in again.items()} == \
         {k: v["quiet_since"] for k, v in stubs.items()}
     assert again["s1"]["idle_seconds"] == pytest.approx(189.6)
+
+
+def test_the_ring_is_bounded_and_memory_only():
+    """The phone's board delta remembers the last few board versions under the
+    board digest the phone already quotes: a Mac-wide ring, loop-only, never
+    written to disk, never per phone, and the echo set did not grow."""
+    from pathlib import Path
+    text = Path(api_mod.__file__).read_text()
+    assert api_mod.PHONE_BOARD_VERSIONS == 8
+    assert text.count("PHONE_BOARD_VERSIONS") >= 2
+    assert "self._phone_boards: collections.OrderedDict[" in text
+    ring_fn = text[text.index("def _remember_phone_board"):
+                   text.index("async def _state_with_usage")]
+    assert "popitem(last=False)" in ring_fn
+    for persisted in ("json.dump", "write_text", "open(", "STATE_DIR"):
+        assert persisted not in ring_fn, persisted
+    # Neither action tuple names `state`, and the three echo fields are still
+    # exactly the three (the invariants this change must not move).
+    assert "state" not in api_mod.ApiServer.LAN_ACTIONS
+    assert api_mod._POLL_ECHO_FIELDS == frozenset(
+        {"last_frame_at", "last_ok_at", "failing_for"})
+

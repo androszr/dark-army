@@ -264,4 +264,38 @@ final class BoardScrollTests: XCTestCase {
                              "closed_by": "s1"])
         XCTAssertEqual(PhoneCardLine.marks(done), ["REVIEW"])
     }
+
+    // MARK: the one-pass partition (`BoardVisibleCards`)
+
+    private func partition(_ query: String, project: String)
+        -> BoardVisibleCards<String> {
+        let cards = ["prep": ["alpha dark", "beta desk"], "backlog": ["gamma dark"],
+                     "in_progress": [], "done": []]
+        return BoardVisibleCards(
+            columns: ["prep", "backlog", "in_progress", "done"],
+            cards: { cards[$0] ?? [] },
+            keepProject: { project.isEmpty || $0.hasSuffix(project) },
+            keepSearch: { query.isEmpty || $0.contains(query) })
+    }
+
+    func testTheProjectThenTheSearchLeaveWhatBothKeep() {
+        let p = partition("alpha", project: "dark")
+        XCTAssertEqual(p.projectCards(in: "prep"), ["alpha dark"])
+        XCTAssertEqual(p.visible(in: "prep"), ["alpha dark"])
+        XCTAssertEqual(p.projectCards(in: "backlog"), ["gamma dark"])
+        XCTAssertEqual(p.visible(in: "backlog"), [])
+    }
+
+    func testAColumnWithNothingIsEmptyAndNotMissing() {
+        let p = partition("", project: "")
+        XCTAssertEqual(p.visible(in: "done"), [])
+        XCTAssertEqual(p.visible(in: "nowhere"), [])
+        XCTAssertEqual(p.visible(in: "prep").count, 2)
+    }
+
+    func testAnyVisibleIsTrueOnlyWhenAColumnDrawsACard() {
+        XCTAssertTrue(partition("", project: "").anyVisible)
+        XCTAssertFalse(partition("zzqx", project: "").anyVisible)
+        XCTAssertFalse(partition("", project: "nobody").anyVisible)
+    }
 }
