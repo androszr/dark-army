@@ -81,13 +81,18 @@ final class BoardRowDensityTests: XCTestCase {
                                                queued: true, waits: true,
                                                refused: true, review: true,
                                                needsYou: true, ended: true,
-                                               refining: true, working: true),
+                                               refining: true, working: true,
+                                               attention: true),
                        ["MANUAL CHECK", "REVIEW", "NEEDS YOU", "ENDED", "REFUSED",
-                        "STARTING", "REFINING", "WORKING", "QUEUED", "WAITS"])
+                        "ATTENTION", "STARTING", "REFINING", "WORKING", "QUEUED", "WAITS"])
         XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
                                                queued: false, waits: false,
                                                refused: false, needsYou: true),
                        ["NEEDS YOU"])
+        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
+                                               queued: false, waits: false,
+                                               refused: false, attention: true),
+                       ["ATTENTION"])
     }
 
     /// A line's jump chip reaches the refiner while the card is refining
