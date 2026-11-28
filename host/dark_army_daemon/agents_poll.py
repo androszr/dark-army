@@ -21,11 +21,17 @@ import json
 import logging
 import os
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
 from . import subprocess_env
+
+
+def _monotonic() -> float:
+    # One seam for the clock, so a test can age the poller without sleeping.
+    return time.monotonic()
 
 logger = logging.getLogger("dark-army.agents")
 
@@ -58,6 +64,17 @@ QUERY_TIMEOUT_SECONDS = 8.0
 # background agent finishing on its own, or a `claude` session started elsewhere.
 POLL_MAX_INTERVAL_SECONDS = 60.0
 POLL_BACKOFF_AFTER = 3          # unchanged polls before slowing down
+
+# How long one whole poll may take, the kill-and-reap included. The query's own
+# timeout bounds `communicate()`, but not the `proc.wait()` after a kill: a
+# child whose exit the event loop never hears of parks that await for good, and
+# with it the only task that ever refreshes the roster. Seen for real: the
+# roster froze for a week with no error, so sessions that had long gone kept
+# their cards "live" and every merge on them was refused.
+POLL_DEADLINE_SECONDS = QUERY_TIMEOUT_SECONDS + 7.0
+# A poller with no attempt for this long is stuck or dead, and is restarted on
+# the next `poll_soon()` (`docs/context-host.md`, *agents_poll.py*).
+POLL_STALE_SECONDS = POLL_MAX_INTERVAL_SECONDS * 3 + POLL_DEADLINE_SECONDS
 
 # How long a background agent may sit `blocked` before it stops being an alert and
 # becomes ambient. `claude agents --json` lists abandoned sessions indefinitely —
@@ -227,10 +244,50 @@ class AgentsPoller:
         self._wake = asyncio.Event()
         self.available: Optional[bool] = None   # None until the first attempt
         self.last_error: str = ""
+        # Monotonic time of the last attempt to start, None before the first.
+        self.last_attempt_at: Optional[float] = None
+        self._started_at: Optional[float] = None
 
     def start(self) -> None:
         if self._task is None or self._task.done():
+            self._started_at = _monotonic()
             self._task = asyncio.ensure_future(self._loop())
+            self._task.add_done_callback(self._on_task_done)
+
+    @staticmethod
+    def _on_task_done(task: "asyncio.Task") -> None:
+        # The loop never returns on its own: any end but a cancel is a bug that
+        # used to be silent. Say so; `poll_soon` starts it again.
+        if task.cancelled():
+            return
+        exc = task.exception()
+        logger.warning("agents poller stopped: %r", exc)
+
+    def stale(self, now: Optional[float] = None) -> bool:
+        """Whether the poller has stopped making attempts: its task ended, or
+        nothing has been tried for `POLL_STALE_SECONDS` since it started or
+        last tried. Never true before `start()`."""
+        if self._task is None:
+            return False
+        if self._task.done():
+            return True
+        now = _monotonic() if now is None else now
+        last = self.last_attempt_at if self.last_attempt_at is not None \
+            else self._started_at
+        return last is not None and now - last > POLL_STALE_SECONDS
+
+    def restart_if_stale(self) -> bool:
+        """Cancel a stuck loop and start a fresh one. True when it did."""
+        if not self.stale():
+            return False
+        logger.warning("agents poller made no attempt for %.0fs; restarting it",
+                       _monotonic() - (self.last_attempt_at or self._started_at
+                                       or _monotonic()))
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+        self._task = None
+        self.start()
+        return True
 
     async def stop(self) -> None:
         if self._task is None:
@@ -243,11 +300,24 @@ class AgentsPoller:
         self._task = None
 
     def poll_soon(self) -> None:
-        """Ask for a refresh before the next tick — e.g. the panel just opened."""
+        """Ask for a refresh before the next tick — e.g. the panel just opened.
+        A poller that has gone stuck or died is restarted here, so the next
+        session start or end brings the roster back."""
+        if self.restart_if_stale():
+            return
         self._wake.set()
 
     async def poll_once(self) -> Optional[list[AgentRecord]]:
-        records = await query_agents(on_error=self._record_error)
+        self.last_attempt_at = _monotonic()
+        try:
+            records = await asyncio.wait_for(
+                query_agents(on_error=self._record_error),
+                timeout=POLL_DEADLINE_SECONDS)
+        except asyncio.TimeoutError:
+            self._record_error(
+                f"`claude agents --json` did not finish within "
+                f"{POLL_DEADLINE_SECONDS:.0f}s")
+            records = None
         self.available = records is not None
         if records is not None:
             if self.last_error:

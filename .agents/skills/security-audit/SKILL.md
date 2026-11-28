@@ -35,7 +35,7 @@ Army's copy. Where upstream says "the skill directory", that is
 - The `general` agent is `general-purpose` on Claude Code and a
   `workspace-write` role on Codex.
 - **Never** use a `*-security-reviewer`, `*-verifier`, `*-bug-auditor` or any
-  other ship brief for a hunter: each carries a `/ship` phase's instructions
+  other ship brief for a hunter: each carries a `/buildidea` phase's instructions
   and would import them into the hunt.
 
 ## 3. Output
@@ -79,9 +79,9 @@ so in one sentence and stop.
 
 ## 7. Relation to the ship review
 
-The project's `*-security-reviewer` brief is `/ship` Phase 6.9's review of one
+The project's `*-security-reviewer` brief is `/buildidea` Phase 6.9's review of one
 change against the project's written door contract. This skill is the
-standalone audit of a tree or a scope, run on request, never inside `/ship`.
+standalone audit of a tree or a scope, run on request, never inside `/buildidea`.
 
 ## 8. Reading
 

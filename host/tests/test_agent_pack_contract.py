@@ -65,9 +65,9 @@ def test_upstream_is_not_a_runtime_path():
 def test_vendored_tree_has_no_home_paths():
     root = HOST / "dark_army_menubar" / "agent_pack"
     assert (root / "PORTED-FROM.md").is_file()
-    assert (root / "template" / ".claude" / "skills" / "ship").is_dir()
+    assert (root / "template" / ".claude" / "skills" / "buildidea").is_dir()
     for name in ("common", "plan", "implement"):
-        assert (root / "template" / ".claude" / "skills" / "ship" / "references" / f"{name}.md").is_file()
+        assert (root / "template" / ".claude" / "skills" / "buildidea" / "references" / f"{name}.md").is_file()
     hits = []
     for path in root.rglob("*"):
         if not path.is_file():

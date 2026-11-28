@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PANEL_HELPER = ROOT / "panel" / "Sources" / "BobPanel" / "PlanDiagram.swift"
 PANEL_VIEW = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 PHONE_VIEW = ROOT / "ios" / "BobPhone" / "CardDetailView.swift"
-TEMPLATE = ROOT / ".claude" / "skills" / "ship" / "templates" / "plan.md"
+TEMPLATE = ROOT / ".claude" / "skills" / "buildidea" / "templates" / "plan.md"
 
 MARKER = "## Technical detail"
 

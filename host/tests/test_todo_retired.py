@@ -65,8 +65,8 @@ LEAD_DIRS = (
 BOUNDED_READ_FILES = (
     "CLAUDE.md",
     "AGENTS.md",
-    ".claude/skills/ship/references/common.md",
-    "host/dark_army_menubar/agent_pack/template/.claude/skills/ship/references/common.md",
+    ".claude/skills/buildidea/references/common.md",
+    "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/references/common.md",
 )
 
 _MENTION = re.compile(rb"TODO(-archive)?\.md")

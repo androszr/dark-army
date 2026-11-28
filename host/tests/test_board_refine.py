@@ -152,7 +152,7 @@ async def test_refinement_dispatches_the_card_tool(
     assert store.get(card["id"])["tool"] == tool
     argv = spawns[0]["argv"]
     assert argv[0] == exe
-    assert argv[-1].startswith("/ship ")
+    assert argv[-1].startswith("/buildidea ")
     if wants_sep:
         assert argv[-2] == "--"
     else:
@@ -169,7 +169,7 @@ async def test_refinement_dispatches_the_card_tool(
 ])
 async def test_refine_hands_every_assistant_the_card_instructions(
         daemon, monkeypatch, tool, exe, wants_sep):
-    """Claude, Grok and Codex all receive the same brief: /ship idea, then
+    """Claude, Grok and Codex all receive the same brief: /buildidea idea, then
     the title and the stored instructions. The argv shape is `argv_for`'s
     (separator for grok/codex); the body is not."""
     d, store = daemon
@@ -194,7 +194,7 @@ async def test_refine_hands_every_assistant_the_card_instructions(
     assert argv[0] == exe
     prompt = argv[-1]
     assert prompt == dispatch.refine_prompt(card)
-    assert prompt.startswith("/ship add the missing decisions")
+    assert prompt.startswith("/buildidea add the missing decisions")
     assert "Title: [R02] Unify the list" in prompt
     assert "Instructions:\n" + brief in prompt
     if wants_sep:
@@ -248,7 +248,7 @@ async def test_refine_refuses_when_the_named_tool_is_not_on_path(
 @pytest.mark.asyncio
 async def test_refine_appends_attachment_paths_to_the_ship_line(
         daemon, monkeypatch, tmp_path):
-    """Refine's prompt is `/ship <summary>` plus the card brief, and would
+    """Refine's prompt is `/buildidea <summary>` plus the card brief, and would
     otherwise never name the files. Same block Start already appends, after
     refine_guard."""
     d, store = daemon
@@ -265,7 +265,7 @@ async def test_refine_appends_attachment_paths_to_the_ship_line(
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
     prompt = spawns[0]["argv"][1]
-    assert prompt.startswith("/ship make the thing work")
+    assert prompt.startswith("/buildidea make the thing work")
     assert "Attached files (open with your file tools):" in prompt
     assert str(dest.resolve()) in prompt
 
@@ -501,7 +501,7 @@ async def test_attach_rung_one_reaches_the_refined_card(daemon, tmp_path):
 @pytest.mark.asyncio
 async def test_attach_rung_two_reaches_the_card_the_caller_authored(daemon,
                                                                     tmp_path):
-    """What makes a hand-run /ship whole: Phase 5 files the card into Prep and
+    """What makes a hand-run /buildidea whole: Phase 5 files the card into Prep and
     the very next tool call attaches the plan to it."""
     d, store = daemon
     root, plan = _project(tmp_path)
@@ -805,7 +805,7 @@ def test_the_drag_path_mirrors_the_refining_refusal():
 
 @pytest.mark.asyncio
 async def test_a_stale_authored_note_fails_closed(daemon, tmp_path):
-    """The mis-attach case, closed by recency: a hand-run /ship in a session
+    """The mis-attach case, closed by recency: a hand-run /buildidea in a session
     that *earlier* filed one unrelated note via `bob_add_card` must not have
     this plan attached to that note — nothing clears `plan_path`, so the
     mis-attach is uncorrectable short of deleting the card. Out-of-window
@@ -1445,7 +1445,7 @@ async def test_refine_cards_spawns_one_session_and_marks_every_card(
     assert spawns[0]["name"] == "Cipher · Stacked cards 3"
     assert spawns[0]["argv"][1:3] == ["--name", "Cipher · Stacked cards 3"]
     prompt = spawns[0]["argv"][-1]
-    assert prompt.startswith("/ship batch:")
+    assert prompt.startswith("/buildidea batch:")
     for k, card in enumerate(cards, start=1):
         assert f"## Card {k} of 3 — {card['title']}" in prompt
         assert f"Card id: {card['id']}" in prompt
@@ -1750,7 +1750,7 @@ async def test_batch_refinement_ending_planless_leaves_the_note_on_unplanned_car
 async def test_single_refine_argv_and_update_are_byte_identical(daemon,
                                                                 monkeypatch):
     """A single Refine after the batch verb landed: the argv is today's
-    `/ship <summary>` prompt and the store update carries today's three
+    `/buildidea <summary>` prompt and the store update carries today's three
     keys and no batch mark."""
     d, store = daemon
     card = _make(store)
@@ -1767,7 +1767,7 @@ async def test_single_refine_argv_and_update_are_byte_identical(daemon,
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
     assert spawns == [{"root": "/tmp", "argv": [
-        "/bin/claude", "/ship make the thing work\n\nTitle: do the thing"
+        "/bin/claude", "/buildidea make the thing work\n\nTitle: do the thing"
         "\n\nInstructions:\ngo"], "name": "refine: do the thing"}]
     mine = [f for cid, f in updates if cid == card["id"]]
     assert len(mine) == 1

@@ -7,12 +7,12 @@ description: Security review of a {{PROJECT}} diff — who can reach it, what it
 tools: Read, Glob, Grep, Bash
 ---
 
-> **TL;DR:** Adversarial security reviewer. Fires automatically in `/ship` Phase
+> **TL;DR:** Adversarial security reviewer. Fires automatically in `/buildidea` Phase
 > 6.8 when the diff matches its row in the Reviewers table of `docs/context.md`,
 > and on judgment when a change creates a new capability wherever it sits.
 >
 > **Codename:** Watch — assume somebody hostile can already reach every door
-> this project has. `/ship` pastes your banner before every spawn; the codename
+> this project has. `/buildidea` pastes your banner before every spawn; the codename
 > is cosmetic and never changes what you output.
 
 ## Inputs

@@ -427,7 +427,7 @@ verb that deletes it (*Review and merge*). A folder a merge or a helper holds
 
 Git keeps a registration for every linked worktree under the common git
 dir's `worktrees/`. A folder deleted without `git worktree remove` — a
-`/ship` baseline tree whose scratch folder went with its session, a card
+`/buildidea` baseline tree whose scratch folder went with its session, a card
 folder removed by hand — leaves the registration behind, and
 `git worktree list --porcelain` marks it `prunable <reason>`.
 `git worktree prune` (no `--expire`) drops exactly those and deletes no file
@@ -546,7 +546,7 @@ is dim (neither `worktrees_supported` nor `merge_batch_writable` is published). 
 ## Committing on the card branch, and what is not yet done
 
 - **The crew commits on the card branch** (the person's decision of 28 Sep
-  2026, made project-wide): a `/ship` session whose `HEAD` is a `card/` or
+  2026, made project-wide): a `/buildidea` session whose `HEAD` is a `card/` or
   `batch/` branch inside `.worktrees/` commits its work there at Phase 7,
   before `close-out.sh` — never on `main`, never a push, merge, tag,
   install or release (the ship references, Dark Army's and the pack's;

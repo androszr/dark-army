@@ -1,4 +1,4 @@
-"""The compact root, the context map and the split ship workflow.
+"""The compact root, the context map and the split buildidea workflow.
 
 Static coverage and budgets for `plans/2026-09-19-ship-token-efficiency.md`:
 the old→new preservation map resolves, every reference exists and escapes
@@ -404,14 +404,14 @@ def test_a_relocation_destination_may_not_leave_the_checkout(tmp_path):
 def test_a_reference_path_or_with_entry_may_not_leave_the_checkout(tmp_path):
     root, _ = _escaping_root(tmp_path)
     for folder, refs in ((".claude", "`references/common.md` `references/plan.md` `references/implement.md`"),
-                         (".agents", "`.claude/skills/ship/references/common.md` "
-                                     "`.claude/skills/ship/references/plan.md` "
-                                     "`.claude/skills/ship/references/implement.md`")):
-        (root / folder / "skills" / "ship").mkdir(parents=True)
-        (root / folder / "skills" / "ship" / "SKILL.md").write_text(refs, encoding="utf-8")
-    (root / ".claude" / "skills" / "ship" / "references").mkdir()
+                         (".agents", "`.claude/skills/buildidea/references/common.md` "
+                                     "`.claude/skills/buildidea/references/plan.md` "
+                                     "`.claude/skills/buildidea/references/implement.md`")):
+        (root / folder / "skills" / "buildidea").mkdir(parents=True)
+        (root / folder / "skills" / "buildidea" / "SKILL.md").write_text(refs, encoding="utf-8")
+    (root / ".claude" / "skills" / "buildidea" / "references").mkdir()
     for name in ("common", "plan", "implement"):
-        (root / ".claude" / "skills" / "ship" / "references" / f"{name}.md").write_text("# r\n", encoding="utf-8")
+        (root / ".claude" / "skills" / "buildidea" / "references" / f"{name}.md").write_text("# r\n", encoding="utf-8")
     context = {"version": 1, "core": ["CLAUDE.md"], "references": {
         "a": {"path": "docs/../../x.md", "with": [], "paths": ["a/"]},
         "b": {"path": "docs/link.md", "with": ["docs/../../x.md"], "paths": ["b/"]},
@@ -481,17 +481,17 @@ def test_inventory_check_names_a_missing_baseline_and_an_oversized_root(inventor
 @pytest.mark.parametrize("profile", pack_render.PROFILES)
 def test_generated_profile_references_resolve_and_are_mirrored(profile):
     mapping = pack_render.render(profile, "xx", "fixture-project")
-    adapter = ".claude/skills/ship/SKILL.md"
+    adapter = ".claude/skills/buildidea/SKILL.md"
     text = mapping[adapter].decode("utf-8")
     for mode in ("plan", "implement"):
         refs = se.workflow_reference_set(adapter, text, mode)
-        assert refs == [".claude/skills/ship/references/common.md",
-                        f".claude/skills/ship/references/{mode}.md"], (profile, mode)
+        assert refs == [".claude/skills/buildidea/references/common.md",
+                        f".claude/skills/buildidea/references/{mode}.md"], (profile, mode)
         for ref in refs:
             assert ref in mapping, (profile, ref)
             mirrored = ref.replace(".claude/", ".agents/", 1)
             assert mapping[mirrored] == mapping[ref], (profile, ref)
-    resolved = se.resolve_rendered_workflow(mapping, ".agents/skills/ship/SKILL.md")
+    resolved = se.resolve_rendered_workflow(mapping, ".agents/skills/buildidea/SKILL.md")
     assert "{{" not in resolved
     for phrase in ("Phase 6f: blind verify", "Phase 5b: close out", "Phase 0: preconditions",
                    "## The handoff packet", "One execution table per verifier pass"):
@@ -499,20 +499,20 @@ def test_generated_profile_references_resolve_and_are_mirrored(profile):
 
 
 def test_a_rendered_adapter_that_names_a_missing_reference_is_refused():
-    mapping = {".agents/skills/ship/SKILL.md": b"read `references/common.md` then `references/plan.md`"}
+    mapping = {".agents/skills/buildidea/SKILL.md": b"read `references/common.md` then `references/plan.md`"}
     with pytest.raises(se.ShipEfficiencyError):
-        se.resolve_rendered_workflow(mapping, ".agents/skills/ship/SKILL.md", "plan")
+        se.resolve_rendered_workflow(mapping, ".agents/skills/buildidea/SKILL.md", "plan")
 
 
 def test_the_template_references_live_under_an_installer_destination():
     from dark_army_menubar import pack_install
     for name in ("common", "plan", "implement"):
         for folder in (".claude", ".agents"):
-            assert pack_install._admissible(f"{folder}/skills/ship/references/{name}.md")
+            assert pack_install._admissible(f"{folder}/skills/buildidea/references/{name}.md")
 
 
 def test_the_template_keeps_its_profile_guards_and_stage_limits():
-    template = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/ship"
+    template = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea"
     implement = (template / "references/implement.md").read_text(encoding="utf-8")
     assert "{{P}}-verifier" in implement and "{{P}}-bug-auditor" in implement
     assert "Max\n2 verify cycles" in implement or "Max 2 verify cycles" in " ".join(implement.split())

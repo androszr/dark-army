@@ -297,7 +297,7 @@ MAX_TITLE_CHARS = 200
 #: names, and both ride the SSE frame, so both are bounded here rather than at a
 #: surface — the same rule `MAX_CARDS` and `MAX_PROMPT_CHARS` live under.
 #:
-#: 12 is well past any real pipeline (`/ship` runs five). The per-entry clamp
+#: 12 is well past any real pipeline (`/buildidea` runs five). The per-entry clamp
 #: matters more than the count: a stage name is free text arriving from three
 #: different assistants, and Codex synthesises its own.
 MAX_STAGES = 12
@@ -843,8 +843,8 @@ MAX_PRIORITY = 100
 PRIORITY_REFUSAL = "priority must be a whole number from 0 to 100, or empty"
 
 #: The card's kind. `''` is a build card — the default, and the only value
-#: published for one; the word `"ship"` is accepted on write and stored as
-#: `''` so neither client ever has to compare against it. `"scout"` is an
+#: published for one; the words `"buildidea"` and `"ship"` (the skill's name
+#: before 28 Nov 2026) are accepted on write and stored as `''` so neither client ever has to compare against it. `"scout"` is an
 #: investigation ending in a report.
 KIND_SCOUT = "scout"
 KINDS = ("", "scout")
@@ -861,11 +861,11 @@ REPORT_MALFORMED_REFUSAL = "that report is not in the scout shape — "
 
 
 def normalise_kind(value) -> tuple:
-    """`(stored_value, refusal)`. `''` / `"ship"` store as `''`; `"scout"`
+    """`(stored_value, refusal)`. `''` / `"buildidea"` / `"ship"` store as `''`; `"scout"`
     stores as `"scout"`; anything else is refused in `KIND_REFUSAL`'s words.
     """
     text = str(value if value is not None else "").strip().lower()
-    if text in ("", "ship"):
+    if text in ("", "buildidea", "ship"):
         return "", ""
     if text == KIND_SCOUT:
         return KIND_SCOUT, ""
@@ -3188,7 +3188,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         `.md`, size) is the daemon's job — the store does not touch the disk.
 
         `session_id` is recorded onto `refine_session_id` when the caller has
-        one, so a hand-run `/ship` that filed the card and attaches in the same
+        one, so a hand-run `/buildidea` that filed the card and attaches in the same
         breath leaves the same audit trail a dispatched refinement does.
         """
         current = self.get(card_id)

@@ -119,7 +119,7 @@ async def test_start_cards_opens_one_terminal_and_marks_the_rest_waiting(
     argv = opened[0]["argv"]
     assert argv[1:3] == ["--name", name]
     prompt = opened[0]["argv"][-1]
-    assert prompt.startswith("/ship batch: implement")
+    assert prompt.startswith("/buildidea batch: implement")
     for k in (1, 2, 3):
         assert f"## Card {k} of 3" in prompt
     assert prompt.count("Plan: ") == 3
@@ -471,7 +471,7 @@ async def test_snapshot_batch_key_is_working_waiting_or_absent(
 @pytest.mark.asyncio
 async def test_single_start_argv_and_update_are_byte_identical(
         daemon, project, monkeypatch):
-    """The golden: `Plan: <path>` first, `/ship implement`, the six update
+    """The golden: `Plan: <path>` first, `/buildidea implement`, the six update
     keys, no batch mark — exactly what a Start wrote before batches."""
     d, store = daemon
     opened: list = []
@@ -492,7 +492,7 @@ async def test_single_start_argv_and_update_are_byte_identical(
     assert opened[0]["name"] == "alone"
     assert opened[0]["argv"][-1] == (
         f"Plan: {plan}\n\n"
-        f"Read that plan first, then run: /ship implement {plan}\n"
+        f"Read that plan first, then run: /buildidea implement {plan}\n"
         "The plan carries its own acceptance criteria — implement it, "
         "do not re-plan it.")
     dispatch_writes = [w for w in writes if w[1].get("link_state")

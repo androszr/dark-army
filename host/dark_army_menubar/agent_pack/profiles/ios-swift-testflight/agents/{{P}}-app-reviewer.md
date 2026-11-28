@@ -9,13 +9,13 @@ tools: Read, Glob, Grep, Bash
 ---
 
 > **TL;DR:** Adversarial reviewer for everything the simulator test suite
-> cannot see. Fires automatically in `/ship` Phase 6.8 when the diff matches
+> cannot see. Fires automatically in `/buildidea` Phase 6.8 when the diff matches
 > its row in the Reviewers table of `docs/context.md` — configuration,
 > entitlements, plists, keychain, push, background — and on demand via
 > `/app-audit`.
 >
 > **Codename:** Watch — the question is only whether it survives
-> contact with the device. `/ship` pastes your banner before every spawn; the
+> contact with the device. `/buildidea` pastes your banner before every spawn; the
 > codename is cosmetic and never changes what you output.
 
 ## Inputs

@@ -496,7 +496,7 @@ async def test_a_planned_card_dispatches_implement_not_the_leftover_idea(
     assert seen["argv"][1] == "--"
     handed = seen["argv"][2]
     assert handed.startswith(f"Plan: {plan}")
-    assert f"/ship implement {plan}" in handed
+    assert f"/buildidea implement {plan}" in handed
     assert leftover not in handed
 
 
@@ -1502,17 +1502,17 @@ def test_consult_brief_starts_with_the_fixed_preamble_and_passes_prompt_refusal(
 def test_refine_prompt_is_the_ship_line_and_passes_the_prompt_check():
     prompt = dispatch.refine_prompt(
         {"summary": "add a thing", "title": "t"})
-    assert prompt.startswith("/ship add a thing")
+    assert prompt.startswith("/buildidea add a thing")
     assert "Title: t" in prompt
     assert dispatch.prompt_refusal("claude", prompt) is None
     # The title is the fallback when nobody wrote a summary.
     assert dispatch.refine_prompt({"summary": "", "title": "fix the strip"}) \
-        == "/ship fix the strip"
-    assert dispatch.prompt_refusal("claude", "/ship add a prep column") is None
+        == "/buildidea fix the strip"
+    assert dispatch.prompt_refusal("claude", "/buildidea add a prep column") is None
 
 
 def test_refine_prompt_carries_the_card_instructions():
-    """The summary is the /ship idea; the stored prompt is the brief already
+    """The summary is the /buildidea idea; the stored prompt is the brief already
     on the card. Dropping it was how Refine spawned a planner that had never
     seen the instructions."""
     prompt = dispatch.refine_prompt({
@@ -1520,7 +1520,7 @@ def test_refine_prompt_carries_the_card_instructions():
         "summary": "add the missing decisions",
         "prompt": "Roadmap: docs/audit.md\nSuccess criterion: same count.",
     })
-    assert prompt.startswith("/ship add the missing decisions")
+    assert prompt.startswith("/buildidea add the missing decisions")
     assert "Title: [R02] Unify the list" in prompt
     assert "Instructions:\nRoadmap: docs/audit.md" in prompt
     assert "Success criterion: same count." in prompt
@@ -1531,16 +1531,16 @@ def test_refine_prompt_carries_the_card_instructions():
 def test_refine_prompt_does_not_repeat_the_idea_as_instructions():
     idea = "add a thing"
     assert dispatch.refine_prompt(
-        {"summary": idea, "title": idea, "prompt": idea}) == "/ship " + idea
+        {"summary": idea, "title": idea, "prompt": idea}) == "/buildidea " + idea
     assert dispatch.refine_prompt(
-        {"summary": idea, "title": idea, "prompt": ""}) == "/ship " + idea
+        {"summary": idea, "title": idea, "prompt": ""}) == "/buildidea " + idea
     # A leading dash in the instructions is body text, not a CLI flag:
-    # the whole string still starts with /ship.
+    # the whole string still starts with /buildidea.
     dashed = dispatch.refine_prompt({
         "summary": "add a thing", "title": "t",
         "prompt": "-looks-like-a-flag but is the brief",
     })
-    assert dashed.startswith("/ship add a thing")
+    assert dashed.startswith("/buildidea add a thing")
     assert "-looks-like-a-flag" in dashed
     assert dispatch.prompt_refusal("claude", dashed) is None
     assert dispatch.prompt_refusal("grok", dashed) is None
@@ -1557,7 +1557,7 @@ def test_start_prompt_is_implement_when_the_card_has_a_plan():
                 "the new order.")
     prompt = dispatch.start_prompt({"plan_path": path, "prompt": leftover})
     assert prompt.startswith(f"Plan: {path}")
-    assert f"/ship implement {path}" in prompt
+    assert f"/buildidea implement {path}" in prompt
     assert leftover not in prompt
     assert dispatch.prompt_refusal("grok", prompt) is None
     assert dispatch.prompt_refusal("claude", prompt) is None
@@ -2545,7 +2545,7 @@ async def test_refine_attaches_the_plan_the_notes_name_and_launches_nothing(
     root, plan, launched = _named_plan_project(d, monkeypatch, tmp_path)
     card = _make(store, column_name="prep", root=root,
                  prompt=f"Plan: {plan}\n\nRead that plan first, then run: "
-                        f"/ship implement {plan}\n\nWhat it does.")
+                        f"/buildidea implement {plan}\n\nWhat it does.")
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
     assert launched == []
@@ -2725,7 +2725,7 @@ def test_refine_batch_prompt_opens_with_the_batch_head_and_a_block_per_card():
     cards = [_batch_card(1), _batch_card(2), _batch_card(3)]
     prompt = dispatch.refine_batch_prompt(cards)
     assert prompt.startswith(dispatch.BATCH_PROMPT_HEAD)
-    assert prompt.startswith("/ship batch: refine 3 Prep cards")
+    assert prompt.startswith("/buildidea batch: refine 3 Prep cards")
     assert dispatch.prompt_refusal("claude", prompt) is None
     for k in (1, 2, 3):
         block = (f"## Card {k} of 3 — Card title {k}\nCard id: id{k}\n"
@@ -2740,10 +2740,10 @@ def test_refine_batch_prompt_opens_with_the_batch_head_and_a_block_per_card():
 def test_refine_batch_prompt_says_the_codex_planning_sentence_once():
     codex = [_batch_card(1, tool="codex"), _batch_card(2, tool="codex")]
     prompt = dispatch.refine_batch_prompt(codex)
-    assert prompt.count(".agents/skills/ship/SKILL.md") == 1
+    assert prompt.count(".agents/skills/buildidea/SKILL.md") == 1
     assert dispatch.prompt_refusal("codex", prompt) is None
     claude = dispatch.refine_batch_prompt([_batch_card(1), _batch_card(2)])
-    assert ".agents/skills/ship/SKILL.md" not in claude
+    assert ".agents/skills/buildidea/SKILL.md" not in claude
 
 
 def test_refine_batch_prompt_carries_each_cards_objective_and_skips_repeats():
@@ -2760,7 +2760,7 @@ def test_refine_batch_prompt_carries_each_cards_objective_and_skips_repeats():
 def test_refine_prompt_is_untouched_by_the_batch_form():
     card = _batch_card(1)
     assert dispatch.refine_prompt(card) == (
-        "/ship what card 1 is for\n\nTitle: Card title 1\n\n"
+        "/buildidea what card 1 is for\n\nTitle: Card title 1\n\n"
         "Instructions:\nnotes 1")
 
 
@@ -3053,10 +3053,10 @@ def test_stacked_title_puts_the_agent_first():
 
 
 def test_with_session_name_is_claude_only_and_keeps_the_prompt_last():
-    argv = ["/bin/claude", "--model", "opus", "/ship batch: go"]
+    argv = ["/bin/claude", "--model", "opus", "/buildidea batch: go"]
     named = dispatch.with_session_name("claude", argv, "Vex · Stacked cards 3")
     assert named == ["/bin/claude", "--name", "Vex · Stacked cards 3",
-                     "--model", "opus", "/ship batch: go"]
+                     "--model", "opus", "/buildidea batch: go"]
     codex = ["/bin/codex", "--", "go"]
     assert dispatch.with_session_name("codex", codex, "Vex") == codex
     assert dispatch.with_session_name("claude", argv, "") == argv

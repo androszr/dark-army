@@ -1,7 +1,7 @@
 """The objective a person typed on the card is carried into the work.
 
 Two halves. `dispatch.objective_block` is the pure seam the daemon appends to
-every Start and Refine prompt; the rest is source pins over the ship skill,
+every Start and Refine prompt; the rest is source pins over the buildidea skill,
 its two mirrors, the four briefs and their agent-pack templates — the
 documents that tell the planner to answer the criterion, the verifier to
 report against it without gating on it, and the closing note to say how the
@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "host" / "dark_army_menubar" / "agent_pack" / "template"
 
 SKILLS = (
-    ROOT / ".claude" / "skills" / "ship" / "SKILL.md",
-    ROOT / ".agents" / "skills" / "ship" / "SKILL.md",
-    TEMPLATE / ".claude" / "skills" / "ship" / "SKILL.md",
+    ROOT / ".claude" / "skills" / "buildidea" / "SKILL.md",
+    ROOT / ".agents" / "skills" / "buildidea" / "SKILL.md",
+    TEMPLATE / ".claude" / "skills" / "buildidea" / "SKILL.md",
 )
 PLANNERS = (
     ROOT / ".claude" / "agents" / "bc-planner.md",
@@ -39,9 +39,9 @@ def _read(path: Path) -> str:
     assert path.is_file(), f"missing file: {path}"
     text = path.read_text(encoding="utf-8")
     if path.name == "SKILL.md":
-        # A ship adapter loads its references; pin the resolved text.
+        # A buildidea adapter loads its references; pin the resolved text.
         for name in ("common", "plan", "implement"):
-            reference = ROOT / ".claude" / "skills" / "ship" / "references" / f"{name}.md"
+            reference = ROOT / ".claude" / "skills" / "buildidea" / "references" / f"{name}.md"
             if path.is_relative_to(TEMPLATE):
                 reference = path.parent / "references" / f"{name}.md"
             assert reference.is_file(), f"missing reference: {reference}"

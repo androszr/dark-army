@@ -23,12 +23,12 @@ _spec = importlib.util.spec_from_file_location(
 ship_efficiency = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ship_efficiency)
 
-ADAPTERS = {'.claude': '.claude/skills/ship/SKILL.md',
-            '.agents': '.agents/skills/ship/SKILL.md'}
-LOCAL_REFERENCES = ('.claude/skills/ship/references/common.md',
-                    '.claude/skills/ship/references/plan.md',
-                    '.claude/skills/ship/references/implement.md')
-#: `/ship scout` is an alias: ship's scout mode loads the scout skill's own
+ADAPTERS = {'.claude': '.claude/skills/buildidea/SKILL.md',
+            '.agents': '.agents/skills/buildidea/SKILL.md'}
+LOCAL_REFERENCES = ('.claude/skills/buildidea/references/common.md',
+                    '.claude/skills/buildidea/references/plan.md',
+                    '.claude/skills/buildidea/references/implement.md')
+#: `/buildidea scout` is an alias: ship's scout mode loads the scout skill's own
 #: adapter, which carries its reference and checker beside it.
 SCOUT_SKILL = '.claude/skills/scout/SKILL.md'
 SCOUT_REFERENCE = '.claude/skills/scout/references/scout.md'
@@ -44,15 +44,15 @@ def workflows():
         yield provider, resolved(provider)
     for profile in ('web', 'ios', 'both'):
         rendered = pack_render.render(profile, 'xx', 'fixture-project')
-        assert rendered['.agents/skills/ship/SKILL.md'] == rendered['.claude/skills/ship/SKILL.md']
+        assert rendered['.agents/skills/buildidea/SKILL.md'] == rendered['.claude/skills/buildidea/SKILL.md']
         for reference in ('common', 'plan', 'implement'):
-            assert rendered[f'.agents/skills/ship/references/{reference}.md'] == \
-                rendered[f'.claude/skills/ship/references/{reference}.md']
+            assert rendered[f'.agents/skills/buildidea/references/{reference}.md'] == \
+                rendered[f'.claude/skills/buildidea/references/{reference}.md']
         for name in ('SKILL.md', 'references/scout.md', 'scout_check.py'):
             assert rendered[f'.agents/skills/scout/{name}'] == \
                 rendered[f'.claude/skills/scout/{name}']
         yield profile, ship_efficiency.resolve_rendered_workflow(
-            rendered, '.agents/skills/ship/SKILL.md')
+            rendered, '.agents/skills/buildidea/SKILL.md')
 
 
 def test_both_local_adapters_load_the_same_references_per_mode():
@@ -63,15 +63,15 @@ def test_both_local_adapters_load_the_same_references_per_mode():
         for mode in ('plan', 'implement'):
             refs = ship_efficiency.workflow_reference_set(adapter, text, mode)
             assert refs == [LOCAL_REFERENCES[0],
-                            f'.claude/skills/ship/references/{mode}.md'], (provider, mode)
+                            f'.claude/skills/buildidea/references/{mode}.md'], (provider, mode)
         refs = ship_efficiency.workflow_reference_set(adapter, text, 'scout')
         assert refs == [SCOUT_SKILL], provider
-        assert '`/ship scout <brief>` is an alias' in text, provider
+        assert '`/buildidea scout <brief>` is an alias' in text, provider
         for reference in LOCAL_REFERENCES + (SCOUT_SKILL, SCOUT_REFERENCE):
             assert (ROOT / reference).is_file()
     # The old scout mode files moved into the scout skill.
-    assert not (ROOT / '.claude/skills/ship/references/scout.md').exists()
-    assert not (ROOT / '.claude/skills/ship/scout_check.py').exists()
+    assert not (ROOT / '.claude/skills/buildidea/references/scout.md').exists()
+    assert not (ROOT / '.claude/skills/buildidea/scout_check.py').exists()
     # Codex has its own scout adapter pointing at the shared reference.
     codex = (ROOT / '.agents/skills/scout/SKILL.md').read_text()
     assert SCOUT_REFERENCE in codex
@@ -85,11 +85,11 @@ def test_both_local_adapters_load_the_same_references_per_mode():
 def test_every_local_reference_is_shared_not_copied():
     """The Codex adapter points at the Claude directory's references rather
     than carrying a second copy that could drift."""
-    assert not (ROOT / '.agents/skills/ship/references').exists()
+    assert not (ROOT / '.agents/skills/buildidea/references').exists()
 
 
 def test_codex_board_tool_list_matches_registered_surface():
-    text = (ROOT / '.agents/skills/ship/SKILL.md').read_text()
+    text = (ROOT / '.agents/skills/buildidea/SKILL.md').read_text()
     board = text.split('- **The board:**', 1)[1].split('- **Closing out:**', 1)[0]
     assert "Codex's restricted board MCP exposes" in board
     for tool in ('dark_army_add_card', 'dark_army_attach_plan',
@@ -133,7 +133,7 @@ def test_P07_P09_P11_modes_progress_and_honest_completion(name, text):
 
 def test_local_question_templates_do_not_require_a_provider_tool():
     for provider in ('.agents', '.claude'):
-        text = (ROOT / provider / 'skills/ship/templates/questions.md').read_text()
+        text = (ROOT / provider / 'skills/buildidea/templates/questions.md').read_text()
         assert 'AskUserQuestion' not in text
         assert 'zero questions is valid' in text
         assert 'SKILL.md' in text

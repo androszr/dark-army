@@ -85,8 +85,8 @@ def test_an_installed_copy_without_the_plan_marker_is_not_handed_the_job(
 def test_the_plan_reference_ends_on_the_plan_close():
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
-    for ref in (root / ".claude/skills/ship/references/plan.md",
-                root / "host/dark_army_menubar/agent_pack/template/.claude/skills/ship/references/plan.md"):
+    for ref in (root / ".claude/skills/buildidea/references/plan.md",
+                root / "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/references/plan.md"):
         text = ref.read_text()
         phase = text.split("## Phase 5b: close out", 1)[1]
         assert "close-out.sh --plan" in phase, ref

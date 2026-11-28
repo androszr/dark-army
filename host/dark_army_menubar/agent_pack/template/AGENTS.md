@@ -40,7 +40,7 @@ blocked, finish the other four and name the blocker in one sentence.
 
 ---
 
-These govern everything below. The one standing exception is `/ship`: invoking
+These govern everything below. The one standing exception is `/buildidea`: invoking
 it is itself a request for a planning interview, so its questions are not
 "asking" in the sense of rule 1.
 
@@ -54,13 +54,13 @@ brief names a gate command; they all read the table.
 
 An explicit request to work directly or avoid skills overrides the default
 below. A spawned specialist executes its assigned brief and returns to its
-coordinator; it does not start `/ship`, file cards or spawn the crew. Complete
+coordinator; it does not start `/buildidea`, file cards or spawn the crew. Complete
 instructions already present in the current context count as read; read only
 missing or changed content. Follow linked contracts when the task reaches
 their subject, not every link transitively.
 
-**Any request for a change to this codebase goes through `/ship`, whether or not
-the word `/ship` is typed.** "Add X", "fix Y", "can we make Z faster" — all of
+**Any request for a change to this codebase goes through `/buildidea`, whether or not
+the word `/buildidea` is typed.** "Add X", "fix Y", "can we make Z faster" — all of
 it. Ask what you genuinely need to ask, write the plan, file it on Dark Army's Kanban
 board as a Backlog card, and close out with `close-out.sh --plan`. Then stop.
 
@@ -69,7 +69,7 @@ effect:
 
 - **Do not implement in the same breath as planning.** The card is the handoff.
   It is picked up by a human pressing Start, which dispatches a fresh session
-  into `/ship implement <plan path>` with a context holding the plan and nothing
+  into `/buildidea implement <plan path>` with a context holding the plan and nothing
   else.
 - **Do not end the turn on "shall I build it?"** A turn that ends in a question
   puts the session under Dark Army's *Needs you*, and a written plan is not an
@@ -77,7 +77,7 @@ effect:
   `<!-- bob-tldr -->` and no `<!-- bob-actions -->` on that last message; both
   of them mean "somebody is waiting on you", and nobody is.
 - **Close out** — a plan run's last act is
-  `bash .claude/skills/ship/close-out.sh --plan`, which closes its own tab.
+  `bash .claude/skills/buildidea/close-out.sh --plan`, which closes its own tab.
   Bare, the script closes nothing and prints one line; end a scout run's
   last message with it (an implement run ends on its `## Work done` report).
   The person closes those tabs; run it with `--close` only when they ask.
@@ -93,8 +93,8 @@ any of this.
 
 | Skill | What it does | Ends with |
 |---|---|---|
-| `/ship <idea>` | interview → plan → preflight → Backlog card → `--plan` close-out | a card, no question |
-| `/ship implement <plan>` | implement → blind verify → bug scan → domain review → handoff | the `## Work done` report |
+| `/buildidea <idea>` | interview → plan → preflight → Backlog card → `--plan` close-out | a card, no question |
+| `/buildidea implement <plan>` | implement → blind verify → bug scan → domain review → handoff | the `## Work done` report |
 | `/review [sha \| #pr \| branch]` | graph-aware graded review in plain language | a verdict, offered cards |
 | `/security-audit [scope]` | Cloudflare's audit — guidance by default, six phases on an explicit full-audit request; Dark Army's rules in the skill's `SKILL.md` | findings, offered cards |
 {{SKILL_ROWS}}

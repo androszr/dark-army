@@ -8,7 +8,7 @@
 <!-- ship-efficiency: claim key=shunt value=unmeasured -->
 
 What the *ship token efficiency* plan changed about how much a
-`/ship` run makes its agents read, what was measured, what was **not**, and
+`/buildidea` run makes its agents read, what was measured, what was **not**, and
 the map that proves nothing was lost on the way. `python3
 tools/ship_efficiency.py` computes every figure here from files on disk; it
 launches no agent and executes no recorded command. **Static counts,
@@ -27,9 +27,9 @@ sections below.**
   union of what a plan's surfaces select, what every changed path selects and
   the cross-cutting additions; an unknown surface, an unmapped path or an
   empty scope selects every reference. Uncertainty never selects less.
-- **The ship workflow is written once.** `.claude/skills/ship/SKILL.md` and
-  `.agents/skills/ship/SKILL.md` are thin adapters; the workflow is
-  `.claude/skills/ship/references/common.md`, `plan.md` and `implement.md`.
+- **The buildidea workflow is written once.** `.claude/skills/buildidea/SKILL.md` and
+  `.agents/skills/buildidea/SKILL.md` are thin adapters; the workflow is
+  `.claude/skills/buildidea/references/common.md`, `plan.md` and `implement.md`.
   Plan mode loads common + plan, implement mode common + implement, and a
   change of mode loads the other reference. The generic agent pack has the
   same split under its template, rendered and mirrored by the existing pipeline.
@@ -79,10 +79,10 @@ what holds the floor.
 |---|---:|---:|
 | `CLAUDE.md` | 140,021 | 23,429 |
 | `AGENTS.md` | 7,232 | 9,038 |
-| `.claude/skills/ship/SKILL.md` (adapter) | 39,848 | 6,867 |
-| `.claude/skills/ship/references/common.md` | — | 13,956 |
-| `.claude/skills/ship/references/plan.md` | — | 15,206 |
-| `.claude/skills/ship/references/implement.md` | — | 29,445 |
+| `.claude/skills/buildidea/SKILL.md` (adapter) | 39,848 | 6,867 |
+| `.claude/skills/buildidea/references/common.md` | — | 13,956 |
+| `.claude/skills/buildidea/references/plan.md` | — | 15,206 |
+| `.claude/skills/buildidea/references/implement.md` | — | 29,445 |
 | `docs/context-host.md` | — | 54,627 |
 | `docs/context-panel.md` | — | 41,482 |
 | `docs/context-development.md` | — | 9,781 |
@@ -322,7 +322,7 @@ from the files and fail on any paragraph that has no home.
 
 **The baseline is the saved pre-ship copy of the file, and nothing else.**
 The fixture is written by `tools/ship_efficiency.py baseline-paragraphs` from
-the copy of `CLAUDE.md` the ship run saved before it began (the working tree's
+the copy of `CLAUDE.md` the buildidea run saved before it began (the working tree's
 file, `HEAD 5f02fd9` plus the uncommitted edits then present, 140,021 bytes).
 `HEAD` with the pre-ship patch reapplied by hand does not reproduce those
 bytes (it yields 140,055), and an earlier fixture built that way disagreed
@@ -360,8 +360,8 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `ae654eeeee34` | Both card verbs ask for a summary besi | `docs/context-host.md` | 218 → 219 |
 | `4e8667646457` | Everything waiting on a person is one list | `docs/context-panel.md` | 200 → 254 |
 | `624fde40351a` | The daemon acts on a session in exactly three places | `docs/context-host.md` (the phone leg is filtered, gated and held, 22 Sep 2026) | 83 → 134 |
-| `70a13ec1fd8e` | Close out afterwards — `bash .claude/skills/ship/close-out.sh` | `CLAUDE.md` (retained, edited in place: leaves the terminal open) | 178 → 138 |
-| `9ca0c1ed7e6a` | Any request for a change to this codebase goes through `/ship` | `CLAUDE.md` (retained, edited in place: leave the terminal for the person) | 61 → 64 |
+| `70a13ec1fd8e` | Close out afterwards — `bash .claude/skills/buildidea/close-out.sh` | `CLAUDE.md` (retained, edited in place: leaves the terminal open) | 178 → 138 |
+| `9ca0c1ed7e6a` | Any request for a change to this codebase goes through `/buildidea` | `CLAUDE.md` (retained, edited in place: leave the terminal for the person) | 61 → 64 |
 | `d2fdb422a543` | And a way to finish reading. `WrapUpBar` closes the terminal tab | `docs/context-panel.md` (close-out posts `close_terminal` only under `--close`) | 267 → 269 |
 | `6611c6b0b977` | ```bash # Python tests (host daemon) cd host && .venv/bin/pytest -v | `docs/context-development.md` (the parallel full-suite line, 21 Sep 2026) | 23 → 57 |
 | `6640b9eb9f83` | `board.py` — the Kanban store, and the writer rings | `docs/context-board.md` | 125 → 125 |
@@ -447,8 +447,8 @@ against the tree on that date; the digests are the bound, the counts a reading.
 {
  "exceptions": {
   "9d240e931e6b": {
-   "replacement": "CLAUDE.md, '## Key Constraints', '**Menu-bar width**: `STRIP_BUDGET_PT` (310pt)'",
-   "why": "The strip budget went from 300pt to 310pt on 25 Sep 2026 when a three-digit to-do count measured 300.2pt and the ladder dropped the Codex cluster; the figure is inside the paragraph's recorded opening, so the opening could not stay '(300pt)'. The rest of the paragraph is unchanged."
+   "replacement": "CLAUDE.md, '## Universal invariants', '**The menu-bar strip measures itself** against `STRIP_BUDGET_PT` (310pt)'",
+   "why": "The strip budget went from 300pt to 310pt on 25 Sep 2026 when a three-digit to-do count measured 300.2pt and the ladder dropped the Codex cluster; the figure is inside the paragraph's recorded opening, so the opening could not stay '(300pt)'. On 28 Nov 2026 the Key Constraints bullet was removed: the universal invariant states the same budget and spacer rule, and the ladder is docs/menubar-strip-contract.md's; the bytes paid for the skill's rename to /buildidea."
   },
   "413b39a0ca65": {
    "replacement": "docs/context-host.md, 'Eight tools, the only inbound verbs here'",
@@ -725,7 +725,7 @@ What changed, and what it measured:
   loadfile` keeps a file's tests on one worker: **2:43 across eight
   workers, 9,166 passed**, the longest single test now the phone's
   parse-all at 26 s.
-- **`.claude/skills/ship/gate.sh`** — `snapshot`, `dispatch`, `run`,
+- **`.claude/skills/buildidea/gate.sh`** — `snapshot`, `dispatch`, `run`,
   `baseline`, `classify`, `lane`, `digest` — is the one copy of the ledger
   row, the budget and same-failure stops (exit 3 and 4), the text-only
   Phase 0 patch (binaries excluded so a dirty `.vsix` cannot poison

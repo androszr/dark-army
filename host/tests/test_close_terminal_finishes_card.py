@@ -1,7 +1,7 @@
 """A person's press on Close terminal finishes that session's board card.
 
 The discriminator is a payload field, `by_person`, and never the action name:
-`.claude/skills/ship/close-out.sh --close` posts the *same* `close_terminal`
+`.claude/skills/buildidea/close-out.sh --close` posts the *same* `close_terminal`
 action when the person asks an agent in words to close its own tab. Keying
 the Done move off the action would finish a card on every such request —
 which, since most such turns already closed their card, would look fine in

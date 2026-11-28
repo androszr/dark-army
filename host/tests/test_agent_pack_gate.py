@@ -1,4 +1,4 @@
-"""The pack's generic gate helper — `template/.claude/skills/ship/gate.sh`.
+"""The pack's generic gate helper — `template/.claude/skills/buildidea/gate.sh`.
 
 The local `gate.sh` (`test_ship_gate.py`) knows pytest and this repo's
 layout; the pack's copy must not: the Identity table's command is passed to
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-GATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/ship/gate.sh"
+GATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/gate.sh"
 
 RUNNER = """#!/bin/bash
 # A fake test runner: every id named in `$FAIL_IDS` (space separated) fails.
@@ -204,8 +204,8 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
     template = ROOT / "host/dark_army_menubar/agent_pack/template"
     implementer = (template / ".claude/agents/{{P}}-implementer.md").read_text()
     verifier = (template / ".claude/agents/{{P}}-verifier.md").read_text()
-    implement = (template / ".claude/skills/ship/references/implement.md").read_text()
-    adapter = (template / ".claude/skills/ship/SKILL.md").read_text()
+    implement = (template / ".claude/skills/buildidea/references/implement.md").read_text()
+    adapter = (template / ".claude/skills/buildidea/SKILL.md").read_text()
     settings = (template / ".claude/settings.json").read_text()
     for text in (implementer, verifier):
         assert "gate.sh classify" in text
@@ -222,7 +222,7 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
     assert "gate.sh dispatch <n>" in implement
     assert "printf" not in implement and "grep -qE" not in implement
     assert "gate.sh" in adapter
-    assert '"Bash(bash .claude/skills/ship/gate.sh:*)"' in settings
+    assert '"Bash(bash .claude/skills/buildidea/gate.sh:*)"' in settings
 
 
 # --- dead worktree registrations ---------------------------------------------------

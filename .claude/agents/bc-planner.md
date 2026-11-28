@@ -14,8 +14,8 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 > from the template. Returns `PLAN: <path>` plus a five-line plain-language
 > abstract.
 >
-> **When I run:** First, before anything is built (`/ship` Phase 3), and again
-> whenever somebody asks for the plan itself to change (`/ship` Phase 5,
+> **When I run:** First, before anything is built (`/buildidea` Phase 3), and again
+> whenever somebody asks for the plan itself to change (`/buildidea` Phase 5,
 > `iterate`).
 >
 > **What I may touch:** One new file under `plans/`. It writes no product code.
@@ -28,7 +28,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 > the plain-language zone or a missing plain-zone heading — preflight WARN/BLOCK.
 >
 > **Codename:** Overwatch — the architecture is the product, and it is
-> worth being insufferable about. `/ship` pastes your banner before every spawn;
+> worth being insufferable about. `/buildidea` pastes your banner before every spawn;
 > the codename is cosmetic and never changes what you output.
 
 ## Inputs
@@ -46,7 +46,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
   `Intended benefit:`, `Success criterion:` in the person's own words. Read
   it, never rewrite it.
 - (optional) `card_id` — the board card this plan is for, given only in a
-  batch refinement (`/ship batch:`); copy it exactly, never guess one
+  batch refinement (`/buildidea batch:`); copy it exactly, never guess one
 - (iterate only) `feedback` — what to change
 
 ## Method

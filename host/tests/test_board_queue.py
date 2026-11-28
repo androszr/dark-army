@@ -634,7 +634,7 @@ async def test_a_queued_card_whose_plan_vanished_leaves_the_queue(
     file that has gone. A queued card is a confirmed card and the drain asks
     no confirmation again, but this is not a confirmation — there is nothing
     to hand the assistant, and `dispatch.start_prompt` would otherwise build
-    `/ship implement <missing path>`. So the card leaves the queue with the
+    `/buildidea implement <missing path>`. So the card leaves the queue with the
     "no plan yet" note, exactly as before."""
     d, store = daemon
     opened: list = []

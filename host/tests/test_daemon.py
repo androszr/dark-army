@@ -989,7 +989,7 @@ async def test_create_card_keeps_an_explicit_workflow_authoritative(tmp_path):
         card, detail = await daemon.create_card({
             "title": "explicit",
             "root": str(root),
-            "prompt": "/ship implement plans/work.md",
+            "prompt": "/buildidea implement plans/work.md",
             "workflow": ["only-this", "then-that"],
         })
         assert card is not None, detail
@@ -1031,7 +1031,7 @@ def test_startup_backfill_repairs_all_projects_before_the_first_snapshot(tmp_pat
             "title": "S0 Grok playtest",
             "project": "finance-demo",
             "root": roots[-1],
-            "prompt": "Try Grok; mention /ship only as a contingency later.",
+            "prompt": "Try Grok; mention /buildidea only as a contingency later.",
             "tool": "grok",
             "column_name": "in_progress",
         })

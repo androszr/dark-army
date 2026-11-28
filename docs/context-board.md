@@ -18,7 +18,7 @@ phone's board — and always on the conservative fallback
 
 - **Refine** (a Prep card) → `refine_card` → `dispatch.spawn_local` or
   `dispatch.spawn`, on the `board_own_terminal` preference alone (no per-press
-  HERE on this verb) (the card's named assistant, `/ship <idea>`). The card *stays in Prep* under `refine_state` /
+  HERE on this verb) (the card's named assistant, `/buildidea <idea>`). The card *stays in Prep* under `refine_state` /
   `refine_session_id`, never `session_id` / `link_state`, until that session's
   `dark_army_attach_plan` → `attach_plan_by_session` → `BoardStore.attach_plan`: one
   WHERE-guarded UPDATE that writes `plan_path`, moves the card to Backlog and
@@ -44,7 +44,7 @@ investigation ending in a report, never code. Its Prep primary is START
 because it has no plan to refine; `_plan_gate_refusal` returns `""` on a
 scout as its first rung, so Start from Prep is not asked "this card has no
 plan yet". `dispatch.start_prompt` returns `scout_prompt` (`/scout <idea>`,
-the scout skill; `/ship scout` is its alias) before the `plan_path` branch. The running scout attaches its
+the scout skill; `/buildidea scout` is its alias) before the `plan_path` branch. The running scout attaches its
 report through `dark_army_attach_report` → `attach_report_by_session` →
 `BoardStore.attach_report` (WHERE-guarded, the card stays In progress) and
 closes with `dark_army_close_card`. `scout_prompt` leads with the summary, or
@@ -97,7 +97,7 @@ refinement's own is still closing. `start_when_planned_supported` on
 **Several Prep cards may be refined by one press** (25 Sep 2026):
 `board_refine_batch` (on both phone tuples behind `refine_batch_supported`;
 the phone's Prep select mode is `docs/phone-contract.md`'s) → `refine_cards` runs every Refine
-guard per card, then one spawn with a `/ship batch:` prompt. Each card is
+guard per card, then one spawn with a `/buildidea batch:` prompt. Each card is
 marked `dispatching` with a shared `batch_id` / `batch_rank` (v27, ring 2,
 the pair the batch-implement sibling reuses beside `link_state`), which
 `_launch_inflight` counts as one launch; all bind to the one session. Each
@@ -109,7 +109,7 @@ card of the batch, and its origin stamp names the first card. Long form:
 **Several Backlog cards may be built by one press** (25 Sep 2026):
 `board_start_batch` (on both phone tuples behind `start_batch_supported`; the phone's Backlog select mode is `docs/phone-contract.md`'s) → `start_cards` runs every Start rung
 per card, skips and names a failure, refuses a full project, and spawns one
-`/ship batch: implement` session bound to the first card; the rest wait in
+`/buildidea batch: implement` session bound to the first card; the rest wait in
 Backlog with `batch_id` / `batch_rank` and refuse a single Start. The
 session binds **one card at a time** — one claim, not re-bought, so a
 person's Start may land between two members — and moves on with
@@ -234,7 +234,7 @@ past, that gate at the press; `queued` itself is the record of the answer, and
 would be a second truth that outlives `board_unqueue` / `board_reset`). The
 one rung that survives a replay is a `plan_path` naming a file that has gone:
 that still dequeues with `PLAN_GATE_REFUSAL`, because `dispatch.start_prompt`
-would otherwise build `/ship implement <missing path>`. A person's press,
+would otherwise build `/buildidea implement <missing path>`. A person's press,
 `start_project` and `_auto_start_after_refine` all still ask. **The board is
 the one place a card is drawn on the Mac**: the rail's pipeline band and
 Backlog tab are gone;
@@ -285,8 +285,8 @@ never from the prior conversation.
 
 | Field | Complete when | Written by | Reaches Refine | Reaches Start |
 |---|---|---|---|---|
-| `title` | names the change in words, not a stub | a person, Prepare's `TITLE:`, `dark_army_add_card` | yes (`Title:` line, or the `/ship` line with no summary) | scout only (`Title:` line) |
-| `summary` | plain words, not the title repeated | a person, Prepare's `SUMMARY:`, `dark_army_add_card` | yes (the `/ship` line) | scout only (the `/scout` line or `Brief:`) |
+| `title` | names the change in words, not a stub | a person, Prepare's `TITLE:`, `dark_army_add_card` | yes (`Title:` line, or the `/buildidea` line with no summary) | scout only (`Title:` line) |
+| `summary` | plain words, not the title repeated | a person, Prepare's `SUMMARY:`, `dark_army_add_card` | yes (the `/buildidea` line) | scout only (the `/scout` line or `Brief:`) |
 | `prompt` | the instructions; on an unplanned build card they stand alone, because its title and summary never reach Start | a person, Prepare's `INSTRUCTIONS:`, `dark_army_add_card` (`notes`) | yes (`Instructions:`) | the whole prompt when unplanned; `Instructions:` on a scout; the plan line instead when planned |
 | `tool` | one of `claude`, `codex`, `grok` | the composer's picker, a person, `dark_army_add_card` | chooses the assistant | chooses the assistant |
 | `project` | the label of the project `root` names | the composer's picker, Prepare's `FOLDER:`; the daemon from the calling session for an agent-filed card | no | no |
@@ -326,7 +326,7 @@ nothing refuses an incomplete card.
 (`notes`), tool, workflow (`stages`) and kind, naming a project or taking
 the calling session's; it has no objective, area or priority argument, so
 an agent-filed Prep card is incomplete until a person completes it. A card
-`/ship` files with a plan attached leaves Prep at once and takes its
+`/buildidea` files with a plan attached leaves Prep at once and takes its
 objective from the plan headers (`fill_objective_if_empty`).
 
 **One checklist.** An outside client's list — a bot's `CARD_COMPLETE` or
@@ -733,12 +733,12 @@ real columns and to what the prompt builders send.
 
   **Start's prompt is `dispatch.start_prompt`.** `attach_plan` writes
   `plan_path` and does not rewrite `prompt`: a card with `plan_path` is
-  `Plan: <that path>` followed by `/ship implement`; no plan uses `prompt`.
+  `Plan: <that path>` followed by `/buildidea implement`; no plan uses `prompt`.
 
   **Refinement is `dispatch_card`'s sibling** (`refine_card`,
   `dispatch.refine_guard`, `dispatch.refine_prompt`): same preference,
   lock, cooldown and bounds — one shared in-flight budget. The prompt is
-  `/ship <summary-or-title>` then the card's title and stored instructions,
+  `/buildidea <summary-or-title>` then the card's title and stored instructions,
   plus Codex's planning-only skill entry,
   so the planner sees what is already on the card; the assistant is
   `card["tool"]` for all three (grok and codex behind `--`). Attach is

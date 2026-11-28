@@ -135,7 +135,7 @@ def test_dotdot_and_absolute_keys_are_refused():
     assert not pack_install._admissible("/etc/passwd")
     assert not pack_install._admissible("scripts/../../secret")
     assert pack_install._admissible("CLAUDE.md")
-    assert pack_install._admissible(".claude/skills/ship/SKILL.md")
+    assert pack_install._admissible(".claude/skills/buildidea/SKILL.md")
 
 
 def test_scripts_symlink_outside_is_refused(tmp_path, monkeypatch):
@@ -448,7 +448,7 @@ def test_staleness_walk_sees_dot_directories(tmp_path):
     from dark_army_menubar import dev_build
     skill = (
         tmp_path / "host" / "dark_army_menubar" / "agent_pack"
-        / "template" / ".claude" / "skills" / "ship" / "SKILL.md"
+        / "template" / ".claude" / "skills" / "buildidea" / "SKILL.md"
     )
     skill.parent.mkdir(parents=True)
     skill.write_text("x\n", encoding="utf-8")
@@ -675,7 +675,7 @@ def test_install_names_the_app_after_the_xcodeproj_not_the_folder(
 
 def test_is_pack_path_mirrors_admissible_on_the_probes():
     for key in ("../etc/passwd", "/etc/passwd", "scripts/../../secret",
-                "CLAUDE.md", ".claude/skills/ship/SKILL.md", "a.txt"):
+                "CLAUDE.md", ".claude/skills/buildidea/SKILL.md", "a.txt"):
         assert pack_install.is_pack_path(key) == pack_install._admissible(key)
     assert pack_install.is_pack_path("CLAUDE.md")
     assert not pack_install.is_pack_path("a.txt")
@@ -708,3 +708,74 @@ def test_the_ledger_row_carries_the_profiles_after_steps_at_install(
     pack_install.resync_all()
     assert "testflight" in [
         step[0] for step in pack_ledger.entry(folder)["after_steps"]]
+
+
+def test_the_retired_ship_skill_goes_and_a_hand_added_file_stays(
+        tmp_path, monkeypatch):
+    """28 Nov 2026: `/ship` became `/buildidea`. An install over a project
+    the old pack wrote removes every file the new skill replaces under
+    `.claude/skills/ship/` and its `.agents` mirror, and moves the rest."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    monkeypatch.setattr(
+        "dark_army_daemon.paths.AGENT_PACK_PATH",
+        tmp_path / "agent-pack.json",
+    )
+    folder = _admit(monkeypatch, root)
+    old = root / ".claude" / "skills" / "ship"
+    mirror = root / ".agents" / "skills" / "ship"
+    written = ["SKILL.md", "PREFLIGHT-web.md", "close-out.sh",
+               "banners/intro.txt", "references/scout.md",
+               "templates/questions.md"]
+    for rel in written:
+        for tree in (old, mirror):
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_text("name: ship\n", encoding="utf-8")
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "web", "xx", "sample-app")
+    assert ok, detail
+    assert not old.exists()
+    assert not mirror.exists()
+    assert (root / ".claude" / "skills" / "buildidea" / "SKILL.md").is_file()
+    assert (root / ".agents" / "skills" / "buildidea" / "SKILL.md").is_file()
+
+    # A file the new render does not replace is the project's: a preflight
+    # from a profile this Mac lacks, a banner somebody added. It moves.
+    (old / "references").mkdir(parents=True)
+    (old / "references" / "common.md").write_text("x", encoding="utf-8")
+    (old / "banners").mkdir()
+    (old / "banners" / "seam.txt").write_text("seam\n", encoding="utf-8")
+    (old / "PREFLIGHT-swift.md").write_text("swift\n", encoding="utf-8")
+    new = root / ".claude" / "skills" / "buildidea"
+    (new / "taken.md").write_text("new\n", encoding="utf-8")
+    (old / "taken.md").write_text("old\n", encoding="utf-8")
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "web", "xx", "sample-app")
+    assert ok, detail
+    assert (new / "banners" / "seam.txt").read_text(encoding="utf-8") == "seam\n"
+    assert (new / "PREFLIGHT-swift.md").read_text(encoding="utf-8") == "swift\n"
+    assert (new / "references" / "common.md").read_text(encoding="utf-8") != "x"
+    # Where the new place is taken, nothing is overwritten and nothing lost.
+    assert (new / "taken.md").read_text(encoding="utf-8") == "new\n"
+    assert (old / "taken.md").read_text(encoding="utf-8") == "old\n"
+    assert not (old / "references").exists()
+
+
+def test_the_retired_skill_sweep_never_follows_a_symlinked_folder(
+        tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    root.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "SKILL.md").write_text("keep\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "dark_army_daemon.paths.AGENT_PACK_PATH",
+        tmp_path / "agent-pack.json",
+    )
+    folder = _admit(monkeypatch, root)
+    (root / ".claude" / "skills").mkdir(parents=True)
+    (root / ".claude" / "skills" / "ship").symlink_to(elsewhere)
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "web", "xx", "sample-app")
+    assert ok, detail
+    assert (elsewhere / "SKILL.md").read_text(encoding="utf-8") == "keep\n"

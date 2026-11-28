@@ -34,7 +34,7 @@ them hardcodes one.
 
 ## Reviewers
 
-One row per domain reviewer. `/ship` Phase 6.8 greps the changed-file list
+One row per domain reviewer. `/buildidea` Phase 6.8 greps the changed-file list
 against each regex and spawns every reviewer that matches; `/review --deep`
 hands the diff to the first one. The regex is a floor — a reviewer is also
 spawned on judgment when the diff touches its domain through other files.
@@ -68,6 +68,6 @@ the domain reviewers and the audit skill exist:
 
 ## Interview branches
 
-`/ship` asks at most three questions from `.claude/skills/ship/templates/questions.md`.
+`/buildidea` asks at most three questions from `.claude/skills/buildidea/templates/questions.md`.
 Branches that the architecture above already settles should be answered from
 this file rather than asked.

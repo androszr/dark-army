@@ -17,12 +17,12 @@ In the order they take their turn.
 | Agent | Character | What it does | When it runs | Writes? |
 |---|---|---|---|---|
 | `bc-card-preparer` | — | Drafts a board card — title, summary, goal and instructions — from a sentence you type. | When somebody presses Prepare on the board. | No |
-| `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | Turns an idea into a written plan a person can read and approve. | First, before anything is built (`/ship` Phase 3), and again on `iterate` (Phase 5). | One new file under `plans/`, and nothing else |
-| `bc-implementer` | — | Builds an approved plan, then runs the tests and the lint. | When somebody presses Start (`/ship` Phase 6). | Yes — source, tests and docs. Never commits or pushes |
-| `bc-verifier` | — | Answers *did it do what the plan said*, one promise at a time, without reading the builder's own account of it. | Straight after the build (`/ship` Phase 6f). | No |
-| `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | After the promises check passes (`/ship` Phase 6.7). | No |
-| `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | Last, before release (`/ship` Phase 6.8), and on demand via `/integration-pass`. | No |
-| `bc-security-reviewer` | — | Answers *can something outside get in* — the phone, pairing, enrolment, and the secrets the app must never hand out. | Before release (`/ship` Phase 6.9) when the change touches a door into the app, and on demand. | No |
+| `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | Turns an idea into a written plan a person can read and approve. | First, before anything is built (`/buildidea` Phase 3), and again on `iterate` (Phase 5). | One new file under `plans/`, and nothing else |
+| `bc-implementer` | — | Builds an approved plan, then runs the tests and the lint. | When somebody presses Start (`/buildidea` Phase 6). | Yes — source, tests and docs. Never commits or pushes |
+| `bc-verifier` | — | Answers *did it do what the plan said*, one promise at a time, without reading the builder's own account of it. | Straight after the build (`/buildidea` Phase 6f). | No |
+| `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | After the promises check passes (`/buildidea` Phase 6.7). | No |
+| `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | Last, before release (`/buildidea` Phase 6.8), and on demand via `/integration-pass`. | No |
+| `bc-security-reviewer` | — | Answers *can something outside get in* — the phone, pairing, enrolment, and the secrets the app must never hand out. | Before release (`/buildidea` Phase 6.9) when the change touches a door into the app, and on demand. | No |
 
 The four checkers each answer a **different** question, and the four questions
 are what separates them. A finding that belongs to one of the others is that
@@ -83,8 +83,8 @@ paths (`docs/context-board.md`, `docs/context-panel.md`,
 conservative: an unmapped path, an unknown surface or an empty scope selects
 every subject document, and a reviewer derives its own set from the plan and
 the delta rather than inheriting the implementer's. The
-`/ship` skill itself is one workflow in three references
-(`.claude/skills/ship/references/`) behind two thin adapters, one per
+`/buildidea` skill itself is one workflow in three references
+(`.claude/skills/buildidea/references/`) behind two thin adapters, one per
 assistant. What that costs and saves in bytes, and what was **not** measured,
 is `docs/ship-efficiency.md`.
 
@@ -138,7 +138,7 @@ with the same labelled facts in the same order, directly under the frontmatter:
 ```
 > **What I do:** <one or two plain sentences.>
 >
-> **When I run:** <the phase in words, plus the `/ship` phase number in
+> **When I run:** <the phase in words, plus the `/buildidea` phase number in
 > parentheses where one exists.>
 >
 > **What I may touch:** <the write scope, in plain words.>
@@ -189,8 +189,8 @@ A new helper needs four things, not one:
    `ios/BobPhone/Specialists.swift`) and a name in
    `host/dark_army_daemon/crew.py`'s `ROLES`, so the board can label it. `host/tests/test_agent_briefs.py` refuses an agent file with no
    stage and a stage with no agent file.
-3. A row in this table, and a row in `.claude/skills/ship/SKILL.md`'s spawn table
-   if `/ship` is to spawn it.
+3. A row in this table, and a row in `.claude/skills/buildidea/SKILL.md`'s spawn table
+   if `/buildidea` is to spawn it.
 
 4. A same-named `.codex/agents/<role>.toml` referencing the authoritative brief,
    with the correct sandbox, plus a fresh-session native discovery check.

@@ -1,4 +1,4 @@
-"""The ship run's gate helper, `.claude/skills/ship/gate.sh`, and the briefs
+"""The buildidea run's gate helper, `.claude/skills/buildidea/gate.sh`, and the briefs
 that route their gates through it.
 
 The 21 Sep 2026 audit of four implement runs found the full host suite —
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-GATE = REPO / ".claude/skills/ship/gate.sh"
+GATE = REPO / ".claude/skills/buildidea/gate.sh"
 PYTEST = Path(sys.executable).with_name("pytest")
 
 
@@ -609,9 +609,9 @@ def test_a_missing_delta_identity_is_the_full_lane(run):
 
 IMPLEMENTER = REPO / ".claude/agents/bc-implementer.md"
 VERIFIER = REPO / ".claude/agents/bc-verifier.md"
-IMPLEMENT = REPO / ".claude/skills/ship/references/implement.md"
-ADAPTER = REPO / ".claude/skills/ship/SKILL.md"
-COMMON = REPO / ".claude/skills/ship/references/common.md"
+IMPLEMENT = REPO / ".claude/skills/buildidea/references/implement.md"
+ADAPTER = REPO / ".claude/skills/buildidea/SKILL.md"
+COMMON = REPO / ".claude/skills/buildidea/references/common.md"
 
 
 def _flat(path: Path) -> str:

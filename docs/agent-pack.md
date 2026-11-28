@@ -1,7 +1,7 @@
 # The shared agent pack
 
 Lifted out of `CLAUDE.md` on 6 Sep 2026, unchanged. Dark Army owns the
-`/ship` + `/review` + specialist briefs and keeps enrolled projects in step
+`/buildidea` + `/review` + specialist briefs and keeps enrolled projects in step
 after a confirmed press per project.
 
 - `pack_render.render` is pure: a `dict[str, bytes]`, no writes, no
@@ -78,13 +78,13 @@ after a confirmed press per project.
   confirms each (a manual check, outcome not yet recorded).
 - The master tree ships as `dark_army_menubar/agent_pack` through
   `setup.py` `resources`.
-- **The generic `/ship` skill is an adapter plus three references** (20 Sep
+- **The generic `/buildidea` skill is an adapter plus three references** (20 Sep
   2026, the *ship token efficiency* plan):
-  `template/.claude/skills/ship/SKILL.md` carries the modes, the spawn
+  `template/.claude/skills/buildidea/SKILL.md` carries the modes, the spawn
   shapes and the banner table, and loads `references/common.md` in both
   modes, then `references/plan.md` or `references/implement.md` for its
   mode. The three references are ordinary template files: `_read_tree`
-  renders them, `mirror_skills` byte-copies them under `.agents/skills/ship/`
+  renders them, `mirror_skills` byte-copies them under `.agents/skills/buildidea/`
   beside the adapter, and `.claude/skills/` / `.agents/skills/` are already
   in `PACK_DESTINATIONS`, so the installer needed no widening. The profile
   overlays (`PREFLIGHT-*.md`, the Reviewers table, the questions) are
@@ -115,7 +115,7 @@ after a confirmed press per project.
   rows for the test runner, Swift
   builds/tests, npm build, Ruff and the two board MCP names (`mcp__dark-army`,
   `mcp__bob`), and two git write rows, `Bash(git add:*)` and
-  `Bash(git commit:*)`: a `/ship` run inside a card worktree commits its
+  `Bash(git commit:*)`: a `/buildidea` run inside a card worktree commits its
   work to its own card branch at Phase 7 (`docs/card-worktrees.md`), and a
   prompt per commit would stop an unattended run. It never allows `Edit`,
   `Write`, any other git write (push is never allowed and asks each time;
@@ -149,8 +149,8 @@ after a confirmed press per project.
   has two tokens*).
 
 - **The gate helper ships with the pack** (21 Sep 2026, the ship-run audit):
-  `template/.claude/skills/ship/gate.sh` is the generic twin of Dark Army's
-  own `.claude/skills/ship/gate.sh` — the attempt ledger (`dispatch`, `run`
+  `template/.claude/skills/buildidea/gate.sh` is the generic twin of Dark Army's
+  own `.claude/skills/buildidea/gate.sh` — the attempt ledger (`dispatch`, `run`
   with the two-and-three budgets and the same-failure stop), the delta
   (`delta`: the tree minus the Phase 0 baseline, since the pack has no
   delta identity of its own), the baseline replay (`baseline`, driven by
@@ -159,8 +159,8 @@ after a confirmed press per project.
   the lane (`lane <regex>…`, the Reviewers table's regexes as arguments).
   Failing ids are read from pytest, XCTest, Jest/Vitest output or
   `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
-  under `.agents/skills/ship/`, and `settings.json` gains one owned allow row
-  (`Bash(bash .claude/skills/ship/gate.sh:*)`). The generic implementer,
+  under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row
+  (`Bash(bash .claude/skills/buildidea/gate.sh:*)`). The generic implementer,
   verifier and `references/implement.md` route every gate, every ledger row
   and the Phase 6.6 lane through it, as the local briefs do.
   `test_agent_pack_gate.py` runs each subcommand against a throwaway repo.
@@ -229,7 +229,7 @@ after a confirmed press per project.
 - **Scout reports have a folder, a shape and a checker** (24 Sep 2026,
   the *scout folder structured reports* plan). Scout is its own skill,
   `template/.claude/skills/scout/` — `SKILL.md` (`/scout <brief>`; the ship
-  adapter keeps `/ship scout <brief>` as a one-line alias),
+  adapter keeps `/buildidea scout <brief>` as a one-line alias),
   `references/scout.md` and the checker — mirrored under
   `.agents/skills/scout/` plus `agents/openai.yaml` like every other skill.
   The reference writes `scout/<YYYY-MM-DD>-<slug>/report.md` with an answer
@@ -253,12 +253,12 @@ after a confirmed press per project.
   `manual-check/<YYYY-MM-DD>-<slug>/check.md` (an answer block, `## Steps`,
   `## Why not automated`), check it, flag the card with its path and then
   close the card. The checker ships beside the implement reference:
-  `template/.claude/skills/ship/manual_check.py`, a placeholder-free byte
+  `template/.claude/skills/buildidea/manual_check.py`, a placeholder-free byte
   copy of `host/dark_army_daemon/manual_check.py` (Dark Army's own
-  `.claude/skills/ship/manual_check.py` is the third copy;
+  `.claude/skills/buildidea/manual_check.py` is the third copy;
   `test_manual_check_file.py` pins all three), mirrored under
-  `.agents/skills/ship/`, 0644, run as `python3 <path>`, with one owned allow
-  row (`Bash(python3 .claude/skills/ship/manual_check.py:*)`). The starter
+  `.agents/skills/buildidea/`, 0644, run as `python3 <path>`, with one owned allow
+  row (`Bash(python3 .claude/skills/buildidea/manual_check.py:*)`). The starter
   block gains `/manual-check/` after `/scout/`, anchored; offer-once, so a
   project already offered `/scout/` receives it on its next launch resync.
   `docs/context.md`'s template names the folder in one table row.

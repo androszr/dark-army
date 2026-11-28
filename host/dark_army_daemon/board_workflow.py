@@ -37,10 +37,13 @@ MAX_PLAN_BYTES = 64 * 1024
 
 _PLAN_LINE = re.compile(r"^Plan:\s+(.+?)\s*$")
 _STAGES_LINE = re.compile(r"^(?:-\s*)?\*\*Stages:\*\*\s*(.*)$")
-_IMPLEMENT_LINE = re.compile(r"^/ship\s+implement(?:\s+.+)?\s*$", re.MULTILINE)
+# `/ship` is the skill's name before 28 Nov 2026 (Claude Code took the word
+# for its own command); cards and sessions written before then still say it.
+_IMPLEMENT_LINE = re.compile(
+    r"^/(?:buildidea|ship)\s+implement(?:\s+.+)?\s*$", re.MULTILINE)
 _LEGACY_IMPLEMENT_LINE = re.compile(
     r"^Implement the accepted plan at\s+.+\s*$", re.MULTILINE)
-_SHIP_LINE = re.compile(r"^/ship\s+(.+?)\s*$", re.MULTILINE)
+_SHIP_LINE = re.compile(r"^/(?:buildidea|ship)\s+(.+?)\s*$", re.MULTILINE)
 # A stage is a short identifier-shaped token. No spaces, no backticks, no
 # angle brackets, no punctuation a sentence would carry.
 _STAGE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}", re.IGNORECASE)
@@ -145,7 +148,7 @@ def _leading_plan_path(prompt: str) -> str:
 
 
 def _is_implementation_handoff(prompt: str) -> bool:
-    # A leading Plan handoff is the shape /ship files for implementation.  The
+    # A leading Plan handoff is the shape /buildidea files for implementation.  The
     # command may also arrive directly in a dispatched/manual card.
     return bool(
         _leading_plan_path(prompt)

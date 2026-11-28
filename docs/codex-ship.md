@@ -7,7 +7,7 @@ stage and error when reporting a failure.
 
 1. **Skill discovery.** Inspect the session's discovered skills and read the
    loaded `ship` entry. In this environment the displayed default prompt is
-   `$ship`; the repository's board dispatch text uses `/ship implement <plan>`
+   `$buildidea`; the repository's board dispatch text uses `/buildidea implement <plan>`
    (or begins with `Plan: <path>`). Do not assume every Codex surface has the same
    slash menu. A named existing plan enters implementation, without replanning.
 2. **Canonical roles.** Inspect the actual callable `agent_type` roster. Plan

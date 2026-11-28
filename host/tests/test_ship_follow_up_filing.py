@@ -16,17 +16,17 @@ ROOT = Path(__file__).resolve().parents[2]
 PACK = "host/dark_army_menubar/agent_pack/template/.claude"
 
 TEMPLATES = (
-    ".claude/skills/ship/templates/plan.md",
-    ".agents/skills/ship/templates/plan.md",
-    f"{PACK}/skills/ship/templates/plan.md",
+    ".claude/skills/buildidea/templates/plan.md",
+    ".agents/skills/buildidea/templates/plan.md",
+    f"{PACK}/skills/buildidea/templates/plan.md",
 )
 PLAN_MODES = (
-    ".claude/skills/ship/references/plan.md",
-    f"{PACK}/skills/ship/references/plan.md",
+    ".claude/skills/buildidea/references/plan.md",
+    f"{PACK}/skills/buildidea/references/plan.md",
 )
 IMPLEMENT_MODES = (
-    ".claude/skills/ship/references/implement.md",
-    f"{PACK}/skills/ship/references/implement.md",
+    ".claude/skills/buildidea/references/implement.md",
+    f"{PACK}/skills/buildidea/references/implement.md",
 )
 IMPLEMENTER_BRIEFS = (
     ".claude/agents/bc-implementer.md",

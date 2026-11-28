@@ -88,7 +88,7 @@ own checkout (never installed into) it is the only way to choose one.
 
 A verifier, bug auditor, integration reviewer or security reviewer is never
 refused a read: the guard recognises the role by name where the assistant
-says who is asking, and the ship workflow opens a per-session exemption
+says who is asking, and the buildidea workflow opens a per-session exemption
 window before it spawns a reviewer:
 
 ```bash

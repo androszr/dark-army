@@ -67,14 +67,14 @@ def test_plan_header_is_normalized_and_planner_is_removed_for_implementation(tmp
 def test_planner_is_kept_for_a_planning_brief(tmp_path):
     root = tmp_path / "finance-demo"
     root.mkdir()
-    card = {"root": str(root), "prompt": "/ship design the import", "workflow": ""}
+    card = {"root": str(root), "prompt": "/buildidea design the import", "workflow": ""}
     assert board_workflow.resolve(card, {root}) == ["bc-planner"]
 
 
 def test_exact_ship_implementation_command_uses_the_standard_stages(tmp_path):
     root = tmp_path / "arpg-web"
     root.mkdir()
-    card = {"root": str(root), "prompt": "/ship implement plans/work.md"}
+    card = {"root": str(root), "prompt": "/buildidea implement plans/work.md"}
     assert board_workflow.resolve(card, {root}) == IMPLEMENTATION
 
 
@@ -83,7 +83,7 @@ def test_unrelated_grok_card_that_merely_mentions_ship_stays_empty(tmp_path):
     root.mkdir()
     card = {
         "root": str(root),
-        "prompt": "Run the Grok playtest. If it fails, consider using /ship later.",
+        "prompt": "Run the Grok playtest. If it fails, consider using /buildidea later.",
     }
     assert board_workflow.resolve(card, {root}) == []
 
@@ -233,9 +233,9 @@ def _stages_guidance(path: Path) -> str:
 def test_tracked_ship_templates_share_the_stage_contract_and_card_call(tmp_path):
     del tmp_path
     repo = Path(__file__).resolve().parents[2]
-    codex = repo / ".agents/skills/ship/templates/plan.md"
-    claude = repo / ".claude/skills/ship/templates/plan.md"
-    skill = repo / ".claude/skills/ship/references/plan.md"
+    codex = repo / ".agents/skills/buildidea/templates/plan.md"
+    claude = repo / ".claude/skills/buildidea/templates/plan.md"
+    skill = repo / ".claude/skills/buildidea/references/plan.md"
     assert _stages_guidance(codex) == _stages_guidance(claude)
     call = skill.read_text(encoding="utf-8")
     example = call[call.index("mcp__dark-army__dark_army_add_card({"):]
@@ -255,7 +255,7 @@ def test_unknown_home_in_a_plan_path_is_no_evidence_rather_than_an_error(tmp_pat
         "root": str(root),
         "prompt": (
             "Plan: ~nobody42/plans/x.md\n\n"
-            "Read that plan first, then run: /ship implement ~nobody42/plans/x.md"
+            "Read that plan first, then run: /buildidea implement ~nobody42/plans/x.md"
         ),
         "workflow": "",
     }
@@ -275,7 +275,7 @@ def test_the_shipped_template_placeholder_header_invents_nothing(tmp_path):
     this resolver exists to avoid.
     """
     repo = Path(__file__).resolve().parents[2]
-    template = (repo / ".claude/skills/ship/templates/plan.md").read_text(
+    template = (repo / ".claude/skills/buildidea/templates/plan.md").read_text(
         encoding="utf-8")
     root = tmp_path / "dark-army"
     (root / "plans").mkdir(parents=True)
@@ -308,7 +308,7 @@ def test_header_validation_never_touches_an_explicit_stage_list(tmp_path):
     root.mkdir()
     card = {
         "root": str(root),
-        "prompt": "/ship implement plans/work.md",
+        "prompt": "/buildidea implement plans/work.md",
         "workflow": ["a stage with spaces", "<angle>", "`ticks`"],
     }
     assert board_workflow.resolve(card, {root}) == [
@@ -462,7 +462,7 @@ def test_read_plan_area(tmp_path):
 
 def test_area_guidance_parity():
     root = Path(__file__).resolve().parents[2]
-    paths = [root / p for p in (".claude/skills/ship/templates/plan.md", ".agents/skills/ship/templates/plan.md", "host/dark_army_menubar/agent_pack/template/.claude/skills/ship/templates/plan.md")]
+    paths = [root / p for p in (".claude/skills/buildidea/templates/plan.md", ".agents/skills/buildidea/templates/plan.md", "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/templates/plan.md")]
     blocks = [[line for line in p.read_text().splitlines() if line.startswith(("- **Area:**", "<!-- Area:"))] for p in paths]
     assert len(blocks[0]) == 2
     assert blocks[0] == blocks[1] == blocks[2]
@@ -549,9 +549,9 @@ def test_from_report_guidance_parity():
     planner briefs tell the planner to read a named report first."""
     root = Path(__file__).resolve().parents[2]
     paths = [root / p for p in (
-        ".claude/skills/ship/templates/plan.md",
-        ".agents/skills/ship/templates/plan.md",
-        "host/dark_army_menubar/agent_pack/template/.claude/skills/ship/templates/plan.md")]
+        ".claude/skills/buildidea/templates/plan.md",
+        ".agents/skills/buildidea/templates/plan.md",
+        "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/templates/plan.md")]
     labels = ("- **From report:**", "<!-- From report:")
     blocks = [[line for line in p.read_text().splitlines()
                if line.startswith(labels)] for p in paths]
@@ -567,7 +567,7 @@ def test_objective_guidance_parity():
     """All three plan templates carry the same three objective lines, and
     both planner briefs tell the planner to fill them."""
     root = Path(__file__).resolve().parents[2]
-    paths = [root / p for p in (".claude/skills/ship/templates/plan.md", ".agents/skills/ship/templates/plan.md", "host/dark_army_menubar/agent_pack/template/.claude/skills/ship/templates/plan.md")]
+    paths = [root / p for p in (".claude/skills/buildidea/templates/plan.md", ".agents/skills/buildidea/templates/plan.md", "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/templates/plan.md")]
     labels = ("- **Who benefits:**", "- **Intended benefit:**", "- **Success criterion:**", "<!-- Objective:")
     blocks = [[line for line in p.read_text().splitlines() if line.startswith(labels)] for p in paths]
     assert len(blocks[0]) == 4
@@ -696,7 +696,7 @@ def test_depends_on_guidance_parity():
     comment; the comment is the planner's whole instruction (no role loads
     the template's words twice, `docs/card-dependencies.md`)."""
     root = Path(__file__).resolve().parents[2]
-    paths = [root / p for p in (".claude/skills/ship/templates/plan.md", ".agents/skills/ship/templates/plan.md", "host/dark_army_menubar/agent_pack/template/.claude/skills/ship/templates/plan.md")]
+    paths = [root / p for p in (".claude/skills/buildidea/templates/plan.md", ".agents/skills/buildidea/templates/plan.md", "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/templates/plan.md")]
     blocks = [[line for line in p.read_text().splitlines()
                if line.startswith(("- **Depends on:**", "<!-- Depends on:"))]
               for p in paths]

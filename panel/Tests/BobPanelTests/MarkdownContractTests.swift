@@ -126,7 +126,7 @@ final class MarkdownContractTests: XCTestCase {
           '--------'
                             |||
                        ----_|_----
-        Agent /ship - Pipeline
+        Agent /buildidea - Pipeline
         """
         let blocks = Markdown.blocks(source)
         XCTAssertEqual(blocks.count, 3)
@@ -143,7 +143,7 @@ final class MarkdownContractTests: XCTestCase {
         guard case .paragraph = blocks[2].kind else {
             return XCTFail("expected the caption as a paragraph, got \(blocks[2].kind)")
         }
-        XCTAssertEqual(blocks[2].text, "Agent /ship - Pipeline")
+        XCTAssertEqual(blocks[2].text, "Agent /buildidea - Pipeline")
     }
 
     /// The re-parse gate: `MarkdownText` is equal exactly on its three

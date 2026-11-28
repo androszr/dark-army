@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline accounting for what the ship workflow makes its agents read.
+"""Offline accounting for what the buildidea workflow makes its agents read.
 
 Stdlib only. It **never launches an agent and never executes a recorded
 command**: every figure here is a byte count, a digest or a field copied out
@@ -102,13 +102,13 @@ ROLES = (
 PLAN_ROLES = ("bc-planner",)
 IMPLEMENT_ROLES = ("bc-implementer", "bc-verifier", "bc-bug-auditor")
 REVIEW_ROLES = ("bc-integration-reviewer", "bc-security-reviewer")
-PROVIDERS = {"claude": ".claude/skills/ship/SKILL.md",
-             "codex": ".agents/skills/ship/SKILL.md"}
+PROVIDERS = {"claude": ".claude/skills/buildidea/SKILL.md",
+             "codex": ".agents/skills/buildidea/SKILL.md"}
 #: Ship's scout mode is an alias for the scout skill, so the adapter names
 #: that skill's own adapter where the other modes name a reference.
 SCOUT_SKILL = ".claude/skills/scout/SKILL.md"
 REFERENCE_RE = re.compile(
-    r"`((?:\.claude/skills/ship/)?references/(?:common|plan|implement)\.md"
+    r"`((?:\.claude/skills/buildidea/)?references/(?:common|plan|implement)\.md"
     r"|\.claude/skills/scout/SKILL\.md)`")
 
 #: The three mandatory scenarios the budget is measured on. ``paths`` are the
@@ -517,6 +517,34 @@ def check_preservation(root: Path, pmap: dict, baseline: dict) -> list[str]:
     return preservation_report(root, pmap, baseline)[0]
 
 
+#: Names the tree has changed since the baseline was recorded, newest first,
+#: as ``(now, then)``. A paragraph's opening is compared in the baseline's
+#: words, so a rename alone never reads as a lost paragraph. 28 Nov 2026: the
+#: buildidea skill became ``/buildidea`` when Claude Code took ``/ship``.
+RENAMED_SINCE_BASELINE = (
+    ("buildidea", "ship"),
+)
+
+
+def _undo_renames(text: str) -> str:
+    for now, then in RENAMED_SINCE_BASELINE:
+        text = text.replace(now, then)
+    return text
+
+
+def _with_renames_undone(blocks: dict[str, str]) -> dict[str, str]:
+    """``blocks`` plus each block's digest in the baseline's words, so a
+    paragraph a rename alone touched still counts as verbatim."""
+    out = dict(blocks)
+    for block in blocks.values():
+        out.setdefault(digest(_undo_renames(block)), block)
+    return out
+
+
+def _opening(block: str) -> str:
+    return _undo_renames(normalise(block))[:HEAD_CHARS]
+
+
 def preservation_report(root: Path, pmap: dict, baseline: dict) -> tuple[list[str], list[str]]:
     """``(problems, edited)``. A relocated paragraph is found in its
     destination by digest — verbatim — or, failing that, by its **opening**:
@@ -532,7 +560,8 @@ def preservation_report(root: Path, pmap: dict, baseline: dict) -> tuple[list[st
     rest. What a bounded edit did to the paragraph is that edit's own review."""
     problems: list[str] = []
     edited: list[str] = []
-    root_digests = paragraph_digests((root / ROOT_DOC).read_text(encoding="utf-8"))
+    root_digests = _with_renames_undone(
+        paragraph_digests((root / ROOT_DOC).read_text(encoding="utf-8")))
     heads = {e.get("digest"): e.get("head", "") for e in baseline.get("paragraphs", [])}
     words = {e.get("digest"): e.get("words") for e in baseline.get("paragraphs", [])}
     destinations: dict[str, dict[str, str]] = {}
@@ -544,7 +573,8 @@ def preservation_report(root: Path, pmap: dict, baseline: dict) -> tuple[list[st
                 problems.append(f"preservation destination missing: {rel}")
                 destinations[rel] = {}
             else:
-                destinations[rel] = paragraph_digests(path.read_text(encoding="utf-8"))
+                destinations[rel] = _with_renames_undone(
+                    paragraph_digests(path.read_text(encoding="utf-8")))
         return destinations[rel]
 
     retained = set(pmap["retained"])
@@ -562,7 +592,7 @@ def preservation_report(root: Path, pmap: dict, baseline: dict) -> tuple[list[st
         # after the edit.
         head = heads.get(d, "")
         matched = [normalise(block) for block in root_digests.values()
-                   if head and normalise(block)[:HEAD_CHARS] == head]
+                   if head and _opening(block) == head]
         if matched:
             found = max(len(block.split()) for block in matched)
             recorded = words.get(d)
@@ -585,7 +615,7 @@ def preservation_report(root: Path, pmap: dict, baseline: dict) -> tuple[list[st
             continue
         head = heads.get(d, "")
         matched = [normalise(block) for block in blocks.values()
-                   if head and normalise(block)[:HEAD_CHARS] == head]
+                   if head and _opening(block) == head]
         if matched:
             found = max(len(block.split()) for block in matched)
             recorded = words.get(d)

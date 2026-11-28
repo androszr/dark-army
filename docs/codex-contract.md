@@ -40,7 +40,7 @@ write. Existing exact-PID/unique-cwd fallback remains only where no
 contradictory exact navigation evidence exists. Ambiguity and child records
 fail closed. This does **not** make Codex a push
 channel. A Codex session already running when Dark Army registers the helper
-keeps its old tool list and uses `/ship`'s paste fallback.
+keeps its old tool list and uses `/buildidea`'s paste fallback.
 
 ## Decoration is not control
 
@@ -168,7 +168,7 @@ root and records the verified native pid/create-time; no signal or Stop
 confirmation is scheduled. Unconfirmed transport is never retried. This
 private exception changes no generic Close, Stop, typing or navigation flag,
 no snapshot field, persistence or mobile/channel/MCP permission. A tiny OS
-validation-to-disposal race remains across the two processes. The `/ship`
+validation-to-disposal race remains across the two processes. The `/buildidea`
 close-out helper requests it only under `--close`, on the person's request,
 or under `--plan` when the board names the session a card's planning run.
 
@@ -421,7 +421,7 @@ The fold is independent of file discovery order. Completed-only history cannot
 make a finished parent look busy. No new public field, timer or progress counter
 is added.
 
-Refine's Codex prompt names `.agents/skills/ship/SKILL.md` in the project and
+Refine's Codex prompt names `.agents/skills/buildidea/SKILL.md` in the project and
 planning-only mode; Start begins with `Plan:` and implements that file without
 restarting the interview. Local skills and the rendered pack require a 0–3
 question assessment, answers/assumptions handoff, real role names and visible

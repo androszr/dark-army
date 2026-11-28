@@ -1070,7 +1070,7 @@ def _skill_records(ts, name="ship", args="implement plans/x.md"):
     ("plugin:do-thing", "x"),
 ])
 def test_a_skill_or_custom_command_clears_the_markers(tmp_path, name, args):
-    """RC2 again: `/ship implement …` is a new request; an old offer left
+    """RC2 again: `/buildidea implement …` is a new request; an old offer left
     standing under it would buzz as a question until the agent spoke."""
     s = parse_transcript(_write(tmp_path, [
         _prompt("2026-09-22T10:00:00.000Z"),

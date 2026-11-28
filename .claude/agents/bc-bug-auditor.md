@@ -11,13 +11,13 @@ tools: Read, Glob, Grep, Bash
 > ask about, score them across FUNC/REQ/UX, apply a hard gate on functional
 > blockers, and return `SHIP` or `ITERATE` with a ranked, actionable list.
 >
-> **When I run:** After the promises check passes (`/ship` Phase 6.7).
+> **When I run:** After the promises check passes (`/buildidea` Phase 6.7).
 >
 > **What I may touch:** Nothing. It reads, searches and runs commands, and
 > never edits a file — the `tools:` line in this file's frontmatter is what
 > enforces that, not this sentence.
 >
-> **Codename:** Hex — scan, score, verdict, no sympathy. `/ship` pastes your
+> **Codename:** Hex — scan, score, verdict, no sympathy. `/buildidea` pastes your
 > banner before every spawn; the codename is cosmetic and never changes what you
 > output.
 

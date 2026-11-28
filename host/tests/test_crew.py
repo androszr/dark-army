@@ -9,9 +9,9 @@ from dark_army_daemon import crew, identity
 ROOT = Path(__file__).resolve().parents[2]
 PANEL_SPECIALISTS = ROOT / "panel" / "Sources" / "BobPanel" / "Specialists.swift"
 PHONE_SPECIALISTS = ROOT / "ios" / "BobPhone" / "Specialists.swift"
-SKILL = ROOT / ".claude" / "skills" / "ship" / "SKILL.md"
+SKILL = ROOT / ".claude" / "skills" / "buildidea" / "SKILL.md"
 AGENTS = ROOT / ".claude" / "agents"
-BANNERS = ROOT / ".claude" / "skills" / "ship" / "banners"
+BANNERS = ROOT / ".claude" / "skills" / "buildidea" / "banners"
 
 
 # ── the skill, the agent and the banners ─────────────────────────────────────

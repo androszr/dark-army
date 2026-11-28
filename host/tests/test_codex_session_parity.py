@@ -179,7 +179,7 @@ async def test_P01_refine_complete_prompt_and_route(tmp_path, monkeypatch, journ
     assert root == str(tmp_path) and argv[0] == '/bin/codex'
     assert argv[-2] == '--'
     prompt = argv[-1]
-    assert '.agents/skills/ship/SKILL.md' in prompt and 'planning-only' in prompt
+    assert '.agents/skills/buildidea/SKILL.md' in prompt and 'planning-only' in prompt
     for text in ('A complete brief', 'Parity fixture', 'Preserve all full instructions.',
                  'Maintainers', 'Understand progress', 'One visible journey'):
         assert prompt.count(text) == 1

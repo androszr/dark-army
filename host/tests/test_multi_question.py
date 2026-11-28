@@ -121,7 +121,7 @@ def test_notify_script_builds_the_same_message_pair():
 def test_a_real_two_sentence_question_survives_whole():
     """The regression this cap was raised for.
 
-    Both of these are verbatim from a live `/ship` interview, and both were
+    Both of these are verbatim from a live `/buildidea` interview, and both were
     mutilated at 160: the first arrived ending "...not the", the second ending
     "Which do you w" — under four intact option buttons, so nothing on screen
     admitted the question was incomplete.

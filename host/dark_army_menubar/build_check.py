@@ -183,6 +183,13 @@ def panel_freshness(repo_root, binary=None, bundle=None) -> Verdict:
         )
 
     resource_root = root / PANEL_RESOURCE_DIR
+    # SwiftPM through Xcode 26 copies resources flat into the bundle; the
+    # Xcode 27 build system (28 Nov 2026) nests them as a macOS bundle does,
+    # under `Contents/Resources`. `Bundle.url(forResource:)`, which the panel
+    # reads through, finds either, so either is a complete bundle.
+    nested = bundle / "Contents" / "Resources"
+    if nested.is_dir():
+        bundle = nested
     for source in _resource_files(root):
         rel = source.relative_to(resource_root)
         copy = bundle / rel

@@ -43,7 +43,7 @@ seed it again from the plan header.
 6. **Conductor** — agents, prompts & LLM features. Briefs, skills, packs, the
    Prepare helper, crew naming, LLM-generated product features. Strengths:
    prompt craft, tool boundaries, output validation (reject-don't-truncate),
-   skill idempotence, model choice, evals. Evidence: /ship, agent pack, card
+   skill idempotence, model choice, evals. Evidence: /buildidea, agent pack, card
    preparer, crew, priority scorer; a sibling finance project's day report narrative &
    screenshot import.
 7. **Gate** — security, release & operations. Doors into the app and the way

@@ -72,7 +72,7 @@ def _newer(monkeypatch, key):
 def test_scripts_and_workflows_are_project_adapted():
     assert pack_render.project_adapted(SCRIPT)
     assert pack_render.project_adapted(WORKFLOW)
-    assert not pack_render.project_adapted(".claude/skills/ship/SKILL.md")
+    assert not pack_render.project_adapted(".claude/skills/buildidea/SKILL.md")
     assert not pack_render.project_adapted("docs/context.md")
 
 

@@ -385,11 +385,11 @@ def test_subagent_totals_come_only_from_tracked_sessions():
 
 def test_records_backfill_pid_and_project_on_tracked_sessions():
     d = _daemon_with_records(
-        AgentRecord("s1", pid=4242, cwd="/Users/x/Documents/my-repo", name="cli-name"),
+        AgentRecord("s1", pid=os.getpid(), cwd="/Users/x/Documents/my-repo", name="cli-name"),
     )
     d._session_states["s1"] = {"state": "idle", "last_event": 0}
     stub = d._collect_agent_stubs()[0]
-    assert stub["pid"] == 4242
+    assert stub["pid"] == os.getpid()
     assert stub["project"] == "my-repo"
     assert stub["cli_name"] == "cli-name"
 
@@ -1893,3 +1893,102 @@ async def test_codex_navigation_stale_proof_never_reveals(tmp_path, monkeypatch,
         monkeypatch.setattr(codex_rollouts, "navigation_targets", changed)
     assert not (await daemon.reveal_in_vscode(root.session_id))[0]
     reveal.assert_not_called()
+
+
+# --- A stalled roster must not keep dead sessions alive ----------------------
+#
+# Seen for real: the poller stopped refreshing for a week without a word, the
+# roster kept four sessions whose processes had long gone filed as sleeping,
+# their Done cards stayed `live`, and every Review & merge on them was refused.
+
+
+def _dead_pid() -> int:
+    """A pid that is certainly not running: a child we started and reaped."""
+    import subprocess
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
+def test_a_roster_row_whose_process_has_gone_is_not_published():
+    dead = _dead_pid()
+    d = _daemon_with_records(
+        AgentRecord("gone", kind="interactive", activity="idle", pid=dead),
+        AgentRecord("here", kind="interactive", activity="idle", pid=os.getpid()),
+        AgentRecord("bg", kind="background", activity="busy"),   # no pid: kept
+    )
+    ids = {s["session_id"] for s in d._collect_agent_stubs()
+           if s.get("_category") != "finished"}
+    assert ids == {"here", "bg"}
+    assert "gone" not in d._agent_records
+    # It leaves through the poller's own path: a tombstone, like a session
+    # the CLI stopped listing.
+    assert "gone" in d._finished
+
+
+def test_a_live_roster_is_left_untouched():
+    d = _daemon_with_records(
+        AgentRecord("here", kind="interactive", activity="idle", pid=os.getpid()))
+    d._collect_agent_stubs()
+    assert set(d._agent_records) == {"here"}
+    assert "here" not in d._finished
+
+
+@pytest.mark.asyncio
+async def test_a_poll_that_never_returns_is_cut_off(monkeypatch):
+    async def hang(*a, **kw):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(agents_poll, "query_agents", hang)
+    monkeypatch.setattr(agents_poll, "POLL_DEADLINE_SECONDS", 0.05)
+    poller = AgentsPoller(on_records=lambda r: None)
+    assert await poller.poll_once() is None
+    assert poller.available is False
+    assert "did not finish" in poller.last_error
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_poller_is_restarted_by_poll_soon(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(agents_poll, "_monotonic", lambda: clock[0])
+    calls = []
+
+    async def counting(*a, **kw):
+        calls.append(1)
+        return [AgentRecord("s1")]
+
+    monkeypatch.setattr(agents_poll, "query_agents", counting)
+    poller = AgentsPoller(on_records=lambda r: None, interval=3600.0)
+    poller.start()
+    await asyncio.sleep(0.02)
+    first = poller._task
+    assert len(calls) == 1 and not poller.stale()
+
+    # An hour of silence later, a wake that the old loop would never answer.
+    clock[0] += agents_poll.POLL_STALE_SECONDS + 1
+    assert poller.stale()
+    poller.poll_soon()
+    await asyncio.sleep(0.02)
+    assert poller._task is not first
+    assert first.cancelled() or first.done()
+    assert len(calls) == 2
+    await poller.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_dead_poller_is_restarted_by_poll_soon(monkeypatch):
+    monkeypatch.setattr(agents_poll, "query_agents", _const([AgentRecord("s1")]))
+    poller = AgentsPoller(on_records=lambda r: None, interval=3600.0)
+    poller.start()
+    await asyncio.sleep(0.02)
+    poller._task.cancel()
+    await asyncio.sleep(0.01)
+    assert poller.stale()
+    poller.poll_soon()
+    await asyncio.sleep(0.02)
+    assert not poller._task.done()
+    await poller.stop()
+
+
+def test_a_poller_never_started_is_not_stale():
+    assert AgentsPoller(on_records=lambda r: None).stale() is False
