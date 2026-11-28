@@ -153,8 +153,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # chip, taking a tree at 124 to 127; the plan measured 130 and set 150
     # for the concurrent sessions building beside it
     # (`plans/2026-09-25-usability-accessibility-pass.md`). The ceiling is a
-    # budget, not a target.
-    assert 80 <= count <= 150, (
+    # budget, not a target. 2026-11-28 the Done column's Review & merge all
+    # drew two (the verb and its Cancel) on a tree at 149: 155.
+    assert 80 <= count <= 155, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

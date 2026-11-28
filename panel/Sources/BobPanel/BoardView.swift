@@ -209,6 +209,7 @@ struct BoardView: View {
         .background(Theme.bg)
         .preferredColorScheme(.dark)
         .onChange(of: board) { _, new in
+            noteReviewMergeAllBusy(new.cards.filter(ReviewMergeAll.busy).map(\.id))
             state.reconcile(with: new)
             syncCardFocus()
         }
@@ -759,6 +760,9 @@ struct BoardView: View {
             if !folded || state.selectingRow == column {
                 rowBatchControl(column)
             }
+            if column == .done && !folded {
+                reviewMergeAllControl
+            }
             if column == .done && !folded && doneCount > 0
                 && board.hasSafeDoneClearToken {
                 clearDoneControl(scope: doneScope)
@@ -1060,6 +1064,109 @@ struct BoardView: View {
             // a late leave from the heading was indistinguishable from a
             // leave from these tiles and cleared their tint.
             state.noteHover(.column(column), hovering: hovering)
+        }
+    }
+
+    /// One press for every Done card offered Review & merge — armed, then
+    /// confirmed, because each ends in a merge onto main. Drawn only while at
+    /// least one card is offered (or the presses are still going out).
+    @ViewBuilder
+    private var reviewMergeAllControl: some View {
+        let ids = ReviewMergeAll.ids(board.cards)
+        let inFlight = !state.reviewMergeAllBatch.isEmpty
+        let progress = ReviewMergeAll.progress(
+            batch: state.reviewMergeAllBatch, cards: board.cards,
+            seenBusy: state.reviewMergeAllSeenBusy, refused: state.reviewMergeAllRefusedIds)
+        if !ids.isEmpty || inFlight || !state.reviewMergeAllRefusals.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                if inFlight {
+                    // Pressed: the button stays, dimmed and inert, and the
+                    // line under it counts the batch down.
+                    Button(ReviewMergeAll.label(count: progress.total, armed: false)) {}
+                        .buttonStyle(AlarmOutline(color: Theme.faint))
+                        .allowsHitTesting(false)
+                        .opacity(0.5)
+                        .accessibilityLabel("Review and merge all, in progress")
+                    Text(ReviewMergeAll.progressLine(done: progress.done,
+                                                     total: progress.total))
+                        .font(Theme.mono(11, weight: .medium))
+                        .foregroundStyle(Theme.faint)
+                } else if !ids.isEmpty {
+                    HStack(spacing: 8) {
+                        Button(ReviewMergeAll.label(
+                                count: ids.count, armed: state.reviewMergeAllArmed)) {
+                            if state.reviewMergeAllArmed {
+                                reviewMergeAll(ids)
+                            } else {
+                                state.reviewMergeAllArmed = true
+                            }
+                        }
+                        .buttonStyle(AlarmOutline(color: Theme.accent))
+                        .clickable()
+                        if state.reviewMergeAllArmed {
+                            Button("Cancel") { state.reviewMergeAllArmed = false }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Theme.faint)
+                                .clickable()
+                        }
+                    }
+                }
+                ForEach(state.reviewMergeAllRefusals, id: \.self) { line in
+                    Text(line)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.alarm)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+        }
+    }
+
+    /// Records the batch's cards seen at work, and ends the batch once every
+    /// card in it is finished (and the presses have all gone out).
+    private func noteReviewMergeAllBusy(_ busy: [String]) {
+        guard !state.reviewMergeAllBatch.isEmpty else { return }
+        state.reviewMergeAllSeenBusy.formUnion(busy.filter(state.reviewMergeAllBatch.contains))
+        endReviewMergeAllIfFinished()
+    }
+
+    private func endReviewMergeAllIfFinished() {
+        guard !state.reviewMergeAllBatch.isEmpty, !state.reviewMergeAllSending else { return }
+        let p = ReviewMergeAll.progress(
+            batch: state.reviewMergeAllBatch, cards: board.cards,
+            seenBusy: state.reviewMergeAllSeenBusy, refused: state.reviewMergeAllRefusedIds)
+        if p.done >= p.total {
+            state.reviewMergeAllBatch = []
+            state.reviewMergeAllSeenBusy = []
+            state.reviewMergeAllRefusedIds = []
+        }
+    }
+
+    private func reviewMergeAll(_ ids: [String]) {
+        state.reviewMergeAllArmed = false
+        state.reviewMergeAllSending = true
+        state.reviewMergeAllRefusals = []
+        state.reviewMergeAllBatch = ids
+        state.reviewMergeAllSeenBusy = []
+        state.reviewMergeAllRefusedIds = []
+        let titles = Dictionary(board.cards.map { ($0.id, $0.title) },
+                                uniquingKeysWith: { a, _ in a })
+        Task { @MainActor in
+            var refused: [String] = []
+            for id in ids {
+                state.refusals[id] = ""
+                let result = await client.boardReviewMerge(id)
+                if !result.ok {
+                    state.refusals[id] = result.detail
+                    refused.append("\(titles[id] ?? id): \(result.detail)")
+                    state.reviewMergeAllRefusedIds.insert(id)
+                }
+            }
+            state.reviewMergeAllRefusals = refused
+            state.reviewMergeAllSending = false
+            await client.refresh()
+            endReviewMergeAllIfFinished()
         }
     }
 

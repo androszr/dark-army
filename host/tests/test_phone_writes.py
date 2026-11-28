@@ -65,6 +65,9 @@ ARM_SLOTS = (
     # slots, armed on the run id, so no other arm can confirm either.
     "reviewContinue",
     "reviewEnd",
+    # The Done page's Review & merge all (28 Nov 2026): its own slot, armed
+    # on the joined id list, never a card screen's Review & merge.
+    "reviewMergeAll",
 )
 
 OLDER_MAC = "this Mac cannot take commands from the phone yet"

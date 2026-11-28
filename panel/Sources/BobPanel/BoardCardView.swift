@@ -615,15 +615,24 @@ struct BoardCardView: View {
                     .accessibilityLabel(card.title)
                     // In select mode the title is a second, larger tick box:
                     // a click on it does exactly what the box beside it
-                    // does. Outside select mode the gesture is switched off,
-                    // so the tile's own clicks (double-click opens) are
-                    // untouched.
+                    // does. On a card opened in place from its line, the
+                    // title is a second, larger chevron: a click closes it
+                    // back to one line, and the second click of a double
+                    // click (landing on that line) opens the card window,
+                    // exactly as a double click on the line does. Anywhere
+                    // else the gesture is switched off, so the tile's own
+                    // clicks (double-click opens) are untouched.
                     .contentShape(Rectangle())
                     .gesture(TapGesture().onEnded {
-                                 state.toggleRowSelection(card, chrome: chrome)
+                                 if titleTicks {
+                                     state.toggleRowSelection(card, chrome: chrome)
+                                 } else {
+                                     state.disarm()
+                                     state.toggleLine(card.id)
+                                 }
                              },
-                             including: titleTicks ? .all : .subviews)
-                    .clickable(titleTicks)
+                             including: (titleTicks || face == .opened) ? .all : .subviews)
+                    .clickable(titleTicks || face == .opened)
                 if card.threadCount > 0 {
                     let label = card.threadCount == 1
                         ? "1 message" : "\(card.threadCount) messages"

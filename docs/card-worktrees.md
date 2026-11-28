@@ -403,8 +403,14 @@ The crew's own output is the exception to "ignored ones do not count":
 `scout/`, `plans/`, `manual-check/` and `docs/research/` are git-ignored, so
 git would delete a report, plan or check without refusing. Before the remove
 the release asks git about those four folders (`worktrees.argv_crew_output`)
-and keeps the folder, with the same note, when anything is there or git
-cannot say. A check file flagged from inside a card folder is copied to the
+and **carries what is there into the main checkout**
+(`_bring_crew_output_home`): a file missing there is copied, a
+byte-identical twin is left alone, and then the side copies are deleted so
+a non-forced remove no longer refuses an untracked check. A twin that
+**differs** is never overwritten — the folder is kept, with the same note —
+as it is when git cannot say. A review, Review & merge or Fix helper that
+leaves (answers or is dropped) forgets the card's folder consideration, so
+the next reconcile releases the folder the helper recreated. A check file flagged from inside a card folder is copied to the
 main checkout's `manual-check/` at the flag (`_manual_check_side_folder`),
 and that copy is the one the card and the Checks list hold.
 So it survives a restart, is absent during a new run after a reset, and
