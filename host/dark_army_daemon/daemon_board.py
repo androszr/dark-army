@@ -11472,10 +11472,31 @@ class BoardVerbsMixin:
         (an edited copy refuses, `DIRTY_FOLDER_REFUSAL`), and the manifest
         goes. The carry is applied again by the existing routine
         (`_sync_pack_copies`) once the folder is back on its branch. A
-        deletion is never staged for a path `HEAD` tracks."""
+        deletion is never staged for a path `HEAD` tracks.
+
+        Only a row still **marked skip-worktree** is a carried copy. A path
+        git sees again (the release un-marked an edited copy, and the card's
+        run then committed it) is the branch's own file: it is left exactly
+        as it is, never judged against the stale manifest bytes — anything
+        uncommitted in it shows in `git status`, which the merge reads first.
+        (28 Nov 2026: a committed `docs/context.md` refused every merge as
+        "changes that were not committed" in a folder git called clean.)"""
         card_id = self._pack_card_id(path)
         rows = self._read_pack_manifest(root, card_id)
         if not rows:
+            return ""
+        ok, out, _why = self._git_blocking(
+            merges.argv_ls_files_tagged(path, [r["path"] for r in rows]), path)
+        if not ok:
+            return merges.GIT_FAILED_REFUSAL.format(work_record.GIT_FAILED_REASON)
+        still_marked = {p for p, tags in merges.parse_tagged(out).items()
+                        if "S" in tags}
+        rows = [r for r in rows if r["path"] in still_marked]
+        if not rows:
+            try:
+                os.unlink(worktrees.pack_manifest_path(root, card_id))
+            except OSError:
+                pass  # no manifest left to remove
             return ""
         rels = [r["path"] for r in rows]
         wt_real = os.path.realpath(path)
@@ -12480,6 +12501,46 @@ class BoardVerbsMixin:
                     found.append(sid)
         return found
 
+    def _card_link_gone_sync(self, card) -> bool:
+        """Whether this Done card reads `live` only because its session left
+        inside `BOARD_SESSION_GRACE`: the link is `live`, no launch or helper
+        is under way, and no live session is the card's own or sits in its
+        folder. **Executor.** The gate stays conservative (the grace covers
+        a session that drops out of one snapshot and comes back); this only
+        lets a press *wait* through it instead of refusing."""
+        if not isinstance(card, dict) \
+                or str(card.get("column_name") or "") != "done" \
+                or str(card.get("link_state") or "") != "live":
+            return False
+        cid = str(card.get("id") or "")
+        if cid in (getattr(self, "_spawn_shell_pids", None) or {}) \
+                or cid in (getattr(self, "_spawn_pty_pids", None) or {}) \
+                or cid in self._consults:
+            return False
+        snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
+        if not isinstance(snapshot, dict):
+            return False
+        live = self._board_live_ids(snapshot)
+        own = str(card.get("session_id") or "")
+        if own and own in live:
+            return False
+        path = str(card.get("worktree_path") or "")
+        base = os.path.realpath(path).rstrip(os.sep) if path else ""
+        if not base:
+            return True
+        for group in snapshot.values():
+            for row in group if isinstance(group, list) else []:
+                if not isinstance(row, dict):
+                    continue
+                sid = str(row.get("session_id") or "")
+                cwd = str(row.get("cwd") or "")
+                if not sid or sid not in live or not cwd:
+                    continue
+                where = os.path.realpath(cwd)
+                if where == base or where.startswith(base + os.sep):
+                    return False
+        return True
+
     async def _close_finished_then_wait(self, card_id: str, verb: str,
                                         tip: str):
         """A press turned away only because the card's own assistant has
@@ -12493,7 +12554,22 @@ class BoardVerbsMixin:
         sids = await loop.run_in_executor(
             None, self._finished_card_sessions_sync, card)
         if not sids:
-            return None
+            gone = await loop.run_in_executor(
+                None, self._card_link_gone_sync, card)
+            if not gone:
+                return None
+            # Already closed — by the person, or by `/exit` — and the board
+            # has not yet written `ended` (`BOARD_SESSION_GRACE`). Nothing
+            # to close: hold the press, and the flush runs it the moment
+            # the link turns `ended`, well inside the wait.
+            waiting = dict(getattr(self, "_card_press_waiting", None) or {})
+            waiting[card_id] = {"verb": verb, "tip": tip,
+                                "since": time.time()}
+            self._card_press_waiting = waiting
+            logger.info("card %s: its assistant has gone; %s waits for the "
+                        "board to record it", card_id[:8], verb)
+            await self._publish_board()
+            return True, merges.CLOSING_FINISHED_NOTE
         for sid in sids:
             ok, detail = await self.close_session_terminal(sid)
             if not ok:

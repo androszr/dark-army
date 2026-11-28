@@ -616,8 +616,11 @@ the detach and the merge over them: `Entry … not uptodate` (exit 128), `local
 changes would be overwritten` for a tracked file the trunk has since changed
 (even with identical bytes), `untracked … would be overwritten` for a new file the
 trunk now tracks. So just before the detach `_merge_uncarry_sync` releases
-**every** manifest row, one path at a time and only for paths actually in the
-index (`ls-files -t`): the marks are cleared, tracked and deleted rows go back to
+**every** manifest row still marked `S`, one path at a time and only for paths
+actually in the index (`ls-files -t`). A row git sees again — the release
+un-marked an edited copy and the run then committed it — is the branch's own
+file: left alone and never judged against the stale manifest bytes (anything
+uncommitted in it shows in the `git status` the merge reads first). The marks are cleared, tracked and deleted rows go back to
 the folder's `HEAD` bytes (`checkout HEAD --`), new copies whose bytes still
 match the manifest are deleted, and the manifest goes; a path this `HEAD` tracks
 is never `rm --cached` (no deletion is staged). A copy whose bytes no longer
@@ -746,7 +749,9 @@ passed. The snapshot adds `review_merge_offered` and `review_merge_running`;
 **A finished assistant still open.** A MERGE or Review & merge refused only on
 the card's own `sleeping`/`finished` sessions closes them (not `by_person`) and
 waits in `_card_press_waiting`; `_flush_card_press_waiting` presses again. A
-transient Review & merge refusal waits there too, up to `REVIEW_MERGE_WAIT_SECONDS`.
+link still `live` only because its session left inside `BOARD_SESSION_GRACE`
+(`_card_link_gone_sync`: no live own session, none in the folder, no launch)
+waits the same way with nothing to close. A transient Review & merge refusal waits there too, up to `REVIEW_MERGE_WAIT_SECONDS`.
 
 **The card says so.** Decoration (`_decorate_merge`) publishes `merge_state`
 (`merging` while the task runs), `merge_line` (composed on the daemon, with
