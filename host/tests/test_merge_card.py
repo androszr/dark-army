@@ -783,10 +783,14 @@ async def test_busy_rungs_refuse_in_words(daemon, repo, monkeypatch):
                                "started": time.time()}
     assert (await d.merge_card(card["id"]))[1] == merges.REVIEW_RUNNING_REFUSAL
     d._consults.pop(card["id"])
-    # A live link.
+    # A live link whose session is still working. (One already gone inside
+    # the board's grace waits instead: test_review_merge.py.)
     store.update(card["id"], {"link_state": "live", "session_id": "s7"},
                  bump=False)
+    d._agents_snapshot_cache = {"running": [{"session_id": "s7",
+                                             "cwd": "/elsewhere"}]}
     assert (await d.merge_card(card["id"]))[1] == merges.CARD_LIVE_REFUSAL
+    d._agents_snapshot_cache = {}
     store.update(card["id"], {"link_state": "ended"}, bump=False)
     # The changes page leaves the busy rungs out.
     d._agents_snapshot_cache = _inside_row(path)
@@ -1228,6 +1232,39 @@ async def test_an_edited_carried_copy_refuses_and_nothing_is_touched(
     assert os.path.exists(manifest)
     assert _git(path, "rev-parse", "--abbrev-ref", "HEAD").strip() \
         == card["worktree_branch"]
+
+
+@pytest.mark.asyncio
+async def test_a_carried_copy_the_branch_since_committed_does_not_stop_the_merge(
+        daemon, repo, monkeypatch):
+    """28 Nov 2026: the card's run edited a carried tracked file, the
+    release un-marked it (`_unskip_edited_pack_copies`), and the run then
+    committed it. The folder is clean, but the manifest still holds the
+    carried bytes: every merge refused as "changes that were not committed"
+    and Review & merge was offered again forever."""
+    d, store = daemon
+    _write(repo, TRACKED, "v1\n")
+    _git(repo, "add", TRACKED)
+    _git(repo, "commit", "-q", "-m", "pack file")
+    card = await _done_card(d, store, repo)
+    path = card["worktree_path"]
+    _write(repo, TRACKED, "v2 uncommitted\n")
+    manifest = _carry(d, monkeypatch, repo, path)
+    _write(path, TRACKED, "the branch's own version\n")
+    assert d._unskip_edited_pack_copies(
+        repo, path, d._pack_card_id(path)) == [TRACKED]
+    _git(path, "commit", "-q", "-am", "branch commits the file")
+    assert _git(path, "status", "--porcelain") == ""
+    assert os.path.exists(manifest)
+    # The main checkout's pack update was committed meanwhile, so only the
+    # folder's stale manifest row is left to stand in the way.
+    _git(repo, "checkout", "-q", "--", TRACKED)
+    ok, _ = await _merge(d, card["id"])
+    assert ok
+    got = store.get(card["id"])
+    assert got["merge_state"] == "merged", got["merge_note"]
+    assert _git(repo, "show", f"main:{TRACKED}") \
+        == "the branch's own version\n"
 
 
 @pytest.mark.asyncio

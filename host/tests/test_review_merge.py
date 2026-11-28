@@ -548,6 +548,57 @@ async def test_merge_closes_a_finished_assistant_then_merges(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["review_merge", "merge"])
+async def test_an_assistant_already_gone_inside_the_grace_waits_not_refuses(
+        daemon, repo, monkeypatch, verb):
+    """28 Nov 2026: three Done cards whose terminals were already closed
+    still read `live` for `BOARD_SESSION_GRACE`; Review & merge all refused
+    each as "still running" with nothing left to close."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    closed = _stub_close(d, monkeypatch)
+    card = await _done_card(d, store, repo)
+    store.update(card["id"], {"link_state": "live", "session_id": "own-1"},
+                 bump=False)
+    d._agents_snapshot_cache = {}
+    press = d.review_merge_card if verb == "review_merge" else d.merge_card
+    ok, detail = await press(card["id"])
+    assert (ok, detail) == (True, merges.CLOSING_FINISHED_NOTE)
+    assert closed == [] and opened == []
+    assert card["id"] in d._card_press_waiting
+    # Still `live` on the board: the press keeps waiting.
+    await d._flush_card_press_waiting()
+    assert card["id"] in d._card_press_waiting
+    # The grace runs out and the link turns `ended`: the press runs.
+    _gone(d, store, card)
+    await d._flush_card_press_waiting()
+    await _settle(d)
+    assert card["id"] not in d._card_press_waiting
+    if verb == "review_merge":
+        assert d._consults[card["id"]]["purpose"] == "review_merge"
+    else:
+        assert store.get(card["id"])["merge_state"] == "merged"
+
+
+@pytest.mark.asyncio
+async def test_a_live_link_with_a_session_in_the_folder_still_refuses(
+        daemon, repo, monkeypatch):
+    """The wait is only for a link whose session has gone: one working in
+    the card's folder keeps the refusal."""
+    d, store = daemon
+    closed = _stub_close(d, monkeypatch)
+    card = await _done_card(d, store, repo)
+    store.update(card["id"], {"link_state": "live", "session_id": "own-1"},
+                 bump=False)
+    d._agents_snapshot_cache = {"running": [
+        {"session_id": "other-2", "cwd": card["worktree_path"]}]}
+    assert await d.review_merge_card(card["id"]) \
+        == (False, merges.CARD_LIVE_REFUSAL)
+    assert closed == [] and not d._card_press_waiting
+
+
+@pytest.mark.asyncio
 async def test_a_terminal_that_never_closes_stops_in_words(
         daemon, repo, monkeypatch):
     d, store = daemon
