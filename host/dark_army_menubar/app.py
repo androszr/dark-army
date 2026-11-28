@@ -3653,6 +3653,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         """
         callAfter(self._open_panel_on, session_id or "", True)
 
+    def on_desk_token_ready(self) -> None:
+        """The daemon's desk token now exists. The panel's launch push
+        usually ran before it, leaving the panel with no token, so every write
+        until the next 30 s push or a 403 refresh was refused — Review & merge
+        all lost three presses that way. Loop thread: hop, and never respawn
+        (a background event must not open a panel)."""
+        callAfter(self._push_panel_context, False)
+
     def _refresh_build_status(self):
         """Warn once in the log when the build is stale.
 

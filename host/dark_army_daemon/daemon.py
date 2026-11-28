@@ -1450,6 +1450,11 @@ class DaemonObserver(Protocol):
     # on_board_change: only the menu bar (which owns the panel process) can act
     # on it, and the API server must cost nothing to leave it unimplemented.
     def on_panel_reveal(self, session_id: str) -> None: ...
+    # The loopback door's desk token has just been minted (`ApiServer.start`).
+    # No argument: the token never rides a callback — the menu bar reads it
+    # through `desk_token()` and pushes the panel's context. Optional, like
+    # `on_panel_reveal`. Arrives on the loop thread.
+    def on_desk_token_ready(self) -> None: ...
     # Receives one preference a phone has asked the Mac to change: the key
     # (a member of `PHONE_PREFERENCES`) and the value the wire carried. The
     # daemon stores nothing of its own here — `preferences.json` belongs to
@@ -6218,6 +6223,21 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 if not row.get("verdict"):
                     self._log_permission(row, "permission_resolved",
                                          outcome="lapsed", why=why)
+
+    async def _start_loopback_api(self) -> None:
+        """Bind the panel's loopback API. A port in use means another daemon
+        owns it — not worth refusing to run over. The desk token exists only
+        once this returns, and the menu bar's launch push to the panel
+        usually went out before it (28 Nov 2026: three presses of Review &
+        merge all came back 403 in that gap), so the observers hear of it at
+        once (`on_desk_token_ready`)."""
+        try:
+            await self._api.start()
+        except OSError as exc:
+            logger.warning("API not started: %s", exc)
+            return
+        if self.desk_token():
+            self._notify_observers("on_desk_token_ready")
 
     def desk_token(self) -> str:
         """The loopback door's desk token, for the panel's context push alone.
@@ -14543,10 +14563,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
 
         # the panel. A port already in use means another daemon owns it;
         # that is not worth refusing to run over, since everything else still works.
-        try:
-            await self._api.start()
-        except OSError as exc:
-            logger.warning("API not started: %s", exc)
+        await self._start_loopback_api()
 
         # After the loopback bind, so a collision on the phone port cannot
         # take the panel down with it. The preference was stashed before this

@@ -3582,3 +3582,24 @@ def test_context_refresh_pushes_the_context_again(caplog):
         _dispatch(instance, "context_refresh")
     assert pushed == [True]
     assert not any("Ignoring unknown" in r.getMessage() for r in caplog.records)
+
+
+def test_a_minted_desk_token_is_pushed_to_a_running_panel(monkeypatch):
+    """28 Nov 2026: the panel's launch push ran before the daemon minted the
+    desk token, so the panel wrote with none until the next 30 s push and
+    Review & merge all lost three presses to 403. The daemon's
+    `on_desk_token_ready` now pushes at once — without ever spawning a
+    panel that is not running."""
+    from dark_army_menubar import app as A
+    monkeypatch.setattr(A, "callAfter", lambda fn, *a: fn(*a))
+    monkeypatch.setattr(A, "ax_is_process_trusted", lambda: False)
+    monkeypatch.setattr(A, "macwhisper_installed", lambda: False)
+    daemon = _DeskDaemon()
+    app = _context_app(_daemon=daemon)
+    app._panel.alive = lambda: True
+    app.on_desk_token_ready()
+    assert app._panel.contexts[-1]["desk_token"] == daemon.desk_token()
+    app._panel.contexts.clear()
+    app._panel.alive = lambda: False
+    app.on_desk_token_ready()
+    assert app._panel.contexts == []
