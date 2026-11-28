@@ -506,10 +506,11 @@ def test_crew_output_is_copied_only_when_every_file_matches(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_a_folder_holding_an_ignored_scout_report_is_kept(
+async def test_an_ignored_scout_report_is_carried_home_and_the_folder_goes(
         daemon, repo, monkeypatch):
     """Git removes ignored files without refusing, and a scout report, a
-    plan or a check file is git-ignored: the folder stays, with the note."""
+    plan or a check file is git-ignored: the release carries it to the main
+    checkout first, then the folder goes."""
     d, store = daemon
     card = await _prepared(d, store, repo, monkeypatch)
     with open(os.path.join(repo, ".git", "info", "exclude"), "a") as fh:
@@ -524,13 +525,81 @@ async def test_a_folder_holding_an_ignored_scout_report_is_kept(
     _end(d, store, card["id"], "s1")
     await d._flush_work_records()
     await _released(d)
-    assert os.path.isfile(report)
+    assert not os.path.exists(card["worktree_path"])
+    with open(os.path.join(repo, "scout", "r", "report.md")) as fh:
+        assert fh.read() == "# findings\n"
+    assert store.get(card["id"])["worktree_path"] == ""
+
+
+@pytest.mark.asyncio
+async def test_an_untracked_check_is_carried_home_and_the_folder_goes(
+        daemon, repo, monkeypatch):
+    """An untracked `manual-check/` made git refuse the remove for good."""
+    d, store = daemon
+    card = await _prepared(d, store, repo, monkeypatch)
+    check = os.path.join(card["worktree_path"], "manual-check", "c",
+                         "check.md")
+    os.makedirs(os.path.dirname(check))
+    with open(check, "w") as fh:
+        fh.write("1. Open it.\n")
+    store.update(card["id"], {"column_name": "done", "link_state": "ended"},
+                 bump=False)
+    await d._maybe_release_worktree({"id": card["id"]})
+    assert not os.path.exists(card["worktree_path"])
+    assert os.path.isfile(os.path.join(repo, "manual-check", "c", "check.md"))
+
+
+@pytest.mark.asyncio
+async def test_a_report_that_differs_from_main_keeps_the_folder(
+        daemon, repo, monkeypatch):
+    """Never overwrite the main checkout's own copy: keep, with the note."""
+    d, store = daemon
+    card = await _prepared(d, store, repo, monkeypatch)
+    with open(os.path.join(repo, ".git", "info", "exclude"), "a") as fh:
+        fh.write("/scout/\n")
+    for root, text in ((card["worktree_path"], "side\n"), (repo, "main\n")):
+        os.makedirs(os.path.join(root, "scout", "r"), exist_ok=True)
+        with open(os.path.join(root, "scout", "r", "report.md"), "w") as fh:
+            fh.write(text)
+    store.update(card["id"], {"column_name": "done", "link_state": "ended"},
+                 bump=False)
+    await d._maybe_release_worktree({"id": card["id"]})
+    assert os.path.isdir(card["worktree_path"])
+    with open(os.path.join(repo, "scout", "r", "report.md")) as fh:
+        assert fh.read() == "main\n"
     got = store.get(card["id"])
-    assert got["worktree_path"] == card["worktree_path"]
     decorated = d._decorate_card_for_snapshot(got, {got["id"]: got},
                                               active=set())
     assert decorated["worktree_note"] == worktrees.KEPT_NOTE.format(
         card["worktree_path"])
+
+
+def test_bring_crew_output_home_never_overwrites(tmp_path):
+    side, home = tmp_path / "side", tmp_path / "home"
+    (side / "plans").mkdir(parents=True)
+    (side / "plans" / "a.md").write_text("a")
+    (side / "plans" / "b.md").write_text("b")
+    (home / "plans").mkdir(parents=True)
+    (home / "plans" / "b.md").write_text("different")
+    listing = b"!! plans/\0"
+    assert not daemon_board._bring_crew_output_home(listing, str(side),
+                                                    str(home))
+    assert not (home / "plans" / "a.md").exists()   # decided before writing
+    assert (side / "plans" / "a.md").exists()
+    (home / "plans" / "b.md").write_text("b")
+    assert daemon_board._bring_crew_output_home(listing, str(side), str(home))
+    assert (home / "plans" / "a.md").read_text() == "a"
+    assert not (side / "plans" / "a.md").exists()
+    assert not daemon_board._bring_crew_output_home(b"!! ../x\0", str(side),
+                                                    str(home))
+
+
+def test_a_helper_leaving_looks_at_its_card_folder_again(daemon):
+    d, _store = daemon
+    d._worktree_considered = {("c1", "/p"), ("c2", "/q")}
+    d._consults["c1"] = {"purpose": "review_merge"}
+    d._drop_consult("c1", "")
+    assert d._worktree_considered == {("c2", "/q")}
 
 
 def test_crew_output_is_any_entry_git_names():

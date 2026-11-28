@@ -200,6 +200,75 @@ def _crew_output_is_copied(output: bytes, path: str, root: str) -> bool:
     return True
 
 
+def _bring_crew_output_home(output: bytes, path: str, root: str) -> bool:
+    """Carry the crew's output out of a card's side folder into the main
+    checkout, so the folder can go without losing a report, plan or check.
+    **Executor only.** Every file `argv_crew_output` names inside `path` is
+    copied to the same place in `root` when nothing is there yet, and left
+    as it is when the twin there is byte-identical; a twin that **differs**
+    is never overwritten — the answer is False and nothing is removed. Once
+    every file is home, the side copies are deleted (their bytes now live in
+    the main checkout) so a non-forced `git worktree remove` no longer
+    refuses an untracked check. The same bounds as `_crew_output_is_copied`:
+    a link, an entry outside the folder, more than `_CREW_COPY_LIMIT` files
+    or anything unreadable answers False — keep."""
+    import shutil
+    base = os.path.realpath(str(path or ""))
+    home = os.path.realpath(str(root or ""))
+    if not base or not home or base == home:
+        return False
+    files: list = []
+    for entry in bytes(output or b"").split(b"\0"):
+        rel = os.fsdecode(entry[3:]).rstrip("/") if len(entry) > 3 else ""
+        if not rel:
+            continue
+        full = os.path.realpath(os.path.join(base, rel))
+        if not full.startswith(base + os.sep):
+            return False
+        if os.path.isdir(full):
+            for dirpath, dirnames, filenames in os.walk(full):
+                if any(os.path.islink(os.path.join(dirpath, d))
+                       for d in dirnames):
+                    return False
+                files.extend(os.path.join(dirpath, f) for f in filenames)
+                if len(files) > _CREW_COPY_LIMIT:
+                    return False
+        elif os.path.exists(full):
+            files.append(full)
+    if not files:
+        return False
+    try:
+        # Decide first, write second: one differing twin keeps everything.
+        todo = []
+        for full in files:
+            if os.path.islink(full):
+                return False
+            twin = os.path.join(home, os.path.relpath(full, base))
+            if os.path.islink(twin) or os.path.isdir(twin):
+                return False
+            if os.path.exists(twin):
+                with open(full, "rb") as a, open(twin, "rb") as b:
+                    if a.read() != b.read():
+                        return False
+                continue
+            todo.append((full, twin))
+        for full, twin in todo:
+            os.makedirs(os.path.dirname(twin), exist_ok=True)
+            shutil.copy2(full, twin)
+        for full in files:
+            twin = os.path.join(home, os.path.relpath(full, base))
+            with open(full, "rb") as a, open(twin, "rb") as b:
+                if a.read() != b.read():
+                    return False
+        for full in files:
+            os.unlink(full)
+    except OSError:
+        logger.info("could not carry the crew output of %s home", base,
+                    exc_info=True)
+        return False
+    return True
+
+
 def _mission_folder_is_stale(root: str) -> bool:
     """True when a live Mission Control terminal runs in a folder that is not
     Dark Army's own checkout as `_find_own_checkout` reads it now. **Executor
@@ -8044,6 +8113,9 @@ class BoardVerbsMixin:
             sid = entry.get("session_id") or ""
             if sid:
                 if sid not in live:
+                    if now - float(entry.get("restored_at") or 0.0) \
+                            < self._RESTORED_CONSULT_GRACE:
+                        continue
                     self._drop_consult(
                         cid, "the helper left without answering")
                     changed = True
@@ -8081,6 +8153,7 @@ class BoardVerbsMixin:
 
     def _drop_consult(self, cid: str, note: str) -> None:
         self._consults.pop(cid, None)
+        self._forget_worktree_state(cid)
         if not note or self._board is None:
             return
         try:
@@ -8156,6 +8229,10 @@ class BoardVerbsMixin:
                     self._consults.pop(cid, None)
                 return None, detail
             self._consults.pop(cid, None)
+            # The helper's folder is looked at again by the next reconcile
+            # (`_consider_standing_worktree`): a review or fix recreated it,
+            # and nothing else would release it once the helper has gone.
+            self._forget_worktree_state(cid)
             if entry.get("purpose") == "review":
                 # A review's answer: the verdict off its first line, with
                 # the branch version it judged.
@@ -11080,9 +11157,13 @@ class BoardVerbsMixin:
             if not read or (worktrees.holds_crew_output(listing)
                             and not await loop.run_in_executor(
                                 None, _crew_output_is_copied,
+                                listing, path, root)
+                            and not await loop.run_in_executor(
+                                None, _bring_crew_output_home,
                                 listing, path, root)):
                 logger.info("card %s: kept %s — it holds crew output git "
-                            "ignores (a report, plan or check)", cid[:8], path)
+                            "ignores (a report, plan or check) that differs "
+                            "from the main checkout's", cid[:8], path)
                 await self._publish_board()
                 return True
             unmarked = await loop.run_in_executor(
@@ -12651,6 +12732,113 @@ class BoardVerbsMixin:
                 logger.debug("review+merge: closing the reviewer failed",
                              exc_info=True)
 
+    # -- Review & merge survives a restart --
+
+    # A consult restored from disk is not dropped for its session's absence
+    # until the first snapshots after the start have had time to list it.
+    _RESTORED_CONSULT_GRACE = 120.0
+
+    def _review_merge_state(self) -> dict:
+        """What of Review & merge is in flight, as a JSON-safe dict: the
+        **bound** review and Review & merge consults (an unbound one names
+        no session, and restoring a claim on "the next new session" is the
+        misbinding `_consults` exists to avoid), the SHIPs waiting to merge
+        and the presses waiting their turn."""
+        consults = {}
+        for cid, entry in (getattr(self, "_consults", None) or {}).items():
+            if not isinstance(entry, dict) or not entry.get("session_id") \
+                    or entry.get("purpose") not in ("review", "review_merge"):
+                continue
+            consults[str(cid)] = {
+                k: entry.get(k) for k in ("card_id", "project", "root", "tool",
+                                          "started", "session_id", "purpose",
+                                          "tip")}
+        return {
+            "version": 1,
+            "consults": consults,
+            "pending": dict(getattr(self, "_review_merge_pending", None) or {}),
+            "waiting": dict(getattr(self, "_card_press_waiting", None) or {}),
+        }
+
+    async def _save_review_merge_state(self) -> None:
+        """Write `_review_merge_state` when it changed since the last write.
+        Never raises: a failed write costs only the restart's memory."""
+        try:
+            state = self._review_merge_state()
+            text = json.dumps(state, sort_keys=True, default=str)
+        except Exception:
+            logger.debug("review+merge state could not be read", exc_info=True)
+            return
+        if text == getattr(self, "_review_merge_saved", None):
+            return
+        try:
+            await asyncio.get_running_loop().run_in_executor(
+                None, paths.atomic_write_json,
+                paths.REVIEW_MERGE_STATE_PATH, json.loads(text))
+            self._review_merge_saved = text
+        except Exception:
+            logger.warning("review+merge state could not be saved",
+                           exc_info=True)
+
+    def _restore_review_merge_state(self, raw=None) -> None:
+        """At start, before the first snapshot: take back what the last run
+        had in flight. Tolerant of a missing, damaged or newer file — any
+        entry that does not read is skipped. Every restored piece is
+        re-checked by the path that acts on it (the consult binds by its
+        session, the pending merge re-runs the gate and the tip, the waiting
+        press presses again), so nothing here acts."""
+        if raw is None:
+            try:
+                raw = json.loads(paths.REVIEW_MERGE_STATE_PATH.read_text(
+                    encoding="utf-8"))
+            except FileNotFoundError:
+                return
+            except (OSError, ValueError, UnicodeDecodeError):
+                logger.warning("review+merge state unreadable; ignored",
+                               exc_info=True)
+                return
+        if not isinstance(raw, dict):
+            return
+        now = time.time()
+        restored = 0
+        consults = raw.get("consults")
+        if isinstance(consults, dict):
+            for cid, entry in consults.items():
+                if not isinstance(entry, dict) \
+                        or not str(entry.get("session_id") or "") \
+                        or entry.get("purpose") not in ("review",
+                                                        "review_merge") \
+                        or str(cid) in self._consults:
+                    continue
+                self._consults[str(cid)] = {
+                    "card_id": str(cid),
+                    "project": str(entry.get("project") or ""),
+                    "root": str(entry.get("root") or ""),
+                    "tool": str(entry.get("tool") or "claude"),
+                    "baseline": set(),
+                    "started": float(entry.get("started") or now),
+                    "session_id": str(entry["session_id"]),
+                    "shell_pid": None,
+                    "purpose": entry["purpose"],
+                    "tip": str(entry.get("tip") or ""),
+                    "restored_at": now,
+                }
+                restored += 1
+        for key, attr in (("pending", "_review_merge_pending"),
+                          ("waiting", "_card_press_waiting")):
+            got = raw.get(key)
+            if not isinstance(got, dict):
+                continue
+            merged = dict(getattr(self, attr, None) or {})
+            for cid, entry in got.items():
+                if isinstance(entry, dict) and str(cid) not in merged:
+                    merged[str(cid)] = dict(entry)
+                    restored += 1
+            setattr(self, attr, merged)
+        if restored:
+            logger.info("review+merge: took back %d in-flight piece(s) "
+                        "after a restart", restored)
+
     def _drop_review_merge_pending(self, card_id: str) -> None:
         pending = getattr(self, "_review_merge_pending", None) or {}
         if card_id in pending:
@@ -13623,7 +13811,9 @@ class BoardVerbsMixin:
             worktrees.argv_crew_output(path), path)
         if not read or (worktrees.holds_crew_output(crew)
                         and not await loop.run_in_executor(
-                            None, _crew_output_is_copied, crew, path, root)):
+                            None, _crew_output_is_copied, crew, path, root)
+                        and not await loop.run_in_executor(
+                            None, _bring_crew_output_home, crew, path, root)):
             return merges.REMOVE_CREW_REFUSAL
         unmarked = await loop.run_in_executor(
             None, self._unskip_edited_pack_copies, root, path,

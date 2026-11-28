@@ -24,6 +24,15 @@ struct BoardView: View {
     @State private var armedClear: ClearDoneScope?
     @State private var pendingClear: ClearDoneScope?
     @State private var clearDoneRefusal = ""
+    /// Review & merge all (`ReviewMergeAll`, the Mac's rule byte for byte):
+    /// the cards of the press in flight (empty: none), the ones seen at work
+    /// since, the ones the Mac refused, whether the presses are still going
+    /// out, and the refusals in the Mac's words.
+    @State private var reviewMergeAllBatch: [String] = []
+    @State private var reviewMergeAllSeenBusy: Set<String> = []
+    @State private var reviewMergeAllRefusedIds: Set<String> = []
+    @State private var reviewMergeAllSending = false
+    @State private var reviewMergeAllRefusals: [String] = []
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     /// Which row is in select mode, `nil` for none — one row at a time, the
@@ -227,6 +236,7 @@ struct BoardView: View {
         .sensoryFeedback(.selection, trigger: selection)
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             noteClearDoneSnapshot()
+            noteReviewMergeAllSnapshot()
             pruneSelection()
             if let open = revealed,
                !PhoneCardSwipe.rows.contains(where: { row in
@@ -489,6 +499,7 @@ struct BoardView: View {
             backlogBatchControl
         }
         if id == "done" {
+            reviewMergeAllChrome
             clearDoneChrome
         }
         if cards.isEmpty {
@@ -1517,6 +1528,117 @@ struct BoardView: View {
             return []
         }
         return Set(agent.subagentRows.map(\.label).filter { !$0.isEmpty })
+    }
+
+    /// One press for every Done card offered Review & merge — armed, then
+    /// confirmed, because each ends in a merge onto main. Drawn only while a
+    /// card is offered (or a press is in flight), and only against a Mac that
+    /// accepts the merge verbs. While a press is in flight the button stays,
+    /// dimmed and inert, and a line under it counts the batch.
+    @ViewBuilder
+    private var reviewMergeAllChrome: some View {
+        let ids = ReviewMergeAll.ids(board.cards)
+        let inFlight = !reviewMergeAllBatch.isEmpty
+        let progress = ReviewMergeAll.progress(
+            batch: reviewMergeAllBatch, cards: board.cards,
+            seenBusy: reviewMergeAllSeenBusy, refused: reviewMergeAllRefusedIds)
+        if board.available && board.mergeWritable
+            && (!ids.isEmpty || inFlight || !reviewMergeAllRefusals.isEmpty) {
+            VStack(alignment: .leading, spacing: 8) {
+                if inFlight {
+                    Text(ReviewMergeAll.label(count: progress.total, armed: false))
+                        .font(Theme.mono(13, weight: .semibold))
+                        .foregroundStyle(Theme.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minHeight: 44)
+                        .opacity(0.5)
+                        .accessibilityHidden(true)
+                    Text(ReviewMergeAll.progressLine(done: progress.done,
+                                                     total: progress.total))
+                        .font(Theme.mono(11, weight: .medium))
+                        .foregroundStyle(Theme.faint)
+                        .accessibilityLabel("Review and merge all, in progress. "
+                            + ReviewMergeAll.progressLine(done: progress.done,
+                                                          total: progress.total))
+                } else if !ids.isEmpty {
+                    let key = ids.joined(separator: ",")
+                    let armed = arm.reviewMergeAll == key
+                    DecryptButton {
+                        pressReviewMergeAll(ids)
+                    } label: {
+                        Text(ReviewMergeAll.label(count: ids.count, armed: armed))
+                            .font(Theme.mono(13, weight: .semibold))
+                            .foregroundStyle(armed ? Theme.alarm : Theme.phosphor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(reviewMergeAllRefusals, id: \.self) { line in
+                    Text(line)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func pressReviewMergeAll(_ ids: [String]) {
+        let key = ids.joined(separator: ",")
+        guard arm.confirm(.reviewMergeAll, id: key) else {
+            reviewMergeAllRefusals = []
+            arm.arm(.reviewMergeAll, id: key)
+            return
+        }
+        reviewMergeAllSending = true
+        reviewMergeAllRefusals = []
+        reviewMergeAllBatch = ids
+        reviewMergeAllSeenBusy = []
+        reviewMergeAllRefusedIds = []
+        let titles = Dictionary(board.cards.map { ($0.id, $0.title) },
+                                uniquingKeysWith: { a, _ in a })
+        Task { @MainActor in
+            var refused: [String] = []
+            for id in ids {
+                let result = await client.post(
+                    action: PhoneActions.boardReviewMerge,
+                    fields: ["card_id": id])
+                if !result.ok {
+                    let why = (result.detail == PhoneActions.olderMac
+                               || result.detail == "not found")
+                        ? PhoneActions.olderMac : result.detail
+                    refused.append("\(titles[id] ?? id): \(why)")
+                    reviewMergeAllRefusedIds.insert(id)
+                }
+            }
+            reviewMergeAllRefusals = refused
+            reviewMergeAllSending = false
+            endReviewMergeAllIfFinished()
+        }
+    }
+
+    /// Records the batch's cards seen at work on each snapshot, and ends the
+    /// batch once every card in it is finished.
+    private func noteReviewMergeAllSnapshot() {
+        guard !reviewMergeAllBatch.isEmpty else { return }
+        let busy = board.cards.filter(ReviewMergeAll.busy).map(\.id)
+        reviewMergeAllSeenBusy.formUnion(busy.filter(reviewMergeAllBatch.contains))
+        endReviewMergeAllIfFinished()
+    }
+
+    private func endReviewMergeAllIfFinished() {
+        guard !reviewMergeAllBatch.isEmpty, !reviewMergeAllSending else { return }
+        let p = ReviewMergeAll.progress(
+            batch: reviewMergeAllBatch, cards: board.cards,
+            seenBusy: reviewMergeAllSeenBusy, refused: reviewMergeAllRefusedIds)
+        if p.done >= p.total {
+            reviewMergeAllBatch = []
+            reviewMergeAllSeenBusy = []
+            reviewMergeAllRefusedIds = []
+        }
     }
 
     /// Store-wide Done sweep. Drawn only on the Done page, and absent rather

@@ -69,6 +69,9 @@ def _isolate_sessions(tmp_path, monkeypatch):
     machine's state folder, and the live rosters below read empty paths."""
     own_file = tmp_path.joinpath("sessions.json")
     monkeypatch.setattr(session_store, "SESSIONS_PATH", own_file)
+    # Review & merge in flight is saved on every agents push and at shutdown.
+    monkeypatch.setattr(paths, "REVIEW_MERGE_STATE_PATH",
+                        tmp_path / "review-merge.json")
     # Grok's live roster lives in the user's home; a test that calls
     # _reconciled_categories must not pick up the machine's real sessions.
     monkeypatch.setattr(grok_roster, "ACTIVE_SESSIONS_PATH", tmp_path / "grok-active.json")

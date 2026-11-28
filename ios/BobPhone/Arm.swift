@@ -70,6 +70,11 @@ final class Arm: ObservableObject {
         /// slot, armed on the row's id, so nothing else armed on the screen
         /// can confirm it and a MERGE tick can never fire it.
         case worktreeRemove
+        /// The Done page's Review & merge all. Its own slot, so a Review &
+        /// merge armed on one card can never confirm the batch, nor the
+        /// reverse; armed on the joined id list, so a card offered or
+        /// withdrawn between the two presses re-arms rather than fires.
+        case reviewMergeAll
     }
 
     @Published private(set) var start: String?
@@ -97,6 +102,7 @@ final class Arm: ObservableObject {
     @Published private(set) var reviewEnd: String?
     @Published private(set) var mergeBatch: String?
     @Published private(set) var worktreeRemove: String?
+    @Published private(set) var reviewMergeAll: String?
 
     /// Card detail hangs plan-gate pending flags here so a timeout cannot
     /// leave `skip_plan_gate` armed for the next Menu tap.
@@ -131,6 +137,7 @@ final class Arm: ObservableObject {
         reviewEnd = nil
         mergeBatch = nil
         worktreeRemove = nil
+        reviewMergeAll = nil
         switch slot {
         case .start: start = id
         case .startHere: startHere = id
@@ -157,6 +164,7 @@ final class Arm: ObservableObject {
         case .reviewEnd: reviewEnd = id
         case .mergeBatch: mergeBatch = id
         case .worktreeRemove: worktreeRemove = id
+        case .reviewMergeAll: reviewMergeAll = id
         }
         timeoutTask = Task { [weak self] in
             let nanos = UInt64(Self.timeoutSeconds * 1_000_000_000)
@@ -204,6 +212,7 @@ final class Arm: ObservableObject {
         case .reviewEnd: armed = reviewEnd
         case .mergeBatch: armed = mergeBatch
         case .worktreeRemove: armed = worktreeRemove
+        case .reviewMergeAll: armed = reviewMergeAll
         }
         guard let armedId = armed, id.isEmpty || armedId == id else {
             return false
@@ -240,6 +249,7 @@ final class Arm: ObservableObject {
         reviewEnd = nil
         mergeBatch = nil
         worktreeRemove = nil
+        reviewMergeAll = nil
         onDisarm?()
     }
 }

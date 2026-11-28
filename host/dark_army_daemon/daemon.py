@@ -2223,12 +2223,14 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         self._review_attempts: dict = {}
         # Review & merge: card id -> `{"tip", "session_id", "since"}`, a SHIP
         # waiting for the reviewer's terminal to close; replaced, never
-        # mutated; memory only (a restart forgets it).
+        # mutated; saved to `review-merge.json` and taken back on start
+        # (`_restore_review_merge_state`).
         self._review_merge_pending: dict = {}
         # A Review & merge or MERGE press that found the card's own
         # finished assistant still idle in its terminal: card id ->
         # `{"verb", "since", "tip"}`; the press closed that terminal and
-        # runs again once it has gone. Replaced, never mutated; memory only.
+        # runs again once it has gone. Replaced, never mutated; saved and
+        # taken back on start like `_review_merge_pending`.
         self._card_press_waiting: dict = {}
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
@@ -2386,9 +2388,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # clobbering each other on a card that is refined and later started.
         self._refine_baseline: dict[str, set] = {}
         self._refine_missing_since: dict[str, float] = {}
-        # Pending helper sessions answering a card question. Memory only: a
-        # daemon restart forgets them (same class as `_finished` tombstones).
-        # Never persisted — a restored claim on "the next new session" is the
+        # Pending helper sessions answering a card question. Memory only, with
+        # one exception: a review or Review & merge consult already **bound**
+        # to its session is saved to `review-merge.json` and taken back on
+        # start, since it names that exact session. An unbound one is never
+        # persisted — a restored claim on "the next new session" is the
         # misbinding this ledger exists to avoid. Keyed by card id; at most
         # one pending consult per card.
         self._consults: dict[str, dict] = {}
@@ -12290,6 +12294,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             await self._flush_card_press_waiting()
         except Exception:
             logger.debug("waiting card press check failed", exc_info=True)
+        # And what of Review & merge is in flight, so a restart takes it back.
+        await self._save_review_merge_state()
         # After the snapshot, not before: an alert names a session, and a surface
         # told to reveal one it has not been shown yet has nothing to reveal.
         self._deliver_alerts()
@@ -14279,6 +14285,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         Grok leader, the stores, the terminals, the three listeners, the pid
         file and last the lock."""
         logger.info("Daemon shutting down")
+        # First, while the loop is whole: what of Review & merge is in flight.
+        try:
+            await self._save_review_merge_state()
+        except Exception:
+            logger.debug("review+merge state not saved at shutdown",
+                         exc_info=True)
         self._running = False
         self._shutdown_event.set()
 
@@ -14388,6 +14400,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # "runs in the editor" about a terminal that never was there.
         self._retire_hostless_sessions()
         self._adopt_review_terminals()
+        # Review & merge in flight when the last run stopped (a Rebuild &
+        # restart mid-batch): taken back before the first snapshot.
+        self._restore_review_merge_state()
 
         self._staleness_task = asyncio.create_task(self._staleness_checker())
         self._liveness_task = asyncio.create_task(self._liveness_checker())

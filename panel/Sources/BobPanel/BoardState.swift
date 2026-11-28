@@ -335,6 +335,20 @@ final class BoardState: ObservableObject {
     /// A bulk refusal cannot live on a card: every Done card may be gone, so it
     /// has a line of its own in the column chrome.
     @Published var clearDoneRefusal = ""
+    /// Review & merge all (`ReviewMergeAll`). Here, not in the board view's
+    /// own state: the Done row's heading sits in a lazy stack that redraws
+    /// only on this object's changes (`BoardRowRedraw`), so a press kept in
+    /// the view's state never dimmed the button. Armed and awaiting the
+    /// confirm; the presses still going out; the cards of the press in
+    /// flight (empty: none), the ones seen at work since and the ones the
+    /// daemon refused — what the "x of y" line counts; and the refusals,
+    /// card title first.
+    @Published var reviewMergeAllArmed = false
+    @Published var reviewMergeAllSending = false
+    @Published var reviewMergeAllBatch: [String] = []
+    @Published var reviewMergeAllSeenBusy: Set<String> = []
+    @Published var reviewMergeAllRefusedIds: Set<String> = []
+    @Published var reviewMergeAllRefusals: [String] = []
 
     var clearingDone: Bool {
         switch clearDoneGate {

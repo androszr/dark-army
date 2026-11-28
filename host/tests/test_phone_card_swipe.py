@@ -319,7 +319,8 @@ def test_the_swipe_is_wired_to_the_card_screens_presses():
     assert board.count("client.enqueue(action: PhoneActions.boardDispatch") == 1
     assert board.count("client.enqueue(action: PhoneActions.boardRefine,") == 1
     assert board.count("client.enqueue(action: PhoneActions.boardDelete") == 1
-    assert board.count("client.post(") == 2
+    # Clear done, batch Start and Review & merge all.
+    assert board.count("client.post(") == 3
     # One press sends (4 Oct 2026): no arm, no dialog. An unplanned card
     # skips the plan gate on that press, since there is no second one.
     assert board.count("skip_plan_gate") == 1

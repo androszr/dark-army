@@ -127,6 +127,11 @@ USAGE_HOLD_PATH = STATE_DIR / "usage-last.json"
 # and counts, so 0600 with titles.json (the name is spelled once, in the
 # private ring below).
 RUN_HEALTH_PATH = STATE_DIR / 'run-health.json'
+# Review & merge in flight (daemon_board.py, `_save_review_merge_state`): the
+# bound reviewer per card, a SHIP waiting to merge and a press waiting its
+# turn, so a restart picks them up instead of offering the card again. Card
+# ids, session ids and branch tips, so 0600 in the private ring below.
+REVIEW_MERGE_STATE_PATH = STATE_DIR / 'review-merge.json'
 # Mission Control's identity (mission.py): the pty broker handle of the one
 # standing chief-of-staff terminal, the checkout it runs in and the last
 # session id bound to it. A handle and a root are private facts, so 0600 in
@@ -236,6 +241,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",
+                  # Review & merge in flight (daemon_board.py): card and
+                  # session ids, so the same ring.
+                  "review-merge.json",
                   # The last Rebuild & restart (rebuild_state.py): it holds
                   # the press's one-time command token, so the same ring.
                   "rebuild-stamp.json",
