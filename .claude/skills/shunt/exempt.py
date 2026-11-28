@@ -8,7 +8,7 @@ no Dark Army import.
 
 `on` creates `~/.dark-army/shunt-exempt/<session id>` for every session
 id this shell's environment exposes; the guard leaves a session with a
-marker alone, which is how the ship workflow lets a reviewer read any file
+marker alone, which is how the buildidea workflow lets a reviewer read any file
 whole. `off` removes them and prunes markers older than a day, so a window
 nobody closed cannot outlive its run. `status` says which ids are open.
 

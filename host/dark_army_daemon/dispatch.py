@@ -772,7 +772,7 @@ def start_prompt(card: dict) -> str:
     """The prompt a Start session opens with.
 
     `refine_prompt`'s sibling, and the load-bearing half of CLAUDE.md's
-    "pressing Start dispatches `/ship implement <plan path>`". `attach_plan`
+    "pressing Start dispatches `/buildidea implement <plan path>`". `attach_plan`
     writes `plan_path` and moves the card to Backlog; it does **not** rewrite
     `prompt`. The leftover idea is then what `dispatch_card` used to hand the
     CLI, so a planned Grok (or Claude) card re-planned instead of implementing.
@@ -793,7 +793,7 @@ def start_prompt(card: dict) -> str:
         return str(card.get("prompt") or "")
     return (
         f"Plan: {path}\n\n"
-        f"Read that plan first, then run: /ship implement {path}\n"
+        f"Read that plan first, then run: /buildidea implement {path}\n"
         "The plan carries its own acceptance criteria — implement it, "
         "do not re-plan it."
     )
@@ -803,7 +803,7 @@ def scout_prompt(card: dict) -> str:
     """The prompt a scout Start session opens with.
 
     `refine_prompt`'s shape with `/scout` as the first line (the scout
-    skill; `/ship scout` is its alias). Codex gets an explicit skill
+    skill; `/buildidea scout` is its alias). Codex gets an explicit skill
     sentence naming `.agents/skills/scout/SKILL.md`: investigate,
     write a report, attach it, close the card with the path in the note, and
     stop. Title and stored instructions follow once, exactly as Refine does.
@@ -885,10 +885,10 @@ def refine_prompt(card: dict) -> str:
     title = str(card.get("title") or "").strip()
     idea = str(card.get("summary") or "").strip() or title
     notes = str(card.get("prompt") or "").strip()
-    parts = ["/ship " + idea]
+    parts = ["/buildidea " + idea]
     if card.get("tool") == "codex":
         parts.append(
-            "Read .agents/skills/ship/SKILL.md in this project and follow its "
+            "Read .agents/skills/buildidea/SKILL.md in this project and follow its "
             "planning-only mode for this idea. Assess the interview before "
             "writing the plan; attach the plan to this card and stop. "
             "If the skill or required custom agent is missing, report that "
@@ -903,17 +903,17 @@ def refine_prompt(card: dict) -> str:
     return "\n".join(parts)
 
 
-#: The first words of a batch refinement's prompt. The ship skill enters its
-#: batch form on a first line beginning `/ship batch:` (`references/plan.md`,
+#: The first words of a batch refinement's prompt. The buildidea skill enters its
+#: batch form on a first line beginning `/buildidea batch:` (`references/plan.md`,
 #: *Batch: several cards in one session*), so the phrase is a contract with
 #: that file, not decoration.
-BATCH_PROMPT_HEAD = "/ship batch: "
+BATCH_PROMPT_HEAD = "/buildidea batch: "
 
 #: Codex's planning-only instruction in its batch form: `refine_prompt`'s
 #: sentence, reworded for several cards, because a positional slash token
 #: alone does not load a Codex skill.
 _CODEX_BATCH_SENTENCE = (
-    "Read .agents/skills/ship/SKILL.md in this project and follow its "
+    "Read .agents/skills/buildidea/SKILL.md in this project and follow its "
     "planning-only mode, batch form, for the cards below. Ask every card's "
     "interview questions together first, then write the plans in parallel; "
     "attach each plan to its card as soon as it is written, and stop after "
@@ -985,7 +985,7 @@ def stacked_title(agent: str, count: int) -> str:
 
     Without one, Claude's Remote Control list on the phone shows the CLI's
     own random slug for a batch (`<host>-cheerful-sutherland`), because a
-    batch prompt opens on `/ship batch:` and gives the CLI nothing to title
+    batch prompt opens on `/buildidea batch:` and gives the CLI nothing to title
     it from. The agent is the cast member the session will be bound as
     (`_role_nickname`); an empty one leaves just the count. Clamped to the
     terminal tab's 40 characters.
@@ -1017,8 +1017,8 @@ def implement_batch_prompt(cards: list) -> str:
     that moves the session on (`dark_army_next_card`), then `batch_blocks`,
     whose blocks each carry `Card id:` and `Plan:`. The first non-empty
     line is the head, **never** `Plan:` — a `Plan:` first line enters the
-    skill's single-card implement mode, and the ship skill enters the batch
-    form on `/ship batch: implement` (`references/implement.md`, *Batch:
+    skill's single-card implement mode, and the buildidea skill enters the batch
+    form on `/buildidea batch: implement` (`references/implement.md`, *Batch:
     several cards in one session*). `start_prompt` is untouched, so a
     single Start's argv is byte-identical to what it was.
     """
@@ -1109,7 +1109,7 @@ def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
         return False, f"cannot start {tool}"
 
     # Belt and braces: the prompt is Dark Army's own construction (it opens with
-    # `/ship `, not a dash) — but the check runs anyway, because summary,
+    # `/buildidea `, not a dash) — but the check runs anyway, because summary,
     # title and instructions are untrusted card text and the refusal belongs
     # here, with the rest of the state, rather than as a session that quietly
     # did something else. A leading `-` inside the instructions cannot trip

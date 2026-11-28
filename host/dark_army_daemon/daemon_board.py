@@ -2216,7 +2216,7 @@ class BoardVerbsMixin:
         the bug. On a replay the empty-`plan_path` rung and the changed-plan
         rung answer `""`; the one rung that survives is a `plan_path` naming
         a file that has gone, because `dispatch.start_prompt` would otherwise
-        build `/ship implement <missing path>` and hand the assistant nothing.
+        build `/buildidea implement <missing path>` and hand the assistant nothing.
         """
         card = card or {}
         if str(card.get("kind") or "") == board.KIND_SCOUT:
@@ -2477,7 +2477,7 @@ class BoardVerbsMixin:
         Done cards are filtered out, a session that has already closed its card
         matches nothing — and "no card on Dark Army's board names this session" would
         send the model looking for a scope or attribution failure that is not
-        there, and quite possibly reporting one. A `/ship` retry, or an agent
+        there, and quite possibly reporting one. A `/buildidea` retry, or an agent
         re-confirming, is told the card is already done, which is the truth.
 
         **One card this can reach that a human moved out of the way.** `update`
@@ -2500,7 +2500,7 @@ class BoardVerbsMixin:
         # flag anybody can forget: `declare_done` is its own single UPDATE that
         # never enters `BoardStore.update`, and this method never calls
         # `update_card`. An agent closing its own card is doing it *during its
-        # own turn* — exactly what `/ship` Phase 7b does — and typing `/clear`
+        # own turn* — exactly what `/buildidea` Phase 7b does — and typing `/clear`
         # there would destroy the context mid-report.
         if self._board is None:
             return None, "the board is not open"
@@ -3027,7 +3027,7 @@ class BoardVerbsMixin:
         if problems:
             return "", (board.MANUAL_CHECK_MALFORMED_REFUSAL
                         + manual_check.brief(problems)
-                        + " (run python3 .claude/skills/ship/manual_check.py"
+                        + " (run python3 .claude/skills/buildidea/manual_check.py"
                         " on it)")
         if hoisted:
             detail = BoardVerbsMixin._manual_check_hoist(resolved, hoisted)
@@ -3158,7 +3158,7 @@ class BoardVerbsMixin:
            within `ATTACH_AUTHOR_WINDOW_SECONDS`**. `author` is written
            server-side by `_handle_board_card_request` and stripped from API
            writes, so it is Dark Army's attribution, not a claim. This rung is what
-           makes a hand-run `/ship` whole: Phase 5 files the card (into Prep)
+           makes a hand-run `/buildidea` whole: Phase 5 files the card (into Prep)
            and the next tool call attaches the plan to it, landing it in
            Backlog exactly as before — with `plan_path` set. The recency
            bound is what keeps the rung that narrow: a session that filed
@@ -3323,7 +3323,7 @@ class BoardVerbsMixin:
 
         Like the other two, this deliberately does not consult `is_channel` —
         that gate would silently disable the verb in exactly the dispatched
-        sessions `/ship` runs in.
+        sessions `/buildidea` runs in.
         """
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
@@ -4060,7 +4060,7 @@ class BoardVerbsMixin:
         # question the person already answered, and the drain answering "no"
         # for them — dequeuing with an orange note — was the bug. The one
         # rung that fires on a replay is the vanished plan file, because
-        # `dispatch.start_prompt` would build `/ship implement <missing
+        # `dispatch.start_prompt` would build `/buildidea implement <missing
         # path>`.
         if card is not None and not allow_unplanned:
             refusal = await self._plan_gate_refusal(card, replay=queued_replay)
@@ -4901,7 +4901,7 @@ class BoardVerbsMixin:
         the whole reason `refine_state`/`refine_session_id` exist as separate
         fields: `bind_session` moves a card to In progress, which a refining
         card must never do. The assistant is `card["tool"]` for all three,
-        the same `/ship` family Start already sends; attach is inbound
+        the same `/buildidea` family Start already sends; attach is inbound
         `dark_army_attach_plan`, which Grok and Codex can call.
         """
         if not self.board_dispatch_enabled:
@@ -8403,7 +8403,7 @@ class BoardVerbsMixin:
             # Backlog), and In progress is a dispatch.
             "column_name": "prep",
             # Annotation only, `stages`' own argument: the store normalises
-            # `"ship"` onto `''` and refuses a stranger. A scout still lands
+            # `"buildidea"` / `"ship"` onto `''` and refuses a stranger. A scout still lands
             # in Prep and starts nothing.
             "kind": str(msg.get("kind") or ""),
             # Attribution, and the reason the refusal above is outright.

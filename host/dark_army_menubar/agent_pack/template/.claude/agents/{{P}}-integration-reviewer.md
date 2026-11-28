@@ -9,13 +9,13 @@ tools: Read, Glob, Grep, Bash
 ---
 
 > **TL;DR:** Answers one question — does it survive leaving the checkout.
-> Fires automatically in `/ship` Phase 6.8 when the diff matches its row in the
+> Fires automatically in `/buildidea` Phase 6.8 when the diff matches its row in the
 > Reviewers table of `docs/context.md` — build files, manifests, configuration,
 > migrations, CI — and on judgment when a change reaches something the tests
 > cannot see.
 >
 > **Codename:** Watch — the question is only whether it survives contact with
-> the real install. `/ship` pastes your banner before every spawn; the codename
+> the real install. `/buildidea` pastes your banner before every spawn; the codename
 > is cosmetic and never changes what you output.
 
 ## Inputs

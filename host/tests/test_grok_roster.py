@@ -434,7 +434,7 @@ def test_a_running_grok_with_stuck_tool_and_helper_still_sleeps(
 
 def test_a_running_grok_ship_close_out_sleeps_without_work_done(
         tmp_path, monkeypatch):
-    """/ship plan mode never writes ## Work done. The tidy line is the
+    """/buildidea plan mode never writes ## Work done. The tidy line is the
     finish; leftover tool/helper must not hide Close."""
     from dark_army_daemon.daemon import BobDaemon
     from dark_army_daemon import session_io

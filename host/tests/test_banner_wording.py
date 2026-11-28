@@ -31,9 +31,9 @@ DENY = re.compile(
 )
 
 SPAWN_TABLES = (
-    CLAUDE_SKILLS / "ship" / "SKILL.md",
-    AGENTS_SKILLS / "ship" / "SKILL.md",
-    PACK / "template" / ".claude" / "skills" / "ship" / "SKILL.md",
+    CLAUDE_SKILLS / "buildidea" / "SKILL.md",
+    AGENTS_SKILLS / "buildidea" / "SKILL.md",
+    PACK / "template" / ".claude" / "skills" / "buildidea" / "SKILL.md",
 )
 
 

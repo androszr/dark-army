@@ -184,7 +184,7 @@ Big reads and boilerplate writes go to a cheap helper through the shunt skill
 and `.agents/skills/shunt/` copies in step, pinned by
 `host/tests/test_shunt_skill.py`). A guard installed with Dark Army's hooks refuses
 a whole-file read over the project's threshold on Claude, Codex and Grok;
-reviewers are exempt by role and by the ship workflow's exemption window.
+reviewers are exempt by role and by the buildidea workflow's exemption window.
 This checkout's dial is its `.claude/settings.json` (1200 lines).
 What the helper did is counted, never estimated: `tools/ship_efficiency.py
 shunt --ledgers <dir>` reads the per-session ledgers, and `## Delegation` in

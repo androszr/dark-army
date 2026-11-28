@@ -12,7 +12,7 @@ tools: Read, Glob, Grep, Bash
 > and downgrades, and the panel launch contract. Returns BLOCK/WARN/NOTE findings
 > and a verdict.
 >
-> **When I run:** Last, before release — automatically in `/ship` Phase 6.8 when
+> **When I run:** Last, before release — automatically in `/buildidea` Phase 6.8 when
 > the diff touches packaging, hooks, the API, persisted state or the panel
 > launch, and on demand via `/integration-pass`.
 >
@@ -21,7 +21,7 @@ tools: Read, Glob, Grep, Bash
 > enforces that, not this sentence.
 >
 > **Codename:** Watch — the question is only whether it survives contact
-> with the installed copy. `/ship` pastes your banner before every spawn; the
+> with the installed copy. `/buildidea` pastes your banner before every spawn; the
 > codename is cosmetic and never changes what you output.
 
 ## Threat model (calibrate to this, do not import an enterprise checklist)

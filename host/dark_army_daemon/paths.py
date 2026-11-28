@@ -63,7 +63,7 @@ HOOK_SOCK_PATH = STATE_DIR / "hook.sock"
 # Note: there is no daemon.log. The daemon logs to stderr, which the menu bar app
 # captures into ~/Library/Logs/DarkArmy/dark-army.log.
 NOTIFY_SCRIPT_PATH = STATE_DIR / "dark-army-notify"
-# The /ship close-out script, installed machine-wide by the menu bar app on
+# The /buildidea close-out script, installed machine-wide by the menu bar app on
 # every launch (hooks.install_close_out_script) so a project's own copy can
 # hand off to it and never go stale. 0755 like the notify script, so not in
 # _PRIVATE_FILES.

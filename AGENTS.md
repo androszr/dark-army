@@ -29,9 +29,9 @@ Python **3.11+**. The system 3.9 cannot install `pyobjc-core`.
 
 An explicit request to work directly or avoid skills overrides the default
 planning route. A spawned specialist follows its assigned brief and returns
-to its coordinator; it does not start `/ship`, file cards or spawn the crew.
+to its coordinator; it does not start `/buildidea`, file cards or spawn the crew.
 
-Codex skills live in `.agents/skills`; ship shares `.claude/skills/ship/references/`.
+Codex skills live in `.agents/skills`; ship shares `.claude/skills/buildidea/references/`.
 Roles live in `.codex`; `config.toml` is per-machine, from `config.example.toml`.
 
 ## What to read
@@ -62,8 +62,8 @@ cd panel && swift test
 ```
 
 The suite is expected green. If a test fails and you did not cause it, report
-it rather than working around it; inside a `/ship` run `gate.sh classify`
-says whose a red test is (`.claude/skills/ship/references/implement.md`).
+it rather than working around it; inside a `/buildidea` run `gate.sh classify`
+says whose a red test is (`.claude/skills/buildidea/references/implement.md`).
 
 ## Conventions
 

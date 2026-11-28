@@ -21,8 +21,8 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / ".claude/skills/ship/templates/plan.md"
-TARGET = ROOT / ".agents/skills/ship/templates/plan.md"
+SOURCE = ROOT / ".claude/skills/buildidea/templates/plan.md"
+TARGET = ROOT / ".agents/skills/buildidea/templates/plan.md"
 MARKER = "**Stages:**"
 SURFACES_MARKER = "**Surfaces:**"
 

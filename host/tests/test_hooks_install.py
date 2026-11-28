@@ -756,14 +756,14 @@ def test_the_notify_script_is_replaced_never_truncated(notify_path, monkeypatch)
     assert not list(notify_path.parent.glob("*.tmp"))
 
 
-# ── the /ship close-out script is installed the same way ────────────────────
+# ── the /buildidea close-out script is installed the same way ────────────────────
 #
 # A file copied from the repo (or the bundle's Resources) rather than an
 # embedded string, compared by content on every launch. Every project's copy
 # hands off to this one, so a stale installed copy would be worse than none.
 
 CLOSE_OUT_REPO_FILE = (Path(__file__).resolve().parents[2]
-                       / ".claude" / "skills" / "ship" / "close-out.sh")
+                       / ".claude" / "skills" / "buildidea" / "close-out.sh")
 
 
 @pytest.fixture

@@ -522,13 +522,13 @@ LOW_PRIORITY_ALREADY_REFUSAL = ("Low priority was already switched on for "
 # will hold. Unlike `subagents`, that list never shrinks, so a long-running
 # orchestrator that spawns a fresh agent every few minutes would otherwise grow
 # it without bound for as long as the session lives. Well past any real pipeline
-# — `/ship` runs five — and the board applies its own, smaller bound again at
+# — `/buildidea` runs five — and the board applies its own, smaller bound again at
 # the store.
 MAX_SEEN_SUBAGENTS = 40
 # How many timed stage starts one session's `subagent_spawns` holds. It is per
 # spawn, never deduped (a second `bc-implementer` is the point), so it is
 # larger than `MAX_SEEN_SUBAGENTS`; a batch of `board.MAX_BATCH_CARDS` (8)
-# cards, five `/ship` stages each plus fix rounds, is well under it. The
+# cards, five `/buildidea` stages each plus fix rounds, is well under it. The
 # newest entries are kept.
 MAX_SUBAGENT_SPAWNS = 120
 # How long a live-subagent entry may park its parent with no
@@ -7288,6 +7288,31 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             self._schedule_agents_push()
             self._schedule_display_push()
 
+    def _drop_dead_agent_records(self) -> None:
+        """Retire roster rows whose process has gone, without waiting for the
+        next `claude agents --json`.
+
+        The roster is only as fresh as its last poll, and a poll that stalls
+        (or a CLI that lags) left sessions dead for days filed as sleeping —
+        which kept their board cards `live`, so every merge on them was
+        refused as "still running". A pid that no longer exists is not a
+        session; it leaves through the poller's own path
+        (`_on_agent_records`), so it is tombstoned exactly as a poll that
+        stopped listing it would. A row with no pid is left to the poll."""
+        records = getattr(self, "_agent_records", None) or {}
+        dead = [sid for sid, rec in records.items()
+                if isinstance(rec.pid, int) and rec.pid > 0
+                and not vscode_reveal.pid_alive(rec.pid)]
+        if not dead:
+            return
+        logger.info("Dropping %d roster row(s) whose process has gone: %s",
+                    len(dead), ", ".join(s[:8] for s in dead))
+        self._on_agent_records(
+            [rec for sid, rec in records.items() if sid not in dead])
+        poller = getattr(self, "_agents_poller", None)
+        if poller is not None:
+            poller.poll_soon()
+
     def _track_blocked_since(self, new: dict) -> None:
         """Timestamp when each agent *entered* `blocked`.
 
@@ -9183,6 +9208,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         the expensive transcript parsing then happens in _enrich_agent_stubs off
         the loop."""
         now = time.time()
+        self._drop_dead_agent_records()
         categories = self._reconciled_categories()
         self._prune_finished()
         # Metrics outlive their session otherwise: nothing else knows when a
@@ -9814,7 +9840,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # otherwise bank it under waiting. A live interview wins.
             # Grok often never fires Stop, so tool_name and helper counts
             # stick after the spoken turn ends — requiring them empty hid
-            # Acknowledge & close on every finished Grok, including /ship
+            # Acknowledge & close on every finished Grok, including /buildidea
             # plan-mode which writes close-out: and never ## Work done.
             # The latest spoken turn is the signal: Work done, or the
             # ship tidy line. Later chatter without those is still a

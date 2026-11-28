@@ -79,7 +79,7 @@ _QUESTION_TOOLS = {"AskUserQuestion", "ask_user_question"}
 # pane does the same. So the cap stopped protecting a layout and started
 # eating the question.
 #
-# It ate real ones. Measured on a live `/ship` interview: a 249-character
+# It ate real ones. Measured on a live `/buildidea` interview: a 249-character
 # question arrived on the phone as "… they show the fund's price (SPY is
 # 765.16, not the" — cut mid-clause, three words before the choice it was
 # actually posing — and a 164-character sibling died at "Which do you w". The
@@ -152,8 +152,8 @@ FINISHED_IDLE_GRACE_SECONDS = 120.0
 #: The heading, on its own line, exactly as the hint dictates it.
 _WORK_REPORT_RE = re.compile(r"^##[ \t]+Work done[ \t]*$", re.M)
 
-#: The line `/ship`'s close-out helper prints when it leaves the terminal
-#: open (`.claude/skills/ship/close-out.sh`), which a plan or scout run ends
+#: The line `/buildidea`'s close-out helper prints when it leaves the terminal
+#: open (`.claude/skills/buildidea/close-out.sh`), which a plan or scout run ends
 #: its last message with. It is the second way a turn says it is waiting on
 #: **nobody**: the run is finished and the tab stays only to be read. The
 #: script's `echo` and this constant are one contract, pinned by
@@ -617,7 +617,7 @@ def _is_channel_user_message(obj: dict, lead: str) -> bool:
 
 #: A slash command's echo opens with one of these. It is decided by the
 #: command's *name*, never by the tag: a built-in in `_LOCAL_COMMANDS` sends
-#: the agent nothing, while a skill or custom command (`/ship implement …`,
+#: the agent nothing, while a skill or custom command (`/buildidea implement …`,
 #: `/review`) is the person's request — its expansion follows as an `isMeta`
 #: record, so the echo is the only record that can say so.
 #: `ai_title._SYNTHETIC_PROMPT_PREFIXES` is covered by these two tuples

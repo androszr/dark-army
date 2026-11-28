@@ -455,6 +455,84 @@ def _unlink_stale_leads(root: str, mapping: dict[str, bytes],
             logger.warning("agent pack could not remove a leftover lead: %s", rel)
 
 
+#: The skill folder the pack wrote before 28 Nov 2026, when the skill was
+#: renamed `/buildidea` because Claude Code took `/ship` for its own command.
+#: `.agents/skills/ship/` is a generated mirror and `_unlink_strays` already
+#: drops it; the canonical `.claude/` copy is not swept by that pass, and left
+#: in place it would keep offering a second `/ship` beside Claude Code's.
+RETIRED_SKILL_DIR = ".claude/skills/ship"
+RETIRED_MIRROR_DIR = ".agents/skills/ship"
+NEW_SKILL_DIR = ".claude/skills/buildidea"
+#: Files the pack wrote there that no render carries any more. Deleted even
+#: though the new folder has no counterpart: they were never the project's.
+RETIRED_ONLY_FILES = frozenset({"references/scout.md", "agents/openai.yaml"})
+
+
+def _unlink_retired_skill(root: str, mapping: dict[str, bytes]) -> None:
+    """Retire the pre-rename `/ship` skill folder once `/buildidea` has landed.
+
+    In `.claude/skills/ship/`, a file this render writes under
+    `.claude/skills/buildidea/` is deleted (the new copy replaces it), as is
+    one in `RETIRED_ONLY_FILES`. Anything else — a project's own preflight
+    from a profile this Mac does not have, a banner the project added — is
+    **moved** to the same place under `buildidea/`, never deleted, and left
+    where it is when that place is taken. The `.agents` mirror's files are
+    gone already (`_unlink_strays`); only its empty folders are removed.
+    Regular files inside the project only, never through a symlink, and
+    nothing at all unless this render carries the new skill."""
+    if f"{NEW_SKILL_DIR}/SKILL.md" not in mapping:
+        return
+    try:
+        folder = enrollment.normalise(root)
+    except (OSError, ValueError):
+        return
+    base = Path(folder)
+    old = base / RETIRED_SKILL_DIR
+    if _walkable(old):
+        for path, rel in _regular_files(old):
+            if _destination(root, f"{RETIRED_SKILL_DIR}/{rel}") != path.resolve():
+                continue
+            new_key = f"{NEW_SKILL_DIR}/{rel}"
+            try:
+                if new_key in mapping or rel in RETIRED_ONLY_FILES:
+                    path.unlink()
+                    continue
+                target = _destination(root, new_key)
+                if target is None or target.exists() or target.is_symlink():
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(path, target)
+            except OSError:
+                logger.warning(
+                    "agent pack could not retire a skill file: %s", rel)
+    for tree in (old, base / RETIRED_MIRROR_DIR):
+        if _walkable(tree):
+            _remove_empty_folders(tree)
+
+
+def _walkable(tree: Path) -> bool:
+    chain = (tree.parent.parent, tree.parent, tree)
+    return tree.is_dir() and not any(p.is_symlink() for p in chain)
+
+
+def _regular_files(tree: Path):
+    for dirpath, dirnames, filenames in os.walk(str(tree), followlinks=False):
+        dirnames[:] = [n for n in dirnames if not Path(dirpath, n).is_symlink()]
+        for name in filenames:
+            path = Path(dirpath) / name
+            if not path.is_symlink() and path.is_file():
+                yield path, path.relative_to(tree).as_posix()
+
+
+def _remove_empty_folders(tree: Path) -> None:
+    walked = [row[0] for row in os.walk(str(tree), followlinks=False)]
+    for dirpath in sorted(walked, key=len, reverse=True):
+        try:
+            Path(dirpath).rmdir()
+        except OSError:
+            pass  # not empty: something the project put there stays
+
+
 def _write_render(
     root: str,
     mapping: dict[str, bytes],
@@ -656,6 +734,7 @@ def install_pack(
             if not note:
                 _unlink_strays(folder, mapping)
                 _unlink_stale_leads(folder, mapping, source)
+                _unlink_retired_skill(folder, mapping)
                 lines = pack_render.gitignore_lines(
                     profile, source, user_profiles_dir())
                 offered, ignore_note = _offer_gitignore(folder, lines, offered)
@@ -878,6 +957,7 @@ def _resync_one(root: str, raw: dict, source: Path, models=None,
         if not note:
             _unlink_strays(folder, mapping)
             _unlink_stale_leads(folder, mapping, source)
+            _unlink_retired_skill(folder, mapping)
             lines = pack_render.gitignore_lines(
                 profile, source, user_profiles_dir())
             offered, ignore_note = _offer_gitignore(folder, lines, offered)

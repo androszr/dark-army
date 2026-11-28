@@ -145,7 +145,7 @@ def _subagent_agent_id(hook: dict) -> str:
     """Prefer a unique child id. Grok's type is a last resort.
 
     ``subagentType`` is the role (``bc-planner``), reused every spawn.
-    Using it as the set key made sequential /ship stages accumulate as
+    Using it as the set key made sequential /buildidea stages accumulate as
     +4 live children. Unique keys (``subagent_id`` / ``agent_id``) are
     one instance.
     """

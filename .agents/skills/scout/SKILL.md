@@ -3,7 +3,7 @@ name: scout
 description: >-
   Investigate or scout a question about Dark Army and write a report, never
   code or a plan: scout/<YYYY-MM-DD>-<slug>/report.md with a checked answer
-  block, attached to the board card. Use for /scout (alias /ship scout) or a
+  block, attached to the board card. Use for /scout (alias /buildidea scout) or a
   request to investigate or scout a question and write a report.
 ---
 
@@ -11,7 +11,7 @@ description: >-
 
 `/scout <brief>` — investigate, write a report, attach it to this card,
 close the card with the report's path in the note, and stop.
-`/ship scout <brief>` is an alias for this skill.
+`/buildidea scout <brief>` is an alias for this skill.
 
 The workflow is written once for every provider: read
 `.claude/skills/scout/references/scout.md` **completely**, then follow it.

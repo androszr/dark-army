@@ -38,9 +38,9 @@ library and parses under Python 3.9:
 * `scout_index` imports `fold` from here, so both daemon searches (the
   Checks search and the scout report body search) fold one way.
 * Dark Army's own checkout runs a byte copy as
-  `python3 .claude/skills/ship/manual_check.py <check.md>`.
+  `python3 .claude/skills/buildidea/manual_check.py <check.md>`.
 * The agent pack ships the same byte copy to every project it keeps in
-  step (`template/.claude/skills/ship/manual_check.py`), where it runs under
+  step (`template/.claude/skills/buildidea/manual_check.py`), where it runs under
   whatever `python3` the project has, the 3.9 system one included.
 
 Edit this file and copy it over the other two; never edit a copy.
@@ -574,7 +574,7 @@ def main(argv: list) -> int:
     """`manual_check.py <check.md>`: print `ok` and exit 0, or one problem
     per line and exit 1."""
     if len(argv) != 1:
-        print("usage: python3 .claude/skills/ship/manual_check.py "
+        print("usage: python3 .claude/skills/buildidea/manual_check.py "
               "manual-check/<YYYY-MM-DD>-<slug>/" + CHECK_NAME,
               file=sys.stderr)
         return 2

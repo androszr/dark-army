@@ -585,7 +585,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     - **The kill switch** (`kill_switch.py`) stops every Dark Army process
       in one press; `docs/kill-switch.md`.
     - **The shared agent pack** (`pack_render.py`, `pack_install.py`,
-      `pack_ledger.py`) — Dark Army owns the `/ship` + `/review` + specialist
+      `pack_ledger.py`) — Dark Army owns the `/buildidea` + `/review` + specialist
       briefs and keeps enrolled projects in step after a confirmed press per
       project. In full in `docs/agent-pack.md`; what must hold: `pack_install`
       is the only module under `host/` that writes into a project root,

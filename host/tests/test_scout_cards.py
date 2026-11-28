@@ -97,6 +97,7 @@ def test_create_scout_round_trips_kind(store):
 def test_create_default_and_ship_store_empty_kind(store):
     assert _make(store)["kind"] == ""
     assert _make(store, kind="ship", title="build it")["kind"] == ""
+    assert _make(store, kind="buildidea", title="build that")["kind"] == ""
 
 
 def test_create_bogus_kind_is_refused(store):
@@ -491,7 +492,7 @@ def test_scout_prompt_ignores_plan_path():
         "kind": "scout", "title": "Scout: why X", "summary": "why X",
         "plan_path": "/tmp/plans/x.md"})
     assert prompt.startswith("/scout why X")
-    assert "/ship implement" not in prompt
+    assert "/buildidea implement" not in prompt
 
 
 def test_refine_guard_refuses_a_scout():
@@ -723,7 +724,7 @@ def test_board_says_promote_supported():
 
 def test_card_tool_kind_is_optional_enum():
     props = cs.CARD_TOOL["inputSchema"]["properties"]
-    assert props["kind"]["enum"] == ["ship", "scout"]
+    assert props["kind"]["enum"] == ["buildidea", "ship", "scout"]
     assert "kind" not in cs.CARD_TOOL["inputSchema"]["required"]
 
 
@@ -1207,9 +1208,9 @@ def test_scout_start_opens_the_scout_skill_and_codex_is_told_where_it_is():
             "summary": "why does X stall after a wake"}
     prompt = dispatch.start_prompt(card)
     assert prompt.startswith("/scout why does X stall after a wake\n")
-    assert "/ship scout" not in prompt
+    assert "/buildidea scout" not in prompt
     assert "Read .agents/skills/scout/SKILL.md in this project" in prompt
-    assert ".agents/skills/ship/SKILL.md" not in prompt
+    assert ".agents/skills/buildidea/SKILL.md" not in prompt
     claude = dispatch.start_prompt({**card, "tool": "claude"})
     assert "SKILL.md" not in claude
 

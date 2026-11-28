@@ -9,7 +9,7 @@ tools: Read, Glob, Grep, Bash
 > **TL;DR:** Adversarial reviewer, runs after the verifier passes. Finds what the
 > acceptance criteria did not think to ask about. Returns `SHIP` or `ITERATE`.
 >
-> **Codename:** Hex — scan, score, verdict, no sympathy. `/ship` pastes your
+> **Codename:** Hex — scan, score, verdict, no sympathy. `/buildidea` pastes your
 > banner before every spawn; the codename is cosmetic and never changes what you
 > output.
 

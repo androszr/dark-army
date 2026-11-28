@@ -60,7 +60,7 @@ xcodebuild test -project ios/BobPhone.xcodeproj -scheme BobPhone \
 ```
 
 The suite is expected green. If a test fails and you did not cause it, report
-it rather than working around it. Inside a `/ship` run the implementer applies
+it rather than working around it. Inside a `/buildidea` run the implementer applies
 a stricter rule: a failing test in a file its delta did not touch is checked
 once against a baseline worktree and reported as PRE-EXISTING, never fixed in
 the same run; a failure in a file it touched is its own.

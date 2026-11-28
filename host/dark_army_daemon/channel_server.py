@@ -383,8 +383,9 @@ CARD_TOOL = {
                                        "runs either way.")},
             # Pure annotation, like `stages`: the card still lands in Prep
             # and starts nothing. `scout` is an investigation ending in a
-            # report, never code; `ship` stores as the empty kind.
-            "kind": {"type": "string", "enum": ["ship", "scout"],
+            # report, never code; `buildidea` (or the older `ship`) stores as
+            # the empty kind.
+            "kind": {"type": "string", "enum": ["buildidea", "ship", "scout"],
                      "description": ("scout: an investigation ending in a "
                                      "report, never code")},
             # `dark_army_attach_plan`'s argument, aimed at the card this very
@@ -455,7 +456,7 @@ ATTACH_TOOL_NAME = tool_name("attach_plan")
 #: session — by pid at the moment of use, through `_channel_session(port)` —
 #: in a two-rung ladder: the Prep card whose `refine_session_id` is the
 #: caller, or failing that exactly one Prep card the caller *authored* that
-#: has no plan yet (which is what makes a hand-run `/ship` whole: file the
+#: has no plan yet (which is what makes a hand-run `/buildidea` whole: file the
 #: card, then attach to it in the next breath). Everything else fails closed.
 #: What that scope buys on a socket that authenticates nothing: the worst a
 #: forger who wins the attach race achieves is attaching an existing Markdown
@@ -590,7 +591,7 @@ MANUAL_TOOL = {
         "something is left for a person to check by hand, and give them the "
         "steps. First write the check file at "
         "manual-check/<YYYY-MM-DD>-<slug>/check.md and run "
-        "python3 .claude/skills/ship/manual_check.py on it; call this with the "
+        "python3 .claude/skills/buildidea/manual_check.py on it; call this with the "
         "steps and that file's path, then call dark_army_close_card: a card "
         "with an open check goes to Done, and the check waits in the Checks "
         "section until a person records Passed or Failed. Write the steps as a "
@@ -611,7 +612,7 @@ MANUAL_TOOL = {
                      "description": ("Absolute path of the check file you "
                                      "wrote at manual-check/<YYYY-MM-DD>-"
                                      "<slug>/check.md, checked with python3 "
-                                     ".claude/skills/ship/manual_check.py.")},
+                                     ".claude/skills/buildidea/manual_check.py.")},
         },
         "required": ["steps"],
     },

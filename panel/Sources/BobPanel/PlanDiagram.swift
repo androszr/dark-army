@@ -101,7 +101,7 @@ struct PlanStructure: Equatable {
     }
 }
 
-/// Where a plan's plain half ends. The `/ship` template writes one H2 between
+/// Where a plan's plain half ends. The `/buildidea` template writes one H2 between
 /// the person's zone (header list, what / how / how-you-know) and the
 /// implementer's zone; the card window and the phone fold everything from
 /// that line down behind a chevron. A plan with no such heading — one written

@@ -1229,3 +1229,19 @@ def test_strict_refuses_a_checkout_inside_home(fake_repo):
     for flag in ("--allow-untagged", "--install"):
         other = _run(fake_repo, "--check-only", flag, env={"HOME": home})
         assert "inside your home folder" not in other.stderr, flag
+
+
+def test_a_bundle_in_the_xcode_27_nested_layout_passes_and_is_still_checked(tmp_path):
+    """Xcode 27 puts a SwiftPM resource bundle's files under
+    `Contents/Resources`; the check reads them there, and a missing one is
+    still refused."""
+    paths = _panel_tree(tmp_path)
+    bundle = paths["bundle"]
+    nested = bundle / "Contents" / "Resources" / "cast" / "a.png"
+    nested.parent.mkdir(parents=True)
+    paths["bundle_resource"].rename(nested)
+    assert panel_freshness(tmp_path).ok
+    nested.unlink()
+    verdict = panel_freshness(tmp_path)
+    assert not verdict.ok
+    assert "absent from the bundle" in verdict.reason

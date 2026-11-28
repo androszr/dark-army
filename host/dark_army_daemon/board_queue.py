@@ -62,7 +62,7 @@ def claims(cards: Iterable[Mapping], project: str,
     **A card flagged for a manual check holds nothing.** `manual_steps` is the
     assistant's own declaration that its work is over and what is left is a
     person's eyeball check — the same sentence Done makes, arriving one gate
-    earlier, and the gate that keeps such a card *out* of Done (`/ship`'s
+    earlier, and the gate that keeps such a card *out* of Done (`/buildidea`'s
     PASS-only rule) is precisely why it cannot rely on the Done narrowing
     above. Measured 24 Aug 2026: six cards sat QUEUED behind one card whose
     code was finished, whose tests were green, and which was held open solely

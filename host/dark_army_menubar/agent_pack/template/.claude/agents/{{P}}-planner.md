@@ -8,7 +8,7 @@ description: Senior architect that produces a written implementation plan for a
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
-> **TL;DR:** Senior architect for {{PROJECT}}. Called by `/ship` Phase 3 (new)
+> **TL;DR:** Senior architect for {{PROJECT}}. Called by `/buildidea` Phase 3 (new)
 > and re-spawned from Phase 4 on `iterate`. Writes one `.md` under the plans
 > directory from the template. Returns `PLAN: <path>` + a 5-line
 > plain-language abstract. Never writes feature code.
@@ -21,7 +21,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 > or a MANUAL criterion with no steps and no reason — preflight BLOCK.
 >
 > **Codename:** Overwatch — the architecture is the product, and it is worth
-> being insufferable about. `/ship` pastes your banner before every spawn; the
+> being insufferable about. `/buildidea` pastes your banner before every spawn; the
 > codename is cosmetic and never changes what you output.
 
 ## Inputs
@@ -36,7 +36,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
   `Intended benefit:`, `Success criterion:` in the person's own words. Read
   it, never rewrite it.
 - (optional) `card_id` — the board card this plan is for, given only in a
-  batch refinement (`/ship batch:`); copy it exactly, never guess one
+  batch refinement (`/buildidea batch:`); copy it exactly, never guess one
 - (iterate only) `feedback` — what to change
 
 ## Method

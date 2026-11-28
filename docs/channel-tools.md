@@ -104,7 +104,7 @@ they did not have:
   check the session wrote at `manual-check/<YYYY-MM-DD>-<slug>/check.md` —
   an answer block (`Card`, `Project`, `Check`, `Created`, `Status`,
   `Outcome`, `Checked at`), then `## Steps` and `## Why not automated` —
-  checked by `python3 .claude/skills/ship/manual_check.py`
+  checked by `python3 .claude/skills/buildidea/manual_check.py`
   (`host/dark_army_daemon/manual_check.py`, byte-copied). The daemon
   resolves the path inside the card's root and requires
   `<enrolled root>/manual-check/<folder>/check.md` — the enrolled project

@@ -89,7 +89,7 @@ host/dark_army_menubar/_version_info.py
 !.claude/leads/bc-verifier.md
 
 # Planning / AI-scaffolding docs — kept locally, not synced to remote.
-# `/ship` still writes plans to `plans/` and cards point at them by path; they
+# `/buildidea` still writes plans to `plans/` and cards point at them by path; they
 # are this machine's working notes, not part of the published source.
 /plans/
 # Scout reports and one-off investigations: same reasoning as plans/.

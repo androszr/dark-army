@@ -83,14 +83,14 @@ def test_fragment_placeholder_resolves_on_second_pass():
 
 def test_both_questions_carry_both_branches():
     mapping = _mapping("both")
-    questions = mapping[".claude/skills/ship/templates/questions.md"].decode()
+    questions = mapping[".claude/skills/buildidea/templates/questions.md"].decode()
     assert "### web-next-vercel" in questions
     assert "### ios-swift-testflight" in questions
 
 
 def test_web_questions_have_no_profile_headings():
     mapping = _mapping("web")
-    questions = mapping[".claude/skills/ship/templates/questions.md"].decode()
+    questions = mapping[".claude/skills/buildidea/templates/questions.md"].decode()
     assert "### web-next-vercel" not in questions
 
 
@@ -189,7 +189,7 @@ def test_executable_keys_are_scripts_and_shell():
     keys = pack_render.executable_keys(mapping)
     assert any(k.endswith("preflight.sh") for k in keys)
     assert any(k.endswith("close-out.sh") for k in keys)
-    assert ".claude/skills/ship/gate.sh" in keys and ".agents/skills/ship/gate.sh" in keys
+    assert ".claude/skills/buildidea/gate.sh" in keys and ".agents/skills/buildidea/gate.sh" in keys
     # The scout checker runs as `python3 <path>`, so it is not 0755.
     assert ".claude/skills/scout/scout_check.py" not in keys
     assert ".agents/skills/scout/scout_check.py" not in keys
@@ -512,18 +512,18 @@ def test_rendered_pack_marks_scope(profile):
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)
 def test_the_ship_adapter_and_its_three_references_render_and_mirror(profile):
-    """The template's ship skill is an adapter plus `references/{common,plan,
+    """The template's buildidea skill is an adapter plus `references/{common,plan,
     implement}.md`; every rendered profile carries all four under `.claude/`
     and byte-identical under `.agents/`, with no placeholder left."""
     mapping = _mapping(profile)
     for name in ("SKILL.md", "references/common.md", "references/plan.md",
                  "references/implement.md"):
-        claude = f".claude/skills/ship/{name}"
-        agents = f".agents/skills/ship/{name}"
+        claude = f".claude/skills/buildidea/{name}"
+        agents = f".agents/skills/buildidea/{name}"
         assert claude in mapping and agents in mapping, (profile, name)
         assert mapping[claude] == mapping[agents], (profile, name)
         assert b"{{" not in mapping[claude], (profile, name)
-    adapter = mapping[".claude/skills/ship/SKILL.md"].decode()
+    adapter = mapping[".claude/skills/buildidea/SKILL.md"].decode()
     for name in ("common", "plan", "implement"):
         assert f"`references/{name}.md`" in adapter
 
@@ -655,10 +655,10 @@ def test_template_close_out_is_the_repo_script():
     leave the terminal open by default and close only under `--close`, or
     under `--plan` when the board names the session a planning run."""
     template = (_REPO / "host" / "dark_army_menubar" / "agent_pack" / "template"
-                / ".claude" / "skills" / "ship" / "close-out.sh")
-    repo = _REPO / ".claude" / "skills" / "ship" / "close-out.sh"
+                / ".claude" / "skills" / "buildidea" / "close-out.sh")
+    repo = _REPO / ".claude" / "skills" / "buildidea" / "close-out.sh"
     assert template.read_bytes() == repo.read_bytes()
-    rendered = _mapping("both")[".claude/skills/ship/close-out.sh"]
+    rendered = _mapping("both")[".claude/skills/buildidea/close-out.sh"]
     assert rendered == repo.read_bytes()
 
 
@@ -666,10 +666,10 @@ def test_template_close_out_is_the_repo_script():
 def test_template_settings_allow_both_close_out_rows(profile):
     settings = json.loads(_mapping(profile)[".claude/settings.json"])
     allow = settings["permissions"]["allow"]
-    assert "Bash(bash .claude/skills/ship/close-out.sh)" in allow
-    assert "Bash(bash .claude/skills/ship/close-out.sh --close)" in allow
-    assert "Bash(bash .claude/skills/ship/close-out.sh --plan)" in allow
-    assert not any(row.startswith("Bash(bash .claude/skills/ship/close-out.sh:")
+    assert "Bash(bash .claude/skills/buildidea/close-out.sh)" in allow
+    assert "Bash(bash .claude/skills/buildidea/close-out.sh --close)" in allow
+    assert "Bash(bash .claude/skills/buildidea/close-out.sh --plan)" in allow
+    assert not any(row.startswith("Bash(bash .claude/skills/buildidea/close-out.sh:")
                    for row in allow)
 
 
@@ -683,12 +683,12 @@ def test_the_manual_check_checker_renders_mirrors_and_is_allowed(profile):
     with its own allow row in every profile's settings."""
     mapping = _mapping(profile)
     module = (_REPO / "host" / "dark_army_daemon" / "manual_check.py").read_bytes()
-    for key in (".claude/skills/ship/manual_check.py",
-                ".agents/skills/ship/manual_check.py"):
+    for key in (".claude/skills/buildidea/manual_check.py",
+                ".agents/skills/buildidea/manual_check.py"):
         assert mapping[key] == module, key
         assert key not in pack_render.executable_keys(mapping), key
     rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
-    assert "Bash(python3 .claude/skills/ship/manual_check.py:*)" in rows
+    assert "Bash(python3 .claude/skills/buildidea/manual_check.py:*)" in rows
 
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)
@@ -732,15 +732,15 @@ def test_the_scout_skill_renders_on_both_trees_and_ship_keeps_an_alias(profile):
         for name in ("SKILL.md", "references/scout.md", "scout_check.py"):
             assert f"{tree}/skills/scout/{name}" in mapping, (tree, name)
         # The old scout mode files moved out of ship.
-        assert f"{tree}/skills/ship/references/scout.md" not in mapping
-        assert f"{tree}/skills/ship/scout_check.py" not in mapping
+        assert f"{tree}/skills/buildidea/references/scout.md" not in mapping
+        assert f"{tree}/skills/buildidea/scout_check.py" not in mapping
     assert f".agents/skills/scout/{pack_render.OPENAI_YAML}" in mapping
     skill = mapping[".claude/skills/scout/SKILL.md"].decode()
     assert skill.startswith("---\nname: scout\n")
     assert "/scout" in skill and "investigate or scout a question" in skill
     assert "`references/scout.md`" in skill
-    ship = mapping[".claude/skills/ship/SKILL.md"].decode()
-    assert "`/ship scout <brief>` is an alias" in ship
+    ship = mapping[".claude/skills/buildidea/SKILL.md"].decode()
+    assert "`/buildidea scout <brief>` is an alias" in ship
     assert "`.claude/skills/scout/SKILL.md`" in ship
 
 

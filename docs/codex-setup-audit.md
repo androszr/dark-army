@@ -2,7 +2,7 @@
 
 The user requested direct repairs without invoking skills or launching the
 ship crew. This was an inspection of instructions, generated files and their
-consumers. No ship run, delegated agent, board action, commit or installation
+consumers. No buildidea run, delegated agent, board action, commit or installation
 was performed. The audit establishes concrete setup defects; it does not
 establish a measured provider speed or error-rate comparison.
 
@@ -12,7 +12,7 @@ establish a measured provider speed or error-rate comparison.
 |---|---|
 | Fresh contexts requested in prose, but Codex defaults to inheriting the conversation | Require canonical `agent_type`, unique `task_name`, explicit `fork_turns="none"`, and a neutral packet containing absolute paths. Reviewers never inherit the implementer's conversation. |
 | Claude-style orchestration leaves Codex to guess tool arguments and repair behavior | State native collaboration calls, keep them outside `functions.exec`, retain agent ids, and use `followup_task` to restart an idle implementer. Reuse never resets repair counters. |
-| Automatic `/ship` routing also applies to a specialist's assigned task | Explicitly limit specialists to their role; direct user instructions and requests to avoid skills override automatic routing. |
+| Automatic `/buildidea` routing also applies to a specialist's assigned task | Explicitly limit specialists to their role; direct user instructions and requests to avoid skills override automatic routing. |
 | Repeated root reads, transitive document loads and banner reads | Count complete instructions already in context as read, select long-form links by subject, reread only changed or missing content, remove duplicated root guidance, and use one-line Codex stage announcements. Mandatory subject documents still load whole. |
 | Long waits conflict with progress requirements | Bound waits by the harness and 60 seconds, relay real results, and report progress without waking workers with status pings. |
 | Generic workflow claims blind verification while allowing the coordinator to verify itself | Remove both inline fallback paths; require a callable independent verifier, including command-only criteria. |
@@ -34,7 +34,7 @@ close-out helper into the older starter-pack source.
   source future Dark Army builds package.
 - **The enrolled projects:** the three projects in the local agent-pack
   ledger. Applied bounded replacements to their existing files;
-  both `.claude/skills/ship` and `.agents/skills/ship` copies match. Kept
+  both `.claude/skills/buildidea` and `.agents/skills/buildidea` copies match. Kept
   project rules, model selections, MCP settings and unrelated dirty work.
 - **starter-pack:** applied the relevant changes to its older monolithic
   workflow and agreement, retaining its actual generator tooling. It has no

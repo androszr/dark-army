@@ -1,21 +1,21 @@
 # scout — investigate and report
 
-Loaded by the scout skill (`/scout <brief>`; `/ship scout <brief>` is its
+Loaded by the scout skill (`/scout <brief>`; `/buildidea scout <brief>` is its
 alias) on every provider. It investigates, writes a report, attaches the
 report to its board card, and stops. It writes no product code and no
 plan. Promote — turning the report into a build card — is the person's.
 
 ## Phase S0: preconditions
 
-Phase 0 of `.claude/skills/ship/references/common.md` (read that phase
+Phase 0 of `.claude/skills/buildidea/references/common.md` (read that phase
 alone), minus the baseline patch — a scout changes no code, so there is
 nothing to snapshot as a delta. Show the
-`.claude/skills/ship/banners/intro.txt` banner.
+`.claude/skills/buildidea/banners/intro.txt` banner.
 
 ## Phase S1: investigate
 
 Read the brief and the mapped subject documents (*What every agent reads, and how much*
-in `.claude/skills/ship/references/common.md`). Investigate with reads, `grep`, the graph and the shunt helper
+in `.claude/skills/buildidea/references/common.md`). Investigate with reads, `grep`, the graph and the shunt helper
 for bulk reads. **Write no product code, no plan.**
 
 ## Phase S2: write the report
@@ -84,6 +84,6 @@ Promote is the person's.
 
 ## Phase S4: close out
 
-Run `bash .claude/skills/ship/close-out.sh` (it closes nothing), end your last
+Run `bash .claude/skills/buildidea/close-out.sh` (it closes nothing), end your last
 message with its line verbatim, and stop. Only a person's request in words
 earns `--close`.

@@ -429,9 +429,9 @@ else
     echo "==> WARNING: no vscode-extension .vsix found — 'Reveal in VS Code' terminal-tab focus will be unavailable" >&2
 fi
 
-# Bundle the /ship close-out script; the menu bar app installs it to
+# Bundle the /buildidea close-out script; the menu bar app installs it to
 # ~/.dark-army/dark-army-close-out on every launch (hooks.py).
-cp "$SCRIPT_DIR/../.claude/skills/ship/close-out.sh" \
+cp "$SCRIPT_DIR/../.claude/skills/buildidea/close-out.sh" \
    "$APP/Contents/Resources/dark-army-close-out.sh"
 
 # The credits and the licence travel with the app (THIRD_PARTY_NOTICES.md names

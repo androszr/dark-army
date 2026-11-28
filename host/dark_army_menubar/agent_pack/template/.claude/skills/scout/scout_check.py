@@ -1,6 +1,6 @@
 """The scout report's shape: one parser and one checker.
 
-A scout run (`/scout`, alias `/ship scout`) writes `scout/<YYYY-MM-DD>-<slug>/report.md`
+A scout run (`/scout`, alias `/buildidea scout`) writes `scout/<YYYY-MM-DD>-<slug>/report.md`
 at the project root. The report opens with an answer block under its H1 --
 a Markdown list of `- **Key:** value` lines, the plan template's own header
 shape -- and then the five H2 headings in `HEADINGS`, in order:

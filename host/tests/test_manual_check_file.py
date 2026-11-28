@@ -24,9 +24,9 @@ from dark_army_daemon import manual_check as mc
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = ROOT / "host" / "dark_army_daemon" / "manual_check.py"
 COPIES = (
-    ROOT / ".claude" / "skills" / "ship" / "manual_check.py",
+    ROOT / ".claude" / "skills" / "buildidea" / "manual_check.py",
     ROOT / "host" / "dark_army_menubar" / "agent_pack" / "template" / ".claude"
-    / "skills" / "ship" / "manual_check.py",
+    / "skills" / "buildidea" / "manual_check.py",
 )
 
 GOOD = """# The strip fits

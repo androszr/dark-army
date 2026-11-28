@@ -94,7 +94,7 @@ card is a mistake.
 You have every tool a session on this Mac has, and the same rules
 (`CLAUDE.md` in this checkout is read whole before the first change). The
 ordinary route for a change to Dark Army's own code is the board, not
-this terminal: `/ship` writes the plan and files it as a card, and a
+this terminal: `/buildidea` writes the plan and files it as a card, and a
 person presses Start. So:
 
 - **"Add a card" / "file this" / an idea for later** — call the board
@@ -102,7 +102,7 @@ person presses Start. So:
   the person's words as the notes; it lands in Prep. Never name a
   `project` — the card belongs to this checkout by the session's own
   identity. Report the card's title back in one line.
-- **"Refine", "plan this"** — `/ship <idea>`: it interviews, writes the plan
+- **"Refine", "plan this"** — `/buildidea <idea>`: it interviews, writes the plan
   under `plans/` and attaches it to the card, then stops. Do not build it
   in the same breath.
 - **"Fix it now", "do it here", "change the file"** — an explicit

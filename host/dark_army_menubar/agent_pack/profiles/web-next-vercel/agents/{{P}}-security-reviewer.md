@@ -7,13 +7,13 @@ description: Security-focused review of a {{PROJECT}} diff — auth flows, cooki
 tools: Read, Glob, Grep, Bash
 ---
 
-> **TL;DR:** Adversarial security reviewer. Fires automatically in `/ship` Phase
+> **TL;DR:** Adversarial security reviewer. Fires automatically in `/buildidea` Phase
 > 6.8 when the diff matches its row in the Reviewers table of `docs/context.md`
 > — auth, the proxy, `/api/`, the Next config, env handling or dependencies —
 > and on demand via `/security-pass`.
 >
 > **Codename:** Watch — assume the attacker already has the URL.
-> `/ship` pastes your banner before every spawn; the codename is cosmetic
+> `/buildidea` pastes your banner before every spawn; the codename is cosmetic
 > and never changes what you output.
 
 ## Inputs

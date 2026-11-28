@@ -64,7 +64,7 @@ form is `docs/session-state-contract.md`, *Auto-compact*.
 
 | Loop | Truncate | Compact | Cache |
 |---|---|---|---|
-| `/ship` planner (`bc-planner`) | In force for whole-file reads: the shunt guard (`.claude/skills/shunt/SKILL.md`) refuses a read over the threshold and a cheap helper answers instead. Policy only for everything else: write bulky output to the run's scratch folder and cite the path. | In force for the top-level session: `autocompact.py` at `CTX_CRIT_PCT`. A subagent's own window is Claude Code's, not ours. | Not ours. |
+| `/buildidea` planner (`bc-planner`) | In force for whole-file reads: the shunt guard (`.claude/skills/shunt/SKILL.md`) refuses a read over the threshold and a cheap helper answers instead. Policy only for everything else: write bulky output to the run's scratch folder and cite the path. | In force for the top-level session: `autocompact.py` at `CTX_CRIT_PCT`. A subagent's own window is Claude Code's, not ours. | Not ours. |
 | Implementer (`bc-implementer`) | As the planner: shunt guard in force; policy only for test logs, which already go to the scratch folder and are cited by path. | As the planner; policy only: at 85%, `/compact` or hand the card on rather than push through. | Not ours. |
 | Verifier (`bc-verifier`) | Exempt from the shunt guard by role, so policy only: read the exact section, keep logs in scratch. | Runs as a subagent: Claude Code's own compaction; policy only at 85%. | Not ours. |
 | Bug auditor (`bc-bug-auditor`) | As the verifier. | As the verifier. | Not ours. |
@@ -82,7 +82,7 @@ form is `docs/session-state-contract.md`, *Auto-compact*.
 - Container deployment of agent loops.
 - Session resume by id; a Dark Army card is the handoff, and a fresh session
   starts from the card with the plan and nothing else.
-- The helper-subagent-plus-checklist shape; the `/ship` crew is Dark Army's
+- The helper-subagent-plus-checklist shape; the `/buildidea` crew is Dark Army's
   own.
 - Strands' optional skills; Dark Army has its own skills and agent pack.
 - Any paid API dependency.
@@ -100,7 +100,7 @@ form is `docs/session-state-contract.md`, *Auto-compact*.
 
 - **Offload bulky tool results to files from inside a run** — a written rule
   and, if a code path is wanted, one scratch-folder convention shared by the
-  `/ship` references and the shunt skill for results over about 1,500
+  `/buildidea` references and the shunt skill for results over about 1,500
   tokens, measured against the shunt ledger before and after (Hex).
 - **Ship the harness token policy in the agent pack** — a pointer in the
   pack's template and a copy of this policy for enrolled projects, if their

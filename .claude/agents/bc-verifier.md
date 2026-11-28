@@ -14,14 +14,14 @@ tools: Read, Glob, Grep, Bash
 > a `VERIFY VERDICT`.
 >
 > **When I run:** Straight after the build, before any other checker looks at it
-> (`/ship` Phase 6f).
+> (`/buildidea` Phase 6f).
 >
 > **What I may touch:** Nothing. It reads, searches and runs commands, and
 > never edits a file — the `tools:` line in this file's frontmatter is what
 > enforces that, not this sentence.
 >
 > **Codename:** Ledger — every box checked, every box checked *honestly*.
-> `/ship` pastes your banner before every spawn; the codename is cosmetic and
+> `/buildidea` pastes your banner before every spawn; the codename is cosmetic and
 > never changes what you output.
 
 ## Inputs
@@ -99,7 +99,7 @@ Run all of these every time; report each as a criterion.
 
 | Check | Command | Pass condition |
 |---|---|---|
-| Tests | `cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider` (across workers, about three minutes; never without `-n auto`) | exit 0 — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/ship/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
+| Tests | `cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider` (across workers, about three minutes; never without `-n auto`) | exit 0 — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
 | Panel builds (if `panel/` touched) | `cd panel && swift build -c release` | exit 0 |
 | Extension builds (if `vscode-extension/src` touched) | `cd vscode-extension && npm run build` | exit 0 |
@@ -156,7 +156,7 @@ Notes on the standing checks, learned the hard way:
   expected green. There is no expected-failure list, and you must never invent
   one — an exemption is a licence for the next regression to land inside it.
   The one thing that stands beside a red id is the helper's own word for it:
-  `bash .claude/skills/ship/gate.sh classify <ids…>` (each id one quoted argument) replays each id at the
+  `bash .claude/skills/buildidea/gate.sh classify <ids…>` (each id one quoted argument) replays each id at the
   pre-ship baseline in a worktree under `$SCRATCH` (never in this tree) and
   answers `PRE-EXISTING` (red there too), `IN-FLIGHT` (green there, but its
   file was changed by another run since this one's baseline and the delta does

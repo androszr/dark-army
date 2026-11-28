@@ -19,7 +19,7 @@
       "Bash(cd vscode-extension && npm run build:*)",
       "Bash(python3 tools/ship_efficiency.py inventory:*)",
       "Bash(python3 .claude/skills/scout/scout_check.py:*)",
-      "Bash(python3 .claude/skills/ship/manual_check.py:*)",
+      "Bash(python3 .claude/skills/buildidea/manual_check.py:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-findings.cjs:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-coverage-ledger.cjs:*)",
       "Bash(python3 tools/security_audit_upstream.py check)",

@@ -553,7 +553,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// after this field shipped — the board must still decode.
     var authorName = ""
     var closedByName = ""
-    /// The plan attached by a refinement (or by a hand-run /ship). The Prep
+    /// The plan attached by a refinement (or by a hand-run /buildidea). The Prep
     /// column's exit condition: written only by the store's `attach_plan`, so
     /// a non-empty value really means a plan was attached. Read-only here —
     /// the API's field allow-list excludes it.
@@ -1504,7 +1504,7 @@ struct Board: Decodable, Equatable {
     /// deliberately leaves `refine_session_id` standing, so the session that
     /// wrote a plan keeps that field for the life of the card, long after the
     /// card has moved to Backlog and been dispatched to somebody else. Reading
-    /// it ungated makes a `/ship` session claim a card another agent is now
+    /// it ungated makes a `/buildidea` session claim a card another agent is now
     /// working, for ever. Every other reader here already gates on
     /// `refineState` (`Board.refiningAgent`, `BoardCardSheet`,
     /// `PipelineBand`); this one is the outlier, not the precedent.

@@ -253,16 +253,16 @@
   },
   "workflow": {
     "claude": {
-      "adapter": ".claude/skills/ship/SKILL.md",
-      "common": ".claude/skills/ship/references/common.md",
-      "plan": ".claude/skills/ship/references/plan.md",
-      "implement": ".claude/skills/ship/references/implement.md"
+      "adapter": ".claude/skills/buildidea/SKILL.md",
+      "common": ".claude/skills/buildidea/references/common.md",
+      "plan": ".claude/skills/buildidea/references/plan.md",
+      "implement": ".claude/skills/buildidea/references/implement.md"
     },
     "codex": {
-      "adapter": ".agents/skills/ship/SKILL.md",
-      "common": ".claude/skills/ship/references/common.md",
-      "plan": ".claude/skills/ship/references/plan.md",
-      "implement": ".claude/skills/ship/references/implement.md"
+      "adapter": ".agents/skills/buildidea/SKILL.md",
+      "common": ".claude/skills/buildidea/references/common.md",
+      "plan": ".claude/skills/buildidea/references/plan.md",
+      "implement": ".claude/skills/buildidea/references/implement.md"
     }
   },
   "fallback": "every reference, read whole"

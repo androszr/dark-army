@@ -1208,7 +1208,7 @@ struct BoardCardView: View {
     /// inherits it. Both arms need it and only one of them used to have it. The
     /// ended arm *offers a choice* — "mark done or send it back" — which is
     /// nonsense under a card already in Done. The live arm is the worse half
-    /// and it is the steady state, not an edge: `/ship` calls `dark_army_close_card`
+    /// and it is the steady state, not an edge: `/buildidea` calls `dark_army_close_card`
     /// while the session goes on running for the rest of the turn, so a closed
     /// card would sit in Done reading "closed by …", the note, and
     /// `Gil — working`; and the moment that session ends a turn, `Gil — needs

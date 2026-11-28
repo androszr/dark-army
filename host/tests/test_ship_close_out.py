@@ -1,4 +1,4 @@
-"""Behavioural tests of the real `.claude/skills/ship/close-out.sh`.
+"""Behavioural tests of the real `.claude/skills/buildidea/close-out.sh`.
 
 The seam is a stub loopback HTTP server on an **ephemeral port** (never a fixed
 one — that is the `test_api_server.py` contention lesson) plus `HOME` on a temp
@@ -7,7 +7,7 @@ walk, its reply parsing and its exit codes without a daemon, a terminal or an
 editor anywhere near it.
 
 **A finished run leaves its terminal open.** Run bare — the end of every
-`/ship` run, for Claude, Codex and Grok alike — the script sends nothing at
+`/buildidea` run, for Claude, Codex and Grok alike — the script sends nothing at
 all, not even a read, and prints one line the daemon files as "finished,
 waiting on nobody". Only `--close`, run when the person asks in words, sends
 one close request with today's identity checks; a refusal is reported and
@@ -29,7 +29,7 @@ import pytest
 from dark_army_daemon import session_stats
 
 REPO_SCRIPT = (Path(__file__).resolve().parents[2]
-               / ".claude" / "skills" / "ship" / "close-out.sh")
+               / ".claude" / "skills" / "buildidea" / "close-out.sh")
 SESSION_ID = "sess-close-out"
 CODEX_ID = "01a07176-a834-70a3-8ab5-d1c408a3b8f4"
 CODEX_SID = "codex:" + CODEX_ID
@@ -295,7 +295,7 @@ def test_a_lost_reply_is_the_race_and_clears_nothing(script, home):
 
 def test_grok_ship_skill_runs_the_same_close_out():
     skill = (Path(__file__).resolve().parents[2]
-             / ".agents" / "skills" / "ship" / "SKILL.md")
+             / ".agents" / "skills" / "buildidea" / "SKILL.md")
     text = skill.read_text()
     assert "close-out.sh" in text
     assert "GROK_SESSION_ID" in text
@@ -760,7 +760,7 @@ def test_the_script_sends_only_session_tier_verbs_and_never_by_person():
                       "board_update", "terminal_input", "reply"):
         assert f'"{desk_verb}"' not in text
     twin = (Path(__file__).resolve().parents[1] / "dark_army_menubar"
-            / "agent_pack" / "template" / ".claude" / "skills" / "ship"
+            / "agent_pack" / "template" / ".claude" / "skills" / "buildidea"
             / "close-out.sh")
     assert filecmp.cmp(REPO_SCRIPT, twin, shallow=False)
 

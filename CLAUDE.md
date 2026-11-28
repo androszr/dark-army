@@ -247,10 +247,6 @@ each role loads and proves every relocated paragraph still has a home;
 
 ## Key Constraints
 
-- **Menu-bar width**: `STRIP_BUDGET_PT` (310pt), and **kerning after an
-  attachment is discarded by AppKit** — a gap after an icon must be a real
-  spacer character (`_render_strip`). Ladder in
-  `docs/menubar-strip-contract.md`.
 - **Notification limit**: 8 at once (oldest dropped).
 - **Cast art**: two trees, stated under *Cast Pipeline* and
   `docs/menubar-strip-contract.md`; never in `host/setup.py`'s resource list.
@@ -264,20 +260,20 @@ An explicit request to work directly or avoid skills overrides this default.
 Spawned specialists perform their assigned role and return to the coordinator;
 they do not start another workflow or file a card.
 
-**Any request for a change to this codebase goes through `/ship`, whether or
-not the word `/ship` is typed.** "Add X", "fix Y", "can we make Z faster" — all
+**Any request for a change to this codebase goes through `/buildidea`, whether or
+not the word `/buildidea` is typed.** "Add X", "fix Y", "can we make Z faster" — all
 of it. Ask what you genuinely need to ask, write the plan, file it on Dark Army's
 Kanban board as a Backlog card, and leave the terminal for the person. Then stop. Three things
 follow:
 
 - **Do not implement in the same breath as planning.** The card is the handoff.
   A human pressing Start dispatches a fresh session into
-  `/ship implement <plan path>` with a context holding the plan and nothing
+  `/buildidea implement <plan path>` with a context holding the plan and nothing
   else.
 - **Do not end the turn on "shall I build it?"** A turn that ends in a question puts the session under Dark Army's *Needs you*, and nothing is blocked. Leave no `<!-- bob-tldr -->` and no
   `<!-- bob-actions -->` on that last message; both mean "somebody is waiting
   on you", and nobody is.
-- **Close out afterwards** — `bash .claude/skills/ship/close-out.sh` frees
+- **Close out afterwards** — `bash .claude/skills/buildidea/close-out.sh` frees
   the run's baseline worktree (pass `SCRATCH`). A plan run ends on `--plan`,
   closing its own tab once the board names it a card's planning run. Other
   runs leave the tab: bare, it prints `close-out: terminal left open; …`,
@@ -289,7 +285,7 @@ follow:
   never retry it. The installed helper wins once it carries both markers;
   until the app is rebuilt, the project's copy runs.
 
-**Both ship entries require a callable canonical roster, independent verification
+**Both buildidea entries require a callable canonical roster, independent verification
 and conditional integration/security reviews.** Review this run's baseline delta,
 staged and new content included. Triggers are independent floors; a `BLOCK`
 requires repair, affected verification and the blocking review again, outside

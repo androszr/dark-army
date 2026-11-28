@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 PACK = Path(__file__).resolve().parents[1] / "dark_army_menubar" / "agent_pack"
-PREFLIGHT = PACK / "template" / ".claude" / "skills" / "ship" / "preflight.sh"
+PREFLIGHT = PACK / "template" / ".claude" / "skills" / "buildidea" / "preflight.sh"
 IOS = PACK / "profiles" / "ios-swift-testflight"
 
 

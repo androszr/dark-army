@@ -1000,7 +1000,7 @@ def _overlay_profile(profile: dict, mapping: dict[str, bytes]) -> None:
     for preflight in sorted(root.glob("PREFLIGHT-*.md")):
         if preflight.is_symlink() or not preflight.is_file():
             continue
-        mapping[f".claude/skills/ship/{preflight.name}"] = preflight.read_bytes()
+        mapping[f".claude/skills/buildidea/{preflight.name}"] = preflight.read_bytes()
 
 
 def lead_areas(profiles: list[dict]) -> set[str] | None:
@@ -1291,7 +1291,7 @@ def render(
     for loaded in profiles:
         _overlay_profile(loaded, mapping)
     keep_leads(mapping, lead_areas(profiles))
-    mapping[".claude/skills/ship/templates/questions.md"] = write_questions(
+    mapping[".claude/skills/buildidea/templates/questions.md"] = write_questions(
         profiles)
     mapping, leftovers = substitute(
         mapping, build_substitutions(

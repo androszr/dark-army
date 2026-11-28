@@ -1005,6 +1005,10 @@ def test_a_hook_evicted_idle_claude_still_offers_close(monkeypatch):
     daemon = BobDaemon(headless=True)
     daemon._agent_records["s-quiet"] = agents_poll.AgentRecord(
         session_id="s-quiet", kind="interactive", activity="idle", pid=4242)
+    # The roster row is only published while its process lives
+    # (`_drop_dead_agent_records`); 4242 stands for one that does.
+    from dark_army_daemon import vscode_reveal
+    monkeypatch.setattr(vscode_reveal, "pid_alive", lambda pid: True)
     assert "s-quiet" not in daemon._session_states
     out = daemon._enrich_agent_stubs(daemon._collect_agent_stubs())
     rows = [r for r in out["sleeping"] if r["session_id"] == "s-quiet"]

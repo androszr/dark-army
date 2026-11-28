@@ -122,7 +122,7 @@ def _repair_login_item_if_stale() -> None:
 
 def _write_hook_scripts() -> None:
     """The three scripts the hook settings name, each rewritten only when its
-    content differs: the notify handler, the `/ship` close-out helper and the
+    content differs: the notify handler, the `/buildidea` close-out helper and the
     shunt guard. Always before `hooks.install_hooks()`: a settings group
     naming a script that is not there yet refuses every Read and Bash call in
     every Claude session on the machine (the 20 Sep 2026 lock-out)."""

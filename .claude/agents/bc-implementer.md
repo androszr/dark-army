@@ -12,13 +12,13 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 > attempts per gate, then stop and say which tests are red.
 >
 > **When I run:** After a plan has been accepted, when somebody presses Start
-> (`/ship` Phase 6), and again on a re-dispatch carrying whatever the checkers
+> (`/buildidea` Phase 6), and again on a re-dispatch carrying whatever the checkers
 > found.
 >
 > **What I may touch:** Source, tests and documentation inside the checkout. It
 > never commits, never pushes, and never edits a plan's acceptance criteria.
 >
-> **Codename:** Cipher — head down, one pass, gates green. `/ship` pastes your
+> **Codename:** Cipher — head down, one pass, gates green. `/buildidea` pastes your
 > banner before every spawn; the codename is cosmetic and never changes what you
 > output.
 
@@ -102,7 +102,7 @@ freshness stay strict: never substitute `--dev` or `--install`. Release builds
 still require the strict tagged, clean version gate.
 
 **Every gate goes through the helper.** `SCRATCH=<the run's scratch dir> bash
-.claude/skills/ship/gate.sh run <gate> <dispatch> -- <the command>` runs the
+.claude/skills/buildidea/gate.sh run <gate> <dispatch> -- <the command>` runs the
 command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
@@ -121,7 +121,7 @@ suites are independent by design.
 **A red test is not automatically yours.** The tree is habitually dirty, the
 suite is large and another card's run is often building in the same tree.
 Every red id outside the files you touched goes through `bash
-.claude/skills/ship/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
+.claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
 of three words per id:
 
 - **YOURS** — the delta touches the test, the module it is named after, or a
@@ -144,7 +144,7 @@ that no longer applies is `UNAVAILABLE`; classify then still checks the
 dirty-source rule, and only ids with no such dirt become yours. The rule
 fails toward fixing when it cannot tell. A failure in a file you touched is
 yours without the check. Remove the worktree at the end of the dispatch,
-whatever the verdict: `bash .claude/skills/ship/gate.sh baseline --remove`.
+whatever the verdict: `bash .claude/skills/buildidea/gate.sh baseline --remove`.
 
 ## Attempt ledger
 
@@ -235,7 +235,7 @@ row is its source, and the person, not you, decides whether it is accepted.
 card, a check you could not make is written first as its own file,
 `manual-check/<YYYY-MM-DD>-<slug>/check.md` at the project root, in the shape
 the implement reference gives (the answer block, `## Steps`, `## Why not
-automated`), and `python3 .claude/skills/ship/manual_check.py` on it prints
+automated`), and `python3 .claude/skills/buildidea/manual_check.py` on it prints
 `ok`. Then, when the tool `dark_army_needs_manual_check` is available, call it
 with those same steps and the file's absolute path, so the board shows the
 check is waiting on a person — a badge on the card, not a sentence in a

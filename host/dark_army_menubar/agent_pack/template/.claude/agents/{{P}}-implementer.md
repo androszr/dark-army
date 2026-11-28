@@ -7,12 +7,12 @@ description: Executes an accepted {{PROJECT}} plan end-to-end — source, tests,
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
-> **TL;DR:** Lean implementer for {{PROJECT}}. Called by `/ship` Phase 6 with a
+> **TL;DR:** Lean implementer for {{PROJECT}}. Called by `/buildidea` Phase 6 with a
 > plan path. Implements every step, runs the gates that apply to what it
 > touched, reports a verdict. Three counted attempts per gate, then stop and
 > say which tests are red.
 >
-> **Codename:** Cipher — head down, one pass, gates green. `/ship`
+> **Codename:** Cipher — head down, one pass, gates green. `/buildidea`
 > pastes your banner before every spawn; the codename is cosmetic and never
 > changes what you output.
 
@@ -95,12 +95,12 @@ the foreground and waited on; **no edits until it returns** — editing a source
 under a running build is what "input file was modified during the build"
 retries are.
 
-**Every gate goes through the helper.** `.claude/skills/ship/gate.sh` runs a
+**Every gate goes through the helper.** `.claude/skills/buildidea/gate.sh` runs a
 gate, keeps its log under `$SCRATCH`, appends the ledger row, refuses a run
 past the budget (exit 3) and stops on the same ids red twice running (exit 4):
 
 ```bash
-SCRATCH=<the run's scratch dir> bash .claude/skills/ship/gate.sh run <ledger key> <dispatch> -- <the table's command>
+SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh run <ledger key> <dispatch> -- <the table's command>
 ```
 
 Exit 3 or 4 means stop and report `STATUS: partial` with the ids the helper
@@ -112,7 +112,7 @@ delta did not touch is classed **once**, by the helper, into one of three:
 
 ```bash
 SHIP_BASELINE_CMD='<the test row's command narrowed to one test, {id} where the id goes>' \
-SCRATCH=<…> bash .claude/skills/ship/gate.sh classify <id…>
+SCRATCH=<…> bash .claude/skills/buildidea/gate.sh classify <id…>
 ```
 
 - **YOURS** — the delta touches the test's file, or it is green at the
@@ -236,7 +236,7 @@ row is its source, and the person, not you, decides whether it is accepted.
 card, a check you could not make is written first as its own file,
 `manual-check/<YYYY-MM-DD>-<slug>/check.md` at the project root, in the shape
 the implement reference gives (the answer block, `## Steps`, `## Why not
-automated`), and `python3 .claude/skills/ship/manual_check.py` on it prints
+automated`), and `python3 .claude/skills/buildidea/manual_check.py` on it prints
 `ok`. Then, when the tool `dark_army_needs_manual_check` is available, call it
 with those same steps and the file's absolute path, so the board shows the
 check is waiting on a person — a badge on the card, not a sentence in a

@@ -518,8 +518,8 @@ def test_a_tail_byte_count_is_judged_by_the_lines_in_the_last_bytes(project):
 # --- instruction files ---------------------------------------------------------
 
 @pytest.mark.parametrize("rel", [
-    ".claude/skills/ship/references/implement.md",
-    ".agents/skills/ship/references/implement.md",
+    ".claude/skills/buildidea/references/implement.md",
+    ".agents/skills/buildidea/references/implement.md",
     ".claude/agents/xy-implementer.md",
     ".claude/leads/gate.md",
     "plans/2026-09-23-a-long-plan.md",
@@ -576,9 +576,9 @@ def test_an_instruction_file_of_another_project_is_not_exempt(project, tmp_path)
 
 def test_the_installed_bytes_exempt_an_instruction_file_too(project):
     root, home = project
-    skill = root / ".claude" / "skills" / "ship" / "SKILL.md"
+    skill = root / ".claude" / "skills" / "buildidea" / "SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("- step\n" * 400)
-    assert _run_process(_read(root, ".claude/skills/ship/SKILL.md"), home) == ("", 0)
+    assert _run_process(_read(root, ".claude/skills/buildidea/SKILL.md"), home) == ("", 0)
     out, _ = _run_process(_read(root, "big.py"), home)
     assert _deny(out)["permissionDecision"] == "deny"

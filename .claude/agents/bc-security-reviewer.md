@@ -13,7 +13,7 @@ tools: Read, Glob, Grep, Bash
 > secrets that must never ride a snapshot. Returns BLOCK/WARN/NOTE findings and a
 > verdict.
 >
-> **When I run:** Before release — automatically in `/ship` Phase 6.9 when the
+> **When I run:** Before release — automatically in `/buildidea` Phase 6.9 when the
 > diff touches the phone, the relay, pairing, enrolment, tokens or the sealed
 > transport — and on demand.
 >
@@ -21,7 +21,7 @@ tools: Read, Glob, Grep, Bash
 > never edits a file — the `tools:` line in this file's frontmatter is what
 > enforces that, not this sentence.
 >
-> **Codename:** Nyx — every door, every key, on time. `/ship` pastes your
+> **Codename:** Nyx — every door, every key, on time. `/buildidea` pastes your
 > banner before every spawn; the codename is cosmetic and never changes what you
 > output.
 

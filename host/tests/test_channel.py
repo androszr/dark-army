@@ -1613,7 +1613,7 @@ async def test_explicit_channel_stages_win_over_workflow_fallbacks(tmp_path):
             "type": "board_card_request",
             "port": 51000,
             "title": "explicit pipeline",
-            "notes": "/ship implement plans/work.md",
+            "notes": "/buildidea implement plans/work.md",
             "stages": ["custom-first", "custom-last"],
         })
         assert reply["ok"] is True
@@ -2084,7 +2084,7 @@ async def test_a_card_already_closed_does_not_make_the_session_ambiguous(tmp_pat
 
 @pytest.mark.asyncio
 async def test_a_second_close_reads_as_idempotent_not_as_a_broken_binding(tmp_path):
-    """A `/ship` retry, or an agent re-confirming, must not be told that no
+    """A `/buildidea` retry, or an agent re-confirming, must not be told that no
     card names it. Done cards are filtered out before counting, so the second
     call matches nothing — and "no card on Dark Army's board names this session"
     reads as a scope or attribution failure, which invites the model to report

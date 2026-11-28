@@ -233,7 +233,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "outstanding, first write it as its own file at "
         "manual-check/<YYYY-MM-DD>-<slug>/check.md in the project - the "
         "answer block, the numbered steps and the reason - and run python3 "
-        ".claude/skills/ship/manual_check.py on it where the project has "
+        ".claude/skills/buildidea/manual_check.py on it where the project has "
         "that checker; when a tool for flagging your card is available, "
         "call it with those same numbered steps and the file's path so the "
         "board shows the check is waiting on a person, then call the close "
@@ -1677,12 +1677,12 @@ def install_shunt_script() -> None:
     logger.info("Installed shunt guard: %s", SHUNT_SCRIPT_PATH)
 
 
-# The /ship close-out script. Unlike the notify script it is a file, not an
-# embedded string: it lives at the repo root (`.claude/skills/ship/`) so every
+# The /buildidea close-out script. Unlike the notify script it is a file, not an
+# embedded string: it lives at the repo root (`.claude/skills/buildidea/`) so every
 # project can carry a byte copy, and build.sh bundles it under this resource
 # name so an installed app can install it without a source checkout.
 CLOSE_OUT_SOURCE_NAME = "dark-army-close-out.sh"
-CLOSE_OUT_REPO_RELATIVE = Path(".claude") / "skills" / "ship" / "close-out.sh"
+CLOSE_OUT_REPO_RELATIVE = Path(".claude") / "skills" / "buildidea" / "close-out.sh"
 
 
 def close_out_source() -> Optional[Path]:
@@ -1707,7 +1707,7 @@ def close_out_source() -> Optional[Path]:
 
 
 def install_close_out_script() -> None:
-    """Copy the /ship close-out script to ~/.dark-army/dark-army-close-out.
+    """Copy the /buildidea close-out script to ~/.dark-army/dark-army-close-out.
 
     `install_notify_script`'s discipline: every launch, compared by content
     (a stale installed copy is worse than none — every project's shim hands

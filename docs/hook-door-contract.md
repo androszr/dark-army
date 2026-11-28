@@ -137,8 +137,8 @@ paragraph as `3171734ffe6d`).
 > per delegation to a ledger under `paths.SHUNT_LEDGER_DIR` (0700, never
 > content), folded into the card's work record.
 >
-> **The `/ship` close-out script is installed the same way** —
-> `hooks.install_close_out_script()` copies `.claude/skills/ship/close-out.sh`
+> **The `/buildidea` close-out script is installed the same way** —
+> `hooks.install_close_out_script()` copies `.claude/skills/buildidea/close-out.sh`
 > (bundle resource `dark-army-close-out.sh`, copied by `build.sh`) to
 > `~/.dark-army/dark-army-close-out` on every launch, compared by
 > content; every project's copy is a shim handing off to it, arguments
