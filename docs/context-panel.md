@@ -687,8 +687,10 @@ older Mac" sentence below is the phone's.
 arrives on the menu bar's `context` push over stdin (`PanelContext.deskToken`,
 empty until the first push, never blanked by a push without one); the file
 under `~/.dark-army` is the session token, which only closes terminals and
-reads. A 403 sends `context_refresh`, at most once a second, and the app
-pushes the context again (`docs/transport-contract.md`, *The loopback door
+reads. The launch push usually beats the token's minting, so the daemon
+calls `on_desk_token_ready` the moment `ApiServer.start()` returns and the
+app pushes again (never respawning). A 403 sends `context_refresh`, at most
+once a second, and the app pushes the context again (`docs/transport-contract.md`, *The loopback door
 has two tokens*). Settings → Advanced → **Copy desk key** (armed, then
 confirmed, drawn only while a key is held) puts it on the clipboard for the
 person's own tools.
