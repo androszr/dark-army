@@ -17,7 +17,7 @@ final class FirstRunChecklistTests: XCTestCase {
     /// daemon's per-root observations; `checklist: false` omits the block
     /// entirely, as an older daemon would.
     private func frame(at clock: Double = 100, roots: [String],
-                       facts: [(String, Bool, Bool)] = [],
+                       facts: [(String, Bool)] = [],
                        own: Set<String> = [],
                        checklist: Bool = true) throws -> Snapshot {
         let enrolled = roots.map { #"{"root": "\#($0)", "label": "\#(($0 as NSString).lastPathComponent)"}"# }
@@ -29,10 +29,10 @@ final class FirstRunChecklistTests: XCTestCase {
         for fact in facts {
             factRoots.insert(fact.0)
             let mark: String = own.contains(fact.0) ? #", "own_checkout": true"# : ""
-            rows.append(#"{"root": "\#(fact.0)", "editor_observed": \#(fact.1), "session_observed": \#(fact.2)\#(mark)}"#)
+            rows.append(#"{"root": "\#(fact.0)", "session_observed": \#(fact.1)\#(mark)}"#)
         }
         for root in own.subtracting(factRoots).sorted() {
-            rows.append(#"{"root": "\#(root)", "editor_observed": false, "session_observed": false, "own_checkout": true}"#)
+            rows.append(#"{"root": "\#(root)", "session_observed": false, "own_checkout": true}"#)
         }
         let observed = rows.joined(separator: ",")
         let block = checklist ? #", "checklist": {"available": true, "roots": [\#(observed)]}"# : ""
@@ -48,31 +48,25 @@ final class FirstRunChecklistTests: XCTestCase {
 
     // MARK: - progress
 
-    func testTheThreeStepsHaveExactlyTheseTitles() throws {
+    func testTheTwoStepsHaveExactlyTheseTitles() throws {
         let snap = try frame(roots: ["/p/a"])
         let progress = FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment)
-        XCTAssertEqual(progress.steps.map(\.title),
-                       ["Enrol a folder", "Open it in VS Code", "Start a session"])
-        XCTAssertEqual(FirstRunChecklist.titles.count, 3)
+        XCTAssertEqual(progress.steps.map(\.title), ["Enrol a folder", "Start a session"])
+        XCTAssertEqual(FirstRunChecklist.titles.count, 2)
     }
 
     func testProgressTableAllCombinations() throws {
         typealias S = FirstRunChecklist.StepState
-        let cases: [(enrolled: Bool, editor: Bool, session: Bool, expect: [S], note: String)] = [
-            (false, false, false, [.current, .next, .next], "nothing yet"),
-            (true, false, false, [.done, .current, .next], "enrolled only"),
-            (true, true, false, [.done, .done, .current], "enrolled and open"),
-            (true, true, true, [.done, .done, .done], "all three"),
-            // Facts out of order: a session seen before its window is. Step 3
-            // is done on its own evidence; step 2 is still the current one
-            // and is not ticked for it.
-            (true, false, true, [.done, .current, .done], "session before editor"),
+        let cases: [(enrolled: Bool, session: Bool, expect: [S], note: String)] = [
+            (false, false, [.current, .next], "nothing yet"),
+            (true, false, [.done, .current], "enrolled only"),
+            (true, true, [.done, .done], "both"),
             // Facts for a root that is not enrolled are no evidence at all.
-            (false, true, true, [.current, .next, .next], "unenrolled root's facts"),
+            (false, true, [.current, .next], "unenrolled root's facts"),
         ]
         for c in cases {
             let snap = try frame(roots: c.enrolled ? ["/p/a"] : [],
-                                 facts: [("/p/a", c.editor, c.session)])
+                                 facts: [("/p/a", c.session)])
             let progress = FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment)
             XCTAssertEqual(states(progress), c.expect, c.note)
             // Exactly one current step before completion, none after.
@@ -81,10 +75,22 @@ final class FirstRunChecklistTests: XCTestCase {
         }
     }
 
-    func testANilRootIsThreeUnstartedSteps() throws {
+    /// An older daemon still sends `editor_observed`; it decodes and means nothing.
+    func testALegacyEditorObservedKeyIsIgnored() throws {
+        let snap = try snapshot(#"""
+        {"generated_at": 100, "enrollment": {"available": true,
+         "enrolled": [{"root": "/p/a", "label": "a"}], "pending": [], "other": 0,
+         "checklist": {"available": true,
+           "roots": [{"root": "/p/a", "editor_observed": true, "session_observed": false}]}}}
+        """#)
+        XCTAssertEqual(states(FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment)),
+                       [.done, .current])
+    }
+
+    func testANilRootIsTwoUnstartedSteps() throws {
         let snap = try frame(roots: [])
         let progress = FirstRunChecklist.progress(root: nil, enrollment: snap.enrollment)
-        XCTAssertEqual(states(progress), [.current, .next, .next])
+        XCTAssertEqual(states(progress), [.current, .next])
         XCTAssertNil(progress.root)
     }
 
@@ -92,32 +98,29 @@ final class FirstRunChecklistTests: XCTestCase {
         // Enrolled, but the daemon has published no facts row for it yet.
         let snap = try frame(roots: ["/p/a"], facts: [])
         XCTAssertEqual(states(FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment)),
-                       [.done, .current, .next])
+                       [.done, .current])
     }
 
     func testNoStepFromRootAMayCombineWithRootB() throws {
         let snap = try frame(roots: ["/p/a", "/p/b"],
-                             facts: [("/p/a", false, false), ("/p/b", true, true)])
+                             facts: [("/p/a", false), ("/p/b", true)])
         XCTAssertEqual(states(FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment)),
-                       [.done, .current, .next])
+                       [.done, .current])
         XCTAssertEqual(states(FirstRunChecklist.progress(root: "/p/b", enrollment: snap.enrollment)),
-                       [.done, .done, .done])
+                       [.done, .done])
     }
 
     func testAccessibleLabelsCarryTheStateWord() {
-        let step = FirstRunChecklist.Step(id: 1, title: "Open it in VS Code", state: .current)
-        XCTAssertEqual(step.accessibleLabel, "Current step: Open it in VS Code")
+        let step = FirstRunChecklist.Step(id: 1, title: "Start a session", state: .current)
+        XCTAssertEqual(step.accessibleLabel, "Current step: Start a session")
         XCTAssertEqual(FirstRunChecklist.StepState.done.rawValue, "Done")
         XCTAssertEqual(FirstRunChecklist.StepState.next.rawValue, "Next")
     }
 
     func testInstructionsNameTheFolderAndThePrivateKey() {
         let enrol = FirstRunChecklist.Step(id: 0, title: "", state: .current)
-        let open = FirstRunChecklist.Step(id: 1, title: "", state: .current)
-        let start = FirstRunChecklist.Step(id: 2, title: "", state: .current)
+        let start = FirstRunChecklist.Step(id: 1, title: "", state: .current)
         XCTAssertTrue(FirstRunChecklist.instruction(for: enrol, folderLabel: "x").contains("private key"))
-        XCTAssertTrue(FirstRunChecklist.instruction(for: open, folderLabel: "acme").contains("acme"))
-        XCTAssertTrue(FirstRunChecklist.instruction(for: open, folderLabel: "acme").contains("Waiting for VS Code to connect"))
         XCTAssertTrue(FirstRunChecklist.instruction(for: start, folderLabel: "acme").contains("acme"))
         let startInstruction = FirstRunChecklist.instruction(for: start, folderLabel: "acme")
         XCTAssertTrue(startInstruction.contains("Claude Code"))
@@ -149,10 +152,10 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(FirstRunChecklist.decide(
             enrollment: try frame(roots: []).enrollment, completed: true), .alreadyDone)
         XCTAssertEqual(FirstRunChecklist.decide(
-            enrollment: try frame(roots: ["/p/a"], facts: [("/p/a", true, true)]).enrollment,
+            enrollment: try frame(roots: ["/p/a"], facts: [("/p/a", true)]).enrollment,
             completed: false), .skipAndComplete)
         XCTAssertEqual(FirstRunChecklist.decide(
-            enrollment: try frame(roots: ["/p/a"], facts: [("/p/a", true, false)]).enrollment,
+            enrollment: try frame(roots: ["/p/a"], facts: [("/p/a", false)]).enrollment,
             completed: false), .show)
         XCTAssertEqual(FirstRunChecklist.decide(
             enrollment: try frame(roots: []).enrollment, completed: false), .show)
@@ -173,7 +176,7 @@ final class FirstRunChecklistTests: XCTestCase {
     func testASessionAlreadyPresentOnTheFirstSnapshotSkipsAndPersists() throws {
         var opening = FirstRunChecklist.Opening()
         let persist = opening.advance(
-            snapshot: try frame(roots: ["/p/a"], facts: [("/p/a", true, true)]),
+            snapshot: try frame(roots: ["/p/a"], facts: [("/p/a", true)]),
             completed: false)
         XCTAssertTrue(persist)
         XCTAssertEqual(opening.placement, .none)
@@ -185,11 +188,11 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(opening.placement, .checklist)
         XCTAssertEqual(opening.selectedRoot, "/p/a")
         opening.advance(snapshot: try frame(at: 110, roots: ["/p/a"],
-                                            facts: [("/p/a", true, false)]),
+                                            facts: [("/p/a", false)]),
                         completed: false)
         XCTAssertEqual(opening.placement, .checklist)
         let persist = opening.advance(
-            snapshot: try frame(at: 120, roots: ["/p/a"], facts: [("/p/a", true, true)]),
+            snapshot: try frame(at: 120, roots: ["/p/a"], facts: [("/p/a", true)]),
             completed: false)
         XCTAssertTrue(persist)
         XCTAssertEqual(opening.placement, .completed)
@@ -210,31 +213,16 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(opening.selectedRoot, "/p/a")            // canonical sort
         opening.choose(root: "/p/b")
         opening.advance(snapshot: try frame(at: 110, roots: ["/p/b", "/p/a"],
-                                            facts: [("/p/a", true, true)]),
+                                            facts: [("/p/a", true)]),
                         completed: false)
         // Root A's ticks do not complete a checklist following root B.
         XCTAssertEqual(opening.selectedRoot, "/p/b")
         XCTAssertEqual(opening.placement, .checklist)
         // B leaves the ledger: the choice is invalidated and A is chosen again.
         opening.advance(snapshot: try frame(at: 120, roots: ["/p/a"],
-                                            facts: [("/p/a", true, false)]),
+                                            facts: [("/p/a", false)]),
                         completed: false)
         XCTAssertEqual(opening.selectedRoot, "/p/a")
-    }
-
-    func testAnEditorClosingReturnsStepTwoToWaitingBeforeCompletion() throws {
-        var opening = FirstRunChecklist.Opening()
-        opening.advance(snapshot: try frame(roots: ["/p/a"], facts: [("/p/a", true, false)]),
-                        completed: false)
-        let open = try frame(at: 105, roots: ["/p/a"], facts: [("/p/a", true, false)])
-        XCTAssertEqual(states(FirstRunChecklist.progress(root: opening.selectedRoot,
-                                                         enrollment: open.enrollment)),
-                       [.done, .done, .current])
-        let closed = try frame(at: 110, roots: ["/p/a"], facts: [("/p/a", false, false)])
-        opening.advance(snapshot: closed, completed: false)
-        XCTAssertEqual(states(FirstRunChecklist.progress(root: opening.selectedRoot,
-                                                         enrollment: closed.enrollment)),
-                       [.done, .current, .next])
     }
 
     func testALegacyDaemonAndACompletedInstallLeaveTheOrdinaryUI() throws {
@@ -251,16 +239,15 @@ final class FirstRunChecklistTests: XCTestCase {
         var opening = FirstRunChecklist.Opening()
         opening.advance(snapshot: try frame(roots: ["/p/a"]), completed: false)
         opening.advance(snapshot: try frame(at: 110, roots: ["/p/a", "/p/b"],
-                                            facts: [("/p/a", true, true)]),
+                                            facts: [("/p/a", true)]),
                         completed: false)
         XCTAssertEqual(opening.placement, .completed)
         opening.choose(root: "/p/b")
         XCTAssertEqual(opening.selectedRoot, "/p/a")
     }
 
-    /// The newcomer's own flow: checklist showing → VS Code covers the panel
-    /// (occlusion, **not** an opening boundary) → folder opened, session
-    /// started → back. Even if something did end the opening in between,
+    /// The newcomer's own flow: checklist showing → a terminal covers the panel
+    /// (occlusion, **not** an opening boundary) → session started → back. Even if something did end the opening in between,
     /// the re-decision must resume the checklist and complete it — never
     /// find the session and skip the tutorial.
     func testAShownChecklistIsStickyAcrossAReDecisionAndCompletesNotSkips() throws {
@@ -271,21 +258,21 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertFalse(opening.decided)
         XCTAssertTrue(opening.resumeChecklist)
         let persist = opening.advance(
-            snapshot: try frame(at: 110, roots: ["/p/a"], facts: [("/p/a", true, true)]),
+            snapshot: try frame(at: 110, roots: ["/p/a"], facts: [("/p/a", true)]),
             completed: false)
         XCTAssertEqual(opening.placement, .completed)
         XCTAssertTrue(persist)
         XCTAssertFalse(opening.resumeChecklist)
         // The same first snapshot on a fresh, never-shown opening skips.
         var fresh = FirstRunChecklist.Opening()
-        fresh.advance(snapshot: try frame(at: 110, roots: ["/p/a"], facts: [("/p/a", true, true)]),
+        fresh.advance(snapshot: try frame(at: 110, roots: ["/p/a"], facts: [("/p/a", true)]),
                       completed: false)
         XCTAssertEqual(fresh.placement, .none)
     }
 
     /// With several folders, the one the reader picked follows the sticky
     /// checklist across a put-away; a resumed checklist that re-picked the
-    /// first root by sort would show step 3 waiting on the wrong folder.
+    /// first root by sort would show step 2 waiting on the wrong folder.
     func testAStickyChecklistKeepsTheFolderItFollowed() throws {
         var opening = FirstRunChecklist.Opening()
         opening.advance(snapshot: try frame(roots: ["/p/a", "/p/b"]), completed: false)
@@ -294,7 +281,7 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(opening.selectedRoot, "/p/b")
         let persist = opening.advance(
             snapshot: try frame(at: 110, roots: ["/p/a", "/p/b"],
-                                facts: [("/p/b", true, true)]),
+                                facts: [("/p/b", true)]),
             completed: false)
         XCTAssertEqual(opening.selectedRoot, "/p/b")
         XCTAssertEqual(opening.placement, .completed)
@@ -322,7 +309,7 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(opening.placement, .checklist)
         // Completed: the following opening is ordinary and nothing sticks.
         opening.advance(snapshot: try frame(at: 120, roots: ["/p/a"],
-                                            facts: [("/p/a", true, true)]),
+                                            facts: [("/p/a", true)]),
                         completed: false)
         XCTAssertEqual(opening.placement, .completed)
         opening.reset()
@@ -417,43 +404,42 @@ final class FirstRunChecklistTests: XCTestCase {
 
     // MARK: - the launch line
 
-    private func report(_ hooks: String, _ ext: String, _ login: String,
+    private func report(_ hooks: String, _ login: String,
                         detail: String = "") -> DaemonClient.LaunchReport {
         DaemonClient.LaunchReport(
             hooks: .init(status: hooks, detail: detail),
-            editorExtension: .init(status: ext, detail: detail),
             loginItem: .init(status: login, detail: detail))
     }
 
-    func testLaunchLineNamesAllThreeAndNeverClaimsAnAttempt() {
+    func testLaunchLineNamesBothAndNeverClaimsAnAttempt() {
         XCTAssertEqual(
-            FirstRunChecklist.launchLine(report("unchanged", "changed", "changed")),
-            "This launch: hooks current; editor extension installed; login item enabled.")
+            FirstRunChecklist.launchLine(report("unchanged", "changed")),
+            "This launch: hooks current; login item enabled.")
         XCTAssertEqual(
-            FirstRunChecklist.launchLine(report("pending", "pending", "pending")),
-            "This launch: hooks checking…; editor extension checking…; login item checking….")
+            FirstRunChecklist.launchLine(report("pending", "pending")),
+            "This launch: hooks checking…; login item checking….")
         XCTAssertEqual(
-            FirstRunChecklist.launchLine(report("changed", "skipped", "unchanged")),
-            "This launch: hooks installed; editor extension skipped; login item unchanged.")
+            FirstRunChecklist.launchLine(report("changed", "unchanged")),
+            "This launch: hooks installed; login item unchanged.")
         XCTAssertEqual(
-            FirstRunChecklist.launchLine(report("unknown", "unknown", "unknown")),
-            "This launch: hooks unknown; editor extension unknown; login item unknown.")
+            FirstRunChecklist.launchLine(report("unknown", "unknown")),
+            "This launch: hooks unknown; login item unknown.")
     }
 
     func testALoginItemWaitingForTheNextLoginNeverSaysEnabled() {
-        var r = report("unchanged", "unchanged", "unchanged")
+        var r = report("unchanged", "unchanged")
         r.loginItem = .init(status: "changed",
                             detail: "login item updated, effective at the next login")
         XCTAssertEqual(
             FirstRunChecklist.launchLine(r),
-            "This launch: hooks current; editor extension current; "
+            "This launch: hooks current; "
                 + "login item updated, effective at the next login.")
         r.loginItem = .init(status: "changed", detail: "login item enabled")
         XCTAssertTrue(FirstRunChecklist.launchLine(r).hasSuffix("login item enabled."))
     }
 
     func testAFailureOutranksTheSuccessWordingAndCarriesItsDetail() {
-        var r = report("unchanged", "unchanged", "unchanged")
+        var r = report("unchanged", "unchanged")
         r.loginItem = .init(status: "failed",
                             detail: "login item written but launchd did not register it")
         let line = FirstRunChecklist.launchLine(r)
@@ -470,22 +456,24 @@ final class FirstRunChecklistTests: XCTestCase {
             ["launch": ["hooks": ["status": "changed", "detail": "hooks installed"]]],
             base: DaemonClient.Settings())
         XCTAssertEqual(settings.launch.hooks.status, "changed")
-        XCTAssertEqual(settings.launch.editorExtension.status, "pending")
+        XCTAssertEqual(settings.launch.loginItem.status, "pending")
         XCTAssertTrue(settings.launch.anyPending)
     }
 
     func testAPendingResultUpdatesInPlaceThroughTheContext() {
         var settings = DaemonClient.Settings(
-            ["launch": ["extension": ["status": "pending"]]], base: DaemonClient.Settings())
-        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("editor extension checking…"))
+            ["launch": ["login_item": ["status": "pending"]]], base: DaemonClient.Settings())
+        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("login item checking…"))
         settings = DaemonClient.Settings(
-            ["launch": ["extension": ["status": "changed",
-                                      "detail": "editor extension 0.2.0 installed (reload a VS Code window to activate)"]]],
+            ["launch": ["login_item": ["status": "changed", "detail": "login item enabled"]]],
             base: settings)
-        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("editor extension installed"))
-        // An absent block keeps what was held.
+        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("login item enabled"))
+        // An older daemon's extension block is ignored, and an absent block
+        // keeps what was held.
+        settings = DaemonClient.Settings(["launch": ["extension": ["status": "failed"]]], base: settings)
+        XCTAssertFalse(settings.launch.anyFailed)
         settings = DaemonClient.Settings([:], base: settings)
-        XCTAssertEqual(settings.launch.editorExtension.status, "changed")
+        XCTAssertEqual(settings.launch.loginItem.status, "changed")
     }
 
     // MARK: - notifications
@@ -512,7 +500,7 @@ final class FirstRunChecklistTests: XCTestCase {
 
     func testOwnCheckoutDecodesAbsentAsFalseAndPresentAsGiven() throws {
         let snap = try frame(roots: ["/p/a", "/src/dark-army"],
-                             facts: [("/p/a", false, false)], own: ["/src/dark-army"])
+                             facts: [("/p/a", false)], own: ["/src/dark-army"])
         let checklist = try XCTUnwrap(snap.enrollment.checklist)
         XCTAssertEqual(checklist.facts(for: "/p/a")?.ownCheckout, false)
         XCTAssertEqual(checklist.facts(for: "/src/dark-army")?.ownCheckout, true)
@@ -542,7 +530,7 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertNil(opening.selectedRoot)
         XCTAssertEqual(states(FirstRunChecklist.progress(root: opening.selectedRoot,
                                                          enrollment: snap.enrollment)),
-                       [.current, .next, .next])
+                       [.current, .next])
     }
 
     func testANewcomersFolderBesideTheCheckoutIsTheOneFollowed() throws {
@@ -564,76 +552,11 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(followed.selectedRoot, "/z/mine")
     }
 
-    func testOwnTerminalMarksStepTwoNotNeededAndStillCompletes() throws {
-        let waiting = try frame(roots: ["/p/a"], facts: [("/p/a", false, false)])
-        XCTAssertEqual(states(FirstRunChecklist.progress(root: "/p/a", enrollment: waiting.enrollment,
-                                                         ownTerminal: true)),
-                       [.done, .notNeeded, .current])
-        let observed = try frame(roots: ["/p/a"], facts: [("/p/a", true, false)])
-        XCTAssertEqual(states(FirstRunChecklist.progress(root: "/p/a", enrollment: observed.enrollment,
-                                                         ownTerminal: true)),
-                       [.done, .done, .current])
-        let started = try frame(roots: ["/p/a"], facts: [("/p/a", false, true)])
-        let progress = FirstRunChecklist.progress(root: "/p/a", enrollment: started.enrollment,
-                                                  ownTerminal: true)
-        XCTAssertEqual(states(progress), [.done, .notNeeded, .done])
-        XCTAssertTrue(progress.complete)
-        XCTAssertNil(progress.current)
-        // Not enrolled: nothing is excused.
-        let none = try frame(roots: [])
-        XCTAssertEqual(states(FirstRunChecklist.progress(root: "/p/a", enrollment: none.enrollment,
-                                                         ownTerminal: true)),
-                       [.current, .next, .next])
-    }
-
-    func testOwnTerminalOffIsTodaysTable() throws {
-        for (editor, session) in [(false, false), (true, false), (false, true), (true, true)] {
-            for enrolled in [false, true] {
-                let snap = try frame(roots: enrolled ? ["/p/a"] : [],
-                                     facts: [("/p/a", editor, session)])
-                XCTAssertEqual(
-                    FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment,
-                                               ownTerminal: false),
-                    FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment))
-                XCTAssertFalse(states(FirstRunChecklist.progress(
-                    root: "/p/a", enrollment: snap.enrollment)).contains(.notNeeded))
-            }
-        }
-    }
-
-    func testTheNotNeededRowReadsItsWord() {
-        let step = FirstRunChecklist.Step(id: 1, title: "Open it in VS Code", state: .notNeeded)
-        XCTAssertEqual(step.accessibleLabel, "Not needed: Open it in VS Code")
-        XCTAssertTrue(FirstRunChecklist.notNeededNote.contains("Dark Army's own terminal"))
-    }
-
-    func testOpeningCompletesWithOwnTerminalAndNoEditor() throws {
-        var opening = FirstRunChecklist.Opening()
-        opening.advance(snapshot: try frame(roots: ["/p/a"]), completed: false, ownTerminal: true)
-        XCTAssertEqual(opening.placement, .checklist)
-        XCTAssertTrue(opening.advance(snapshot: try frame(at: 110, roots: ["/p/a"],
-                                                          facts: [("/p/a", false, true)]),
-                                      completed: false, ownTerminal: true))
-        XCTAssertEqual(opening.placement, .completed)
-        // The same frames without the flag wait on the editor.
-        var plain = FirstRunChecklist.Opening()
-        plain.advance(snapshot: try frame(roots: ["/p/a"]), completed: false)
-        XCTAssertFalse(plain.advance(snapshot: try frame(at: 110, roots: ["/p/a"],
-                                                         facts: [("/p/a", false, true)]),
-                                     completed: false))
-        XCTAssertEqual(plain.placement, .checklist)
-    }
-
-    func testStepTwoNamesTrustAndStepThreeNamesOnlyTheTerminalRoute() {
-        let open = FirstRunChecklist.Step(id: 1, title: "", state: .current)
-        let start = FirstRunChecklist.Step(id: 2, title: "", state: .current)
-        let hint = FirstRunChecklist.instruction(for: open, folderLabel: "acme")
-        XCTAssertTrue(hint.contains("trust the folder's authors"))
-        XCTAssertTrue(hint.contains("Waiting for VS Code to connect"))
-        // The board files a card only under a folder open in VS Code, so
-        // step 3 never sends a newcomer with no window there.
+    func testStepTwoNamesOnlyTheTerminalRoute() {
+        let start = FirstRunChecklist.Step(id: 1, title: "", state: .current)
         let terminal = FirstRunChecklist.instruction(for: start, folderLabel: "acme")
         XCTAssertTrue(terminal.contains("in a terminal inside acme"))
+        XCTAssertFalse(terminal.contains("VS Code"))
         XCTAssertFalse(terminal.contains("board"))
         XCTAssertFalse(terminal.contains("START"))
     }
@@ -648,7 +571,7 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(FirstRunChecklist.firstCardFiling(selectedRoot: "/p/acme",
                                                          boardProjects: offered),
                        .init(project: "Acme App", root: "/p/acme"))
-        // Own terminal, no VS Code window: the board does not list the
+        // No live session there: the board does not list the
         // folder, so the composer opens blank rather than pre-filled with a
         // root `board_create` would refuse.
         XCTAssertEqual(FirstRunChecklist.firstCardFiling(selectedRoot: "/p/mine",

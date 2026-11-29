@@ -38,10 +38,9 @@ DEFAULTS = {
     # a default-on would put a preference in the menu that appears to do nothing.
     "channel_enabled": False,
     # Reply by typing: deliver the panel's and the phone's free-text reply by
-    # `sendText` onto the session's own input line in its VS Code terminal,
-    # so a session does not have to be *started* with the channel command to
-    # be answered. Reaches only a stopped session in a VS Code window whose
-    # extension is 0.1.6+; the channel stays the fallback. Off for the MVP so
+    # typing onto the session's own input line in its Dark Army terminal or
+    # Terminal window, so a session does not have to be *started* with the
+    # channel command to be answered. The channel stays the fallback. Off for the MVP so
     # a default install behaves byte-for-byte as it did before the switch
     # existed — it is a parallel option to prove, not yet the migration.
     "typed_reply": False,
@@ -54,9 +53,10 @@ DEFAULTS = {
     # Run `/compact` at a session that is out of context instead of raising a
     # banner asking a person to type it (autocompact.py). Safe to default on
     # even though it *writes into* a session, because it can only reach one
-    # sitting in a VS Code window whose extension is new enough to type —
-    # a session in Terminal.app, or an unreloaded 0.1.5 window, is never
-    # touched, and the banner arrives exactly as it always did.
+    # sitting in a terminal Dark Army can type into (its own pty, or
+    # Terminal.app) — a session anywhere else, a hand-started VS Code one
+    # included, is never touched, and the banner arrives exactly as it
+    # always did.
     "auto_compact": True,
     # Type `continue` at a session stopped by its usage limit once the window
     # has reset (limit_resume.py). On by default for autocompact's reason: it
@@ -94,13 +94,18 @@ DEFAULTS = {
     "board_dispatch": True,
     # Whether a card Dark Army starts runs on a terminal **Dark Army itself owns** — a
     # pty the daemon opened, drawn in the panel and streamed to the phone —
-    # rather than in the project's VS Code window. **Off**, and the default
-    # is the point: on, Start works with no editor window open at all, and
-    # that is a different place for a session to live, so nothing changes
-    # for anybody until they turn it on. Refinements always take the editor
-    # path whatever this says. Read by `_dispatch_card_locked` at the moment
-    # of the press.
+    # (the only choice besides Terminal.app now: the VS Code launcher is
+    # removed). Legacy tick, never renamed: `_set_board_launcher` writes it
+    # true so an older build reads a consistent answer, and a stored false
+    # (the old "editor") reads as the own terminal.
     "board_own_terminal": False,
+    # Where a started card's terminal opens: "own" (Dark Army's panel) or
+    # "terminal" (a plain macOS Terminal window) — `dispatch.LAUNCHERS`. A
+    # stored "editor" (the removed VS Code launcher) reads as "own". `""` means "read `board_own_terminal`",
+    # so an install that never chose, and an older build that only knows the
+    # tick, both keep today's answer. `board_own_terminal` is never renamed:
+    # `_set_board_launcher` writes both, `board_own_terminal` true.
+    "board_launcher": "",
     # Whether Dark Army starts the head of a project's queue by itself when the
     # files it declares come free. **On**, and the argument is narrower than
     # "automation is convenient": nothing is ever in a queue without a person
@@ -189,8 +194,7 @@ DEFAULTS = {
     "panel_scale": 100,
     # The Matrix-style "cyber" cursor in the panel's hosted terminal. **On** by
     # default. A panel-only look: the pane reads it off the context push, the
-    # daemon never reads it, and VS Code is never themed by it (extension
-    # 0.1.24 only takes back the green look 0.1.23 wrote). The key is never
+    # daemon never reads it. The key is never
     # renamed: a rename reads as absent and resets the switch.
     "cyber_cursor": True,
     # Whether the panel's board draws one line per card (Settings ▸ Board ▸

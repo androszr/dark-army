@@ -51,13 +51,13 @@ extension DaemonClient {
         var channelEnabled = false
         var channelCommand = ""
         /// Whether a reply is typed onto the session's own input line in its
-        /// VS Code terminal first, with the channel as the fallback — so a
+        /// hosted terminal first, with the channel as the fallback — so a
         /// session need not be started with the channel command to be
         /// answered. The daemon publishes the outcome per row as `reply_via`.
         var typedReply = false
         /// Whether Dark Army types `/compact` at a session that has filled up instead
         /// of raising a banner about it. Only ever reaches a session whose
-        /// VS Code window can take the keystroke; otherwise the banner fires.
+        /// terminal Dark Army hosts; otherwise the banner fires.
         var autoCompact = true
         /// Whether Dark Army types `continue` at a session stopped by its
         /// usage limit once the window has reset. Same reach as the compact.
@@ -95,10 +95,16 @@ extension DaemonClient {
         /// menu.
         var boardCloseTerminal = false
         /// Whether a started card runs on a terminal Dark Army itself owns rather
-        /// than in the project's VS Code window. False by default: an older
+        /// than in Terminal.app. False by default: an older
         /// menu bar omits the key, and the toggle must render off rather
         /// than blank the menu.
         var boardOwnTerminal = false
+        /// Where a started card opens: "own" or "terminal". Empty or an
+        /// old "editor" means Dark Army's own terminal — `effectiveBoardLauncher`.
+        var boardLauncher = ""
+        var effectiveBoardLauncher: String {
+            return boardLauncher == "terminal" ? "terminal" : "own"
+        }
         /// The recorded dictation hotkey's drawing label. Empty means none
         /// has been recorded, so Dictate is absent.
         var dictationShortcutLabel = ""
@@ -108,7 +114,6 @@ extension DaemonClient {
         /// Whether `/Applications/MacWhisper.app` is on disk.
         var macwhisperInstalled = false
         var hooksInstalled = false
-        var vscodeExtension = false
         /// Whether the phone listener is up. Off by default — an older menu
         /// bar omitting the key must render the toggle off, never open a LAN
         /// door the daemon is not actually listening on.
@@ -122,7 +127,6 @@ extension DaemonClient {
         var version = ""
         /// Long jobs in flight, so their rows can say they are working rather
         /// than looking like a click that did nothing.
-        var vscodeInstalling = false
         var rebuilding = false
         /// Shared agent-pack installer. Absent (available false) draws no
         /// rows — never an inert button against an older menu bar.
@@ -131,7 +135,7 @@ extension DaemonClient {
         /// the settings window's Agent models page. Absent from an older
         /// menu bar: `available` stays false and the page is not drawn.
         var agentModels = AgentModels()
-        /// What this launch did to hooks, the editor extension and the
+        /// What this launch did to hooks and the
         /// login item — `launch_report`'s vocabulary, one outcome each. An
         /// older menu bar omits the block and every field stays `pending`,
         /// which draws as "checking…", never as a claim.
@@ -165,18 +169,17 @@ extension DaemonClient {
             if let v = raw["board_compact"] as? Bool { boardCompact = v }
             if let v = raw["board_close_terminal"] as? Bool { boardCloseTerminal = v }
             if let v = raw["board_own_terminal"] as? Bool { boardOwnTerminal = v }
+            if let v = raw["board_launcher"] as? String { boardLauncher = v }
             if let shortcut = raw["dictation_shortcut"] as? [String: Any] {
                 dictationShortcutLabel = shortcut["label"] as? String ?? ""
             }
             if let v = raw["accessibility_trusted"] as? Bool { accessibilityTrusted = v }
             if let v = raw["macwhisper_installed"] as? Bool { macwhisperInstalled = v }
             if let v = raw["hooks_installed"] as? Bool { hooksInstalled = v }
-            if let v = raw["vscode_extension"] as? Bool { vscodeExtension = v }
             if let v = raw["lan_access"] as? Bool { lanAccess = v }
             if let v = raw["remote_access"] as? Bool { remoteAccess = v }
             if let v = raw["relay_ws"] as? Bool { relayWS = v }
             if let v = raw["version"] as? String { version = v }
-            if let v = raw["vscode_installing"] as? Bool { vscodeInstalling = v }
             if let v = raw["rebuilding"] as? Bool { rebuilding = v }
             if let pack = raw["agent_pack"] as? [String: Any] {
                 agentPack = AgentPack(pack)
@@ -218,18 +221,16 @@ extension DaemonClient {
         }
     }
 
-    /// The three outcomes the launch line names. Decoded field by field
+    /// The outcomes the launch line names. Decoded field by field
     /// from the context push; a missing field keeps what was held.
     struct LaunchReport: Equatable {
         var hooks = LaunchOutcome()
-        var editorExtension = LaunchOutcome()
         var loginItem = LaunchOutcome()
 
         init() {}
 
-        init(hooks: LaunchOutcome, editorExtension: LaunchOutcome, loginItem: LaunchOutcome) {
+        init(hooks: LaunchOutcome, loginItem: LaunchOutcome) {
             self.hooks = hooks
-            self.editorExtension = editorExtension
             self.loginItem = loginItem
         }
 
@@ -238,20 +239,17 @@ extension DaemonClient {
             if let v = raw["hooks"] as? [String: Any] {
                 hooks = LaunchOutcome(v, base: hooks)
             }
-            if let v = raw["extension"] as? [String: Any] {
-                editorExtension = LaunchOutcome(v, base: editorExtension)
-            }
             if let v = raw["login_item"] as? [String: Any] {
                 loginItem = LaunchOutcome(v, base: loginItem)
             }
         }
 
         var anyPending: Bool {
-            [hooks, editorExtension, loginItem].contains { $0.status == "pending" }
+            [hooks, loginItem].contains { $0.status == "pending" }
         }
 
         var anyFailed: Bool {
-            [hooks, editorExtension, loginItem].contains { $0.status == "failed" }
+            [hooks, loginItem].contains { $0.status == "failed" }
         }
     }
 

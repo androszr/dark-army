@@ -168,8 +168,8 @@ locate is not a finding — say so separately under `Unverified concerns`.
 Work happens directly on `main` — there is usually **no feature branch**, so
 `git diff main...HEAD` is empty. Audit the **uncommitted working tree**
 (`git status --porcelain`, `git diff`, `git ls-files --others --exclude-standard`)
-plus the file contents. The tree is habitually dirty across `host/`, `panel/` and
-`vscode-extension/`, and the dispatch prompt gives you **baseline patches** taken
+plus the file contents. The tree is habitually dirty across `host/` and
+`panel/`, and the dispatch prompt gives you **baseline patches** taken
 before this ship started rather than a path list — because a plan normally
 touches files that were already dirty. Anything already present in the baseline
 is the user's in-progress work: do not report on it. What you audit is the delta.

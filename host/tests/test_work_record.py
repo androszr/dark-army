@@ -481,7 +481,7 @@ async def test_a_dispatched_run_ends_with_a_record_of_what_it_changed(
     async def accept(_root, _argv, _name, **_kw):
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     monkeypatch.setattr(enrollment, "root_enrolled", lambda cwd: str(root))
     # This is the main-checkout record, end to end: card isolation (on by
     # default for a git project, `docs/card-worktrees.md`) is switched off

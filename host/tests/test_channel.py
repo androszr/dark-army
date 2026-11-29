@@ -2966,11 +2966,9 @@ async def test_a_session_in_a_card_folder_files_its_card_for_the_checkout(
     try:
         _attach(daemon, port=51000, pid=1028, session_id="side-run",
                 cwd=str(side))
-        # No window has the checkout open; the only live session is the one
+        # The only live session is the one
         # in the card folder. The real `_known_project_roots` must admit the
         # checkout from that session's cwd.
-        from dark_army_daemon import workspace
-        monkeypatch.setattr(workspace, "windows", lambda: [])
         daemon._agents_snapshot_cache = {"running": [{
             "session_id": "side-run", "cwd": str(side), "project": "dark-army",
         }]}

@@ -18,6 +18,7 @@ panel's and phone's Swift sources carry the tick-box shape (a Python lint —
 imported across test files.
 """
 
+from tests.typing_seam import foreign_terminal
 import asyncio
 import json
 import re
@@ -208,7 +209,7 @@ def _asked_daemon(monkeypatch, timeline, reading, state="waiting",
         timeline.append(("send", text))
         return {"matched": True, "sent": True, "terminalName": "zsh"}
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
 
     real_sleep = asyncio.sleep
 
@@ -426,7 +427,7 @@ def test_a_first_send_failure_still_names_the_window(monkeypatch):
     d = _asked_daemon(monkeypatch, timeline, _one_multi(), fail_on_send=1)
     ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [[0, 2]]))
     assert not ok
-    assert detail.startswith("No VS Code window owns")
+    assert detail.startswith("Dark Army did not start")
 
 
 # --- The wire ----------------------------------------------------------------

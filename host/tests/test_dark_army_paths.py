@@ -23,8 +23,7 @@ import pytest
 import dark_army_daemon.paths as paths
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_menubar import (channel_install, hooks, kill_switch,
-                                   launchd, logsetup, statusline,
-                                   vscode_extension)
+                                   launchd, logsetup, statusline)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -43,7 +42,6 @@ def test_the_installed_names_are_dark_army():
     assert launchd.PLIST_LABEL == "com.dark-army.menubar"
     assert hooks.GROK_HOOKS_PATH.name == "dark-army.json"
     assert hooks.GROK_RULES_PATH.name == "dark-army.md"
-    assert vscode_extension.EXTENSION_ID == "dark-army.dark-army-ide"
 
 
 def test_our_own_frozen_daemon_is_recognised_under_the_new_name():
@@ -258,40 +256,6 @@ def test_uninstall_never_restores_our_own_collector(status):
     assert not status["chain"].exists()
 
 
-# ── one bridge per window ────────────────────────────────────────────────────
-
-
-def test_a_window_running_both_bridges_answers_once(monkeypatch):
-    from dark_army_daemon import vscode_reveal as vr
-    old = {"port": 5001, "extHostPid": 700, "extensionVersion": "0.1.18",
-           "startedAt": 10}
-    new = {"port": 5002, "extHostPid": 700, "extensionVersion": "0.1.19",
-           "extensionId": vr.DARK_ARMY_EXTENSION_ID, "startedAt": 5}
-    other = {"port": 5003, "extHostPid": 800, "extensionVersion": "0.1.18"}
-    kept = vr._one_bridge_per_window([old, other, new])
-    assert [lock["port"] for lock in kept] == [5002, 5003]
-    # Without an id the higher version wins; a pid-less lock is its own window.
-    a = {"port": 1, "extHostPid": 9, "extensionVersion": "0.1.18"}
-    b = {"port": 2, "extHostPid": 9, "extensionVersion": "0.1.17"}
-    c = {"port": 3, "extensionVersion": "0.1.18"}
-    d = {"port": 4, "extensionVersion": "0.1.18"}
-    assert [lock["port"] for lock in vr._one_bridge_per_window([b, a, c, d])] == [1, 3, 4]
-
-
-def test_the_extension_survives_a_duplicate_command_and_stamps_its_id():
-    ts = (REPO / "vscode-extension/src/extension.ts").read_text()
-    # The command and its hidden alias (the dual-name window) are each
-    # registered inside a try of their own: a duplicate id from a copy that
-    # has not reloaded must neither abort activation nor cost the other id.
-    for command in ("darkArmy.showThisSession", "bobCompanion.showThisSession"):
-        reg = ts.index(f"registerCommand('{command}'")
-        # Inside a try: the nearest brace-opening before it is the `try {`.
-        assert ts[:reg].rstrip().rsplit("\n", 3)[-3].strip() == "try {", command
-        assert "catch (err)" in ts[reg:reg + 200], command
-    assert "extensionId: EXTENSION_ID" in ts
-    assert "const EXTENSION_ID = 'dark-army.dark-army-ide'" in ts
-
-
 # ── what still says .bob-companion, and why ──────────────────────────────────
 
 #: The only lines of runtime source that may still name the old folder.
@@ -324,13 +288,9 @@ def test_every_remaining_old_folder_literal_is_accounted_for():
     assert offenders == []
 
 
-def test_the_panel_and_the_extension_name_the_new_folder():
+def test_the_panel_names_the_new_folder():
     swift = (REPO / "panel/Sources/BobPanel/StateDirectory.swift").read_text()
     assert '".dark-army"' in swift and '".bob-companion"' not in swift
-    ts = (REPO / "vscode-extension/src/extension.ts").read_text()
-    assert "'.dark-army'" in ts
-    # The legacy folder only as the fallback for a Mac not yet moved.
-    assert ts.index("'.dark-army'") < ts.index("'.bob-companion'")
 
 
 def test_the_hook_socket_lives_in_the_private_state_folder():

@@ -135,4 +135,25 @@ final class TerminalWhereaboutsTests: XCTestCase {
         XCTAssertFalse(TerminalWhereabouts.lost.hint.contains("editor"))
         XCTAssertFalse(TerminalWhereabouts.lost.hint.contains("ended"))
     }
+
+    /// A session in a plain Terminal window says so, whatever stamped it; a
+    /// lost tab and a hosted terminal still win over it.
+    func testATerminalWindowIsItsOwnPlace() {
+        for by in ["", "card-start", "card-refine", "adhoc"] {
+            XCTAssertEqual(
+                TerminalWhereabouts.of(originBy: by, hosted: false, terminalApp: true),
+                .window, by)
+        }
+        XCTAssertEqual(
+            TerminalWhereabouts.of(originBy: "card-start", hosted: false,
+                                   tabGone: true, terminalApp: true),
+            .lost)
+        XCTAssertEqual(
+            TerminalWhereabouts.of(originBy: "card-start", hosted: true,
+                                   terminalApp: true),
+            .editor)
+        XCTAssertEqual(TerminalWhereabouts.window.label, "runs in a Terminal window")
+        XCTAssertTrue(TerminalWhereabouts.window.hint.contains("cannot type into it"))
+        XCTAssertFalse(TerminalWhereabouts.window.hint.contains("editor"))
+    }
 }

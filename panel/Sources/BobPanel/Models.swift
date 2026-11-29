@@ -635,7 +635,7 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// drawn and quietly inert.
     var channel = false
     /// Which route the next reply takes: `"typed"` (onto the session's own
-    /// input line in VS Code, with the channel as the fallback), `"channel"`,
+    /// input line in its hosted terminal, with the channel as the fallback), `"channel"`,
     /// or `""` for none. Published by the daemon beside `channel`; the panel
     /// names the route in the reply box and decides nothing from it. Absent
     /// on an older daemon and decodes as `""`.
@@ -643,16 +643,15 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// Whether Dark Army can *type* at this session — a different reach from
     /// `channel`, and neither implies the other. The channel carries prose to
     /// the model; this is keystrokes into the client's own input line, which is
-    /// the only way a slash command runs. It needs a VS Code window with the
-    /// 0.1.6+ extension, so it is false for a session in Terminal.app however
-    /// reachable it otherwise is. Gates the AskUserQuestion option buttons
+    /// the only way a slash command runs. It needs a terminal Dark Army hosts,
+    /// so it is false for a session in Terminal.app however reachable it
+    /// otherwise is. Gates the AskUserQuestion option buttons
     /// and nothing else.
     var interactionNote = ""
     var askNote = ""
     var canType = false
-    /// Whether Dark Army can dispose this session's VS Code terminal tab. A different
-    /// reach from typing: that needs 0.1.6+ and is false for Codex; closing
-    /// needs 0.1.9+ and is true for a Codex row only where stop is. An older
+    /// Whether Dark Army can dispose this session's terminal. A different
+    /// reach from typing: true for a Codex row only where stop is. An older
     /// daemon that sends no such key decodes as false — no button, never a
     /// button that types `/clear`.
     var canClose = false
@@ -680,10 +679,14 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// button, never one that types into a terminal and is then refused.
     var canMessage = false
     /// Whether this session runs on a terminal Dark Army itself hosts (`ptyhost`)
-    /// rather than in a VS Code window. The pane draws that terminal under
+    /// rather than in another app's terminal. The pane draws that terminal under
     /// the row. An older daemon sends no key and decodes false — the
     /// stdout pane alone, exactly as today.
     var ownTerminal = false
+    /// The session runs in a plain macOS Terminal window: Jump raises that
+    /// window and Close closes it, but Dark Army cannot type into it. Absent
+    /// decodes false (an older daemon).
+    var terminalApp = false
     /// The session's terminal tab is gone while the turn may still be
     /// running. The words on the row; Jump and the hosted terminal are
     /// the daemon's `canJump` and `ownTerminal`, forced false with it.
@@ -789,6 +792,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case rebuildOffered = "rebuild_offered"
         case canMessage = "can_message"
         case ownTerminal = "own_terminal"
+        case terminalApp = "terminal_app"
         case tabGone = "tab_gone"
         case canTerminalInput = "can_terminal_input"
         case canStop = "can_stop"
@@ -859,6 +863,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         rebuildOffered = c.value(.rebuildOffered, false)
         canMessage = c.value(.canMessage, false)
         ownTerminal = c.value(.ownTerminal, false)
+        terminalApp = c.value(.terminalApp, false)
         tabGone = c.value(.tabGone, false)
         canTerminalInput = c.value(.canTerminalInput, false)
         canStop = c.value(.canStop, false)

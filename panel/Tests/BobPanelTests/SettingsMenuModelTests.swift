@@ -211,8 +211,8 @@ final class SettingsMenuModelTests: XCTestCase {
             if case .pick(let action, _, _) = row.kind { return action }
             return nil
         })
-        XCTAssertEqual(pickActions, ["set_board_parallel", "set_panel_scale",
-                                      "set_battery_buzz_percent"])
+        XCTAssertEqual(pickActions, ["set_board_parallel", "set_board_launcher",
+                                      "set_panel_scale", "set_battery_buzz_percent"])
     }
 
     /// Off is ticked by default; a chosen level ticks that one row alone.
@@ -278,7 +278,6 @@ final class SettingsMenuModelTests: XCTestCase {
         }
         XCTAssertEqual(nested.map(\.id), [
             "send:install_hooks",
-            "send:install_vscode_extension",
             SettingsMenuModel.launchRowId,
             "divider:advanced-log",
             "send:open_log",
@@ -298,17 +297,16 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertNotNil(pending)
         guard case .info = pending?.kind else { return XCTFail("launch row is not info") }
         XCTAssertEqual(pending?.title,
-                       "This launch: hooks checking…; editor extension checking…; login item checking….")
+                       "This launch: hooks checking…; login item checking….")
         settings = DaemonClient.Settings(
             ["launch": ["hooks": ["status": "unchanged"],
-                        "extension": ["status": "changed"],
                         "login_item": ["status": "failed",
                                        "detail": "login item written but launchd did not register it"]]],
             base: settings)
         let settled = SettingsMenuModel.flattened(rows(settings: settings))
             .first { $0.id == SettingsMenuModel.launchRowId }
         XCTAssertEqual(settled?.title,
-                       "This launch had a problem: hooks current; editor extension installed; "
+                       "This launch had a problem: hooks current; "
                        + "login item failed — login item written but launchd did not register it.")
     }
 
@@ -984,5 +982,25 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(stale[0].title, "Access log unavailable")
         XCTAssertEqual(SettingsMenuModel.securityRows(SecuritySection())[0].title,
                        "Access log unavailable")
+    }
+}
+
+/// Where Start opens its terminal: two picks that send one string, ticked
+/// from the launcher the menu bar named; an old "editor" or none reads own.
+final class BoardLauncherRowsTests: XCTestCase {
+    func testTheValuesAreTheDaemonsTwoLaunchers() {
+        XCTAssertEqual(SettingsMenuModel.launcherOptions.map(\.value),
+                       ["own", "terminal"])
+    }
+
+    func testAnOlderMenuBarFallsBackToOwn() {
+        var s = DaemonClient.Settings()
+        XCTAssertEqual(s.effectiveBoardLauncher, "own")
+        s.boardLauncher = "editor"
+        XCTAssertEqual(s.effectiveBoardLauncher, "own")
+        s.boardLauncher = "terminal"
+        XCTAssertEqual(s.effectiveBoardLauncher, "terminal")
+        s.boardLauncher = "nonsense"
+        XCTAssertEqual(s.effectiveBoardLauncher, "own")
     }
 }

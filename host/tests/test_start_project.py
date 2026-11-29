@@ -2,7 +2,7 @@
 
 The verb is N hand presses under one lock, so the honest place to assert it is
 the same seam `test_board_queue.py` uses — a real `BoardStore` on a temp file
-with `dispatch.spawn` stubbed, where "no terminal opened" is a fact rather than
+with `dispatch.spawn_local` stubbed, where "no terminal opened" is a fact rather than
 a button's label. The Swift half is a lint over source (`ios/` has no test
 target), `test_phone_pipeline_controls.py`'s pattern.
 """
@@ -84,7 +84,7 @@ def _stub_spawn(d, monkeypatch, opened, root):
         opened.append(name)
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 def _planned(store, project, n, **kw):
@@ -288,7 +288,7 @@ async def test_the_batch_is_matched_by_root_and_never_by_the_project_label(
         opened.append(name)
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     elsewhere = _make(store, root=str(other), title="elsewhere",
                       plan_path=_plan(other, "p"))
 

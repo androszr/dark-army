@@ -1168,6 +1168,10 @@ struct Agent: Decodable, Identifiable {
     /// An older Mac sends no key and decodes false: no screen, never a
     /// blank one.
     var ownTerminal = false
+    /// The session runs in a plain macOS Terminal window: Jump on the Mac
+    /// raises it, but Dark Army cannot type into it. Absent decodes false
+    /// (an older daemon). Copied from the panel's `Agent.terminalApp`.
+    var terminalApp = false
     /// The session's terminal tab is gone while the turn may still be
     /// running. The words on the row. Absent decodes false.
     var tabGone = false
@@ -1223,6 +1227,7 @@ struct Agent: Decodable, Identifiable {
         case canLowPriority = "can_low_priority"
         case rebuildOffered = "rebuild_offered"
         case ownTerminal = "own_terminal"
+        case terminalApp = "terminal_app"
         case tabGone = "tab_gone"
         case canTerminalInput = "can_terminal_input"
         case canMessage = "can_message"
@@ -1274,6 +1279,7 @@ struct Agent: Decodable, Identifiable {
         canLowPriority = c.value(.canLowPriority, false)
         rebuildOffered = c.value(.rebuildOffered, false)
         ownTerminal = c.value(.ownTerminal, false)
+        terminalApp = c.value(.terminalApp, false)
         tabGone = c.value(.tabGone, false)
         canTerminalInput = c.value(.canTerminalInput, false)
         canMessage = c.value(.canMessage, false)
@@ -2040,7 +2046,7 @@ struct Board: Decodable {
     }
 }
 
-/// One open VS Code window: what to call it, and the folder a card filed against
+/// One open project: what to call it, and the folder a card filed against
 /// it would launch into. Copied from the panel — the phone does not import it.
 struct BoardProject: Decodable, Identifiable, Hashable {
     var name = ""

@@ -20,7 +20,7 @@ import pytest
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import board
 from dark_army_daemon import dispatch
-from dark_army_daemon import vscode_reveal
+from dark_army_daemon import session_io
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -122,7 +122,7 @@ def test_a_tool_bob_knows_of_but_cannot_launch_is_refused_in_words(monkeypatch):
 def test_a_root_that_is_not_a_known_project_is_refused():
     ok, detail = _guard(_card(root="/tmp"), roots=("/Users/somebody/other",))
     assert not ok
-    assert "no open window for that project" in detail
+    assert "is not enrolled with Dark Army" in detail
 
 
 def test_a_card_with_no_root_is_refused():
@@ -385,12 +385,12 @@ async def test_a_refused_spawn_leaves_the_card_untouched(daemon, monkeypatch):
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
 
     async def refuse(root, argv, name, **_kw):
-        return False, "no VS Code window could start it", None
+        return False, "Dark Army has no terminal host running", None
 
-    monkeypatch.setattr(dispatch, "spawn", refuse)
+    monkeypatch.setattr(dispatch, "spawn_local", refuse)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert not ok
-    assert "no VS Code window" in detail
+    assert "no terminal host" in detail
     got = store.get(card["id"])
     assert got["column_name"] == "backlog"
     assert got["link_state"] == ""
@@ -428,7 +428,7 @@ async def test_start_names_each_attachment_exactly_once(
         seen["argv"] = argv
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     prompt = seen["argv"][1]
@@ -452,7 +452,7 @@ async def test_an_accepted_spawn_marks_the_card_dispatching(daemon, monkeypatch)
         seen["root"] = root
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     assert seen["argv"] == ["/bin/claude", "go"]
@@ -489,7 +489,7 @@ async def test_a_planned_card_dispatches_implement_not_the_leftover_idea(
         seen["root"] = spawn_root
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     ok, detail = await d.dispatch_card(card["id"])
     assert ok, detail
     assert seen["argv"][0] == "/bin/grok"
@@ -644,7 +644,7 @@ async def test_two_concurrent_dispatches_of_one_card_spawn_once(daemon, monkeypa
         await asyncio.sleep(0.05)      # the real spawn is a round trip
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     results = await asyncio.gather(
         d.dispatch_card(card["id"], allow_unplanned=True),
         d.dispatch_card(card["id"], allow_unplanned=True))
@@ -707,7 +707,7 @@ async def test_a_stored_unmet_dependency_queues_rather_than_dispatching(
         spawned.append(1)
         return True, "ok", None
 
-    monkeypatch.setattr(dispatch, "spawn", spawn)
+    monkeypatch.setattr(dispatch, "spawn_local", spawn)
     # CI has no `claude` on PATH; the guard's executable lookup is stubbed
     # exactly as the other dispatch tests stub it.
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
@@ -738,7 +738,7 @@ def _close_spy(d, monkeypatch, result=(True, "")):
     """Record `_close_session_terminal` calls without one reaching VS Code."""
     calls = []
 
-    async def _close(session_id):
+    async def _close(session_id, **_kw):
         calls.append(session_id)
         return result
 
@@ -969,10 +969,10 @@ async def test_close_helper_with_no_pid_refuses_and_forgets_nothing(daemon,
                                                                     monkeypatch):
     d, _ = daemon
 
-    async def boom(pid, tty):
+    async def boom(pid, tty, **_kw):
         raise AssertionError("close_terminal was called with no pid on record")
 
-    monkeypatch.setattr(vscode_reveal, "close_terminal", boom)
+    monkeypatch.setattr(session_io, "close_terminal", boom)
     ok, detail = await d._close_session_terminal("sess-1")
     assert ok is False
     assert "no pid" in detail
@@ -988,10 +988,10 @@ async def test_close_helper_treats_no_matching_window_as_not_closed(daemon,
     d._session_states["sess-1"] = {"pid": 4242, "state": "idle",
                                    "last_event": time.time()}
 
-    async def nobody(pid, tty):
+    async def nobody(pid, tty, **_kw):
         return None
 
-    monkeypatch.setattr(vscode_reveal, "close_terminal", nobody)
+    monkeypatch.setattr(session_io, "close_terminal", nobody)
     ok, detail = await d._close_session_terminal("sess-1")
     assert ok is False
     assert "sess-1" in d._session_states
@@ -1007,11 +1007,11 @@ async def test_close_helper_success_forgets_the_session_as_closed(daemon,
     d._active_notifications["sess-1"] = {"text": "needs you"}
     asked = []
 
-    async def close(pid, tty):
+    async def close(pid, tty, **_kw):
         asked.append((pid, tty))
         return {"matched": True, "closed": True, "terminalName": "claude"}
 
-    monkeypatch.setattr(vscode_reveal, "close_terminal", close)
+    monkeypatch.setattr(session_io, "close_terminal", close)
     ok, detail = await d._close_session_terminal("sess-1")
     assert ok is True
     assert asked == [(4242, "")]
@@ -1033,10 +1033,10 @@ async def test_close_helper_stamps_a_grok_session_as_ended(daemon, monkeypatch):
     monkeypatch.setattr(daemon_mod, "_grok_session_pid_ok",
                         lambda pid: pid == 4242)
 
-    async def close(pid, tty):
+    async def close(pid, tty, **_kw):
         return {"matched": True, "closed": True, "terminalName": "grok"}
 
-    monkeypatch.setattr(vscode_reveal, "close_terminal", close)
+    monkeypatch.setattr(session_io, "close_terminal", close)
     ok, _detail = await d._close_session_terminal("grok-1")
     assert ok is True
     assert "grok-1" in d._grok_ended
@@ -1058,11 +1058,11 @@ async def test_close_helper_aims_a_grok_session_at_the_tui_not_the_leader(
                         lambda pid: pid == 222)
     asked = []
 
-    async def close(pid, tty):
+    async def close(pid, tty, **_kw):
         asked.append((pid, tty))
         return {"matched": True, "closed": True, "terminalName": "grok"}
 
-    monkeypatch.setattr(vscode_reveal, "close_terminal", close)
+    monkeypatch.setattr(session_io, "close_terminal", close)
     ok, detail = await d._close_session_terminal("grok-1")
     assert ok is True, detail
     assert asked == [(222, "")]
@@ -1080,11 +1080,11 @@ async def test_close_helper_refuses_when_only_the_grok_leader_is_known(
     monkeypatch.setattr(d, "_ensure_session_pid", lambda sid, st: 111)
     monkeypatch.setattr(daemon_mod, "_grok_session_pid_ok", lambda pid: False)
 
-    async def boom(pid, tty):
+    async def boom(pid, tty, **_kw):
         raise AssertionError(
             f"close_terminal was called with leader pid {pid}")
 
-    monkeypatch.setattr(vscode_reveal, "close_terminal", boom)
+    monkeypatch.setattr(session_io, "close_terminal", boom)
     ok, detail = await d._close_session_terminal("grok-1")
     assert ok is False
     assert "no pid" in detail
@@ -1419,7 +1419,7 @@ def test_refine_guard_refuses_an_unknown_root():
     ok, detail = _refine_guard(_prep_card(root="/tmp"),
                                roots=("/Users/somebody/other",))
     assert not ok
-    assert "no open window" in detail
+    assert "not enrolled" in detail
     ok, detail = _refine_guard(_prep_card(root=""))
     assert not ok
     assert "which folder" in detail
@@ -1450,7 +1450,7 @@ def test_consult_guard_refuses_an_unknown_root():
     ok, detail = _consult_guard(_card(root="/nowhere-real"),
                                 roots=("/Users/somebody/other",))
     assert not ok
-    assert "no open window" in detail
+    assert "not enrolled" in detail
     ok, detail = _consult_guard(_card(root=""))
     assert not ok
     assert "which folder" in detail
@@ -1583,9 +1583,10 @@ def test_a_planned_card_is_not_refused_for_its_leftover_prompt():
 
 @pytest.mark.asyncio
 async def test_an_accepted_spawn_records_the_shell_pid(daemon, monkeypatch):
-    """The receipt the bind proves descent against: kept only when the window
-    reported one, memory-only like `_dispatch_baseline`."""
+    """The receipt the bind proves descent against: kept only when the Terminal
+    window launch reported one, memory-only like `_dispatch_baseline`."""
     d, store = daemon
+    d.board_launcher = "terminal"
     card = _make(store)
     monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
@@ -1593,7 +1594,7 @@ async def test_an_accepted_spawn_records_the_shell_pid(daemon, monkeypatch):
     async def accept(root, argv, name, **_kw):
         return True, "bob", 4242
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", accept)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     assert d._spawn_shell_pids[card["id"]] == 4242
@@ -1606,6 +1607,7 @@ async def test_a_spawn_without_a_receipt_forgets_any_stale_one(daemon, monkeypat
     leaving it."""
     d, store = daemon
     card = _make(store)
+    d.board_launcher = "terminal"
     d._spawn_shell_pids[card["id"]] = 111
     monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
@@ -1613,7 +1615,7 @@ async def test_a_spawn_without_a_receipt_forgets_any_stale_one(daemon, monkeypat
     async def accept(root, argv, name, **_kw):
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", accept)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     assert card["id"] not in d._spawn_shell_pids
@@ -1673,7 +1675,7 @@ async def test_dispatch_re_checks_enrolment_at_the_moment_of_the_press(
             opened.append(name)
             return True, "bob", None
 
-        monkeypatch.setattr(dmod, "spawn", accept)
+        monkeypatch.setattr(dmod, "spawn_local", accept)
 
         card, detail = store.create({
             "title": "work", "project": "proj", "root": real_root,
@@ -1718,7 +1720,7 @@ async def test_refine_re_checks_enrolment_too(enforce_enrolment, tmp_path,
         async def refuse(root_, argv, name, **_kw):
             raise AssertionError("nothing may be spawned")
 
-        monkeypatch.setattr(dmod, "spawn", refuse)
+        monkeypatch.setattr(dmod, "spawn_local", refuse)
         card, _ = store.create({
             "title": "idea", "project": "unenrolled",
             "root": os.path.realpath(str(root)),
@@ -1758,32 +1760,25 @@ def test_gpt_6_catalogue_is_published_even_without_a_store(daemon, available):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("own_terminal", [False, True])
 @pytest.mark.parametrize("model", ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", ""])
 async def test_codex_start_forwards_current_models_or_default_to_the_spawner(
-        daemon, monkeypatch, own_terminal, model):
+        daemon, monkeypatch, model):
     d, store = daemon
     card = _make(store, tool="codex", model=model, prompt="do it")
-    d.board_own_terminal_enabled = own_terminal
     monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "codex")
     calls = []
 
     async def local(root, argv, name, **_kw):
-        calls.append((True, argv))
-        return True, "agent", None
-
-    async def editor(root, argv, name, **_kw):
-        calls.append((False, argv))
+        calls.append(argv)
         return True, "agent", None
 
     monkeypatch.setattr(dispatch, "spawn_local", local)
-    monkeypatch.setattr(dispatch, "spawn", editor)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     expected_model = model or "gpt-6-sol"
     expected = ["codex", "--model", expected_model, "--", "do it"]
-    assert calls == [(own_terminal, expected)]
+    assert calls == [expected]
     assert store.get(card["id"])["model"] == model
 
 
@@ -1955,9 +1950,11 @@ def test_guard_accepts_each_shipped_model_for_its_own_tool():
 
 
 @pytest.mark.asyncio
-async def test_spawn_local_is_selected_only_when_the_preference_is_on(daemon, monkeypatch):
-    """Same guard, same plan gate, same slot rule on both paths; only the
-    spawner differs, and only the preference chooses it."""
+async def test_start_opens_dark_armys_own_terminal_whatever_the_legacy_tick(
+        daemon, monkeypatch):
+    """Same guard, same plan gate, same slot rule; the own pty is the default
+    spawner, and the old `board_own_terminal` tick (the retired editor choice
+    when false) no longer picks anything else."""
     d, store = daemon
     monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
@@ -1967,19 +1964,16 @@ async def test_spawn_local_is_selected_only_when_the_preference_is_on(daemon, mo
         calls.append(("local", root, argv))
         return True, "agent", 4242
 
-    async def editor(root, argv, name, **_kw):
-        calls.append(("editor", root, argv))
-        return True, "zsh", None
-
     monkeypatch.setattr(dispatch, "spawn_local", local)
-    monkeypatch.setattr(dispatch, "spawn", editor)
 
     card = _make(store)
     assert d.board_own_terminal_enabled is False
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
-    assert calls[-1][0] == "editor"
-    assert card["id"] not in d._spawn_pty_pids
+    assert calls[-1][0] == "local"
+    # The child pid is an identity in its own map, never a shell receipt.
+    assert d._spawn_pty_pids[card["id"]] == 4242
+    assert card["id"] not in d._spawn_shell_pids
 
     other = _make(store, project="other", root="/private/tmp")
     d.board_own_terminal_enabled = True
@@ -1987,9 +1981,7 @@ async def test_spawn_local_is_selected_only_when_the_preference_is_on(daemon, mo
     ok, detail = await d.dispatch_card(other["id"], allow_unplanned=True)
     assert ok, detail
     assert calls[-1][0] == "local"
-    # The child pid is an identity in its own map, never a shell receipt.
     assert d._spawn_pty_pids[other["id"]] == 4242
-    assert other["id"] not in d._spawn_shell_pids
     got = store.get(other["id"])
     assert got["column_name"] == "in_progress" and got["link_state"] == "dispatching"
 
@@ -2004,7 +1996,6 @@ async def test_the_guard_runs_identically_on_the_pty_path(daemon, monkeypatch):
     async def boom(*a, **k):
         raise AssertionError("spawned past a refusal")
     monkeypatch.setattr(dispatch, "spawn_local", boom)
-    monkeypatch.setattr(dispatch, "spawn", boom)
     card = _make(store, prompt="-please")
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert not ok
@@ -2012,46 +2003,28 @@ async def test_the_guard_runs_identically_on_the_pty_path(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_refinements_follow_the_own_terminal_preference(daemon, monkeypatch):
-    """Refine opens where Start opens: `board_own_terminal` decides both.
-
-    It used to take `dispatch.spawn` unconditionally, so a machine set to
-    Dark Army's own terminals still had every plan land in a VS Code window.
-    """
+async def test_refinements_open_dark_armys_own_terminal(daemon, monkeypatch):
+    """Refine opens where Start opens: the own pty unless the Terminal
+    launcher is chosen, whatever the legacy `board_own_terminal` tick says."""
     d, store = daemon
-    d.board_own_terminal_enabled = True
     monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
-    local_spawns, editor_spawns = [], []
+    local_spawns = []
 
     async def local(root, argv, name, **_kw):
         local_spawns.append(argv)
         return True, name, 4242
-
-    async def editor(root, argv, name, **_kw):
-        editor_spawns.append(argv)
-        return True, "zsh", 99
     monkeypatch.setattr(dispatch, "spawn_local", local)
-    monkeypatch.setattr(dispatch, "spawn", editor)
 
-    card = _make(store, column_name="prep")
-    ok, detail = await d.refine_card(card["id"])
-    assert ok, detail
-    assert len(local_spawns) == 1 and editor_spawns == []
-    # The child pid is an identity in its own map, never a shell receipt.
-    assert d._spawn_pty_pids[card["id"]] == 4242
-    assert card["id"] not in d._spawn_shell_pids
-
-    # Preference off: the editor spawn, exactly as before. A second card, in
-    # its own project — one launch per project is in flight at a time.
-    d.board_own_terminal_enabled = False
-    other = _make(store, column_name="prep", root="/private/tmp",
-                  project="tmp2")
-    ok, detail = await d.refine_card(other["id"])
-    assert ok, detail
-    assert len(editor_spawns) == 1 and len(local_spawns) == 1
-    assert d._spawn_shell_pids[other["id"]] == 99
-    assert other["id"] not in d._spawn_pty_pids
+    for enabled, project, root in ((True, "p1", "/tmp"), (False, "tmp2", "/private/tmp")):
+        d.board_own_terminal_enabled = enabled
+        card = _make(store, column_name="prep", root=root, project=project)
+        ok, detail = await d.refine_card(card["id"])
+        assert ok, detail
+        # The child pid is an identity in its own map, never a shell receipt.
+        assert d._spawn_pty_pids[card["id"]] == 4242
+        assert card["id"] not in d._spawn_shell_pids
+    assert len(local_spawns) == 2
 
 
 @pytest.mark.asyncio
@@ -2144,16 +2117,15 @@ def test_first_run_hint_is_only_for_codex_and_grok():
 
 
 @pytest.mark.asyncio
-async def test_own_terminal_starts_in_an_enrolled_project_with_no_editor_open(daemon, monkeypatch, tmp_path):
-    """Gap: Start with the editor closed was still refused. With the
-    preference on, the known roots widen to the enrolment ledger — the card's
-    root must still be an exact, real, enrolled directory, and the enrolment
-    gate itself gains no "Dark Army started it" bypass. Off, it is refused exactly
-    as today."""
+async def test_start_widens_to_the_enrolment_ledger_with_no_session_open(
+        daemon, monkeypatch, tmp_path):
+    """Start needs no live session: the known roots widen to the enrolment
+    ledger — the card's root must still be an exact, real, enrolled
+    directory, and the enrolment gate gains no "Dark Army started it"
+    bypass."""
     from dark_army_daemon import enrollment
     d, store = daemon
-    # No VS Code window, no live session anywhere.
-    monkeypatch.setattr(d, "_known_project_roots", lambda: set())
+    d._agents_snapshot_cache = {}
     monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {"/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
     calls = []
@@ -2161,42 +2133,29 @@ async def test_own_terminal_starts_in_an_enrolled_project_with_no_editor_open(da
     async def local(root, argv, name, **_kw):
         calls.append(("local", root))
         return True, "agent", 4242
-
-    async def editor(root, argv, name, **_kw):
-        calls.append(("editor", root))
-        return True, "zsh", None
     monkeypatch.setattr(dispatch, "spawn_local", local)
-    monkeypatch.setattr(dispatch, "spawn", editor)
 
     card = _make(store)
-    assert d.board_own_terminal_enabled is False
-    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
-    assert not ok
-    assert calls == []
-
-    d.board_own_terminal_enabled = True
-    d._dispatch_attempts.clear()
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     assert len(calls) == 1 and calls[0][0] == "local"
     assert dispatch.normalise_root(calls[0][1]) == dispatch.normalise_root("/tmp")
 
-    # An unenrolled root is still refused with the preference on: the ledger
-    # is the widening, not a wildcard.
+    # An unenrolled root is still refused: the ledger is the widening, not a
+    # wildcard.
     other = _make(store, project="elsewhere", root=str(tmp_path))
     monkeypatch.setattr(enrollment, "enrolled_roots", lambda: set())
     d._dispatch_attempts.clear()
     ok, detail = await d.dispatch_card(other["id"], allow_unplanned=True)
     assert not ok
-    assert calls[-1][0] == "local" and len(calls) == 1
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_a_press_can_spawn_locally_with_the_preference_off(
+async def test_a_press_can_ask_for_the_own_terminal_explicitly(
         daemon, monkeypatch):
     """START HERE: a card with no connected terminal asks for Dark Army's own
-    pty, even while the machine-wide switch is off. Ordinary Start still
-    takes the editor."""
+    pty and gets it, with a pty identity rather than a shell receipt."""
     d, store = daemon
     monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
@@ -2206,58 +2165,15 @@ async def test_a_press_can_spawn_locally_with_the_preference_off(
         calls.append(("local", root, argv))
         return True, "agent", 4242
 
-    async def editor(root, argv, name, **_kw):
-        calls.append(("editor", root, argv))
-        return True, "zsh", None
-
     monkeypatch.setattr(dispatch, "spawn_local", local)
-    monkeypatch.setattr(dispatch, "spawn", editor)
 
     card = _make(store)
-    assert d.board_own_terminal_enabled is False
     ok, detail = await d.dispatch_card(
         card["id"], allow_unplanned=True, own_terminal=True)
     assert ok, detail
     assert calls[-1][0] == "local"
     assert d._spawn_pty_pids[card["id"]] == 4242
     assert card["id"] not in d._spawn_shell_pids
-
-    other = _make(store, project="other", root="/private/tmp")
-    d._dispatch_attempts.clear()
-    ok, detail = await d.dispatch_card(other["id"], allow_unplanned=True)
-    assert ok, detail
-    assert calls[-1][0] == "editor"
-    assert other["id"] not in d._spawn_pty_pids
-
-
-@pytest.mark.asyncio
-async def test_own_terminal_on_a_press_widens_to_enrolled_roots(
-        daemon, monkeypatch):
-    """Same widening the preference uses, so START HERE works with no
-    editor window open. The enrolment gate is not bypassed."""
-    from dark_army_daemon import enrollment
-    d, store = daemon
-    monkeypatch.setattr(d, "_known_project_roots", lambda: set())
-    monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {"/tmp"})
-    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
-    calls = []
-
-    async def local(root, argv, name, **_kw):
-        calls.append(("local", root))
-        return True, "agent", 4242
-
-    async def editor(root, argv, name, **_kw):
-        calls.append(("editor", root))
-        return True, "zsh", None
-    monkeypatch.setattr(dispatch, "spawn_local", local)
-    monkeypatch.setattr(dispatch, "spawn", editor)
-
-    card = _make(store)
-    assert d.board_own_terminal_enabled is False
-    ok, detail = await d.dispatch_card(
-        card["id"], allow_unplanned=True, own_terminal=True)
-    assert ok, detail
-    assert len(calls) == 1 and calls[0][0] == "local"
 
 
 @pytest.mark.asyncio
@@ -2273,12 +2189,7 @@ async def test_a_queued_replay_honours_the_press_that_enqueued_it(
     async def local(root, argv, name, **_kw):
         calls.append("local")
         return True, "agent", 4242
-
-    async def editor(root, argv, name, **_kw):
-        calls.append("editor")
-        return True, "zsh", None
     monkeypatch.setattr(dispatch, "spawn_local", local)
-    monkeypatch.setattr(dispatch, "spawn", editor)
 
     card = _make(store)
     d._own_terminal_dispatch.add(card["id"])
@@ -2293,7 +2204,7 @@ async def test_a_queued_replay_honours_the_press_that_enqueued_it(
     ok, detail = await d.dispatch_card(other["id"], allow_unplanned=True,
                                        own_terminal=False)
     assert ok, detail
-    assert calls[-1] == "editor"
+    assert calls[-1] == "local"
     assert other["id"] not in d._own_terminal_dispatch
 
 
@@ -2327,7 +2238,7 @@ def _capture(daemon_obj, monkeypatch, executable="/bin/claude"):
         seen["argv"] = argv
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     return seen
 
 
@@ -2530,7 +2441,7 @@ def _named_plan_project(d, monkeypatch, tmp_path):
         launched.append(a)
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", spawn)
+    monkeypatch.setattr(dispatch, "spawn_local", spawn)
     monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
     return real, os.path.realpath(plan), launched
 
@@ -3060,3 +2971,272 @@ def test_with_session_name_is_claude_only_and_keeps_the_prompt_last():
     codex = ["/bin/codex", "--", "go"]
     assert dispatch.with_session_name("codex", codex, "Vex") == codex
     assert dispatch.with_session_name("claude", argv, "") == argv
+
+
+# --- the two launchers: `_launcher_for` and `dispatch.spawner` ----------------
+
+
+def _three_spawners(monkeypatch):
+    calls = []
+
+    async def local(root, argv, name, **_kw):
+        calls.append(("own", root))
+        return True, "agent", 4242
+
+    async def terminal(root, argv, name, **_kw):
+        calls.append(("terminal", root))
+        return True, name, 5151
+
+    monkeypatch.setattr(dispatch, "spawn_local", local)
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", terminal)
+    return calls
+
+
+@pytest.mark.parametrize("launcher, own, expected", [
+    ("", False, "own"), ("", True, "own"), ("editor", True, "own"),
+    ("editor", False, "own"), ("own", False, "own"), ("terminal", False, "terminal"),
+    ("terminal", True, "terminal"), ("nonsense", True, "own"),
+])
+def test_the_chooser_reads_the_launcher_then_the_legacy_tick(
+        daemon, monkeypatch, launcher, own, expected):
+    d, _store = daemon
+    d.board_launcher = launcher
+    d.board_own_terminal_enabled = own
+    assert d._launcher_for("c1", None) == expected
+    chosen = dispatch.spawner(expected)
+    assert chosen is {"own": dispatch.spawn_local,
+                      "terminal": dispatch.spawn_terminal_app}[expected]
+    assert dispatch.spawner("editor") is dispatch.spawn_local
+    # The snapshot's resolved answer and the legacy bool agree.
+    snapshot = d._build_board_state()
+    assert snapshot["launcher"] == expected
+    assert snapshot["own_terminal_enabled"] is (expected == "own")
+
+
+def test_here_beats_the_terminal_launcher_and_is_remembered(daemon):
+    d, _store = daemon
+    d.board_launcher = "terminal"
+    assert d._launcher_for("c1", True) == "own"
+    assert d._launcher_for("c1", None) == "own"
+    assert d._launcher_for("c1", False) == "terminal"
+    assert d._launcher_for("c1", None) == "terminal"
+
+
+def test_the_launchers_are_own_and_terminal_and_the_editor_is_retired():
+    assert dispatch.LAUNCHERS == ("own", "terminal")
+    assert not hasattr(dispatch, "spawn")
+    assert not hasattr(dispatch, "WORKTREE_WINDOW_REFUSAL")
+
+
+@pytest.mark.asyncio
+async def test_start_picks_the_terminal_app_and_keeps_its_receipt_as_a_shell_pid(
+        daemon, monkeypatch):
+    d, store = daemon
+    d.board_launcher = "terminal"
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
+    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
+    calls = _three_spawners(monkeypatch)
+    card = _make(store)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok, detail
+    assert calls[-1][0] == "terminal"
+    # A descent receipt (the helper's pid), never a pty identity.
+    assert d._spawn_shell_pids[card["id"]] == 5151
+    assert card["id"] not in d._spawn_pty_pids
+    got = store.get(card["id"])
+    assert got["column_name"] == "in_progress" and got["link_state"] == "dispatching"
+
+
+@pytest.mark.asyncio
+async def test_here_wins_over_the_terminal_launcher(daemon, monkeypatch):
+    d, store = daemon
+    d.board_launcher = "terminal"
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
+    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
+    calls = _three_spawners(monkeypatch)
+    card = _make(store)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True,
+                                       own_terminal=True)
+    assert ok, detail
+    assert calls[-1][0] == "own"
+    assert d._spawn_pty_pids[card["id"]] == 4242
+    assert card["id"] not in d._spawn_shell_pids
+
+
+@pytest.mark.asyncio
+async def test_the_terminal_launcher_widens_roots_to_the_ledger(
+        daemon, monkeypatch, tmp_path):
+    from dark_army_daemon import enrollment
+    d, store = daemon
+    d.board_launcher = "terminal"
+    d._agents_snapshot_cache = {}
+    monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {"/tmp"})
+    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
+    calls = _three_spawners(monkeypatch)
+    card = _make(store)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok, detail
+    assert calls[-1][0] == "terminal"
+    other = _make(store, project="elsewhere", root=str(tmp_path))
+    d._dispatch_attempts.clear()
+    ok, _detail = await d.dispatch_card(other["id"], allow_unplanned=True)
+    assert not ok
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_refusal_leaves_the_card_where_it_was_with_the_words(
+        daemon, monkeypatch):
+    from dark_army_daemon import terminal_app
+    d, store = daemon
+    d.board_launcher = "terminal"
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
+    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
+
+    async def refused(root, argv, name, **_kw):
+        return False, terminal_app.TERMINAL_APP_AUTOMATION_REFUSAL, None
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", refused)
+    card = _make(store)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert not ok and detail == terminal_app.TERMINAL_APP_AUTOMATION_REFUSAL
+    assert store.get(card["id"])["column_name"] == "backlog"
+    assert card["id"] not in d._spawn_shell_pids
+
+
+@pytest.mark.asyncio
+async def test_the_guard_runs_identically_on_the_terminal_path(daemon, monkeypatch):
+    d, store = daemon
+    d.board_launcher = "terminal"
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
+    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
+
+    async def boom(*a, **k):
+        raise AssertionError("spawned past a refusal")
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", boom)
+    monkeypatch.setattr(dispatch, "spawn_local", boom)
+    card = _make(store, prompt="-please")
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert not ok
+    assert "dash" in detail or "-" in detail
+
+
+@pytest.mark.asyncio
+async def test_refine_follows_the_terminal_launcher(daemon, monkeypatch):
+    d, store = daemon
+    d.board_launcher = "terminal"
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {"/private/tmp", "/tmp"})
+    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
+    calls = _three_spawners(monkeypatch)
+    card = _make(store, column_name="prep")
+    ok, detail = await d.refine_card(card["id"])
+    assert ok, detail
+    assert [c[0] for c in calls] == ["terminal"]
+    assert d._spawn_shell_pids[card["id"]] == 5151
+    assert card["id"] not in d._spawn_pty_pids
+
+
+def test_terminal_receipt_binds(daemon, monkeypatch):
+    """The helper `execve`s the agent, so the receipt pid *is* the agent's
+    pid: `_pid_descends(pid, pid)` is true and the card binds to the row
+    carrying exactly that pid, and only to it."""
+    from dark_army_daemon import daemon as dm
+    d, store = daemon
+    card = _make(store, column_name="in_progress")
+    store.update(card["id"], {"link_state": "dispatching", "dispatched_at": 100.0},
+                 bump=False)
+    card = store.get(card["id"])
+    d._spawn_shell_pids[card["id"]] = 5151
+    monkeypatch.setattr(dm, "_pid_descends", lambda pid, anc: pid == anc)
+    row = {"session_id": "new", "provider": "claude", "project": "bob", "cwd": "/tmp",
+           "kind": "interactive", "started_at": 101.0, "pid": 9999}
+    snap = {"running": [row], "waiting": [], "sleeping": []}
+    assert d._bind_dispatched_card(card, snap, now=110.0) is False
+    row["pid"] = 5151
+    assert d._bind_dispatched_card(card, snap, now=110.0) is True
+    assert store.get(card["id"])["session_id"] == "new"
+
+
+@pytest.mark.asyncio
+async def test_spawn_terminal_app_hands_terminal_a_token_and_nothing_else(
+        monkeypatch, tmp_path):
+    from dark_army_daemon import terminal_app
+    wrote, opened = [], []
+
+    def write_spool(argv, cwd, stamp):
+        wrote.append((argv, cwd, stamp))
+        return "0123456789abcdef"
+
+    async def open_window(token, host_ttys=()):
+        opened.append(token)
+        return True, "opened"
+
+    async def await_receipt(token):
+        return 777
+    monkeypatch.setattr(terminal_app, "write_spool", write_spool)
+    monkeypatch.setattr(terminal_app, "open_window", open_window)
+    monkeypatch.setattr(terminal_app, "await_receipt", await_receipt)
+    got = await dispatch.spawn_terminal_app(
+        str(tmp_path), ["/bin/claude", "$(rm -rf /)\n\"'"], "n",
+        stamp="s", cwd=str(tmp_path / "wt"))
+    assert got == (True, "n", 777)
+    assert opened == ["0123456789abcdef"]
+    assert wrote == [(["/bin/claude", "$(rm -rf /)\n\"'"], str(tmp_path / "wt"), "s")]
+    assert await dispatch.spawn_terminal_app(str(tmp_path), [], "n") == (
+        False, "nothing to start", None)
+
+
+@pytest.mark.asyncio
+async def test_spawn_terminal_app_discards_the_spool_when_the_window_will_not_open(
+        monkeypatch, tmp_path):
+    from dark_army_daemon import terminal_app
+    gone = []
+    monkeypatch.setattr(terminal_app, "write_spool", lambda *a: "0123456789abcdef")
+    monkeypatch.setattr(terminal_app, "discard_spool", gone.append)
+
+    async def refuse(token, host_ttys=()):
+        return False, terminal_app.TERMINAL_APP_AUTOMATION_REFUSAL
+    monkeypatch.setattr(terminal_app, "open_window", refuse)
+    ok, detail, pid = await dispatch.spawn_terminal_app(str(tmp_path), ["/bin/x"], "n")
+    assert (ok, pid) == (False, None)
+    assert detail == terminal_app.TERMINAL_APP_AUTOMATION_REFUSAL
+    assert gone == ["0123456789abcdef"]
+
+
+@pytest.mark.asyncio
+async def test_spawn_terminal_app_without_a_receipt_is_a_fallback_not_a_refusal(
+        monkeypatch, tmp_path):
+    from dark_army_daemon import terminal_app
+    monkeypatch.setattr(terminal_app, "write_spool", lambda *a: "0123456789abcdef")
+
+    async def opened(token, host_ttys=()):
+        return True, "opened"
+
+    async def none(token):
+        return None
+    monkeypatch.setattr(terminal_app, "open_window", opened)
+    monkeypatch.setattr(terminal_app, "await_receipt", none)
+    assert await dispatch.spawn_terminal_app(str(tmp_path), ["/bin/x"], "n") == (
+        True, "n", None)
+
+
+@pytest.mark.asyncio
+async def test_spawn_terminal_app_offers_the_projects_open_tabs_to_the_window(
+        monkeypatch, tmp_path):
+    from dark_army_daemon import terminal_app
+    seen = []
+    monkeypatch.setattr(terminal_app, "write_spool",
+                        lambda argv, cwd, stamp: "0123456789abcdef")
+    monkeypatch.setattr(terminal_app, "project_ttys",
+                        lambda root: seen.append(root) or ["/dev/ttys003"])
+
+    async def open_window(token, host_ttys=()):
+        seen.append(list(host_ttys))
+        return True, "opened in a tab"
+
+    async def await_receipt(token):
+        return 5
+    monkeypatch.setattr(terminal_app, "open_window", open_window)
+    monkeypatch.setattr(terminal_app, "await_receipt", await_receipt)
+    got = await dispatch.spawn_terminal_app(str(tmp_path), ["/bin/claude"], "n")
+    assert got == (True, "n", 5)
+    assert seen == [str(tmp_path), ["/dev/ttys003"]]

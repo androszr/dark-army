@@ -104,7 +104,7 @@ that arrives anyway; the write takes exactly `key`, `question`, `answer` with
    reads the ledger per root.
 
 **Why the two are not the same folder.** `_known_project_roots()` is the
-folders of every open VS Code window ∪ the cwd of every live session, so a
+enrolled folders ∪ the cwd of every live session, so a
 session started in `<proj>/host` — which is this repo's own instructions — is a
 member of it in its own right. Keying on that cwd gave the subdirectory its own
 bucket: a session at the project root read `entries: []` and the skill re-asked

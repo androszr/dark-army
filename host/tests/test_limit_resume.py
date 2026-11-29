@@ -4,6 +4,7 @@ from datetime import datetime
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import limit_resume as lr
 from dark_army_daemon import steering
 
@@ -176,7 +177,8 @@ def test_forget_drops_sessions_that_are_gone():
 
 def _daemon(monkeypatch, reachable=True):
     from dark_army_daemon.daemon import BobDaemon
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     monkeypatch.setattr(vr, "can_send_text", lambda pid, tty="": reachable)
     daemon = BobDaemon(headless=True)
@@ -235,7 +237,7 @@ def test_a_due_session_is_queued_and_continue_is_typed_after_the_kill_line(monke
         sent.append((pid, text))
         return {"matched": True, "sent": True, "terminalName": "zsh"}
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     _due(daemon, monkeypatch)
     daemon._decide_limit_resumes(_snapshot())
     assert daemon._limit_resume_queue == [("s1", 4242)]
@@ -281,7 +283,7 @@ def test_a_session_on_a_permission_prompt_is_not_typed_at(monkeypatch):
         sent.append(text)
         return {"sent": True}
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     _due(daemon, monkeypatch)
     daemon._decide_limit_resumes(_snapshot())
     monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {"s1": {}})
@@ -299,7 +301,7 @@ def test_a_person_who_typed_first_is_not_typed_over(monkeypatch):
         sent.append(text)
         return {"sent": True}
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     _due(daemon, monkeypatch)
     daemon._decide_limit_resumes(_snapshot())
     daemon._active_notifications.pop("s1")          # their prompt cleared it
@@ -314,7 +316,7 @@ def test_a_send_that_does_not_land_goes_back_to_the_policy(monkeypatch):
     async def _send(pid, tty, text, newline=True):
         return None
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     _due(daemon, monkeypatch)
     daemon._decide_limit_resumes(_snapshot())
     _flush(daemon)

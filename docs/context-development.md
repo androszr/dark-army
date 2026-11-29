@@ -29,26 +29,19 @@ cd host && ./build.sh --allow-untagged --install
 ```
 
 **Strict build:** `build_check.py` (build-only subprocess, never imported by
-runtime) requires this run's panel binary/resources, newer than panel sources,
-and this run's extension package matching `vscode-extension/package.json`.
+runtime) requires this run's panel binary/resources, newer than panel sources.
 Before checkout writes it requires a Git checkout, exact `vX.Y.Z` HEAD and
 clean tree. Flags work in any order:
 
 | Flag | Effect |
 |---|---|
 | `--install` | Replace `/Applications/Dark Army.app` (same bundle identifier as the old install; it retires nothing). |
-| `--dev` | Warn and continue without Swift/npm; untagged version `0.0.0`. Never release with it. |
-| `--check-only` | Check version/panel/extension, exit before py2app; dirty/untagged still refused. |
-| `--allow-untagged` | Bypass version gate only; panel/extension stay strict. Used by `dev_build.rebuild()`. |
-
-Extension dependencies use `npm ci` and committed `package-lock.json`, not
-`package.json` carets; packaging uses local `node_modules/.bin/vsce`, never
-fresh `npx`. `build_check.lock_match` refuses mismatches before install with
-Dark Army's explanation. Repair via `cd vscode-extension && npm install`, then
-commit the lockfile.
+| `--dev` | Warn and continue without Swift; untagged version `0.0.0`. Never release with it. |
+| `--check-only` | Check version/panel, exit before py2app; dirty/untagged still refused. |
+| `--allow-untagged` | Bypass version gate only; panel freshness stays strict. Used by `dev_build.rebuild()`. |
 
 Every app carries `Contents/Resources/build-manifest.json` (schema, build
-time/mode, component and toolchain versions, extension digests), written
+time/mode, component and toolchain versions), written
 beside `repo-root` before signing. Non-fatal; no runtime reader.
 
 Bytecode is recompiled `unchecked-hash` before signing and never written at
@@ -68,6 +61,8 @@ cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider
 
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
+
+`tools/machine_load_probe.py` and `docs/machine-load.md`: what loads the Mac.
 
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
 `xcodebuild test` on a simulator: `BobPhoneTests` and `BobPhoneWidgetTests`,
@@ -141,10 +136,7 @@ are that mask painted in Dark Army green. `tools/app_icon_bake.py` builds
 the plate, centres it on the squircle and bakes every icon file with
 **LANCZOS**. The bars draw the clear file with high-quality scaling.
 `test_fsociety_brand_mark.py` and `test_app_icon.py` pin the copies and the
-bake. **The VS Code status bar wears the same mark**, traced from a 64px
-reduction of that PNG into one glyph in
-`vscode-extension/media/dark-army-icons.woff`, contributed as `dark-army-mask`
-and worn as the status item's whole text; `Dark Army` is the tooltip.
+bake.
 
 **Every proposal goes under `assets/proposals/`, git-ignored**: only the
 ingest tools' output is tracked, and a test reading a source skips.
@@ -162,7 +154,6 @@ python tools/portrait_ingest.py --check
 
 # App icon: bake every icon file from the committed mark
 python tools/app_icon_bake.py
-python tools/vscode_icon_font.py
 ```
 
 Front-page pictures are generated too: `tools/demo_shots.py all` (contract in `docs/images/SHOTS.md`); never hand-edit a PNG under `docs/images/`; `docs/images/showcase/` is baked by `tools/showcase_ingest.py` from the git-ignored deck (`docs/images/SHOTS.md`, *The showcase slides*).

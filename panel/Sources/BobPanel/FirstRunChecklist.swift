@@ -1,22 +1,21 @@
 import SwiftUI
 
-/// The three steps a newcomer sees where the panel first opens — **Enrol a
-/// folder → Open it in VS Code → Start a session** — and every decision
+/// The two steps a newcomer sees where the panel first opens — **Enrol a
+/// folder → Start a session** — and every decision
 /// about them, kept pure so the table in `FirstRunChecklistTests` is the
 /// whole contract.
 ///
 /// Three rules hold it together:
 ///
 /// - **One root at a time, and only evidence for that root.** Step 1 is the
-///   folder being in the enrolment ledger; step 2 is the daemon having seen
-///   *that exact folder* open in a live VS Code window; step 3 is an admitted
-///   main session inside it (`ChecklistRootFacts`, published per root). A
-///   tick is never a button press and never inferred from a different
-///   folder, a parent, a sibling or an installed extension.
+///   folder being in the enrolment ledger; step 2 is an admitted main
+///   session inside it (`ChecklistRootFacts`, published per root). A tick
+///   is never a button press and never inferred from a different folder, a
+///   parent or a sibling.
 /// - **Decided once per opening.** On the first authoritative snapshot after
 ///   the panel appears, the checklist is shown, skipped, or left to the
 ///   ordinary UI. A session that arrives *after* it appeared completes it in
-///   place — all three ticks and "Setup complete" until the next opening —
+///   place — both ticks and "Setup complete" until the next opening —
 ///   rather than making it vanish under the reader.
 /// - **Remembered, without authority.** Completion is one panel-local flag
 ///   (`PanelPlacement.checklistCompleted`). Un-enrolling still stops
@@ -27,13 +26,10 @@ enum FirstRunChecklist {
 
     /// The states a step can be in, spelled as the reader hears them.
     /// The raw value is the accessibility word; colour is never alone.
-    /// `notNeeded` is step 2 alone, while "Dark Army's own terminal" is on:
-    /// neither current nor next, and it counts toward completion.
     enum StepState: String, Equatable {
         case done = "Done"
         case current = "Current step"
         case next = "Next"
-        case notNeeded = "Not needed"
     }
 
     struct Step: Equatable, Identifiable {
@@ -45,7 +41,7 @@ enum FirstRunChecklist {
         var accessibleLabel: String { "\(state.rawValue): \(title)" }
     }
 
-    static let titles = ["Enrol a folder", "Open it in VS Code", "Start a session"]
+    static let titles = ["Enrol a folder", "Start a session"]
 
     struct Progress: Equatable {
         let steps: [Step]
@@ -53,7 +49,7 @@ enum FirstRunChecklist {
         let root: String?
 
         var complete: Bool {
-            !steps.isEmpty && steps.allSatisfy { $0.state == .done || $0.state == .notNeeded }
+            !steps.isEmpty && steps.allSatisfy { $0.state == .done }
         }
 
         var current: Step? { steps.first { $0.state == .current } }
@@ -81,28 +77,17 @@ enum FirstRunChecklist {
     }
 
     /// Each step's own truth for `root`, then the first not-done step is
-    /// **current** and every later not-done one is **next**. Facts may
-    /// arrive out of order (a session observed before its window is), and
-    /// each is shown as it is — no prerequisite is ticked on a later step's
-    /// evidence. With `ownTerminal` ("Dark Army's own terminal" on in
-    /// Settings) an enrolled folder's unobserved step 2 is **not needed**:
-    /// sessions started from the board run in Dark Army's own window, so no
-    /// VS Code window has to appear. An observed editor still reads Done.
-    static func progress(root: String?, enrollment: Enrollment,
-                         ownTerminal: Bool = false) -> Progress {
+    /// **current** and every later not-done one is **next**.
+    static func progress(root: String?, enrollment: Enrollment) -> Progress {
         let enrolled = root.map { r in enrollment.enrolled.contains { $0.root == r } } ?? false
         let facts = root.flatMap { enrollment.checklist?.facts(for: $0) }
         let observed = [
             enrolled,
-            enrolled && (facts?.editorObserved ?? false),
             enrolled && (facts?.sessionObserved ?? false),
         ]
         var seenCurrent = false
         let steps = titles.enumerated().map { index, title -> Step in
             if observed[index] { return Step(id: index, title: title, state: .done) }
-            if index == 1, ownTerminal, enrolled {
-                return Step(id: index, title: title, state: .notNeeded)
-            }
             if seenCurrent { return Step(id: index, title: title, state: .next) }
             seenCurrent = true
             return Step(id: index, title: title, state: .current)
@@ -146,7 +131,7 @@ enum FirstRunChecklist {
     ///
     /// An opening ends when the panel is **put away** (`FocusRouter.hidden`),
     /// never when it is merely covered: the newcomer's own flow is checklist
-    /// showing → go to VS Code (panel covered) → open the folder, start a
+    /// showing → go to a terminal (panel covered) → start a
     /// session → come back, and a re-decision at that point would find the
     /// session and *skip* the tutorial instead of ticking it. The same rule
     /// holds across a real put-away: a checklist that has appeared is
@@ -183,14 +168,11 @@ enum FirstRunChecklist {
         }
 
         /// Feed one snapshot. Returns `true` when completion should be
-        /// **persisted** — the skip on an already-monitoring install, or all
-        /// three steps observed (or step 2 not needed) for the followed root.
-        /// `ownTerminal` must be the same flag the view draws with, or the
-        /// ticks and the "Setup complete" moment disagree. The followed
+        /// **persisted** — the skip on an already-monitoring install, or both
+        /// steps observed for the followed root. The followed
         /// root is chosen among `candidates`, never Dark Army's own checkout.
         @discardableResult
-        mutating func advance(snapshot: Snapshot, completed: Bool,
-                              ownTerminal: Bool = false) -> Bool {
+        mutating func advance(snapshot: Snapshot, completed: Bool) -> Bool {
             guard Opening.authoritative(snapshot) else { return false }
             let enrollment = snapshot.enrollment
             var persist = false
@@ -221,8 +203,7 @@ enum FirstRunChecklist {
                 previous: selectedRoot,
                 enrolled: FirstRunChecklist.candidates(enrollment: enrollment).map(\.root))
             let progress = FirstRunChecklist.progress(root: selectedRoot,
-                                                      enrollment: enrollment,
-                                                      ownTerminal: ownTerminal)
+                                                      enrollment: enrollment)
             if progress.complete {
                 placement = .completed
                 persist = true
@@ -240,34 +221,18 @@ enum FirstRunChecklist {
 
     // MARK: - Words
 
-    /// What to do next, under the current step. Step 2 and 3 name the
-    /// folder; step 1 explains the private key, because enrolling writes one.
-    /// Step 2 names VS Code's trust question, the one reason a window can be
-    /// open and still not connect. Step 3 names the terminal route only, with
-    /// or without Dark Army's own terminal: the board files a card only under
-    /// a folder open in a VS Code window, so "write a card and press START"
-    /// would send a newcomer with no window to a composer that cannot file
-    /// under their folder.
+    /// What to do next, under the current step. Step 2 names the folder;
+    /// step 1 explains the private key, because enrolling writes one.
     static func instruction(for step: Step, folderLabel: String) -> String {
         switch step.id {
         case 0:
             return "Dark Army watches only the folders you enrol. Enrolling "
                 + "one puts a private key file inside it; everything else stays quiet."
-        case 1:
-            return "Open the folder \(folderLabel) in VS Code. Waiting for VS "
-                + "Code to connect — if VS Code is asking whether you trust the "
-                + "folder's authors, answer that first; if it is already open "
-                + "there, install or reload the Dark Army extension from Settings."
         default:
             return "Start a Claude Code, Codex or Grok session in a terminal inside \(folderLabel). "
                 + "It appears here as soon as it starts; you do not have to send a prompt."
         }
     }
-
-    /// The one line under a step 2 that is not needed, saying why.
-    static let notNeededNote = "Not needed while \"Dark Army's own terminal\" "
-        + "is on in Settings: sessions you start from the board run in Dark "
-        + "Army's own window."
 
     static let heading = "Set up Dark Army"
     static let completeHeading = "Setup complete"
@@ -287,7 +252,7 @@ enum FirstRunChecklist {
     }
 
     /// The followed root pre-fills the composer **only** when the board
-    /// offers it (`board.projects`, the folders open in a VS Code window —
+    /// offers it (`board.projects`, the enrolled folders with a live session —
     /// the composer's own picker list, and the only roots `board_create`
     /// accepts), under the board's name for it. Otherwise the composer opens
     /// blank, so the person picks from what the board can actually file
@@ -303,15 +268,12 @@ enum FirstRunChecklist {
 
     // MARK: - The launch line
 
-    /// "This launch: hooks current; editor extension installed; login item
-    /// enabled." One clause per installer, from its actual result. A failure
+    /// "This launch: hooks current; login item enabled." One clause per installer, from its actual result. A failure
     /// is named first and carries its detail; a pending result reads as
     /// checking; nothing here ever calls an attempt a success.
     static func launchLine(_ report: DaemonClient.LaunchReport) -> String {
         let clauses = [
             clause("hooks", report.hooks, changed: "installed", unchanged: "current"),
-            clause("editor extension", report.editorExtension,
-                   changed: "installed", unchanged: "current"),
             clause("login item", report.loginItem,
                    changed: "enabled", unchanged: "unchanged"),
         ]
@@ -448,7 +410,7 @@ struct FirstRunChecklistView: View {
                     .accessibilityHidden(true)
                 Text("\(step.id + 1). \(step.title)")
                     .font(Theme.mono(11, weight: step.state == .current ? .semibold : .regular))
-                    .foregroundStyle(step.state == .next || step.state == .notNeeded
+                    .foregroundStyle(step.state == .next
                                      ? .secondary : Theme.phosphorBright)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
@@ -459,12 +421,6 @@ struct FirstRunChecklistView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(step.accessibleLabel)
-            if step.state == .notNeeded {
-                Text(FirstRunChecklist.notNeededNote)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 20)
-            }
             if step.state == .current {
                 Text(FirstRunChecklist.instruction(for: step, folderLabel: folderLabel))
                     .font(.caption).foregroundStyle(.secondary)
@@ -494,7 +450,6 @@ struct FirstRunChecklistView: View {
         case .done: return "✓"
         case .current: return "›"
         case .next: return "·"
-        case .notNeeded: return "–"
         }
     }
 
@@ -502,7 +457,7 @@ struct FirstRunChecklistView: View {
         switch state {
         case .done: return Theme.phosphor
         case .current: return Theme.amber
-        case .next, .notNeeded: return .secondary
+        case .next: return .secondary
         }
     }
 }

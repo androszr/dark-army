@@ -20,7 +20,7 @@ the wrong provider (so liveness evicts a live claude as "PID gone"), its
 channel announces somebody else's session id (refused as "already held") and
 its row says it was opened to plan a card it never saw. ``SESSION_ENV_VARS``
 is that list; a deliberate stamp is put back by the caller *after* the strip
-(`PtyHost.start`, `vscode_reveal.spawn_agent`'s merge order).
+(`PtyHost.start`'s merge order).
 """
 from __future__ import annotations
 

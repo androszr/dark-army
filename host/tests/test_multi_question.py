@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import session_stats as ss
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.protocol import hook_payload_to_daemon_message
@@ -374,7 +375,7 @@ def _asked_daemon(monkeypatch, timeline, state="waiting", fail_on_send=None,
         timeline.append(("send", text))
         return {"matched": True, "sent": True, "terminalName": "zsh"}
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
 
     real_sleep = asyncio.sleep
 
@@ -757,14 +758,15 @@ def test_the_singular_verb_holds_the_answering_slot_while_typing(monkeypatch):
     held_during: list = []
 
     real_send = None
-    import dark_army_daemon.vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
     real_send = vr.send_text
 
     async def spying(pid, tty, text, newline=True):
         held_during.append("s1" in d._answering)
         return await real_send(pid, tty, text, newline=newline)
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", spying)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", spying)
     ok, detail = asyncio.run(d.answer_question("s1", "tu_1", 1))
     assert ok, detail
     assert held_during == [True], \

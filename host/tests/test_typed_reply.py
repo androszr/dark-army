@@ -12,6 +12,7 @@ import asyncio
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.daemon import BobDaemon
 
@@ -22,7 +23,8 @@ LANDED = {"matched": True, "sent": True, "terminalName": "zsh"}
 def _daemon(monkeypatch, sent=None, result=LANDED, can_type=True,
             category="waiting", provider="claude", typed=True,
             channel=False, pushed=None, prompts=None):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     async def _send(pid, tty, text, newline=True):
         if sent is not None:
@@ -182,7 +184,7 @@ def test_no_typing_window_is_refused_and_names_vs_code(monkeypatch):
     sent = []
     daemon = _daemon(monkeypatch, sent, can_type=False)
     ok, detail = _reply(daemon)
-    assert ok is False and "VS Code" in detail
+    assert ok is False and "did not start" in detail
     assert sent == []
 
 
@@ -190,7 +192,7 @@ def test_a_send_that_does_not_land_is_refused(monkeypatch):
     sent = []
     daemon = _daemon(monkeypatch, sent, result=None)
     ok, detail = _reply(daemon)
-    assert ok is False and "No VS Code window owns" in detail
+    assert ok is False and "did not start this session" in detail
     assert len(sent) == 1
 
 
@@ -250,7 +252,8 @@ def test_the_busy_guard_is_released_after_success_and_after_a_miss(monkeypatch):
 
 
 def test_the_busy_guard_is_held_across_the_send(monkeypatch):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     daemon = _daemon(monkeypatch)
     seen = []
@@ -271,7 +274,8 @@ WAITING = {"session_id": "s1", "pid": 4242, "_category": "waiting", "cwd": ""}
 
 def _row(monkeypatch, stub=WAITING, typed=True, can_type=True,
          reachable=False, prompts=None, question=None):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     monkeypatch.setattr(vr, "can_send_text", lambda pid, tty="": can_type)
     monkeypatch.setattr(vr, "can_close_terminal", lambda pid, tty="": False)

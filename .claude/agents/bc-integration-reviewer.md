@@ -96,9 +96,7 @@ reviewer reads by itself, never through a summary.
   four spellings of this listener. The Origin half is anti-DNS-rebind: a native
   client never sends Origin, a browser-driven request always does. A change that
   keeps the token check and drops the Origin allowlist looks correct in every
-  test and reopens the hole — `BLOCK`. The VS Code extension enforces the same
-  pair (`x-bob-companion-authorization` + Origin rejected + POST only); keep them
-  reasoned about together.
+  test and reopens the hole — `BLOCK`.
 - Token file: created with owner-only permissions, regenerated rather than
   logged, and never echoed into a log line or an error body. Anything printing it
   is `BLOCK`.
@@ -148,8 +146,6 @@ reviewer reads by itself, never through a summary.
   does it survive freezing? A pure-Python addition is cheap; anything with a
   native extension or an install script is `WARN` and needs a bundle build to
   confirm.
-- `npm audit --omit=dev` in `vscode-extension/` — high/critical is `WARN` here
-  (the extension runs inside the user's own editor, not on a server).
 
 ## Output
 
@@ -213,8 +209,8 @@ These are integration-relevant regardless of which files they touch:
 - **A new thread, timer or subprocess.** py2app freezes an app with no Dock icon
   and no run loop of its own until rumps starts one; work scheduled before that
   never fires. Authorization callbacks are the known instance.
-- **Anything that shells out.** `afplay`, `swift`, `claude agents --json`, `osascript`,
-  the VS Code extension's `frontmost` op. A frozen bundle has a different `PATH`
+- **Anything that shells out.** `afplay`, `swift`, `claude agents --json`, `osascript`.
+  A frozen bundle has a different `PATH`
   and a different working directory, and an absent binary must degrade to silence
   plus a log line — never a traceback on a path that runs for every event.
 - **Anything parsing output we do not own.** `claude agents --json`, the

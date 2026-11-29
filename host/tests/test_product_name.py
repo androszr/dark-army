@@ -126,7 +126,6 @@ PROTECTED = (
     'source="dark-army"',
     "server:dark-army",
     "dark-army-board",
-    "darkArmy.showThisSession",
     # The dual-name window: the legacy server name and its tools, still
     # registered beside `dark-army` so a session born under `bob` keeps its
     # tools. Removed by the follow-up *End the channel dual-name window*.
@@ -143,11 +142,10 @@ PROTECTED = (
     # Turn markers parsed out of every running session's messages.
     "bob-tldr",
     "bob-actions",
-    # Headers the panel, the phone and the extension speak.
+    # Headers the panel and the phone speak.
     "X-Bob-Token",
     "X-Bob-Frame",
     "X-Bob-Channel",
-    "x-bob-companion-authorization",
     # The bundle identifiers: notification, automation and LaunchServices
     # records are keyed by them, so they did not move with the bundle.
     "com.bob-companion.menubar",
@@ -158,9 +156,6 @@ PROTECTED = (
     "bob-companion-board",
     "BobFleetWidget",
     "BobFleetTile",
-    # The command's hidden alias for the dual-name window: registered, not
-    # contributed, so a person's keybinding naming it still resolves.
-    "bobCompanion.showThisSession",
     "BobPanel",
     "BobPhone",
     "terminal_title = [] # managed by Bob Companion",
@@ -192,7 +187,7 @@ _BARE_BOB_LOWER = re.compile(r"(?<![A-Za-z0-9_.\-])bob(?![A-Za-z0-9_\-]|\.[A-Za-
 
 #: Where the bare word is looked for: every product tree and the root
 #: documents. `agent_pack` is included — it is what enrolled projects read.
-BARE_ROOTS = ("host/", "panel/", "ios/", "vscode-extension/", "relay/",
+BARE_ROOTS = ("host/", "panel/", "ios/", "relay/",
               "relay-ws/", "tools/", ".claude/", ".agents/", ".codex/", "docs/")
 
 #: A person who is not the product: py2app's author, in a licence notice
@@ -248,14 +243,13 @@ def test_the_bare_word_check_fires_on_a_doctored_file() -> None:
 #: Every file allowed to say "Bob Companion", with the most mentions it may
 #: carry. The migration code retired on 23 Sep 2026; what is left is the
 #: Codex title-ownership marker on the closed list, one history sentence and
-#: the editor extension's pre-move fallback. The ceiling is the count on
+#: nothing else. The ceiling is the count on
 #: 23 Sep 2026, so the pile can shrink and never grow without a change here.
 LEGACY_MENTION_FILES = (
     "CLAUDE.md",                                     # the closed list: the Codex marker
     "docs/context-host.md",                          # the Codex title-ownership marker
     "docs/first-run-checklist.md",                   # the one history sentence
     "host/dark_army_menubar/hooks.py",               # the Codex marker and its regex
-    "vscode-extension/src/extension.ts",             # the pre-move folder fallback
     SELF,
 )
 _MENTION_CEILING = {
@@ -263,7 +257,6 @@ _MENTION_CEILING = {
     "docs/context-host.md": 1,
     "docs/first-run-checklist.md": 1,
     "host/dark_army_menubar/hooks.py": 2,
-    "vscode-extension/src/extension.ts": 2,
 }
 _OLD_PRODUCT = re.compile(r"Bob\s+Companion")
 
@@ -342,7 +335,7 @@ _HYPHENATED_OK = re.compile("|".join((
     # preflight and the paths test still name, and `ide` for the daemon-probe
     # skill's `grep` of the installed extensions.
     r"bob-companion-(?:board|notify|shunt|statusline|close-out|channel|ide)\b",
-    r"x-bob-companion-authorization",                     # the extension's header
+    r"x-bob-companion-authorization",                     # the daemon-probe skill's lock-file probe
     r"androszr/bob-companion",                            # the GitHub repository
     # The Grok leader's client name from before the rename, which
     # `tools/grok_leader_probe.py` still looks for beside the new one.
@@ -553,7 +546,6 @@ PROSE_FILES = (
     "AGENTS.md",
     "relay/README.md",
     "relay-ws/README.md",
-    "vscode-extension/README.md",
     "ios/README.md",
     # The front page and the two pages its detail moved to (22 Sep 2026).
     "README.md",
@@ -609,20 +601,6 @@ def test_display_names() -> None:
         d = plistlib.loads((REPO / rel).read_bytes())
         assert d["CFBundleDisplayName"] == "Dark Army", rel
 
-    pkg = json.loads((REPO / "vscode-extension/package.json").read_text())
-    assert pkg["name"] == "dark-army-ide"
-    assert pkg["publisher"] == "dark-army"
-    assert pkg["displayName"] == "Dark Army IDE Bridge"
-    commands = [c["command"] for c in pkg["contributes"]["commands"]]
-    assert commands == ["darkArmy.showThisSession"]
-    # The old id is a hidden alias: registered in the code, never contributed.
-    assert "bobCompanion.showThisSession" not in commands
-    assert pkg["contributes"]["keybindings"][0]["command"] \
-        == "darkArmy.showThisSession"
-
-    ext = (REPO / "vscode-extension/src/extension.ts").read_text()
-    assert f"EXT_VERSION = '{pkg['version']}'" in ext
-
     widget = (REPO / "ios/BobPhoneWidget/BobPhoneWidget.swift").read_text()
     assert 'kind: "BobFleetTile"' in widget
 
@@ -651,6 +629,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "panel_scale",
     "board_close_terminal",
     "board_own_terminal",
+    "board_launcher",
     "lan_access",
     "remote_access",
     "relay_ws",

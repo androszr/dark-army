@@ -2,7 +2,7 @@
 
 `plans/2026-09-25-batch-implement-backlog-cards.md`. The seam is
 `test_start_project.py`'s: a real `BoardStore` on a temp file with
-`dispatch.spawn` stubbed, `_known_project_roots` monkeypatched, a snapshot dict
+`dispatch.spawn_local` stubbed, `_known_project_roots` monkeypatched, a snapshot dict
 for `_reconcile_board` and `_agents_snapshot_cache` set directly — so "one
 terminal opened" is a fact about the stub, and every board write the session
 makes is a row the test reads back.
@@ -77,7 +77,7 @@ def _stub_spawn(d, monkeypatch, project, opened):
         opened.append({"root": root, "argv": list(argv), "name": name})
         return True, "opened", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 async def _started_batch(d, store, project, monkeypatch, sid="s-batch"):

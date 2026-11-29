@@ -359,9 +359,6 @@ def write_notices(bundle: Path) -> int:
         checkout = next(p for p in CHECKOUTS.iterdir() if p.name.lower() == title.lower())
         for lic in sorted(checkout.glob("LICENSE*")):
             _details(out, lic.name, lic.read_text(encoding="utf-8").rstrip())
-    out += ["## The VS Code extension\n",
-            "`vscode-extension/package.json` declares no runtime dependencies; the",
-            "extension ships only its own code."]
     out += ported_section()
     out += vendored_section()
     NOTICES.write_text("\n".join(out) + "\n", encoding="utf-8")

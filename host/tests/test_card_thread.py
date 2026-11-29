@@ -45,7 +45,7 @@ def _arm_spawn(daemon_obj, monkeypatch, spawns=None):
             spawns.append({"root": root, "argv": argv, "name": name})
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 def _card_fields(store, card_id):
@@ -102,7 +102,7 @@ async def test_ask_on_an_unbound_card_with_dispatch_off_refuses_without_storing(
     def boom(*a, **k):
         raise AssertionError("spawn must not run with dispatch off")
 
-    monkeypatch.setattr(dispatch, "spawn", boom)
+    monkeypatch.setattr(dispatch, "spawn_local", boom)
     ok, detail = await d.ask_card(card["id"], "is Y implemented?")
     assert not ok
     assert "not allowed to start sessions" in detail

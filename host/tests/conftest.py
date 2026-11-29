@@ -38,6 +38,53 @@ import dark_army_daemon.usage_hold as usage_hold
 import dark_army_daemon.enrollment as enrollment
 import dark_army_daemon.paths as paths
 import dark_army_daemon.subprocess_env as subprocess_env
+import dark_army_daemon.terminal_app as terminal_app  # noqa: E402
+
+#: The real `terminal_app.end_tty_processes`, kept for its own unit tests.
+REAL_END_TTY_PROCESSES = terminal_app.end_tty_processes
+REAL_PROJECT_TTYS = terminal_app.project_ttys
+import dark_army_daemon.daemon as _daemon_mod  # noqa: E402
+REAL_PID_IS_SESSION_NOW = _daemon_mod._pid_is_session_now
+
+
+@pytest.fixture(autouse=True)
+def _never_signal_a_real_terminal(monkeypatch):
+    """Close ends every process on a tab's tty before closing it; a test tty
+    such as `/dev/ttys007` may be a real tab on this Mac. No test signals a
+    real process, and no test sees this machine's Terminal tabs as a project's."""
+    monkeypatch.setattr(terminal_app, "end_tty_processes", lambda tty: 0)
+    monkeypatch.setattr(terminal_app, "project_ttys", lambda root: [])
+
+
+@pytest.fixture(autouse=True)
+def _test_pids_are_sessions(monkeypatch):
+    """A test's made-up session pid (4242) is not a live claude process on
+    this Mac, so the close path's press-time identity check
+    (`daemon._pid_is_session_now`) would refuse every close. Tests about that
+    check put the real one back with `real_pid_is_session_now`."""
+    import dark_army_daemon.daemon as daemon_mod
+    monkeypatch.setattr(daemon_mod, "_pid_is_session_now",
+                        lambda pid, provider=None: True)
+
+
+@pytest.fixture
+def real_pid_is_session_now(monkeypatch):
+    """The real `daemon._pid_is_session_now`, for the tests about it."""
+    import dark_army_daemon.daemon as daemon_mod
+    monkeypatch.setattr(daemon_mod, "_pid_is_session_now", REAL_PID_IS_SESSION_NOW)
+    return REAL_PID_IS_SESSION_NOW
+
+
+@pytest.fixture
+def real_end_tty_processes():
+    """The real `terminal_app.end_tty_processes`, for its own unit tests."""
+    return REAL_END_TTY_PROCESSES
+
+
+@pytest.fixture
+def real_project_ttys():
+    """The real `terminal_app.project_ttys`, for its own unit tests."""
+    return REAL_PROJECT_TTYS
 
 #: The real gate, captured before any fixture replaces it. `enforce_enrolment`
 #: puts these back for a test that is *about* the gate.
@@ -139,19 +186,17 @@ def _refuse_real_machine_writers(tmp_path, monkeypatch):
     by default. A test that is about one of them overrides it explicitly.
 
     - `launchctl` (launchd's `subprocess.run`) fails;
-    - the log file lives under the test's own folder;
-    - the VS Code CLI (`vscode_extension.run_code`) refuses.
+    - the log file lives under the test's own folder.
     """
     import subprocess as _subprocess
     import types as _types
-    from dark_army_menubar import launchd, logsetup, vscode_extension
+    from dark_army_menubar import launchd, logsetup
     monkeypatch.setattr(launchd, "subprocess", _types.SimpleNamespace(
         run=_refuse("launchctl"),
         SubprocessError=_subprocess.SubprocessError,
         TimeoutExpired=_subprocess.TimeoutExpired))
     log = tmp_path / "Logs" / logsetup.LOG_DIR_NAME / logsetup.LOG_NAME
     monkeypatch.setattr(logsetup, "log_file_path", lambda: log)
-    monkeypatch.setattr(vscode_extension, "run_code", _refuse("the VS Code CLI"))
 
 
 @pytest.fixture(autouse=True)

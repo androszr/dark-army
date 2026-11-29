@@ -449,21 +449,16 @@ def test_the_idle_reading_lands_on_the_line(monkeypatch, tmp_path):
     assert line["mac"]["idle_seconds"] == 600.0
 
 
-def test_the_mac_reading_is_the_frontmost_cache_and_the_panel(monkeypatch, tmp_path):
+def test_the_mac_reading_is_the_panel_and_the_legacy_keys_stay_false(monkeypatch, tmp_path):
+    """`frontmost_fresh` / `frontmost_hit` are persisted keys an older reader
+    expects; nothing reads an editor's focus now, so they say False."""
     d = _pushable_with_ledger(monkeypatch, tmp_path)
     d._session_states = {"s1": {"pid": 4242}}
-    d._frontmost_pids = {4242}
-    d._frontmost_at = time.time()
     d._ledger_buzz([_question_alert()], "sent:1", banner=False)
     (line,) = d._buzz_ledger.recent()
-    assert line["mac"]["frontmost_fresh"] is True
-    assert line["mac"]["frontmost_hit"] is True
-    assert line["mac"]["panel_on_screen"] is False
-    d._frontmost_at = time.time() - 60          # stale: distrusted
-    d._ledger_buzz([_question_alert()], "sent:1", banner=False)
-    line = d._buzz_ledger.recent()[0]
     assert line["mac"]["frontmost_fresh"] is False
     assert line["mac"]["frontmost_hit"] is False
+    assert line["mac"]["panel_on_screen"] is False
 
 
 # ── (i) the bounds ───────────────────────────────────────────────────────────

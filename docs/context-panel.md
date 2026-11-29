@@ -28,8 +28,9 @@ unselect the row (`deselect()`): a second click on the selected row
 (`RailLayout.selectionAfterTap`), Escape (`TriageIntent.deselect`), and the
 detail header's `‹ Board` button. `showCard(card:)` closes the detail so the
 reveal has a board to land on; a banner tap keeps the selection and opens
-the detail. **The reverse jump from the editor** calls `showCard` when that
-session has a card, so the board is what you see (Grok and Codex included).
+the detail. The `card ⌗` chip calls `showCard` when a session has a card, so the board
+is what you see (Grok and Codex included). There is no reverse jump from an
+editor any more: the extension and `reveal_panel` are gone.
 **`showCard(card:)` sets `revealedForCard` after
 `deselect()`**: on a hidden panel the reveal runs *before* the open's aim,
 and `selectTopAttentionIfNeeded` reads the hold (never consumes it) so the
@@ -49,8 +50,8 @@ revealedForCard:)` — aim only where nothing is selected and no card is held;
 opacity 0, hit-testing off and hidden from VoiceOver — **never `.disabled`**,
 which propagates `isEnabled` into the plan-gate dialog and the drafts sheet
 the board owns, and would leave one that is up modal with a greyed-out
-Cancel — so its `@State` (the applied card-focus mark, the drafts sheet,
-the row folds) survives every selection and its `.onChange(of: cardFocus.request)`
+Cancel — so its `@State` (the drafts sheet,
+the row folds) survives every selection and its `.onChange(of: state.revealRequest)`
 lands the reveal; opening the detail drops the board search field's caret
 (`board.searchFocused = false`). The board is still not a mode, so its
 shutdown is the panel's problem (`Lifecycle.swift`).
@@ -316,9 +317,9 @@ verbatim. No declaration means a field and a **Send** disabled while empty.
 
 **And a way to finish reading.** `WrapUpBar` closes the terminal tab — its own
 strip behind a hairline, **not a reply**, with **different reach** (reply
-needs Dark Army's channel; this needs a VS Code window that can dispose the tab).
+needs Dark Army's channel; this needs a terminal Dark Army hosts, or a Terminal.app window it opened).
 Armed then confirmed. `close_session_terminal` calls
-`vscode_reveal.close_terminal` and **then** drops the card and forgets the
+`session_io.close_terminal` and **then** drops the card and forgets the
 row, never the other way round; it refuses while a permission prompt is up.
 **A press here also finishes the session's board card** — the third door
 into Done, above. The panel and the phone both send `by_person`, and **that

@@ -1,7 +1,7 @@
 """A rate-limited Claude session offers a Low priority button.
 
 `low_priority_session` is `wrap_up_session`'s sibling: `/low-priority` typed
-onto the session's own input line through VS Code's `sendText`, then the card
+onto the session's own input line, then the card
 dropped and the row moved out of Needs you. Its whole risk is the same as
 wrap-up's — half of it can land — plus one of its own: the command is a
 toggle, so a second press switches low priority back off. These tests pin
@@ -14,6 +14,7 @@ import inspect
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.daemon import BobDaemon
 
@@ -25,7 +26,8 @@ RATE_LIMIT_CARD = {"session_id": "s1", "hook": "StopFailure",
 
 def _daemon(monkeypatch, sent=None, result=None, provider="claude",
             card=RATE_LIMIT_CARD):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     async def _send(pid, tty, text, newline=True):
         if sent is not None:
@@ -72,7 +74,7 @@ def test_the_card_is_dropped_and_the_state_written_only_after_it_lands(monkeypat
 def test_a_send_that_does_not_land_leaves_card_and_state_alone(monkeypatch):
     daemon = _daemon(monkeypatch, result=None)
     ok, detail = asyncio.run(daemon.low_priority_session("s1"))
-    assert ok is False and "VS Code" in detail
+    assert ok is False and "did not start" in detail
     assert "s1" in daemon._active_notifications
     assert daemon._session_states["s1"]["state"] == "error"
     assert "s1" not in daemon._low_priority_sent
@@ -81,7 +83,7 @@ def test_a_send_that_does_not_land_leaves_card_and_state_alone(monkeypatch):
 def test_an_unmatched_terminal_is_a_refusal_not_a_success(monkeypatch):
     daemon = _daemon(monkeypatch, result={"matched": True, "sent": False})
     ok, detail = asyncio.run(daemon.low_priority_session("s1"))
-    assert ok is False and "VS Code" in detail
+    assert ok is False and "did not start" in detail
     assert daemon._session_states["s1"]["state"] == "error"
     assert "s1" in daemon._active_notifications
 
@@ -198,7 +200,8 @@ def test_the_refusals_are_distinct_sentences():
 
 def _reach(monkeypatch, stub, card=RATE_LIMIT_CARD, prompts=None,
            recent=False):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     asked = []
 
@@ -274,7 +277,8 @@ def test_can_low_priority_is_false_within_the_cooldown(monkeypatch):
 def test_the_flag_is_published_on_every_row(monkeypatch):
     """An absent key would decode false on both surfaces anyway, but the
     daemon states it rather than leaving it to a default."""
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     monkeypatch.setattr(vr, "can_send_text", lambda pid, tty="": False)
     monkeypatch.setattr(vr, "can_close_terminal", lambda pid, tty="": False)

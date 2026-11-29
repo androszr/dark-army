@@ -269,3 +269,21 @@ def test_cyber_cursor_defaults_on(prefs_file):
 def test_a_stored_false_cyber_cursor_survives_a_load(prefs_file):
     prefs_file.write_text(json.dumps({"cyber_cursor": False}), encoding="utf-8")
     assert load_preferences(prefs_file)["cyber_cursor"] is False
+
+
+def test_board_launcher_defaults_to_empty_and_the_legacy_tick_stays_false(prefs_file):
+    """`""` means "read `board_own_terminal`": an install that never chose, and
+    an older build that only knows the tick, keep today's answer."""
+    loaded = load_preferences(prefs_file)
+    assert loaded["board_launcher"] == ""
+    assert loaded["board_own_terminal"] is False
+    assert DEFAULTS["board_launcher"] == ""
+    assert DEFAULTS["board_own_terminal"] is False
+
+
+def test_board_launcher_round_trips_beside_the_legacy_key(prefs_file):
+    save_preferences(prefs_file, updates={"board_launcher": "terminal",
+                                          "board_own_terminal": False})
+    assert _on_disk(prefs_file) == {"board_launcher": "terminal",
+                                    "board_own_terminal": False}
+    assert load_preferences(prefs_file)["board_launcher"] == "terminal"

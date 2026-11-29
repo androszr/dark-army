@@ -2,8 +2,8 @@
 name: daemon-probe
 description: Deterministic health check of the live Dark Army pipeline —
   the installed hook handler, the daemon's loopback socket and HTTP/SSE API, the
-  Claude Code transcript and agents roster it parses, the usage cache, the VS
-  Code extension and the panel. Reports what is stale, what is silently
+  Claude Code transcript and agents roster it parses, the usage cache and
+  the panel. Reports what is stale, what is silently
   degraded, and what schema drifted. Use when the user says /daemon-probe, after
   any change to the hook path or the API, or when a surface is showing something
   that looks wrong.
@@ -243,55 +243,9 @@ Assert and report:
   old, it is *wrong*, and the surface must show a bare `–` rather than a number.
   Confirm `limits.snapshot()` marks it stale rather than reporting the number.
 
-## Phase 5: the editor and the panel
+## Phase 5: the panel
 
-**The extension's protocol is strict, and getting it wrong looks exactly like a
-broken extension.** It is **POST only**, the op goes in a **JSON body**, the
-`authToken` from the lock file must be sent as **`x-bob-companion-authorization`**,
-and any `Origin` header is rejected outright (anti-DNS-rebind). A `GET
-/?op=ping` answers `{"error":"bad token"}` against a perfectly healthy window.
-
-```bash
-# The extension's per-window loopback servers.
-ls -la ~/.dark-army/ide/ 2>/dev/null
-
-for f in ~/.dark-army/ide/*.lock; do
-  port=$(basename "$f" .lock)
-  tok=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['authToken'])" "$f")
-  for op in ping frontmost; do
-    printf '%s %s -> ' "$port" "$op"
-    curl -sS --max-time 2 -X POST "http://127.0.0.1:$port/" \
-      -H "x-bob-companion-authorization: $tok" \
-      -H 'Content-Type: application/json' \
-      -d "{\"op\":\"$op\"}"
-    echo
-  done
-done
-
-# What is INSTALLED, for contrast. `code` is often not on PATH; fall back to the
-# bundled CLI rather than skipping the check.
-CODE=$(command -v code || echo "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code")
-"$CODE" --list-extensions --show-versions 2>/dev/null | grep -iE "dark-army|bob-companion-ide"
-```
-
-**The version that matters is the one in the `ping` reply, not the one on disk.**
-Each reply carries its own `version`, and that is the code actually running in
-that window. `ls ~/.vscode/extensions` is actively misleading — stale version
-directories are never pruned (six were present when this was written) — and even
-the `code --list-extensions` answer is only what *would* load on next launch: a
-window opened before an upgrade keeps serving the old build until it is
-reloaded. A `ping` reporting 0.1.3 while 0.1.5 is installed is not a
-contradiction; it means that window has not been reloaded, and `frontmost` is
-dead in it. Report per window.
-
-Report each window's running version against the `frontmost` requirement
-(0.1.4+), and say plainly whether the suppression rule can work right now.
-**Every failure path in that rule returns the empty set** — meaning "nobody is
-looking, go ahead and interrupt" — so a broken or stale extension is invisible
-from the inside, and the only symptom is being interrupted about a session you
-are already staring at.
-
-Then the panel: exactly one `BobPanel`, its parent is the menu-bar process (not
+Exactly one `BobPanel`, its parent is the menu-bar process (not
 `1`), and `~/.dark-army/panel.pid` points at it.
 
 ## Phase 6: report
@@ -306,7 +260,6 @@ One table, most broken first:
 | Hook wiring | N events / missing: <list> | settings.json |
 | API | ok / degraded | token gate, SSE, bucket coverage |
 | Upstreams | ok / drifted / absent | agents json, transcript, usage cache |
-| Editor | ok / stale version / absent | frontmost reachable? |
 | Panel | one / none / orphaned | ppid, pid file |
 
 VERDICT: HEALTHY | DEGRADED | BROKEN

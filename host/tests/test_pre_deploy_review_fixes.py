@@ -1,8 +1,4 @@
-"""Review regressions at the real extension and serialized board-event seams."""
-import json
-import subprocess
-from pathlib import Path
-
+"""Review regressions at the serialized board-event seams."""
 import pytest
 
 from dark_army_daemon import dispatch
@@ -10,76 +6,6 @@ from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.decision_capture import DecisionCapture
 from dark_army_daemon.decision_store import DecisionStore
-
-
-NAVIGATION = r'''
-const fs = require('fs'), vm = require('vm');
-const [bundle, mode] = process.argv.slice(1);
-class TabInputTerminal {}
-const one = {name: 'Grok', processId: Promise.resolve(100)};
-const two = {name: 'Grok', processId: Promise.resolve(200)};
-const panel = {name: 'zsh', processId: Promise.resolve(300)};
-const terminalTab = {label: mode.includes('prefix') ? 'Grok 2' : 'Grok', input: new TabInputTerminal()};
-const fileTab = {label: 'file.ts', input: {}};
-let activeTab = mode.includes('split') ? fileTab : terminalTab;
-let terminals = [one, two, panel];
-let activeTerminal = mode.includes('leftover') ? panel : two;
-if (mode === 'unique') terminals = [two, panel];
-if (mode === 'longest') {
-  two.name = 'Grok 2'; terminalTab.label = 'Grok 2 3';
-}
-if (mode === 'closed_remembered') {
-  activeTab = fileTab; terminals = [panel]; activeTerminal = undefined;
-}
-const vscode = {TabInputTerminal, window: {terminals, activeTerminal,
-  tabGroups: {activeTabGroup: {activeTab}, all: [{activeTab},
-    ...(mode.includes('split') ? [{activeTab: terminalTab}] : [])]}},
-  workspace: {workspaceFolders: [], name: 'fixture'}};
-const ctx = {module: {exports: {}}, exports: {}, Buffer, setTimeout, clearTimeout,
-  console, process, require: n => n === 'vscode' ? vscode : require(n)};
-vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(bundle, 'utf8') +
-  '\nmodule.exports.pick = pickTerminal; module.exports.remember = rememberTerminal;', ctx);
-ctx.module.exports.remember(two);
-(async () => {
-  const terminal = ctx.module.exports.pick();
-  console.log(JSON.stringify({pid: terminal ? await terminal.processId : null}));
-})();
-'''
-
-
-def test_extension_advertises_the_packaged_version():
-    directory = Path(__file__).resolve().parents[2] / "vscode-extension"
-    script = r'''
-const fs = require('fs'), vm = require('vm');
-const vscode = {window: {tabGroups: {all: []}}, workspace: {workspaceFolders: []}};
-const ctx = {module: {exports: {}}, exports: {}, Buffer, setTimeout, clearTimeout,
-  console, process, require: n => n === 'vscode' ? vscode : require(n)};
-vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') +
-  '\nmodule.exports.ping = () => dispatch({op: "ping"});', ctx);
-ctx.module.exports.ping().then(reply => console.log(JSON.stringify(reply)));
-'''
-    result = subprocess.run(["node", "-e", script, str(directory / "dist/extension.js")],
-                            capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0, result.stderr
-    reply = json.loads(result.stdout)
-    assert reply["ok"] is True
-    assert reply["version"] == json.loads((directory / "package.json").read_text())["version"]
-
-
-@pytest.mark.parametrize("mode,expected", [
-    ("exact", None), ("exact_leftover", None),
-    ("prefix", None), ("prefix_leftover", None),
-    ("split_exact", None), ("split_prefix_leftover", None),
-    ("unique", 200), ("longest", 200), ("closed_remembered", None),
-])
-def test_reverse_jump_requires_unambiguous_terminal_identity(mode, expected):
-    bundle = Path(__file__).resolve().parents[2] / "vscode-extension/dist/extension.js"
-    result = subprocess.run(["node", "-e", NAVIGATION, str(bundle), mode],
-                            capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["pid"] == expected
 
 
 @pytest.mark.asyncio
@@ -99,7 +25,7 @@ async def test_real_retry_event_resolves_failure_only_after_spawn(tmp_path, monk
     async def spawn(*args, **_kw):
         return spawn_ok, "opened" if spawn_ok else "window unavailable", None
 
-    monkeypatch.setattr(dispatch, "spawn", spawn)
+    monkeypatch.setattr(dispatch, "spawn_local", spawn)
     try:
         card, error = board.create(dict(title="Recover", project="test", root=root,
                                         prompt="Implement this", summary="Plan this", tool="claude"))

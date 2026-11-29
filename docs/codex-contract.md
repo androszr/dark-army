@@ -93,6 +93,17 @@ card the session is on still names it through the ordinary board join once
 
 ## Navigation has its own private proof
 
+**Removed 29 Nov 2026 with the VS Code extension:** every route below that
+ended in an editor window — the shared-terminal Jump's editor reveal, the
+human close of a finished native root through the project editor bridge, and
+the typed native reply through that bridge — is gone. A Codex session a person
+starts by hand in VS Code still shows on the Fleet from its journal, view-only:
+`can_jump`, `can_close` and `channel` for it are false, so no button is drawn.
+What stays is the observation (identity, turns, descendants, `source=vscode`
+as Codex's own label) and the board's ancestry attribution. The paragraphs
+below describe the proofs as designed; read their editor-facing verbs as
+retired.
+
 **Shared-server terminals have a separate terminal-identity route**
 (`codex_terminal.py`, Codex 0.157 observed on 25 Sep 2026). Their journals say
 `originator=codex-tui`, `source=vscode`, `thread_source=user`; the shared
@@ -323,28 +334,6 @@ provider identity, preference and immutable snapshot generations are checked
 again before preparation and immediately before the single addressed POST.
 Unresolved or active helpers, ambiguous ownership and questions refuse it.
 
-One compatible project editor bridge (0.1.21+) must repeat unique ancestry,
-matching tty and unchanged terminal membership/shell PID twice. It sends one
-Ctrl-U + plain text + Enter operation, without focusing or disposing the tab.
-The snapshot and the write select the same unique project bridge. A missing,
-duplicate or older running connection refuses in `interaction_note` with the
-specific recovery: open the project, close extra project windows, or update
-the extension and run **Reload Window** in the affected VS Code window. An
-installed 0.1.21 extension does not update a window already running 0.1.20;
-the lock and ping of that window identify what is actually executing.
-The line must contain at most 2000 characters: no multiline/control characters
-or leading `/!#` commands. Both ends validate. This replaces any existing input
-line. A small cross-process validation/write race with a person typing remains.
-
-An in-memory session/turn attempt is consumed immediately before the
-asyncio stream write; a double click, missing response or timeout cannot retry
-that turn. Pre-write validation failures consume nothing, and canceled read-only
-workers cannot send after timeout. The bridge also checks the originating
-request is still connected and its absolute deadline has not passed at the
-final synchronous send; a moved or replaced journal never rearms the same turn. `matched=true, sent=true` means the editor
-submitted input, **not** that Codex accepted or consumed it. No receipt, board
-completion, public PID, Stop permission, mobile verb or MCP capability is added.
-
 ## Native review helpers
 
 An explicit `source.subagent` (including the native string `"review"`) always
@@ -363,9 +352,6 @@ partial/malformed JSON remains selectable raw text with newlines. Report paths
 are labels, never opened or fetched. Report identity grants no actions. Hide in
 detail uses the selected row's existing `can_hide` and revision-scoped route.
 
-Source builds do not update the installed daemon or editor processes. This
-change has no live delivery demonstration until a separately authorized install
-and a disposable-session trial.
 
 ## `codex_rollouts.py`
 

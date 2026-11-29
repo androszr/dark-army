@@ -122,7 +122,7 @@ enum PhoneActions {
     static let stopSession = "stop_session"
     static let deleteAgent = "delete_agent"
     /// Route: `BobDaemon.answer_question` — digit-then-Enter typed into the
-    /// session's own VS Code terminal, in front of the dialog rather than
+    /// session's own terminal, in front of the dialog rather than
     /// behind it. Its guards (permission-prompt refusal, the `waiting`
     /// re-check, the `question_id` match) are the safety of this verb.
     static let answerQuestion = "answer_question"

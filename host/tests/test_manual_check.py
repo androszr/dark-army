@@ -1106,7 +1106,7 @@ async def test_acknowledge_and_close_clears_a_card_already_in_done(
     try:
         card = await _done_card_with_check(daemon, store)
 
-        async def closed(_sid):
+        async def closed(_sid, **_kw):
             return True, ""
         monkeypatch.setattr(daemon, "_close_session_terminal", closed)
         ok, detail = await daemon.close_session_terminal("s1", by_person=True)

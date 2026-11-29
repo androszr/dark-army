@@ -26,14 +26,13 @@ is still no version string to hand-edit anywhere; `host/build.sh` asks
 - Anything else → **the strict build REFUSES** and names which of the three it
   is: not a git checkout, HEAD is not on an exact `vX.Y.Z` tag, or the work tree
   has uncommitted changes (it lists the first few paths).
-- Two more refusals apply to *every* build, `--dev` included, because they are
-  about internal consistency rather than about having a number: the extension
-  manifest's version must be `X.Y.Z`, and the phone project must declare a
-  single `MARKETING_VERSION`.
+- One more refusal applies to *every* build, `--dev` included, because it is
+  about internal consistency rather than about having a number: the phone
+  project must declare a single `MARKETING_VERSION`.
 - `--dev` downgrades the first three to a note and builds an **unnumbered**
   app. `--dev` is **never** a release.
-- `--allow-untagged` does *only* that downgrade, leaving the panel and
-  extension gates strict. It exists for the in-app Rebuild verb, which runs on
+- `--allow-untagged` does *only* that downgrade, leaving the panel gate
+  strict. It exists for the in-app Rebuild verb, which runs on
   a checkout that is untagged and dirty every ordinary day. It is also never a
   release, but it is the safer of the two for everyday use.
 
@@ -82,11 +81,9 @@ git log "$(git describe --tags --abbrev=0)"..main --oneline
   the panel binary names every Swift source by absolute path, and py2app writes
   the venv's python into `Info.plist`, so a home checkout puts your home folder
   in the zip. It also scans the finished bundle for it before signing.
-- A **Swift toolchain** (Xcode) and **node/npm**, because `build.sh` builds the
-  native panel and packages the editor extension. You do not have to eyeball the
-  output for either: the build **refuses** a missing or stale panel and an
-  extension package that was not built in this run or does not carry the
-  manifest's version. `--dev` reinstates the old warn-and-continue fallbacks and
+- A **Swift toolchain** (Xcode), because `build.sh` builds the native panel.
+  You do not have to eyeball the output: the build **refuses** a missing or
+  stale panel. `--dev` reinstates the old warn-and-continue fallbacks and
   is **never** used for a release.
 
 ## Release workflow
@@ -126,7 +123,7 @@ one under your home folder (the build refuses that):
 # once: git clone <this repo> /Users/Shared/dark-army-release
 #       cd /Users/Shared/dark-army-release/host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cd /Users/Shared/dark-army-release && git fetch --tags && git checkout vX.Y.Z
-cd host && ./build.sh            # the strict build: panel + extension + py2app -> dist/Dark Army.app
+cd host && ./build.sh            # the strict build: panel + py2app -> dist/Dark Army.app
                                 # it prints "==> Version: vX.Y.Z (bundle X.Y.Z)" first
 cd dist
 ditto -c -k --keepParent "Dark Army.app" dark-army-macos-arm64.zip   # ditto preserves macOS metadata
@@ -169,8 +166,8 @@ gh release create vX.Y.Z host/dist/dark-army-macos-arm64.zip \
 ```
 
 The finished bundle carries `Contents/Resources/release-manifest.json` — the
-record of what shipped with what: the app's number and commit, the panel's, the
-extension's, and the phone's declarations (`panel` is blank when no nested
+record of what shipped with what: the app's number and commit, the panel's and
+the phone's declarations (`panel` is blank when no nested
 `BobPanel.app` was produced, which only a `--dev` build does). Numbers only; it contains no
 filesystem path, no hostname and no timestamp, because it ships in the zip.
 
@@ -190,15 +187,6 @@ anything is packaged, which is the point — nothing stale ships.
   (`xcode-select -p`) and rerun.
 - *panel is stale*: `swift build` left an older binary than its sources.
   `rm -rf panel/.build` and rerun.
-- *extension*: the package on disk does not carry the version in
-  `vscode-extension/package.json`, or `node`/`npm` is missing. Fix the version
-  or install node, then rerun.
-- *extension lockfile*: `vscode-extension/package-lock.json` no longer
-  describes the `package.json` beside it — a dependency was added, removed or
-  re-ranged and the lockfile was not re-recorded. The refusal names which two
-  entries disagree. Run `cd vscode-extension && npm install`, commit the
-  lockfile, then rerun. Never "fix" it by deleting the lockfile: it is the pin
-  the release installs from.
 - *version*: HEAD is untagged, the tree is dirty, or this is not a checkout.
   Tag it, or commit what is outstanding — see step 4. This is the one refusal
   `--check-only` will show you on any ordinary working day, which is the point:
@@ -209,26 +197,6 @@ anything is packaged, which is the point — nothing stale ships.
 Never pass `--dev` to get past a refusal in a release; that is exactly the
 silent-stale-ship this gate exists to prevent. `./build.sh --check-only` runs
 the gates and stops before the slow steps if you just want to see them pass.
-
-**Commit the `.vsix` before tagging, not after.** `vsce` output is not
-byte-stable, so a release build repackages the same version to different bytes
-and leaves the committed `.vsix` showing as modified. That is now a *refusal*
-for the next release build, because the version gate will not accept a dirty
-tree — so land it with the version bump, before step 5. Never `--dev` around it.
-
-**Within one session, that bites twice, and the repair is one line.** Every
-build that reaches the extension step — `--check-only` included, which is why
-the rehearsal poisons the run it rehearses — repackages the `.vsix`. So after
-*any* build, before the next one:
-
-```bash
-git checkout -- vscode-extension/*.vsix
-```
-
-Restore it rather than committing it: a commit on top of the tag moves HEAD off
-the tag, and the version gate then refuses for the other reason. The same
-applies to the "update your own machine" step below, which runs straight after
-a release build has rewritten the file.
 
 **Two manifests ship in `Contents/Resources`, and their rules differ on
 purpose.** `release-manifest.json` is numbers only — no timestamps, no paths,
@@ -248,11 +216,8 @@ gh release view vX.Y.Z --repo androszr/dark-army   # expect the .zip asset liste
 
 ## Optional: update your own machine
 
-To run the released build locally (not part of publishing). The release build
-you just ran repackaged the `.vsix`, so restore it first or this refuses for a
-dirty tree:
+To run the released build locally (not part of publishing):
 ```bash
-git checkout -- vscode-extension/*.vsix
 cd host && ./build.sh --install   # rebuilds at the tag, bakes the clean version, copies to /Applications
 ```
 Then quit and relaunch the app so it picks up the new bundle.

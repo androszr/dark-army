@@ -252,8 +252,8 @@ struct Enrollment: Decodable {
 }
 
 /// What the daemon has *observed* about each enrolled folder, for the
-/// first-run checklist: whether that exact folder is open in a live VS Code
-/// window, and whether an admitted main session is running inside it. Bare
+/// first-run checklist: whether an admitted main session is running inside
+/// each enrolled folder. Bare
 /// facts — no key, digest, session id or pid rides here — and each is stated
 /// per root so a step for folder A can never be ticked by folder B.
 struct EnrollmentChecklist: Decodable, Hashable {
@@ -289,7 +289,6 @@ struct EnrollmentChecklist: Decodable, Hashable {
 
 struct ChecklistRootFacts: Decodable, Hashable {
     var root = ""
-    var editorObserved = false
     var sessionObserved = false
     /// This root is Dark Army's own checkout (`own_checkout`). An older
     /// daemon omits it; absent decodes as false.
@@ -297,15 +296,13 @@ struct ChecklistRootFacts: Decodable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case root
-        case editorObserved = "editor_observed"
         case sessionObserved = "session_observed"
         case ownCheckout = "own_checkout"
     }
 
-    init(root: String, editorObserved: Bool = false, sessionObserved: Bool = false,
+    init(root: String, sessionObserved: Bool = false,
          ownCheckout: Bool = false) {
         self.root = root
-        self.editorObserved = editorObserved
         self.sessionObserved = sessionObserved
         self.ownCheckout = ownCheckout
     }
@@ -313,7 +310,6 @@ struct ChecklistRootFacts: Decodable, Hashable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         root = c.value(.root, "")
-        editorObserved = c.value(.editorObserved, false)
         sessionObserved = c.value(.sessionObserved, false)
         ownCheckout = c.value(.ownCheckout, false)
     }

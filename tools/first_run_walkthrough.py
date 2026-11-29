@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Replay a newcomer's first launch of Dark Army in a throwaway home.
 
-The first-run checklist (`docs/first-run-checklist.md`) promises three ticks
-— Enrol a folder, Open it in VS Code, Start a session — each observed by the
+The first-run checklist (`docs/first-run-checklist.md`) promises two ticks
+— Enrol a folder, Start a session — each observed by the
 daemon, never pressed. The walk that found the gaps between that promise and
 a fresh build (23 Sep 2026, `docs/2026-09-12-first-run-walkthrough.md` §7)
 was done by hand. This is that walk as a re-runnable check:
@@ -13,13 +13,10 @@ was done by hand. This is that walk as a re-runnable check:
 3. ``git init`` a project and enrol it through the loopback API, then check
    the key folder enrolment wrote: ``.dark-army/`` only, never the old
    ``.bob-companion/``;
-4. read ``/api/state``'s ``enrollment.checklist`` for that project: nothing
-   observed yet (false/false);
-5. write the lock the editor extension writes when a VS Code window opens
-   the folder: the editor is observed (true/false);
-6. fire a ``SessionStart`` through the *installed* hook script under the
-   system Python, as Claude Code would: the session is observed
-   (true/true).
+4. read ``/api/state``'s ``enrollment.checklist`` for that project: no
+   session observed yet (false);
+5. fire a ``SessionStart`` through the *installed* hook script under the
+   system Python, as Claude Code would: the session is observed (true).
 
     cd host && .venv/bin/python ../tools/first_run_walkthrough.py \\
         --home /tmp/da-walk-$$ --api-port 29874 --hook-port 29873
@@ -36,7 +33,7 @@ than allowed to write the real ``~/.claude/settings.json``. The CLI refuses a
 ``--home`` equal to or above the real home and any port in 19873–19876 (the
 real daemon's) before importing anything. Four things that would reach past
 the home are stubbed, by name: ``launchctl`` (``enable()`` boots out the
-real login item's label), the VS Code CLI, the pty broker (it would outlive
+real login item's label), the pty broker (it would outlive
 this process by design) and the ``claude agents --json`` poller. Three daemon
 actions that could reach a real session are stubbed too — terminal titles,
 ``/compact`` and the ``claude -p`` title namer — because the hook script's
@@ -65,7 +62,6 @@ import time
 import types
 import urllib.error
 import urllib.request
-import uuid
 from pathlib import Path
 
 HOST_DIR = Path(__file__).resolve().parents[1] / "host"
@@ -273,7 +269,7 @@ def walk(home, *, api_port: int, hook_port: int, hook_socket=None,
 
     from dark_army_daemon import (agents_poll, api_server, daemon, paths,
                                   ptyhost, socket_server, workspace)
-    from dark_army_menubar import first_run, hooks, launchd, vscode_extension
+    from dark_army_menubar import first_run, hooks, launchd
 
     state_dir = Path(paths.STATE_DIR)
     placed = {
@@ -303,10 +299,6 @@ def walk(home, *, api_port: int, hook_port: int, hook_socket=None,
     launchd.subprocess = types.SimpleNamespace(
         run=launchctl_stand_in, SubprocessError=subprocess.SubprocessError,
         TimeoutExpired=subprocess.TimeoutExpired)
-
-    def no_vscode_cli(*_args, **_kwargs):
-        raise OSError("the replay never runs the VS Code CLI")
-    vscode_extension.run_code = no_vscode_cli
 
     async def no_broker(self):
         return False
@@ -372,7 +364,6 @@ def walk(home, *, api_port: int, hook_port: int, hook_socket=None,
                     # The desk token, off the in-process daemon: it is never
                     # on disk, and `enroll_project` is a desk verb.
                     desk_token=d.desk_token,
-                    ide_dir=state_dir / "ide",
                     script=Path(paths.NOTIFY_SCRIPT_PATH), log=log)
     finally:
         loop = getattr(d, "_loop", None)
@@ -389,7 +380,7 @@ def walk(home, *, api_port: int, hook_port: int, hook_socket=None,
 
 
 def _walk_steps(evidence: dict, *, home: Path, api_port: int, notify_python: str,
-                hook_socket, token_path: Path, desk_token, ide_dir: Path,
+                hook_socket, token_path: Path, desk_token,
                 script: Path, log) -> None:
     failures = evidence["failures"]
 
@@ -454,53 +445,33 @@ def _walk_steps(evidence: dict, *, home: Path, api_port: int, notify_python: str
         roots = ((state.get("enrollment") or {}).get("checklist") or {}).get("roots") or []
         return next((r for r in roots if r.get("root") == root), None)
 
-    def reach(step: str, want: tuple) -> bool:
+    def reach(step: str, want: bool) -> bool:
         seen = {}
 
         def matches():
             fact = facts()
             if fact is not None:
                 seen.update(fact)
-            return fact is not None and (
-                fact.get("editor_observed"), fact.get("session_observed")) == want
+            return fact is not None and bool(fact.get("session_observed")) is want
         _poll(matches, POLL_SECONDS)
-        got = [bool(seen.get("editor_observed")), bool(seen.get("session_observed"))]
+        got = bool(seen.get("session_observed"))
         evidence["facts"].append(got)
         if "own_checkout" in seen:
             evidence["own_checkout"] = bool(seen["own_checkout"])
-        if tuple(got) != want or not seen:
-            failures.append(f"{step}: expected {list(want)}, saw "
+        if got is not want or not seen:
+            failures.append(f"{step}: expected {want}, saw "
                             f"{got if seen else 'no facts for the project'}")
             return False
         log(f"{step}: {got}")
         return True
 
     # ── 4. nothing observed yet ─────────────────────────────────────────────
-    if not reach("step 4 (enrolled)", (False, False)):
+    if not reach("step 4 (enrolled)", False):
         return
     if evidence.get("own_checkout") is not False:
         failures.append("step 4: the project was marked as Dark Army's own checkout")
 
-    # ── 5. the editor extension's lock ──────────────────────────────────────
-    ide_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock_port = free_port()
-    lock = ide_dir / f"{lock_port}.lock"
-    body = json.dumps({
-        "port": lock_port, "pid": os.getpid(), "extHostPid": os.getpid(),
-        "workspaceFolders": [str(proj)], "workspaceName": proj.name,
-        "workspaceUri": None, "workspaceFsPath": None,
-        "ideName": "replay", "authToken": str(uuid.uuid4()),
-        "transport": "http", "extensionVersion": _extension_version(),
-        "extensionId": "dark-army.dark-army-ide",
-        "startedAt": int(time.time()),
-    })
-    fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(body)
-    if not reach("step 5 (editor lock)", (True, False)):
-        return
-
-    # ── 6. a session through the installed hook script ─────────────────────
+    # ── 5. a session through the installed hook script ─────────────────────
     env = dict(os.environ, HOME=str(home))
     for name in HOOK_ENV_CLEARED:
         env.pop(name, None)
@@ -516,21 +487,13 @@ def _walk_steps(evidence: dict, *, home: Path, api_port: int, notify_python: str
         evidence["notify_exit"] = done.returncode
     except (OSError, subprocess.SubprocessError) as exc:
         evidence["notify_exit"] = None
-        failures.append(f"step 6: the hook script did not run: {exc}")
+        failures.append(f"step 5: the hook script did not run: {exc}")
         return
     if done.returncode != 0:
-        failures.append(f"step 6: the hook script exited {done.returncode}: "
+        failures.append(f"step 5: the hook script exited {done.returncode}: "
                         + done.stderr.decode("utf-8", "replace")[-300:])
         return
-    reach("step 6 (session)", (True, True))
-
-
-def _extension_version() -> str:
-    try:
-        manifest = HOST_DIR.parent / "vscode-extension" / "package.json"
-        return str(json.loads(manifest.read_text(encoding="utf-8"))["version"])
-    except (OSError, ValueError, KeyError):
-        return "0.0.0"
+    reach("step 5 (session)", True)
 
 
 # ── the CLI ──────────────────────────────────────────────────────────────────

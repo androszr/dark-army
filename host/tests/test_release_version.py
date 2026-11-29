@@ -53,14 +53,11 @@ _PBXPROJ = """// !$*UTF8*$!
 """
 
 
-def _tree(tmp_path: Path, *, ext_version="1.2.3", marketing=("1.0", "1.0"),
+def _tree(tmp_path: Path, *, marketing=("1.0", "1.0"),
           panel=("1.0", "1")) -> Path:
-    """A minimal checkout-shaped tree: an extension manifest, a phone project
-    and a panel Info.plist. Nothing else in the layer reads anything else."""
+    """A minimal checkout-shaped tree: a phone project and a panel
+    Info.plist. Nothing else in the layer reads anything else."""
     tree = tmp_path / "tree"
-    (tree / "vscode-extension").mkdir(parents=True)
-    (tree / "vscode-extension" / "package.json").write_text(
-        json.dumps({"name": "dark-army-ide", "version": ext_version}))
     (tree / "ios" / "BobPhone.xcodeproj").mkdir(parents=True)
     (tree / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").write_text(
         _PBXPROJ.format(cur="1", mkt=marketing[0], mkt2=marketing[1]))
@@ -219,21 +216,16 @@ def test_the_gate_refuses_a_dirty_tree_and_names_a_path(tmp_path):
     assert "untracked.txt" in verdict.reason
 
 
-def test_the_gate_refuses_an_extension_version_that_is_not_semver(tmp_path):
-    verdict = build_check.release_gate(_repo(tmp_path, tag="v1.2.3", ext_version="0.1"))
-    assert not verdict.ok and "extension manifest" in verdict.reason
-
-
 def test_the_gate_refuses_two_marketing_versions(tmp_path):
     verdict = build_check.release_gate(
         _repo(tmp_path, tag="v1.2.3", marketing=("1.0", "2.0")))
     assert not verdict.ok and "MARKETING_VERSION" in verdict.reason
 
 
-def test_allow_untagged_downgrades_the_first_three_and_keeps_the_last_two(tmp_path):
+def test_allow_untagged_downgrades_the_first_three_and_keeps_the_last(tmp_path):
     """`--dev` builds an unnumbered app, but it must still be internally
-    consistent: the extension's semver and the phone's single marketing
-    version are not about having a number."""
+    consistent: the phone's single marketing version is not about having a
+    number."""
     untagged = build_check.release_gate(_repo(tmp_path), allow_untagged=True)
     assert untagged.ok and "unnumbered" in untagged.reason
 
@@ -244,10 +236,6 @@ def test_allow_untagged_downgrades_the_first_three_and_keeps_the_last_two(tmp_pa
     (tree / "untracked.txt").write_text("x")
     dirty = build_check.release_gate(tree, allow_untagged=True)
     assert dirty.ok and "uncommitted changes" in dirty.reason
-
-    bad_ext = build_check.release_gate(
-        _repo(tmp_path / "c", ext_version="0.1"), allow_untagged=True)
-    assert not bad_ext.ok
 
     two_phones = build_check.release_gate(
         _repo(tmp_path / "d", marketing=("1.0", "2.0")), allow_untagged=True)
@@ -262,7 +250,7 @@ def test_the_real_checkout_passes_the_gate_when_untagged_is_allowed():
 # --- release_versions / write_release_manifest -----------------------------
 
 
-_MANIFEST_KEYS = ["app", "commit", "extension", "panel", "panel_embedded",
+_MANIFEST_KEYS = ["app", "commit", "panel", "panel_embedded",
                   "phone", "version"]
 
 
@@ -278,7 +266,6 @@ def test_a_tagged_tree_yields_the_number_everywhere(tmp_path):
     data = build_check.write_release_manifest(tree, tmp_path / "m.json")
     assert data["version"] == "v1.2.3"
     assert data["app"] == data["panel"] == {"short": "1.2.3", "bundle": "1.2.3"}
-    assert data["extension"] == "1.2.3"
     assert data["phone"] == {"marketing": ["1.0"], "current_project_version": ["1"]}
     assert data["commit"] == _git(tree, "rev-parse", "--short", "HEAD").stdout.strip()
 
@@ -360,15 +347,6 @@ def test_no_value_in_the_manifest_is_a_path(tmp_path):
         for value in _values(data):
             assert "/" not in str(value), value
         assert str(tmp_path) not in json.dumps(data)
-
-
-def test_an_unreadable_extension_manifest_leaves_no_path_behind(tmp_path):
-    """`package_version`'s refusal carries a filesystem path in its `reason`;
-    only a good reading may reach the manifest."""
-    tree = _repo(tmp_path, tag="v1.2.3")
-    (tree / "vscode-extension" / "package.json").unlink()
-    data = build_check.write_release_manifest(tree, tmp_path / "m.json")
-    assert data["extension"] == ""
 
 
 # --- CLI -------------------------------------------------------------------

@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon.agents_poll import AgentRecord
 from dark_army_daemon.daemon import BobDaemon, FINISHED_RETENTION_SECONDS
 from dark_army_daemon import codex_rollouts
@@ -156,7 +157,8 @@ def test_a_codex_sid_with_a_record_and_a_tombstone_is_one_row(monkeypatch):
 async def test_closing_a_roster_only_claude_session_leaves_a_closed_tombstone(
     monkeypatch,
 ):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     async def _close(pid, tty):
         return {"matched": True, "closed": True}

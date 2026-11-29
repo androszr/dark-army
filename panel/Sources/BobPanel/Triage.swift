@@ -145,7 +145,7 @@ final class FocusRouter: ObservableObject {
     /// the status-item toggle, stdin `hide`) and `windowWillClose` (⌘W, the
     /// red button) — and by nothing else. The first-run checklist's opening
     /// ends on this, never on the occlusion gate: a newcomer's own flow
-    /// covers the panel with VS Code and comes back, and that must not
+    /// covers the panel with a terminal and comes back, and that must not
     /// start a new opening.
     @Published private(set) var hidden = 0
 
@@ -156,36 +156,6 @@ final class FocusRouter: ObservableObject {
     /// Ask for a session. Two taps on the same agent are two requests, for the
     /// reason `TriageEvent` carries a sequence number: `onChange` fires on a
     /// change, and the same id twice is not one.
-    func send(_ sessionId: String) {
-        guard !sessionId.isEmpty else { return }
-        seq += 1
-        request = Request(sessionId: sessionId, seq: seq)
-    }
-}
-
-/// A request from outside the panel to put one session's *card* on screen.
-///
-/// `FocusRouter`'s twin, and deliberately a second object rather than a flag on
-/// the first: the two halves are applied by two different views (the rail's
-/// `PanelView`, the board's `BoardView`), each keeping its own applied-sequence
-/// mark, and one router with two readers would have them fighting over which of
-/// them had consumed a request.
-///
-/// The only sender is the "Dark Army: Show this session" press inside VS Code, which
-/// aims at the *work* rather than at an interruption. A banner tap keeps its
-/// rail-only focus.
-@MainActor
-final class CardFocusRouter: ObservableObject {
-    struct Request: Equatable {
-        let sessionId: String
-        let seq: Int
-    }
-
-    @Published private(set) var request: Request?
-    private var seq = 0
-
-    /// Ask for a session's card. Two presses on the same terminal are two
-    /// requests, `FocusRouter.send`'s reason exactly.
     func send(_ sessionId: String) {
         guard !sessionId.isEmpty else { return }
         seq += 1
@@ -325,13 +295,13 @@ final class RowActions: ObservableObject {
     /// leaves the snapshot because `_forget_session` / `_settle_codex_stop`
     /// drops it, which is what `pruneWrapping` was already written against.
     ///
-    /// Offered only where `canClose` says a VS Code window can dispose the
+    /// Offered only where `canClose` says Dark Army can dispose the
     /// tab. The keyboard can still aim it at a row where the button is absent,
     /// so the guard is repeated here rather than left to the view.
     func wrapUp(_ agent: Agent, client: DaemonClient) {
         guard !stopping.contains(agent.id), !wrapping.contains(agent.id) else { return }
         guard agent.canClose else {
-            note(agent, "Dark Army cannot close this session's terminal — it needs a VS Code window.")
+            note(agent, "Dark Army cannot close this session's terminal — it was not started by Dark Army.")
             return
         }
         if armedWrapUp == agent.id {

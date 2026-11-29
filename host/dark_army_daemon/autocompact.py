@@ -14,10 +14,9 @@ attempts in half an hour, no `compact_boundary`, no context drop.
 
 So this module still answers one question — **may Dark Army run it, and did it work?**
 — but the send is no longer its business. The daemon types the command into the
-session's terminal (`session_io.send_text` — the VS Code window, or the pty
-Dark Army itself hosts), which is the one writer
-that reaches the input line without stealing focus. A session that is not in a
-window whose extension is new enough to type is not compacted and is not
+session's terminal (`session_io.send_text` — the pty Dark Army itself hosts), which is
+the one writer that reaches the input line without stealing focus. A session
+in a terminal Dark Army did not start is not compacted and is not
 suppressed either — it gets the banner it has always got. Reachability is the
 daemon's to decide; this module only takes the answer.
 

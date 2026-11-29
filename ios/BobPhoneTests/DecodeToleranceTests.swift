@@ -208,6 +208,23 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertTrue(agent.canLowPriority)
     }
 
+    /// A session in a plain Terminal window says so, rather than "runs in the
+    /// editor" (there is no editor launcher any more); an older daemon that
+    /// never sends the key keeps the old words.
+    func testATerminalWindowSessionSaysItRunsInATerminalWindow() throws {
+        let window = try decode(
+            Agent.self, #"{"session_id": "s", "origin_by": "board", "terminal_app": true}"#)
+        XCTAssertTrue(window.terminalApp)
+        XCTAssertEqual(TerminalWhereabouts.of(originBy: window.originBy, hosted: window.ownTerminal,
+                                              tabGone: window.tabGone,
+                                              terminalApp: window.terminalApp), .window)
+        let older = try decode(Agent.self, #"{"session_id": "s", "origin_by": "board"}"#)
+        XCTAssertFalse(older.terminalApp)
+        XCTAssertEqual(TerminalWhereabouts.of(originBy: older.originBy, hosted: older.ownTerminal,
+                                              tabGone: older.tabGone,
+                                              terminalApp: older.terminalApp), .editor)
+    }
+
     // MARK: - the board
 
     func testAnEmptyBoardIsUnavailableRatherThanBroken() throws {

@@ -362,8 +362,8 @@ class PanelProcess:
         me to this agent" is never to close the panel.
 
         `card` additionally asks the board to scroll that session's card into
-        view and glow it — the reverse jump from VS Code, which is aimed at the
-        work rather than at an interruption. Additive and written only when
+        view and glow it — a press aimed at the work
+        rather than at an interruption. Additive and written only when
         set, so the banner tap's payload stays byte for byte what it was and an
         older panel binary simply ignores the key."""
         payload: dict = {"action": "show"}

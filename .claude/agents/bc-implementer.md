@@ -84,7 +84,7 @@ delegation costs 10–30 s, so never for a file under the threshold.
 ## Gates
 
 Run the ones your diff reaches, and say which you skipped and why. **In this
-order**: the targeted tests first, then byte-compile, panel, extension and
+order**: the targeted tests first, then byte-compile, panel and
 bundle as the diff reaches them, and the full suite **once at the end**. The
 name in brackets is the row's `gate` value in the ledger.
 
@@ -94,11 +94,10 @@ name in brackets is the row's `gate` value in the ledger.
 | Tests, full (`pytest-full`) | `cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider` — across workers, about three minutes; never without `-n auto` | always, once at the end after every other gate is green. After a fix, re-run the failing ids and the targeted files; the full suite runs **at most once more**, and only when the fix reached a module the targeted files do not cover — its budget is two, attempts 0 and 1, never a third run |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && swift build -c release` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
-| Extension (`ext`) | `cd vscode-extension && npm run build` | any `vscode-extension/src` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 
-The development bundle gate bypasses only the version gate. Panel and extension
-freshness stay strict: never substitute `--dev` or `--install`. Release builds
+The development bundle gate bypasses only the version gate. Panel
+freshness stays strict: never substitute `--dev` or `--install`. Release builds
 still require the strict tagged, clean version gate.
 
 **Every gate goes through the helper.** `SCRATCH=<the run's scratch dir> bash
@@ -161,7 +160,7 @@ dispatch, before any fix, and is not a retry; every run after a fix is the
 next attempt. A row carries exactly:
 
 - `gate` — one of `pytest-targeted`, `pytest-full`, `compileall`, `swift`,
-  `ext`, `bundle`
+  `bundle`
 - `attempt` — integer; `0`, `1`, `2`
 - `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
   error line; a PRE-EXISTING id is excluded
@@ -202,7 +201,7 @@ the orchestrator's dispatch rows bound how many of those there are.
 ```
 STATUS: complete | partial | blocked
 FILES: <paths touched, one per line>
-GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-full ✓ (N passed, 0 failed) | compileall ✓ | swift ✓ | ext — skipped (untouched)
+GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-full ✓ (N passed, 0 failed) | compileall ✓ | swift ✓ | bundle — skipped (untouched)
 LEDGER: <path> (<n> rows; <gate>: <attempts> …)
 PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">

@@ -73,8 +73,8 @@ struct BoardCardView: View {
     @Environment(\.keyboardClaimsSuppressed) private var keyboardSuppressed
     /// Reduce Motion, for the reveal ring and the delete fade.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// True while a reverse jump from VS Code has just brought this card into
-    /// view. A brief phosphor ring, not a selection: the board has no card
+    /// True while a card reveal (the `card ⌗` chip) has just brought this card
+    /// into view. A brief phosphor ring, not a selection: the board has no card
     /// selection and this must not invent one, so it fades on the applier's
     /// own timer and leaves nothing behind.
     private var isRevealed: Bool { facts.revealed }

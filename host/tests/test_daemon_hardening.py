@@ -211,7 +211,7 @@ async def test_a_session_that_beats_the_spawn_reply_is_bindable(
                                           "last_event": time.time()}
             return True, "bob", None
 
-        monkeypatch.setattr(dispatch, "spawn", spawn_with_early_session)
+        monkeypatch.setattr(dispatch, "spawn_local", spawn_with_early_session)
         ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
         assert ok, detail
         assert "racer" not in d._dispatch_baseline[card["id"]]

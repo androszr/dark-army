@@ -725,9 +725,12 @@ async def test_running_codex_production_handoff(home, monkeypatch, refinement_ha
         result = await asyncio.to_thread(_run, REPO_SCRIPT, home, port,
                                          {"CODEX_THREAD_ID": CODEX_ID}, CLOSE)
         assert result.returncode == 0 and result.stderr == ""
-        assert len(posts) == 1, result.stdout
-        assert posts[0]["op"] == "close_refinement_terminal"
-        assert posts[0]["pid"] == processes[0].pid
+        # A Codex tab Dark Army did not start is view-only since the VS Code
+        # bridge was removed: the close-out leaves it open and says so, and
+        # nothing is posted anywhere.
+        assert posts == [], result.stdout
+        assert result.stdout.strip().startswith("close-out: terminal left open."), \
+            result.stdout
         assert records[1].session_id in d._codex_records
         kept = store.get(card["id"])
         assert kept["column_name"] == "backlog" and kept["plan_path"] == str(plan)

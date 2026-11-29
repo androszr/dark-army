@@ -14,7 +14,6 @@ and your network is [SECURITY.md](../SECURITY.md).
 | **[Claude Code](https://claude.com/claude-code)** | Required. Codex and Grok are optional CLIs; Dark Army checks all three before Start. See [assistant permissions](cli-permission-modes.md). |
 | **Python 3.11+** | For building only. The system `python3` (3.9) cannot install `pyobjc-core`; the installed app carries its own frozen interpreter. |
 | **Xcode** | Builds the window (`panel/`) and, if you want it, the phone app (`ios/`). |
-| **VS Code** *(optional)* | Jump to a session's terminal, auto-compact, Close terminal and starting cards in the project's window. Without it, *Dark Army's own terminal* starts cards on a terminal Dark Army hosts. |
 
 ## What every launch installs
 
@@ -25,7 +24,6 @@ Launching the app is the whole setup. On every launch it installs or refreshes:
 - **The statusline collector**, where cost and context figures come from. A
   `statusLine` command you already had keeps running: Dark Army chains to it
   and prints its output unchanged.
-- **The VS Code extension** `dark-army.dark-army-ide`.
 - Hook files for Grok (`~/.grok/hooks/dark-army.json`) and Codex
   (`~/.codex/hooks.json`) where those assistants are installed.
 
@@ -41,20 +39,18 @@ cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.tx
 ./build.sh --allow-untagged --install     # build, bundle, install to /Applications
 ```
 
-`build.sh` builds `panel/` with `swift build -c release`, packages the VS Code
-extension, runs `py2app`, assembles the bundle and ad-hoc signs it. Its version
+`build.sh` builds `panel/` with `swift build -c release`, runs `py2app`, assembles the bundle and ad-hoc signs it. Its version
 comes from the `vX.Y.Z` tag on HEAD. The flags, in any order:
 
 | Flag | Effect |
 |---|---|
 | `--install` | Replace `/Applications/Dark Army.app` and stamp the checkout's path into the bundle, which is what enables *Rebuild* under **Advanced**. Without it the app lands in `host/dist/`. |
-| `--allow-untagged` | Build an untagged or dirty checkout. It bypasses the version check only; the panel and extension freshness checks stay strict. |
+| `--allow-untagged` | Build an untagged or dirty checkout. It bypasses the version check only; the panel freshness check stays strict. |
 | `--check-only` | Run the checks and stop before `py2app`. |
-| `--dev` | Warn and carry on without Swift or npm. Never for a release. |
+| `--dev` | Warn and carry on without Swift. Never for a release. |
 
 The build is strict: it refuses a panel that did not compile in this run or is
-older than its sources, and an extension package whose version does not match
-`vscode-extension/package.json`.
+older than its sources.
 
 Running without installing:
 
@@ -99,9 +95,8 @@ sends.
 | | |
 |---|---|
 | `host/dark_army_daemon/` | The daemon: hook intake, session state, transcript stats, history, the board store, the local API |
-| `host/dark_army_menubar/` | The menu-bar app, the animated strip, hook and extension installation |
+| `host/dark_army_menubar/` | The menu-bar app, the animated strip, hook installation |
 | `panel/` | `BobPanel`, the window |
-| `vscode-extension/` | `dark-army-ide`: reveal a session's terminal, type into it, close it |
 | `ios/` | `BobPhone`, the iPhone app and its widget ([ios/README.md](../ios/README.md)) |
 | `relay/` | The sealed mailbox you deploy for the phone away from home ([relay/README.md](../relay/README.md)) |
 | `relay-ws/` | The optional live line beside the mailbox ([relay-ws/README.md](../relay-ws/README.md)) |
@@ -199,9 +194,7 @@ starts by itself when a place frees if *Start queued cards automatically* is on.
 ## Notifications
 
 A banner fires when a session starts waiting on you, or a usage window goes
-critical: at most once per agent per cooldown, and never while that session's
-VS Code window is in front. Clicking the banner opens the window on that agent;
-**Open in Editor** goes to its terminal. macOS hides banner buttons in the
+critical: at most once per agent per cooldown. Clicking the banner opens the window on that agent. macOS hides banner buttons in the
 Banners style; *Open System Settings…* under **Notifications** switches it to
 Alerts.
 
@@ -261,5 +254,5 @@ switch sections.
 | **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Checks*, its own model table and un-enrol. |
 | **Devices** | *Phone access* with *Away access*, *Relay address…* and *Socket link* under it, *Pair a device…*, and per phone its away window, *Answer from the lock screen* and Un-pair, and for the bot its Read and Write access (Off / 1 hour / 6 hours / 24 hours / No timer). |
 | **Security** | Refused knocks on the phone doors and the *Access log…*. |
-| **Advanced** | *Reinstall hooks*, *Reinstall VS Code extension*, *Open log*, the launch line, the build line, *Rebuild* when the app was installed from a checkout, and the **Design system** workshop. |
+| **Advanced** | *Reinstall hooks*, *Open log*, the launch line, the build line, *Rebuild* when the app was installed from a checkout, and the **Design system** workshop. |
 | The sidebar's foot | *Restart*, *Quit* and *Kill switch — stop everything*: every Dark Army process on this Mac, at once, with no clean shutdown ([docs/kill-switch.md](kill-switch.md)). On every section. |

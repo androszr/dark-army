@@ -57,8 +57,8 @@ caching.
 
 The compact line is `CTX_CRIT_PCT` in `host/dark_army_daemon/signals.py`
 (85%). At that line `host/dark_army_daemon/autocompact.py` types `/compact`
-into a session's terminal where Dark Army can type into it — a VS Code
-window with extension 0.1.6+, or a terminal Dark Army hosts — makes one
+into a session's terminal where Dark Army can type into it — a terminal Dark Army
+hosts — makes one
 attempt, and otherwise flags the session to you. Codex is excluded. The long
 form is `docs/session-state-contract.md`, *Auto-compact*.
 

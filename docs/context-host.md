@@ -476,7 +476,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     ever appears in it**. `available` is *stated*, never inferred from an
     empty `enrolled` list. `pending` is the quarantine ledger (`_unenrolled`,
     memory only, `MAX_UNENROLLED` = 16): an entry is kept only when the
-    claimed `cwd` resolves inside an open VS Code window's folder; everything
+    claimed `cwd` resolves inside a known project folder; everything
     else increments a bare integer. `last_seen` is in
     `api_server._CLOCK_FIELDS`.
 
@@ -490,9 +490,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     synced-profile row — Dark Army's own checkout is refused in the row,
     never silently missing).
 
-    **A newcomer sees three steps first** — Enrol a folder → Open it in VS
-    Code → Start a session — above every tab, decided once per opening from
-    `enrollment.checklist` (per-root `editor_observed` / `session_observed`,
+    **A newcomer sees two steps first** — Enrol a folder → Start a session —
+    above every tab, decided once per opening from
+    `enrollment.checklist` (per-root `session_observed`,
     built by `_observe_checklist` on the snapshot executor). In full in
     `docs/first-run-checklist.md`.
 
@@ -512,7 +512,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     sheet.
 
   - **`terminal_title.py`** — the agent's badge on its own VS Code /
-    Terminal tab, an OSC 0 escape written straight at the session's tty.
+    Terminal tab (a tab Dark Army hosts or Terminal.app, or one the person opened), an OSC 0 escape written straight at the session's tty.
     **Two halves, and neither works alone.** First, take the pen away:
     `hooks.set_title_env()` puts `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` in
     the `env` block of `~/.claude/settings.json`, and conservatively adds
@@ -524,9 +524,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     terminal as an agent CLI (`terminal.integrated.tabs.allowAgentCliTitle`),
     and the startup `✳ Claude Code` that would trip it is the write the env
     flag suppresses. **A tab Dark Army itself opened is named the same way, and
-    only this way**: a VS Code terminal created with a fixed `name` never
-    installs the OSC listener, so the extension's `spawnAgent` passes no
-    name and `title_for` composes the launched row's title from the card —
+    only this way**: `title_for` composes the launched row's title from the card —
     the card's title where the row is still `New session`, prefixed with
     the verb its terminal was opened for (`Gid · refine: Mobile cards`,
     `ask:` for a consult, nothing for Start) — so a planning tab and a
@@ -600,8 +598,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `FIRST_RUN_PREFERENCES` is **empty** — nothing else is opted in. The
     statusline collector and the title pen are `main()`'s on every launch,
     and a periodic health check shows the disconnected icon on a dead daemon
-    thread. `launch_report.py` says truthfully what a launch did to hooks,
-    the extension and the login item (`settings["launch"]`);
+    thread. `launch_report.py` says truthfully what a launch did to hooks
+    and the login item (`settings["launch"]`);
     `Notifier.refresh_status` reads the notification permission explicitly
     (`settings["notification_status"]`; only `denied` warns). Both in
     `docs/first-run-checklist.md`.
@@ -627,8 +625,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     Editor**. `Notification Settings…` deep-links to this app's row in
     System Settings.
   - **`build_check.py`** — the build's own decision logic (`panel_freshness`,
-    `vsix_match`, `package_version`, `archive_version`), stdlib only, run by
-    `build.sh` as `python -m dark_army_menubar.build_check panel|vsix`. It
+    `build_manifest`, `release_gate`, `home_path_verdict`), stdlib only, run by
+    `build.sh` as `python -m dark_army_menubar.build_check
+    panel|manifest|release|home`. It
     lives here so py2app freezes it with no `setup.py` change, and imports
     nothing from the runtime. It also **decides the release version**
     (`release`): the git tag is the source of truth, a strict build **refuses**

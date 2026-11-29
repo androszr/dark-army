@@ -1685,11 +1685,6 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-## The VS Code extension
-
-`vscode-extension/package.json` declares no runtime dependencies; the
-extension ships only its own code.
-
 ## Ported source
 
 Code in Dark Army that is a port of another project's work, credited here

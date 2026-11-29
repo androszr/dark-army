@@ -1138,3 +1138,35 @@ def test_the_settings_table_equals_its_golden_copy(name, table):
     golden = json.loads(GOLDEN_HOOKS_CONFIG.read_text(encoding="utf-8"))
     # Lists compare in order, so a group moved within its event fails too.
     assert _with_placeholders(table()) == golden[name]
+
+
+# --- the Terminal launch helper ----------------------------------------------
+
+
+def test_install_launch_script_writes_an_executable_helper_and_skips_when_current(
+        tmp_path, monkeypatch):
+    path = tmp_path / "dark-army-launch"
+    monkeypatch.setattr(hooks, "LAUNCH_SCRIPT_PATH", path)
+    monkeypatch.setattr(hooks, "ensure_state_dir", lambda: tmp_path)
+    hooks.install_launch_script()
+    assert path.read_text() == hooks.LAUNCH_SCRIPT
+    assert stat.S_IMODE(path.stat().st_mode) == 0o755
+    written = path.stat().st_mtime_ns
+    hooks.install_launch_script()
+    assert path.stat().st_mtime_ns == written
+    path.write_text("stale")
+    hooks.install_launch_script()
+    assert path.read_text() == hooks.LAUNCH_SCRIPT
+
+
+def test_the_launch_script_lives_beside_the_notify_script():
+    from dark_army_daemon import paths
+    assert paths.LAUNCH_SCRIPT_PATH.parent == paths.NOTIFY_SCRIPT_PATH.parent
+    assert paths.LAUNCH_SCRIPT_PATH.name == "dark-army-launch"
+    assert paths.LAUNCH_SPOOL_DIR.name == "launch"
+
+
+def test_the_app_installs_the_launch_helper_with_the_other_scripts():
+    import inspect
+    from dark_army_menubar import app
+    assert "hooks.install_launch_script()" in inspect.getsource(app._write_hook_scripts)

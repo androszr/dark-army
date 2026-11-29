@@ -11,7 +11,7 @@
 </p>
 
 **Mission control for your coding agents.** Dark Army puts the Claude Code,
-Codex and Grok sessions you run — in VS Code or its own terminal — on one
+Codex and Grok sessions you run — in its own terminal or Terminal.app — on one
 board, named, counted and answered: who is working, who needs you, what it
 cost, and a card that turns an idea into a running agent.
 
@@ -73,28 +73,25 @@ picture when you are away from the desk.
    **You'll see:** `/Applications/Dark Army.app`.
 
 2. **Open it.** Dark Army installs its Claude Code hooks, the statusline
-   collector and its VS Code extension (`dark-army.dark-army-ide`) by itself,
+   collector by itself,
    and turns on launch at login. Click the face in the menu bar (either
    button) to open the window. **You'll see:** a resting face in the menu bar,
-   and the window with a three-step checklist at the top of its rail.
+   and the window with a two-step checklist at the top of its rail.
 
-   <img src="docs/images/first-run.png" alt="The three-step checklist a new user sees first." width="584">
+   <img src="docs/images/first-run.png" alt="The checklist a new user sees first." width="584">
 
 3. **Enrol a project.** Press *Enrol a folder…* in the checklist and pick a
    project folder. Dark Army writes a small private key file into it
    (`.dark-army/key`, git-ignored) and watches nothing outside the
-   folders you enrol. **You'll see:** step one ticked, *Open it in VS Code*
+   folders you enrol. **You'll see:** step one ticked, *Start a session*
    next.
 
-4. **Open it in VS Code.** Open that folder in a VS Code window.
-   **You'll see:** step two ticked.
-
-5. **Start a Claude Code session there.** Open a terminal in that folder and
+4. **Start a Claude Code session there.** Open a terminal in that folder and
    run `claude`; no prompt is needed. **You'll see:** its row under the
    project's tab on **Agents**, and the strip's working count go up while it
    runs.
 
-6. **Your first "needs you".** Give the session something that makes it ask
+5. **Your first "needs you".** Give the session something that makes it ask
    you a question. **You'll see:** a red count on the strip, a banner (allow
    notifications when macOS asks), and an *answer* entry on **Inbox**. Press
    the entry and pick one of its answers.
@@ -169,8 +166,9 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
 - **Grok and Codex.** Install their CLIs and their sessions appear beside
   Claude's. Codex rows can be watched and jumped to, and do less than
   Claude's: the full list is in [docs/reference.md](docs/reference.md).
-- **No VS Code.** Settings → **Board** → *Dark Army's own terminal* starts
-  cards on a terminal Dark Army hosts itself, shown in the window.
+- **Where cards run.** Settings → **Board** → *Where Start opens its terminal*
+  picks Dark Army's own terminal (hosted, shown in the window) or a Terminal.app
+  window.
 - **Mission Control.** The **Comm** tab is a standing chief-of-staff session
   you can ask about the whole board.
 - **Auto-compact.** Settings → **Sessions** → *Compact full sessions* types
@@ -212,9 +210,10 @@ while Dark Army is not running, events are dropped.
 **Costs and context are blank.** Those come from Claude Code's statusline,
 installed on every launch; *Restart* at the foot of the Settings sidebar puts it back.
 
-**Jump, auto-compact or Close terminal do nothing.** They need the VS Code
-extension: Settings → **Advanced** → *Reinstall VS Code extension*, then
-reload the VS Code window.
+**Jump, auto-compact or Close terminal do nothing.** They work on sessions Dark
+Army started in its own terminal (and Jump and Close on a Terminal.app window
+it opened). A session you started by hand in another app, such as VS Code, is
+shown but view-only.
 
 **It will not quit.** *Kill switch — stop everything* at the foot of the Settings sidebar stops every
 Dark Army process at once.
@@ -230,7 +229,7 @@ rm -f ~/Library/LaunchAgents/com.dark-army.menubar.plist
 rm -rf ~/.dark-army                    # state, history, the hook scripts
 rm -f ~/.bob-companion                 # on an upgraded Mac: the old name, a link
 rm -rf ~/Library/Logs/DarkArmy         # the log
-code --uninstall-extension dark-army.dark-army-ide
+code --uninstall-extension dark-army.dark-army-ide    # only if an older build installed it
 claude mcp remove -s user dark-army    # only if you turned the channel on
 claude mcp remove -s user bob          # its legacy name, same condition
 ```

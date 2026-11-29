@@ -1,11 +1,11 @@
 # host/tests/test_first_run_walkthrough.py
 """The first-run replay, run by the suite: `tools/first_run_walkthrough.py`.
 
-A newcomer's first launch, in a throwaway home with no real VS Code: the
+A newcomer's first launch, in a throwaway home with no editor involved: the
 hook script is installed, a headless daemon starts on spare ports, a folder
-is enrolled, the editor extension's lock appears and a `SessionStart` goes
+is enrolled and a `SessionStart` goes
 through the *installed* hook script under the system Python. The checklist's
-two facts must go false/false → true/false → true/true, and enrolment must
+session fact must go false → true, and enrolment must
 have written the key folder under its Dark Army name only.
 
 **Run as a subprocess, never in-process.** Every state path Dark Army has
@@ -52,18 +52,6 @@ def _free_port() -> int:
     return free_port()
 
 
-def _real_ide_locks() -> dict:
-    """The real home's editor locks, by name → bytes. Read from the password
-    database's home: pytest may have moved `HOME`."""
-    ide = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".dark-army" / "ide"
-    out = {}
-    for lock in ide.glob("*.lock"):
-        try:
-            out[lock.name] = lock.read_bytes()
-        except OSError:
-            pass
-    return out
-
 
 @pytest.fixture
 def short_home():
@@ -76,8 +64,7 @@ def short_home():
 
 @pytest.mark.skipif(not _system_python_runs(),
                     reason=f"{SYSTEM_PYTHON} cannot run (no Command Line Tools)")
-def test_a_first_launch_replay_ticks_both_facts_in_order(short_home):
-    before = _real_ide_locks()
+def test_a_first_launch_replay_ticks_the_session_fact(short_home):
     env = dict(os.environ)
     env.pop("PYTEST_CURRENT_TEST", None)
     api_port, hook_port = _free_port(), _free_port()
@@ -97,7 +84,7 @@ def test_a_first_launch_replay_ticks_both_facts_in_order(short_home):
     assert done.returncode == 0
     evidence = json.loads(next(line for line in reversed(lines) if line.startswith("{")))
 
-    assert evidence["facts"] == [[False, False], [True, False], [True, True]]
+    assert evidence["facts"] == [False, True]
     assert evidence["own_checkout"] is False
     assert evidence["key_dir"] == ".dark-army"
     assert evidence["legacy_key_dir_present"] is False
@@ -116,12 +103,6 @@ def test_a_first_launch_replay_ticks_both_facts_in_order(short_home):
     assert evidence["state_dir"] == os.path.join(short_home, ".dark-army")
     assert evidence["daemon_stopped"] is True
 
-    # Nothing reached the real home: no lock written by the replay there
-    # (a real VS Code window opening meanwhile is not the replay's).
-    gained = {name: body for name, body in _real_ide_locks().items()
-              if before.get(name) != body}
-    assert not [name for name, body in gained.items()
-                if b'"replay"' in body or short_home.encode() in body]
     # And the home is the tool's to remove.
     assert not os.path.exists(short_home)
 

@@ -118,7 +118,6 @@ WORDS: dict = {
 TYPING_SITES = frozenset({
     "_reply_to_session_now",
     "_reply_native_codex",
-    "_reply_shared_codex",
     "_reply_by_typing",
     "_wrap_up_session_now",
     "_low_priority_session_now",

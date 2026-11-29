@@ -1,6 +1,7 @@
 """Dark Army compacting a full session instead of interrupting about it."""
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import alerts, autocompact
 
 
@@ -186,7 +187,8 @@ def _snapshot(signals, provider="claude", sid="s1", pid=4242):
 
 def _daemon_reachable(monkeypatch, reachable=True):
     from dark_army_daemon.daemon import BobDaemon
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     monkeypatch.setattr(vr, "can_send_text", lambda pid, tty="": reachable)
     daemon = BobDaemon(headless=True)
@@ -231,8 +233,7 @@ def test_the_daemon_types_the_command_into_the_terminal(monkeypatch):
         sent.append((pid, text))
         return {"matched": True, "sent": True, "terminalName": "zsh"}
 
-    monkeypatch.setattr(
-        "dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     daemon._decide_auto_compacts(_snapshot([ctx_signal()]))
     asyncio.run(daemon._flush_auto_compacts())
     # Ctrl-U first: the input line may hold a half-typed draft, and
@@ -251,8 +252,7 @@ def test_a_grok_flush_sends_the_same_slash_command(monkeypatch):
         sent.append((pid, text))
         return {"matched": True, "sent": True}
 
-    monkeypatch.setattr(
-        "dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     daemon._decide_auto_compacts(_snapshot([ctx_signal()], provider="grok"))
     asyncio.run(daemon._flush_auto_compacts())
     # Ctrl-U first: the input line may hold a half-typed draft, and
@@ -268,8 +268,7 @@ def test_a_push_that_does_not_land_re_arms_the_banner_next_tick(monkeypatch):
     async def _send(pid, tty, text, newline=True):
         return None
 
-    monkeypatch.setattr(
-        "dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     daemon._decide_auto_compacts(_snapshot([ctx_signal()]))
     asyncio.run(daemon._flush_auto_compacts())
     signals = [ctx_signal()]
@@ -317,8 +316,7 @@ def test_a_session_on_a_permission_prompt_is_not_compacted(monkeypatch):
         sent.append((pid, text))
         return {"matched": True, "sent": True}
 
-    monkeypatch.setattr(
-        "dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     daemon._decide_auto_compacts(_snapshot([ctx_signal()]))
     monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {"s1": {}})
     asyncio.run(daemon._flush_auto_compacts())
@@ -359,7 +357,7 @@ def test_codex_never_probed_or_marked_even_with_old_episode(monkeypatch, identit
     daemon._autocompact = autocompact.AutoCompactPolicy()
     daemon._autocompact.consider('s1', [ctx_signal()], 91, True, 0)
     probes = []
-    monkeypatch.setattr('dark_army_daemon.vscode_reveal.can_send_text', lambda pid: probes.append(pid) or True)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "can_send_text", lambda pid: probes.append(pid) or True)
     snap = _snapshot([ctx_signal()], provider='codex', pid=pid)
     snap['running'][0].update(can_type=False, match_kind=identity)
     daemon._decide_auto_compacts(snap)
@@ -382,7 +380,7 @@ def test_stale_codex_compact_queue_never_sends_and_rearms(monkeypatch, queue, lo
     sends, refreshes = [], []
     async def send(*args, **kwargs):
         sends.append(args)
-    monkeypatch.setattr('dark_army_daemon.vscode_reveal.send_text', send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", send)
     monkeypatch.setattr(daemon, '_schedule_agents_push', lambda: refreshes.append(True))
     asyncio.run(daemon._flush_auto_compacts())
     assert sends == [] and refreshes
@@ -396,10 +394,11 @@ def test_stale_codex_compact_queue_never_sends_and_rearms(monkeypatch, queue, lo
 async def test_codex_navigation_proof_does_not_deliver_compact(tmp_path, monkeypatch):
     from tests.test_agents_poll import _navigation_daemon
     from unittest.mock import AsyncMock
-    from dark_army_daemon import vscode_reveal
+    from tests.typing_seam import foreign_terminal
+    term = foreign_terminal(monkeypatch)
     daemon, roots, _processes = _navigation_daemon(tmp_path, monkeypatch)
     send = AsyncMock()
-    monkeypatch.setattr(vscode_reveal, "send_text", send)
+    monkeypatch.setattr(term, "send_text", send)
     daemon._compact_queue = [(roots[0].session_id, 701, "codex")]
     await daemon._flush_auto_compacts()
     send.assert_not_called()

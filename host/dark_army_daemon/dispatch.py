@@ -12,7 +12,7 @@ Six properties, each with the specific thing it stops:
 * **Only a deliberate human gesture puts work in front of this** — Start, the
   drop into **In progress**, or an enqueue made by one of those; the drain
   replays an enqueue a person made, re-guarded in full at the instant it
-  fires. The only caller of `spawn` is still `BobDaemon.dispatch_card`, and
+  fires. The only caller of the spawners is still `BobDaemon.dispatch_card`, and
   the only callers of *that* are the board's Start button, the drop of a card
   into In progress (a drag somebody has to pick up, carry and release, which
   is why it stands in for the old arm-then-confirm), and
@@ -49,12 +49,11 @@ Six properties, each with the specific thing it stops:
   has since moved.
 
 * **It refuses a directory that is not a known project.** The caller supplies
-  `roots` — the folders of every open VS Code window (`workspace.windows()`)
+  `roots` — the enrolled project folders
   unioned with the cwd of every live session, each realpath'd — and the card's
-  root must be an exact member and an existing directory. `workspace.py` is this
-  app's definition of a project and it is reused rather than re-derived. A card
-  whose window has since closed is refused in words, recoverable by opening it,
-  which is also the only place the session could usefully appear. A card's
+  root must be an exact member and an existing directory. A card whose
+  project has since been un-enrolled is refused in words, recoverable by
+  enrolling it again. A card's
   worktree (`<root>/.worktrees/card-<id8>`, `docs/card-worktrees.md`) is
   derived from that root at the moment of spawn, never a root of its own:
   the guard still tests the card's `root`, and only the terminal's `cwd` moves.
@@ -62,10 +61,13 @@ Six properties, each with the specific thing it stops:
 * **argv only, and the prompt never touches a shell.** The executable comes from
   `_EXECUTABLES`, a fixed allowlist; the card contributes exactly one element,
   the prompt. Nothing is joined, quoted, interpolated, or handed to `/bin/sh` at
-  any point — there is no `subprocess` in this file at all. The extension is
-  given `{shellPath, shellArgs, cwd}` and calls `window.createTerminal`, which
-  spawns the argv directly. The prompt is **untrusted**: an agent may have
-  written it through the channel's card tool.
+  any point — there is no `subprocess` in this file at all. Dark Army's own pty
+  host spawns the argv directly. The prompt is **untrusted**: an agent may have
+  written it through the channel's card tool. The Terminal app launcher
+  (`spawn_terminal_app`) keeps the property: Terminal can only run a shell
+  string, so the shell is handed a **constant template and a sixteen-hex-digit
+  token** and never an argv element; the argv waits in a one-time spool file
+  that a stdlib helper reads and `execve`s (`docs/terminal-launchers.md`).
 
 * **And the prompt is refused if the CLI's own parser would read it as
   something other than a prompt.** "No shell" is true and it is *not* enough —
@@ -136,6 +138,7 @@ from __future__ import annotations
 #   give a dispatched session a capability a hand-started one does not have, on
 #   Dark Army's initiative. A dispatched session is an ordinary session.
 
+import asyncio
 import logging
 import os
 import re
@@ -143,7 +146,8 @@ import shutil
 import time
 from typing import Iterable, Optional
 
-from . import agents_poll, channel_server, grok_leader, origin, ptyhost, vscode_reveal
+from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
+               terminal_app)
 
 logger = logging.getLogger("dark-army.dispatch")
 
@@ -395,9 +399,8 @@ def argv_for(tool: str, executable: str, prompt: str, model: str = "",
              effort: str = "") -> list:
     """The exact argv. The prompt is always the **last** element, verbatim.
 
-    No quoting, no escaping, no substitution: `execve` takes an array and VS
-    Code's `createTerminal({shellPath, shellArgs})` passes one, so a shell never
-    sees this string and there is nothing for a metacharacter in it to mean.
+    No quoting, no escaping, no substitution: `execve` takes an array and the
+    pty host passes one, so a shell never sees this string and there is nothing for a metacharacter in it to mean.
 
     What *does* still read it is the CLI's own argument parser, which is why
     codex gets a `--` in front of the prompt and why `guard()` refuses the two
@@ -520,15 +523,6 @@ PROJECT_BUSY_REFUSAL = "another card in this project is already starting"
 WORKTREE_PREPARING_REFUSAL = ("Dark Army is still preparing this card's own "
                               "branch and folder — it starts by itself when "
                               "that is done")
-#: The window that owns the project runs a Dark Army extension too old to
-#: open a terminal in a subfolder (`vscode_reveal.SUBFOLDER_SPAWN_MIN_VERSION`).
-#: A refusal and never a fallback: starting in the main checkout instead would
-#: switch isolation off without anybody choosing it. Not transient.
-WORKTREE_WINDOW_REFUSAL = ("this project's VS Code window has an older Dark "
-                           "Army extension that cannot open a terminal in the "
-                           "card's own folder — reload the window, or switch "
-                           "card isolation off for this project")
-
 _TRANSIENT_REFUSALS = frozenset(
     {COOLDOWN_REFUSAL, MACHINE_BUSY_REFUSAL, PROJECT_BUSY_REFUSAL,
      WORKTREE_PREPARING_REFUSAL})
@@ -588,7 +582,7 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
     # but unlike the prompt it can only ever be one of the handful of fixed
     # strings Dark Army ships in `MODELS` — so the allowlist *is* the whole check,
     # and no shell is involved anywhere on the path (`argv_for` →
-    # `vscode_reveal.spawn_agent` → `createTerminal`, argv only). Empty means
+    # the pty host, argv only). Empty means
     # Default and is always legal, including on an older row with no `model`
     # key at all.
     model = str(card.get("model") or "")
@@ -626,7 +620,7 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
         return False, "this card does not say which folder to work in"
     known = {normalise_root(r) for r in roots}
     if root not in known:
-        return False, "no open window for that project"
+        return False, "that project is not enrolled with Dark Army"
     if not os.path.isdir(root):
         return False, "that project folder is not there any more"
     return True, ""
@@ -720,7 +714,7 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
     `is_transient` classifies them without knowing this verb exists.
 
     `roots` is the offer set the caller resolved (the enrolment ledger — an
-    ad-hoc terminal is always Dark Army's own pty, which needs no editor window),
+    ad-hoc terminal is Dark Army's own pty or a Terminal window, neither needing anything else),
     and `project` is the label this launch will occupy for the one-per-project
     bound. The order is deliberate: the cheap shape checks, then the three
     time-and-place bounds, then the folder — so somebody pressing twice hears
@@ -1134,7 +1128,7 @@ def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
         return False, "this card does not say which folder to work in"
     known = {normalise_root(r) for r in roots}
     if root not in known:
-        return False, "no open window for that project"
+        return False, "that project is not enrolled with Dark Army"
     if not os.path.isdir(root):
         return False, "that project folder is not there any more"
     return True, ""
@@ -1229,7 +1223,7 @@ def helper_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
         return False, "this card does not say which folder to work in"
     known = {normalise_root(r) for r in roots}
     if root not in known:
-        return False, "no open window for that project"
+        return False, "that project is not enrolled with Dark Army"
     if not os.path.isdir(root):
         return False, "that project folder is not there any more"
     return True, ""
@@ -1370,81 +1364,28 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     return "\n".join(parts)
 
 
-async def spawn(root: str, argv: list, name: str, *, stamp: str = "",
-                cwd: str = "") -> tuple:
-    """Ask the one VS Code window that owns `root` to open a terminal running
-    `argv`. `(ok, detail, shell_pid_or_None)`.
-
-    `stamp` is `origin.stamp(...)`: the note the new session carries so its row
-    can say what started it, put in the terminal's environment at the moment it
-    opens rather than reverse-engineered from a transcript afterwards. It is
-    **attribution, not authorisation** — see `origin.py`'s docstring for the
-    forgery limit. An empty stamp sends the environment payload this function
-    always sent, byte for byte.
-
-    No subprocess is started here and that is the design, not an implementation
-    detail: VS Code is the parent of the agent process, which is what makes the
-    result a real terminal somebody can type into — and what makes it a session
-    with hooks, a transcript and a tab, rather than a headless child of the
-    daemon that Dark Army could see but nobody could use.
-
-    The third element is the terminal's shell pid — the receipt the bind uses
-    to prove a session came out of this exact terminal. Extensions from 0.1.10
-    report it (`shellPid`); an older window omits the key, and absence is a
-    *fallback* for the bind, never a spawn failure — `SPAWN_MIN_VERSION`
-    deliberately stays where it is.
-
-    `cwd` is the folder the terminal opens in — a card's worktree under
-    `<root>/.worktrees/` (`docs/card-worktrees.md`) — and `root` when empty,
-    which sends exactly the request this function always sent. The window is
-    still the one that owns `root`: the worktree is derived from the root,
-    never a root of its own (property 4).
-    """
-    if not argv:
-        return False, "nothing to start", None
-    extra = {"cwd": cwd} if cwd and cwd != root else {}
-    reply = await vscode_reveal.spawn_agent(
-        root, argv, name,
-        env_extra=({origin.ENV_VAR: stamp} if stamp else None), **extra)
-    if reply is None:
-        return False, ("no VS Code window could start it — open the project, or "
-                       "reload the window if its Dark Army extension is older than "
-                       f"{'.'.join(str(p) for p in vscode_reveal.SPAWN_MIN_VERSION)}"
-                       ), None
-    if not reply.get("spawned"):
-        detail = str(reply.get("error") or "the window refused to start it")
-        return False, detail, None
-    try:
-        shell_pid = int(reply.get("shellPid") or 0) or None
-    except (TypeError, ValueError):
-        shell_pid = None
-    return True, str(reply.get("terminalName") or "started"), shell_pid
-
-
 async def spawn_local(root: str, argv: list, name: str, *,
                       stamp: str = "", cwd: str = "") -> tuple:
-    """`spawn`'s sibling: run `argv` on a terminal Dark Army itself owns
-    (`ptyhost`), with `cwd=root`. The same `(ok, detail, pid)` triple, so
-    the caller is shape-compatible — except that the third element is the
-    child's **own** pid rather than a terminal shell's, which is what lets
-    the bind be an identity rather than a descent proof.
+    """Run `argv` on a terminal Dark Army itself owns (`ptyhost`), with
+    `cwd=root`. Returns `(ok, detail, pid)`; the third element is the child's
+    **own** pid, which is what lets the bind be an identity rather than a
+    descent proof.
 
-    Chosen by `_dispatch_card_locked` when the `board_own_terminal`
-    preference is on, or when a press sent `own_terminal` (a card with no
-    connected terminal asking to spawn one here), and by
-    `_refine_card_locked` on the preference alone — Refine has no per-press
-    HERE. Nothing here starts a process: the host does, and `argv_for` /
+    The default launcher, chosen by `spawner` for `own` and for any name it does
+    not know (`"editor"` from an older preference included), and used by
+    `_refine_card_locked`, which has no per-press HERE. Nothing here starts a process: the host does, and `argv_for` /
     `guard()` / `_ARGV` / `MODELS` have already run, so every refusal above
     still applies on this path.
 
-    `stamp` is `spawn`'s, and lands the same way: `origin.env_with` builds the
+    `stamp` is `origin.stamp(...)`, the note the new session carries so its row can say what started it; it lands as: `origin.env_with` builds the
     child's environment from this process's own, plus the one variable. It is
     attribution, not authorisation (`origin.py`). An empty stamp passes no
     `env` at all, so an unstamped local spawn is the call this function always
     made — which also keeps it working against a persistent broker too old to
     know the field.
 
-    `cwd` is `spawn`'s: the card's worktree, or `root` when empty — so an
+    `cwd` is the card's worktree under `<root>/.worktrees/`
+    (`docs/card-worktrees.md`), or `root` when empty — so an
     isolation-off or non-git start is the call this function always made.
     """
     if not argv:
@@ -1457,6 +1398,68 @@ async def spawn_local(root: str, argv: list, name: str, *,
         return await host.start(where, argv, name,
                                 env=origin.env_with(os.environ, stamp))
     return await host.start(where, argv, name)
+
+
+#: Where a started card's terminal opens. `own` is Dark Army's own pty
+#: (`spawn_local`), `terminal` is an ordinary macOS Terminal window
+#: (`spawn_terminal_app`). A stored `"editor"` (the retired VS Code launcher)
+#: is read as `own`. A later Ghostty or
+#: iTerm2 launcher plugs in here and in `spawner`.
+LAUNCHERS = ("own", "terminal")
+
+LAUNCHER_REFUSAL = "Dark Army does not know that place to open a terminal"
+
+
+def spawner(launcher: str):
+    """The spawn coroutine for one launcher; an unknown name (the retired
+    `"editor"` included) is Dark Army's own terminal, never a refusal that
+    blocks a Start."""
+    if launcher == "terminal":
+        return spawn_terminal_app
+    return spawn_local
+
+
+async def spawn_terminal_app(root: str, argv: list, name: str, *,
+                             stamp: str = "", cwd: str = "") -> tuple:
+    """Run `argv` in a new Terminal.app window, or
+    in a new tab of the window where `root` is already open.
+    The same `(ok, detail, pid)` triple; the third element is the receipt the
+    launch helper wrote, which is the agent's own pid (the helper `execve`s
+    it), so `_pid_descends(pid, pid)` proves the bind. `None` is the
+    no-receipt fallback, never a refusal.
+
+    Property 5 holds: Terminal receives `terminal_app.TERMINAL_APP_COMMAND`
+    with a token and nothing else. The argv, cwd and stamp go in a 0600
+    one-time spool file.
+    """
+    if not argv:
+        return False, "nothing to start", None
+    loop = asyncio.get_running_loop()
+    try:
+        token = await loop.run_in_executor(
+            None, terminal_app.write_spool, list(argv), cwd or root, stamp)
+    except OSError as exc:
+        return False, f"could not prepare the Terminal launch: {exc}", None
+    # The project's Terminal window, if one is open: the card opens as a new
+    # tab there instead of a window of its own (`terminal_app.open_script`).
+    try:
+        host_ttys = await loop.run_in_executor(
+            None, terminal_app.project_ttys, root)
+    except Exception:
+        logger.debug("could not list the project's terminals", exc_info=True)
+        host_ttys = []
+    started = time.monotonic()
+    ok, detail = await terminal_app.open_window(token, host_ttys)
+    if not ok:
+        await loop.run_in_executor(None, terminal_app.discard_spool, token)
+        return False, detail, None
+    pid = await terminal_app.await_receipt(token)
+    if pid is None:
+        logger.info("%s", terminal_app.TERMINAL_APP_NO_RECEIPT_NOTE)
+    else:
+        logger.info("terminal launch receipt after %.1fs",
+                    time.monotonic() - started)
+    return True, str(name or "started"), pid
 
 
 AREA_BLOCK_HEAD = "\n\nArea: "

@@ -1703,7 +1703,7 @@ def test_a_pending_close_survives_the_done_window(tmp_path):
 
 
 def _parallel_project(tmp_path, daemon, monkeypatch, opened):
-    """A real project root with `dispatch.spawn` stubbed to record names."""
+    """A real project root with `dispatch.spawn_local` stubbed to record names."""
     root = tmp_path / "proj"
     root.mkdir()
     monkeypatch.setattr(daemon, "_known_project_roots",
@@ -1715,7 +1715,7 @@ def _parallel_project(tmp_path, daemon, monkeypatch, opened):
         opened.append(name)
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     return root
 
 
@@ -2006,7 +2006,7 @@ async def test_the_drains_replay_stays_silent(tmp_path, monkeypatch):
 
 
 def _parallel_two_projects(tmp_path, daemon, monkeypatch, opened):
-    """Two real project roots, `dispatch.spawn` stubbed. Returns both."""
+    """Two real project roots, `dispatch.spawn_local` stubbed. Returns both."""
     one = tmp_path / "one"
     two = tmp_path / "two"
     one.mkdir()
@@ -2020,7 +2020,7 @@ def _parallel_two_projects(tmp_path, daemon, monkeypatch, opened):
         opened.append(name)
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     return one, two
 
 
@@ -2451,42 +2451,19 @@ async def test_an_unkeyed_message_naming_an_enrolled_session_does_not_forget_it(
     assert "live" in d._session_states
 
 
-def test_note_unenrolled_only_keeps_a_corroborated_folder(enforce_enrolment,
-                                                          tmp_path,
-                                                          monkeypatch):
-    """The claimed cwd arrived on a socket that authenticates nothing. Without
-    corroboration a forged message could put an arbitrary path in front of
+def test_note_unenrolled_names_no_claimed_folder(enforce_enrolment, tmp_path):
+    """The claimed cwd arrived on a socket that authenticates nothing, and no
+    local read corroborates it now that there is no editor window to vouch
+    for it: a forged message must never put an arbitrary path in front of
     somebody, with an Enrol button beside it that writes a key into it."""
-    from dark_army_daemon import daemon as dmod
-    real = tmp_path / "open-window"
+    real = tmp_path / "a-real-folder"
     real.mkdir()
-    monkeypatch.setattr(dmod.workspace, "windows",
-                        lambda force=False: (
-                            dmod.workspace.Window("w", (str(real),)),))
     d = BobDaemon()
     d._note_unenrolled({"cwd": "/etc/definitely-not-open"})
-    assert d._unenrolled == {}
-    assert d._unenrolled_other == 1
-
     d._note_unenrolled({"cwd": str(real / "src")})
-    assert list(d._unenrolled) == [os.path.realpath(str(real))]
-    assert d._unenrolled[os.path.realpath(str(real))]["count"] == 1
-
-
-def test_note_unenrolled_is_bounded(enforce_enrolment, tmp_path, monkeypatch):
-    from dark_army_daemon import daemon as dmod
-    folders = []
-    for i in range(dmod.MAX_UNENROLLED + 4):
-        f = tmp_path / f"w{i}"
-        f.mkdir()
-        folders.append(str(f))
-    monkeypatch.setattr(dmod.workspace, "windows",
-                        lambda force=False: (
-                            dmod.workspace.Window("w", tuple(folders)),))
-    d = BobDaemon()
-    for i, folder in enumerate(folders):
-        d._note_unenrolled({"cwd": folder})
-    assert len(d._unenrolled) == dmod.MAX_UNENROLLED
+    assert d._unenrolled == {}
+    assert d._unenrolled_other == 2
+    assert d.enrollment_snapshot()["pending"] == []
 
 
 def test_the_enrolment_snapshot_carries_no_key_or_digest(enforce_enrolment,
@@ -2551,41 +2528,14 @@ def test_the_stub_sweep_keeps_a_row_with_no_folder_yet(enforce_enrolment,
 
 
 def test_an_enrolled_folder_is_never_listed_as_turned_away(enforce_enrolment,
-                                                           tmp_path,
-                                                           monkeypatch):
+                                                           tmp_path):
     """A refusal from an enrolled folder is a stale client — a channel process
-    still running the copy it launched with — not an unenrolled project. Listing
-    it would put "Dark Army is ignoring it" beside that project's own live rows, with
-    an Enrol button that does nothing."""
-    from dark_army_daemon import daemon as dmod
-    from dark_army_daemon import enrollment
+    still running the copy it launched with — not an unenrolled project."""
     root, _key = _enrol(tmp_path)
-    monkeypatch.setattr(dmod.workspace, "windows",
-                        lambda force=False: (
-                            dmod.workspace.Window("w", (root,)),))
     d = BobDaemon()
     d._note_unenrolled({"cwd": root})
     assert d._unenrolled == {}
     assert d._unenrolled_other == 1
-    assert d.enrollment_snapshot()["pending"] == []
-
-
-def test_enrolling_clears_a_folder_from_pending_on_the_next_frame(
-        enforce_enrolment, tmp_path, monkeypatch):
-    """Recorded before enrolment, gone after it — without waiting for a
-    memory-only entry to age out of a list nothing prunes on enrolment."""
-    from dark_army_daemon import daemon as dmod
-    from dark_army_daemon import enrollment
-    later = tmp_path / "later"
-    later.mkdir()
-    real = os.path.realpath(str(later))
-    monkeypatch.setattr(dmod.workspace, "windows",
-                        lambda force=False: (
-                            dmod.workspace.Window("w", (real,)),))
-    d = BobDaemon()
-    d._note_unenrolled({"cwd": real})
-    assert [p["root"] for p in d.enrollment_snapshot()["pending"]] == [real]
-    assert enrollment.enroll(real)[0]
     assert d.enrollment_snapshot()["pending"] == []
 
 
@@ -2625,7 +2575,7 @@ def _argv_recording_project(tmp_path, daemon, monkeypatch, seen):
         seen.append(list(argv))
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     return root
 
 

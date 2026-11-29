@@ -1360,6 +1360,9 @@ struct Board: Decodable, Equatable {
     /// the snapshot, not the ⋯ menu: START HERE is drawn only while this is
     /// off, so the two buttons cannot do the same thing.
     var ownTerminalEnabled = false
+    /// Where the next Start opens its terminal — "editor", "own" or
+    /// "terminal" — as the daemon resolved it. Empty is an older daemon.
+    var launcher = ""
     var available = false
     /// The assistants Dark Army can actually start, in the daemon's own words.
     var tools: [String] = []
@@ -1397,11 +1400,14 @@ struct Board: Decodable, Equatable {
         model == "gpt-6-astra" ? "Astra 6" : model
     }
 
-    /// Every open VS Code window as name + folder, which is the same list the
+    /// Every open project (an enrolled folder with a live session) as name + folder, which is the same list the
     /// dispatch guard checks a card's root against. Offered rather than typed:
     /// a folder Dark Army does not recognise is refused at the moment somebody
     /// presses Start, which is the worst place to learn it was wrong.
     var projects: [BoardProject] = []
+    /// The enrolled projects not on the strip: what its + offers
+    /// (`addable_projects`). Absent from an older daemon, so no + menu.
+    var addableProjects: [BoardProject] = []
     /// Whether Dark Army will start the head of a project's queue by itself. Drives
     /// a queued card's *wording*, not a button: "Dark Army will start it when the
     /// files are free" against "press Start when the files are free".
@@ -1565,8 +1571,20 @@ struct Board: Decodable, Equatable {
         }
     }
 
-    /// The project switches' names: only the projects with an open VS Code
-    /// window right now (the daemon's `projects`), unique, non-empty, sorted.
+    /// The folder behind each strip name, for the chip's ×: the first root
+    /// the daemon's `projects` gives that name.
+    var openProjectRoots: [String: String] {
+        var out: [String: String] = [:]
+        for project in projects where !project.name.isEmpty && !project.root.isEmpty
+            && out[project.name] == nil {
+            out[project.name] = project.root
+        }
+        return out
+    }
+
+    /// The project switches' names: the projects the person added with +
+    /// or a live session works in, minus the ones they removed with × (the
+    /// daemon's `projects`), unique, non-empty, sorted.
     /// A project whose window closed drops off the strip even while its cards
     /// stay on the board under ALL; a stale tick is still drawn by
     /// `projectFilterItems`, so it can be cleared.
@@ -1583,11 +1601,13 @@ struct Board: Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case cards, counts, available, tools, installed, models, efforts, projects
+        case addableProjects = "addable_projects"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
         case generatedAt = "generated_at"
         case dispatchEnabled = "dispatch_enabled"
         case ownTerminalEnabled = "own_terminal_enabled"
+        case launcher
         case autostartEnabled = "autostart_enabled"
         case parallelLimit = "parallel_limit"
         case parallelOverrides = "parallel_overrides"
@@ -1608,6 +1628,7 @@ struct Board: Decodable, Equatable {
         doneViewToken = c.value(.doneViewToken, "")
         dispatchEnabled = c.value(.dispatchEnabled, false)
         ownTerminalEnabled = c.value(.ownTerminalEnabled, false)
+        launcher = c.value(.launcher, "")
         autostartEnabled = c.value(.autostartEnabled, false)
         // Tolerant helper *and* a floor: absent is an older daemon, and a
         // zero is a denominator no readout may draw.
@@ -1620,6 +1641,7 @@ struct Board: Decodable, Equatable {
         models = c.value(.models, [:])
         efforts = c.value(.efforts, [:])
         projects = c.value(.projects, [])
+        addableProjects = c.value(.addableProjects, [])
     }
 
     init() {}
@@ -1634,6 +1656,7 @@ struct Board: Decodable, Equatable {
 struct BoardChrome: Equatable {
     var dispatchEnabled = false
     var ownTerminalEnabled = false
+    var launcher = ""
     var autostartEnabled = false
     var tools: [String] = []
     var installed: [String: Bool] = [:]
@@ -1641,13 +1664,14 @@ struct BoardChrome: Equatable {
     init(_ board: Board) {
         dispatchEnabled = board.dispatchEnabled
         ownTerminalEnabled = board.ownTerminalEnabled
+        launcher = board.launcher
         autostartEnabled = board.autostartEnabled
         tools = board.tools
         installed = board.installed
     }
 }
 
-/// One open VS Code window: what to call it, and the folder a card filed against
+/// One open project: what to call it, and the folder a card filed against
 /// it would launch into.
 struct BoardProject: Decodable, Equatable, Identifiable, Hashable {
     var name = ""
@@ -1664,4 +1688,9 @@ struct BoardProject: Decodable, Equatable, Identifiable, Hashable {
     }
 
     init() {}
+
+    init(name: String, root: String) {
+        self.name = name
+        self.root = root
+    }
 }

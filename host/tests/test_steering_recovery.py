@@ -311,7 +311,6 @@ async def test_recovery_never_launches_anything(relaunch, monkeypatch):
     async def boom(*a, **k):
         raise AssertionError("recovery launched something")
 
-    monkeypatch.setattr(dispatch, "spawn", boom)
     monkeypatch.setattr(dispatch, "spawn_local", boom)
     w.d._ask_card_consult_locked = boom
     w.d.dispatch_card = boom

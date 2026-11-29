@@ -52,6 +52,10 @@ DOCS = (
     "docs/card-dependencies.md",
     # The harness token policy, 25 Sep 2026: every loop it maps cites a path.
     "docs/harness-token-policy.md",
+    # The Terminal launcher's contract and the measured machine-load account,
+    # 29 Nov 2026: both cite files by path.
+    "docs/terminal-launchers.md",
+    "docs/machine-load.md",
 )
 
 # Scan the *raw* text rather than backtick pairs. A naive `` `([^`]+)` ``

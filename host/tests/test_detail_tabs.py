@@ -292,7 +292,10 @@ def test_terminal_whereabouts_is_one_table_on_both_clients():
     panel = _squashed(_block(_read(TAB), WHEREABOUTS))
     phone = _squashed(_block(_read(PHONE_DETAIL), WHEREABOUTS))
     assert panel == phone
-    for needle in ("static func of(originBy: String, hosted: Bool, tabGone: Bool = false) -> TerminalWhereabouts",
+    for needle in ("static func of(originBy: String, hosted: Bool, tabGone: Bool = false,",
+                   "terminalApp: Bool = false) -> TerminalWhereabouts",
+                   "case window",
+                   'case .window: return "runs in a Terminal window"',
                    'originBy == "adhoc" ? .gone : .editor',
                    'case .gone: return "terminal gone"',
                    'case .lost: return "tab gone"',
@@ -304,12 +307,13 @@ def test_both_detail_panes_read_the_whereabouts_and_never_the_literal():
     """The literal editor wording lives in the table alone: a pane that
     wrote it by hand would draw it for a dead ad-hoc terminal again."""
     band = _code(_block(_read(DETAIL), "struct ElsewhereTerminalBand: View"))
-    assert "TerminalWhereabouts.of(originBy: agent.originBy, hosted: agent.ownTerminal, tabGone: agent.tabGone)" in band
+    assert "TerminalWhereabouts.of(originBy: agent.originBy, hosted: agent.ownTerminal, tabGone: agent.tabGone," in band
+    assert "terminalApp: agent.terminalApp)" in band
     assert "whereabouts.label" in band and "whereabouts.hint" in band
     assert "runs in the editor" not in band
     assert "find it in the editor yourself" not in band
     # The jump button is the editor's verb: absent on a gone terminal.
-    assert "if agent.canJump && whereabouts == .editor {" in band
+    assert "if agent.canJump && (whereabouts == .editor || whereabouts == .window) {" in band
     phone = _code(_read(PHONE_DETAIL))
     phone_view = phone[phone.index("private var elsewhereTerminal"):
                        phone.index("private var elsewhereTerminal") + 2500]

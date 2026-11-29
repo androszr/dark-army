@@ -23,14 +23,13 @@ a **closed list** of identifiers that cannot move without breaking an
 installed machine: the channel's `bob` / `server:bob` / `bob_*` /
 `<channel source="bob">`, kept beside `server:dark-army` for the
 dual-name window until *End the channel dual-name window*;
-`X-Bob-Token` / `-Frame` / `-Channel` and
-`x-bob-companion-authorization`; `bob-tldr` / `bob-actions`; the bundle ids
+`X-Bob-Token` / `-Frame` / `-Channel`;
+`bob-tldr` / `bob-actions`; the bundle ids
 `com.bob-companion.menubar`, `com.bob-companion.panel`,
 `com.robertandrosz.bobphone`; `BobPanel`, `BobPhone`, `BobPhoneWidget`,
 `BobFleetWidget`, `BobFleetTile`; the legacy key folder `.bob-companion/key`
 (read behind `.dark-army/key`); the `BOB_*` variables; `bob-companion-board`
-(migration) and the hidden `bobCompanion.showThisSession` alias;
-`# managed by Bob Companion`; the `card_messages` author `bob`; the GitHub
+(migration); `# managed by Bob Companion`; the `card_messages` author `bob`; the GitHub
 repository's name; the `~/.bob-companion` link, permanent on a migrated Mac
 and why every key walk-up skips the home folder
 (`docs/first-run-checklist.md`, *The `~/.bob-companion` link*); and internal
@@ -75,11 +74,10 @@ strict build, the flags, the phone job and the asset pipelines is
 cd panel && swift build -c release                      # the panel
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
 cd host && .venv/bin/pytest -q                          # the host suite (venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt)
-cd vscode-extension && npm run build                    # the extension
 ```
 
-`--allow-untagged` bypasses the version gate only; panel and extension
-freshness stay strict, and `--dev` / `--install` are never a gate. Cast art
+`--allow-untagged` bypasses the version gate only; panel
+freshness stays strict, and `--dev` / `--install` are never a gate. Cast art
 and the app icon are **generated** (`tools/pixelgrid_ingest.py`,
 `tools/menubar_cast_icons.py`, `tools/portrait_ingest.py`,
 `tools/app_icon_bake.py`); never hand-edit a PNG under `assets/`.
@@ -99,7 +97,7 @@ Claude Code hooks (SessionStart/PreToolUse/PreCompact/Stop/StopFailure/
     Sessions:  dict[session_id → state] → _activity_counts() / categorize()
                  → on_activity_change  → the menu-bar strip
                  → on_agents_change    → /api/state + /api/events (SSE) → the panel
-               each row's `project` resolved to its VS Code workspace (workspace.py)
+               each row's `project` resolved to its enrolled project (workspace.py)
                persisted to sessions.json on structural changes
 
     Cards:     add/dismiss → _active_notifications → on_notification_change
@@ -122,10 +120,10 @@ are the territory, kept current there.
 
 | Subject | Document | Long-form contracts it points at |
 |---|---|---|
-| The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/delivery-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md` |
+| The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/delivery-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md`, `docs/terminal-launchers.md` |
 | The Mac panel: workspace pane and rail, the process table, detail tabs and the hosted terminal, the inbox, the window, the board's drawing, the card window, drafts, markdown, areas, chatter, the API layer's three rules | `docs/context-panel.md` | `docs/panel-window-contract.md`, `docs/phone-contract.md`, `docs/agent-chatter.md`, `docs/fleet-map-contract.md` |
 | The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/action-journal.md`, `docs/steering-queue.md` |
-| Building, testing, the asset pipelines, `/review` | `docs/context-development.md` | `docs/agents.md`, `docs/ship-efficiency.md`, `docs/codex-ship.md` |
+| Building, testing, the asset pipelines, `/review` | `docs/context-development.md` | `docs/agents.md`, `docs/ship-efficiency.md`, `docs/codex-ship.md`, `docs/machine-load.md` |
 
 ## Universal invariants
 
@@ -133,7 +131,7 @@ The rules every change must keep, whichever subject it touches. Each is
 stated in full, with its reasons, in the subject document named.
 
 - **macOS only.** No `sys.platform` branches in `host/` without an explicit
-  decision. No rendering surface: the platform draws what it can.
+  decision.
 - **One source of truth for the buckets.** `BobDaemon._activity_counts()` /
   `session_stats.categorize()` sort every session; the strip and the panel
   read it and neither re-derives (`docs/context-host.md`, *Session State

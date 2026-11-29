@@ -18,6 +18,7 @@ import urllib.request
 import pytest
 import pytest_asyncio
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import board
 from dark_army_daemon.api_server import ApiServer
@@ -187,7 +188,7 @@ def test_prune_done_skips_a_live_old_card_and_collects_an_ended_one(store):
 def _close_spy(d, monkeypatch):
     calls = []
 
-    async def _close(session_id):
+    async def _close(session_id, **_kw):
         calls.append(session_id)
         return True, ""
 
@@ -407,7 +408,8 @@ async def test_a_close_that_landed_frees_the_delete_and_a_refused_one_does_not(
         daemon_pair, monkeypatch):
     """Through the real `_close_session_terminal`; only the editor's
     `close_terminal` is stubbed, so dropping the helper call turns it red."""
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
     d, store = daemon_pair
     card = _live_card(d, store)
     d._session_states["sess-1"] = {"pid": 4242, "last_event": 0}

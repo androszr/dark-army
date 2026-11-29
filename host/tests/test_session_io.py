@@ -1,11 +1,11 @@
 # host/tests/test_session_io.py
-"""The router's fork, and that every former call site goes through it.
+"""The router's fork, and that every call site goes through it.
 
-`session_io` asks `ptyhost.owns` first and falls through to the
-identically-named `vscode_reveal` function otherwise, forwarding the
-caller's own argument shape. The grep-shaped case at the end is the whole
-feature's safety net: a call site left on `vscode_reveal` makes a Dark Army-run
-session lose typing, closing, `/compact` and question answering silently.
+`session_io` asks `ptyhost.owns` first, then (closing only) a Terminal.app
+window Dark Army opened; every other terminal is view-only and refused. The
+grep-shaped case at the end is the whole feature's safety net: a call site
+that bypasses the router makes a Dark Army-run session lose typing, closing,
+`/compact` and question answering silently.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import re
 
 import pytest
 
-from dark_army_daemon import ptyhost, session_io, vscode_reveal
+from dark_army_daemon import ptyhost, session_io, terminal_app
 
 DAEMON_DIR = pathlib.Path(__file__).resolve().parents[1] / "dark_army_daemon"
 
@@ -26,6 +26,13 @@ def _no_host_installed(monkeypatch):
     """`ptyhost.current()` is whichever daemon another test built last; pin it
     so these cases never depend on that. Cases that want a host set their own."""
     monkeypatch.setattr(ptyhost, "current", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_terminal_window(monkeypatch):
+    """No pid is in a plain Terminal window unless a case says so — and none
+    of these cases may run a real `ps` to learn otherwise."""
+    monkeypatch.setattr(terminal_app, "owns", lambda pid: None)
 
 
 class _FakeHost:
@@ -61,35 +68,27 @@ def _pty_events(monkeypatch, host_ok=True):
 # --- the fork -----------------------------------------------------------------
 
 
-def test_can_send_text_is_true_for_a_pty_without_asking_vscode(monkeypatch):
-    asked = []
+def test_can_send_text_is_true_for_a_pty_only(monkeypatch):
     monkeypatch.setattr(ptyhost, "owns", lambda pid: "pty-1" if pid == 42 else None)
-    monkeypatch.setattr(vscode_reveal, "can_send_text",
-                        lambda pid, tty="": asked.append(pid) or False)
     assert session_io.can_send_text(42) is True
-    assert asked == []
     assert session_io.can_send_text(43) is False
-    assert asked == [43]
+    assert session_io.can_send_text(43, "ttys001") is False
 
 
-def test_can_send_text_forwards_the_callers_shape(monkeypatch):
-    """Tests elsewhere stub `can_send_text` as a one-argument lambda."""
-    monkeypatch.setattr(ptyhost, "owns", lambda pid: None)
-    monkeypatch.setattr(vscode_reveal, "can_send_text", lambda pid: pid == 7)
-    assert session_io.can_send_text(7) is True
-    seen = []
-    monkeypatch.setattr(vscode_reveal, "can_send_text",
-                        lambda pid, tty="": seen.append((pid, tty)) or True)
-    session_io.can_send_text(7, "ttys001")
-    assert seen == [(7, "ttys001")]
-
-
-def test_can_close_terminal_forks_the_same_way(monkeypatch):
+def test_can_close_terminal_is_true_for_a_pty_or_a_terminal_window(monkeypatch):
     monkeypatch.setattr(ptyhost, "owns", lambda pid: "pty-1" if pid == 42 else None)
-    monkeypatch.setattr(vscode_reveal, "can_close_terminal", lambda pid: pid == 8)
+    monkeypatch.setattr(terminal_app, "owns",
+                        lambda pid: "/dev/ttys007" if pid == 8 else None)
     assert session_io.can_close_terminal(42) is True
     assert session_io.can_close_terminal(8) is True
     assert session_io.can_close_terminal(9) is False
+
+
+def test_pid_alive_reads_the_process_table():
+    import os
+    assert session_io.pid_alive(0) is True
+    assert session_io.pid_alive(os.getpid()) is True
+    assert session_io.pid_alive(2 ** 22 + 12345) is False
 
 
 def test_send_text_types_into_the_pty_when_owned(monkeypatch):
@@ -99,9 +98,6 @@ def test_send_text_types_into_the_pty_when_owned(monkeypatch):
                         lambda handle, text, newline=True: typed.append((handle, text, newline))
                         or {"matched": True, "sent": True, "terminalName": "cat", "matchedBy": "pty"})
 
-    async def boom(*a, **k):
-        raise AssertionError("vscode was asked for a pty session")
-    monkeypatch.setattr(vscode_reveal, "send_text", boom)
     slept = []
 
     async def nap(seconds):
@@ -153,26 +149,11 @@ def test_two_lines_to_one_pty_never_interleave(monkeypatch):
     assert typed == ["one", "\r", "two", "\r"]
 
 
-def test_send_text_falls_through_with_the_callers_positional_shape(monkeypatch):
-    """The stubs every other suite uses: `async def _send(pid, tty, text,
-    newline=True)`. `newline=` is passed only when it is not the default."""
+def test_send_text_is_none_for_a_terminal_nobody_hosts(monkeypatch):
+    """A hand-started session is view-only: nothing types into it."""
     monkeypatch.setattr(ptyhost, "owns", lambda pid: None)
-    calls = []
-
-    async def _send(pid, tty, text, newline=True):
-        calls.append((pid, tty, text, newline))
-        return {"sent": True, "matched": True}
-    monkeypatch.setattr(vscode_reveal, "send_text", _send)
-    assert asyncio.run(session_io.send_text(5, "", "x"))["sent"] is True
-    assert asyncio.run(session_io.send_text(5, "t", "y", newline=False))["sent"] is True
-    assert calls == [(5, "", "x", True), (5, "t", "y", False)]
-
-    async def _three(pid, tty, text):
-        calls.append(("three", pid))
-        return None
-    monkeypatch.setattr(vscode_reveal, "send_text", _three)
-    assert asyncio.run(session_io.send_text(6, "", "z")) is None
-    assert calls[-1] == ("three", 6)
+    assert asyncio.run(session_io.send_text(5, "", "x")) is None
+    assert asyncio.run(session_io.send_text(5, "t", "y", newline=False)) is None
 
 
 def test_send_text_with_nothing_to_type_is_none_and_asks_nobody(monkeypatch):
@@ -186,24 +167,20 @@ def test_close_terminal_forks(monkeypatch):
     async def _pty_close(handle):
         closed.append(handle)
         return {"matched": True, "terminalName": "cat", "matchedBy": "pty"}
-
-    async def _vs_close(pid, tty):
-        closed.append(("vscode", pid, tty))
-        return {"matched": True, "terminalName": "zsh"}
     monkeypatch.setattr(ptyhost, "owns", lambda pid: "pty-1" if pid == 42 else None)
     monkeypatch.setattr(ptyhost, "close", _pty_close)
-    monkeypatch.setattr(vscode_reveal, "close_terminal", _vs_close)
     assert asyncio.run(session_io.close_terminal(42, ""))["matchedBy"] == "pty"
-    assert asyncio.run(session_io.close_terminal(43, "ttys1"))["terminalName"] == "zsh"
-    assert closed == ["pty-1", ("vscode", 43, "ttys1")]
+    assert closed == ["pty-1"]
+    # Nobody hosts pid 43: nothing is closed.
+    assert asyncio.run(session_io.close_terminal(43, "ttys1", terminal_tty="")) is None
+    assert closed == ["pty-1"]
 
 
-def test_the_module_looks_vscode_reveal_up_at_call_time():
-    """A `from .vscode_reveal import send_text` would freeze the function
-    before any test could stub it — and before `_invalidate_can_send_cache`
-    could matter."""
+def test_the_module_looks_its_terminals_up_at_call_time():
+    """A `from .ptyhost import owns` would freeze the function before any test
+    could stub it."""
     src = (DAEMON_DIR / "session_io.py").read_text()
-    assert "from .vscode_reveal import" not in src
+    assert "vscode" not in src.lower().replace("a vs code terminal, say", "")
     assert "from .ptyhost import" not in src
     assert src.count("def send_text") == 1
     assert src.count("def close_terminal") == 1
@@ -217,19 +194,12 @@ def test_the_module_looks_vscode_reveal_up_at_call_time():
 NAMES = ("send_text", "can_send_text", "close_terminal", "can_close_terminal")
 
 
-def test_no_module_outside_the_router_reaches_vscode_reveal_for_the_four_names():
-    """Comments and docstrings included: the acceptance grep counts prose
-    too, and a stale sentence naming the old route is how the next reader
-    puts a call back."""
-    pattern = re.compile(r"vscode_reveal\.(" + "|".join(NAMES) + r")\b")
+def test_no_module_reaches_a_vs_code_bridge():
+    """The extension is gone: no daemon module may name its bridge module."""
     offenders = []
     for path in sorted(DAEMON_DIR.glob("*.py")):
-        if path.name in ("vscode_reveal.py", "session_io.py"):
-            continue
         for n, line in enumerate(path.read_text().splitlines(), 1):
-            if "close_refinement" in line:
-                continue
-            if pattern.search(line):
+            if "vscode_reveal" in line:
                 offenders.append(f"{path.name}:{n}: {line.strip()}")
     assert offenders == [], "\n".join(offenders)
 
@@ -255,11 +225,11 @@ def test_the_typing_sites_name_the_router():
     assert "session_io.can_send_text(" in inspect.getsource(BobDaemon._decide_auto_compacts)
 
 
-def test_the_refinement_close_stays_on_vscode_reveal():
-    """Out of scope by decision: the Codex receipt machinery is not moved."""
-    src = (DAEMON_DIR / "daemon.py").read_text()
-    assert "vscode_reveal.close_refinement_terminal(" in src
-    assert "close_refinement_terminal(" not in (DAEMON_DIR / "session_io.py").read_text()
+def test_a_codex_terminal_is_never_closed_by_dark_army():
+    from dark_army_daemon import daemon as dm
+    ok, detail = asyncio.run(
+        dm.BobDaemon(headless=True).close_refinement_terminal("codex:abc"))
+    assert ok is False and detail == dm.CODEX_TERMINAL_CLOSE_REFUSAL
 
 
 # --- the capability gates through the daemon ----------------------------------
@@ -268,8 +238,7 @@ def test_the_refinement_close_stays_on_vscode_reveal():
 def _enrich(monkeypatch, stub, *, owned):
     from dark_army_daemon.daemon import BobDaemon
     monkeypatch.setattr(ptyhost, "owns", lambda pid: "pty-1" if owned else None)
-    monkeypatch.setattr(vscode_reveal, "can_send_text", lambda pid: False)
-    monkeypatch.setattr(vscode_reveal, "can_close_terminal", lambda pid, tty="": False)
+    monkeypatch.setattr(terminal_app, "owns", lambda pid: None)
     daemon = BobDaemon(headless=True)
     out = daemon._enrich_agent_stubs([dict(stub)])
     rows = [r for bucket in out.values() for r in bucket
@@ -304,7 +273,6 @@ async def test_the_answer_burst_lands_on_a_pty(monkeypatch):
     monkeypatch.setattr(ptyhost, "send",
                         lambda handle, text, newline=True: typed.append(text)
                         or {"matched": True, "sent": True, "terminalName": "cat"})
-    monkeypatch.setattr(vscode_reveal, "can_send_text", lambda pid: False)
     monkeypatch.setattr("dark_army_daemon.daemon.QUESTION_KEY_GAP_SECONDS", 0.0)
     daemon = BobDaemon(headless=True)
     daemon._session_states["s1"] = {"pid": 4242, "last_event": 0, "state": "waiting",
@@ -347,15 +315,10 @@ def test_a_single_keystroke_is_never_drained(monkeypatch):
     assert host.calls == [] and events == [("words", "1")]
 
 
-def test_the_editor_route_is_never_drained(monkeypatch):
+def test_a_terminal_nobody_hosts_is_never_drained(monkeypatch):
     events, host = _pty_events(monkeypatch)
     monkeypatch.setattr(ptyhost, "owns", lambda pid: None)
-    reply = {"matched": True, "sent": True, "terminalName": "zsh"}
-
-    async def editor(pid, tty, text, newline=True):
-        return reply
-    monkeypatch.setattr(vscode_reveal, "send_text", editor)
-    assert asyncio.run(session_io.send_text(42, "", "hello")) is reply
+    assert asyncio.run(session_io.send_text(42, "", "hello")) is None
     assert host.calls == []
 
 
@@ -448,20 +411,92 @@ def test_a_passing_still_clear_lets_the_enter_go(monkeypatch):
     assert events[-1] == ("enter",)
 
 
-def test_still_clear_is_not_asked_on_the_editor_route_or_for_a_keystroke(monkeypatch):
+def test_still_clear_is_not_asked_for_a_keystroke(monkeypatch):
     events, host = _pty_events(monkeypatch)
 
     def boom():
         raise AssertionError("asked")
     asyncio.run(session_io.send_text(42, "", "1", newline=False, still_clear=boom))
-    monkeypatch.setattr(ptyhost, "owns", lambda pid: None)
-
-    async def editor(pid, tty, text, newline=True):
-        return {"matched": True, "sent": True}
-    monkeypatch.setattr(vscode_reveal, "send_text", editor)
-    assert asyncio.run(session_io.send_text(42, "", "hi", still_clear=boom))["sent"]
 
 
 def test_the_typed_not_sent_sentence_is_one_definition():
     from dark_army_daemon import daemon as dm
     assert dm.TERMINAL_TYPED_NOT_SENT_REFUSAL is session_io.PTY_TYPED_NOT_SENT_REFUSAL
+
+
+# --- the Terminal window rung -------------------------------------------------
+
+
+def test_a_terminal_window_is_closable_but_not_typeable(monkeypatch):
+    monkeypatch.setattr(terminal_app, "owns",
+                        lambda pid: "/dev/ttys007" if pid == 42 else None)
+    assert session_io.can_close_terminal(42) is True
+    # Typing is not widened: a Terminal window is never typed into.
+    assert session_io.can_send_text(42) is False
+    # Another pid is a terminal Dark Army did not start.
+    assert session_io.can_close_terminal(43) is False
+
+
+@pytest.mark.asyncio
+async def test_close_terminal_takes_the_terminal_window_rung(monkeypatch):
+    monkeypatch.setattr(terminal_app, "owns",
+                        lambda pid: "/dev/ttys007" if pid == 42 else None)
+    closed = []
+
+    async def tclose(tty):
+        closed.append(tty)
+        return {"matched": True}
+
+    monkeypatch.setattr(terminal_app, "close", tclose)
+    assert await session_io.close_terminal(42, "ttys007") == {"matched": True}
+    assert closed == ["/dev/ttys007"]
+    # A caller that already resolved the tty passes it on and nothing is
+    # looked up again (here `owns` would raise).
+    monkeypatch.setattr(terminal_app, "owns",
+                        lambda pid: (_ for _ in ()).throw(AssertionError("looked up twice")))
+    assert await session_io.close_terminal(
+        42, "", terminal_tty="/dev/ttys009") == {"matched": True}
+    assert closed[-1] == "/dev/ttys009"
+    # Resolved as "not a Terminal window": nothing hosts it, nothing closes.
+    assert await session_io.close_terminal(7, "", terminal_tty="") is None
+
+
+@pytest.mark.asyncio
+async def test_send_text_never_types_into_a_terminal_window(monkeypatch):
+    monkeypatch.setattr(terminal_app, "owns", lambda pid: "/dev/ttys007")
+    assert await session_io.send_text(42, "ttys007", "hello") is None
+    assert not hasattr(terminal_app, "send_text")
+
+
+# --- a hand-started session is view-only ----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_jump_to_a_session_nobody_hosts_refuses_in_one_sentence(monkeypatch):
+    from dark_army_daemon.daemon import BobDaemon
+    monkeypatch.setattr(ptyhost, "owns", lambda pid: None)
+    daemon = BobDaemon(headless=True)
+    monkeypatch.setattr(daemon, "_legacy_navigation_pid", lambda _inp: 4242)
+    ok, detail = await daemon.reveal_session_terminal("s1")
+    assert ok is False
+    assert detail == ("Dark Army can only jump to terminals it started; "
+                      "this session is view-only.")
+
+
+def test_a_row_nobody_hosts_publishes_no_jump_type_or_close(monkeypatch):
+    row = _enrich(monkeypatch, {**WAITING, "can_jump": True}, owned=False)
+    assert row["can_jump"] is False
+    assert row["can_type"] is False and row["can_close"] is False
+
+
+def test_a_pty_row_keeps_its_jump(monkeypatch):
+    from dark_army_daemon.daemon import BobDaemon
+    monkeypatch.setattr(ptyhost, "owns", lambda pid: "pty-1")
+    monkeypatch.setattr(BobDaemon, "_pty_handle_for",
+                        lambda self, sid, row=None: "pty-1")
+    monkeypatch.setattr(terminal_app, "owns", lambda pid: None)
+    daemon = BobDaemon(headless=True)
+    monkeypatch.setattr(type(daemon._pty), "__len__", lambda self: 1)
+    out = daemon._enrich_agent_stubs([{**WAITING, "can_jump": True}])
+    row = [r for b in out.values() for r in b if r["session_id"] == "s1"][0]
+    assert row["can_jump"] is True

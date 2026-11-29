@@ -10,6 +10,7 @@ it.
 """
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
@@ -18,10 +19,11 @@ from dark_army_daemon.daemon import BobDaemon
 
 @pytest.fixture
 def daemon(tmp_path, monkeypatch):
-    """`test_close_terminal_button.py`'s stubbed `vscode_reveal.close_terminal`
+    """`test_close_terminal_button.py`'s stubbed foreign-terminal close
     plus `test_dispatch.py`'s `BoardStore` on a temp path. Nothing here reaches
     a real VS Code window or the running fleet's board."""
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     closed = []
 
@@ -153,7 +155,8 @@ async def test_a_refining_session_is_untouched(daemon, tmp_path):
 async def test_a_refused_close_finishes_nothing(daemon, monkeypatch):
     """The move comes after the close returned ok. A card finished by a close
     that then refused would be the worst of both."""
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     d, store, _ = daemon
 

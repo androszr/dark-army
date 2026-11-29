@@ -500,7 +500,7 @@ class Notifier:
             Category = self._ns["UNNotificationCategory"]
             actions = [
                 Action.actionWithIdentifier_title_options_(
-                    ACTION_REVEAL, "Open in Editor", _ACTION_FOREGROUND),
+                    ACTION_REVEAL, "Open terminal", _ACTION_FOREGROUND),
                 Action.actionWithIdentifier_title_options_(
                     ACTION_DISMISS, "Dismiss", _ACTION_DESTRUCTIVE),
                 Action.actionWithIdentifier_title_options_(
@@ -700,8 +700,7 @@ def _make_delegate(handler: Callable[[str, str], None]):
                 if action == DEFAULT_ACTION:
                     # Clicking the body means "take me there", and *there* is
                     # Dark Army's panel on that agent — see ACTION_OPEN. The Reveal
-                    # button still goes to the editor for anyone who wants the
-                    # terminal itself.
+                    # button still goes to the terminal for anyone who wants it.
                     handler(ACTION_OPEN, session)
                 elif action == DISMISS_ACTION:
                     # Swiping the banner away is not an instruction about the

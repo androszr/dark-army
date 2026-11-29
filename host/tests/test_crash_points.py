@@ -90,8 +90,8 @@ class World:
             def cmdline(self):
                 return ["claude"]
 
-        mp.setattr(dispatch, "spawn", spawn)
         mp.setattr(dispatch, "spawn_local", spawn)
+        mp.setattr(dispatch, "spawn_terminal_app", spawn)
         mp.setattr(dispatch, "resolve_executable", lambda tool: "/bin/claude")
         mp.setattr(session_io, "send_text", send_text)
         mp.setattr(daemon_mod.psutil, "Process", Proc)
@@ -119,6 +119,9 @@ async def _card_start(w: World, variant: str):
     card = w.card()
     w.cid = card["id"]
     own = variant == "pty"
+    if not own:
+        # The Terminal window launcher keeps a shell receipt, not a pty pid.
+        w.d.board_launcher = "terminal"
     if variant == "queued":
         w.store.update(card["id"], {"queue_state": "queued",
                                     "queued_at": time.time()})

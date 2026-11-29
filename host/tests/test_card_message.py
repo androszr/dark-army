@@ -3,7 +3,7 @@
 
 `message_card` is `ask_card`'s sibling and a different act: `ask_card` reaches
 a session down its channel or starts a helper, and a board-dispatched session
-has no channel. So this one types — `vscode_reveal.send_text` onto the client's
+has no channel. So this one types — `session_io.send_text` onto the client's
 own input line, behind `INPUT_LINE_CLEAR`, the route `/compact`, `/clear` and
 `/low-priority` already take.
 
@@ -16,6 +16,7 @@ import inspect
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import board
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.board import BoardStore
@@ -58,7 +59,8 @@ def _live(d, store, provider="claude", pid=4242, **kw):
 
 
 def _arm_send(monkeypatch, sent, result=LANDED):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     async def _send(pid, tty, text, newline=True):
         sent.append((pid, tty, text, newline))
@@ -68,7 +70,8 @@ def _arm_send(monkeypatch, sent, result=LANDED):
 
 
 def _forbid_send(monkeypatch):
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     async def _send(*a, **k):
         raise AssertionError("nothing may be typed on a refusal")
@@ -316,7 +319,7 @@ def test_the_verb_types_and_never_reaches_for_the_channel():
 
 def test_the_hoisted_window_refusal_is_written_once():
     src = inspect.getsource(dm)
-    assert src.count("No VS Code window owns") == 1
+    assert src.count('("Dark Army did not start this session') == 1
     assert dm.NO_TYPING_WINDOW_REFUSAL.endswith("type into it.")
     assert dm.NO_CLOSING_WINDOW_REFUSAL.endswith("close it.")
 
@@ -341,7 +344,8 @@ def test_terminal_is_a_known_via_and_a_row_can_carry_it(tmp_path):
 
 def _enrich(monkeypatch, stubs, cards, prompts=None, pending=None):
     """Run `_enrich_agent_stubs` with `can_send_text` recording its probes."""
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     probed = []
 

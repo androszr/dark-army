@@ -109,7 +109,7 @@ def test_banners_are_posted_when_switched_on():
 
 def test_a_security_alert_is_a_notice_not_a_session_banner():
     """A security row has no session behind it, so the banner must carry no
-    Open in Editor / Dismiss / Mute — `post_notice`, never `post`."""
+    Open terminal / Dismiss / Mute — `post_notice`, never `post`."""
     app = _app()
     row = {"id": "access:abc", "session_id": "", "kind": "security",
            "title": "Dark Army refused repeated connection attempts",
@@ -132,7 +132,7 @@ def test_the_preference_is_read_at_posting_time():
 
 
 @pytest.mark.parametrize("action,method", [
-    ("reveal", "reveal_in_vscode"),
+    ("reveal", "reveal_session_terminal"),
     ("dismiss", "dismiss_notification"),
 ])
 def test_a_tap_runs_the_daemon_verb_it_names(action, method, monkeypatch):
@@ -179,7 +179,7 @@ def test_the_body_tap_opens_the_panel_on_that_agent(monkeypatch):
 
     app._panel.show.assert_called_once_with((1, 2, 3, 4), focus="s1")
     app._panel.toggle.assert_not_called()
-    app._daemon.reveal_in_vscode.assert_not_called()
+    app._daemon.reveal_session_terminal.assert_not_called()
 
 
 def test_an_unknown_verb_does_nothing():
@@ -189,7 +189,7 @@ def test_an_unknown_verb_does_nothing():
 
     app = _app()
     app._on_notification_action("rm -rf", "s1")
-    app._daemon.reveal_in_vscode.assert_not_called()
+    app._daemon.reveal_session_terminal.assert_not_called()
     app._daemon.dismiss_notification.assert_not_called()
 
 
@@ -294,83 +294,19 @@ def test_the_session_id_rides_in_user_info():
     content.setCategoryIdentifier_.assert_called_once_with(notifier.CATEGORY_ID)
 
 
-# ── suppression: the window you are already looking at ───────────────────────
+# ── suppression: only the pane the panel is drawing ──────────────────────────
 
-def _suppressible(sid="s1", pid=4242):
+def test_nothing_is_suppressed_while_the_panel_shows_no_terminal():
     d = _daemon()
-    d._session_states = {sid: {"pid": pid, "state": "idle"}}
-    d._active_notifications = {sid: {"message": "Waiting for your input"}}
-    d._frontmost_pids = set()
-    d._frontmost_at = 0.0
-    return d
-
-
-def test_a_session_in_the_terminal_on_screen_is_suppressed():
-    import time
-    d = _suppressible()
-    d._frontmost_pids = {4242}
-    d._frontmost_at = time.time()
-    assert d._alert_suppressed() == {"s1"}
-
-
-def test_another_sessions_terminal_being_frontmost_suppresses_nothing():
-    import time
-    d = _suppressible()
-    d._frontmost_pids = {9999}
-    d._frontmost_at = time.time()
+    d._session_states = {"s1": {"pid": 4242, "state": "idle"}}
+    d._active_notifications = {"s1": {"message": "Waiting for your input"}}
     assert d._alert_suppressed() == set()
 
 
-def test_a_stale_reading_suppresses_nothing():
-    """A reading that has aged out speaks for a window the user may have left
-    minutes ago, and a withheld interruption is the expensive way to be wrong."""
-    import time
-    from dark_army_daemon import daemon as dmod
-
-    d = _suppressible()
-    d._frontmost_pids = {4242}
-    d._frontmost_at = time.time() - dmod.FRONTMOST_TRUST_SECONDS - 1
-    assert d._alert_suppressed() == set()
-
-
-def test_only_sessions_an_alert_could_be_about_are_polled_for():
-    """The poll costs an HTTP fan-out and a ps walk per pid. `AlertPolicy` fires
-    on `waiting` and `crit` only, so a fleet of quietly-working sessions is not
-    a question anybody asked."""
+def test_the_panel_pane_suppression_is_not_driven_by_a_reading_of_any_editor():
     d = _daemon()
-    d._session_states = {
-        "waiting": {"pid": 11},
-        "carded": {"pid": 22},
-        "busy": {"pid": 33},
-        "pidless": {},
-    }
-    d._active_notifications = {"carded": {}}
-    d._permission_requests = {}
-    d._reconciled_categories = lambda: {
-        "waiting": "waiting", "carded": "running",
-        "busy": "running", "pidless": "waiting",
-    }
-    assert d._suppression_candidates() == {"waiting": 11, "carded": 22}
-
-
-def test_a_session_blocked_on_a_permission_prompt_is_polled_too():
-    """The prompt may land while the categoriser still says `running` — the
-    hook event that flips it to `waiting` races the relay — and its session is
-    exactly the one whose window the user may be staring at."""
-    d = _daemon()
-    d._session_states = {"blocked": {"pid": 44}}
-    d._active_notifications = {}
-    # The channel the prompt arrived on, still attached. A relayed prompt with
-    # no live channel behind it cannot exist and is not what this is about:
-    # `_reap_permissions` drops one, because there is no longer anything that
-    # could carry the answer back.
-    now = time.time()
-    d._channels = {51000: {"session_id": "blocked", "pid": 44,
-                           "is_channel": True, "last_seen": now}}
-    d._permission_requests = {"r1": {"request_id": "r1", "session_id": "blocked",
-                                     "port": 51000, "asked_at": now}}
-    d._reconciled_categories = lambda: {"blocked": "running"}
-    assert d._suppression_candidates() == {"blocked": 44}
+    assert not hasattr(d, "_frontmost_pids")
+    assert not hasattr(d, "_suppression_candidates")
 
 
 # ── the phone leg: the same drain, wake-and-count only ───────────────────────
@@ -1523,31 +1459,7 @@ def test_the_gate_reads_the_store_and_never_prunes_it_acked(monkeypatch):
     assert {r["key"] for r in d._inbox_acks.records()} == {"s:s1", "s:gone"}
 
 
-# ── a work report waits for a frontmost reading taken after it landed ────────
-
-def _reporter_daemon(monkeypatch, frontmost):
-    """A daemon with one sleeping reporter (`s1`, pid 4242) and the real
-    candidate / frontmost / hold path; `frontmost` is what VS Code answers."""
-    from dark_army_daemon import daemon as daemon_module
-    from dark_army_daemon import vscode_reveal
-
-    async def answer(pids):
-        return set(frontmost) & set(pids)
-
-    monkeypatch.setattr(vscode_reveal, "frontmost_session_pids", answer)
-    monkeypatch.setattr(daemon_module, "FRONTMOST_POLL_SECONDS", 0.0)
-    d = _daemon()
-    d._session_states = {"s1": {"pid": 4242, "state": "idle"}}
-    d._active_notifications = {}
-    d._permission_requests = {}
-    d._channels = {}
-    d._frontmost_pids = set()
-    d._frontmost_at = 0.0
-    d._frontmost_asked = set()
-    d._report_candidates = set()
-    d._reconciled_categories = lambda: {"s1": "sleeping"}
-    return d
-
+# ── a work report is bannered once, with no reading to wait for ──────────────
 
 def _reporter_snapshot(quiet):
     from dark_army_daemon import work_report
@@ -1559,83 +1471,19 @@ def _reporter_snapshot(quiet):
     return {"running": [], "waiting": [], "sleeping": [entry], "finished": []}
 
 
-def _tick(d, policy, snap):
-    """One evaluation exactly as `_enrich_agent_stubs` runs it."""
-    raised = policy.evaluate(snap, {}, time.time(),
-                             suppressed=d._alert_suppressed(snap),
-                             prompts={}, panel_focused=(),
-                             report_hold=d._report_hold(policy, snap))
-    d._update_report_candidates(policy, snap)
-    return raised
-
-
-async def _one_poll(d):
-    """One pass of the real `_frontmost_checker`; the push it schedules for
-    a held report is where the loop stops."""
-    pushed = []
-
-    def push():
-        pushed.append(True)
-        d._running = False
-
-    d._schedule_agents_push = push
-    d._running = True
-    await d._frontmost_checker()
-    return pushed
-
-
-@pytest.mark.asyncio
-async def test_a_frontmost_reporter_is_stamped_delivered_and_never_banners(monkeypatch):
+def test_a_fresh_work_report_banners_once_at_once():
     from dark_army_daemon.alerts import AlertPolicy
-    d = _reporter_daemon(monkeypatch, frontmost={4242})
-    policy = AlertPolicy()
-    d._frontmost_at = time.time() - 60          # a reading from before the Stop
-    snap = _reporter_snapshot(quiet=time.time() - 3)
-    # The first tick after the Stop waits: no reading has asked about s1.
-    assert _tick(d, policy, snap) == []
-    assert d._report_candidates == {"s1"}
-    assert d._suppression_candidates() == {"s1": 4242}
-    # The poll asks VS Code about it, and asks for the evaluation at once.
-    assert await _one_poll(d) == [True]
-    assert d._frontmost_asked == {"s1"} and d._frontmost_pids == {4242}
-    # You are looking at it: stamped delivered, no banner, now or later.
-    assert _tick(d, policy, snap) == []
-    assert ("s1", "report") in policy._fired
-    assert d._report_candidates == set()
-    d._frontmost_pids = set()
-    assert _tick(d, policy, snap) == []
-
-
-@pytest.mark.asyncio
-async def test_a_reporter_nobody_is_looking_at_banners_once_after_the_reading(monkeypatch):
-    from dark_army_daemon.alerts import AlertPolicy
-    d = _reporter_daemon(monkeypatch, frontmost=set())
+    d = _daemon()
+    d._session_states = {"s1": {"pid": 4242, "state": "idle"}}
     policy = AlertPolicy()
     snap = _reporter_snapshot(quiet=time.time() - 3)
-    assert _tick(d, policy, snap) == []          # held for a fresh reading
-    await _one_poll(d)
-    out = _tick(d, policy, snap)
-    assert [a.rule for a in out] == ["report"]
-    assert _tick(d, policy, snap) == []
 
-
-def test_the_hold_fails_open_when_no_reading_comes(monkeypatch):
-    from dark_army_daemon import daemon as daemon_module
-    from dark_army_daemon.alerts import AlertPolicy
-    d = _reporter_daemon(monkeypatch, frontmost=set())
-    policy = AlertPolicy()
-    old = time.time() - daemon_module.REPORT_FRONTMOST_WAIT_SECONDS - 1
-    snap = _reporter_snapshot(quiet=old)
-    assert d._report_hold(policy, snap) == set()
-    assert [a.rule for a in _tick(d, policy, snap)] == ["report"]
-
-
-def test_a_pidless_reporter_is_not_held(monkeypatch):
-    from dark_army_daemon.alerts import AlertPolicy
-    d = _reporter_daemon(monkeypatch, frontmost=set())
-    d._session_states = {"s1": {"state": "idle"}}
-    snap = _reporter_snapshot(quiet=time.time())
-    assert d._report_hold(AlertPolicy(), snap) == set()
+    def tick():
+        return policy.evaluate(snap, {}, time.time(),
+                               suppressed=d._alert_suppressed(snap),
+                               prompts={}, panel_focused=())
+    assert [a.rule for a in tick()] == ["report"]
+    assert tick() == []
 
 
 # ── a review run waiting on picks: the buzz and its wire ─────────────────────

@@ -64,7 +64,6 @@
         "host/dark_army_menubar/",
         "host/tests/",
         "host/requirements*.txt",
-        "vscode-extension/",
         "relay/",
         "relay-ws/"
       ]

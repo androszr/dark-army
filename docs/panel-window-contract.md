@@ -256,8 +256,8 @@ of the session. ESC CR is the sequence the assistants already accept.
 
 **Option composes; it is not Meta.** `TerminalLook.apply(to:)` sets
 `optionAsMetaKey = false` (SwiftTerm defaults it true) and is re-asserted from
-`Coordinator.attach(session:)`, matching VS Code's
-`terminal.integrated.macOptionIsMeta` default and Terminal.app, so a Polish or
+`Coordinator.attach(session:)`, matching Terminal.app and VS Code's
+`terminal.integrated.macOptionIsMeta` default, so a Polish or
 German layout types its own characters. There is deliberately **no preference
 and no settings row** for it (the cyber cursor's switch, below, is the pane's
 one preference): `SettingsMenuModel.rows` is the settings window's only
@@ -334,6 +334,18 @@ with `TerminalKeys.chunks` at `frameLimit` (128 KiB) — under the daemon's
 whole. Order holds because `TerminalStreamConnection` serialises every write
 on its own queue; it is still one socket and still no drain wait. Bracketed
 paste survives a reattach because `Screen.paint()` re-emits `\x1b[?2004h`.
+
+**A dropped file types its path**, as in Terminal.app and VS Code's
+terminal. `PaneTerminalView` registers for file URLs and plain text, and a
+drop on any hosted terminal (a session's Terminal tab, a card's run, the
+Comm chat) asks `TerminalDrop.text`: each path backslash-escaped outside
+`[A-Za-z0-9/._-+,:@%]` and non-ASCII letters, single-quoted whole when it
+holds a control character, several joined by a space, one trailing space;
+dropped text that is not a file is typed as it is. The bytes are wrapped in
+bracketed-paste markers when the program turned bracketed paste on — how
+Claude Code recognises a dragged image path — and go through the pane's own
+`send`, so chunking, the reconnect note and the exited guard all apply.
+`TerminalDropTests` tables it.
 
 ## The user sizes the window; content scrolls inside it
 

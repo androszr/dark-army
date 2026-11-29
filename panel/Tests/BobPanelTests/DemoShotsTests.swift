@@ -225,7 +225,7 @@ final class DemoShotsTests: XCTestCase {
         }
         // A first launch that went well, for the checklist's launch line.
         context.settings.launch = DaemonClient.LaunchReport(
-            hooks: .init(status: "changed"), editorExtension: .init(status: "changed"),
+            hooks: .init(status: "changed"),
             loginItem: .init(status: "changed"))
         client.context = context
 

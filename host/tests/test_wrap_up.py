@@ -6,12 +6,14 @@ half of it can land. These tests pin the order, the guards and the refusals.
 """
 import asyncio
 
+from tests.typing_seam import foreign_terminal
 import pytest
 
 
 def _daemon(monkeypatch, sent=None, result=None):
     from dark_army_daemon.daemon import BobDaemon
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     async def _send(pid, tty, text, newline=True):
         if sent is not None:
@@ -73,7 +75,8 @@ def test_wrap_up_refuses_a_grok_session_and_does_not_clear(monkeypatch):
 def test_wrap_up_or_close_refuses_grok_before_closing(monkeypatch, tmp_path):
     """A stale wrap_up action must not close hosted Grok mid-tool."""
     from dark_army_daemon import daemon as dm
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
     from dark_army_daemon.board import BoardStore
     from dark_army_daemon.daemon import BobDaemon
 
@@ -125,7 +128,7 @@ def test_a_send_that_does_not_land_leaves_the_card_alone(monkeypatch):
     daemon._active_notifications["s1"] = {"session_id": "s1",
                                           "message": "waiting for you"}
     ok, detail = asyncio.run(daemon.wrap_up_session("s1"))
-    assert ok is False and "VS Code" in detail
+    assert ok is False and "did not start" in detail
     assert "s1" in daemon._active_notifications
 
 
@@ -174,7 +177,8 @@ def test_a_stopped_row_carries_whether_bob_can_type_at_it(monkeypatch):
     different reach from `channel`: prose to the model versus keystrokes to the
     client. Only stopped rows are asked, because the answer costs a `ps`."""
     from dark_army_daemon.daemon import BobDaemon
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     asked = []
 
@@ -209,7 +213,7 @@ async def test_the_api_exposes_wrap_up_and_reports_its_refusal():
 
         async def wrap_up_or_close_session(self, session_id):
             self.calls.append(session_id)
-            return False, "No VS Code window owns this session's terminal."
+            return False, "Dark Army did not start this session's terminal."
 
     daemon = _Daemon()
     server = api_server.ApiServer(daemon)
@@ -220,7 +224,7 @@ async def test_the_api_exposes_wrap_up_and_reports_its_refusal():
         b'{"action": "wrap_up", "session_id": "s1"}')
     assert server._wrap_up_request(request) == "s1"
     status, _ctype, body = await server._wrap_up("s1")
-    assert status == 409 and b"VS Code" in body
+    assert status == 409 and b"did not start" in body
     assert daemon.calls == ["s1"]
 
 

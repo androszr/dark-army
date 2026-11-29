@@ -19,8 +19,8 @@ def _bake_version():
     """Generate _version_info.py with this build's version, and return it.
 
     The judgement is not made here. `build.sh` decides it once, before the
-    build dirties the work tree (the portrait rsync and the extension packager both
-    write inside the checkout), and hands it over as BOB_BUILD_VERSION. A bare
+    build dirties the work tree (the portrait rsync writes
+    inside the checkout), and hands it over as BOB_BUILD_VERSION. A bare
     `python setup.py py2app` with no such environment falls back to asking
     `build_check.describe_version()` directly."""
     version = (os.environ.get("BOB_BUILD_VERSION") or "").strip()
