@@ -22,6 +22,7 @@ import signal
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import daemon as dm
 from dark_army_daemon import ptyhost, relay
 from dark_army_daemon.api_server import ApiServer
@@ -80,10 +81,12 @@ def test_terminal_supported_is_stated_on_the_board_snapshot():
     d = dm.BobDaemon(headless=True)
     flags = d._pipeline_writable()
     assert flags["terminal_supported"] is True
-    assert flags["own_terminal_enabled"] is False
+    # Dark Army's own terminal is the default launcher; Terminal.app is the
+    # one other choice, and it says so.
+    assert flags["own_terminal_enabled"] is True
     assert flags["own_terminal_spawn_supported"] is True
-    d.board_own_terminal_enabled = True
-    assert d._pipeline_writable()["own_terminal_enabled"] is True
+    d.board_launcher = "terminal"
+    assert d._pipeline_writable()["own_terminal_enabled"] is False
 
 
 # --- the daemon's frame -------------------------------------------------------
@@ -246,7 +249,7 @@ async def test_the_other_refusals_are_their_own_sentences(tmp_path):
                  dm.TERMINAL_TOO_LONG_REFUSAL, dm.TERMINAL_CONTROL_REFUSAL,
                  dm.TERMINAL_BUSY_REFUSAL}
     assert len(sentences) == 8
-    assert all("No VS Code window owns" not in s for s in sentences)
+    assert all("did not start this session" not in s for s in sentences)
     # The busy sentence never claims the process has ended.
     assert "ended" not in dm.TERMINAL_BUSY_REFUSAL
 
@@ -393,14 +396,12 @@ async def test_forgetting_a_session_lets_its_successor_take_the_terminal(tmp_pat
 async def test_an_exited_terminal_is_still_closable_by_its_session(tmp_path, monkeypatch):
     """After the child exits `owns(pid)` is None while Dark Army still holds the
     master for `EXITED_RETENTION_SECONDS`: `can_close` stays true and the
-    close resolves the terminal by session name, never falling to VS Code's
-    refusal."""
-    from dark_army_daemon import vscode_reveal as vr
-    monkeypatch.setattr(vr, "can_send_text", lambda pid: False)
-    monkeypatch.setattr(vr, "can_close_terminal", lambda pid, tty="": False)
+    close resolves the terminal by session name, never falling to the
+    view-only refusal."""
+    vr = foreign_terminal(monkeypatch)
 
     async def never(*a, **k):
-        raise AssertionError("fell to VS Code")
+        raise AssertionError("fell to a foreign terminal")
     monkeypatch.setattr(vr, "close_terminal", never)
     d = dm.BobDaemon(headless=True)
     handle = await _cat_session(d, tmp_path)
@@ -427,6 +428,32 @@ async def test_an_exited_terminal_is_still_closable_by_its_session(tmp_path, mon
     assert "s1" not in d._session_states
 
 
+@pytest.mark.asyncio
+async def test_a_card_moved_to_done_closes_its_terminal_inside_dark_army(tmp_path, monkeypatch):
+    """The Done leg reaches a terminal Dark Army hosts the way it reaches a
+    Terminal window: the hosted terminal closes, the session
+    is forgotten, and Terminal is not asked."""
+    from dark_army_daemon import terminal_app
+    vr = foreign_terminal(monkeypatch)
+
+    async def never(*a, **k):
+        raise AssertionError("asked another terminal")
+    monkeypatch.setattr(vr, "close_terminal", never)
+    monkeypatch.setattr(terminal_app, "close", never)
+    d = dm.BobDaemon(headless=True)
+    d.board_close_terminal_enabled = True
+    handle = await _cat_session(d, tmp_path)
+    term = d._pty.get(handle)
+    assert term is not None and not term.exited
+    before = {"id": "c1", "column_name": "in_progress"}
+    after = {"id": "c1", "column_name": "done", "link_state": "live",
+             "session_id": "s1", "tool": "claude"}
+    await d._wrap_up_for_done(before, after)
+    assert d._pty.get(handle) is None
+    assert d._pty.for_session("s1") is None
+    assert "s1" not in d._session_states
+
+
 def test_a_repeated_terminal_query_key_is_refused_in_words(server):
     srv, _daemon, _ports = server
     status, _ctype, body = srv._terminal_report_for(
@@ -440,9 +467,7 @@ def test_a_repeated_terminal_query_key_is_refused_in_words(server):
 
 @pytest.mark.asyncio
 async def test_a_row_publishes_own_terminal_and_can_terminal_input(tmp_path, monkeypatch):
-    from dark_army_daemon import vscode_reveal as vr
-    monkeypatch.setattr(vr, "can_send_text", lambda pid: False)
-    monkeypatch.setattr(vr, "can_close_terminal", lambda pid, tty="": False)
+    foreign_terminal(monkeypatch)
     d = dm.BobDaemon(headless=True)
     handle = await _cat_session(d, tmp_path)
     pid = d._pty.get(handle).pid
@@ -708,17 +733,12 @@ def test_titles_skip_a_terminal_bob_owns():
 
 
 @pytest.mark.asyncio
-async def test_reveal_of_a_pty_row_never_asks_vscode(tmp_path, monkeypatch):
-    from dark_army_daemon import vscode_reveal as vr
-
-    async def boom(pid):
-        raise AssertionError("vscode reveal was asked for a pty row")
-    monkeypatch.setattr(vr, "reveal", boom)
+async def test_reveal_of_a_pty_row_shows_it_in_the_panel(tmp_path, monkeypatch):
     d = dm.BobDaemon(headless=True)
     handle = await _cat_session(d, tmp_path)
     pid = d._pty.get(handle).pid
     monkeypatch.setattr(d, "_legacy_navigation_pid", lambda _inp: pid)
-    ok, detail = await d.reveal_in_vscode("s1")
+    ok, detail = await d.reveal_session_terminal("s1")
     assert ok is True and "panel" in detail
     await d._pty.close(handle)
 

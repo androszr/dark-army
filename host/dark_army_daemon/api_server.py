@@ -21,7 +21,7 @@ applying and the body is handed over — which for `/api/state` is every project
 path, branch, question and cost on the machine. The defence against rebinding is
 not CORS at all but the `Host` header, which still says `evil.com` because that is
 what the user's browser was told to ask for. So every request must arrive
-addressed to loopback by name. Dark Army's own VS Code extension has always done this;
+addressed to loopback by name. Dark Army's own clients have always done this;
 this server did not, and the gap was the whole of the read surface.
 
 A local process is the second attacker, and the browser argument says nothing
@@ -84,8 +84,7 @@ API_TOKEN_PATH = STATE_DIR / "api-token"
 # What the on-disk session token may do on `/api/action`. `close_terminal`
 # only *without* `by_person` — the flag is the third door into Done
 # (`docs/context-board.md`), and an agent's finishing script never sends it.
-# `reveal_panel` is untrusted aim, never a verb (`_reveal_panel_request`).
-SESSION_ACTIONS = ("close_terminal", "close_refinement_terminal", "reveal_panel")
+SESSION_ACTIONS = ("close_terminal", "close_refinement_terminal")
 # The token-gated GETs the session token may read. `/api/terminal/stream`
 # (it types) and `/api/access-log` (every paired phone's name) stay desk-only,
 # as does the resizing `/api/terminal`.
@@ -225,7 +224,7 @@ CARD_SYNC_MAX_IDS = 50
 # a proxy and a reader would silently stop updating while looking connected.
 HEARTBEAT_SECONDS = 20.0
 # How long a Jump is held open for before the answer stops being worth waiting
-# for. Long enough for the extension fan-out plus both raisers on a busy machine,
+# for. Long enough for the Terminal.app raiser on a busy machine,
 # short enough that a wedged one does not sit on a button press.
 REVEAL_TIMEOUT = 12.0
 
@@ -1547,22 +1546,12 @@ class ApiServer:
                 await self._respond(writer, status, ctype, body)
                 return
             # Reveal is the one action that has to be awaited (it reports whether
-            # the window actually came forward), and it is handled here rather
+            # the terminal actually came forward), and it is handled here rather
             # than inside `_action` so that `_route` stays synchronous — every
             # other action either answers instantly or is genuinely fire-and-forget.
             reveal = self._reveal_request(request)
             if reveal is not None:
                 status, ctype, body = await self._reveal(reveal)
-                await self._respond(writer, status, ctype, body)
-                return
-            # The reverse jump: a VS Code window asking Dark Army to come forward on
-            # whatever session its terminal holds. Awaited for `_reveal`'s own
-            # reason — the press happens in the editor, and "Dark Army is not
-            # reachable" has to be sayable there rather than inferred from a
-            # panel that never appeared.
-            reveal_panel = self._reveal_panel_request(request)
-            if reveal_panel is not None:
-                status, ctype, body = await self._reveal_panel(*reveal_panel)
                 await self._respond(writer, status, ctype, body)
                 return
             # A permission verdict is awaited for a sharper reason than reveal:
@@ -1603,7 +1592,8 @@ class ApiServer:
                 return
             close = self._close_terminal_request(request)
             if close is not None:
-                status, ctype, body = await self._close_terminal(*close)
+                status, ctype, body = await self._close_terminal(
+                    *close, own_planning=self._presented_session_token_only(request))
                 await self._respond(writer, status, ctype, body)
                 return
             # Low priority is awaited for the same reason: the refusal is
@@ -1852,6 +1842,17 @@ class ApiServer:
             return False
         return self._origin_ok(request)
 
+    def _presented_session_token_only(self, request: _Request) -> bool:
+        """The request carries the session token and not the desk token — an
+        agent's own request (close-out.sh), never a panel, phone or relay
+        press. `compare_digest`, and an empty secret matches nothing."""
+        presented = request.headers.get("x-bob-token", "")
+        if not presented or not self.session_token:
+            return False
+        if self.token and hmac.compare_digest(presented, self.token):
+            return False
+        return hmac.compare_digest(presented, self.session_token)
+
     def _origin_ok(self, request: _Request) -> bool:
         """The Origin half of both gates: absent, or one spelling of this server."""
         origin = request.headers.get("origin", "")
@@ -1983,49 +1984,18 @@ class ApiServer:
         being broken machine-wide showed up as a user pressing Jump fourteen times
         in one minute against a UI that never said a word.)
 
-        Bounded, and the task outlives the bound: the fan-out and both raisers are
-        individually capped but a pathological reveal can still outlast anyone's
+        Bounded, and the task outlives the bound: the raiser is
+        capped but a pathological reveal can still outlast anyone's
         patience, so past `REVEAL_TIMEOUT` we stop *waiting* rather than cancel —
         it may well be one slow raise away from succeeding, and killing it mid-way
         to report a failure we do not know about is worse than saying nothing.
         """
-        task = asyncio.ensure_future(self._daemon.reveal_in_vscode(session_id))
+        task = asyncio.ensure_future(self._daemon.reveal_session_terminal(session_id))
         try:
             ok, detail = await asyncio.wait_for(
                 asyncio.shield(task), timeout=REVEAL_TIMEOUT)
         except asyncio.TimeoutError:
             return 200, "application/json", b'{"ok":true,"detail":""}'
-        body = json.dumps({"ok": ok, "detail": detail}).encode()
-        return (200 if ok else 409), "application/json", body
-
-    def _reveal_panel_request(self, request: _Request):
-        """`(shell_pid, tty)` if this is an authorised reverse jump, else None.
-
-        `_reveal_request`'s exact shape, and gated identically: None falls back
-        through `_route`, which is what answers 405/403/400 — the gate is
-        duplicated nowhere. Both fields are coerced rather than validated: the
-        daemon treats them as untrusted *aim* (they can select a row, never run
-        a verb), and a pair that names nothing simply opens the panel plainly.
-        On the session tier (`SESSION_ACTIONS`): an agent may pop the panel
-        with the file's token, a nuisance and not a capability.
-        """
-        if request.path != "/api/action" or request.method != "POST":
-            return None
-        if not self._session_authorised(request):
-            return None
-        payload = request.json()
-        if payload.get("action") != "reveal_panel":
-            return None
-        try:
-            shell_pid = int(payload.get("shell_pid") or 0)
-        except (TypeError, ValueError):
-            shell_pid = 0
-        tty = str(payload.get("tty") or "")
-        return shell_pid, tty
-
-    async def _reveal_panel(self, shell_pid: int, tty: str):
-        """Bring the panel forward, on that terminal's session where there is one."""
-        ok, detail = await self._daemon.reveal_panel_for_terminal(shell_pid, tty)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
@@ -3492,7 +3462,12 @@ class ApiServer:
                      # Worktrees screen. Keyed on `card_id` or on `folder`
                      # and `project`, handled before the card_id check. On
                      # both phone tuples — see `LAN_ACTIONS`.
-                     "board_worktree_remove")
+                     "board_worktree_remove",
+                     # The project strip's + and confirmed × above the Mac's
+                     # board: which enrolled projects the strip shows. Keyed
+                     # on `root`, handled before the card_id check.
+                     # Loopback only — not on LAN_ACTIONS / REMOTE_ACTIONS.
+                     "board_project_show", "board_project_hide")
 
     #: The phone writes, and the whole set of them. Named here rather than
     #: matched with a prefix: a prefix test would enrol whatever a future
@@ -5595,7 +5570,8 @@ class ApiServer:
     #: `create_token` is the same shape: create-only, never a Save field.
     _BOARD_ENVELOPE = ("action", "card_id", "skip_plan_gate",
                        # Per-press override of `board_own_terminal`: spawn
-                       # Dark Army's own terminal for this card. Envelope,
+                       # Dark Army's own terminal for this card (it means
+                       # `"own"` whatever `board_launcher` says). Envelope,
                        # not a card field — a payload carrying only this
                        # flag must not be judged "named fields, all dropped".
                        "own_terminal",
@@ -5872,6 +5848,17 @@ class ApiServer:
             if pairs is None:
                 return 400, "application/json", b'{"error":"no card_ids"}'
             ok, detail = await self._daemon.merge_cards(pairs)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action in ("board_project_show", "board_project_hide"):
+            # Project-scoped, above the `no card_id` line like
+            # `board_start_project`. It changes which projects the strip
+            # lists, nothing else.
+            root = str(payload.get("root") or "").strip()[:400]
+            if not root:
+                return 400, "application/json", b'{"error":"no root"}'
+            ok, detail = await self._daemon.set_board_project_shown(
+                root, action == "board_project_show")
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_worktree_remove":
@@ -6519,9 +6506,14 @@ class ApiServer:
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
-    async def _close_terminal(self, session_id: str, by_person: bool = False):
-        ok, detail = await self._daemon.close_session_terminal(
-            session_id, by_person=by_person)
+    async def _close_terminal(self, session_id: str, by_person: bool = False,
+                              own_planning: bool = False):
+        if own_planning and not by_person:
+            ok, detail = await self._daemon.close_session_terminal(
+                session_id, by_person=False, own_planning=True)
+        else:
+            ok, detail = await self._daemon.close_session_terminal(
+                session_id, by_person=by_person)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 

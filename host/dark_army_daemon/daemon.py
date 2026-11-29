@@ -75,6 +75,7 @@ from . import rebuild_state
 from . import relay_client
 from . import relay_ws
 from . import review_run
+from . import terminal_app
 from . import run_health
 from . import samples
 from . import session_registry
@@ -86,7 +87,6 @@ from . import codex_history
 from . import grok_scan
 from . import terminal_title
 from . import transcript_scan
-from . import vscode_reveal
 from . import ptyhost
 from . import session_io
 from . import background_watch
@@ -127,10 +127,6 @@ class RefinementCloseReceipt:
 
 
 REFINEMENT_CLOSE_SECONDS = 600.0
-REFINEMENT_CLOSE_TIMEOUT = 8.0
-# A shared-server Codex close reads Codex's server twice (the up-front check
-# and the extension's before-write check), each bounded at four seconds.
-SHARED_CODEX_CLOSE_TIMEOUT = 2 * 4.0 + 6.0
 
 
 logger = logging.getLogger("dark-army")
@@ -191,6 +187,21 @@ def _still_our_process(pid: int, provider: Optional[str] = None) -> bool:
         return True
 
 
+def _pid_is_session_now(pid: int, provider: Optional[str] = None) -> bool:
+    """Strict form of `_still_our_process` for a destructive act: a process
+    that cannot be inspected is **not** confirmed. A Codex session has its own
+    proof upstream (`matching_process_identity`) and is passed through."""
+    if provider == "codex":
+        return True
+    try:
+        proc = psutil.Process(pid)
+        return pid_resolver.looks_like_session(
+            proc.name(), " ".join(proc.cmdline() or []), provider,
+        )
+    except (psutil.Error, OSError):
+        return False
+
+
 def _grok_session_pid_ok(pid: Optional[int]) -> bool:
     """True when `pid` is a live Grok *session* — not the shared leader.
 
@@ -236,8 +247,8 @@ def _process_cwd(pid: int) -> Optional[str]:
 def _pid_descends(pid: int, ancestor: int) -> bool:
     """Whether `pid` is `ancestor` or one of its descendants.
 
-    The proof behind the terminal receipt: the extension spawns the agent
-    binary *directly* as the terminal process, so a session that came out of
+    The proof behind the terminal receipt: the agent binary is the terminal
+    process *directly*, so a session that came out of
     Dark Army's terminal is that shell pid or a child of it. Every failure — a pid
     that is gone, unreadable, or not an int — answers False, because the
     caller skips an unproven row and retries on the next snapshot rather than
@@ -382,30 +393,40 @@ TERMINAL_CLOSED_REASON = "terminal closed"
 # because the third compares the second's answer against it.
 PROMPT_BLOCKED_REFUSAL = ("That session is waiting on a permission prompt — "
                          "answer it first.")
-#: The one fact four refusals share: no VS Code window with Dark Army's extension
-#: owns this session's terminal. Written once, so the two verbs it ends —
-#: typing and closing — can never drift into two different descriptions of
-#: the same missing window.
-_NO_WINDOW_PREFIX = ("No VS Code window owns this session's terminal, "
-                     "so Dark Army cannot ")
+#: The one fact four refusals share: Dark Army did not start this session's
+#: terminal (a hand-started session is view-only). Written once, so the two
+#: verbs it ends — typing and closing — can never drift into two different
+#: descriptions of the same fact.
+_NO_WINDOW_PREFIX = ("Dark Army did not start this session's terminal, "
+                     "so it cannot ")
 #: What `wrap_up_session`, `low_priority_session`, `answer_questions` and
 #: `message_card` all end on when `send_text` did not land — unless the
-#: editor or a busy hosted pty said why (`_typed_nothing_refusal`).
+#: busy hosted pty said why (`_typed_nothing_refusal`).
 NO_TYPING_WINDOW_REFUSAL = _NO_WINDOW_PREFIX + "type into it."
 
 
+def _codex_reply_text(text) -> Optional[str]:
+    """Only a bounded plain replacement input line; never terminal commands."""
+    if (not isinstance(text, str) or len(text) > 2000
+            or any(ord(c) < 32 or 127 <= ord(c) <= 159 or c in "\u2028\u2029" for c in text)):
+        return None
+    text = text.strip()
+    return text if text and text[0] not in "/!#" else None
+
+
 def _typed_nothing_refusal(result) -> str:
-    """The editor's own words for a keystroke it refused before typing
-    anything, or "". Only a reply that says `sent: false` explicitly and
-    carries an `error` — the bridge's Workspace Trust refusal or a hosted
-    pty's busy refusal (`session_io.PTY_BUSY_REFUSAL`), which the
-    router (`session_io.send_text`) hands up from the owning window — so an old
-    window's `unknown op`, a timeout or a silent miss keep the caller's own
-    refusal."""
+    """A hosted terminal's own words for a keystroke it refused, or "". Only a
+    reply that says `sent: false` explicitly and carries an `error` — a hosted
+    pty's busy refusal (`session_io.PTY_BUSY_REFUSAL`), handed up by the
+    router (`session_io.send_text`) — so a timeout or a silent miss keeps the
+    caller's own refusal."""
     if not isinstance(result, dict) or result.get("sent") is not False:
         return ""
     error = result.get("error")
     return error.strip() if isinstance(error, str) else ""
+#: A Codex terminal is the person's own: Dark Army never closes it.
+CODEX_TERMINAL_CLOSE_REFUSAL = ("Dark Army did not start this Codex terminal, so "
+                                "it cannot close it. Close it yourself.")
 #: `close_session_terminal`'s own half of the same fact.
 NO_CLOSING_WINDOW_REFUSAL = _NO_WINDOW_PREFIX + "close it."
 #: `terminal_input`'s refusals — typing a line into a terminal Dark Army itself
@@ -437,8 +458,7 @@ TERMINAL_TYPED_NOT_SENT_REFUSAL = session_io.PTY_TYPED_NOT_SENT_REFUSAL
 #: lives in `session_io.PTY_DRAIN_SECONDS`, shared with `send_text`.
 TERMINAL_DRAIN_SECONDS = session_io.PTY_DRAIN_SECONDS
 #: Raw desk input per frame or per request. A paste, not a line: the
-#: extension path never had a cap this low and the pty queues what it
-#: cannot take at once (`PtyHost.write`).
+#: pty queues what it cannot take at once (`PtyHost.write`).
 TERMINAL_MAX_RAW_BYTES = 256 * 1024
 #: The most a `terminal_input` press may carry.
 TERMINAL_MAX_INPUT_CHARS = 2000
@@ -554,7 +574,7 @@ OPAQUE_ID_MIN_CHARS = 12
 GROK_ROSTER_GRACE_SECONDS = 20.0
 
 # A Grok session whose tab has gone is not over. The turn runs under the
-# shared `grok agent leader`, which outlives the terminal — VS Code's main
+# shared `grok agent leader`, which outlives the terminal — an editor's main
 # process ran out of memory on 21 Sep 2026 and every tab died, while the
 # session on card 982367ab kept implementing, spawned its verifier and
 # flagged its hand-check with no terminal at all. Grok drops the id from
@@ -781,25 +801,17 @@ PREFERENCE_UNREACHABLE_REFUSAL = (
 MAX_UNENROLLED = 16
 
 
-def checklist_facts(roots, open_windows, rows, root_enrolled=None,
-                    own_root="") -> tuple:
+def checklist_facts(roots, rows, root_enrolled=None, own_root="") -> tuple:
     """The first-run checklist's evidence, per enrolled root, as plain facts.
 
-    Pure: `roots` is the ledger's canonical roots, `open_windows` is
-    `workspace.windows()`'s answer (each with its lock pid), `rows` are the
+    Pure: `roots` is the ledger's canonical roots, `rows` are the
     admitted **main-agent** rows of the current fleet — the caller has already
     filtered helpers, background agents and finished/abandoned rows —
     `root_enrolled` maps a cwd to its enrolled root (`enrollment.root_enrolled`
     in production) and `own_root` is Dark Army's own checkout
     (`enrollment.self_root()`, "" when there is none). One entry per root,
-    sorted, each ``{"root", "editor_observed", "session_observed",
-    "own_checkout"}``:
+    sorted, each ``{"root", "session_observed", "own_checkout"}``:
 
-    - **editor_observed** is that exact folder being a workspace folder of a
-      window whose extension host is still alive. A containing parent, a
-      similarly named sibling and a nested enrolment inside it all read
-      false — the checklist tells a newcomer to open *this* folder — and a
-      dead lock is no evidence of anything.
     - **session_observed** is a current admitted main session whose cwd
       resolves to this exact root, whatever its state: registered, idle,
       parked and unprompted all count, because starting a session does not
@@ -813,18 +825,6 @@ def checklist_facts(roots, open_windows, rows, root_enrolled=None,
     No key, digest, session id, pid or session content leaves here.
     """
     resolve = root_enrolled or enrollment.root_enrolled
-    open_folders: set = set()
-    for window in open_windows or ():
-        pid = int(getattr(window, "pid", 0) or 0)
-        if not workspace.pid_alive(pid):
-            continue
-        for folder in getattr(window, "folders", ()) or ():
-            try:
-                norm = dispatch.normalise_root(str(folder))
-            except (OSError, ValueError):
-                norm = ""
-            if norm:
-                open_folders.add(norm)
     session_roots: set = set()
     for row in rows or ():
         cwd = str((row or {}).get("cwd") or "")
@@ -840,7 +840,6 @@ def checklist_facts(roots, open_windows, rows, root_enrolled=None,
     for root in sorted({str(r) for r in (roots or ()) if r}):
         out.append({
             "root": root,
-            "editor_observed": root in open_folders,
             "session_observed": root in session_roots,
             "own_checkout": bool(own_root) and root == own_root,
         })
@@ -1309,18 +1308,11 @@ LIFECYCLE_EVENTS = frozenset({
     "permission_ask", "permission_poll",
 })
 
-# How often the daemon asks VS Code which session the user is actually looking
-# at, and how long that answer is trusted for. The poll only runs when there is
-# somebody it could suppress — a session already holding a card or blocked on a
-# human — so the usual cost is nothing at all. The trust window is longer than
-# the poll so one slow answer does not un-suppress a window nobody left; it is
-# short enough that walking away re-arms the alerts within a few seconds.
-FRONTMOST_POLL_SECONDS = 4.0
+# How long a reading of which session the panel is drawing is trusted for. The
+# trust window is longer than the panel's heartbeat so one slow answer does not
+# un-suppress a terminal nobody left; it is short enough that walking away
+# re-arms the alerts within a few seconds.
 FRONTMOST_TRUST_SECONDS = 15.0
-# How long a fresh work report's banner may wait for a frontmost reading
-# taken after its row went quiet (`_report_hold`): one poll to be asked, one
-# to spare, and the slow refresh that re-evaluates. Past it, fail open.
-REPORT_FRONTMOST_WAIT_SECONDS = 2 * FRONTMOST_POLL_SECONDS + SNAPSHOT_REFRESH_SECONDS
 
 # The phone leg's two always-on gates (22 Sep 2026, S6 and S7 in
 # the false-buzz investigation of 20 Sep 2026; stated
@@ -1443,24 +1435,17 @@ class DaemonObserver(Protocol):
     # make every observer learn about the board in order to go on counting
     # sessions.
     def on_board_change(self, board: dict) -> None: ...
-    # Receives the session id a VS Code window asked Dark Army to show — the reverse
-    # of Jump, sent by the extension's "Dark Army: Show this session" command (see
-    # BobDaemon.reveal_panel_for_terminal). `""` means the terminal matched no
-    # session and the panel should simply come forward. Optional, like
-    # on_board_change: only the menu bar (which owns the panel process) can act
-    # on it, and the API server must cost nothing to leave it unimplemented.
-    def on_panel_reveal(self, session_id: str) -> None: ...
     # The loopback door's desk token has just been minted (`ApiServer.start`).
     # No argument: the token never rides a callback — the menu bar reads it
     # through `desk_token()` and pushes the panel's context. Optional, like
-    # `on_panel_reveal`. Arrives on the loop thread.
+    # `on_board_change`. Arrives on the loop thread.
     def on_desk_token_ready(self) -> None: ...
     # Receives one preference a phone has asked the Mac to change: the key
     # (a member of `PHONE_PREFERENCES`) and the value the wire carried. The
     # daemon stores nothing of its own here — `preferences.json` belongs to
     # the menu-bar app and one writer is the whole point — so this is a
     # *request*, handed over rather than applied. Optional, exactly like
-    # `on_panel_reveal`: only the menu bar can act on it, and the API server
+    # `on_board_change`: only the menu bar can act on it, and the API server
     # must cost nothing to leave it unimplemented. `_observers_implementing`
     # is therefore also the published "can this Mac honour it at all".
     def on_preference_request(self, key: str, value) -> None: ...
@@ -1657,7 +1642,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # without re-parsing a transcript inside an action handler, which is
         # the wrong place for transcript I/O. Written from the executor by
         # `_enrich_agent_stubs` (whole values per key, never mutated in
-        # place), read on the loop — the `_frontmost_pids` pattern.
+        # place), read on the loop.
         self._questions: dict[str, dict] = {}
         # Sessions with an answer burst currently being typed. A multi-question
         # dialog takes up to MAX_QUESTIONS digit+Enter pairs (~1s at
@@ -1802,19 +1787,6 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # live card here and `/api/state`'s `fleet_figures` — which is
         # harmless: the same snapshot twice adds nothing.
         self._burn_meter = fleet_figures.BurnMeter()
-        # The pids VS Code last said are in the terminal on screen, and when it
-        # said so. Written on the loop thread by `_frontmost_checker`, read from
-        # the executor by `_alert_suppressed` — a set and a float, replaced
-        # wholesale rather than mutated, which is why neither needs a lock.
-        self._frontmost_pids: set = set()
-        self._frontmost_at: float = 0.0
-        # The sessions that reading was asked about, and the sleeping rows
-        # whose fresh work report still waits on one (`alerts.report_pending`,
-        # written by the executor after each evaluation) — both replaced
-        # wholesale, the same pattern. A report is bannered only once a
-        # reading asked about *it* was taken after it went quiet.
-        self._frontmost_asked: set = set()
-        self._report_candidates: set = set()
         # When this daemon started, for the alert policy: a work report whose
         # row went quiet before a restart is not announced again.
         self._started_wall: float = time.time()
@@ -1822,15 +1794,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # said so. Written on the panel's stdout reader thread (in the menu-bar
         # process, via note_panel_visible), read from the executor by
         # `_alert_suppressed` — two scalars, replaced rather than mutated, so
-        # no lock; the same pattern as `_frontmost_pids` above.
+        # no lock.
         self._panel_visible: bool = False
         self._panel_visible_at: float = 0.0
         # Which session's Dark Army-owned terminal the panel is drawing, and when
         # it last said so. `_panel_visible`'s pattern: written on the panel's
         # stdout reader thread by `note_panel_terminal`, read from the
-        # executor by `_alert_suppressed` under `FRONTMOST_TRUST_SECONDS` —
-        # the rebuilt half of frontmost suppression for a terminal VS Code
-        # cannot see.
+        # executor by `_alert_suppressed` under `FRONTMOST_TRUST_SECONDS`.
         self._panel_terminal_sid: str = ""
         self._panel_terminal_at: float = 0.0
         self._running = True
@@ -1856,7 +1826,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         self._hidden_codex: dict[str, tuple[Path, tuple[int, int]]] = {}
         # Folders Dark Army has turned away for want of an enrolment key, so the
         # panel can name one and offer to enrol it. Memory only and bounded —
-        # see `_note_unenrolled` for why the claimed path is corroborated.
+        # see `_note_unenrolled` for why no claimed path is named.
         self._unenrolled: dict[str, dict] = {}
         self._unenrolled_other = 0
         # The first-run checklist's observations, one immutable tuple built on
@@ -1893,8 +1863,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # forgets it, and the card it answered is gone with it.
         self._low_priority_sent: dict[str, float] = {}
         # Live Grok clients of a running leader. Replaced wholesale on the
-        # loop, read from the enrich executor — same pattern as
-        # `_frontmost_pids`. Resident is live state, not a sessions.json key.
+        # loop, read from the enrich executor — same pattern.
+        # Resident is live state, not a sessions.json key.
         # `_leader` is constructed in run(), never here: tests construct
         # BobDaemon constantly, and connecting would fork `grok`.
         self._grok_resident: frozenset[str] = frozenset()
@@ -2279,31 +2249,36 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # the `board_close_terminal` preference on startup either way.
         self.board_close_terminal_enabled: bool = False
         # Whether a started card runs on a terminal Dark Army itself owns
-        # (`ptyhost`) rather than in the project's VS Code window. Same
+        # (`ptyhost`) or a plain Terminal window. Same
         # plain-attribute shape, written by the AppKit thread from the
         # `board_own_terminal` preference and read by `_dispatch_card_locked`
         # at the moment of the press. Default **off**: a different place for
         # a session to live is not something an upgrade may choose.
         self.board_own_terminal_enabled: bool = False
+        # Where a started card's terminal opens, one of `dispatch.LAUNCHERS`
+        # (`own` or `terminal`), written by the AppKit thread from the
+        # `board_launcher` preference. `""` or a stored `"editor"` reads as
+        # `own` (`_machine_launcher`).
+        self.board_launcher: str = ""
         # card_id -> when Start was last accepted for it, for DISPATCH_COOLDOWN.
         self._dispatch_attempts: dict[str, float] = {}
         # card_id -> the session ids that already existed when Start was pressed.
         # Binding is by elimination, so the baseline is the whole mechanism: a
         # card takes the first session that was *not* in this set.
         self._dispatch_baseline: dict[str, set] = {}
-        # card_id -> the shell pid of the terminal the extension opened for it —
+        # card_id -> the shell pid of the terminal opened for it —
         # the receipt that lets a bind *prove* a candidate session came out of
         # Dark Army's own terminal rather than merely appearing beside it. Memory-only
         # like `_dispatch_baseline`, and for the same reason: a daemon restart
         # must fall back to the predicate-only match rather than act on a
         # remembered pid that may belong to somebody else by now. Absent
-        # entries (an extension older than 0.1.10, `processId` unresolved) mean
-        # the no-receipt fallback, never a refusal to bind.
+        # entries (a pid that did not resolve) mean the no-receipt fallback,
+        # never a refusal to bind.
         self._spawn_shell_pids: dict[str, int] = {}
         # card_id -> the child pid of the terminal Dark Army itself opened for it
         # (`dispatch.spawn_local`). A separate map from `_spawn_shell_pids`
         # on purpose: that one is a *descent* proof against a terminal shell
-        # the extension reported, this one is an *identity* — Dark Army is the
+        # the shell reported, this one is an *identity* — Dark Army is the
         # parent and knows the pid exactly. Memory-only for the same reason.
         self._spawn_pty_pids: dict[str, int] = {}
         # card_ids whose Start asked for Dark Army's own terminal while the
@@ -2423,7 +2398,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # overlapping moves of the same card would otherwise both read a
         # non-`done` `before` and both fire a `/clear`, which is
         # `_dispatch_lock`'s lesson in a cheaper place. It is deliberately
-        # *released* before the wrap-up: holding it across a VS Code round-trip
+        # *released* before the wrap-up: holding it across a terminal round-trip
         # would serialise every board edit behind one terminal that is not
         # answering.
         self._board_write_lock = asyncio.Lock()
@@ -2475,7 +2450,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
     #: Every folder Dark Army has turned away, newest activity last. Memory only, and
     #: bounded at `MAX_UNENROLLED`. Each entry is
     #: ``{"root", "label", "last_seen", "count"}``; `other` counts the refusals
-    #: whose claimed path was not corroborated (see `_note_unenrolled`).
+    #: whose claimed path cannot be corroborated (see `_note_unenrolled`).
     _unenrolled: dict
     _unenrolled_other: int
 
@@ -2491,56 +2466,16 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         return enrollment.resolve(str(msg.get("key") or ""))
 
     def _note_unenrolled(self, msg: dict) -> None:
-        """Remember a folder Dark Army just turned away, so the panel can offer it.
+        """Count a message Dark Army just turned away.
 
         **The claimed `cwd` is untrusted** — it arrived on a socket that
-        authenticates nothing — so a path is only kept when it resolves inside
-        the folder of an open VS Code window, which is a local read nothing on
-        that socket controls. Everything else increments a bare integer. Without
-        that, a forged message could put an arbitrary path in front of somebody
-        and the Enrol button beside it would write a key into that path.
+        authenticates nothing — and no local read corroborates it, so no path
+        is kept: a forged message must never put an arbitrary path in front of
+        somebody with the Enrol button beside it writing a key into that path.
+        A bare integer is all that is remembered; a folder is enrolled from
+        the picker, not from a refusal.
         """
-        claimed = str(msg.get("cwd") or "")
-        if not claimed and isinstance(msg.get("data"), dict):
-            workspace_block = msg["data"].get("workspace") or {}
-            if isinstance(workspace_block, dict):
-                claimed = str(workspace_block.get("current_dir") or "")
-        root = ""
-        if claimed:
-            try:
-                here = dispatch.normalise_root(claimed)
-            except (OSError, ValueError):
-                here = ""
-            if here:
-                for window in workspace.windows():
-                    for folder in window.folders:
-                        folder = dispatch.normalise_root(folder)
-                        if folder and (here == folder
-                                       or here.startswith(folder + os.sep)):
-                            if len(folder) > len(root):
-                                root = folder
-        if not root:
-            self._unenrolled_other = min(self._unenrolled_other + 1, 10 ** 6)
-            return
-        # A refusal from a folder that *is* enrolled is a stale client, not an
-        # unenrolled project — a channel process still running the copy it was
-        # launched with, which sends no key and is refused exactly like a wrong
-        # one. Naming it here would be false on its face (the project's own rows
-        # are on screen beside the banner saying Dark Army is ignoring it) and the
-        # Enrol button next to it would do nothing. Counted as `other` instead.
-        if enrollment.root_enrolled(root):
-            self._unenrolled_other = min(self._unenrolled_other + 1, 10 ** 6)
-            return
-        entry = self._unenrolled.get(root) or {
-            "root": root, "label": os.path.basename(root) or root, "count": 0,
-        }
-        entry["last_seen"] = time.time()
-        entry["count"] = int(entry.get("count") or 0) + 1
-        self._unenrolled[root] = entry
-        if len(self._unenrolled) > MAX_UNENROLLED:
-            oldest = min(self._unenrolled.values(),
-                         key=lambda e: e.get("last_seen") or 0.0)
-            self._unenrolled.pop(oldest["root"], None)
+        self._unenrolled_other = min(self._unenrolled_other + 1, 10 ** 6)
 
     def enrollment_snapshot(self) -> dict:
         """What the panel is shown about enrolment. One function, called from
@@ -2576,9 +2511,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
     def _observe_checklist(self, snapshot: dict) -> tuple:
         """Gather the checklist's facts from the snapshot just built.
 
-        Executor-only, on the agents-push path: `workspace.windows()` is the
-        same cached read project naming already makes, and the ledger read is
-        memoised on its stat. Main agents only — the rows `_bindable_candidate`
+        Executor-only, on the agents-push path; the ledger read is memoised on
+        its stat. Main agents only — the rows `_bindable_candidate`
         admits from the three live buckets; finished and abandoned rows are
         history, not a session somebody just started. Dark Army's own
         checkout is marked from `enrollment.self_root()`, memoised per
@@ -2590,7 +2524,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 if isinstance(row, dict) and self._bindable_candidate(row):
                     rows.append(row)
         return checklist_facts(
-            enrollment.enrolled_roots(), workspace.windows(), rows,
+            enrollment.enrolled_roots(), rows,
             own_root=enrollment.self_root())
 
     def inbox_snapshot(self) -> dict:
@@ -3058,8 +2992,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 # from a channel copy launched before enrolment shipped names
                 # one every 30s, and forgetting on that made a live row flap.
                 # `msg["cwd"]` and `msg["key"]` are deliberately not consulted
-                # here, for the same reason `_note_unenrolled` corroborates a
-                # claimed folder before it will even name it. An empty cwd is a
+                # here, for the same reason `_note_unenrolled` names no
+                # claimed folder. An empty cwd is a
                 # keep, matching `_collect_agent_stubs`' empty-cwd sweep.
                 cwd, _ = self._session_place(sid)
                 if cwd and not enrollment.root_enrolled(cwd):
@@ -4219,8 +4153,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # Typed first, channel as the fallback. A typed refusal on a
             # session that *has* a channel is logged and the push goes ahead;
             # on one without, the typed sentence is the answer, because it
-            # names what is missing (a stopped row, one line, a VS Code
-            # window) where the channel refusal below could only say "not
+            # names what is missing (a stopped row, one line, a terminal
+            # Dark Army did not start) where the channel refusal below could only say "not
             # started with the channel".
             ok, detail = await self._reply_by_typing(session_id, text)
             if ok:
@@ -4279,98 +4213,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             if self._codex_reply_attempts.get(session_id) == (record.thread_id, record.turn_id):
                 return None, "A reply was already submitted for this turn; check the original Codex session before sending again."
             return proof, ""
-        if not codex_rollouts.stopped_turn(record, awaiting_answer=queued):
-            return None, "That Codex turn is still active or its completion is unverified. Reply in the original Codex session."
-        proof = self._codex_human_close_candidate(session_id, awaiting_answer=queued)
-        if proof is None:
-            return None, "The Codex terminal or its helpers cannot be verified. Reply in the original Codex session."
-        key = (record.thread_id, record.turn_id)
-        if self._codex_reply_attempts.get(session_id) == key:
-            return None, "A reply was already submitted for this turn; check the original Codex session before sending again."
-        connection, detail = vscode_reveal.native_reply_connection(proof.pid, proof.root.cwd)
-        if connection is None:
-            return None, detail
-        return proof, ""
+        # Only a thread Codex's own local server confirmed can take a reply;
+        # a terminal Dark Army cannot type into is read-only here.
+        return None, ("Dark Army can only reply to a Codex thread its local server "
+                      "confirms. Reply in the original Codex session.")
 
     async def _reply_native_codex(self, session_id, text):
-        text = vscode_reveal.native_reply_text(text)
+        """Reply to a Codex thread its own local server confirmed
+        (`codex_input`); nothing else can take one."""
+        text = _codex_reply_text(text)
         if text is None:
             return False, "Use one short plain line, without terminal commands or control characters."
-        captured = self._navigation_capture()
         expected, detail = self._codex_reply_candidate(session_id)
         if expected is None:
             return False, detail
         if session_id in self._answering:
             return False, "Already submitting a reply to this session. Check its terminal."
-        if isinstance(expected, codex_input.Proof):
-            return await self._reply_shared_codex(session_id, text, expected)
-        record = captured[0][session_id]
-        turn_id = record.turn_id
-        # Only a queued async question may stand while the reply goes in;
-        # the fresh re-parse below applies the same rule to its own reading.
-        queued = record.question_async
-        children = tuple((r.thread_id, Path(r.path), r.parent_thread_id, r.turn_id)
-                         for r in self._refinement_descendants(record))
-        key = (record.thread_id, turn_id)
-
-        def current():
-            descendants = self._refinement_descendants(record)
-            return (self._navigation_capture_current(captured)
-                    and record.turn_id == turn_id and descendants is not None
-                    and tuple((r.thread_id, Path(r.path), r.parent_thread_id, r.turn_id)
-                              for r in descendants) == children
-                    and self._codex_reply_candidate(session_id)[0] == expected)
-
-        async def validate(*, consume=False):
-            if not current():
-                return False
-            def observe():
-                return codex_rollouts.refinement_close_observation(
-                    tuple(r.root for r in captured[1]), expected.root,
-                    expected.journal, turn_id, children, require_stopped=True,
-                    awaiting_answer=queued)
-            fresh = await asyncio.get_running_loop().run_in_executor(None, observe)
-            if fresh is None or fresh != expected or not current():
-                return False
-            if consume:
-                # No await from this claim to the asyncio transport's write.
-                self._codex_reply_attempts[session_id] = key
-            return True
-
-        async def before_write():
-            return await validate(consume=True)
-
-        self._answering.add(session_id)
-        expires_at_ms = int((time.time() + REFINEMENT_CLOSE_TIMEOUT) * 1000)
-        try:
-            async with asyncio.timeout(REFINEMENT_CLOSE_TIMEOUT):
-                async with self._dispatch_lock, self._board_write_lock:
-                    if not await validate():
-                        return False, "The Codex session or exact terminal changed. Nothing was sent."
-                    result = await vscode_reveal.reply_native_terminal(
-                        expected.pid, expected.tty, expected.root.cwd, text, before_write,
-                        expires_at_ms=expires_at_ms)
-                    if not (isinstance(result, dict) and result.get("matched") is True
-                            and result.get("sent") is True):
-                        refusal = _typed_nothing_refusal(result)
-                        if refusal:
-                            # The window refused in words before typing
-                            # anything (0.1.21+ in a folder VS Code has not
-                            # trusted): nothing reached the turn, so the
-                            # claim `before_write` took is released and the
-                            # person may try again once the folder is trusted.
-                            if self._codex_reply_attempts.get(session_id) == key:
-                                self._codex_reply_attempts.pop(session_id, None)
-                            return False, refusal
-                        return False, "The editor did not confirm submission. Check the original Codex session; no retry was sent."
-                    return True, ""
-        except TimeoutError:
-            return False, "Codex reply timed out. Check the original Codex session; no retry was sent."
-        finally:
-            self._answering.discard(session_id)
-            self._schedule_agents_push()
-
-    async def _reply_shared_codex(self, session_id, text, expected):
         key = (expected.candidate.root.thread_id, expected.candidate.turn_id)
 
         def current():
@@ -4491,8 +4349,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         if not pid:
             return False, "No PID on record for this session."
         if not session_io.can_send_text(pid):
-            return False, ("That session is not in a VS Code window Dark Army can "
-                           "type into (Dark Army's extension 0.1.6 or newer).")
+            return False, NO_TYPING_WINDOW_REFUSAL
         # One burst per session, shared with the question answerers: two
         # writers interleaving keystrokes on one input line is the failure
         # neither could detect.
@@ -4528,11 +4385,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         types nothing. A stale `wrap_up` action's close-failure fallback
         (`wrap_up_or_close_session`) lands here too.
 
-        The bytes go through VS Code's `sendText`, exactly as auto-compact does
+        The bytes are typed into the terminal, exactly as auto-compact does
         and for the same reason: a slash command is expanded by the client on
         the input line, before any request exists, so the channel cannot carry
         it — see `autocompact`. That also fixes the reach: a session outside a
-        VS Code window with the 0.1.6+ extension cannot be wrapped up, and says
+        terminal Dark Army started cannot be wrapped up, and says
         so rather than pretending. The panel only draws the button where
         `can_type` is true, so this refusal is the race, not the common case.
 
@@ -4624,26 +4481,6 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             float(attached["updated_at"]), time.monotonic() + REFINEMENT_CLOSE_SECONDS,
             batch_id=batch_id, members=(member,))
 
-    def _receipt_cards_unchanged(self, store, receipt, session_id):
-        if not receipt.members:
-            return None
-        cards = []
-        for cid, path, updated in receipt.members:
-            card = store.get(cid)
-            if (not card or card.get("column_name") != "backlog"
-                    or card.get("updated_at") != updated
-                    or card.get("plan_path") != path
-                    or os.path.realpath(card.get("root") or "") != receipt.project_root
-                    or card.get("session_id") or card.get("link_state")
-                    or card.get("refine_state")
-                    or card.get("refine_session_id") != session_id):
-                return None
-            resolved, refusal = self._plan_path_refusal(receipt.project_root, path)
-            if refusal or resolved != path:
-                return None
-            cards.append(card)
-        return cards
-
     def _refinement_descendants(self, record):
         """Capture the whole known subtree, including children missing in stats."""
         selected = {record.thread_id}
@@ -4669,117 +4506,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 or any(a.activity not in ("completed", "shutdown", "errored") and aid not in finished
                        for aid, a in record.stats.agents.items()))
 
-    def _refinement_current(self, sid, receipt, captured, children):
-        record = self._codex_records.get(sid)
-        descendants = self._refinement_descendants(record) if record else None
-        return (self._refinement_receipts.get(sid) is receipt
-                and receipt.state == "ready" and receipt.expires > time.monotonic()
-                and self._navigation_capture_current(captured)
-                and record is not None
-                and self._refinement_root_capture(sid) is not None
-                and self._refinement_root_capture(sid)[1:] == (receipt.root, receipt.turn_id)
-                and not self._closed_by_bob(sid) and sid not in self._hidden_codex
-                and sid not in self._session_states and sid not in self._agent_records
-                and sid not in self._grok_records
-                and sid not in self._prompts_by_session()
-                and not self._pending_questions.get(sid)
-                and not self._refinement_busy(record)
-                and descendants is not None
-                and tuple((r.thread_id, Path(r.path), r.parent_thread_id, r.turn_id)
-                          for r in descendants) == children
-                and not any(r.turn_active or not r.turn_id or self._refinement_busy(r)
-                            for r in descendants))
-
     async def close_refinement_terminal(self, session_id: str) -> tuple[bool, str]:
-        """Close one completed planning handoff; running is legal, signals are not."""
+        """A Codex planning terminal is closed by its person: Dark Army reaches
+        only terminals it started itself, so this always leaves it open."""
         if not isinstance(session_id, str) or not session_id.startswith("codex:"):
             return False, "Only a Codex planning session can request this close."
-        self._prune_refinement_receipts()
-        receipt = self._refinement_receipts.get(session_id)
-        if receipt is None or receipt.state != "ready":
-            return False, "No unexpired, unused plan attachment permits this close. Left open."
-        captured = self._navigation_capture()
-        descendants = self._refinement_descendants(captured[0][session_id])
-        if descendants is None:
-            return False, "The planning session's helper ancestry is ambiguous. Left open."
-        children = tuple((r.thread_id, Path(r.path), r.parent_thread_id, r.turn_id)
-                         for r in descendants)
-        sent = False
-        try:
-            async with asyncio.timeout(REFINEMENT_CLOSE_TIMEOUT):
-                # Start and writes cannot overtake final validation/disposal.
-                # This also serializes duplicate requests, without a new lock map.
-                async with self._dispatch_lock, self._board_write_lock:
-                    if not self._refinement_current(session_id, receipt, captured, children):
-                        return False, "The planning session changed or still needs attention. Left open."
-
-                    async def validate():
-                        if not self._refinement_current(session_id, receipt, captured, children):
-                            return None
-                        def observe():
-                            store = self._board
-                            member_ids = {m[0] for m in receipt.members}
-
-                            def scope_clear():
-                                # A successful attachment grants no authority to
-                                # end implementation or refinement of another card.
-                                # These indexed reads run on this worker, under the
-                                # action's dispatch/board locks, and repeat after
-                                # the scan because reconcile also binds on a worker.
-                                return (store is not None and self._board is store
-                                        and not any(c.get("column_name") != "done"
-                                                    for c in store.by_session(session_id))
-                                        and not any(c.get("id") not in member_ids
-                                                    and c.get("refine_state") in ("dispatching", "live")
-                                                    for c in store.by_refine_session(session_id)))
-
-                            if not scope_clear():
-                                return None
-                            cards = self._receipt_cards_unchanged(store, receipt, session_id)
-                            if cards is None:
-                                return None
-                            proof = codex_rollouts.refinement_close_observation(
-                                tuple(r.root for r in captured[1]), receipt.root,
-                                receipt.journal, receipt.turn_id, children)
-                            # A worker-side observer can write the store while
-                            # loop-owned locks are held; reject any intervening edit.
-                            current = self._receipt_cards_unchanged(store, receipt, session_id)
-                            return proof if current == cards and scope_clear() else None
-                        proof = await asyncio.get_running_loop().run_in_executor(None, observe)
-                        return proof if self._refinement_current(session_id, receipt, captured, children) else None
-
-                    proof = await validate()
-                    if proof is None:
-                        return False, "The attached card or exact planning terminal could not be verified. Left open."
-
-                    async def final_validation():
-                        nonlocal sent
-                        fresh = await validate()
-                        if fresh != proof or fresh is None:
-                            return False
-                        # Consume before transport; an unanswered POST must never retry.
-                        self._refinement_receipts[session_id] = replace(receipt, state="consumed")
-                        sent = True
-                        return True
-
-                    reply = await vscode_reveal.close_refinement_terminal(
-                        proof.pid, proof.tty, receipt.project_root, final_validation)
-                    if not (isinstance(reply, dict) and reply.get("matched") is True
-                            and reply.get("closed") is True):
-                        # Old bridges and refusals are terminal outcomes too.
-                        if self._refinement_receipts.get(session_id) is receipt:
-                            self._refinement_receipts[session_id] = replace(receipt, state="consumed")
-                        return False, ("The editor did not confirm this planning terminal closed. "
-                                       "It may still be open; no retry or clear was sent.")
-                    self._note_closed(session_id, pid=proof.pid, create_time=proof.create_time)
-                    self._settle_codex_stop(session_id, "closed", observed=captured[0][session_id])
-                    if len(receipt.members) > 1:
-                        return True, "Planning terminal closed; the attached plans stay in Backlog."
-                    return True, "Planning terminal closed; the attached plan stays in Backlog."
-        except TimeoutError:
-            if sent:
-                return False, "The close reply timed out; the terminal may have closed. No retry was sent."
-            return False, "Planning terminal validation timed out. Left open."
+        return False, CODEX_TERMINAL_CLOSE_REFUSAL
 
     def _codex_human_close_candidate(self, session_id, *, awaiting_answer=False):
         """Cheap snapshot facts; no new journal parsing or process scan per row.
@@ -4805,82 +4537,16 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         return proof
 
     async def _close_native_codex_by_person(self, session_id):
-        """Human stopped-only authority; never a plan receipt or Stop permission."""
-        captured = self._navigation_capture()
-        expected = self._codex_human_close_candidate(session_id)
-        if expected is None:
-            return False, "This Codex session is still active or its finished terminal cannot be verified. Left open."
-        record = captured[0][session_id]
-        turn_id = record.turn_id
-        descendants = self._refinement_descendants(record)
-        children = tuple((r.thread_id, Path(r.path), r.parent_thread_id, r.turn_id)
-                         for r in descendants)
-
-        def current():
-            fresh_children = self._refinement_descendants(record)
-            return (self._navigation_capture_current(captured)
-                    and record.turn_id == turn_id
-                    and fresh_children is not None
-                    and tuple((r.thread_id, Path(r.path), r.parent_thread_id, r.turn_id)
-                              for r in fresh_children) == children
-                    and self._codex_human_close_candidate(session_id) == expected)
-
-        async def validate():
-            if not current():
-                return False
-            if isinstance(expected, codex_terminal.Target):
-                before = await asyncio.to_thread(
-                    codex_terminal.stopped_journals, expected.root, turn_id, children)
-                if before is None or not current():
-                    return False
-                # Every shared root, not only this one: a second thread shown
-                # in the same terminal withdraws both, so Close never ends a
-                # terminal that is running another thread's turn.
-                fresh = await codex_terminal.resolve(
-                    codex_terminal.roots(self._codex_records.values()),
-                    recheck=True, stopped_turns={session_id: turn_id})
-                after = await asyncio.to_thread(
-                    codex_terminal.journal_revisions, expected.root, children)
-                return (fresh.get(session_id) == expected and before == after and current())
-            def observe():
-                return codex_rollouts.refinement_close_observation(
-                    tuple(r.root for r in captured[1]), expected.root,
-                    expected.journal, turn_id, children, require_stopped=True)
-            fresh = await asyncio.get_running_loop().run_in_executor(None, observe)
-            return fresh == expected and fresh is not None and current()
-
-        shared = isinstance(expected, codex_terminal.Target)
-        sent = False
-        try:
-            async with asyncio.timeout(SHARED_CODEX_CLOSE_TIMEOUT if shared
-                                       else REFINEMENT_CLOSE_TIMEOUT):
-                async with self._dispatch_lock, self._board_write_lock:
-                    if not await validate():
-                        return False, "The Codex session or exact terminal changed. Left open."
-                    sent = True
-                    reply = await vscode_reveal.close_refinement_terminal(
-                        expected.pid, expected.tty, expected.root.cwd, validate)
-                    if not (isinstance(reply, dict) and reply.get("matched") is True
-                            and reply.get("closed") is True):
-                        logger.info("Codex close for %s refused by the editor: %s",
-                                    session_id[:16], (reply or {}).get("reason")
-                                    if isinstance(reply, dict) else "no reply")
-                        return False, ("The editor could not confirm this Codex terminal closed. "
-                                       "It may still be open; no retry or clear was sent.")
-                    created = expected.created if shared else expected.create_time
-                    self._note_closed(session_id, pid=expected.pid, create_time=created)
-                    if shared:
-                        self._closed_codex_turns.setdefault(session_id, turn_id)
-                    self._settle_codex_stop(session_id, "closed", observed=record)
-                    return True, ""
-        except TimeoutError:
-            if not sent:
-                return False, "Checking this Codex terminal took too long; nothing was sent. Left open."
-            return False, "Codex terminal close timed out; it may still be open. No retry was sent."
+        """Dark Army reaches only terminals it started itself; a Codex terminal
+        is never one of them, so Close leaves it to the person."""
+        return False, CODEX_TERMINAL_CLOSE_REFUSAL
 
     async def close_session_terminal(self, session_id: str, *,
-                                     by_person: bool = False) -> tuple[bool, str]:
-        """Close this session's VS Code terminal tab. `(ok, person-readable)`.
+                                     by_person: bool = False,
+                                     check_stopped: bool = True,
+                                     own_planning: bool = False
+                                     ) -> tuple[bool, str]:
+        """Close this session's terminal. `(ok, person-readable)`.
 
         The panel's wrap-up button. `_close_session_terminal` does the act;
         this translates its log-only details and refuses a session holding an
@@ -4894,6 +4560,17 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         with `--close` on the person's request in words, and carries no such
         flag, so an agent closing its own tab never finishes a card it did
         not close itself.
+
+        `check_stopped` is the press-time gate for a session in a plain
+        Terminal window: refused unless its current category is `waiting` or
+        `sleeping`. It is on for every press (panel, phone, relay, session
+        token), with one exception: `own_planning` (a close on the session
+        token alone, as `close-out.sh` sends) lets a session that is a card's
+        live planning run close its own tab while it reads `running`, since
+        the request is made from inside its last Bash call. Dark Army's own closes of a session it has finished with — a
+        card moved to Done, a reviewer after its
+        verdict, an old close-out script — pass False, since closing a running
+        session is exactly what they are for.
         """
         if session_id in self._prompts_by_session():
             # `close_terminal` sends no keystrokes, so `send_text`'s newline
@@ -4910,7 +4587,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 and (identity is None or identity.match_kind != "explicit_resume")):
             ok, detail = await self._close_native_codex_by_person(session_id)
         else:
-            ok, detail = await self._close_session_terminal(session_id)
+            ok, detail = await self._close_session_terminal(
+                session_id, check_stopped=check_stopped,
+                own_planning=own_planning)
         if ok:
             if by_person:
                 # After the close, never before: the tab is gone, so a card
@@ -4929,6 +4608,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         if detail == "codex identity changed":
             return False, CODEX_IDENTITY_REFUSAL
         return False, detail
+
+    def _is_live_planning_run(self, session_id: str) -> bool:
+        """Is this session a card's planning run, on a live refine link, in
+        the last published board? Read off `self._board_state`, as
+        `_carded_live_sessions` is."""
+        if not session_id:
+            return False
+        cards = (getattr(self, "_board_state", None) or {}).get("cards") or []
+        return any(isinstance(card, dict)
+                   and str(card.get("refine_session_id") or "") == session_id
+                   and card.get("refine_state") in _ACTIVE_CARD_LINKS
+                   for card in cards)
 
     def _carded_live_sessions(self) -> set:
         """The sessions Dark Army itself started for a card, while that link is live.
@@ -5138,7 +4829,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         """Carry a rate-limited Claude session on in low-priority mode.
 
         `wrap_up_session`'s sibling: `/low-priority` is typed onto the
-        session's own input line through VS Code's `sendText` — a slash
+        session's own input line — a slash
         command is expanded by the client, so the channel cannot carry it —
         and only once that has landed is the card dropped. Four refusals, in
         this order: an open permission prompt (`sendText` ends in a newline a
@@ -5216,7 +4907,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             return False, GROK_WRAP_UP_REFUSAL
         if not self.board_close_terminal_enabled:
             return await self.wrap_up_session(session_id)
-        ok, detail = await self.close_session_terminal(session_id)
+        ok, detail = await self.close_session_terminal(
+            session_id, check_stopped=False)
         if ok:
             logger.info("wrap_up from an old close-out script for %s: "
                         "closed the terminal instead of clearing",
@@ -5228,8 +4920,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                     session_id[:12], detail)
         return await self.wrap_up_session(session_id)
 
-    async def _close_session_terminal(self, session_id: str) -> tuple[bool, str]:
-        """Dispose the VS Code terminal tab owning this session. `(ok, detail)`.
+    async def _close_session_terminal(self, session_id: str, *,
+                                      check_stopped: bool = True,
+                                      own_planning: bool = False
+                                      ) -> tuple[bool, str]:
+        """Dispose the terminal owning this session. `(ok, detail)`.
 
         `wrap_up_session`'s sibling, not a modification of it: same pid ladder,
         same act-first-bookkeep-second order, but the act is
@@ -5264,8 +4959,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # A terminal Dark Army itself owns is resolved by **session name**, not by
         # pid: once the child has exited `ptyhost.owns(pid)` is None (its
         # pid may be somebody else's by now) while Dark Army still holds the
-        # master for `EXITED_RETENTION_SECONDS`. `session_io` would fall to
-        # VS Code and refuse in the wrong words.
+        # master for `EXITED_RETENTION_SECONDS`. `session_io` would not
+        # find it and refuse in the wrong words.
         pty_handle = self._pty.for_session(session_id)
         codex_identity = None
         if pid is None and pty_handle is None:
@@ -5310,10 +5005,40 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         if not pid and pty_handle is None:
             return False, "no pid"
 
+        terminal_tty = ""
         if pty_handle is not None:
             result = await ptyhost.close(pty_handle)
         else:
-            result = await session_io.close_terminal(pid, "")
+            # Resolved once, off the loop, and passed on; and re-checked at
+            # the press: a hand-opened Terminal window mid-turn is closed by
+            # nobody's relay, phone or token, only once it has stopped —
+            # the gate `can_close` publishes.
+            if codex_identity is None and not await asyncio.get_running_loop(
+                    ).run_in_executor(None, _pid_is_session_now, pid,
+                                      self._session_provider(session_id)):
+                # Destructive verbs re-check at the moment they fire: the
+                # Terminal branch ends every process on the tab's tty, so a
+                # recycled pid (a session that died without SessionEnd, its
+                # number now a shell in someone else's tab) must not aim it.
+                return False, "no pid"
+            terminal_tty = await asyncio.get_running_loop().run_in_executor(
+                None, terminal_app.owns, pid) or ""
+            if own_planning and terminal_tty and self._is_live_planning_run(
+                    session_id):
+                # A card's planning run closing its own tab (close-out.sh
+                # `--plan`, on the session token) is mid-Bash-call, so it reads
+                # `running`; it is the one running session allowed through.
+                check_stopped = False
+            if (check_stopped and terminal_tty
+                    and self._reconciled_categories().get(session_id)
+                    not in ("waiting", "sleeping")):
+                # A session with no category at all is refused like a running
+                # one: nothing says it has stopped.
+                return False, terminal_app.TERMINAL_APP_WINDOW_BUSY_REFUSAL
+            result = await session_io.close_terminal(
+                pid, "", terminal_tty=terminal_tty)
+        if result and result.get("error") and not result.get("matched"):
+            return False, str(result["error"])
         if not (result and result.get("matched")):
             return False, "no 0.1.9+ window matched"
 
@@ -5364,7 +5089,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         return True, ""
 
     async def _close_terminal_by_pid(self, pid: int) -> tuple[bool, str]:
-        """Dispose the VS Code terminal tab owning this pid. `(ok, detail)`.
+        """Dispose the terminal owning this pid. `(ok, detail)`.
 
         `_close_session_terminal`'s sibling for a still-dispatching card:
         the pid is the terminal process Dark Army itself opened, not a grok/claude
@@ -5374,6 +5099,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         if not pid or pid <= 1:
             return False, "no pid"
         result = await session_io.close_terminal(pid, "")
+        if result and result.get("error") and not result.get("matched"):
+            return False, str(result["error"])
         if not (result and result.get("matched")):
             return False, "no 0.1.9+ window matched"
         where = result.get("terminalName") or result.get("matchedBy") or "terminal"
@@ -5387,7 +5114,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         The channel cannot carry this — a pushed event queues *behind* the very
         dialog it would answer — but the keystroke route lands in front of it,
         exactly as `/clear` and `/compact` do: `session_io.send_text` into
-        the session's own VS Code terminal. The dialog is a keyboard select,
+        the session's own terminal. The dialog is a keyboard select,
         read out of the installed client rather than assumed: a **digit
         selects the option at that absolute index and advances** (Claude
         Code 2.1.261; see `PICK_ONE_SUBMIT_KEYS`). Enter selects the
@@ -7322,7 +7049,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         records = getattr(self, "_agent_records", None) or {}
         dead = [sid for sid, rec in records.items()
                 if isinstance(rec.pid, int) and rec.pid > 0
-                and not vscode_reveal.pid_alive(rec.pid)]
+                and not session_io.pid_alive(rec.pid)]
         if not dead:
             return
         logger.info("Dropping %d roster row(s) whose process has gone: %s",
@@ -7982,7 +7709,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 create_time=ident.create_time if ident is not None else None,
             )
         # Every caller reaches here only once the process is gone, its
-        # identity is proved gone, the editor confirmed the close, or the
+        # identity is proved gone, the terminal was closed, or the
         # record disappeared: never on a refusal. The cards it was working can
         # end now rather than after the grace (a still-listed session wins).
         self._end_links_of_gone_session(session_id)
@@ -8667,7 +8394,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         rejects the leader but accepts a sibling TUI, so the hook number
         is not "this session". The roster still has the TUI pid. Trusting
         the hook hid Jump, pointed Stop at the wrong tab, PID-dedup
-        evicted every other Grok row, and left every VS Code tab on
+        evicted every other Grok row, and left every terminal tab on
         `grok-macos-aarch`. Claude is unchanged: a present hook pid is
         still the session.
         """
@@ -8913,13 +8640,27 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             return not reason
         return current
 
-    async def reveal_in_vscode(self, session_id: str) -> tuple[bool, str]:
-        """Jump to a session in VS Code: raise its window and focus its terminal tab.
+    def _machine_launcher(self) -> str:
+        """The machine-wide answer to "where does a started card open its
+        terminal": `board_launcher` when it names a known launcher, else the
+        legacy `board_own_terminal` tick (an older setter, a fresh install).
+        A stored `"editor"` (the launcher this build dropped) and a false
+        `board_own_terminal` both read as `"own"`: the persisted keys stay,
+        their meaning narrows."""
+        chosen = str(getattr(self, "board_launcher", "") or "")
+        if chosen in dispatch.LAUNCHERS:
+            return chosen
+        return "own"
 
-        Shared by the menu-bar 'Reveal in VS Code' row and the panel's spacebar
-        (card_clicked). Resolves the session to its live Claude PID, then hands off to
-        vscode_reveal (CLI raise + extension fan-out). Never raises — logs and returns
-        (ok, detail); the surfaces are fire-and-forget."""
+    async def reveal_session_terminal(self, session_id: str) -> tuple[bool, str]:
+        """Jump to a session's terminal: Dark Army's own pty (the panel shows it)
+        or a Terminal.app window it opened (raised).
+
+        Shared by the menu-bar reveal row and the panel's spacebar
+        (card_clicked). Resolves the session to its live pid, then hands off to
+        the owning terminal. A session started by hand elsewhere is view-only
+        and says so. Never raises — logs and returns (ok, detail); the surfaces
+        are fire-and-forget."""
         try:
             async with asyncio.timeout(5.0):
                 if session_id in self._codex_records:
@@ -8944,101 +8685,23 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 if pid is None:
                     return False, "no live PID for this session"
                 if self._pty.owns(pid) is not None:
-                    # Dark Army's own terminal: there is no editor window to
-                    # raise. The panel draws it under the selected row, so
-                    # Jump there is "select the row" and nothing more.
+                    # Dark Army's own terminal: the panel draws it under the
+                    # selected row, so Jump there is "select the row" and
+                    # nothing more.
                     return True, "shown in Dark Army's own panel"
-                return await vscode_reveal.reveal(pid)
+                tty = await asyncio.get_running_loop().run_in_executor(
+                    None, terminal_app.owns, pid)
+                if tty:
+                    # A plain Terminal window: raise that window.
+                    return await terminal_app.reveal(tty)
+                return False, ("Dark Army can only jump to terminals it started; "
+                               "this session is view-only.")
+        except TimeoutError:
+            logger.warning("reveal: timed out for %s", session_id[:12])
+            return False, "reveal timed out — try again"
         except Exception as exc:  # never let a reveal take down the caller
             logger.warning("reveal: failed for %s: %s", session_id[:12], exc)
             return False, f"reveal failed: {exc}"
-
-    async def reveal_panel_for_terminal(
-        self, shell_pid: int, tty: str,
-    ) -> tuple[bool, str]:
-        """Jump *back*: bring Dark Army's panel forward on the session in a terminal.
-
-        `reveal_in_vscode`'s mirror. The extension can name the terminal it is
-        looking at (a shell pid and a tty) but has no idea which session lives
-        in it; the daemon is the only party that can answer that, because it
-        holds the sessions and `_resolve_session_pid`'s identity guard.
-
-        Both inputs arrive over the loopback API and are treated as untrusted
-        *aim*: the worst a wrong pair achieves is the wrong row highlighted, so
-        this always answers `(True, detail)` — a terminal Dark Army cannot place still
-        opens the panel, with the reason in words rather than as a refusal the
-        editor would have to render.
-        """
-        captured = self._navigation_capture()
-        # Grok lives in `_session_states` when hooks have spoken, and only
-        # in `_grok_records` before that. Either is a reverse-jump candidate;
-        # Codex has its own matcher and stays out. `_agent_records` is Claude's
-        # own roster: a session whose turn ended with no card is evicted from
-        # `_session_states` after the staleness timeout, yet its row stays on
-        # the panel from the roster — so the press on an idle terminal is
-        # exactly the one that must still find it.
-        seen: set[str] = set()
-        legacy_ids: list[str] = []
-        for sid in (list(self._session_states) + list(self._grok_records)
-                    + list(self._agent_records)):
-            if sid in self._codex_records or sid in seen:
-                continue
-            seen.add(sid)
-            legacy_ids.append(sid)
-        legacy_ids_t = tuple(legacy_ids)
-        legacy_stamps = {
-            sid: float((self._session_states.get(sid) or {}).get("last_event", 0) or 0)
-            for sid in legacy_ids_t
-        }
-        legacy_inputs = tuple(self._legacy_navigation_input(sid) for sid in legacy_ids_t)
-
-        def legacy_candidates():
-            return [(facts[0], pid, legacy_stamps[facts[0]]) for facts in legacy_inputs
-                    if (pid := self._legacy_navigation_pid(facts)) is not None]
-
-        matched = None
-        try:
-            # Under the extension's 4s request timeout: a matcher that runs
-            # past it turns a slow match into "Dark Army is not running".
-            async with asyncio.timeout(3.0):
-                # Candidate construction shares the matcher's deadline.
-                loop = asyncio.get_running_loop()
-                legacy = await loop.run_in_executor(None, legacy_candidates)
-                targets = await self._fresh_navigation_targets(captured)
-                legacy_match = await vscode_reveal.session_for_terminal(shell_pid, tty, legacy)
-                codex_matches = set()
-                normalized = codex_rollouts._normalise_tty(tty)
-                ancestry_matches = set()
-                for sid, target in targets.items():
-                    if await vscode_reveal.session_for_terminal(
-                            shell_pid, "", [(sid, target.pid, 0.0)]) == sid:
-                        ancestry_matches.add(sid)
-                for sid, target in targets.items():
-                    if ancestry_matches and sid not in ancestry_matches:
-                        continue
-                    if normalized and target.tty != normalized:
-                        continue
-                    found = await vscode_reveal.session_for_terminal(
-                        shell_pid, tty, [(sid, target.pid, 0.0)])
-                    if found == sid:
-                        codex_matches.add(sid)
-                if len(codex_matches) == 1 and not legacy_match:
-                    sid = next(iter(codex_matches))
-                    fresh = await self._fresh_navigation_targets(captured)
-                    if fresh.get(sid) == targets[sid] and self._navigation_capture_current(captured):
-                        matched = sid
-                elif not codex_matches and not ancestry_matches:
-                    matched = legacy_match
-        except asyncio.TimeoutError:
-            logger.info("reveal_panel: matching timed out for pid %s", shell_pid)
-        except Exception:
-            logger.warning("reveal_panel: matching failed", exc_info=True)
-
-        self._notify_observers("on_panel_reveal", matched or "")
-        if matched:
-            logger.info("reveal_panel: terminal %s → %s", shell_pid, matched[:12])
-            return True, ""
-        return True, "no session matched this terminal — opened the panel"
 
     async def _confirm_stop(self, session_id: str, pid: int) -> None:
         """Wait briefly for a SIGTERM'd session to die; escalate if it doesn't.
@@ -9210,7 +8873,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             }
 
         live_pid = bool(stub.get("pid")) and stub.get("alive") is not False
-        # A lost tab has no editor to raise. A stale pid must not keep Jump.
+        # A lost tab has nothing to raise. A stale pid must not keep Jump.
         can_jump = (
             live_pid and stub.get("kind") != "background"
             and not stub.get("tab_gone")
@@ -9719,7 +9382,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # judgment "this row is unnamed and this card names it", so no
             # client repeats it and neither learns the string `New session`.
             # The row's own name is deliberately untouched — folding it in
-            # would rewrite the VS Code tab and the event log's `who`.
+            # would rewrite the terminal's title and the event log's `who`.
             if name == UNNAMED_SESSION and card_titles.get(sid):
                 entry["card_title"] = card_titles[sid]
             # The same judgment as a bare bool, for the one client rule that
@@ -9807,7 +9470,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # `answer_questions` to check a verdict against — the daemon
             # caches no snapshot, and an action handler must not re-parse a
             # transcript to find out what it is answering. One whole-value
-            # write per key, the `_frontmost_pids` pattern.
+            # write per key.
             if question:
                 self._questions[sid] = dict(question, questions=questions)
             else:
@@ -9959,14 +9622,14 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                                   else "typed" if typed_ok
                                   else ("channel" if channel_ok else ""))
             entry["channel"] = bool(channel_ok or typed_ok)
-            # Whether Dark Army can dispose this session's VS Code terminal tab.
+            # Whether Dark Army can dispose this session's terminal (its own pty
+            # or a Terminal.app window it opened).
             # Deliberately not `can_type` widened: `can_type` is about
             # keystrokes into an input line and stays false for Codex. This
             # flag is the wrap-up button's reach, and Codex's discriminator
             # is `can_stop` read off the stub (`match_kind ==
             # "explicit_resume"`) rather than re-derived. The stopped-category
-            # gate is `can_type`'s cost argument verbatim — one shared `ps`
-            # via `_in_vscode`, not a second one.
+            # gate is `can_type`'s cost argument verbatim.
             #
             # And never while an open permission prompt is blocking the
             # session: `close_session_terminal` refuses that press, so the
@@ -9981,6 +9644,16 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             own_terminal = (self._pty_handle_for(sid, stub)
                             if len(self._pty) else None)
             entry["own_terminal"] = own_terminal is not None
+            # Whether it runs in a plain Terminal window instead: the row says
+            # so and Jump / Close reach that window. One cached `ps -E` per
+            # pid per process lifetime (`terminal_app.is_terminal_app`), asked
+            # only of live, non-background rows no pty holds.
+            entry["terminal_app"] = bool(
+                own_terminal is None
+                and entry.get("pid")
+                and stub.get("kind") != "background"
+                and stub.get("alive") is not False
+                and terminal_app.is_terminal_app(entry.get("pid")))
             entry["can_close"] = (
                 stub.get("_category") in ("waiting", "sleeping")
                 and sid not in open_prompt_sids
@@ -9990,8 +9663,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                      if (stub.get("provider") or "claude") == "codex" else True)
                 # A Dark Army-owned terminal is closable by its session name for as
                 # long as Dark Army holds it — an *exited* one included, whose pid
-                # `ptyhost.owns` no longer answers for. `session_io` is the
-                # editor path and is asked only for everything else.
+                # `ptyhost.owns` no longer answers for. `session_io` is asked
+                # only for everything else (a Terminal.app window).
                 and (own_terminal is not None
                      or session_io.can_close_terminal(entry.get("pid")))
             )
@@ -9999,8 +9672,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                     and stub.get("can_stop") is not True
                     and stub.get("_category") in ("waiting", "sleeping")
                     and stub.get("kind") != "background" and stub.get("alive") is not False
-                    and (proof := self._codex_human_close_candidate(sid)) is not None):
-                entry["can_close"] = vscode_reveal.can_close_native_terminal(proof.pid, proof.root.cwd)
+                    and self._codex_human_close_candidate(sid) is not None):
+                # A Codex terminal is the person's own; Dark Army never closes it.
+                entry["can_close"] = False
             # And whether a line may be typed into it: the `terminal_input`
             # verb's reach, mirroring its refusals so the box is absent
             # rather than drawn and turned down. No open permission prompt
@@ -10015,6 +9689,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 and stub.get("alive") is not False
                 and not self._pty_exited(own_terminal)
             )
+            # Jump reaches only a terminal Dark Army started (its own pty or a
+            # Terminal.app window): a session someone started by hand
+            # elsewhere is shown view-only, so the clients hide Jump.
+            entry["can_jump"] = bool(
+                entry.get("can_jump")
+                and (own_terminal is not None or entry["terminal_app"]))
             # The words are `tab_gone`. These three flags are what hides
             # Jump and the hosted terminal; the pty binding is untouched,
             # and can_type / channel / can_close stay as they were.
@@ -10022,6 +9702,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             if entry["tab_gone"]:
                 entry["can_jump"] = False
                 entry["own_terminal"] = False
+                entry["terminal_app"] = False
                 entry["can_terminal_input"] = False
             # The Low priority button's reach. `can_type` goes first: it
             # already carries the stopped-category gate and the one shared
@@ -10099,7 +9780,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             for key, value in codex_metrics.items():
                 metrics.setdefault(key, value)
             entry["metrics"] = metrics
-            # The project, resolved from the VS Code workspace rather than left
+            # The project, resolved from the enrolled roots rather than left
             # as the `basename(cwd)` the stub arrived with. Here rather than in
             # `_collect_agent_stubs` because this is the one place every kind of
             # row passes through — hook-tracked, reconciler-only, Grok and
@@ -10255,7 +9936,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # an edge belongs to neither of its two rows.
 
         # Before the alert policy, because it can take work off it: a session
-        # that is full and sitting in a VS Code window Dark Army can type into gets
+        # that is full and sitting in a terminal Dark Army can type into gets
         # `/compact` on its input line rather than a banner asking a human to
         # type the same thing. Order matters — the signals are marked `handled`
         # here, and that mark is what `alerts.py` reads a few lines down. See
@@ -10296,14 +9977,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # to say how long after the previous alert about this session the
         # new one came (`cooldown_gap`). Same thread, no other reader.
         before = dict(policy._last_per_session)
-        report_hold = self._report_hold(policy, out)
         raised = policy.evaluate(out, cards, time.time(),
                                  suppressed=self._alert_suppressed(out),
                                  prompts=prompt_facts,
                                  panel_focused=self._panel_focused_sessions(),
-                                 report_hold=report_hold,
                                  review_runs=self._published_review_runs())
-        self._update_report_candidates(policy, out)
         if raised:
             # Bounded, and ordered oldest first: the tail is a record of what was
             # decided, kept so a surface that arrives late can see it.
@@ -10419,11 +10097,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         """Which full sessions Dark Army will compact itself on this tick.
 
         Runs on the executor thread that builds the snapshot, so it decides and
-        marks but never types: the send shells out to `ps` and fans HTTP at
-        every VS Code window, and belongs on the loop (`_flush_auto_compacts`).
-        Reachability is "this pid looks like a VS Code terminal and a 0.1.6+
-        extension is loaded somewhere" — the send itself is what learns whether
-        a window actually owns the tab. A miss calls `note_failed` and the
+        marks but never types: the send shells out to `ps`, and belongs on the loop
+        (`_flush_auto_compacts`). Reachability is "Dark Army's own pty holds
+        this pid" — the send itself is what learns whether it still does. A miss calls `note_failed` and the
         session goes straight back to the alert path.
 
         Claude and Grok both qualify. `/compact` is a client command on both
@@ -10596,7 +10272,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         happen while Dark Army claimed it had is the one failure worth engineering
         against here.
 
-        The bytes go through VS Code's `sendText`, not the channel. A slash
+        The bytes are typed into the terminal, not sent by the channel. A slash
         command is expanded on the input line; the channel lands in the model's
         reading and the model has nothing that can compact.
         """
@@ -10927,9 +10603,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
 
     def _panel_focused_sessions(self) -> set:
         """The sessions the panel's terminal pane is showing, fresh — the set
-        `AlertPolicy.evaluate` takes beside the VS Code frontmost set, and
+        `AlertPolicy.evaluate` takes beside the suppressed set, and
         the width owner `terminal_phone_resize` defers to. Empty on every
-        failure path, as the VS Code half is.
+        failure path.
 
         **`panel_terminal` carries the visibility itself**, which is why
         there is no second conjunct here. `TerminalPane.swift` states the
@@ -11049,7 +10725,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         """Forget every session whose hosted terminal is gone, with the
         `terminal closed` verdict. Run once after the broker attach at
         startup — before the first snapshot, so a dead row is never drawn
-        as one running in an editor — and by `_check_liveness` for a hook
+        as one running in a terminal — and by `_check_liveness` for a hook
         that never carried a pid."""
         gone = self._hostless_hosted_ids()
         for sid in gone:
@@ -11574,13 +11250,6 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         looking at, because telling someone about the window in front of them is
         the fastest way to teach them to turn notifications off.
 
-        This reads a cache rather than asking, and it does so from the executor
-        thread — the answer comes from a fan-out to every VS Code window and
-        cannot be awaited here. `_frontmost_checker` keeps the cache fresh, and
-        an answer older than `FRONTMOST_TRUST_SECONDS` is discarded: a stale
-        reading suppresses a window the user may have left minutes ago, and a
-        withheld interruption is the expensive direction to be wrong in.
-
         The docked sidebar is the second reason not to interrupt: while it is
         on screen it is already showing the same news, so every session in the
         passed `snapshot` is suppressed — the snapshot rather than
@@ -11596,18 +11265,6 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         sends the verb; the pane-focused half above stands on its own.
         """
         out: set = set()
-        pids = self._frontmost_pids
-        if pids and time.time() - self._frontmost_at <= FRONTMOST_TRUST_SECONDS:
-            # `list(...)`: signal evaluation runs on the executor while the
-            # loop mutates `_session_states`.
-            for sid, st in list(self._session_states.items()):
-                pid = st.get("pid")
-                if pid and pid in pids:
-                    out.add(sid)
-        # The rebuilt half for a terminal VS Code cannot see: the session
-        # whose Dark Army-owned terminal the panel says it is drawing, trusted for
-        # the frontmost poll's own window and failing open exactly as it
-        # does — a stale or future stamp contributes nothing.
         # **The width owner and this are two questions, and only the width
         # owner was asked.** `_panel_focused_sessions()` lost its
         # `_panel_on_screen()` conjunct so the pty's width has a live owner;
@@ -11621,8 +11278,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # the terminal-stream plan asked for that. `_panel_on_screen()` is
         # false in production (no producer sends `panel_visibility: True`),
         # so alert behaviour here is exactly what it was before the width
-        # rule was fixed, and the pane's suppression waits for a frontmost-
-        # grade signal of its own.
+        # rule was fixed, and the pane's suppression waits for a
+        # strong signal of its own.
         if self._panel_on_screen():
             out |= self._panel_focused_sessions()
         if snapshot and self._panel_on_screen():
@@ -11636,118 +11293,6 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                     if sid:
                         out.add(sid)
         return out
-
-    def _update_report_candidates(self, policy, snapshot: dict) -> None:
-        """The sleeping reporters still undecided after this evaluation: the
-        frontmost poll asks about them next (`_suppression_candidates`).
-        Executor thread; the set is replaced wholesale."""
-        from . import alerts as alerting
-        self._report_candidates = {
-            entry.get("session_id") for entry in snapshot.get("sleeping") or []
-            if isinstance(entry, dict) and entry.get("session_id")
-            and alerting.report_pending(policy, entry)}
-
-    def _report_hold(self, policy, snapshot: dict) -> set:
-        """Sleeping reporters whose `report` banner must wait this tick: no
-        frontmost reading that asked about the session has been taken since
-        it went quiet, so "you are looking at it" cannot be ruled out.
-
-        Only a session the poll can ask about (a recorded pid) is held, and
-        only for `REPORT_FRONTMOST_WAIT_SECONDS` after it went quiet: past
-        that the hold fails open, as every frontmost rule here does — a
-        withheld banner is the expensive way to be wrong. Executor thread;
-        reads the loop's wholesale-replaced scalars.
-        """
-        from . import alerts as alerting
-        now = time.time()
-        asked_at = float(getattr(self, "_frontmost_at", 0.0) or 0.0)
-        asked = getattr(self, "_frontmost_asked", None) or set()
-        held: set = set()
-        for entry in snapshot.get("sleeping") or []:
-            if not isinstance(entry, dict):
-                continue
-            sid = entry.get("session_id") or ""
-            if not sid or not alerting.report_pending(policy, entry):
-                continue
-            st = self._session_states.get(sid) or {}
-            pid = st.get("pid")
-            if not (isinstance(pid, int) and pid > 1):
-                continue
-            try:
-                quiet = float(entry.get("quiet_since") or 0.0) \
-                    or now - float(entry.get("idle_seconds") or 0.0)
-            except (TypeError, ValueError):
-                continue
-            if now - quiet > REPORT_FRONTMOST_WAIT_SECONDS:
-                continue
-            if sid in asked and asked_at >= quiet:
-                continue
-            held.add(sid)
-        return held
-
-    def _suppression_candidates(self) -> dict:
-        """session_id -> pid for the sessions an alert could currently be about.
-
-        The whole poll hangs off this: `AlertPolicy` only ever fires on `waiting`
-        or `crit`, so asking VS Code about a fleet of quietly-working sessions
-        spends a fan-out and a `ps` walk per session to answer a question nobody
-        asked. On an ordinary day this is empty and the checker does nothing.
-        """
-        categories = self._reconciled_categories()
-        wanted = set(self._active_notifications.keys())
-        wanted |= {sid for sid, cat in categories.items() if cat == "waiting"}
-        # Sessions holding an open permission prompt, which may still be
-        # categorised `running` — the hook event that flips them to `waiting`
-        # races the relay. Honest limit: the prompt's *first* alert usually
-        # beats the next 4s frontmost poll, so suppression catches it only when
-        # the session was already a candidate. Delaying every permission alert
-        # by a poll cycle to close that gap was considered and rejected — a
-        # withheld interruption is the expensive direction to be wrong, and
-        # this at least keeps repeat prompts from the same dialog suppressed.
-        wanted |= set(self._prompts_by_session())
-        # A sleeping row whose fresh work report has not been bannered yet:
-        # the `report` rule must not tell you about the terminal in front of
-        # you, and without a reading about this pid it could not know.
-        wanted |= set(getattr(self, "_report_candidates", ()) or ())
-        out = {}
-        for sid in wanted:
-            st = self._session_states.get(sid)
-            pid = st.get("pid") if st else None
-            if isinstance(pid, int) and pid > 1:
-                out[sid] = pid
-        return out
-
-    async def _frontmost_checker(self) -> None:
-        """Keep `_frontmost_pids` current, and only while it could matter.
-
-        Deliberately its own timer rather than a step inside the agents push: the
-        push runs on structural change and can fire several times a second, and
-        this is an HTTP fan-out to every open VS Code window.
-        """
-        while self._running:
-            await asyncio.sleep(FRONTMOST_POLL_SECONDS)
-            try:
-                candidates = self._suppression_candidates()
-                if not candidates:
-                    # Nothing to suppress: drop the reading rather than let it
-                    # age into the trust window for whoever comes next.
-                    self._frontmost_pids = set()
-                    continue
-                found = await vscode_reveal.frontmost_session_pids(
-                    list(candidates.values()))
-                self._frontmost_pids = found
-                self._frontmost_asked = set(candidates)
-                self._frontmost_at = time.time()
-                # A held work report can now be decided: evaluate at once
-                # rather than on the next slow refresh.
-                if set(getattr(self, "_report_candidates", ()) or ()) \
-                        & self._frontmost_asked:
-                    self._schedule_agents_push()
-            except Exception:
-                # Never fatal, and never sticky: an unreachable window must not
-                # leave a session suppressed.
-                logger.debug("frontmost check failed", exc_info=True)
-                self._frontmost_pids = set()
 
     @staticmethod
     def _subagent_rows(transcript: str, stats, agent_ids: list,
@@ -12103,7 +11648,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         """Resolve private Codex destinations and write all titles on a worker."""
         codex_title_ttys = codex_rollouts.resolve_title_ttys(codex_title_roots)
         codex_title_ttys = codex_titles.title_ttys(shared_targets, codex_title_ttys)
-        self._titles.apply(snapshot, codex_title_ttys)
+        self._titles.apply(snapshot, codex_title_ttys,
+                           card_titles=self._card_title_by_id())
 
     async def _push_agents_snapshot(self) -> None:
         self._prune_refinement_receipts()
@@ -12628,9 +12174,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         Runs where `_deliver_alerts` runs — the loop, or plain sync code in
         a test — and does dict work only there: the alert's own row, the
         `_buzz_evidence` the decision attached, the waiting count the push
-        carried as its badge, and the two loop-owned presence readings
-        `_alert_suppressed` reads (`_frontmost_pids` / `_frontmost_at`,
-        `_panel_on_screen()`). The `Quartz` idle probe and the file write
+        carried as its badge, and the loop-owned presence reading
+        `_alert_suppressed` reads (`_panel_on_screen()`). The `Quartz` idle probe and the file write
         run inside the executor callable, `_log_event`'s split: off the loop
         the append is made directly, or the ledger would be empty exactly
         where the tests look. Nothing here reads `title`, `body`,
@@ -12667,10 +12212,6 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             except (TypeError, ValueError):
                 idle_seconds = None
         now = time.time()
-        pids = getattr(self, "_frontmost_pids", None) or set()
-        fresh = bool(pids) and (
-            now - float(getattr(self, "_frontmost_at", 0.0) or 0.0)
-            <= FRONTMOST_TRUST_SECONDS)
         panel = bool(self._panel_on_screen(now))
         states = getattr(self, "_session_states", None) or {}
         try:
@@ -12702,8 +12243,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 "banner": bool(banner),
                 "evidence": dict(evidence),
                 "mac": {
-                    "frontmost_fresh": fresh,
-                    "frontmost_hit": bool(fresh and pid and pid in pids),
+                    # Persisted keys of the buzz ledger's line, kept for an
+                    # older reader; nothing reads an editor's focus now.
+                    "frontmost_fresh": False,
+                    "frontmost_hit": False,
                     "panel_on_screen": panel,
                     "idle_seconds": None,
                 },
@@ -14310,7 +13853,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
     #: The loops `run` starts, stopped in this order by `_shutdown`. A name
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
-                         "_frontmost_task", "_prune_task", "_scan_task")
+                         "_prune_task", "_scan_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -14443,7 +13986,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 ptyhost.BROKER_LINE_LIMIT, exc_info=True)
         # Before the first snapshot: a restored session whose terminal did
         # not come back with the broker is dead, and drawing it would say
-        # "runs in the editor" about a terminal that never was there.
+        # "runs in a terminal" about a terminal that never was there.
         self._retire_hostless_sessions()
         self._adopt_review_terminals()
         # Review & merge in flight when the last run stopped (a Rebuild &
@@ -14453,7 +13996,6 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         self._staleness_task = asyncio.create_task(self._staleness_checker())
         self._liveness_task = asyncio.create_task(self._liveness_checker())
         self._refresh_task = asyncio.create_task(self._snapshot_refresher())
-        self._frontmost_task = asyncio.create_task(self._frontmost_checker())
         self._agents_poller.start()
 
         # History is opened here, not in __init__: constructing a BobDaemon must
@@ -14510,7 +14052,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         try:
             self._board = board.BoardStore()
             # Both of these block: `connect` opens SQLite, and the refresh reads
-            # the cards *and* the extension lock files. Startup is still the
+            # the cards. Startup is still the
             # event loop, and "every board call goes through the executor" has
             # no exception for the first one — this is the seam the next caller
             # copies from.

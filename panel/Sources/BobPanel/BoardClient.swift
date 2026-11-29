@@ -343,6 +343,14 @@ extension DaemonClient {
         await post(["action": "board_start_project", "root": root])
     }
 
+    /// The project strip's + (`show`) and confirmed × (not `show`): which
+    /// enrolled projects the strip above the board lists. It starts, closes
+    /// and moves nothing; a removed project's cards stay under ALL.
+    func boardSetProjectShown(root: String, show: Bool) async -> ActionResult {
+        await post(["action": show ? "board_project_show" : "board_project_hide",
+                    "root": root])
+    }
+
     /// Reorder a card already in its project's queue. `beforeId` empty
     /// appends. The store refuses any card that is not queued — a surface
     /// may reorder the line and may never put a card in it.

@@ -49,7 +49,6 @@ def daemon(tmp_path, monkeypatch):
         effects.typed += 1
         return {"sent": True}
 
-    monkeypatch.setattr(dispatch, "spawn", spawn)
     monkeypatch.setattr(dispatch, "spawn_local", spawn)
     monkeypatch.setattr(session_io, "send_text", send_text)
 
@@ -648,7 +647,7 @@ async def test_an_upgraded_dispatching_card_is_counted_and_never_touched(daemon)
 
 def test_recovery_module_never_launches_or_finishes_a_card():
     text = open(daemon_recovery.__file__, encoding="utf-8").read()
-    for banned in ("dispatch.spawn", "spawn_local", "dispatch_card(",
+    for banned in ("dispatch.spawn_local", "spawn_local", "dispatch_card(",
                    "start_cards(", '"column_name": "done"'):
         assert banned not in text
 
@@ -679,7 +678,7 @@ async def test_a_spawner_that_raises_resolves_its_intent(daemon, monkeypatch):
     async def boom(*a, **k):
         raise RuntimeError("window host blew up")
 
-    monkeypatch.setattr(dispatch, "spawn", boom)
+    monkeypatch.setattr(dispatch, "spawn_local", boom)
     with pytest.raises(RuntimeError):
         await d.dispatch_card(card["id"], allow_unplanned=True)
     assert store.journal_open() == []

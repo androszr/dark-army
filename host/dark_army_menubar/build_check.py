@@ -1,21 +1,13 @@
 """Freshness gates for ``host/build.sh``: the decisions, not the build.
 
-``build.sh`` used to be forgiving — a failed ``swift build`` or ``vsce package``
-was a WARNING, after which it bundled whatever old binary sat in
-``panel/.build`` and the highest-versioned ``.vsix`` lying in the checkout. A
-release could therefore ship yesterday's panel or a stale extension while
-looking perfectly healthy. This module answers the two questions the script
-now refuses on:
+``build.sh`` used to be forgiving — a failed ``swift build`` was a WARNING,
+after which it bundled whatever old binary sat in ``panel/.build``. A release
+could therefore ship yesterday's panel while looking perfectly healthy. This
+module answers the questions the script now refuses on:
 
 * :func:`panel_freshness` — is ``panel/.build/release/BobPanel`` at least as
   new as every source that is linked into it, and does its resource bundle
   carry every file under ``Sources/BobPanel/Resources`` unchanged?
-* :func:`vsix_match` — does the one package the build would ship carry the
-  version ``vscode-extension/package.json`` declares, both in its filename and
-  inside the archive, and (for a strict build) was it written by this run?
-* :func:`lock_match` — does ``vscode-extension/package-lock.json`` still
-  describe the manifest beside it, so ``npm ci`` installs the recorded set
-  rather than dying with npm's own ``EUSAGE`` wall?
 * :func:`home_path_verdict` — does the finished bundle a release zips up
   carry the builder's home folder anywhere, inside zipped files included?
 
@@ -25,7 +17,7 @@ built from, dropped into ``Contents/Resources`` beside the repo-root stamp and
 before the bundle is signed.
 
 It is called as a subprocess — ``python -m dark_army_menubar.build_check
-panel|vsix …`` — by ``build.sh`` and by its tests. **Stdlib only, and never
+panel|release|home …`` — by ``build.sh`` and by its tests. **Stdlib only, and never
 imported by the menu-bar runtime**: it lives inside ``dark_army_menubar``
 solely so ``.venv/bin/python -m …`` resolves it and py2app's ``packages`` list
 freezes it with no ``setup.py`` change.
@@ -34,7 +26,6 @@ freezes it with no ``setup.py`` change.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import plistlib
 import re
@@ -52,12 +43,6 @@ PANEL_PACKAGE = Path("panel") / "Package.swift"
 PANEL_INFO_PLIST = PANEL_SOURCE_DIR / "Info.plist"
 PANEL_BINARY = Path("panel") / ".build" / "release" / "BobPanel"
 PANEL_BUNDLE = Path("panel") / ".build" / "release" / "BobPanel_BobPanel.bundle"
-
-VSIX_PREFIX = "dark-army-ide-"
-# `vscode_extension._VSIX_RE`, restated: that module imports the
-# `vscode_reveal` chain, which a fake-tree test on a bare PYTHONPATH must not
-# need.
-_VSIX_RE = re.compile(r"dark-army-ide-(\d+\.\d+\.\d+)\.vsix$")
 
 STALE_ADVICE = "rm -rf panel/.build and rerun if swift build keeps leaving an old binary"
 
@@ -213,196 +198,6 @@ def panel_freshness(repo_root, binary=None, bundle=None) -> Verdict:
     return Verdict(True, "panel is fresh", str(binary))
 
 
-# --- extension -------------------------------------------------------------
-
-
-def package_version(package_json) -> Verdict:
-    """The ``version`` the extension manifest declares, or a refusal."""
-    path = Path(package_json)
-    if not path.is_file():
-        return Verdict(False, f"extension manifest missing: {path}", str(path))
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return Verdict(False, f"extension manifest unreadable: {path} ({exc})", str(path))
-    version = data.get("version") if isinstance(data, dict) else None
-    if not isinstance(version, str) or not version.strip():
-        return Verdict(False, f"extension manifest declares no version: {path}", str(path))
-    return Verdict(True, version.strip(), str(path))
-
-
-def archive_version(vsix) -> str:
-    """The ``version`` inside the package's own ``extension/package.json``, or
-    ``""`` on any failure — a package that cannot say its version matches
-    nothing."""
-    try:
-        with zipfile.ZipFile(vsix) as archive:
-            data = json.loads(archive.read("extension/package.json").decode("utf-8"))
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
-        return ""
-    version = data.get("version") if isinstance(data, dict) else None
-    return version.strip() if isinstance(version, str) else ""
-
-
-def _other_versions(ext_dir: Path, candidate: Path) -> List[str]:
-    found = []
-    for path in ext_dir.glob(f"{VSIX_PREFIX}*.vsix"):
-        if path == candidate:
-            continue
-        match = _VSIX_RE.search(path.name)
-        if match:
-            found.append(match.group(1))
-    return sorted(found, key=lambda v: tuple(int(n) for n in v.split(".")))
-
-
-def vsix_match(ext_dir, built_since: Optional[float] = None) -> Verdict:
-    """The one package that may ship: ``dark-army-ide-<manifest version>.vsix``
-    in ``ext_dir``, carrying that same version inside, and — when
-    ``built_since`` is given — written no earlier than that epoch second."""
-    ext_dir = Path(ext_dir)
-    manifest = package_version(ext_dir / "package.json")
-    if not manifest.ok:
-        return manifest
-    version = manifest.reason
-    candidate = ext_dir / f"{VSIX_PREFIX}{version}.vsix"
-    if not candidate.is_file():
-        others = _other_versions(ext_dir, candidate)
-        present = ", ".join(others) if others else "none"
-        return Verdict(
-            False,
-            f"no package for manifest version {version}: expected {candidate.name}; "
-            f"packages present: {present}",
-            str(candidate),
-        )
-    inside = archive_version(candidate)
-    if inside != version:
-        return Verdict(
-            False,
-            f"{candidate.name} carries version {inside or 'unknown'} inside, "
-            f"manifest says {version}",
-            str(candidate),
-        )
-    if built_since is not None and candidate.stat().st_mtime < built_since:
-        return Verdict(
-            False,
-            f"{candidate.name} was not built by this run "
-            f"(mtime {candidate.stat().st_mtime:.0f} < build start {built_since:.0f})",
-            str(candidate),
-        )
-    return Verdict(True, f"extension {candidate.name} matches manifest {version}",
-                   str(candidate.resolve()))
-
-
-# --- lockfile --------------------------------------------------------------
-
-LOCKFILE = "package-lock.json"
-
-
-def lockfile_digest(path) -> str:
-    """The bare lowercase sha256 of a file's bytes, or ``""`` when it cannot be
-    read. It goes in the manifest so two bundles can be compared without
-    shipping the lockfile itself."""
-    try:
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-    except OSError:
-        return ""
-
-
-_LOCK_FIX = "run `cd vscode-extension && npm install` and commit the lockfile"
-
-
-def _declared_ranges(entry) -> Dict[str, str]:
-    out: Dict[str, str] = {}
-    if not isinstance(entry, dict):
-        return out
-    for key in ("dependencies", "devDependencies"):
-        block = entry.get(key)
-        if isinstance(block, dict):
-            for name, spec in block.items():
-                out[f"{key}:{name}"] = spec if isinstance(spec, str) else ""
-    return out
-
-
-def lock_match(ext_dir) -> Verdict:
-    """Refuse a lockfile that no longer describes the manifest beside it.
-
-    ``npm ci`` refuses the same disagreement, but in npm's words and after a
-    wall of installer output; this runs first so the build says which two files
-    disagree and what to run."""
-    ext_dir = Path(ext_dir)
-    lock_path = ext_dir / LOCKFILE
-    if not lock_path.is_file():
-        return Verdict(False,
-                       f"extension lockfile missing: {lock_path}; {_LOCK_FIX}",
-                       str(lock_path))
-    try:
-        lock = json.loads(lock_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return Verdict(False,
-                       f"extension lockfile unreadable: {lock_path} ({exc}); {_LOCK_FIX}",
-                       str(lock_path))
-    if not isinstance(lock, dict):
-        return Verdict(False,
-                       f"extension lockfile is not an object: {lock_path}; {_LOCK_FIX}",
-                       str(lock_path))
-    version_of = lock.get("lockfileVersion")
-    if not isinstance(version_of, int) or version_of < 2:
-        return Verdict(
-            False,
-            f"extension lockfile is version {version_of!r}: npm ci needs "
-            f"lockfileVersion 2 or newer ({lock_path}); {_LOCK_FIX}",
-            str(lock_path),
-        )
-    packages = lock.get("packages")
-    root = packages.get("") if isinstance(packages, dict) else None
-    if not isinstance(root, dict):
-        return Verdict(
-            False,
-            f'extension lockfile has no root packages[""] entry: {lock_path}; {_LOCK_FIX}',
-            str(lock_path),
-        )
-
-    manifest = package_version(ext_dir / "package.json")
-    if not manifest.ok:
-        return manifest
-    version = manifest.reason
-    lock_version = lock.get("version")
-    if lock_version != version:
-        return Verdict(
-            False,
-            f"extension lockfile records version {lock_version or 'none'}, "
-            f"manifest says {version}; {_LOCK_FIX}",
-            str(lock_path),
-        )
-
-    try:
-        declared = json.loads((ext_dir / "package.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return Verdict(False, f"extension manifest unreadable: {ext_dir / 'package.json'} ({exc})",
-                       str(ext_dir / "package.json"))
-    want = _declared_ranges(declared)
-    have = _declared_ranges(root)
-    if want != have:
-        missing = sorted(k for k in want if k not in have)
-        extra = sorted(k for k in have if k not in want)
-        changed = sorted(k for k in want if k in have and want[k] != have[k])
-        parts = []
-        if missing:
-            parts.append("not in the lockfile: " + ", ".join(missing))
-        if extra:
-            parts.append("only in the lockfile: " + ", ".join(extra))
-        if changed:
-            parts.append("different range: " + ", ".join(
-                f"{k} ({want[k]} vs {have[k]})" for k in changed))
-        return Verdict(
-            False,
-            "extension lockfile and manifest disagree — " + "; ".join(parts)
-            + f"; {_LOCK_FIX}",
-            str(lock_path),
-        )
-    return Verdict(True, f"lockfile matches manifest {version}", str(lock_path.resolve()))
-
-
 # --- manifest --------------------------------------------------------------
 
 MANIFEST_NAME = "build-manifest.json"
@@ -441,28 +236,17 @@ def _app_version(repo_root) -> str:
     return match.group(1) if match else ""
 
 
-def build_manifest(repo_root, ext_dir, vsix=None, mode="strict",
-                   extension_source="built") -> dict:
+def build_manifest(repo_root, mode="strict") -> dict:
     """What this bundle was actually built from. Every key is always present;
     anything unavailable is ``""`` rather than missing, so a reader never has
     to tell absent from unknown."""
-    ext_dir = Path(ext_dir)
-    manifest = package_version(ext_dir / "package.json")
     return {
         "schema": MANIFEST_SCHEMA,
         "built_at": datetime.now(timezone.utc).replace(microsecond=0)
                             .strftime("%Y-%m-%dT%H:%M:%SZ"),
         "mode": mode,
         "app_version": _app_version(repo_root),
-        "extension": {
-            "version": manifest.reason if manifest.ok else "",
-            "vsix": Path(vsix).name if vsix else "",
-            "source": extension_source,
-            "lockfile_sha256": lockfile_digest(ext_dir / LOCKFILE),
-        },
         "tools": {
-            "node": _tool_version(["node", "--version"]),
-            "npm": _tool_version(["npm", "--version"]),
             "swift": _tool_version(["swift", "--version"]),
             "python": sys.version.split()[0],
         },
@@ -481,13 +265,11 @@ def write_manifest(out_path, manifest: dict) -> None:
 #
 # The release layer answers one question the freshness gates never could: *what
 # number is this build, and is it entitled to one?* The git tag is the single
-# source of truth for the Mac app; the extension and the phone keep their own
-# independent numbers and are only checked for internal consistency and
-# recorded. Everything here is stdlib, and none of it is imported by the
+# source of truth for the Mac app; the phone keeps its own independent
+# numbers and is only checked for internal consistency and recorded. Everything here is stdlib, and none of it is imported by the
 # runtime — `build.sh` calls it as a subprocess and `setup.py` imports it in a
 # process that never becomes the app.
 
-EXT_MANIFEST = Path("vscode-extension") / "package.json"
 IOS_PBXPROJ = Path("ios") / "BobPhone.xcodeproj" / "project.pbxproj"
 
 RELEASE_MANIFEST_NAME = "release-manifest.json"
@@ -667,14 +449,10 @@ def release_versions(repo_root, version: Optional[str] = None) -> dict:
     root = _root(repo_root)
     described = version if version else describe_version(root)
     commit = _git(root, "rev-parse", "--short", "HEAD")
-    extension = package_version(root / EXT_MANIFEST)
     return {
         "version": described,
         "commit": commit.stdout.strip() if commit is not None and commit.returncode == 0 else "",
         "app": plist_version(described),
-        # The refusal's `reason` carries a filesystem path, so only a *good*
-        # reading may reach the manifest: it ships in a public zip.
-        "extension": extension.reason if extension.ok else "",
         "panel_embedded": panel_plist_versions(root),
         "phone": {
             "marketing": ios_marketing_versions(root),
@@ -687,8 +465,7 @@ def release_gate(repo_root, allow_untagged: bool = False) -> Verdict:
     """Whether this tree may produce a numbered build.
 
     Refuses in this order, each in its own words: not a git checkout; HEAD is
-    not on an exact ``vX.Y.Z`` tag; the work tree is dirty; the extension
-    manifest's version is not ``X.Y.Z``; the phone declares more than one
+    not on an exact ``vX.Y.Z`` tag; the work tree is dirty; the phone declares more than one
     distinct ``MARKETING_VERSION``.
 
     ``allow_untagged=True`` (``build.sh --dev``) downgrades the first three to
@@ -738,17 +515,6 @@ def release_gate(repo_root, allow_untagged: bool = False) -> Verdict:
             if bad is not None:
                 return bad
 
-    extension = package_version(root / EXT_MANIFEST)
-    if not extension.ok:
-        return Verdict(False, extension.reason, extension.path)
-    if not _TAG_RE.match(extension.reason):
-        return Verdict(
-            False,
-            f"the extension manifest declares version {extension.reason!r}, which is "
-            "not X.Y.Z; vscode_extension.ensure_installed() compares it numerically",
-            extension.path,
-        )
-
     marketing = ios_marketing_versions(root)
     if len(marketing) > 1:
         return Verdict(
@@ -769,7 +535,7 @@ def write_release_manifest(repo_root, dest, version: Optional[str] = None,
     bundle — and return what was written.
 
     Exactly these keys and no others: ``version``, ``commit``, ``app``,
-    ``panel``, ``panel_embedded``, ``extension``, ``phone``. **No timestamps,
+    ``panel``, ``panel_embedded``, ``phone``. **No timestamps,
     no filesystem paths, no hostname, no user name**: this file ships in a
     public zip, and the whole point of the change it belongs to is that a
     public artifact carries no developer path.
@@ -801,7 +567,6 @@ def write_release_manifest(repo_root, dest, version: Optional[str] = None,
         # A record of the stamp build.sh actually wrote, not a second answer.
         "panel": panel,
         "panel_embedded": info["panel_embedded"],
-        "extension": info["extension"],
         "phone": info["phone"],
     }
     path = Path(dest)
@@ -884,19 +649,10 @@ def _parser() -> argparse.ArgumentParser:
     panel.add_argument("--repo-root", required=True)
     panel.add_argument("--binary")
     panel.add_argument("--bundle")
-    vsix = sub.add_parser("vsix", help="print the one .vsix matching the manifest")
-    vsix.add_argument("--ext-dir", required=True)
-    vsix.add_argument("--built-since", type=float)
-    lock = sub.add_parser("lock", help="refuse a lockfile that no longer matches package.json")
-    lock.add_argument("--ext-dir", required=True)
     man = sub.add_parser("manifest", help="write the bundle's provenance note")
     man.add_argument("--out", required=True)
     man.add_argument("--repo-root", required=True)
-    man.add_argument("--ext-dir", required=True)
-    man.add_argument("--vsix")
     man.add_argument("--mode", choices=("strict", "dev"), default="strict")
-    man.add_argument("--extension-source", choices=("built", "committed", "none"),
-                     default="built")
     release = sub.add_parser(
         "release", help="decide the release version, or write release-manifest.json")
     release.add_argument("--repo-root", required=True)
@@ -916,11 +672,6 @@ def main(argv: Sequence[str]) -> int:
     if args.command == "panel":
         verdict = panel_freshness(args.repo_root, args.binary, args.bundle)
         if verdict.ok:
-            return 0
-    elif args.command == "lock":
-        verdict = lock_match(args.ext_dir)
-        if verdict.ok:
-            print(verdict.path)
             return 0
     elif args.command == "release":
         verdict = release_gate(args.repo_root, allow_untagged=args.allow_untagged)
@@ -949,8 +700,7 @@ def main(argv: Sequence[str]) -> int:
         if verdict.ok:
             return 0
     elif args.command == "manifest":
-        manifest = build_manifest(args.repo_root, args.ext_dir, args.vsix or None,
-                                  args.mode, args.extension_source)
+        manifest = build_manifest(args.repo_root, args.mode)
         try:
             write_manifest(args.out, manifest)
         except OSError as exc:
@@ -958,11 +708,6 @@ def main(argv: Sequence[str]) -> int:
                               str(args.out))
         else:
             print(str(Path(args.out).resolve()))
-            return 0
-    else:
-        verdict = vsix_match(args.ext_dir, args.built_since)
-        if verdict.ok:
-            print(verdict.path)
             return 0
     print(f"build-check: {verdict.reason}", file=sys.stderr)
     return 2

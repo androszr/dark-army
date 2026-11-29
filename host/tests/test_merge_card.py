@@ -1,7 +1,7 @@
 """Review and merge on a Done card, through the daemon.
 
 `test_dispatch_worktree.py`'s seams: a real `BoardStore` on a temp file,
-`dispatch.spawn` stubbed to record where a helper would open and what it was
+`dispatch.spawn_local` stubbed to record where a helper would open and what it was
 told, `_known_project_roots` monkeypatched, and a real git repository under
 `tmp_path`, so every `git` call Dark Army makes is a real one. Each merge case
 starts from a Done card with a real worktree and real commits, presses
@@ -166,7 +166,7 @@ def _stub_spawn(d, monkeypatch, root, opened):
                        "kw": dict(kw)})
         return True, "opened", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 def _git_calls(d, monkeypatch):

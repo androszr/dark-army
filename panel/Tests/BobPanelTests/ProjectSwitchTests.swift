@@ -4,8 +4,8 @@ import XCTest
 /// `StripPanGate`'s threshold and release semantics, pinned without a window.
 final class ProjectSwitchTests: XCTestCase {
 
-    /// The strip names only projects with an open VS Code window: a card's
-    /// project whose window is closed is not a chip.
+    /// The strip names only projects with a live session: a card's
+    /// project whose session has ended is not a chip.
     func testSwitchNamesAreOpenWindowsOnly() throws {
         let board = try JSONDecoder().decode(Board.self, from: Data(#"""
             {"available":true,
@@ -18,6 +18,24 @@ final class ProjectSwitchTests: XCTestCase {
             """#.utf8))
         XCTAssertEqual(board.openProjectNames, ["Dark-army", "store-sim"])
         XCTAssertTrue(board.projectNames.contains("bob-main"))
+    }
+
+    /// The strip's + lists `addable_projects`; each chip's × knows its
+    /// folder from `projects` (the first root a name has). An older daemon
+    /// sends no `addable_projects`, so the + menu is empty, never a decode
+    /// failure.
+    func testAddableProjectsAndChipFoldersDecode() throws {
+        let board = try JSONDecoder().decode(Board.self, from: Data(#"""
+            {"available":true,
+             "projects":[{"name":"store-sim","root":"/p/store-sim"},
+                         {"name":"store-sim","root":"/p/store-sim-2"},
+                         {"name":"","root":"/p/blank"}],
+             "addable_projects":[{"name":"jar","root":"/p/jar"}]}
+            """#.utf8))
+        XCTAssertEqual(board.addableProjects, [BoardProject(name: "jar", root: "/p/jar")])
+        XCTAssertEqual(board.openProjectRoots, ["store-sim": "/p/store-sim"])
+        let older = try JSONDecoder().decode(Board.self, from: Data(#"{"available":true}"#.utf8))
+        XCTAssertEqual(older.addableProjects, [])
     }
 
     func testThresholdIsFourPoints() {

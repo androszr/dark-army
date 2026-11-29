@@ -22,6 +22,7 @@ from typing import Optional
 
 from dark_army_daemon.protocol import POST_TOOL_USE_MATCHER
 from dark_army_daemon.paths import (CLOSE_OUT_SCRIPT_PATH,
+                                        LAUNCH_SCRIPT_PATH,
                                         NOTIFY_SCRIPT_PATH, SHUNT_SCRIPT_PATH,
                                         ensure_state_dir)
 from dark_army_daemon.subprocess_env import PY2APP_ENV_VARS
@@ -1395,6 +1396,91 @@ HOOK_COMMAND = (
 # `test_shunt_script.py` pins the 3.9 parse and the stdlib-only imports.
 SHUNT_SCRIPT = Path(__file__).with_name("shunt_hook.py").read_text(encoding="utf-8")
 
+
+# The Terminal launch helper, as the text of the file it is installed as
+# (`~/.dark-army/dark-army-launch`). Not a hook: a Terminal window runs it as
+# `exec "$HOME/.dark-army/dark-army-launch" <token>` (`terminal_app.py`,
+# `docs/terminal-launchers.md`). It reads the one-time spool the daemon wrote,
+# writes its own pid as the receipt and `execve`s the argv, so the receipt pid
+# is the agent's own pid. Standard library only and no newer syntax: it runs
+# under whatever `python3` the person's shell finds, from a folder with none of
+# our packages in it.
+LAUNCH_SCRIPT = textwrap.dedent('''\
+    #!/usr/bin/env python3
+    """dark-army-launch - the Terminal window's launch helper for Dark Army.
+
+    Usage: dark-army-launch <token>, a sixteen-digit hex token. Reads
+    ~/.dark-army/launch/<token>.json (argv, cwd, env), writes its own pid to
+    <token>.pid, removes the spool, changes directory and execs the argv.
+    Standard library only.
+    """
+    # LAUNCH_SCRIPT_VERSION: 2026-11-29-terminal-launcher
+
+    import json
+    import os
+    import re
+    import sys
+
+    TOKEN_RE = re.compile(r"\\A[0-9a-f]{16}\\Z")
+    ALLOWED_ENV = ("BOB_COMPANION_ORIGIN",)
+    MAX_ENV_VALUE = 400
+
+
+    def fail(message):
+        sys.stderr.write("dark-army-launch: " + message + "\\n")
+        sys.exit(2)
+
+
+    def main():
+        if len(sys.argv) != 2 or not TOKEN_RE.match(sys.argv[1]):
+            fail("needs one launch token")
+        token = sys.argv[1]
+        folder = os.path.join(os.path.expanduser("~"), ".dark-army", "launch")
+        spool = os.path.join(folder, token + ".json")
+        try:
+            st = os.stat(spool)
+            if st.st_uid != os.getuid() or st.st_mode & 0o077:
+                fail("the launch file is not private to you")
+            with open(spool, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            fail("the launch file is missing or unreadable")
+        if not isinstance(data, dict):
+            fail("the launch file is malformed")
+        argv = data.get("argv")
+        if (not isinstance(argv, list) or not argv
+                or not all(isinstance(a, str) for a in argv)):
+            fail("the launch file has no command to run")
+        cwd = data.get("cwd")
+        if not isinstance(cwd, str) or not os.path.isdir(cwd):
+            fail("the launch folder does not exist")
+        extra = data.get("env", {})
+        if not isinstance(extra, dict):
+            fail("the launch environment is malformed")
+        for key, value in extra.items():
+            if (key not in ALLOWED_ENV or not isinstance(value, str)
+                    or len(value) > MAX_ENV_VALUE):
+                fail("the launch environment is not allowed")
+        try:
+            fd = os.open(os.path.join(folder, token + ".pid"),
+                         os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(str(os.getpid()))
+            os.unlink(spool)
+            os.chdir(cwd)
+        except OSError:
+            fail("could not prepare the launch")
+        env = dict(os.environ)
+        env.update(extra)
+        try:
+            os.execve(argv[0], argv, env)
+        except OSError as exc:
+            fail("could not start " + argv[0] + ": " + str(exc))
+
+
+    main()
+''')
+
 SHUNT_COMMAND = (
     "/usr/bin/env "
     + " ".join(f"-u {name}" for name in PY2APP_ENV_VARS)
@@ -1663,6 +1749,17 @@ def install_notify_script() -> None:
         return
     write_script_atomic(NOTIFY_SCRIPT_PATH, NOTIFY_SCRIPT)
     logger.info("Wrote the hook handler to %s", NOTIFY_SCRIPT_PATH)
+
+
+def install_launch_script() -> None:
+    """Write the Terminal launch helper to ~/.dark-army/dark-army-launch —
+    `install_notify_script`'s discipline: skipped when byte-for-byte current
+    and executable, else a temp sibling and `os.replace`."""
+    ensure_state_dir()
+    if script_current(LAUNCH_SCRIPT_PATH, LAUNCH_SCRIPT):
+        return
+    write_script_atomic(LAUNCH_SCRIPT_PATH, LAUNCH_SCRIPT)
+    logger.info("Wrote the Terminal launch helper to %s", LAUNCH_SCRIPT_PATH)
 
 
 def install_shunt_script() -> None:
@@ -1970,7 +2067,7 @@ def _merge_hook_config(hooks: dict, config: dict) -> dict:
 # Claude Code's own terminal-title writer, and the only way to switch it off.
 # Set in the `env` block of ~/.claude/settings.json rather than in a shell
 # profile: it belongs to the same file we already own hooks in, it survives
-# however the user launches `claude` (VS Code's shell, a login shell, a task),
+# however the user launches `claude` (an editor's shell, a login shell, a task),
 # and turning the preference off can take it back out again — which editing
 # someone's .zshrc could not honestly promise.
 TITLE_ENV_KEY = "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"

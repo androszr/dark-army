@@ -11,7 +11,7 @@ handler's `_with_common`, into the session state first-writer-wins, and out
 onto the published row — plus the refusals that keep a ragged stamp from ever
 becoming a sentence.
 
-Seams, all existing: the `dispatch.spawn` / `spawn_agent` stubs the dispatch
+Seams, all existing: the `dispatch.spawn_local` stubs the dispatch
 tests already use, a stubbed `ptyhost.current()`, a stubbed `_rpc`, the
 `exec`'d `NOTIFY_SCRIPT` namespace `test_multi_select_question.py` uses, a
 hand-built `_board_state` dict, and `tmp_path` for the session store.
@@ -22,7 +22,6 @@ import json
 import pytest
 
 from dark_army_daemon import dispatch, origin, ptyhost, session_store
-from dark_army_daemon import vscode_reveal
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_menubar.hooks import NOTIFY_SCRIPT
@@ -169,72 +168,14 @@ def test_the_module_imports_nothing_from_the_daemon():
     assert "STRIP_LADDER" not in text and "StripRung" not in text
 
 
-# --- the three spawn seams ---------------------------------------------------
+# --- the spawn seams ---------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_spawn_sends_the_stamp_and_never_overwrites_an_unset(monkeypatch):
+def test_an_inherited_stamp_is_one_of_the_variables_the_payload_deletes():
+    """The terminal's shell may carry the press that started the app, so the
+    caller's own stamp goes on after the strip."""
     from dark_army_daemon import subprocess_env
-    seen = {}
-
-    async def fake_spawn_agent(root, argv, name, *, env_extra=None):
-        seen["env_extra"] = env_extra
-        return {"spawned": True, "terminalName": "bob"}
-
-    monkeypatch.setattr(vscode_reveal, "spawn_agent", fake_spawn_agent)
-    stamp = origin.stamp("card-start", "c1", "bc-implementer")
-    ok, detail, pid = await dispatch.spawn("/tmp", ["/bin/claude", "go"], "n",
-                                           stamp=stamp)
-    assert ok, detail
-    assert seen["env_extra"] == {origin.ENV_VAR: stamp}
-    # An *inherited* stamp is one of the variables the payload deletes — the
-    # terminal's shell may carry the press that started the app — and the
-    # caller's own goes on after it (`test_spawn_agent_merges_after_the_unset_payload`).
     assert subprocess_env.unset_payload()[origin.ENV_VAR] is None
-
-
-@pytest.mark.asyncio
-async def test_an_unstamped_spawn_sends_no_env_extra(monkeypatch):
-    seen = {}
-
-    async def fake_spawn_agent(root, argv, name, *, env_extra=None):
-        seen["env_extra"] = env_extra
-        return {"spawned": True, "terminalName": "bob"}
-
-    monkeypatch.setattr(vscode_reveal, "spawn_agent", fake_spawn_agent)
-    await dispatch.spawn("/tmp", ["/bin/claude", "go"], "n")
-    assert seen["env_extra"] is None
-
-
-def test_spawn_agent_merges_after_the_unset_payload(monkeypatch):
-    """The order is load-bearing: the payload's job is to *delete* py2app's
-    variables, and a merge the other way round would let a stamp resurrect
-    one."""
-    import asyncio
-
-    from dark_army_daemon import subprocess_env
-    victim = next(iter(subprocess_env.PY2APP_ENV_VARS))
-    sent = {}
-
-    monkeypatch.setattr(vscode_reveal, "_spawn_capable_locks",
-                        lambda: [{"port": 1, "authToken": "t",
-                                  "workspaceFolders": ["/tmp"]}])
-    monkeypatch.setattr(vscode_reveal, "_lock_owns", lambda lock, root: True)
-
-    async def fake_post(port, token, body, timeout=8.0):
-        sent["body"] = body
-        return {"spawned": True}
-
-    monkeypatch.setattr(vscode_reveal, "_post_json", fake_post)
-    asyncio.get_event_loop_policy().new_event_loop().run_until_complete(
-        vscode_reveal.spawn_agent(
-            "/tmp", ["/bin/claude", "go"], "n",
-            env_extra={origin.ENV_VAR: "card-start|c1|", victim: "smuggled",
-                       "NOT_A_STRING": 5}))
-    env = sent["body"]["env"]
-    assert env[origin.ENV_VAR] == "card-start|c1|"
-    assert env[victim] == "smuggled"   # merged after, by design and by test
-    assert "NOT_A_STRING" not in env   # non-string values never ride
 
 
 @pytest.mark.asyncio
@@ -416,7 +357,6 @@ def _stub_spawn(d, monkeypatch, seen):
         seen.append(stamp)
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
     monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 

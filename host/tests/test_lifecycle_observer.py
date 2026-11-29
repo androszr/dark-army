@@ -142,7 +142,6 @@ async def test_spawn_failure_creates_no_boundary(setup, monkeypatch):
         spawned.append(1)
         return False, "no", None
 
-    monkeypatch.setattr("dark_army_daemon.dispatch.spawn", fail)
     monkeypatch.setattr("dark_army_daemon.dispatch.spawn_local", fail)
     monkeypatch.setattr("dark_army_daemon.dispatch.guard",
                         lambda *a, **k: (True, ""))
@@ -153,7 +152,7 @@ async def test_spawn_failure_creates_no_boundary(setup, monkeypatch):
     monkeypatch.setattr(d, "_plan_gate_refusal", AsyncMock(return_value=""))
     monkeypatch.setattr(d, "_slot_refusal", lambda *a, **k: False)
     monkeypatch.setattr(d, "_claiming_session_ids", lambda: set())
-    monkeypatch.setattr(d, "_uses_own_terminal", lambda *a, **k: False)
+    monkeypatch.setattr(d, "_launcher_for", lambda *a, **k: "own")
     monkeypatch.setattr(d, "_live_session_ids", lambda: set())
     monkeypatch.setattr(d, "_launch_inflight", lambda *a, **k: 0)
     ok, detail = await d._dispatch_card_locked(c["id"])
@@ -172,7 +171,7 @@ async def test_spawn_then_store_fail_no_fabricated_handoff(setup, monkeypatch):
         spawned.append(1)
         return True, "opened", 99
 
-    monkeypatch.setattr("dark_army_daemon.dispatch.spawn", ok_spawn)
+    monkeypatch.setattr("dark_army_daemon.dispatch.spawn_local", ok_spawn)
     monkeypatch.setattr("dark_army_daemon.dispatch.guard",
                         lambda *a, **k: (True, ""))
     monkeypatch.setattr("dark_army_daemon.dispatch.resolve_executable",
@@ -182,7 +181,7 @@ async def test_spawn_then_store_fail_no_fabricated_handoff(setup, monkeypatch):
     monkeypatch.setattr(d, "_plan_gate_refusal", AsyncMock(return_value=""))
     monkeypatch.setattr(d, "_slot_refusal", lambda *a, **k: False)
     monkeypatch.setattr(d, "_claiming_session_ids", lambda: set())
-    monkeypatch.setattr(d, "_uses_own_terminal", lambda *a, **k: False)
+    monkeypatch.setattr(d, "_launcher_for", lambda *a, **k: "own")
     monkeypatch.setattr(d, "_live_session_ids", lambda: set())
     monkeypatch.setattr(d, "_launch_inflight", lambda *a, **k: 0)
     monkeypatch.setattr(d, "_schedule_work_baseline", lambda *a, **k: None)

@@ -64,18 +64,10 @@ def test_panel_hidden_contributes_nothing_immediately():
     assert d._alert_suppressed(SNAPSHOT) == set()
 
 
-def test_panel_union_keeps_the_frontmost_sessions():
-    """The two suppression sources are a union — neither drops the other."""
+def test_the_panel_on_screen_suppresses_every_session_in_the_snapshot():
     d = BobDaemon()
-    d._session_states["front"] = {"pid": 4242}
-    d._frontmost_pids = {4242}
-    d._frontmost_at = time.time()
-    # Frontmost alone works with the panel hidden…
-    assert d._alert_suppressed(SNAPSHOT) == {"front"}
-    # …and survives the panel turning up.
     d.note_panel_visible(True)
     out = d._alert_suppressed(SNAPSHOT)
-    assert "front" in out
     assert {"s1", "bg-1"} <= out
 
 

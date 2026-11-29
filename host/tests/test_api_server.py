@@ -341,9 +341,9 @@ async def test_reveal_answers_the_outcome(server):
     srv, daemon = server
 
     async def reveal(sid):
-        return True, "revealed (tab via ancestry, window raised via repo)"
+        return True, "shown in its Terminal window"
 
-    daemon.reveal_in_vscode = reveal
+    daemon.reveal_session_terminal = reveal
     status, body = await fetch("/api/action",
                                b'{"action":"reveal_session","session_id":"z"}',
                                {"X-Bob-Token": srv.token})
@@ -356,9 +356,9 @@ async def test_a_failed_reveal_is_409_with_the_reason(server):
     srv, daemon = server
 
     async def reveal(sid):
-        return False, "terminal tab focused, but the window would not come forward"
+        return False, "the terminal window would not come forward"
 
-    daemon.reveal_in_vscode = reveal
+    daemon.reveal_session_terminal = reveal
     status, body = await fetch("/api/action",
                                b'{"action":"reveal_session","session_id":"z"}',
                                {"X-Bob-Token": srv.token})
@@ -381,7 +381,7 @@ async def test_a_slow_reveal_stops_being_waited_on_but_keeps_going(server, monke
         finally:
             finished.set()
 
-    daemon.reveal_in_vscode = reveal
+    daemon.reveal_session_terminal = reveal
     monkeypatch.setattr(api_mod, "REVEAL_TIMEOUT", 0.05)
     status, body = await fetch("/api/action",
                                b'{"action":"reveal_session","session_id":"z"}',
@@ -400,7 +400,7 @@ async def test_reveal_needs_the_token(server):
         called.append(sid)
         return True, ""
 
-    daemon.reveal_in_vscode = reveal
+    daemon.reveal_session_terminal = reveal
     status, _ = await fetch("/api/action",
                             b'{"action":"reveal_session","session_id":"z"}')
     assert status == 403
@@ -1929,7 +1929,7 @@ async def test_the_session_token_cannot_dispatch_or_start_a_card(
     from dark_army_daemon import dispatch
     srv, _daemon, store = board_server
     spawned = []
-    monkeypatch.setattr(dispatch, "spawn",
+    monkeypatch.setattr(dispatch, "spawn_local",
                         lambda *a, **k: spawned.append(a) or (False, "stub"))
     monkeypatch.setattr(dispatch, "spawn_local",
                         lambda *a, **k: spawned.append(a) or (False, "stub"))
@@ -1985,7 +1985,7 @@ async def test_the_session_token_closes_a_terminal_but_never_by_person(
     srv, daemon = server
     closes = []
 
-    async def close_session_terminal(session_id, by_person=False):
+    async def close_session_terminal(session_id, by_person=False, **_kw):
         closes.append((session_id, by_person))
         return True, ""
 
@@ -2005,22 +2005,37 @@ async def test_the_session_token_closes_a_terminal_but_never_by_person(
 
 
 @pytest.mark.asyncio
-async def test_the_session_token_reveals_the_panel_and_reads_a_conversation(
+async def test_only_the_session_token_alone_asks_for_a_planning_self_close(
+        server, token_path):
+    """`own_planning` is an agent's own request (close-out.sh, the file's
+    token); the desk token — panel, phone, relay — never carries it."""
+    srv, daemon = server
+    seen = []
+
+    async def close_session_terminal(session_id, by_person=False, **kw):
+        seen.append(kw.get("own_planning", False))
+        return True, ""
+
+    daemon.close_session_terminal = close_session_terminal
+    close = {"action": "close_terminal", "session_id": "sess-1"}
+    status, _ = await _post(close, token_path.read_text().strip())
+    assert status == 200
+    status, _ = await _post(close, srv.token)
+    assert status == 200
+    assert seen == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_the_session_token_reads_a_conversation_and_opens_two_verbs(
         server, token_path):
     srv, daemon = server
     session = token_path.read_text().strip()
 
-    async def reveal_panel_for_terminal(shell_pid, tty):
-        return True, ""
-
     async def conversation(query):
         return 200, "application/json", b'{"ok":true}'
 
-    daemon.reveal_panel_for_terminal = reveal_panel_for_terminal
     srv._conversation_report_for = conversation
-    status, _ = await _post({"action": "reveal_panel", "shell_pid": 1,
-                             "tty": ""}, session)
-    assert status == 200
+    assert api_mod.SESSION_ACTIONS == ("close_terminal", "close_refinement_terminal")
     status, _ = await fetch("/api/conversation?session=s",
                             headers={"X-Bob-Token": session})
     assert status == 200
@@ -2072,7 +2087,7 @@ async def test_origin_is_checked_on_the_session_tier_too(server, token_path):
     srv, daemon = server
     closes = []
 
-    async def close_session_terminal(session_id, by_person=False):
+    async def close_session_terminal(session_id, by_person=False, **_kw):
         closes.append(session_id)
         return True, ""
 
@@ -2118,7 +2133,6 @@ async def test_every_action_but_the_session_tier_refuses_the_file_token(
 
     daemon.close_session_terminal = ok
     daemon.close_refinement_terminal = ok
-    daemon.reveal_panel_for_terminal = ok
     session = token_path.read_text().strip()
     fields = {"session_id": "sess-1", "card_id": "c1", "request_id": "r1",
               "behavior": "allow", "text": "yes", "root": "/tmp",

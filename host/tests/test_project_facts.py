@@ -190,7 +190,7 @@ def test_a_history_row_folds_under_its_enrolled_folders_name(tmp_path):
     import json
     import os
 
-    from dark_army_daemon import enrollment, paths, workspace
+    from dark_army_daemon import enrollment, paths
 
     root = os.path.realpath(str(tmp_path / "finance-demo"))
     os.makedirs(os.path.join(root, "sub"), exist_ok=True)
@@ -200,7 +200,6 @@ def test_a_history_row_folds_under_its_enrolled_folders_name(tmp_path):
         "projects": [{"root": root, "digest": "x", "label": "IGNORED"}],
     }))
     enrollment.invalidate()
-    workspace.invalidate()
 
     daemon, store = _daemon_with_history(
         tmp_path,

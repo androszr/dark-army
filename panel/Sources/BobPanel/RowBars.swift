@@ -97,7 +97,7 @@ struct ReplyBar: View {
     static func sendHelp(replyVia: String) -> String {
         if replyVia == "codex" { return "Sent directly to this Codex session" }
         return replyVia == "typed"
-            ? "Typed onto this session's own input line in VS Code"
+            ? "Typed onto this session's own input line"
             : "Sent through Dark Army's channel"
     }
 

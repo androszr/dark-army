@@ -62,9 +62,9 @@ over-wide sweep is the one failure this button must never have.
 
 ## What it never touches
 
-A `claude`, `codex` or `grok` session running in a **VS Code terminal**. Dark
-Army asked the editor to open that tab; the process is the editor's child and
-the person's work. It loses Dark Army — its channel server is ours and does go
+A `claude`, `codex` or `grok` session running in another app's terminal — a
+**VS Code terminal** or a Terminal.app tab the person opened by hand. The
+process is that app's child and the person's work. It loses Dark Army — its channel server is ours and does go
 — and carries on.
 
 ## Signalling

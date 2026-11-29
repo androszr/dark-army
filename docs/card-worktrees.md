@@ -98,17 +98,12 @@ The task, on the loop:
   no card, so the fresh folder is removed (never `--force`) and its trust
   copies taken back.
 
-At the spawn, `dispatch.spawn` / `spawn_local` receive `cwd=<worktree>`
+At the spawn, `dispatch.spawn_local` / `spawn_terminal_app` receive `cwd=<worktree>`
 (`cwd` is passed only when it differs from the root, so a start in the main
-checkout is byte-identical to before). `vscode_reveal.spawn_agent` still
-addresses the one window that owns the root; an owning window on an
-extension older than `SUBFOLDER_SPAWN_MIN_VERSION` (0.1.22) answers
-`WORKTREE_WINDOW_REFUSAL` — **a refusal, never a quiet start in the main
-checkout**, which would switch isolation off without anybody choosing it.
-A queued replay refused in those words is dequeued with them, never
-retried each pass. The extension's `spawnAgent` accepts a cwd equal to or
-contained in a workspace folder — both sides `path.resolve`d and realpath'd,
-component-aware — and refuses a cwd that does not exist.
+checkout is byte-identical to before). Both
+spawners start the agent in that cwd, and a cwd that does not exist is a
+refusal — **never a quiet start in the main checkout**, which would switch
+isolation off without anybody choosing it.
 
 The work-record baseline is taken in the worktree, so `card_runs.root` and
 the baseline are the worktree's and the record says what changed on the

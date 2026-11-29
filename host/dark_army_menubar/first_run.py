@@ -8,7 +8,7 @@ are *written to disk* rather than flipped in ``preferences.DEFAULTS`` — a
 default change would reach back and re-enable things for every existing user
 who never touched that row.
 
-The hooks, the statusline collector, the title pen and the VS Code extension
+The hooks, the statusline collector and the title pen
 are not handled here: ``main()`` installs those on every launch already.
 """
 

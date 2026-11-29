@@ -95,7 +95,6 @@ is stale: acceptance deliberately does not move cards between columns.
 | `panel/` | `BobPanel`, the SwiftUI panel the menu bar opens | Swift |
 | `ios/` | `BobPhone`, the paired iPhone app | Swift |
 | `relay/` | The sealed mailbox that carries envelopes to a phone away from home | JavaScript |
-| `vscode-extension/` | `dark-army-ide` — reveal a terminal, type into it, close it | TypeScript |
 | `plans/` | One written plan per change — what the board's cards point at; git-ignored, each machine keeps its own | Markdown |
 | `assets/cast/` | The menu-bar strip's pixel art, snapped to its native grid | PNG |
 | `assets/portraits/` | The panel's and the phone's still photo portraits | PNG |
@@ -138,7 +137,6 @@ Tagging and packaging are described in `.claude/skills/releasing/SKILL.md`. Ther
 no CI runner for macOS, so release artifacts are built locally with
 `cd host && ./build.sh`. That build is **strict by default**: it refuses to
 produce an app from a panel that did not compile in this run or is older than
-its sources, or from an extension package that does not match
-`vscode-extension/package.json`. `--dev` brings back the old warn-and-continue
+its sources. `--dev` brings back the old warn-and-continue
 behaviour for a machine without Swift or npm, and is never used for a release;
 `--check-only` runs just the gates.

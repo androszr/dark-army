@@ -393,7 +393,6 @@ class AlertPolicy:
                  suppressed: Iterable[str] = (),
                  prompts: Optional[dict] = None,
                  panel_focused: Iterable[str] = (),
-                 report_hold: Iterable[str] = (),
                  review_runs: Optional[list] = None) -> list[Alert]:
         """Alerts to raise for this tick.
 
@@ -404,10 +403,9 @@ class AlertPolicy:
         would tell you what is on your screen.
 
         `panel_focused` names the sessions whose Dark Army-owned terminal the panel
-        is drawing right now — the rebuilt half of frontmost suppression for
-        a terminal VS Code cannot see. Unioned with `suppressed`: the two
-        sets are decided by different askers (the extension's `frontmost`
-        op, the panel's `panel_terminal` verb) and either alone is enough.
+        is drawing right now. Unioned with `suppressed`: the two sets are
+        decided by different askers (`_alert_suppressed`, the panel's
+        `panel_terminal` verb) and either alone is enough.
 
         `prompts` maps session id to that session's oldest open permission
         request (the dict `channel_server.py` relayed). Keyed by session rather
@@ -418,10 +416,6 @@ class AlertPolicy:
         """
         out: list[Alert] = []
         skip = set(suppressed) | set(panel_focused)
-        # Sessions whose report banner waits for a frontmost reading taken
-        # after the row went quiet (`daemon._report_hold`): neither fired
-        # nor stamped this tick, so a later reading can still suppress it.
-        hold = set(report_hold)
         live: set[str] = set()
         # Every published run, in any state, keeps its `review:<id>` key
         # alive through `_forget_gone`: a key not shaped like a session id
@@ -532,7 +526,7 @@ class AlertPolicy:
                         continue
                     # Something else is already doing what the banner would have
                     # asked you to do — today that is `autocompact.py`, which
-                    # types `/compact` into the session's VS Code terminal. An
+                    # types `/compact` into the session's terminal. An
                     # interruption whose only instruction has already been
                     # carried out is worse than no interruption: it teaches you
                     # that Dark Army's banners are things to ignore. The signal is
@@ -563,7 +557,7 @@ class AlertPolicy:
                 if (category in REPORT_CATEGORIES and not card and not prompt
                         and sid not in review_bound
                         and isinstance(entry.get("work_report"), dict)
-                        and _report_fresh(entry) and sid not in hold):
+                        and _report_fresh(entry)):
                     alert = self._report_alert(sid, entry, now, nickname,
                                                project, subtitle, face, pose)
                     if alert:

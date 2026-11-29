@@ -1,7 +1,7 @@
 """py2app's PYTHONHOME must not reach children Dark Army starts."""
 import os
 
-from dark_army_daemon import subprocess_env, vscode_reveal
+from dark_army_daemon import subprocess_env
 
 
 def test_clean_env_drops_the_frozen_app_python_vars(monkeypatch):
@@ -73,25 +73,3 @@ def test_clean_env_drops_the_session_the_app_was_started_from():
     assert env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] == "1"
     assert env["CLAUDE_CONFIG_DIR"] == "/Users/x/.claude"
     assert env["ANTHROPIC_API_KEY"] == "sk-x"
-
-
-def test_spawn_agent_asks_the_extension_to_drop_pythonhome(monkeypatch):
-    """A session Dark Army starts in VS Code must not inherit the frozen app's env."""
-    posted = []
-
-    async def fake_post(port, token, body, timeout=8.0):
-        posted.append(body)
-        return {"spawned": True, "terminalName": "t", "shellPid": 1}
-
-    monkeypatch.setattr(vscode_reveal, "_post_json", fake_post)
-    monkeypatch.setattr(vscode_reveal, "_spawn_capable_locks",
-                        lambda: [{"port": 1, "authToken": "x",
-                                  "workspaceFolders": ["/tmp/proj"]}])
-    monkeypatch.setattr(vscode_reveal, "_lock_owns", lambda lock, root: True)
-    import asyncio
-    asyncio.run(vscode_reveal.spawn_agent("/tmp/proj", ["/usr/bin/grok", "-p", "hi"],
-                                          "test"))
-    assert posted, "spawn was not sent"
-    env = posted[0]["env"]
-    assert env["PYTHONHOME"] is None
-    assert env["PYTHONPATH"] is None

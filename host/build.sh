@@ -4,17 +4,17 @@
 #                              [--allow-untagged]
 #
 # Strict by default: the build REFUSES to produce an app unless the panel and
-# the VS Code extension were both built successfully in this run and are at
-# least as new as their sources, and unless this is a clean checkout on an
-# exact vX.Y.Z tag (dark_army_menubar/build_check.py decides all three).
+# panel was built successfully in this run and is at least as new as its
+# sources, and unless this is a clean checkout on an exact vX.Y.Z tag
+# (dark_army_menubar/build_check.py decides both).
 #   --install     copy the result to /Applications afterwards
 #   --dev         bring back the old warn-and-continue fallbacks (no Swift
-#                 toolchain, no npm, a stale panel, a committed .vsix), and
+#                 toolchain, a stale panel), and
 #                 build an unnumbered app. Never for a release.
 #   --check-only  run the gates, then stop before py2app
 #   --allow-untagged
 #                 build an unnumbered app from an untagged or dirty tree, and
-#                 nothing else: the panel and extension gates stay strict. This
+#                 nothing else: the panel gate stays strict. This
 #                 is what the in-app Rebuild verb passes, because a checkout
 #                 mid-development is untagged every ordinary day and --dev
 #                 would silently reinstate the fallbacks that let a stale panel
@@ -29,7 +29,6 @@ APP_NAME="Dark Army"
 APP="dist/$APP_NAME.app"
 PANEL_DIR="$SCRIPT_DIR/../panel"
 PANEL_BINARY="$PANEL_DIR/.build/release/BobPanel"
-EXT_DIR="$SCRIPT_DIR/../vscode-extension"
 BUILD_CHECK=(-m dark_army_menubar.build_check)
 
 INSTALL=0
@@ -78,8 +77,7 @@ fi
 BUILD_START="$(date +%s)"
 
 # The release version, decided ONCE and here — above everything that writes
-# inside the checkout. The portrait rsync below and the extension packager both
-# dirty the work tree during a run, so a version judged any later would read
+# inside the checkout. The portrait rsync below dirties the work tree during a run, so a version judged any later would read
 # its own build as uncommitted work and bake `vX.Y.Z-dirty` on a perfectly
 # clean tagged release. Strict builds refuse an untagged or dirty tree; --dev
 # passes --allow-untagged and marks itself unnumbered. --check-only reaches
@@ -107,7 +105,7 @@ else
     VERSION_WHY="$(cat "$VERSION_ERR" 2>/dev/null || true)"
     rm -f "$VERSION_ERR"
     # Only three of the five refusals are the ones --allow-untagged answers.
-    # An inconsistent extension or phone version is refused whatever the flags,
+    # An inconsistent phone version is refused whatever the flags,
     # so footing those with a flag that changes nothing sends the reader in a
     # circle. `die` falls back to --dev when DIE_HINT is unset, which is right
     # for the staleness refusals and wrong for these two, so they get no hint.
@@ -144,7 +142,7 @@ fi
 # An app started at login inherits launchd's PATH, which is /usr/bin:/bin:
 # /usr/sbin:/sbin — no Homebrew. `dev_build.rebuild()` runs this script with that
 # environment, so a strict gate that trusted PATH alone would refuse
-# Rebuild & Deploy on every login-launched app with node installed. Add the two
+# Rebuild & Deploy on every login-launched app with a Homebrew toolchain. Add the two
 # standard prefixes when they are real, exactly as the daemon resolves its own
 # PATH-installed tools. Above the panel step, so a toolchain reachable only
 # through a prefix counts too. BOB_BUILD_PATH_DIRS overrides the list, which is
@@ -235,76 +233,12 @@ if [ "$DEV" != 1 ] || [ -e "$PANEL_BINARY" ]; then
         fi
     fi
 fi
-
-# Build the VS Code extension .vsix. Strict: node and npm must be present, the
-# pipeline must succeed, and the package that ships must be the one this run
-# wrote, named for — and carrying inside — the version package.json declares.
-# --dev attempts the pipeline only when npm is present and otherwise takes the
-# committed .vsix, but only one whose version matches the manifest. Without
-# one, everything works except focusing the terminal *tab* (the window still
-# raises).
-build_extension() {
-    # The path goes in as argv, not spliced into the JS source: a checkout path
-    # containing a quote or backslash would otherwise be a SyntaxError, and under
-    # `set -e` that aborts the whole .app build.
-    EXT_VER="$(node -e 'console.log(require(process.argv[1]).version)' \
-        "$EXT_DIR/package.json" 2>/dev/null || true)"
-    [ -n "$EXT_VER" ] || return 1
-    # Before the install, not after: npm refuses the same disagreement with an
-    # EUSAGE wall that says nothing about which two files drifted apart.
-    LOCK_CHECK="$("$SCRIPT_DIR/.venv/bin/python" "${BUILD_CHECK[@]}" lock \
-        --ext-dir "$EXT_DIR" 2>&1 >/dev/null)" \
-        || { echo "==> extension: $LOCK_CHECK" >&2; return 1; }
-    echo "==> Building VS Code extension..."
-    # The install is exactly the committed lockfile, and the packager comes out
-    # of that same install — never fetched fresh off the network, which is how
-    # two builds a week apart came to ship different bytes.
-    ( cd "$EXT_DIR" \
-        && VSCE_BIN=./node_modules/.bin/vsce \
-        && npm ci --silent \
-        && npm run build \
-        && { [ -x "$VSCE_BIN" ] || {
-                 echo "extension: vsce is not in node_modules/.bin — is @vscode/vsce in devDependencies?" >&2
-                 exit 1
-             }; } \
-        && "$VSCE_BIN" package -o "dark-army-ide-$EXT_VER.vsix" \
-               --allow-missing-repository --skip-license )
-}
-VSIX=""
-# What the finished bundle's provenance note will say it was built from.
-EXT_SOURCE="none"
+# What the finished bundle's provenance note will say it was built in.
 if [ "$DEV" = 1 ]; then BUILD_MODE="dev"; else BUILD_MODE="strict"; fi
-if [ "$DEV" = 1 ]; then
-    if command -v npm >/dev/null 2>&1 && [ -f "$EXT_DIR/package.json" ]; then
-        if build_extension; then
-            EXT_SOURCE="built"
-        else
-            EXT_SOURCE="committed"
-            echo "==> WARNING: extension build failed — using the committed .vsix" >&2
-        fi
-    else
-        EXT_SOURCE="committed"
-    fi
-    VSIX="$("$SCRIPT_DIR/.venv/bin/python" "${BUILD_CHECK[@]}" vsix --ext-dir "$EXT_DIR")" \
-        || VSIX=""
-    if [ -z "$VSIX" ]; then
-        EXT_SOURCE="none"
-        echo "==> WARNING: no vscode-extension .vsix found — 'Reveal in VS Code' terminal-tab focus will be unavailable" >&2
-    fi
-else
-    command -v node >/dev/null 2>&1 || die "extension: node is not on PATH"
-    command -v npm >/dev/null 2>&1 || die "extension: npm is not on PATH"
-    [ -f "$EXT_DIR/package.json" ] || die "extension: $EXT_DIR/package.json is missing"
-    build_extension || die "extension build failed"
-    VSIX="$("$SCRIPT_DIR/.venv/bin/python" "${BUILD_CHECK[@]}" vsix --ext-dir "$EXT_DIR" \
-            --built-since "$BUILD_START" 2>&1)" \
-        || die "extension: $VSIX"
-    EXT_SOURCE="built"
-fi
 cd "$SCRIPT_DIR"
 
 if [ "$CHECK_ONLY" = 1 ]; then
-    echo "==> Checks passed (panel fresh, extension $(basename "${VSIX:-none}"))"
+    echo "==> Checks passed (panel fresh)"
     exit 0
 fi
 
@@ -346,7 +280,7 @@ find "$BUNDLE_LIB" -type d -name __pycache__ -prune -exec rm -rf {} +
 
 # Bundle the panel binary — and its resource bundle, which is not optional.
 # (The WARNING branches below are reachable only under --dev; the strict gates
-# above have already refused a missing panel or .vsix.)
+# above have already refused a missing panel.)
 #
 # SwiftPM generates `Bundle.module` with two candidates: a bundle beside the
 # executable, and a **hardcoded absolute path into this checkout's .build
@@ -421,14 +355,6 @@ else
     echo "==> WARNING: no panel binary to bundle" >&2
 fi
 
-# Bundle the VS Code extension .vsix (menu bar app installs it on first run).
-if [ -n "${VSIX:-}" ] && [ -f "$VSIX" ]; then
-    echo "==> Bundling VS Code extension ($(basename "$VSIX"))..."
-    cp "$VSIX" "$APP/Contents/Resources/"
-else
-    echo "==> WARNING: no vscode-extension .vsix found — 'Reveal in VS Code' terminal-tab focus will be unavailable" >&2
-fi
-
 # Bundle the /buildidea close-out script; the menu bar app installs it to
 # ~/.dark-army/dark-army-close-out on every launch (hooks.py).
 cp "$SCRIPT_DIR/../.claude/skills/buildidea/close-out.sh" \
@@ -476,16 +402,15 @@ if [ "$INSTALL" = 1 ]; then
     printf '%s\n' "$STAMP_ROOT" > "$APP/Contents/Resources/repo-root"
 fi
 
-# The provenance note: what this app was actually built from — the extension
-# version, the tool versions this machine had, and a fingerprint of the
-# lockfile the extension was installed from. Non-fatal on purpose: a missing
+# The provenance note: what this app was actually built from — the tool
+# versions this machine had. Non-fatal on purpose: a missing
 # note has no correctness consequence and must not refuse an otherwise good
 # build. Written here, before signing, for the same reason the stamp above is —
 # anything added to Resources afterwards breaks the seal.
 "$SCRIPT_DIR/.venv/bin/python" "${BUILD_CHECK[@]}" manifest \
-    --repo-root "$SCRIPT_DIR/.." --ext-dir "$EXT_DIR" \
+    --repo-root "$SCRIPT_DIR/.." \
     --out "$APP/Contents/Resources/build-manifest.json" \
-    --vsix "${VSIX:-}" --mode "$BUILD_MODE" --extension-source "$EXT_SOURCE" \
+    --mode "$BUILD_MODE" \
     >/dev/null || echo "==> WARNING: build manifest not written" >&2
 
 # The scan behind the checkout test above: every file in the finished bundle,

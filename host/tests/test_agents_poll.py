@@ -1266,7 +1266,7 @@ def test_title_only_codex_target_never_grants_or_reaches_process_control(monkeyp
     class Writer:
         calls = []
 
-        def apply(self, snapshot, codex_ttys):
+        def apply(self, snapshot, codex_ttys, card_titles=None):
             self.calls.append((snapshot, codex_ttys))
 
     d = BobDaemon()
@@ -1326,7 +1326,7 @@ async def test_agents_push_resolves_private_copied_codex_roots_on_worker(monkeyp
         def __init__(self):
             self.calls = []
 
-        def apply(self, snapshot, codex_ttys):
+        def apply(self, snapshot, codex_ttys, card_titles=None):
             self.calls.append((snapshot, codex_ttys))
 
     observer = Observer()
@@ -1432,8 +1432,8 @@ def test_pid_backed_codex_snapshot_never_publishes_can_type(monkeypatch):
     d._codex_records[record.session_id] = record
     monkeypatch.setattr(d, "_refresh_codex_records", lambda: None)
     monkeypatch.setattr(
-        daemon_mod.vscode_reveal, "can_send_text",
-        lambda _pid: pytest.fail("Codex must not probe the unsupported typing route"),
+        daemon_mod.session_io, "can_send_text",
+        lambda *_a: pytest.fail("Codex must not probe the unsupported typing route"),
     )
 
     snapshot = d._enrich_agent_stubs(d._collect_agent_stubs())
@@ -1733,20 +1733,13 @@ def test_codex_reveal_rechecks_identity(monkeypatch):
 
 # --- The session's own folder, from the hook stream to the workspace label ---
 
-def _ide_dir(tmp_path, monkeypatch):
-    """A stand-in for the extension's lock directory, with the workspace cache
-    cleared around it (the `test_workspace.py` fixture, reused here)."""
-    from dark_army_daemon import vscode_reveal as vr
-    from dark_army_daemon import workspace as ws
-
-    monkeypatch.setattr(vr, "_BOB_IDE_DIR", tmp_path)
-    ws.invalidate()
-    return ws
-
-
-def _write_lock(ide_dir, port, **extra):
-    ide_dir.joinpath(f"{port}.lock").write_text(
-        json.dumps({"port": port, "authToken": "tok", **extra}))
+def _enrolled_repo(monkeypatch, repo):
+    """The enrolment ledger answers for one project folder: the label comes
+    from the enrolled root, never from an editor."""
+    from dark_army_daemon import enrollment
+    monkeypatch.setattr(
+        enrollment, "enrolled_label",
+        lambda cwd: os.path.basename(repo) if cwd.startswith(repo) else "")
 
 
 def test_a_stub_with_no_roster_record_still_carries_its_folder():
@@ -1769,54 +1762,43 @@ def test_the_roster_record_still_wins_over_the_stored_folder():
     assert d._collect_agent_stubs()[0]["cwd"] == "/x/roster/repo"
 
 
-def test_a_subdirectory_session_files_under_its_window(tmp_path, monkeypatch):
-    """End to end: the row's project is the VS Code window's name, not the
+def test_a_subdirectory_session_files_under_its_enrolled_project(monkeypatch):
+    """End to end: the row's project is the enrolled folder's name, not the
     subfolder's basename."""
-    ws = _ide_dir(tmp_path, monkeypatch)
     repo = "/Users/bob/Code/work/dark-army"
-    _write_lock(tmp_path, 19101, workspaceFolders=[repo],
-                workspaceFsPath=f"{repo}.code-workspace")
-    try:
-        d = BobDaemon()
-        d._session_states["00000000-0000-0000-0000-000000000000"] = {
-            "state": "idle", "last_event": 0, "project": "host",
-            "cwd": f"{repo}/host",
-        }
-        rows = d._enrich_agent_stubs(d._collect_agent_stubs())
-        row = [r for group in rows.values() for r in group][0]
-        assert row["project"] == "dark-army"
-    finally:
-        ws.invalidate()
+    _enrolled_repo(monkeypatch, repo)
+    d = BobDaemon()
+    d._session_states["00000000-0000-0000-0000-000000000000"] = {
+        "state": "idle", "last_event": 0, "project": "host",
+        "cwd": f"{repo}/host",
+    }
+    rows = d._enrich_agent_stubs(d._collect_agent_stubs())
+    row = [r for group in rows.values() for r in group][0]
+    assert row["project"] == "dark-army"
 
 
-def test_the_transcript_backs_up_a_row_with_no_stored_folder(tmp_path,
-                                                             monkeypatch):
+def test_the_transcript_backs_up_a_row_with_no_stored_folder(monkeypatch):
     """Rows whose state predates the hook-carried cwd, or came back from an old
     sessions.json, still resolve — from `stats.cwd`."""
     from dark_army_daemon import session_stats as ss
 
-    ws = _ide_dir(tmp_path, monkeypatch)
     repo = "/Users/bob/Code/work/dark-army"
-    _write_lock(tmp_path, 19102, workspaceFolders=[repo],
-                workspaceFsPath=f"{repo}.code-workspace")
-    try:
-        d = BobDaemon()
-        stats = ss.SessionStats()
-        stats.cwd = f"{repo}/host"
+    _enrolled_repo(monkeypatch, repo)
+    d = BobDaemon()
+    stats = ss.SessionStats()
+    stats.cwd = f"{repo}/host"
 
-        class _Cache:
-            def get(self, _path):
-                return stats
+    class _Cache:
+        def get(self, _path):
+            return stats
 
-        d.__dict__["_stats_cache"] = _Cache()
-        stub = {"session_id": "00000000-0000-0000-0000-000000000000",
-                "project": "host", "state": "idle", "cwd": "",
-                "subagents": 0, "subagent_ids": [], "_category": "sleeping"}
-        entry = d._enrich_agent_stubs([stub])["sleeping"][0]
-        assert entry["cwd"] == f"{repo}/host"
-        assert entry["project"] == "dark-army"
-    finally:
-        ws.invalidate()
+    d.__dict__["_stats_cache"] = _Cache()
+    stub = {"session_id": "00000000-0000-0000-0000-000000000000",
+            "project": "host", "state": "idle", "cwd": "",
+            "subagents": 0, "subagent_ids": [], "_category": "sleeping"}
+    entry = d._enrich_agent_stubs([stub])["sleeping"][0]
+    assert entry["cwd"] == f"{repo}/host"
+    assert entry["project"] == "dark-army"
 
 
 def test_session_place_falls_back_to_the_stored_folder():
@@ -1847,18 +1829,20 @@ def _navigation_daemon(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_codex_navigation_only_publishes_jump_and_reveals_exact_pid(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
-    from dark_army_daemon import vscode_reveal
+    from dark_army_daemon import terminal_app
     daemon, roots, processes = _navigation_daemon(tmp_path, monkeypatch)
     reveal = AsyncMock(return_value=(True, ""))
-    monkeypatch.setattr(vscode_reveal, "reveal", reveal)
+    # The terminal the pid lives in is a Terminal.app window Dark Army opened.
+    monkeypatch.setattr(terminal_app, "owns", lambda pid: f"/dev/tty{pid}")
+    monkeypatch.setattr(terminal_app, "reveal", reveal)
     for root, proc in zip(roots, processes):
         stub = next(s for s in daemon._collect_agent_stubs() if s["session_id"] == root.session_id)
         assert stub["pid"] is None
         assert stub["can_jump"] and stub["can_hide"]
         assert not stub["can_stop"] and not stub["can_resume"]
         assert all(key not in stub for key in ("journal", "proof", "executable", "process_identity", "_codex_navigation"))
-        assert await daemon.reveal_in_vscode(root.session_id) == (True, "")
-        reveal.assert_called_with(proc.pid)
+        assert await daemon.reveal_session_terminal(root.session_id) == (True, "")
+        reveal.assert_called_with(f"/dev/tty{proc.pid}")
     assert reveal.call_count == 2
 
 
@@ -1868,11 +1852,12 @@ async def test_codex_navigation_stale_proof_never_reveals(tmp_path, monkeypatch,
     from unittest.mock import AsyncMock
     from dataclasses import replace
     from types import MappingProxyType
-    from dark_army_daemon import vscode_reveal, codex_rollouts
+    from dark_army_daemon import terminal_app, codex_rollouts
     daemon, roots, processes = _navigation_daemon(tmp_path, monkeypatch)
     root = roots[0]
     reveal = AsyncMock()
-    monkeypatch.setattr(vscode_reveal, "reveal", reveal)
+    monkeypatch.setattr(terminal_app, "owns", lambda pid: f"/dev/tty{pid}")
+    monkeypatch.setattr(terminal_app, "reveal", reveal)
     if fault == "pid_reused":
         processes[0].fresh["create_time"] += 100
     elif fault == "hidden":
@@ -1891,7 +1876,7 @@ async def test_codex_navigation_stale_proof_never_reveals(tmp_path, monkeypatch,
                 daemon._codex_navigation = MappingProxyType({})
             return result
         monkeypatch.setattr(codex_rollouts, "navigation_targets", changed)
-    assert not (await daemon.reveal_in_vscode(root.session_id))[0]
+    assert not (await daemon.reveal_session_terminal(root.session_id))[0]
     reveal.assert_not_called()
 
 

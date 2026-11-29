@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import grok_roster, grok_scan, vscode_reveal
+from dark_army_daemon import grok_roster, grok_scan
 from dark_army_daemon.daemon import BobDaemon
 
 
@@ -123,31 +123,6 @@ def test_a_forgotten_session_takes_its_prompts_with_it():
                                      "port": 1, "asked_at": time.time()}}
     d._forget_session("g1", "ended")
     assert d._permission_requests == {}
-
-
-# ── the reaper must not kill a git editor ────────────────────────────────────
-
-@pytest.mark.parametrize("line", [
-    "123 10:00 /Applications/VS.app/app/bin/code --wait /tmp/COMMIT_EDITMSG",
-    "123 10:00 /Applications/VS.app/app/bin/code -w /tmp/COMMIT_EDITMSG",
-    "123 10:00 /Applications/VS.app/app/bin/code -nw /tmp/COMMIT_EDITMSG",
-    "123 10:00 /Applications/VS.app/app/bin/code -rw /tmp/COMMIT_EDITMSG",
-])
-def test_a_blocking_code_editor_is_never_reaped(line):
-    """`-w` is the documented short form and the common spelling in
-    `core.editor`. Matched as a substring, "--wait" missed all of these, and
-    the reaper SIGKILLed the editor of any `git commit` open past two minutes
-    — losing the message."""
-    assert vscode_reveal._keeps_cli_alive(line) is True
-
-
-@pytest.mark.parametrize("line", [
-    "123 10:00 /Applications/VS.app/app/out/cli.js --status",
-    "123 10:00 /Applications/VS.app/app/bin/code --goto /some/where/README.md",
-    "123 10:00 /Applications/VS.app/app/bin/code /path/with/w/in/it",
-])
-def test_an_ordinary_wedged_cli_is_still_reapable(line):
-    assert vscode_reveal._keeps_cli_alive(line) is False
 
 
 # ── a half-written line is not a record ──────────────────────────────────────

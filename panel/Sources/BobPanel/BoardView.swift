@@ -3,45 +3,6 @@ import SwiftUI
 
 // MARK: - The view
 
-/// What a card-focus request should do against the board on screen right now.
-///
-/// Pure, and separate from the applier, because the interesting half is the
-/// *waiting*: a request routinely lands before the snapshot that would carry
-/// its card. `wait` keeps it, and `drop` consumes it the first time a real
-/// board answers without one — without that, a request outlives the gesture
-/// that made it and yanks the board an hour later when a card happens to bind
-/// to that session.
-enum CardReveal {
-    enum Outcome: Equatable {
-        /// No board yet — hold the request, the snapshot has not answered.
-        case wait
-        /// A real board, and this session has no card. Consume, touch nothing.
-        case drop
-        /// Scroll to this card and glow it.
-        case reveal(BoardCard)
-    }
-
-    static func outcome(session: String, board: Board) -> Outcome {
-        guard board.available else { return .wait }
-        guard let card = board.card(forSession: session) else { return .drop }
-        return .reveal(card)
-    }
-
-    /// Reverse jump from the editor (`card: true`): land on the board when
-    /// this session has a card. A banner tap never asks for the card, so it
-    /// still opens the agent. Hold the focus request while the board has
-    /// not answered yet — same wait `outcome` already uses.
-    static func openBoard(wantsCard: Bool, outcome: Outcome) -> Bool {
-        guard wantsCard else { return false }
-        if case .reveal = outcome { return true }
-        return false
-    }
-
-    static func holdFocus(wantsCard: Bool, outcome: Outcome) -> Bool {
-        wantsCard && outcome == .wait
-    }
-}
-
 /// A search phrase that names exactly one card: `#card` followed by the
 /// leading hex digits of a card id.
 ///
@@ -107,10 +68,6 @@ struct BoardView: View {
     /// publisher, observed here because the client no longer is.
     @ObservedObject var doneArchive: DoneArchive
     @ObservedObject var state: BoardState
-    /// "Bring this session's card into view" from outside the panel — the
-    /// reverse jump from VS Code. Defaulted in `init` so every other call
-    /// site, preview and test builds unchanged.
-    @ObservedObject var cardFocus: CardFocusRouter
     /// START PROJECT on the Backlog heading. **Nil is how the press stays
     /// absent** — launching switched off — and it is drawn only while the
     /// project picker names exactly one project, so there is a folder to
@@ -122,10 +79,6 @@ struct BoardView: View {
     /// The card-isolation switch on the In progress heading: `(root, on)`.
     /// Same single-project rule; drawn only for a git project.
     var onSetIsolation: ((String, Bool) -> Void)? = nil
-    /// The sequence number of the last card-focus request applied. The router
-    /// does not consume its request (three things deliver it), so the applied
-    /// mark lives here — `PanelView.appliedFocus`' shape.
-    @State private var appliedCardFocus: Int?
     /// The AppKit scroll view under `rows`, captured by `ScrollViewFinder`
     /// so the reveal can wait for the narrowed layout's frame rather than
     /// guess a delay, and move the clip to it in one animated step. Nothing
@@ -156,11 +109,8 @@ struct BoardView: View {
     private let visibleSlot = BoardVisible.Slot()
 
     /// The memberwise signature every call site already uses, spelled out so
-    /// the two observed publishers come off the client. `cardFocus` is
-    /// optional only because a default argument cannot construct a
-    /// main-actor object; absent means a router of the view's own, as before.
+    /// the two observed publishers come off the client.
     init(client: DaemonClient, state: BoardState,
-         cardFocus: CardFocusRouter? = nil,
          onStartProject: ((String) -> Void)? = nil,
          onSetLimit: ((String, Int) -> Void)? = nil,
          onSetIsolation: ((String, Bool) -> Void)? = nil) {
@@ -168,7 +118,6 @@ struct BoardView: View {
         _feed = ObservedObject(wrappedValue: client.boardFeed)
         _doneArchive = ObservedObject(wrappedValue: client.doneArchive)
         _state = ObservedObject(wrappedValue: state)
-        _cardFocus = ObservedObject(wrappedValue: cardFocus ?? CardFocusRouter())
         self.onStartProject = onStartProject
         self.onSetLimit = onSetLimit
         self.onSetIsolation = onSetIsolation
@@ -211,12 +160,7 @@ struct BoardView: View {
         .onChange(of: board) { _, new in
             noteReviewMergeAllBusy(new.cards.filter(ReviewMergeAll.busy).map(\.id))
             state.reconcile(with: new)
-            syncCardFocus()
         }
-        // The three deliverers, `PanelView.syncFocus`'s shape: the request
-        // landing, the next board, and the view appearing with one already
-        // pending. All idempotent by sequence number.
-        .onChange(of: cardFocus.request) { _, _ in syncCardFocus() }
         // The panel's own presses — the band's ⌗, the detail header's chip,
         // a banner — arrive here. Resolved against the *current* snapshot:
         // a card that left the board between the press and this frame is
@@ -228,7 +172,6 @@ struct BoardView: View {
             else { return }
             reveal(card)
         }
-        .onAppear { syncCardFocus() }
         // The card screen is **not** a sheet any more: it is its own ordinary
         // window, driven off the same single `state.editing` slot by the
         // controller in the card-window file. Nothing to present here — and
@@ -280,32 +223,7 @@ struct BoardView: View {
         }
     }
 
-    // MARK: - The reverse jump's board half
-
-    /// Apply an outstanding card-focus request, if there is one to apply.
-    ///
-    /// Idempotent by sequence number, so the three deliverers can all call it.
-    /// It **aims** the board and nothing more: it never writes
-    /// `state.editing`, never opens the card window, and never clears a tick
-    /// the user put in the project filter by hand. A half-typed card left open
-    /// elsewhere is untouched by construction — nothing here reads that slot.
-    private func syncCardFocus() {
-        guard let request = cardFocus.request,
-              request.seq != appliedCardFocus else { return }
-        switch CardReveal.outcome(session: request.sessionId, board: board) {
-        case .wait:
-            // The snapshot has not carried a board yet. Keep the request.
-            return
-        case .drop:
-            // A real board, and this session has no card — a hand-started
-            // session, which is the common case. Consume it and leave the
-            // board exactly as it was.
-            appliedCardFocus = request.seq
-        case .reveal(let card):
-            appliedCardFocus = request.seq
-            reveal(card)
-        }
-    }
+    // MARK: - Revealing a card
 
     /// The coordinate space the revealed card reports its frame in: the
     /// scroll view's viewport, so the frame is where the card is *on screen*
@@ -1167,6 +1085,14 @@ struct BoardView: View {
             state.reviewMergeAllSending = false
             await client.refresh()
             endReviewMergeAllIfFinished()
+            // The refusals are news about this press, not a standing state:
+            // they clear on their own unless a newer press replaced them.
+            guard !refused.isEmpty else { return }
+            try? await Task.sleep(
+                nanoseconds: ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000)
+            if state.reviewMergeAllRefusals == refused {
+                state.reviewMergeAllRefusals = []
+            }
         }
     }
 
@@ -1639,7 +1565,6 @@ extension BoardView: Equatable {
         MainActor.assumeIsolated {
             lhs.client === rhs.client
                 && lhs.state === rhs.state
-                && lhs.cardFocus === rhs.cardFocus
                 && (lhs.onStartProject == nil) == (rhs.onStartProject == nil)
                 && (lhs.onSetLimit == nil) == (rhs.onSetLimit == nil)
                 && (lhs.onSetIsolation == nil) == (rhs.onSetIsolation == nil)

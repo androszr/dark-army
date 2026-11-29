@@ -311,8 +311,8 @@ struct BoardView: View {
         BoardProjects.openColumns.flatMap { board.cards(in: $0).map(\.project) }
     }
 
-    /// Only the projects the Mac says have an open VS Code window — a
-    /// project whose window closed leaves the strip (its cards stay under
+    /// Only the projects the Mac says have a live session — a
+    /// project whose session ended leaves the strip (its cards stay under
     /// ALL), and the write-back below forgets it as a choice.
     private var projects: [String] {
         BoardProjects.names(open: board.projects.map(\.name))
@@ -1617,6 +1617,14 @@ struct BoardView: View {
             reviewMergeAllRefusals = refused
             reviewMergeAllSending = false
             endReviewMergeAllIfFinished()
+            // The refusals are news about this press, not a standing state:
+            // they clear on their own unless a newer press replaced them.
+            guard !refused.isEmpty else { return }
+            try? await Task.sleep(
+                nanoseconds: ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000)
+            if reviewMergeAllRefusals == refused {
+                reviewMergeAllRefusals = []
+            }
         }
     }
 
@@ -2356,8 +2364,8 @@ enum BoardProjects {
     /// chip counts live agents and not finished ones.
     static let openColumns = ["prep", "backlog", "in_progress"]
 
-    /// Chip names: the Mac's open projects only (a VS Code window open right
-    /// now), through `FleetProjects.names` (unique, non-empty, sorted).
+    /// Chip names: the Mac's open projects only (an enrolled folder with a live
+    /// session), through `FleetProjects.names` (unique, non-empty, sorted).
     static func names(open: [String]) -> [String] {
         FleetProjects.names(open)
     }

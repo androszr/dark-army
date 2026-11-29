@@ -1,9 +1,9 @@
 # host/tests/test_board_queue.py
 """The per-project work queue: who may go next, and the gate in front of
-`dispatch.spawn`.
+`dispatch.spawn_local`.
 
 The policy half (`board_queue`) is pure and is tested directly. The daemon half
-is tested through `BobDaemon.dispatch_card` with `dispatch.spawn` stubbed, which
+is tested through `BobDaemon.dispatch_card` with `dispatch.spawn_local` stubbed, which
 is the only honest place to assert "no terminal opened".
 """
 
@@ -208,14 +208,14 @@ def _stub_spawn(d, monkeypatch, opened, root):
         opened.append(name)
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 @pytest.mark.asyncio
 async def test_a_full_project_queues_the_next_card_and_opens_no_terminal(
         daemon, project, monkeypatch):
     """The whole point, asserted where it can actually be asserted: not "the
-    button said no" but "`dispatch.spawn` was never called".
+    button said no" but "`dispatch.spawn_local` was never called".
 
     At the default dial of one, a project with an agent working has no free
     place, whatever either card's plan declares."""
@@ -1353,7 +1353,7 @@ async def test_an_auto_start_on_a_full_project_queues_and_the_drain_starts_it(
 # --- card dependencies: the gate queues, the drain starts it once met ---------
 #
 # `docs/card-dependencies.md`. Every case drives `dispatch_card` with
-# `dispatch.spawn` stubbed, so "no terminal opened" and "it started" are
+# `dispatch.spawn_local` stubbed, so "no terminal opened" and "it started" are
 # asserted where they can be: on the list the stub appends to.
 
 from dark_army_daemon import board as board_mod            # noqa: E402

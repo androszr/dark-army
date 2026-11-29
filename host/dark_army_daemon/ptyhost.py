@@ -1,12 +1,11 @@
 """The pseudo-terminals Dark Army owns: a real pty per board-dispatched session.
 
-`dispatch.spawn` asks a VS Code window to open a terminal; `dispatch.spawn_local`
-asks this module instead. The difference is who the parent is. Here Dark Army
+`dispatch.spawn_local` asks this module to open a terminal. Dark Army
 *is* the parent: it opens the pty, starts the assistant on the slave side
 with `cwd` at the card's root, reads the master side on the daemon loop into
 a bounded ring and into the emulator (`vtgrid.Screen`), and types back into
 it through `write()`. Because Dark Army holds the child pid exactly, the bind is an
-identity rather than the elimination the extension path needs, and
+identity rather than an elimination, and
 `owns(pid)` is the one question every typing and closing route asks first
 (`session_io.py`).
 
@@ -17,7 +16,7 @@ so nothing here goes near `paths._PRIVATE_FILES`. The broker process
 the screen from that process. Close terminal still SIGHUPs that child.
 Quit of Dark Army leaves the broker up while anything is still live.
 
-Hooks and the transcript were never the editor's doing — the CLI reads
+Hooks and the transcript were never the terminal's doing — the CLI reads
 `~/.claude/settings.json` whoever its parent is — so a session started here
 carries the project key from the same walk up from `cwd`, and the enrolment
 gate holds unchanged. There is no bypass for "Dark Army started it", on purpose.
@@ -252,7 +251,7 @@ class PtyHost:
                     env: Optional[dict] = None, cols: Optional[int] = None,
                     rows: Optional[int] = None) -> tuple:
         """Open a pty and start `argv` on it with `cwd=root`.
-        `(ok, detail, pid)` — `dispatch.spawn`'s triple."""
+        `(ok, detail, pid)` — `dispatch.spawn_local`'s triple."""
         if self.persist:
             return await self._broker_start(root, argv, name, env=env,
                                             cols=cols, rows=rows)
@@ -1368,8 +1367,8 @@ def owns(pid) -> Optional[str]:
 
 
 def send(handle: str, text: str, newline: bool = True) -> Optional[dict]:
-    """Type into a Dark Army-owned terminal. The extension's `send_text` reply
-    shape, so no caller changes: `{matched, sent, terminalName, matchedBy}`
+    """Type into a Dark Army-owned terminal. The reply shape every typing
+    caller reads: `{matched, sent, terminalName, matchedBy}`
     or None."""
     host = _host
     if host is None:

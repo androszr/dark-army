@@ -279,8 +279,35 @@ final class PaneTerminalView: TerminalView {
         super.mouseDown(with: event)
     }
 
+    // A file dragged from Finder types its path (`TerminalDrop`).
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        Self.dropText(sender.draggingPasteboard) == nil ? [] : .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggingEntered(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let text = Self.dropText(sender.draggingPasteboard) else { return false }
+        window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(self)
+        let bracketed = getTerminal().bracketedPasteMode
+        send(data: TerminalDrop.bytes(text, bracketed: bracketed)[...])
+        return true
+    }
+
+    private static func dropText(_ board: NSPasteboard) -> String? {
+        let urls = board.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return TerminalDrop.text(paths: urls.map(\.path),
+                                 string: board.string(forType: .string))
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        registerForDraggedTypes(TerminalDrop.types)
         guard let window, window.isKeyWindow else { return }
         guard TerminalKeys.claimsCaret(
             paneAttached: true,

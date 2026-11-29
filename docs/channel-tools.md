@@ -255,10 +255,7 @@ entry (`"name"`, legacy when absent or unknown, on no snapshot) so
 told `dark_army_answer_card`. Codex is registered once, as
 `dark-army-board` (`--host=codex --name=dark-army`); the old
 `bob-companion-board` entry is removed only when it is exactly the one the
-previous build wrote, and a foreign one is left with a warning. The
-editor's `darkArmy.showThisSession` keeps `bobCompanion.showThisSession` as a
-registered, uncontributed alias.
-
+previous build wrote, and a foreign one is left with a warning. 
 The window ends with the follow-up *End the channel dual-name window*: drop
 the `bob` registration, `LEGACY_NAME`, the passive copy and the alias, once
 no running session was born under `bob`. Nothing expires on its own.

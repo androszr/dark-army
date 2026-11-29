@@ -888,6 +888,9 @@ class BoardVerbsMixin:
             # and a folder typed by hand is refused at the moment somebody
             # presses Start, which is the worst place to learn it was wrong.
             "projects": projects,
+            # The enrolled projects the strip's + can add back: every one
+            # not in `projects`. A client with no + ignores the key.
+            "addable_projects": self._addable_projects(projects),
         }
 
     def _pipeline_writable(self) -> dict:
@@ -1039,17 +1042,17 @@ class BoardVerbsMixin:
             # drawn *absent* rather than present and 404ing.
             "manual_checks_supported": True,
             "manual_outcome_writable": True,
-            # Where the next Start opens its terminal — Dark Army's own pty or the
-            # project's VS Code window. A live fact for the panel's caption;
+            # Where the next Start opens its terminal — Dark Army's own pty or a
+            # Terminal window. A live fact for the panel's caption;
             # the tick itself lives in the ⋯ menu.
-            "own_terminal_enabled": bool(
-                getattr(self, "board_own_terminal_enabled", False)),
+            "launcher": self._launcher_for("", None),
+            "own_terminal_enabled": self._launcher_for("", None) == "own",
             # A tenth, on `queue_writable`'s argument once more: this daemon
             # honours `own_terminal` on `board_dispatch`, so a card with no
             # connected terminal can spawn one inside Dark Army even when
             # the machine-wide preference is off. An older one ignores the
             # flag, so START HERE is drawn *absent* rather than present and
-            # opening the editor instead.
+            # opening a plain terminal instead.
             "own_terminal_spawn_supported": True,
             # An eleventh, on `queue_writable`'s argument once more: this
             # daemon carries the `spawn_terminal` verb on its loopback door,
@@ -1542,25 +1545,133 @@ class BoardVerbsMixin:
                            exc_info=True)
 
     def _board_projects(self) -> list:
-        """Every open VS Code window as `{name, root}`. Blocking (it reads the
-        extension locks, cached 5s); executor only, like its caller.
+        """The open projects as `{name, root}`: every enrolled project a
+        person added to the strip with + or a live session is working in,
+        minus the ones they removed with ×. Blocking; executor only, like its
+        caller.
 
-        `workspace.py` is this app's definition of a project and it is reused
-        here rather than re-derived — the same list `dispatch._known_project_roots`
-        checks against, so what the board offers is what dispatch will accept.
+        What `_known_project_roots` unions for dispatch is a superset, so what
+        the board offers is what Start will accept.
         """
+        marks = self._board_project_marks()
+        hidden = set(marks["hidden"])
         out = []
         seen = set()
+        for root in list(marks["shown"]) + self._live_session_roots():
+            if root in seen or root in hidden:
+                continue
+            seen.add(root)
+            try:
+                if not enrollment.root_enrolled(root):
+                    continue
+            except Exception:
+                continue
+            out.append({"name": os.path.basename(root.rstrip("/")) or root,
+                        "root": root})
+        return out
+
+    def _addable_projects(self, projects: list) -> list:
+        """Every enrolled project not on the strip, as `{name, root}`, by
+        name: what the strip's + offers. Blocking; executor only."""
+        on = {p.get("root") for p in projects}
         try:
-            for window in workspace.windows():
-                for folder in window.folders:
-                    root = dispatch.normalise_root(folder)
-                    if not root or root in seen:
-                        continue
-                    seen.add(root)
-                    out.append({"name": window.name, "root": root})
+            enrolled = enrollment.enrolled_roots()
         except Exception:
-            logger.debug("could not list projects for the board", exc_info=True)
+            return []
+        out = [{"name": os.path.basename(r.rstrip("/")) or r, "root": r}
+               for r in (dispatch.normalise_root(x) for x in enrolled)
+               if r and r not in on]
+        return sorted(out, key=lambda p: (p["name"].lower(), p["root"]))
+
+    def _board_project_marks(self) -> dict:
+        """The person's + and × on the strip: `{"shown": [...], "hidden":
+        [...]}`, normalised roots. Read once from `BOARD_PROJECTS_PATH` and
+        then held; a missing, damaged or newer-shaped file reads as no
+        choice, and an unknown key is ignored."""
+        marks = getattr(self, "_board_marks", None)
+        if isinstance(marks, dict):
+            return marks
+        raw = {}
+        try:
+            raw = json.loads(paths.BOARD_PROJECTS_PATH.read_text(
+                encoding="utf-8"))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, UnicodeDecodeError):
+            logger.warning("board projects unreadable; ignored", exc_info=True)
+
+        def roots(key):
+            value = raw.get(key) if isinstance(raw, dict) else None
+            if not isinstance(value, list):
+                return []
+            out = []
+            for item in value:
+                if isinstance(item, str):
+                    root = dispatch.normalise_root(item)
+                    if root and root not in out:
+                        out.append(root)
+            return out
+
+        marks = {"shown": roots("shown"), "hidden": roots("hidden")}
+        self._board_marks = marks
+        return marks
+
+    async def set_board_project_shown(self, root: str,
+                                      shown: bool) -> tuple:
+        """The strip's + (`shown`) or confirmed × (not `shown`) on one
+        project. A person's gesture on the board's own list: it starts
+        nothing, closes nothing and moves no card — the cards stay under ALL
+        exactly as before. Only an enrolled project can be added."""
+        root = dispatch.normalise_root(str(root or ""))
+        if not root:
+            return False, "no project named"
+        loop = asyncio.get_running_loop()
+        try:
+            enrolled = await loop.run_in_executor(
+                None, enrollment.enrolled_roots)
+        except Exception:
+            enrolled = set()
+        enrolled = {dispatch.normalise_root(r) for r in enrolled}
+        if shown and root not in enrolled:
+            return False, "that project is not enrolled with Dark Army"
+        current = self._board_project_marks()
+        shown_list = [r for r in current["shown"] if r != root]
+        hidden_list = [r for r in current["hidden"] if r != root]
+        if shown:
+            shown_list.append(root)
+        else:
+            hidden_list.append(root)
+        marks = {"shown": shown_list, "hidden": hidden_list}
+        try:
+            await loop.run_in_executor(
+                None, paths.atomic_write_json, paths.BOARD_PROJECTS_PATH,
+                marks)
+        except Exception:
+            logger.warning("board projects could not be saved", exc_info=True)
+            return False, "Dark Army could not save that change"
+        self._board_marks = marks
+        await self._publish_board()
+        return True, ""
+
+    def _live_session_roots(self) -> list:
+        """The checkout every live session works in, in snapshot order —
+        `_known_project_roots`' session leg: a finished row counts only while
+        `alive`, and a card folder counts as its checkout."""
+        out = []
+        for name, group in (self._agents_snapshot_cache or {}).items():
+            if not isinstance(group, list):
+                continue
+            for row in group:
+                if not isinstance(row, dict):
+                    continue
+                if name == "finished" and not row.get("alive"):
+                    continue
+                cwd = str(row.get("cwd") or "")
+                if not cwd:
+                    continue
+                root = dispatch.normalise_root(worktrees.checkout_root(cwd))
+                if root and root not in out:
+                    out.append(root)
         return out
 
     def _refresh_board_state(self) -> dict:
@@ -1726,22 +1837,13 @@ class BoardVerbsMixin:
         self._notify_board()
 
     def _known_project_roots(self) -> set:
-        """Every folder a card may be dispatched into. **Blocking** (it reads the
-        extension locks) — executor only.
+        """Every folder a card may be dispatched into. **Blocking** — executor
+        only.
 
-        Two sources, unioned: the folders of every open VS Code window, which is
-        this app's definition of a project (`workspace.py`, reused rather than
-        re-derived), and the cwd of every live session, which covers a window
-        whose lock is stale but whose agents are plainly working in it.
+        The cwd of every live session (and its card folder's checkout),
+        widened by every enrolled root, then intersected with the ledger.
         """
         roots = set()
-        try:
-            for window in workspace.windows():
-                for folder in window.folders:
-                    roots.add(dispatch.normalise_root(folder))
-        except Exception:
-            logger.debug("could not read VS Code windows for dispatch",
-                         exc_info=True)
         for name, group in (self._agents_snapshot_cache or {}).items():
             if not isinstance(group, list):
                 continue
@@ -1765,6 +1867,13 @@ class BoardVerbsMixin:
                     home = worktrees.checkout_root(cwd)
                     if home != cwd:
                         roots.add(dispatch.normalise_root(home))
+        # Every enrolled project is dispatchable: Start needs no live session
+        # and no open window.
+        try:
+            roots |= {dispatch.normalise_root(r)
+                      for r in enrollment.enrolled_roots() if r}
+        except Exception:
+            logger.debug("could not read the enrolment ledger", exc_info=True)
         roots.discard("")
         # Intersected with the enrolment ledger, at the instant of dispatch:
         # this is the "an unenrolled project cannot make Dark Army open a terminal"
@@ -1793,7 +1902,7 @@ class BoardVerbsMixin:
 
         The snapshot is where a session's folder actually lives: `cwd` is
         usually on the row (it is what `_known_project_roots` unions in) and
-        `project` is the VS Code workspace `workspace.py` resolved, which is the
+        `project` is the project name `workspace.py` resolved, which is the
         name every other surface uses. `_session_states` stays as the fallback
         for the project name, since a session can be in the state map a tick
         before it is in a snapshot.
@@ -2268,7 +2377,7 @@ class BoardVerbsMixin:
         `_board_write_lock` spans the read and the write and nothing else — two
         overlapping moves into Done would otherwise both read a non-`done`
         `before` and both type a `/clear`, which is exactly the race
-        `_dispatch_lock` exists for; and holding it across the wrap-up's VS Code
+        `_dispatch_lock` exists for; and holding it across the wrap-up's terminal
         round-trip would stall every board edit behind one unresponsive
         terminal.
 
@@ -2400,7 +2509,8 @@ class BoardVerbsMixin:
             logger.info("card %s: not closing %s, a permission prompt is open",
                         cid[:8], sid[:12])
             return
-        ok, detail = await self._close_session_terminal(sid)
+        ok, detail = await self._close_session_terminal(
+            sid, check_stopped=False)
         if ok:
             if str(after.get("dispatch_error") or ""):
                 await self._board_call("update", cid, {"dispatch_error": ""})
@@ -3979,15 +4089,20 @@ class BoardVerbsMixin:
             logger.warning("could not read the queue depth", exc_info=True)
             return False
 
-    def _uses_own_terminal(self, card_id: str,
-                           own_terminal: Optional[bool]) -> bool:
-        """Whether this press (or its queued replay) opens Dark Army's own pty.
+    def _launcher_for(self, card_id: str,
+                      own_terminal: Optional[bool]) -> str:
+        """Where this press (or its queued replay) opens its terminal:
+        `"own"` (Dark Army's pty) or `"terminal"` (a plain Terminal window) —
+        `dispatch.LAUNCHERS`. A stored `"editor"` (the retired VS Code
+        launcher) reads as `"own"`.
 
-        `True` is a person's START HERE: remember it so a later drain
-        honours the same place. `False` is an ordinary Start: forget a
-        leftover HERE so the later press wins. `None` is the drain /
-        `start_project` / auto-start — they never change the set, they
-        only read it, falling back to the machine-wide preference.
+        `own_terminal` is a person's START HERE and means `"own"` whatever the
+        launcher. `True` remembers it so a later drain honours the same
+        place; `False` is an ordinary Start and forgets a leftover HERE so the
+        later press wins; `None` is the drain / `start_project` / auto-start /
+        refine — they never change the set, they only read it, falling back to
+        the machine-wide choice: `board_launcher`, or, when that is empty (an
+        older setter, a fresh install), the legacy `board_own_terminal`.
         """
         cid = str(card_id)
         remembered = getattr(self, "_own_terminal_dispatch", None)
@@ -3996,12 +4111,16 @@ class BoardVerbsMixin:
             self._own_terminal_dispatch = remembered
         if own_terminal is True:
             remembered.add(cid)
-            return True
+            return "own"
         if own_terminal is False:
             remembered.discard(cid)
-            return bool(getattr(self, "board_own_terminal_enabled", False))
-        return cid in remembered or bool(
-            getattr(self, "board_own_terminal_enabled", False))
+        elif cid in remembered:
+            return "own"
+        # `BobDaemon._machine_launcher` owns the machine-wide answer; a bare
+        # mixin (a test stub) has none, and Dark Army's own terminal is the default.
+        machine = getattr(self, "_machine_launcher", None)
+        answer = machine() if callable(machine) else "own"
+        return answer if answer in dispatch.LAUNCHERS else "own"
 
     async def _dispatch_card_locked(self, card_id: str,
                                     allow_unplanned: bool = False,
@@ -4074,18 +4193,8 @@ class BoardVerbsMixin:
                                                       queued_replay)
         loop = asyncio.get_running_loop()
         roots = await loop.run_in_executor(None, self._known_project_roots)
-        use_own = self._uses_own_terminal(card_id, own_terminal)
-        if use_own:
-            # With Dark Army's own terminal on, Start needs no editor window: the
-            # card's root may be any **enrolled** project folder, not only
-            # one with a VS Code window open or a session already in it.
-            # `guard()` still demands an exact member that is a real
-            # directory, and `_enrollment_refusal` already ran above — this
-            # widens the *known* set to the ledger, and is not a bypass of
-            # the enrolment gate for "Dark Army started it".
-            enrolled = await loop.run_in_executor(None, enrollment.enrolled_roots)
-            roots = set(roots) | {dispatch.normalise_root(r) for r in enrolled if r}
-            roots.discard("")
+        launcher = self._launcher_for(card_id, own_terminal)
+        use_own = launcher == "own"
         all_cards = await self._board_call("cards") or []
         # Both kinds of launch count against the bound: a refinement is a new
         # claude session in the card's project, and binding by elimination
@@ -4315,7 +4424,7 @@ class BoardVerbsMixin:
         # enrolled-root widening and the spawner cannot disagree. Every
         # refusal above ran identically on both paths; refinements make the
         # same choice in `_refine_card_locked`, on the preference alone.
-        spawner = dispatch.spawn_local if use_own else dispatch.spawn
+        spawner = dispatch.spawner(launcher)
         # What this session was started for, stamped into its environment at
         # the moment the terminal opens rather than guessed from a transcript
         # afterwards. The stage is the card's own next *declared* stage where
@@ -4336,6 +4445,7 @@ class BoardVerbsMixin:
             journal_action, "card_start", card["id"], "spawn", {
                 "card_id": card["id"], "root": card["root"],
                 "cwd": cwd or "", "tool": card["tool"], "use_own": bool(use_own),
+                "launcher": launcher,
                 "queued_replay": bool(queued_replay),
                 "pre_start_column": ("backlog" if card.get("plan_path")
                                      else "prep"),
@@ -4353,12 +4463,6 @@ class BoardVerbsMixin:
             raise
         if not spawned:
             await self._journal_result(spawn_intent, "refused", spawn_detail)
-            if spawn_detail == dispatch.WORKTREE_WINDOW_REFUSAL:
-                # Not transient: the window stays too old until somebody
-                # reloads it, so a queued replay is dequeued with the words
-                # rather than retried on every pass.
-                return await self._queue_hard_refusal(card, spawn_detail,
-                                                      queued_replay)
             return False, spawn_detail
         # The press has been spent. A queued card never reaches here, so
         # the drain can still read the set; a later ordinary Start on a
@@ -4369,7 +4473,7 @@ class BoardVerbsMixin:
         await self._journal_result(spawn_intent, "spawned", "", {
             "shell_pid": int(shell_pid or 0) if not use_own else 0,
             "pty_pid": int(shell_pid or 0) if use_own else 0,
-            "now": now, "use_own": bool(use_own)})
+            "now": now, "use_own": bool(use_own), "launcher": launcher})
         self._dispatch_attempts[card["id"]] = now
         self._dispatch_baseline[card["id"]] = baseline
         self._forget_worktree_state(str(card["id"]))
@@ -4893,7 +4997,7 @@ class BoardVerbsMixin:
         dispatches share one in-flight budget), `refine_guard` re-checked
         against the store at the moment of dispatch, and the same
         `board_own_terminal` preference deciding where the terminal opens
-        (`dispatch.spawn_local` or `dispatch.spawn`) — there is no per-press
+        (`dispatch.spawner`) — there is no per-press
         HERE on this verb, so the preference is the whole answer.
 
         What it deliberately does **not** share is the aftermath. The card
@@ -4974,16 +5078,8 @@ class BoardVerbsMixin:
         # exactly as it is for Start. Refine has no per-press HERE, so the
         # preference is the whole answer; read once so the enrolled-root
         # widening and the spawner cannot disagree.
-        use_own = bool(getattr(self, "board_own_terminal_enabled", False))
-        if use_own:
-            # `_dispatch_card_locked`'s widening, for its stated reason: with
-            # Dark Army's own terminal on, a refinement needs no editor window, so
-            # the known set is the enrolment ledger. `refine_guard` still
-            # demands an exact member that is a real directory, and
-            # `_enrollment_refusal` already ran above.
-            enrolled = await loop.run_in_executor(None, enrollment.enrolled_roots)
-            roots = set(roots) | {dispatch.normalise_root(r) for r in enrolled if r}
-            roots.discard("")
+        launcher = self._launcher_for(card_id, None)
+        use_own = launcher == "own"
         in_flight = self._launch_inflight(
             await self._board_call("cards") or [])
         ok, detail = dispatch.refine_guard(
@@ -5031,10 +5127,10 @@ class BoardVerbsMixin:
             effort=self._agent_effort_for(card.get("root"), tool, "main"))
         name = ("refine: " + (card.get("title") or "card"))[:40]
         # Before the spawn await, for `_dispatch_card_locked`'s stated reason:
-        # a SessionStart that beats the extension reply must not land in the
+        # a SessionStart that beats the spawn reply must not land in the
         # baseline it is measured against.
         baseline = self._live_session_ids()
-        spawner = dispatch.spawn_local if use_own else dispatch.spawn
+        spawner = dispatch.spawner(launcher)
         # A refinement's stage is not a guess: this session is the planner,
         # which is what `_card_roles_by_session` already calls a live
         # `refine_state`.
@@ -5178,11 +5274,8 @@ class BoardVerbsMixin:
         # Computed once for the whole press, `_refine_card_locked`'s widening
         # verbatim: the cards share one root, so they share one answer.
         roots = await loop.run_in_executor(None, self._known_project_roots)
-        use_own = bool(getattr(self, "board_own_terminal_enabled", False))
-        if use_own:
-            enrolled = await loop.run_in_executor(None, enrollment.enrolled_roots)
-            roots = set(roots) | {dispatch.normalise_root(r) for r in enrolled if r}
-            roots.discard("")
+        launcher = self._launcher_for("", None)
+        use_own = launcher == "own"
         in_flight = self._launch_inflight(
             await self._board_call("cards") or [])
         now = time.time()
@@ -5230,7 +5323,7 @@ class BoardVerbsMixin:
         argv = dispatch.with_session_name(tool, argv, name)
         # Before the spawn await, `_refine_card_locked`'s stated reason.
         baseline = self._live_session_ids()
-        spawner = dispatch.spawn_local if use_own else dispatch.spawn
+        spawner = dispatch.spawner(launcher)
         # The stamp names one card — the first — because an origin names one;
         # the others reach the session through `refine_session_id`.
         spawned, spawn_detail, shell_pid = await spawner(
@@ -5341,10 +5434,6 @@ class BoardVerbsMixin:
         # against the board as it stood at the press — never refused by the
         # head's own launch (`PROJECT_BUSY_REFUSAL`).
         roots = await loop.run_in_executor(None, self._known_project_roots)
-        if bool(getattr(self, "board_own_terminal_enabled", False)):
-            enrolled = await loop.run_in_executor(None, enrollment.enrolled_roots)
-            roots = set(roots) | {dispatch.normalise_root(r) for r in enrolled if r}
-            roots.discard("")
         all_cards = await self._board_call("cards") or []
         in_flight = self._launch_inflight(all_cards)
         active = await loop.run_in_executor(None, self._claiming_session_ids)
@@ -5559,12 +5648,6 @@ class BoardVerbsMixin:
             if roots is None:
                 roots = await loop.run_in_executor(
                     None, self._known_project_roots)
-                if bool(getattr(self, "board_own_terminal_enabled", False)):
-                    enrolled = await loop.run_in_executor(
-                        None, enrollment.enrolled_roots)
-                    roots = set(roots) | {dispatch.normalise_root(r)
-                                          for r in enrolled if r}
-                    roots.discard("")
                 active = await loop.run_in_executor(
                     None, self._claiming_session_ids)
             refusal = await self._plan_gate_refusal(member, replay=True)
@@ -5767,7 +5850,8 @@ class BoardVerbsMixin:
         # A consult is an equally unexplained session, so it says so too. No
         # stage: nobody is doing a stage of the card's work, which is the
         # whole point of a consult.
-        spawned, spawn_detail, shell_pid = await dispatch.spawn(
+        spawner = dispatch.spawner(self._launcher_for("", None))
+        spawned, spawn_detail, shell_pid = await spawner(
             card["root"], argv, name,
             stamp=origin.stamp("card-consult", cid))
         if not spawned:
@@ -6050,6 +6134,12 @@ class BoardVerbsMixin:
                 # Gone, or already named after a session: either way the
                 # race this entry guards is over.
                 spent = term is None or bool(term.session_id)
+            receipt = int(entry.get("pid") or 0)
+            if receipt and not spent:
+                # A Terminal window's launch: spent once a session reports
+                # the receipt's pid — a dict scan, never a process walk.
+                spent = any(int(s.get("pid") or 0) == receipt
+                            for s in self._session_states.values())
             # An entry with **no** handle is held for the whole window
             # rather than swept at once. `spawn_local` returning a pid
             # `ptyhost.owns` cannot place is not evidence that nothing
@@ -6106,8 +6196,9 @@ class BoardVerbsMixin:
         within each of them.
 
         The offer set is the enrolment ledger rather than
-        `_known_project_roots()`, and deliberately: this terminal is always
-        Dark Army's own pty, so it needs no open editor window, exactly as Start
+        `_known_project_roots()`, and deliberately: this terminal is Dark
+        Army's own pty, or a Terminal window under the Terminal app
+        launcher, exactly as Start
         widens to the ledger when the terminal is Dark Army's
         (`_dispatch_card_locked`). The ledger is re-read here, under the
         lock, so a folder chosen while enrolled and pressed after
@@ -6155,7 +6246,16 @@ class BoardVerbsMixin:
             # no card here — this is the one kind that names none — but a row
             # nobody can account for is exactly what the stamp exists to
             # prevent, and "I opened it" is as true of this press as of Start.
-            spawned, spawn_detail, pid = await dispatch.spawn_local(
+            #
+            # With the Terminal app launcher chosen, the press opens a real
+            # Terminal window instead (`docs/terminal-launchers.md`), so a
+            # person who closed every editor can still start an assistant in
+            # any enrolled project. Every other launcher keeps Dark Army's own
+            # terminal: + TERMINAL never needed an editor window.
+            in_terminal_app = self._machine_launcher() == "terminal"
+            spawn = (dispatch.spawn_terminal_app if in_terminal_app
+                     else dispatch.spawn_local)
+            spawned, spawn_detail, pid = await spawn(
                 canonical, argv, name, stamp=origin.stamp("adhoc"))
             if not spawned:
                 return False, spawn_detail
@@ -6165,14 +6265,19 @@ class BoardVerbsMixin:
             # Resolved here, on the loop, once: straight after `spawn_local`
             # the child's own pid is an exact `_by_pid` hit, so this costs no
             # parent walk — and recording the *handle* is what keeps the
-            # sweep in `_launch_inflight` a dict lookup.
-            handle = self._pty.owns(pid) or ""
-            self._adhoc_launches[secrets.token_hex(4)] = {
+            # sweep in `_launch_inflight` a dict lookup. A Terminal window has
+            # no handle; its receipt pid (the agent's own) is recorded instead
+            # and the sweep releases the entry once a session reports it.
+            handle = "" if in_terminal_app else (self._pty.owns(pid) or "")
+            entry = {
                 "project": label,
                 "root": canonical,
                 "handle": handle,
                 "at": now,
             }
+            if in_terminal_app and pid:
+                entry["pid"] = int(pid)
+            self._adhoc_launches[secrets.token_hex(4)] = entry
             logger.info("opened an ad-hoc %s terminal in %s", tool, root)
             return True, spawn_detail
 
@@ -6613,7 +6718,7 @@ class BoardVerbsMixin:
         known = await loop.run_in_executor(None, self._known_project_roots)
         known_roots = {dispatch.normalise_root(r) for r in known}
         if root not in known_roots:
-            return None, "no open window for that project"
+            return None, "that project is not enrolled with Dark Army"
         # The closed set the helper may name a folder from. It is the
         # *intersection*: `_known_project_roots` also holds live-session cwds
         # with no open window, and a suggestion naming one of those would be
@@ -7831,7 +7936,7 @@ class BoardVerbsMixin:
         """Find the session a Start produced, or give up on it. Blocking.
 
         By elimination, which is the only join available: the spawn goes through
-        VS Code and returns a terminal name, not a session id. A candidate must
+        a terminal and returns a terminal name, not a session id. A candidate must
         be a *pipeline main agent* (`_bindable_candidate` — interactive,
         top-level, never a background agent or somebody's subagent), new since
         the press, of the card's provider, in the card's project, and started
@@ -8334,7 +8439,7 @@ class BoardVerbsMixin:
             # A session working in a card folder (`<root>/.worktrees/card-…`)
             # files for the main checkout, never for its own folder: that
             # folder goes when the card is released, and every card naming
-            # it is then refused with "no open window for that project"
+            # it is then refused with "that project is not enrolled with Dark Army"
             # (28 Sep 2026, eight cards). `_known_project_roots` admits the
             # checkout of every live session's card folder.
             root = dispatch.normalise_root(worktrees.checkout_root(root))
@@ -8497,8 +8602,8 @@ class BoardVerbsMixin:
         is working.
 
         **Reachability and identity are two different questions, and the notes
-        are keyed on the second.** `_known_project_roots()` is the folders of
-        every open VS Code window ∪ the cwd of every live session, so a session
+        are keyed on the second.** `_known_project_roots()` is the cwd of
+        every live session (card folders to their checkout), so a session
         started in `<proj>/host` — which is this repo's own instructions —
         is a member of it in its own right. Keying on that cwd would give the
         subdirectory its own bucket: a session at the project root would then
@@ -9295,7 +9400,7 @@ class BoardVerbsMixin:
         the caller is `attach_plan_by_session`, whose reply travels back down
         a `channel_server` socket with a five-second call timeout that has
         already been partly spent resolving the session. Awaiting a
-        `dispatch.spawn` round-trip to the VS Code extension on that reply
+        spawn round-trip on that reply
         would time the tool call out and tell the refining agent its plan had
         **not** attached, when it had. The attach's reply is always the
         attach's own; the auto-start reports itself on the card.
@@ -11637,8 +11742,8 @@ class BoardVerbsMixin:
     async def merge_card(self, card_id: str, expected_tip=None, *,
                          close_finished: bool = True) -> tuple:
         """The MERGE press. `(ok, detail)` — answers at once with
-        `merges.MERGING_NOTE` and works in the background (the panel's POST
-        times out at five seconds).
+        `merges.MERGING_NOTE` and works in the background (a phone or panel
+        POST must not wait on the merge).
 
         The person's own verb, not an agent run: a confirmed press, with
         the gate (`_merge_gate_sync`) taken here and the folder, the main
@@ -12293,9 +12398,7 @@ class BoardVerbsMixin:
                 model=self._agent_model_for(root, tool, "main"),
                 effort=self._agent_effort_for(root, tool, "main"))
             name = ("fix: " + (card.get("title") or "card"))[:40]
-            spawner = (dispatch.spawn_local
-                       if self._uses_own_terminal(cid, None)
-                       else dispatch.spawn)
+            spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
             ok, spawn_detail, _pid = await spawner(
                 root, argv, name, stamp=origin.stamp("card-merge-fix", cid),
@@ -12367,9 +12470,7 @@ class BoardVerbsMixin:
                 effort=self._agent_effort_for(root, "claude", "main"))
             name = ("review: " + (card.get("title") or "card"))[:40]
             baseline = self._live_session_ids()
-            spawner = (dispatch.spawn_local
-                       if self._uses_own_terminal(cid, None)
-                       else dispatch.spawn)
+            spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
             ok, spawn_detail, shell_pid = await spawner(
                 root, argv, name, stamp=origin.stamp("card-review", cid),
@@ -12715,9 +12816,7 @@ class BoardVerbsMixin:
                 effort=self._agent_effort_for(root, "claude", "main"))
             name = ("review+merge: " + (card.get("title") or "card"))[:40]
             baseline = self._live_session_ids()
-            spawner = (dispatch.spawn_local
-                       if self._uses_own_terminal(cid, None)
-                       else dispatch.spawn)
+            spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
             ok, spawn_detail, shell_pid = await spawner(
                 root, argv, name,
@@ -12803,7 +12902,8 @@ class BoardVerbsMixin:
         self._review_merge_pending = pending
         if session_id:
             try:
-                await self.close_session_terminal(session_id)
+                await self.close_session_terminal(
+                    session_id, check_stopped=False)
             except Exception:
                 logger.debug("review+merge: closing the reviewer failed",
                              exc_info=True)

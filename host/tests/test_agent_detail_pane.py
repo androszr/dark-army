@@ -230,9 +230,6 @@ def test_board_stays_mounted_under_the_detail():
     assert ".disabled(" not in body
     assert ".accessibilityHidden(boardCovered)" in body
     assert "AgentDetailPane(" in body
-    # And the applied mark stays where it was: on the view, as `@State`.
-    board = _read(PANEL / "BoardView.swift")
-    assert "@State private var appliedCardFocus" in board
 
 
 def test_aim_rides_a_deliberate_open_not_the_sse_gate():

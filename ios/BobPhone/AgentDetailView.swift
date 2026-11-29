@@ -57,10 +57,14 @@ enum TerminalWhereabouts: Equatable {
     case gone
     /// The session's tab is gone. The turn may still be working.
     case lost
+    /// The session runs in a plain macOS Terminal window.
+    case window
 
-    static func of(originBy: String, hosted: Bool, tabGone: Bool = false) -> TerminalWhereabouts {
+    static func of(originBy: String, hosted: Bool, tabGone: Bool = false,
+                   terminalApp: Bool = false) -> TerminalWhereabouts {
         if tabGone { return .lost }
         if hosted { return .editor }
+        if terminalApp { return .window }
         if originBy == "mission" { return .gone }
         return originBy == "adhoc" ? .gone : .editor
     }
@@ -71,6 +75,7 @@ enum TerminalWhereabouts: Equatable {
         case .editor: return "runs in the editor"
         case .gone: return "terminal gone"
         case .lost: return "tab gone"
+        case .window: return "runs in a Terminal window"
         }
     }
 
@@ -83,6 +88,8 @@ enum TerminalWhereabouts: Equatable {
             return "Dark Army opened this terminal and no longer holds it — the session inside it has ended."
         case .lost:
             return "The tab is gone, so there is nowhere to open and nowhere to type; the session can still be working."
+        case .window:
+            return "Jump raises the window. Dark Army cannot type into it — answer questions and tidy up there. Close works on a window with one tab."
         }
     }
 }
@@ -1002,9 +1009,9 @@ struct AgentDetailView: View {
 
     /// Where this session's terminal is, when the Mac does not host it.
     ///
-    /// A session running in a VS Code window has no screen to stream, so
+    /// A session running in another app's terminal has no screen to stream, so
     /// this says so and says what the session is doing right now instead.
-    /// There is no jump: raising an editor window is a thing the Mac does,
+    /// There is no jump: raising a terminal window is a thing the Mac does,
     /// and the phone is not at the Mac.
     @ViewBuilder
     private var elsewhereTerminal: some View {
@@ -1012,7 +1019,8 @@ struct AgentDetailView: View {
             let sentence = PhoneAgentFacts.happening(agent: agent, category: liveCategory)
             let whereabouts = TerminalWhereabouts.of(originBy: agent.originBy,
                                                      hosted: agent.ownTerminal,
-                                                     tabGone: agent.tabGone)
+                                                     tabGone: agent.tabGone,
+                                                     terminalApp: agent.terminalApp)
             let footnote = whereabouts == .gone || whereabouts == .lost
                 ? whereabouts.hint : "Its screen is on the Mac, not here."
             VStack(alignment: .leading, spacing: 4) {

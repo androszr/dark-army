@@ -10,12 +10,6 @@ struct PanelView: View {
     /// "Show me this session" from outside the panel — today, a tap on a
     /// notification banner. Defaulted for the same reason `keys` is.
     @ObservedObject var focus: FocusRouter = FocusRouter()
-    /// The same ask, aimed at the board: bring this session's card into view.
-    /// Only the reverse jump from VS Code sends one; defaulted like `focus`
-    /// so a preview or a test can build the view without one. Passed straight
-    /// through to `BoardView`, which is what applies it — the rail half is
-    /// `focus`'s job and nothing here reads this.
-    @ObservedObject var cardFocus: CardFocusRouter = CardFocusRouter()
     /// The board lives in this window, as the pane left of the fleet rail.
     /// Owned by the app delegate rather than here (`@ObservedObject`, not
     /// `@StateObject`): the card composer is its own window now, and
@@ -629,7 +623,10 @@ struct PanelView: View {
                     .accessibilityLabel("Keyboard shortcuts: " + TriageLegend.line)
             }
             if snapshot.board.available {
-                ProjectSwitchStrip(board: board, names: snapshot.board.openProjectNames)
+                ProjectSwitchStrip(board: board, names: snapshot.board.openProjectNames,
+                                   roots: snapshot.board.openProjectRoots,
+                                   addable: snapshot.board.addableProjects,
+                                   client: client)
             }
             HStack(spacing: 0) {
                 // The wide pane is the board, or the selected agent drawn
@@ -748,7 +745,7 @@ struct PanelView: View {
                 board.switcherFocused = nil
                 keys.controlFocused = false
                 // Deliberately **not** the checklist's opening: this gate
-                // flips when VS Code covers the panel, which is the
+                // flips when a terminal covers the panel, which is the
                 // newcomer's own next step. The opening ends on
                 // `focus.hidden`, the put-away path, below.
             }
@@ -1110,7 +1107,6 @@ struct PanelView: View {
     private var widePane: some View {
         ZStack {
             BoardView(client: client, state: board,
-                      cardFocus: cardFocus,
                       onStartProject: startProjectPress,
                       onSetLimit: { root, rung in
                           Panel.send(action: "set_board_parallel_root",
@@ -1425,21 +1421,6 @@ struct PanelView: View {
     private func syncFocus() {
         guard let request = focus.request, request.seq != appliedFocus else { return }
         guard client.visible else { return }
-        // The editor's Dark Army button sends `focus` *and* `cardFocus`.
-        // Opening the agent here used to cover the board, so the card
-        // reveal landed underneath `‹ Board` and looked like a miss.
-        let wantsCard = cardFocus.request?.sessionId == request.sessionId
-        let outcome = CardReveal.outcome(session: request.sessionId,
-                                         board: client.snapshot.board)
-        if CardReveal.holdFocus(wantsCard: wantsCard, outcome: outcome) {
-            return
-        }
-        if CardReveal.openBoard(wantsCard: wantsCard, outcome: outcome),
-           case .reveal(let card) = outcome {
-            appliedFocus = request.seq
-            showCard(card: card)
-            return
-        }
         guard let row = focusableRow(request.sessionId) else { return }
         appliedFocus = request.seq
         show(row)
@@ -1485,9 +1466,7 @@ struct PanelView: View {
         let agent = row.agent
         Trace.log("focus \(agent.nickname)")
         actions.disarm()
-        // A request for a row outranks a card hold. The reverse jump
-        // never comes through here: `syncFocus` calls `showCard` when
-        // the editor asked for the card, so the board stays in front.
+        // A request for a row outranks a card hold.
         revealedForCard = false
         tab = .agents
         // A filter is a view of the fleet, and the row asked for may not be in
@@ -1771,8 +1750,7 @@ struct PanelView: View {
     /// completion the moment it is decided. Every caller is on the main
     /// actor; the write is one merge into `panel-position.json`.
     private func advanceChecklist() {
-        if onboarding.advance(snapshot: snapshot, completed: checklistCompleted,
-                              ownTerminal: client.context.settings.boardOwnTerminal),
+        if onboarding.advance(snapshot: snapshot, completed: checklistCompleted),
            !checklistCompleted {
             checklistCompleted = true
             PanelPlacement.saveChecklistCompleted(true)
@@ -1787,8 +1765,7 @@ struct PanelView: View {
             let settings = client.context.settings
             FirstRunChecklistView(
                 progress: FirstRunChecklist.progress(
-                    root: onboarding.selectedRoot, enrollment: snapshot.enrollment,
-                    ownTerminal: settings.boardOwnTerminal),
+                    root: onboarding.selectedRoot, enrollment: snapshot.enrollment),
                 completed: onboarding.placement == .completed,
                 folders: FirstRunChecklist.candidates(enrollment: snapshot.enrollment),
                 selectedRoot: onboarding.selectedRoot,
@@ -2453,7 +2430,7 @@ struct PanelView: View {
                             client: client)
             }
             if snapshot.enrollment.pending.isEmpty {
-                Text("Open a project in VS Code, or use Settings (⌘,) → "
+                Text("Start a session in an enrolled folder, or use Settings (⌘,) → "
                      + "Projects → Enrol a folder…")
                     .font(.caption2).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

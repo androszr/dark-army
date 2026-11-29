@@ -53,6 +53,10 @@ enum ReviewMergeAll {
         return (done, batch.count)
     }
 
+    /// How long a press's refusal lines stay under the button before they
+    /// fade away on their own; a newer press replaces them sooner.
+    static let refusalsHoldSeconds: UInt64 = 12
+
     /// The line under the disabled button while a batch is in flight.
     static func progressLine(done: Int, total: Int) -> String {
         "Reviewing and merging — \(done) of \(total) done"

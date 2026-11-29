@@ -290,14 +290,13 @@ extension SnapshotStreamTests {
         """.utf8))
         let applied = fill(full, store: &store, stamps: &stamps)
         XCTAssertEqual(applied.enrollment.checklist?.available, true)
-        XCTAssertEqual(applied.enrollment.checklist?.facts(for: "/p/a")?.editorObserved, true)
         XCTAssertEqual(applied.enrollment.checklist?.facts(for: "/p/a")?.sessionObserved, false)
 
         // Slim frame: the whole section is absent and fills forward, facts included.
         let slim = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"generated_at": 110}"#.utf8))
         let carried = fill(slim, store: &store, stamps: &stamps)
         XCTAssertTrue(slim.carried.contains(.enrollment))
-        XCTAssertEqual(carried.enrollment.checklist?.facts(for: "/p/a")?.editorObserved, true)
+        XCTAssertEqual(carried.enrollment.checklist?.facts(for: "/p/a")?.sessionObserved, false)
 
         // A changed observation replaces the held one.
         let changed = try JSONDecoder().decode(Snapshot.self, from: Data("""
@@ -336,7 +335,7 @@ extension SnapshotStreamTests {
         """.utf8))
         XCTAssertEqual(ragged.enrollment.checklist?.available, false)
         XCTAssertEqual(ragged.enrollment.checklist?.roots.count, 2)
-        XCTAssertEqual(ragged.enrollment.checklist?.facts(for: "/p/a")?.editorObserved, false)
+        XCTAssertEqual(ragged.enrollment.checklist?.facts(for: "/p/a")?.sessionObserved, false)
         // A wrong-typed block is no block, not a rejected frame.
         let wrongBlock = try JSONDecoder().decode(Snapshot.self, from: Data("""
         {"generated_at": 1, "enrollment": {"available": true, "enrolled": [], "checklist": 5}}

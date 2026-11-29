@@ -692,7 +692,7 @@ final class DaemonClient: ObservableObject {
         await post(["action": "reply", "session_id": session, "text": text])
     }
 
-    /// Close this session's VS Code terminal tab — the tab and the agent both
+    /// Close this session's terminal tab — the tab and the agent both
     /// go. See `BobDaemon.close_session_terminal`.
     ///
     /// The extra key below is the assertion that a human pressed the button,

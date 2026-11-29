@@ -37,8 +37,7 @@ PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
 FAST_LINES="${SHIP_FAST_LINES:-150}"
 # Binary artifacts a `git diff` cannot replay with `git apply` (no full
-# index line). The committed `.vsix` stays the install lockfile; a dirty
-# rebuild of it must not poison the baseline patch.
+# index line); a dirty packaged binary must not poison the baseline patch.
 SNAPSHOT_EXCLUDES=(
     ':(exclude)*.vsix'
     ':(exclude)*.png'
@@ -53,7 +52,7 @@ SNAPSHOT_EXCLUDES=(
 # The path and content floors the review phases grep for. Kept here so the
 # lane and `references/implement.md` cannot drift apart: the reference names
 # this script, this script holds the patterns.
-INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)|vscode-extension/'
+INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
 SECURITY_PATHS='ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth|HomeTransport|HostAddress|Outbox|LeaseReminder|BobPhoneApp)\.swift|ios/BobPhoneWidget/|dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py|panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift'
 SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token'
 
@@ -222,7 +221,7 @@ cmd_snapshot() {
 }
 
 # Drop binary hunks a leftover hand-rolled patch may still carry, so one
-# `.vsix` line cannot mark the whole baseline unbuildable.
+# binary line cannot mark the whole baseline unbuildable.
 strip_binary_patch() {
     python3 - "$1" "$2" <<'PY'
 import re, sys

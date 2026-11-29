@@ -286,7 +286,7 @@ final class BoardState: ObservableObject {
         revealRequest = CardRevealRequest(id: cardId, seq: revealSeq)
     }
 
-    /// The card a reverse jump from VS Code has just scrolled into view, if
+    /// The card a reveal has just scrolled into view, if
     /// one is still glowing. Cleared on a timer by the applier — a highlight
     /// that never fades is a selection, and this board has none: it says
     /// "here it is", once, and then gets out of the way.

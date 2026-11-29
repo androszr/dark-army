@@ -70,7 +70,7 @@ def _arm_spawn(daemon_obj, monkeypatch, spawns=None):
             spawns.append({"root": root, "argv": argv, "name": name})
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 def _done_scout(store, report, **kw):

@@ -56,7 +56,7 @@ def _arm_spawn(daemon_obj, monkeypatch, spawns=None):
             spawns.append({"root": root, "argv": argv, "name": name})
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 # --- refine_card ---------------------------------------------------------------
@@ -110,12 +110,12 @@ async def test_a_refused_refine_spawn_leaves_the_card_untouched(daemon,
                         lambda tool: "/bin/claude")
 
     async def refuse(root, argv, name, **_kw):
-        return False, "no VS Code window could start it", None
+        return False, "Dark Army has no terminal host running", None
 
-    monkeypatch.setattr(dispatch, "spawn", refuse)
+    monkeypatch.setattr(dispatch, "spawn_local", refuse)
     ok, detail = await d.refine_card(card["id"])
     assert not ok
-    assert "no VS Code window" in detail
+    assert "no terminal host" in detail
     got = store.get(card["id"])
     assert got["refine_state"] == "" and got["dispatched_at"] is None
 
@@ -145,7 +145,7 @@ async def test_refinement_dispatches_the_card_tool(
         spawns.append({"root": root, "argv": argv, "name": name})
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
     assert resolved == [tool]
@@ -187,7 +187,7 @@ async def test_refine_hands_every_assistant_the_card_instructions(
         spawns.append({"root": root, "argv": argv, "name": name})
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
     argv = spawns[0]["argv"]
@@ -923,7 +923,7 @@ async def test_create_and_refine_spawn_failure_is_written_on_the_card(
     async def refuse(root, argv, name, **_kw):
         return False, "boom", None
 
-    monkeypatch.setattr(dispatch, "spawn", refuse)
+    monkeypatch.setattr(dispatch, "spawn_local", refuse)
     card, detail, refine_ok, refine_detail = await d.create_card_and_refine({
         "title": "do the thing", "project": "bob", "root": "/tmp",
         "prompt": "go", "tool": "claude"})
@@ -937,8 +937,8 @@ async def test_create_and_refine_spawn_failure_is_written_on_the_card(
 
 @pytest.fixture
 def refinement_handoff(tmp_path, monkeypatch):
-    """Real board and running Codex roots; only process/editor boundaries fake."""
-    from dark_army_daemon import codex_rollouts, vscode_reveal
+    """Real board and running Codex roots; only the process boundary is fake."""
+    from dark_army_daemon import codex_rollouts
     from tests.test_codex_rollouts import _root, _native_holder
     root = str(tmp_path.resolve())
     records, processes = [], []
@@ -966,17 +966,6 @@ def refinement_handoff(tmp_path, monkeypatch):
     plan.write_text("# Plan\nImplement the accepted change.\n")
     card = _make(store, root=root, tool="codex", author=records[0].session_id)
     posts = []
-    monkeypatch.setattr(vscode_reveal, "_bob_ext_locks", lambda: [{
-        "port": 44444, "authToken": "fixture", "extensionVersion": "0.1.12",
-        "workspaceFolders": [root]}])
-    monkeypatch.setattr(vscode_reveal, "_session_in_vscode", lambda pid: True)
-
-    async def post(port, token, body, **kwargs):
-        if kwargs.get('before_write') and not await kwargs['before_write']():
-            return None
-        posts.append(body)
-        return {"matched": True, "closed": True}
-    monkeypatch.setattr(vscode_reveal, "_post_json", post)
     yield d, store, card, plan, records, processes, posts
     store.close()
 
@@ -1079,30 +1068,6 @@ async def test_batch_members_extend_one_close_receipt(refinement_handoff):
     assert receipt.expires > time.monotonic() + 590
 
 
-@pytest.mark.asyncio
-async def test_batch_receipt_closes_after_the_last_member(refinement_handoff, monkeypatch):
-    d, store, card, plan, records, processes, posts = refinement_handoff
-    sid, cards, plans = _codex_batch_receipt_cards(refinement_handoff)
-    await _attach_receipt_members(d, sid, plans)
-    real_settle = d._settle_codex_stop
-    consumed = []
-
-    def settle(*args, **kwargs):
-        consumed.append(d._refinement_receipts[sid].state)
-        return real_settle(*args, **kwargs)
-
-    monkeypatch.setattr(d, "_settle_codex_stop", settle)
-    ok, detail = await d.close_refinement_terminal(sid)
-    assert ok, detail
-    assert "attached plans stay in Backlog" in detail
-    assert len(posts) == 1
-    assert all(store.get(c["id"])["column_name"] == "backlog" for c in cards)
-    assert [store.get(c["id"])["plan_path"] for c in cards] == [
-        os.path.realpath(str(p)) for p in plans]
-    assert consumed == ["consumed"]
-    assert sid not in d._refinement_receipts
-
-
 async def _attach_outside_batch_and_check(refinement_handoff, outside_token):
     d, store, card, plan, records, processes, posts = refinement_handoff
     sid, cards, plans = _codex_batch_receipt_cards(refinement_handoff, count=2)
@@ -1145,27 +1110,6 @@ async def test_batch_receipt_of_another_session_is_never_extended(refinement_han
     assert len(first_receipt.members) == 1
     assert d._refinement_receipts[sid1].card_id == cards1[0]["id"]
     assert len(d._refinement_receipts[sid1].members) == 1
-
-
-@pytest.mark.asyncio
-async def test_expired_batch_receipt_refuses(refinement_handoff):
-    d, store, card, plan, records, processes, posts = refinement_handoff
-    sid, cards, plans = _codex_batch_receipt_cards(refinement_handoff, count=2)
-    await _attach_receipt_members(d, sid, plans)
-    d._refinement_receipts[sid] = replace(d._refinement_receipts[sid], expires=0)
-    ok, detail = await d.close_refinement_terminal(sid)
-    assert not ok and detail == "No unexpired, unused plan attachment permits this close. Left open."
-    assert posts == []
-
-
-@pytest.mark.asyncio
-async def test_batch_receipt_is_single_use(refinement_handoff):
-    d, store, card, plan, records, processes, posts = refinement_handoff
-    sid, cards, plans = _codex_batch_receipt_cards(refinement_handoff, count=2)
-    await _attach_receipt_members(d, sid, plans)
-    assert (await d.close_refinement_terminal(sid))[0]
-    assert not (await d.close_refinement_terminal(sid))[0]
-    assert len(posts) == 1
 
 
 @pytest.mark.asyncio

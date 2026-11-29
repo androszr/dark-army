@@ -83,6 +83,11 @@ logger = logging.getLogger("dark-army")
 # label; Terminal.app and iTerm read it for the window. BEL-terminated rather
 # than ST-terminated — universally understood, including by tmux.
 _OSC_TITLE = "\033]0;{}\007"
+# Terminal.app keeps the two apart: OSC 1 (the icon name) labels the tab and
+# OSC 2 names the window, so a window holding several of a project's cards can
+# list them all while each tab says which one it is.
+_OSC_TAB = "\033]1;{}\007"
+_OSC_WINDOW = "\033]2;{}\007"
 
 # What convinces VS Code to render our titles at all — see the module docstring.
 # It leads every payload: it trips the agent-CLI classifier (sticky once
@@ -104,6 +109,10 @@ LIVE_BUCKETS = ("running", "waiting", "sleeping")
 MAX_TITLE = 72
 
 SHORT_LEN = 3
+
+#: A Terminal window's title lists every card of its project, so it may run
+#: longer than a tab's.
+MAX_WINDOW_TITLE = 160
 
 
 def short(nickname: str) -> str:
@@ -195,6 +204,46 @@ def title_for(entry: dict) -> str:
     return compose(entry.get("nickname", ""), name, entry.get("project", ""))
 
 
+def card_label(entry: dict, card_titles=None) -> str:
+    """What a Terminal tab is working on: the verb its terminal was opened for
+    and the card's title (`card_titles`, card id → title, looked up by the
+    row's `origin_card`), else the row's own name, else ""."""
+    card_titles = card_titles if isinstance(card_titles, dict) else {}
+    card = _clean(card_titles.get(str(entry.get("origin_card") or ""), ""))
+    label = card or _clean(entry.get("card_title", ""))
+    if not label:
+        label = _clean(entry.get("name", ""))
+        if label == _UNNAMED:
+            label = ""
+        stacked = _STACKED.match(label)
+        if stacked:
+            label = stacked.group(1)
+    if not label:
+        return ""
+    return ORIGIN_PREFIX.get(str(entry.get("origin_by") or ""), "") + label
+
+
+def terminal_app_titles(entry: dict, labels: list) -> tuple:
+    """`(tab, window)` for a row in a Terminal.app window: the tab is the
+    card, the window `project · card A | card B` over every card
+    of that project running in Terminal (`labels`, deduplicated in order).
+    `("", "")` with no project."""
+    project = _clean(entry.get("project", ""))
+    if not project:
+        return "", ""
+    own = card_label(entry)
+    own = labels[0] if not own and len(labels) == 1 else own
+    # Terminal's title bar reads `window — tab`, so the tab carries the card
+    # alone: the project is already the window title's first word.
+    tab = own or _clean(entry.get("nickname", "")) or project
+    seen: list = []
+    for label in labels:
+        if label and label not in seen:
+            seen.append(label)
+    window = f"{project} · {' | '.join(seen)}" if seen else project
+    return tab[:MAX_TITLE], window[:MAX_WINDOW_TITLE]
+
+
 def tty_path_for(pid: int) -> str:
     """Absolute path of a process's controlling terminal, or "".
 
@@ -244,7 +293,7 @@ class TitleWriter:
             self._ttys[pid] = self._resolve(pid)
         return self._ttys[pid]
 
-    def _write(self, tty: str, title: str) -> bool:
+    def _write(self, tty: str, title: str, payload: str = "") -> bool:
         """Push the primer and the title at a terminal, one write. False on any
         refusal.
 
@@ -255,8 +304,9 @@ class TitleWriter:
         the tail of one — which is also why primer and title share a write: half
         a payload must never count as delivered.
         """
-        payload = (_OSC_TITLE.format(_PRIMER)
-                   + _OSC_TITLE.format(title)).encode("utf-8", "replace")
+        payload = (payload or (_OSC_TITLE.format(_PRIMER)
+                               + _OSC_TITLE.format(title))
+                   ).encode("utf-8", "replace")
         try:
             fd = os.open(tty, os.O_WRONLY | os.O_NONBLOCK)
         except OSError:
@@ -269,10 +319,16 @@ class TitleWriter:
             os.close(fd)
 
     # ── one pass over a snapshot ─────────────────────────────────────────────
-    def apply(self, snapshot: dict, codex_ttys=None) -> None:
-        """Name every live Claude, Grok, and Codex tab. Never raises."""
+    def apply(self, snapshot: dict, codex_ttys=None, card_titles=None) -> None:
+        """Name every live Claude, Grok, and Codex tab. Never raises.
+
+        A row in a Terminal.app window (`terminal_app` on the row) is named by
+        project and card instead (`terminal_app_titles`, `card_titles` mapping
+        card id → title): the tab names its card and the window lists
+        every card of that project running in Terminal."""
         if not self.enabled:
             return
+        card_titles = card_titles if isinstance(card_titles, dict) else {}
         codex_ttys = codex_ttys if isinstance(codex_ttys, dict) else {}
         owned = self.owned
 
@@ -316,9 +372,38 @@ class TitleWriter:
                 if held is None or idle < held[0]:
                     owner[tty] = (idle, entry)
 
+        # Every card of a project running in Terminal, in start order: the
+        # window title of each of that project's Terminal tabs lists them all.
+        project_labels: dict[str, list] = {}
+        for _tty, (_idle, entry) in sorted(
+                owner.items(),
+                key=lambda kv: float(kv[1][1].get("started_at") or 0)):
+            if not entry.get("terminal_app"):
+                continue
+            label = card_label(entry, card_titles)
+            project = str(entry.get("project") or "")
+            labels = project_labels.setdefault(project, [])
+            if label and label not in labels:
+                labels.append(label)
+
         named: set[str] = set()
         for tty, (_idle, entry) in owner.items():
-            title = title_for(entry)
+            payload = ""
+            if entry.get("terminal_app"):
+                labelled = dict(entry)
+                labelled["card_title"] = card_label(entry, card_titles)
+                labelled["origin_by"] = ""
+                tab, window = terminal_app_titles(
+                    labelled,
+                    project_labels.get(str(entry.get("project") or ""), []))
+                if tab:
+                    title = f"{tab}\n{window}"
+                    payload = (_OSC_TAB.format(tab)
+                               + _OSC_WINDOW.format(window))
+                else:
+                    title = title_for(entry)
+            else:
+                title = title_for(entry)
             if not title:
                 continue
             sid = entry["session_id"]
@@ -328,7 +413,9 @@ class TitleWriter:
             # reasserting every snapshot recreates the two-writer oscillation.
             if self._written.get(sid) == (tty, title):
                 continue
-            if self._write(tty, title):
+            wrote = (self._write(tty, title, payload) if payload
+                     else self._write(tty, title))
+            if wrote:
                 self._written[sid] = (tty, title)
 
         # Forget rows that have left the live buckets, and pids that left with

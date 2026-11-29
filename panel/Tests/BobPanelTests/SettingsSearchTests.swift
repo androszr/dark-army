@@ -131,10 +131,15 @@ final class SettingsSearchTests: XCTestCase {
             if case .picks = $0 { return true }
             return false
         }
-        XCTAssertEqual(runs.count, 1)
+        // The dial and the launcher choice: two runs, each its own action.
+        XCTAssertEqual(runs.count, 2)
         if case .picks(let action, let entries) = runs[0] {
             XCTAssertEqual(action, "set_board_parallel")
             XCTAssertEqual(entries.count, SettingsMenuModel.parallelOptions.count)
+        }
+        if case .picks(let action, let entries) = runs[1] {
+            XCTAssertEqual(action, "set_board_launcher")
+            XCTAssertEqual(entries.count, SettingsMenuModel.launcherOptions.count)
         }
     }
 
@@ -204,7 +209,7 @@ final class SettingsSearchTests: XCTestCase {
         // Ordinary int picks keep the action as their whole key.
         let pipeline = grouped.first { $0.id == "submenu:pipeline" }!
         let dial = pipeline.entries.compactMap(SettingsSearch.runKey)
-        XCTAssertEqual(Set(dial), ["set_board_parallel"])
+        XCTAssertEqual(Set(dial), ["set_board_parallel", "set_board_launcher"])
     }
 
     // MARK: - Folding

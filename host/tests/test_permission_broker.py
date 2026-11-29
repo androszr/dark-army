@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import alerts
 from dark_army_daemon.codex_rollouts import CodexRecord, record_for_hook_session
 from dark_army_daemon import channel_server as cs
@@ -543,7 +544,8 @@ def test_a_blocked_session_cannot_have_its_terminal_closed(monkeypatch):
     """`close_session_terminal` refuses the press while a prompt is open, so
     a `can_close` that ignored prompts drew a button the daemon would then
     turn down — which is what the incident's phone showed."""
-    from dark_army_daemon import vscode_reveal as vr
+    from tests.typing_seam import foreign_terminal
+    vr = foreign_terminal(monkeypatch)
 
     monkeypatch.setattr(vr, "can_close_terminal", lambda pid, tty="": True)
     monkeypatch.setattr(vr, "can_send_text", lambda pid, tty="": True)

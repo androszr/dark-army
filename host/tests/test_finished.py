@@ -395,9 +395,8 @@ def test_a_tombstones_folder_is_not_a_dispatchable_root(monkeypatch):
     a run that has ended is not a live session, and its folder must not stay
     dispatchable for the half hour the tombstone survives. The quiet-live rows
     promoted into the same bucket carry ``alive`` and do still count."""
-    from dark_army_daemon import dispatch, enrollment, workspace
+    from dark_army_daemon import dispatch, enrollment
 
-    monkeypatch.setattr(workspace, "windows", lambda: [])
     monkeypatch.setattr(enrollment, "root_enrolled", lambda root: True)
 
     d = make_daemon()

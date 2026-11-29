@@ -52,8 +52,8 @@ from .board_lifecycle_store import LifecycleStoreMixin
 from .board_outcome_store import OutcomeStoreMixin
 from .board_queue import queue_key
 from .knowledge_store import KnowledgeStoreMixin
-# A constant, never a capability. `dispatch` imports only `agents_poll`,
-# `grok_leader` and `vscode_reveal`, none of which import `board`, so this
+# A constant, never a capability. `dispatch` imports only `agents_poll`
+# and `grok_leader`, neither of which imports `board`, so this
 # is acyclic; and what it brings the store is a frozen dict of model names,
 # so "the board knows nothing about sessions and can spawn nothing" still
 # holds. Never call a launcher function from here. `normalise_root` is the

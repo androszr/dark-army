@@ -1,15 +1,13 @@
 # host/dark_army_menubar/launch_report.py
 """What *this launch* did to the machine, told truthfully.
 
-A first launch rewrites the hook handler, checks the editor extension and
-enables the login item, and until now it said nothing about any of it. The
-panel now draws one short line — "This launch: hooks current; editor
-extension installed; login item enabled." — and this module is the record it
-reads. Three rules keep the line honest:
+A first launch rewrites the hook handler and enables the login item, and
+until now it said nothing about any of it. The panel now draws one short line
+— "This launch: hooks current; login item enabled." — and this module is the
+record it reads. Three rules keep the line honest:
 
 - **Attempted is not succeeded.** A plist on disk is `failed` when
-  `launchctl bootstrap` refused it; an extension the CLI could not be found
-  for is `failed`, not "installed"; an installer that raised is `failed`
+  `launchctl bootstrap` refused it; an installer that raised is `failed`
   or `unknown`, never `changed`.
 - **Nothing is re-run to measure it.** Every status here is read off the
   result the existing installer already produced (or a before/after
@@ -18,8 +16,8 @@ reads. Three rules keep the line honest:
   existing panel context. It is not persisted, not a ledger and not an
   installer of its own.
 
-Only the three categories a person asked about are named here (hooks, the
-editor extension, the login item). The statusline, the title pen, the
+Only the two categories a person asked about are named here (hooks, the
+login item). The statusline, the title pen, the
 close-out script and the channel are still installed exactly as before and
 are listed in the walkthrough document's evidence inventory, not on this
 line.
@@ -39,11 +37,11 @@ FAILED = "failed"
 UNKNOWN = "unknown"
 STATUSES = (PENDING, CHANGED, UNCHANGED, SKIPPED, FAILED, UNKNOWN)
 
-#: The three fields, in the order the sentence names them.
+#: The two fields, in the order the sentence names them. (A third, the
+#: editor extension, is gone; a client that still decodes it reads it absent.)
 HOOKS = "hooks"
-EXTENSION = "extension"
 LOGIN_ITEM = "login_item"
-FIELDS = (HOOKS, EXTENSION, LOGIN_ITEM)
+FIELDS = (HOOKS, LOGIN_ITEM)
 
 #: The most a detail may carry. Never stderr, never a path with a home
 #: directory in it, never a key — one clause a person can read.
@@ -56,9 +54,8 @@ def _clean_detail(detail) -> str:
 
 
 class LaunchReport:
-    """One launch's outcomes, thread-safe: the extension result arrives from
-    the `vscode-ext-install` worker while the main thread reads the dict for a
-    context push. Every field starts `pending`."""
+    """One launch's outcomes, thread-safe: a result may arrive from a
+    worker while the main thread reads the dict for a context push. Every field starts `pending`."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

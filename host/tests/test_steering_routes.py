@@ -25,8 +25,7 @@ def _dotted(node):
 def _is_typing_call(call: ast.Call) -> bool:
     name = _dotted(call.func)
     if name in ("session_io.send_text", "self._pty.write",
-                "self._leader.prompt", "codex_input.submit",
-                "vscode_reveal.reply_native_terminal"):
+                "self._leader.prompt", "codex_input.submit"):
         return True
     if name.endswith("push_channel_event"):
         # Only the person's own words: `{"kind": "user"}`.
@@ -147,7 +146,7 @@ def test_the_body_table_names_only_known_sites():
 
 def test_the_steering_module_reaches_no_launcher():
     text = (DAEMON_DIR / "daemon_steering.py").read_text()
-    for forbidden in ("dispatch.spawn", "spawn_local", "dispatch_card(",
+    for forbidden in ("dispatch.spawn_local", "spawn_local", "dispatch_card(",
                       "start_cards(", "_ask_card_consult_locked"):
         assert forbidden not in text, forbidden
 

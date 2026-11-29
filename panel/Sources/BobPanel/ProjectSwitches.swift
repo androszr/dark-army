@@ -3,42 +3,69 @@ import SwiftUI
 
 /// One on/off chip in the board's project-switch row. Shape borrowed from
 /// the rail's tab chips; ink and type from `Theme`, because this is board
-/// chrome, not the fleet.
+/// chrome, not the fleet. With `onRemove` it carries a small × after the
+/// name — a second button beside the first, never inside it, so a press on
+/// the × can never also toggle the chip.
 struct ProjectSwitchChip: View {
     let title: String
     let on: Bool
+    var onRemove: (() -> Void)? = nil
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                .lineLimit(1)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.corner)
-                        .fill(on ? Theme.card : Color.clear)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.corner)
-                        .stroke(on ? Theme.hair : Theme.rule)
-                )
-                .foregroundStyle(on ? Theme.phosphor : Theme.faint)
-                .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            Button(action: action) {
+                Text(title)
+                    .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                    .lineLimit(1)
+                    .padding(.leading, 8)
+                    .padding(.trailing, onRemove == nil ? 8 : 4)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            if let onRemove {
+                Button(action: onRemove) {
+                    Text("×")
+                        .font(Theme.mono(11))
+                        .padding(.trailing, 6)
+                        .padding(.leading, 2)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .clickable()
+                .accessibilityLabel("Remove \(title) from the board's list")
+            }
         }
-        .buttonStyle(.plain)
-        .clickable()
+        .background(
+            RoundedRectangle(cornerRadius: Theme.corner)
+                .fill(on ? Theme.card : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.corner)
+                .stroke(on ? Theme.hair : Theme.rule)
+        )
+        .foregroundStyle(on ? Theme.phosphor : Theme.faint)
     }
 }
 
 /// Projects as a row of on/off chips under the identity bar. ALL is pinned
 /// outside the scrolling region so the way back from a selection that hides
-/// everything is never off-screen.
+/// everything is never off-screen, and the + beside it lists every enrolled
+/// project the strip does not show: picking one adds it. Each project chip's
+/// × asks first, then takes the project off the strip — its cards stay
+/// under ALL, and nothing is started, closed or moved.
 struct ProjectSwitchStrip: View {
     @ObservedObject var board: BoardState
     let names: [String]
+    var roots: [String: String] = [:]
+    var addable: [BoardProject] = []
+    var client: DaemonClient? = nil
     @State private var gate = StripPanGate()
+    @State private var pendingRemoval: BoardProject?
+    @State private var refusal = ""
 
     var body: some View {
         HStack(spacing: 8) {
@@ -49,12 +76,58 @@ struct ProjectSwitchStrip: View {
             ) {
                 board.clearProjectFilter()
             }
+            if client != nil {
+                addMenu
+            }
             Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
             PanScroller(gate: gate) { chipRow }
                 .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 14)
         .frame(height: PanelMetrics.projectSwitches)
+        .alert(removalTitle, isPresented: removalShown, presenting: pendingRemoval) { project in
+            Button("Remove", role: .destructive) {
+                send(project, show: false)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its cards stay on the board under ALL, and nothing running is stopped. Use + to bring it back.")
+        }
+        .alert("Dark Army did not change the list", isPresented: refusalShown) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(refusal)
+        }
+    }
+
+    /// The + menu: every enrolled project not on the strip, by name.
+    private var addMenu: some View {
+        Menu {
+            if addable.isEmpty {
+                Text("Every enrolled project is already on the board")
+            } else {
+                ForEach(addable) { project in
+                    Button(project.name.isEmpty ? project.root : project.name) {
+                        send(project, show: true)
+                    }
+                }
+            }
+        } label: {
+            Text("+")
+                .font(Theme.mono(12, weight: .semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.corner)
+                        .stroke(Theme.rule)
+                )
+                .foregroundStyle(Theme.phosphor)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("Show another project on the board")
     }
 
     private var chipRow: some View {
@@ -62,7 +135,8 @@ struct ProjectSwitchStrip: View {
             ForEach(projectSwitchRows(selected: board.projectFilter,
                                       allNames: names),
                     id: \.name) { item in
-                ProjectSwitchChip(title: item.title, on: item.ticked) {
+                ProjectSwitchChip(title: item.title, on: item.ticked,
+                                  onRemove: removeAction(for: item.name)) {
                     guard !gate.suppressesToggle else { return }
                     guard let name = item.name else { return }
                     board.toggleProjectFilter(name)
@@ -70,6 +144,45 @@ struct ProjectSwitchStrip: View {
             }
         }
         .fixedSize(horizontal: true, vertical: true)
+    }
+
+    /// A × only on a chip the daemon lists with a folder, and only where
+    /// there is a client to send it through.
+    private func removeAction(for name: String?) -> (() -> Void)? {
+        guard client != nil, let name, let root = roots[name] else { return nil }
+        return {
+            guard !gate.suppressesToggle else { return }
+            pendingRemoval = BoardProject(name: name, root: root)
+        }
+    }
+
+    private var removalTitle: String {
+        "Remove \(pendingRemoval?.name ?? "this project") from the board?"
+    }
+
+    private var removalShown: Binding<Bool> {
+        Binding(get: { pendingRemoval != nil },
+                set: { if !$0 { pendingRemoval = nil } })
+    }
+
+    private var refusalShown: Binding<Bool> {
+        Binding(get: { !refusal.isEmpty }, set: { if !$0 { refusal = "" } })
+    }
+
+    private func send(_ project: BoardProject, show: Bool) {
+        guard let client else { return }
+        let name = project.name
+        Task { @MainActor in
+            let result = await client.boardSetProjectShown(root: project.root, show: show)
+            if !result.ok {
+                refusal = result.detail.isEmpty
+                    ? "The change to \(name) was refused." : result.detail
+            } else if !show, board.projectFilter.contains(name) {
+                // A removed project's tick would otherwise linger as a
+                // stale chip; take it off with the chip.
+                board.toggleProjectFilter(name)
+            }
+        }
     }
 }
 

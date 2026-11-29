@@ -710,7 +710,7 @@ enum AgentFacts {
 
 /// Where the terminal is, when it is not here.
 ///
-/// A session running in a VS Code window has no screen Dark Army can draw — the
+/// A session running in another app's terminal (one started by hand, say) has no screen Dark Army can draw — the
 /// pane below it is the last message, not the live terminal — so the band
 /// says so in one line, says what the session is doing right now in a
 /// second, and offers the one route to the real screen. `jump ↗` in the
@@ -732,7 +732,8 @@ struct ElsewhereTerminalBand: View {
     var onJump: () -> Void = {}
 
     private var whereabouts: TerminalWhereabouts {
-        TerminalWhereabouts.of(originBy: agent.originBy, hosted: agent.ownTerminal, tabGone: agent.tabGone)
+        TerminalWhereabouts.of(originBy: agent.originBy, hosted: agent.ownTerminal, tabGone: agent.tabGone,
+                               terminalApp: agent.terminalApp)
     }
 
     var body: some View {
@@ -745,7 +746,7 @@ struct ElsewhereTerminalBand: View {
                 Text(whereabouts.label)
                     .foregroundStyle(Theme.dim)
                 Spacer(minLength: 4)
-                if agent.canJump && whereabouts == .editor {
+                if agent.canJump && (whereabouts == .editor || whereabouts == .window) {
                     Button(action: onJump) {
                         Text("jump to terminal ↗")
                             .font(Theme.mono(10, weight: .medium))
@@ -753,7 +754,9 @@ struct ElsewhereTerminalBand: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .accessibilityLabel("Jump to this session's terminal in the editor")
+                    .accessibilityLabel(whereabouts == .window
+                        ? "Jump to this session's Terminal window"
+                        : "Jump to this session's terminal in the editor")
                 }
             }
             .font(Theme.mono(10))
@@ -764,7 +767,8 @@ struct ElsewhereTerminalBand: View {
             } else {
                 happeningLine(now: Date().timeIntervalSince1970)
             }
-            if !agent.canJump || whereabouts == .gone || whereabouts == .lost {
+            if !agent.canJump || whereabouts == .gone || whereabouts == .lost
+                || whereabouts == .window {
                 Text(whereabouts.hint)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.faint)

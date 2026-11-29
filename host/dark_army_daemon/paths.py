@@ -74,6 +74,13 @@ STATUSLINE_SCRIPT_PATH = STATE_DIR / "dark-army-statusline"
 # shunt skill instead. A second stdlib-only string installed beside the
 # notify script, 0755 like it, so not in _PRIVATE_FILES.
 SHUNT_SCRIPT_PATH = STATE_DIR / "dark-army-shunt"
+
+# The Terminal app launcher (`terminal_app.py`, `hooks.LAUNCH_SCRIPT`): the
+# helper a Terminal window runs, and the one-time spool it reads. The helper is
+# executable (0755) like the notify script, so not in _PRIVATE_FILES; the spool
+# folder is 0700 and each file in it 0600, restricted in `ensure_state_dir`.
+LAUNCH_SCRIPT_PATH = STATE_DIR / "dark-army-launch"
+LAUNCH_SPOOL_DIR = STATE_DIR / "launch"
 # The channel server's copy (channel_install.CHANNEL_SCRIPT), named here so
 # every helper the app installs into the state dir is listed in one place.
 CHANNEL_SCRIPT_NAME = "dark-army-channel"
@@ -132,6 +139,11 @@ RUN_HEALTH_PATH = STATE_DIR / 'run-health.json'
 # turn, so a restart picks them up instead of offering the card again. Card
 # ids, session ids and branch tips, so 0600 in the private ring below.
 REVIEW_MERGE_STATE_PATH = STATE_DIR / 'review-merge.json'
+# The board's project strip (daemon_board.py, `set_board_project_shown`): the
+# enrolled roots a person added with + and the ones they removed with ×, so the
+# strip says what they chose across a restart. Project roots, so 0600 in the
+# private ring below; a missing or damaged file reads as no choice at all.
+BOARD_PROJECTS_PATH = STATE_DIR / 'board-projects.json'
 # Mission Control's identity (mission.py): the pty broker handle of the one
 # standing chief-of-staff terminal, the checkout it runs in and the last
 # session id bound to it. A handle and a root are private facts, so 0600 in
@@ -244,6 +256,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # Review & merge in flight (daemon_board.py): card and
                   # session ids, so the same ring.
                   "review-merge.json",
+                  # The board strip's added and removed projects
+                  # (daemon_board.py): project roots, so the same ring.
+                  "board-projects.json",
                   # The last Rebuild & restart (rebuild_state.py): it holds
                   # the press's one-time command token, so the same ring.
                   "rebuild-stamp.json",
@@ -381,6 +396,8 @@ def ensure_state_dir() -> Path:
             _restrict(ATTACHMENTS_DIR, 0o700)
         if HOOK_PID_CACHE_DIR.exists():
             _restrict(HOOK_PID_CACHE_DIR, 0o700)
+        if LAUNCH_SPOOL_DIR.exists():
+            _restrict(LAUNCH_SPOOL_DIR, 0o700)
         # The shunt guard's exemption markers and the delegation ledgers are
         # written by scripts running inside an agent's session, so the
         # daemon narrows the directories on the same re-check rather than

@@ -170,7 +170,7 @@ async def test_P01_refine_complete_prompt_and_route(tmp_path, monkeypatch, journ
         calls.append((root, argv, kwargs))
         return True, 'fixture', None
     monkeypatch.setattr(dispatch, 'resolve_executable', lambda tool: '/bin/'+tool)
-    monkeypatch.setattr(dispatch, 'spawn_local' if hosted else 'spawn', accept)
+    monkeypatch.setattr(dispatch, 'spawn_local', accept)
     d.board_own_terminal_enabled = hosted
     ok, detail = await d.refine_card(card['id'])
     assert ok, detail
@@ -408,45 +408,17 @@ async def test_P11_only_confirmed_close_moves_bound_card(journey, tmp_path):
     assert done['closed_by'] == rec.session_id
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('fault', ['valid', 'missing', 'expired', 'question', 'helper', 'new-turn',
-                                  'old-bridge', 'tty', 'pid', 'lost-reply'])
-async def test_P12_private_planning_close_is_exact_and_once(refinement_handoff, monkeypatch, fault):
-    from dataclasses import replace
-    from dark_army_daemon import vscode_reveal
+async def test_P12_private_planning_terminal_is_left_to_the_person(refinement_handoff, monkeypatch):
+    """Dark Army reaches only terminals it started: a plan receipt no longer
+    closes a Codex terminal, with no signal or clear fallback either."""
+    from dark_army_daemon.daemon import CODEX_TERMINAL_CLOSE_REFUSAL
     d, store, card, plan, records, processes, posts = refinement_handoff
     sid = records[0].session_id
     for name in ('stop_codex_session', '_confirm_codex_stop', 'wrap_up_session'):
         monkeypatch.setattr(d, name, lambda *a, **kw: pytest.fail('No signal or clear fallback'))
     assert (await d.attach_plan_by_session(sid, str(plan)))[0]
-    if fault == 'missing': d._refinement_receipts.clear()
-    elif fault == 'expired':
-        d._refinement_receipts[sid] = replace(d._refinement_receipts[sid], expires=0)
-    elif fault == 'question':
-        with records[0].path.open('a') as f:
-            f.write(json.dumps(call('request_user_input_async', {'questions': [{'title': 'Still waiting?', 'options': ['Yes']}]}))+'\n')
-            f.write(json.dumps(result({'accepted': True}))+'\n')
-    elif fault == 'helper': records[0].stats.agents['child'] = cr.AgentInfo(agent_id='child', activity='running')
-    elif fault == 'new-turn':
-        with records[0].path.open('a') as f:
-            f.write(json.dumps(row('event_msg', type='task_started', turn_id='turn-2'))+'\n')
-    elif fault == 'old-bridge':
-        monkeypatch.setattr(vscode_reveal, '_bob_ext_locks', lambda: [{
-            'port': 44444, 'authToken': 'fixture', 'extensionVersion': '0.1.11',
-            'workspaceFolders': [records[0].cwd]}])
-    elif fault == 'tty': processes[0].fresh['terminal'] = 'ttys099'
-    elif fault == 'pid': processes[0].fresh['create_time'] = 222
-    elif fault == 'lost-reply':
-        async def lost(*args, **kwargs):
-            if kwargs.get('before_write') and not await kwargs['before_write'](): return None
-            posts.append(args)
-            return None
-        monkeypatch.setattr(vscode_reveal, '_post_json', lost)
-    ok, detail = await d.close_refinement_terminal(sid)
-    assert ok is (fault == 'valid')
-    assert detail
-    assert len(posts) == (1 if fault in ('valid', 'lost-reply') else 0)
-    assert not (await d.close_refinement_terminal(sid))[0]
-    assert len(posts) <= 1
+    assert await d.close_refinement_terminal(sid) == (False, CODEX_TERMINAL_CLOSE_REFUSAL)
+    assert posts == [] and sid in d._codex_records
     assert store.get(card['id'])['column_name'] == 'backlog'
 
 
@@ -513,7 +485,7 @@ async def test_P08_queue_saturation_keeps_candidate_in_backlog(tmp_path, journey
     plan = tmp_path/'queued.md'; plan.write_text('# Queue fixture\n')
     card = make_card(store, tmp_path, refine_session_id='codex:planner', refine_state='live')
     assert store.attach_plan(card['id'], str(plan), 'codex:planner')[0]
-    monkeypatch.setattr(dispatch, 'spawn', lambda *a, **kw: pytest.fail('A full project cannot spawn'))
+    monkeypatch.setattr(dispatch, 'spawn_local', lambda *a, **kw: pytest.fail('A full project cannot spawn'))
     ok, detail = await d.dispatch_card(card['id'])
     assert not ok and detail
     got = store.get(card['id'])
@@ -560,7 +532,7 @@ async def test_P01_attachment_appears_once_after_full_brief(tmp_path, journey, m
     prompts=[]
     async def capture(root, argv, name, **kw):
         prompts.append(argv[-1]); return True, 'fixture', None
-    monkeypatch.setattr(dispatch, 'spawn', capture)
+    monkeypatch.setattr(dispatch, 'spawn_local', capture)
     assert (await d.refine_card(card['id']))[0]
     assert prompts[0].count(str(document)) == 1
     assert prompts[0].count('Keep the full brief.') == 1
@@ -642,7 +614,7 @@ async def test_P12_new_native_path_spawn_after_receipt_never_writes_close(refine
     native=(fixtures/'native-root.jsonl').read_text().splitlines(True)
     with record.path.open('a') as stream:stream.writelines(native[2:4])
     ok, detail = await d.close_refinement_terminal(record.session_id)
-    assert not ok and 'open' in detail.lower()
+    assert not ok and 'Close it yourself' in detail
     assert posts == []
 
 

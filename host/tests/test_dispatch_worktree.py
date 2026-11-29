@@ -2,7 +2,7 @@
 then opens its terminal there; Done removes the folder and keeps the branch.
 
 `test_dispatch.py`'s seam: a real `BoardStore` on a temp file,
-`dispatch.spawn` stubbed to record where the terminal would open,
+`dispatch.spawn_local` stubbed to record where the terminal would open,
 `_known_project_roots` monkeypatched, and — where the case needs one — a real
 git repository under `tmp_path`, so every `git worktree` call Dark Army makes
 is a real one. `docs/card-worktrees.md`,
@@ -96,7 +96,7 @@ def _stub(d, monkeypatch, root, opened):
         opened.append({"root": spawn_root, "argv": list(argv), "kw": dict(kw)})
         return True, "opened", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 async def _settle(d):
@@ -313,33 +313,6 @@ async def test_a_recorded_worktree_that_still_exists_is_reused(
     assert ok and detail != worktrees.PREPARING_NOTE
     assert opened[0]["kw"]["cwd"] == path
     assert not _worktree_calls(calls, "add")
-
-
-@pytest.mark.asyncio
-async def test_a_window_too_old_for_a_subfolder_is_a_refusal_on_the_card(
-        daemon, repo, monkeypatch):
-    """The real `dispatch.spawn` over a stubbed `vscode_reveal`: the words
-    come back as the spawn's refusal, and the card never starts in the
-    main checkout instead."""
-    from dark_army_daemon import vscode_reveal
-    d, store = daemon
-    monkeypatch.setattr(d, "_known_project_roots", lambda: {repo})
-    monkeypatch.setattr(dispatch, "resolve_executable",
-                        lambda tool: "/bin/claude")
-    monkeypatch.setattr(vscode_reveal, "_bob_ext_locks", lambda: [{
-        "port": 1, "authToken": "t", "extensionVersion": "0.1.21",
-        "workspaceFolders": [repo]}])
-
-    async def never(*a, **k):
-        raise AssertionError("nothing may be posted to an older window")
-
-    monkeypatch.setattr(vscode_reveal, "_post_json", never)
-    card = _make(store, repo)
-    await d.dispatch_card(card["id"], allow_unplanned=True)
-    await _settle(d)
-    got = store.get(card["id"])
-    assert got["dispatch_error"] == dispatch.WORKTREE_WINDOW_REFUSAL
-    assert got["link_state"] == ""
 
 
 # --- a batch shares the head's folder --------------------------------------------------
@@ -885,31 +858,6 @@ async def test_the_kept_note_is_derived_across_a_restart_a_run_and_a_hand_remova
     assert got["worktree_path"] == ""
     assert "worktree_note" not in again._decorate_card_for_snapshot(
         got, {}, active=set())
-
-
-@pytest.mark.asyncio
-async def test_a_queued_replay_refused_by_an_older_window_is_dequeued(
-        daemon, repo, monkeypatch):
-    from dark_army_daemon import vscode_reveal
-    d, store = daemon
-    monkeypatch.setattr(d, "_known_project_roots", lambda: {repo})
-    monkeypatch.setattr(dispatch, "resolve_executable",
-                        lambda tool: "/bin/claude")
-    monkeypatch.setattr(vscode_reveal, "_bob_ext_locks", lambda: [{
-        "port": 1, "authToken": "t", "extensionVersion": "0.1.21",
-        "workspaceFolders": [repo]}])
-    card = _make(store, repo)
-    path = worktrees.worktree_dir(repo, card["id"])
-    branch = worktrees.branch_name(card)
-    _git(repo, "worktree", "add", "-q", "-b", branch, path, "main")
-    store.record_worktree(card["id"], path, branch)
-    store.update(card["id"], {"queue_state": "queued",
-                              "queued_at": time.time()}, bump=False)
-    ok, detail = await d.dispatch_card(card["id"], queued_replay=True)
-    assert (ok, detail) == (False, dispatch.WORKTREE_WINDOW_REFUSAL)
-    got = store.get(card["id"])
-    assert got["queue_state"] == ""
-    assert got["dispatch_error"] == dispatch.WORKTREE_WINDOW_REFUSAL
 
 
 def _clone(tmp_path, origin):

@@ -398,6 +398,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `b21323c80b45` | The most damaging bug available here is the walk-up | `docs/context-host.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 60 → 70 |
 | `b9c8624f1beb` | bob-companion-notify — Standalone hook handler | `docs/context-host.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 103 → 109 |
 | `c71aacfefc02` | A SwiftUI/AppKit executable (`BobPanel`) | `docs/context-panel.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 37 → 39 |
+| `aee5a611d5c2` | - **Start** (armed, then confirmed) or a | `docs/context-board.md` (the Terminal launcher, 29 Nov 2026: `_launcher_for` picks the spawner) | 76 → 90 |
 | `4d925876cccc` | Do not end the turn on "shall I build it?" | `CLAUDE.md` (the product-name sweep, 22 Sep 2026) | 53 → 54 |
 | `2f8029f1db92` | A card may name the model | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 89 → 90 |
 | `4088b45f3aef` | `ptyhost.py` and `pty_broker.py` keep a hosted terminal | `docs/context-host.md` (the product-name sweep, 22 Sep 2026) | 166 → 167 |
@@ -412,6 +413,14 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `b40865bf2b54` | At most one item per row and one per card | `docs/context-panel.md` (the product-name sweep, 22 Sep 2026) | 89 → 90 |
 | `d87f40572036` | Extension dependencies use `npm ci` | `docs/context-development.md` (the product-name sweep, 22 Sep 2026) | 37 → 38 |
 | `387a53d2fbc0` | One source of truth for the buckets | `docs/context-host.md` (`confused` counts only beside a card, 22 Sep 2026) | 61 → 70 |
+| `2a7838738357` | workspace.py`** — which project a s | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 103 → 70 |
+| `46ac20be2379` | A quiet machine says why.** `enrollmen | `docs/context-host.md` (the VS Code extension's removal, 29 Nov 2026) | 69 → 67 |
+| `96c75879b53b` | The workspace is a wide pane beside a | `docs/context-panel.md` (the VS Code extension's removal, 29 Nov 2026) | 411 → 421 |
+| `a448c508b07c` | Strict build:** `build_check.py` (buil | `docs/context-development.md` (the VS Code extension's removal, 29 Nov 2026) | 44 → 37 |
+| `d8dc25fe23c8` | Every app carries `Contents/Resources/bu | `docs/context-development.md` (the VS Code extension's removal, 29 Nov 2026) | 22 → 20 |
+| `dccf23073986` | The enrolment rungs are one rule with | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 92 → 91 |
+| `e7202dcecf54` | 4. **It refuses a directory that is not | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 43 → 38 |
+| `fe576598d895` | Binding is by elimination, narrowed to | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 159 → 162 |
 | `87a6fa8164e0` | The gate lives inside `_dispatch_card_locked` | `docs/context-board.md` (card dependencies, 24 Sep 2026) | 84 → 74 |
 | `4a16e136909b` | Three rules in the API layer (`Models.swift` — envelope and fleet | `docs/context-panel.md` (the flag count dropped, 3 Oct 2026: the *split transport contract* plan) | 127 → 126 |
 
@@ -446,6 +455,12 @@ against the tree on that date; the digests are the bound, the counts a reading.
 ```json
 {
  "exceptions": {
+  "91bca2b35cb8": {
+   "replacement": "docs/context-host.md, '**A newcomer sees two steps first**'",
+   "why": "The first-run checklist lost its middle step (Open it in VS Code) on 29 Nov 2026 with the extension; the opening word is the count, so the paragraph's opening could not stay 'three steps'."},
+  "d87f40572036": {
+   "replacement": "docs/context-development.md, '**Strict build:**' (the extension and its npm lockfile rules are gone)",
+   "why": "The VS Code extension was removed on 29 Nov 2026, so its dependency and lockfile paragraph has nothing to describe."},
   "9d240e931e6b": {
    "replacement": "CLAUDE.md, '## Universal invariants', '**The menu-bar strip measures itself** against `STRIP_BUDGET_PT` (310pt)'",
    "why": "The strip budget went from 300pt to 310pt on 25 Sep 2026 when a three-digit to-do count measured 300.2pt and the ladder dropped the Codex cluster; the figure is inside the paragraph's recorded opening, so the opening could not stay '(300pt)'. On 28 Nov 2026 the Key Constraints bullet was removed: the universal invariant states the same budget and spacer rule, and the ladder is docs/menubar-strip-contract.md's; the bytes paid for the skill's rename to /buildidea."
@@ -602,7 +617,6 @@ against the tree on that date; the digests are the bound, the counts a reading.
   "899e989df0ea": "docs/context-panel.md",
   "8c7abaa2a11f": "docs/context-development.md",
   "8dfe52ea92c8": "docs/context-panel.md",
-  "91bca2b35cb8": "docs/context-host.md",
   "929bbe62b430": "docs/context-host.md",
   "9474c08e9d7e": "docs/context-host.md",
   "96c75879b53b": "docs/context-panel.md",
@@ -641,7 +655,6 @@ against the tree on that date; the digests are the bound, the counts a reading.
   "d6c7057236ac": "docs/context-development.md",
   "d76179495c41": "docs/context-host.md",
   "d7b7c5e6cd98": "docs/context-board.md",
-  "d87f40572036": "docs/context-development.md",
   "d8dc25fe23c8": "docs/context-development.md",
   "dbcfa3643416": "docs/context-board.md",
   "dbd2798a76b4": "docs/context-development.md",

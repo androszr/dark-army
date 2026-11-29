@@ -3,13 +3,14 @@
 A permission prompt has a documented relay; `AskUserQuestion` has none — it
 blocks on terminal input, and a channel event queues *behind* it — but Dark Army can
 still answer one through the keystroke route (`BobDaemon.answer_question`,
-digit-then-Enter via `vscode_reveal.send_text`), so what this module publishes
+digit-then-Enter via `session_io.send_text`), so what this module publishes
 is both the caption and the buttons. These tests are mostly about the half that
 never changed: not showing a question that has already been answered, which
 would send somebody to a terminal with nothing to do — and, now that a verdict
 can be aimed at one, making sure it carries the id that lets a late verdict
 miss.
 """
+from tests.typing_seam import foreign_terminal
 import json
 
 from dark_army_daemon import session_stats as ss
@@ -434,7 +435,7 @@ def _asked_daemon(monkeypatch, state, sent):
         sent.append(text)
         return {"matched": True, "sent": True, "terminalName": "zsh"}
 
-    monkeypatch.setattr("dark_army_daemon.vscode_reveal.send_text", _send)
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     monkeypatch.setattr(BobDaemon, "QUESTION_KEY_GAP_SECONDS", 0, raising=False)
     return d
 

@@ -17,8 +17,7 @@ phone's board — and always on the conservative fallback
 **The board's two write paths**, both from a person:
 
 - **Refine** (a Prep card) → `refine_card` → `dispatch.spawn_local` or
-  `dispatch.spawn`, on the `board_own_terminal` preference alone (no per-press
-  HERE on this verb) (the card's named assistant, `/buildidea <idea>`). The card *stays in Prep* under `refine_state` /
+  `dispatch.spawn_terminal_app`, chosen by `_launcher_for` alone (no per-press HERE) (the card's named assistant, `/buildidea <idea>`). The card *stays in Prep* under `refine_state` /
   `refine_session_id`, never `session_id` / `link_state`, until that session's
   `dark_army_attach_plan` → `attach_plan_by_session` → `BoardStore.attach_plan`: one
   WHERE-guarded UPDATE that writes `plan_path`, moves the card to Backlog and
@@ -29,12 +28,13 @@ phone's board — and always on the conservative fallback
   named only in the notes is attached, not re-planned (the fit-app stall of
   23 Sep 2026). An agent files such a card with `dark_army_add_card`'s `plan`.
 - **Start** (armed, then confirmed) or a card **dropped into In progress** →
-  `dispatch_card` → `dispatch.spawn` → `vscode_reveal.spawn_agent` → a new
-  terminal in that project's window; an *unplanned* card is refused by
+  `dispatch_card` → `dispatch.spawner(launcher)` → a new terminal in Dark Army's
+  own pty or a Terminal.app window; an *unplanned* card is refused by
   `_plan_gate_refusal` unless the payload carries `skip_plan_gate`.
   `_reconcile_board(snapshot)` binds the session that appears and then tracks
-  it, live → ended. `board_own_terminal` or a press's `own_terminal` selects
-  `dispatch.spawn_local` and widens known roots to enrolled folders.
+  it, live → ended. `_launcher_for` picks the spawner (`board_launcher`, the
+  legacy `board_own_terminal`, or a press's `own_terminal` = own): own or
+  terminal; an old `editor` reads own (`docs/terminal-launchers.md`).
   `own_terminal_spawn_supported` draws START HERE absent on an older Mac
   (phone only).
 
@@ -678,7 +678,7 @@ real columns and to what the prompt builders send.
 
   1. **Only a deliberate human gesture puts work in front of it** — Start,
      START HERE, the drop into In progress, or an enqueue made by one of
-     those. Every caller of `dispatch.spawn` / `dispatch.spawn_local` (card
+     those. Every caller of `dispatch.spawn_local` / `dispatch.spawn_terminal_app` (card
      start, refine, consult, ad-hoc) re-runs its own guard under
      `_dispatch_lock`; Dark Army never *selects* work. The queue holds only
      membership and order, and the drain re-reads the card out of
@@ -694,8 +694,8 @@ real columns and to what the prompt builders send.
      `in_progress`, never `done`), a tool named, no session, not already
      dispatching or refining.
   4. **It refuses a directory that is not a known project** —
-     `_known_project_roots()` is the folders of every open VS Code window
-     ∪ the cwd of every live session, realpath'd, and the card's root must
+     `_known_project_roots()` is the enrolled folders ∪ the cwd of every
+     live session, realpath'd, and the card's root must
      be an exact member and a real directory.
   5. **argv only, and that is not enough.** The executable
      comes from a fixed allowlist, the card contributes exactly one
@@ -766,9 +766,9 @@ real columns and to what the prompt builders send.
   it can be** — a card in `dispatching` takes the first session new since
   the press with the card's provider and project that `_bindable_candidate`
   admits: an interactive top-level row, never a background agent or a stray
-  Grok child. On extension 0.1.10+ the spawn reply carries the terminal's
-  `shellPid` (kept in `_spawn_shell_pids`) and only a session whose pid
-  descends from that terminal may bind; a row without its pid yet is
+  Grok child. The spawn reply carries the agent's own pid (`_spawn_pty_pids`) or the
+  Terminal.app helper's receipt (`_spawn_shell_pids`), and only a session whose
+  pid is or descends from it may bind; a row without its pid yet is
   *skipped* within the window, not refused for ever. The card moves to
   `in_progress` when the terminal opens, not when the session binds. If
   none appears — or none can be proven — within `DISPATCH_BIND_WINDOW`
@@ -858,22 +858,19 @@ real columns and to what the prompt builders send.
   **drag** into Done still does not.
 
 - **`workspace.py`** — which project a session belongs to; the unit a
-  person means by "project" is the **VS Code workspace**. Six rungs: **the
+  person means by "project" is the **enrolled folder**. Six rungs: **the
   enrolled project folder containing the cwd** (`enrollment.enrolled_label`,
   longest root wins); **a scratchpad path mangling an enrolled root**
-  (`_by_enrolled_scratchpad`); a window whose folder **contains** the cwd
-  (longest wins); a **scratchpad** path, matched by re-mangling each known
-  folder `/`→`-` (because `-`→`/` is ambiguous); Claude Code's own
+  (`_by_enrolled_scratchpad`); Claude Code's own
   `workspace.project_dir` / `git_worktree` from the statusline payload; and
-  the basename. Applied in `_enrich_agent_stubs`, with a 5s cache on the
-  lock read. Window names come from `workspaceFsPath` (basename minus
-  `.code-workspace`), then `workspaceName`, then its single folder.
+  the basename. No editor lock file is read: a window's folder never names a
+  project. Applied in `_enrich_agent_stubs`.
 
   **The enrolment rungs are one rule with no exceptions**: a project tab
   is named after the project's *own folder on disk*. A named
   `.code-workspace` does **not** keep its chosen name, the ledger's stored
   `label` field is ignored, and nested enrolled roots resolve to the inner
-  one. Sessions outside every enrolled root walk the old four rungs
+  one. Sessions outside every enrolled root walk the remaining rungs
   unchanged. **Naming must never ride `root_enrolled`**, which
   `tests/conftest.py`'s autouse door fixture patches to identity suite-wide
   — `enrolled_label` and `_by_enrolled_scratchpad` are implemented over

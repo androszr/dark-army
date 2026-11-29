@@ -371,3 +371,55 @@ def test_a_stacked_session_names_its_agent_once():
     row = {"nickname": "Elliot", "name": "Elliot · Stacked cards 2",
            "origin_by": "card-refine"}
     assert terminal_title.title_for(row).endswith("refine: Stacked cards 2")
+
+
+# ── a Terminal.app window: project and cards ─────────────────────────────────
+
+def test_a_terminal_window_names_its_project_and_every_card_and_each_tab_its_own():
+    terminal = FakeTerminal()
+    payloads = []
+
+    def writer(tty, title, payload=""):
+        payloads.append((tty, payload))
+        return terminal.writer(tty, title)
+    w = _writer({101: "/dev/ttys004", 102: "/dev/ttys005", 103: "/dev/ttys006"},
+                terminal)
+    w._write = writer
+    snap = {"running": [
+        _row("s1", 101, name="New session", project="model-trains",
+             terminal_app=True, origin_card="c1", origin_by="card-start",
+             started_at=1),
+        _row("s2", 102, name="Some AI name", project="model-trains",
+             terminal_app=True, origin_card="c2", origin_by="card-review-merge",
+             started_at=2),
+        _row("s3", 103, name="Rewrite the pipeline", project="dark-army")]}
+    w.apply(snap, card_titles={"c1": "Lamp light", "c2": "Crossings"})
+    by_tty = dict(payloads)
+    window = "model-trains · Lamp light | review+merge: Crossings"
+    assert by_tty["/dev/ttys004"] == ("\033]1;Lamp light\007"
+                                      f"\033]2;{window}\007")
+    assert by_tty["/dev/ttys005"] == ("\033]1;review+merge: Crossings\007"
+                                      f"\033]2;{window}\007")
+    # Not in Terminal.app: the badge title, as before.
+    assert by_tty["/dev/ttys006"] == ""
+    assert "Vex · Rewrite the pipeline" in terminal.titles
+    # Nothing changed, nothing rewritten; a card leaving rewrites the window.
+    w.apply(snap, card_titles={"c1": "Lamp light", "c2": "Crossings"})
+    assert len(payloads) == 3
+    snap["running"].pop(1)
+    w.apply(snap, card_titles={"c1": "Lamp light", "c2": "Crossings"})
+    assert payloads[-1] == ("/dev/ttys004", "\033]1;Lamp light\007"
+                            "\033]2;model-trains · Lamp light\007")
+
+
+def test_a_terminal_row_with_no_card_falls_back_to_its_name_then_the_project():
+    assert tt.terminal_app_titles(
+        {"project": "jar", "card_title": "Fix it"}, ["Fix it"]) == (
+        "Fix it", "jar · Fix it")
+    assert tt.terminal_app_titles({"project": "jar"}, []) == ("jar", "jar")
+    # No card: the tab names the agent rather than repeating the project.
+    assert tt.terminal_app_titles({"project": "jar", "nickname": "Wat"}, []) == (
+        "Wat", "jar")
+    assert tt.terminal_app_titles({"project": ""}, ["x"]) == ("", "")
+    assert tt.card_label({"name": "New session"}) == ""
+    assert tt.card_label({"name": "Gid · Stacked cards 3"}) == "Stacked cards 3"

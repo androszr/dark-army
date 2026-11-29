@@ -30,8 +30,8 @@ started with ``start_new_session=True``, so killing the broker alone would
 orphan them, and being the broker's child is the same kind of proof.
 
 **What it never touches**: a `claude`, `codex` or `grok` session running in a
-VS Code terminal. Dark Army asked the editor to open that tab; the process is
-the editor's child and the person's work. It loses Dark Army and carries on.
+VS Code terminal that a person started by hand. The process is the editor's
+child and the person's work. It loses Dark Army and carries on.
 
 The identification half is pure and table-testable — no psutil, no signals,
 no clock. `snapshot()` and `terminate()` are the two impure functions, and

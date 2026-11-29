@@ -1,7 +1,7 @@
 """Review & merge on a Done card (`docs/card-worktrees.md`, *Review & merge*).
 
 Built on `test_merge_card.py`'s seams: a real `BoardStore` on a temp file, a
-real git repository, `dispatch.spawn` stubbed. The terminal close is a stub
+real git repository, `dispatch.spawn_local` stubbed. The terminal close is a stub
 that records the session it was asked to close.
 """
 
@@ -314,7 +314,7 @@ async def test_a_refused_spawn_does_not_record_the_check_passed(
     async def refuse(spawn_root, argv, name, **kw):
         return False, "no terminal", None
 
-    monkeypatch.setattr(dispatch, "spawn", refuse)
+    monkeypatch.setattr(dispatch, "spawn_local", refuse)
     card, path = await _open_check_card(d, store, repo)
     ok, detail = await d.review_merge_card(card["id"])
     assert (ok, detail) == (False, "no terminal")
@@ -721,3 +721,32 @@ async def test_a_new_review_merge_clears_an_earlier_stop(
     assert ok
     assert store.get(card["id"])["merge_state"] == ""
     assert "merge_line" not in _snap(d, store, card["id"])
+
+
+@pytest.mark.asyncio
+async def test_review_merge_needs_no_live_session_or_window_only_enrolment(
+        daemon, repo, monkeypatch):
+    """An enrolled project with nothing running in it is dispatchable: the
+    real `_known_project_roots` (no stub) reads the ledger, and the run opens
+    through the own spawner. "Review & merge all" presses this same verb per
+    card, so it rides the same rule."""
+    from dark_army_daemon import enrollment
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    monkeypatch.undo()  # drop the roots stub; keep the fixtures' own wiring
+    monkeypatch.setattr(dispatch, "resolve_executable", lambda tool: f"/bin/{tool}")
+
+    async def accept(spawn_root, argv, name, **kw):
+        opened.append({"root": spawn_root, "kw": dict(kw)})
+        return True, "opened", 4242
+
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
+    card, _path = await _open_check_card(d, store, repo)
+    d._agents_snapshot_cache = {}
+    real = os.path.realpath(repo)
+    monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {real})
+    assert real in d._known_project_roots()
+    ok, detail = await d.review_merge_card(card["id"])
+    assert ok, detail
+    assert len(opened) == 1  # through `spawn_local`, the own terminal

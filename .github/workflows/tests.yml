@@ -102,13 +102,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: vscode-extension/package-lock.json
-      - name: Build extension for host regression tests
-        working-directory: vscode-extension
-        run: |
-          set -euo pipefail
-          npm ci
-          npm run build
+          cache-dependency-path: relay-ws/package-lock.json
       - name: Test the socket relay (relay-ws)
         working-directory: relay-ws
         run: |

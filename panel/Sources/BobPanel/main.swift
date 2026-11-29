@@ -173,11 +173,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// And the one wire from a `show`/`toggle` that names a session — a tap on
     /// a notification banner — into which row the view puts in front.
     let focus = FocusRouter()
-    /// And its twin for the board half — the reverse jump from VS Code asks
-    /// for a session's *card* as well as its row. A second router rather than
-    /// a flag, because the rail and the board apply it independently; see
-    /// `CardFocusRouter`.
-    let cardFocus = CardFocusRouter()
     /// The status item's frame in screen coordinates, so a dismissing click on
     /// it can be told from a click anywhere else.
     private var anchorRect: NSRect = .zero
@@ -226,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installOrphanWatchdog()
 
         let content = PanelView(client: client, keys: keys, focus: focus,
-                                cardFocus: cardFocus, board: boardState)
+                                board: boardState)
         // A plain hosting view: first-mouse was for the non-activating panel.
         // A normal window spends the first click on activation, which is the
         // platform convention.
@@ -393,11 +388,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func requestFocus(_ obj: [String: Any]) {
         guard let session = obj["focus"] as? String, !session.isEmpty else { return }
         focus.send(session)
-        // `card` is additive and only the reverse jump from VS Code sets it: a
-        // banner tap aims the rail and leaves the board exactly as it was.
-        if obj["card"] as? Bool == true {
-            cardFocus.send(session)
-        }
     }
 
     /// Show the window, on the screen the status item was clicked on.

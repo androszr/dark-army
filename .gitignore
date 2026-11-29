@@ -18,9 +18,7 @@ host/.eggs/
 # Node dependencies and locally generated lockfiles
 node_modules/
 package-lock.json
-# ...except the extension's, which is the pin a release installs from.
-!vscode-extension/package-lock.json
-# ...and the socket relay's, which its CI step installs from with npm ci.
+# ...except the socket relay's, which its CI step installs from with npm ci.
 !relay-ws/package-lock.json
 
 # Screenshots

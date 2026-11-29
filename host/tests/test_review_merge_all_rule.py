@@ -63,3 +63,16 @@ def test_the_mac_keeps_the_press_on_the_board_state_not_the_view():
                  "reviewMergeAllRefusedIds", "reviewMergeAllRefusals"):
         assert f"@Published var {name}" in state, name
         assert f"state.{name}" in view, name
+
+
+def test_refusal_lines_fade_on_their_own():
+    """The lines a press was turned away with are news, not a standing state:
+    they stayed under the Done row until the next press (29 Nov 2026). Both
+    surfaces clear them after the rule's hold, unless a newer press replaced
+    them in the meantime."""
+    assert "static let refusalsHoldSeconds: UInt64 = 12" in _from_enum(PANEL_RULE)
+    for view, prefix in ((PANEL_VIEW, "state."), (PHONE_VIEW, "")):
+        code = view.read_text(encoding="utf-8")
+        assert "ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000" in code, view.name
+        assert f"if {prefix}reviewMergeAllRefusals == refused {{" in code, view.name
+        assert f"{prefix}reviewMergeAllRefusals = []\n            }}" in code, view.name

@@ -238,7 +238,7 @@ async def test_a_confirmed_press_starts_a_stale_approval_card(
     async def accept(root, argv, name, **_kw):
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
     # The baseline `git rev-parse` a successful dispatch books in the
     # background outlives this test's event loop; nothing here is about it.
     monkeypatch.setattr(d, "_schedule_work_baseline",

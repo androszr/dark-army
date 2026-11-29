@@ -267,8 +267,7 @@ Run against this run's baseline delta, including staged and new content:
 `session_store`, `jobs_store` and `signals`, the panel's `Package.swift`,
 `Lifecycle.swift` and its API layer (`Models`,
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`,
-`DaemonClient`, `BoardClient`, `Fetchers`, `OutcomeClient`), and anything
-under `vscode-extension/`.
+`DaemonClient`, `BoardClient`, `Fetchers`, `OutcomeClient`).
 
 If it names a path, show the **bc-integration-reviewer** banner (`banners/integration.txt`) and
 spawn `bc-integration-reviewer`. Open the shunt exemption window first — `python3
@@ -345,7 +344,6 @@ Run gates reached by the final delta:
   fleet load, which is where the two-hour runs went
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && swift build -c release`
-- Extension: `cd vscode-extension && npm run build`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
 
 Development packaging uses `--allow-untagged` for the version gate alone;

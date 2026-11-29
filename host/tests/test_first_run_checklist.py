@@ -4,9 +4,9 @@ denied-notification recovery, at their seams.
 
 Three things are pinned here, none of which needs a screen:
 
-- `daemon.checklist_facts` — which enrolled root an open window or a live
-  session is evidence *for*, and which it is not (a parent, a sibling, a
-  nested enrolment, a dead lock, a helper, an empty cwd).
+- `daemon.checklist_facts` — which enrolled root a live session is evidence
+  *for*, and which it is not (a parent, a sibling, a nested enrolment, a
+  helper, an empty cwd).
 - `launch_report` and the three installers' result plumbing — attempted is
   never reported as succeeded, and a background result never respawns the
   panel.
@@ -21,7 +21,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from dark_army_daemon import daemon as dmod
-from dark_army_daemon import enrollment, workspace
+from dark_army_daemon import enrollment
 from dark_army_daemon.daemon import BobDaemon
 
 
@@ -36,15 +36,11 @@ def _enrol(tmp_path, name="proj"):
     return os.path.realpath(str(root)), key
 
 
-def _window(*folders, pid=0, name="w"):
-    return workspace.Window(name, tuple(folders), pid)
-
-
 def _row(cwd, state="idle", kind="interactive", sid="s1"):
     return {"session_id": sid, "cwd": cwd, "state": state, "kind": kind}
 
 
-def _facts(roots, windows, rows):
+def _facts(roots, rows):
     """`checklist_facts` with `root_enrolled` computed over the given roots,
     so no ledger is needed for the pure cases."""
     roots = [os.path.realpath(r) for r in roots]
@@ -57,66 +53,34 @@ def _facts(roots, windows, rows):
                 best = r
         return best
 
-    return {f["root"]: f for f in dmod.checklist_facts(roots, windows, rows, resolve)}
+    return {f["root"]: f for f in dmod.checklist_facts(roots, rows, resolve)}
 
 
 # ── checklist_facts: the pure table ──────────────────────────────────────────
 
 def test_zero_roots_is_an_empty_tuple(tmp_path):
-    assert dmod.checklist_facts([], [_window(str(tmp_path))], [_row(str(tmp_path))],
-                                lambda cwd: "") == ()
+    assert dmod.checklist_facts([], [_row(str(tmp_path))], lambda cwd: "") == ()
 
 
-def test_one_root_open_and_running_ticks_both(tmp_path):
+def test_one_root_with_a_running_session_ticks_it(tmp_path):
     root = tmp_path / "proj"
     root.mkdir()
-    facts = _facts([str(root)], [_window(str(root), pid=os.getpid())],
-                   [_row(str(root / "src"))])
+    facts = _facts([str(root)], [_row(str(root / "src"))])
     fact = facts[os.path.realpath(str(root))]
-    assert fact["editor_observed"] is True
     assert fact["session_observed"] is True
+    assert "editor_observed" not in fact
 
 
-def test_a_same_basename_sibling_is_no_editor_evidence(tmp_path):
-    (tmp_path / "a" / "proj").mkdir(parents=True)
-    (tmp_path / "b" / "proj").mkdir(parents=True)
-    root = str(tmp_path / "a" / "proj")
-    facts = _facts([root], [_window(str(tmp_path / "b" / "proj"))], [])
-    assert facts[os.path.realpath(root)]["editor_observed"] is False
-
-
-def test_a_containing_parent_window_is_no_editor_evidence(tmp_path):
-    root = tmp_path / "parent" / "proj"
-    root.mkdir(parents=True)
-    facts = _facts([str(root)], [_window(str(tmp_path / "parent"))], [])
-    assert facts[os.path.realpath(str(root))]["editor_observed"] is False
-
-
-def test_nested_enrolled_roots_each_need_their_own_window_and_session(tmp_path):
+def test_nested_enrolled_roots_each_need_their_own_session(tmp_path):
     outer = tmp_path / "proj"
     inner = outer / "host"
     inner.mkdir(parents=True)
-    facts = _facts([str(outer), str(inner)],
-                   [_window(str(inner))],
-                   [_row(str(inner / "tests"))])
+    facts = _facts([str(outer), str(inner)], [_row(str(inner / "tests"))])
     o = facts[os.path.realpath(str(outer))]
     i = facts[os.path.realpath(str(inner))]
-    # The inner folder is open and has the session; the outer has neither —
-    # a session inside the inner enrolment resolves to the inner root.
-    assert (i["editor_observed"], i["session_observed"]) == (True, True)
-    assert (o["editor_observed"], o["session_observed"]) == (False, False)
-
-
-def test_a_multi_root_workspace_counts_each_exact_folder(tmp_path):
-    a = tmp_path / "a"
-    b = tmp_path / "b"
-    c = tmp_path / "c"
-    for d in (a, b, c):
-        d.mkdir()
-    facts = _facts([str(a), str(b), str(c)], [_window(str(a), str(b))], [])
-    assert facts[os.path.realpath(str(a))]["editor_observed"] is True
-    assert facts[os.path.realpath(str(b))]["editor_observed"] is True
-    assert facts[os.path.realpath(str(c))]["editor_observed"] is False
+    # A session inside the inner enrolment resolves to the inner root.
+    assert i["session_observed"] is True
+    assert o["session_observed"] is False
 
 
 def test_a_session_in_the_wrong_root_ticks_only_its_own(tmp_path):
@@ -124,7 +88,7 @@ def test_a_session_in_the_wrong_root_ticks_only_its_own(tmp_path):
     b = tmp_path / "b"
     a.mkdir()
     b.mkdir()
-    facts = _facts([str(a), str(b)], [], [_row(str(b))])
+    facts = _facts([str(a), str(b)], [_row(str(b))])
     assert facts[os.path.realpath(str(a))]["session_observed"] is False
     assert facts[os.path.realpath(str(b))]["session_observed"] is True
 
@@ -132,27 +96,8 @@ def test_a_session_in_the_wrong_root_ticks_only_its_own(tmp_path):
 def test_an_empty_or_unresolvable_cwd_counts_for_nobody(tmp_path):
     a = tmp_path / "a"
     a.mkdir()
-    facts = _facts([str(a)], [], [_row(""), _row(str(tmp_path / "elsewhere"))])
+    facts = _facts([str(a)], [_row(""), _row(str(tmp_path / "elsewhere"))])
     assert facts[os.path.realpath(str(a))]["session_observed"] is False
-
-
-def test_a_dead_lock_is_no_editor_evidence(tmp_path, monkeypatch):
-    a = tmp_path / "a"
-    a.mkdir()
-    monkeypatch.setattr(workspace, "pid_alive", lambda pid: pid != 4242)
-    facts = _facts([str(a)], [_window(str(a), pid=4242)], [])
-    assert facts[os.path.realpath(str(a))]["editor_observed"] is False
-    facts = _facts([str(a)], [_window(str(a), pid=4243)], [])
-    assert facts[os.path.realpath(str(a))]["editor_observed"] is True
-
-
-def test_a_lock_without_a_pid_is_still_accepted(tmp_path):
-    """An extension older than the pid field wrote a lock with none; it is
-    not refused for a field it never had."""
-    a = tmp_path / "a"
-    a.mkdir()
-    facts = _facts([str(a)], [_window(str(a))], [])
-    assert facts[os.path.realpath(str(a))]["editor_observed"] is True
 
 
 @pytest.mark.parametrize("state", ["registered", "idle", "thinking", "working",
@@ -160,14 +105,14 @@ def test_a_lock_without_a_pid_is_still_accepted(tmp_path):
 def test_every_main_session_state_counts_as_started(tmp_path, state):
     a = tmp_path / "a"
     a.mkdir()
-    facts = _facts([str(a)], [], [_row(str(a), state=state)])
+    facts = _facts([str(a)], [_row(str(a), state=state)])
     assert facts[os.path.realpath(str(a))]["session_observed"] is True
 
 
 def test_facts_carry_no_key_digest_session_id_or_pid(tmp_path):
     a = tmp_path / "a"
     a.mkdir()
-    facts = dmod.checklist_facts([str(a)], [_window(str(a), pid=os.getpid())],
+    facts = dmod.checklist_facts([str(a)],
                                  [{"session_id": "secret-sid", "cwd": str(a),
                                    "pid": 777777, "key": "k-secret"}],
                                  lambda cwd: os.path.realpath(str(a)))
@@ -175,24 +120,15 @@ def test_facts_carry_no_key_digest_session_id_or_pid(tmp_path):
     for forbidden in ("secret-sid", "777777", "k-secret", '"key"', '"pid"',
                       '"session_id"', '"digest"'):
         assert forbidden not in blob
-    assert set(facts[0]) == {"root", "editor_observed", "session_observed",
-                             "own_checkout"}
+    assert set(facts[0]) == {"root", "session_observed", "own_checkout"}
 
 
 def test_pid_alive_reads_zero_as_alive_and_a_dead_pid_as_dead():
-    assert workspace.pid_alive(0) is True
-    assert workspace.pid_alive(os.getpid()) is True
+    from dark_army_daemon import session_io
+    assert session_io.pid_alive(0) is True
+    assert session_io.pid_alive(os.getpid()) is True
     # A pid nobody has: the highest pid macOS hands out is well below this.
-    assert workspace.pid_alive(2 ** 22 + 12345) is False
-
-
-def test_window_carries_the_lock_pid_and_defaults_to_zero():
-    assert workspace.Window("w", ("/a",)).pid == 0
-    assert workspace._lock_pid({"pid": 12}) == 12
-    assert workspace._lock_pid({"extHostPid": 34, "pid": 12}) == 34
-    assert workspace._lock_pid({"pid": True}) == 0
-    assert workspace._lock_pid({"pid": "12"}) == 0
-    assert workspace._lock_pid({}) == 0
+    assert session_io.pid_alive(2 ** 22 + 12345) is False
 
 
 # ── the daemon: helpers out, main sessions in, no walk at publication ────────
@@ -201,7 +137,6 @@ def test_observe_checklist_takes_main_agents_from_the_live_buckets(
         enforce_enrolment, tmp_path, monkeypatch):
     root, _ = _enrol(tmp_path)
     d = BobDaemon()
-    monkeypatch.setattr(dmod.workspace, "windows", lambda force=False: ())
     snapshot = {
         "running": [_row(root, kind="background", sid="bg")],
         "sleeping": [_row(root, state="idle", sid="main")],
@@ -210,15 +145,14 @@ def test_observe_checklist_takes_main_agents_from_the_live_buckets(
         "finished": [_row(root, sid="done")],
     }
     facts = d._observe_checklist(snapshot)
-    assert facts == ({"root": root, "editor_observed": False,
-                      "session_observed": True, "own_checkout": False},)
+    assert facts == ({"root": root, "session_observed": True,
+                      "own_checkout": False},)
 
 
 def test_a_background_or_abandoned_row_alone_is_no_session(
         enforce_enrolment, tmp_path, monkeypatch):
     root, _ = _enrol(tmp_path)
     d = BobDaemon()
-    monkeypatch.setattr(dmod.workspace, "windows", lambda force=False: ())
     snapshot = {
         "running": [_row(root, kind="background", sid="bg")],
         "sleeping": [], "waiting": [],
@@ -232,7 +166,6 @@ def test_a_stray_child_a_parent_claims_is_no_session(
         enforce_enrolment, tmp_path, monkeypatch):
     root, _ = _enrol(tmp_path)
     d = BobDaemon()
-    monkeypatch.setattr(dmod.workspace, "windows", lambda force=False: ())
     monkeypatch.setattr(d, "_parent_of_child",
                         lambda sid: "parent" if sid == "child" else "")
     snapshot = {"running": [_row(root, sid="child")], "sleeping": [],
@@ -240,52 +173,28 @@ def test_a_stray_child_a_parent_claims_is_no_session(
     assert d._observe_checklist(snapshot)[0]["session_observed"] is False
 
 
-def test_enrollment_snapshot_reads_the_stored_facts_and_walks_nothing(
+def test_enrollment_snapshot_reads_the_stored_facts(
         enforce_enrolment, tmp_path, monkeypatch):
     root, key = _enrol(tmp_path)
     d = BobDaemon()
-    monkeypatch.setattr(dmod.workspace, "windows",
-                        lambda force=False: (_window(root, pid=os.getpid()),))
     d._checklist_facts = d._observe_checklist(
-        {"running": [], "sleeping": [], "waiting": []})
-    assert d._checklist_facts[0]["editor_observed"] is True
-
-    # Publication must not start a filesystem walk of its own.
-    def boom(force=False):
-        raise AssertionError("enrollment_snapshot walked the editor locks")
-    monkeypatch.setattr(dmod.workspace, "windows", boom)
+        {"running": [], "sleeping": [_row(root)], "waiting": []})
+    assert d._checklist_facts[0]["session_observed"] is True
     snap = d.enrollment_snapshot()
     assert snap["checklist"] == {
         "available": True,
-        "roots": [{"root": root, "editor_observed": True,
-                   "session_observed": False, "own_checkout": False}],
+        "roots": [{"root": root, "session_observed": True,
+                   "own_checkout": False}],
     }
     blob = json.dumps(snap)
     assert key not in blob and enrollment.digest(key) not in blob
     assert "digest" not in blob
 
 
-def test_an_editor_only_change_reaches_the_next_publication(
-        enforce_enrolment, tmp_path, monkeypatch):
-    """Closing VS Code returns step 2 to waiting on the next cycle: the
-    facts are rebuilt from the cached window read, no second poller."""
-    root, _ = _enrol(tmp_path)
-    d = BobDaemon()
-    empty = {"running": [], "sleeping": [], "waiting": []}
-    monkeypatch.setattr(dmod.workspace, "windows",
-                        lambda force=False: (_window(root, pid=os.getpid()),))
-    d._checklist_facts = d._observe_checklist(empty)
-    assert d.enrollment_snapshot()["checklist"]["roots"][0]["editor_observed"]
-    monkeypatch.setattr(dmod.workspace, "windows", lambda force=False: ())
-    d._checklist_facts = d._observe_checklist(empty)
-    assert not d.enrollment_snapshot()["checklist"]["roots"][0]["editor_observed"]
-
-
 def test_a_root_unenrolled_since_the_last_cycle_is_not_published(
         enforce_enrolment, tmp_path, monkeypatch):
     root, _ = _enrol(tmp_path)
     d = BobDaemon()
-    monkeypatch.setattr(dmod.workspace, "windows", lambda force=False: ())
     d._checklist_facts = d._observe_checklist(
         {"running": [], "sleeping": [], "waiting": []})
     assert [f["root"] for f in d.enrollment_snapshot()["checklist"]["roots"]] == [root]
@@ -318,8 +227,6 @@ async def test_the_push_path_stores_the_facts(enforce_enrolment, tmp_path,
     API reads the stored value. Everything heavier on that path is stubbed."""
     root, key = _enrol(tmp_path)
     d = BobDaemon()
-    monkeypatch.setattr(dmod.workspace, "windows",
-                        lambda force=False: (_window(root, pid=os.getpid()),))
 
     class Obs:
         def on_agents_change(self, snapshot):
@@ -340,8 +247,8 @@ async def test_the_push_path_stores_the_facts(enforce_enrolment, tmp_path,
             monkeypatch.setattr(d, name, _noop)
     await d._push_agents_snapshot()
     facts = d.enrollment_snapshot()["checklist"]["roots"]
-    assert facts == [{"root": root, "editor_observed": True,
-                      "session_observed": True, "own_checkout": False}]
+    assert facts == [{"root": root, "session_observed": True,
+                      "own_checkout": False}]
 
 
 # ── own_checkout: Dark Army's own checkout is marked, never followed ─────────
@@ -363,7 +270,7 @@ def test_own_checkout_is_true_for_the_exact_self_root_only(tmp_path):
     roots = [os.path.realpath(str(p)) for p in (parent, own, sibling)]
     own_root = os.path.realpath(str(own))
     facts = {f["root"]: f for f in dmod.checklist_facts(
-        roots, [], [], lambda cwd: "", own_root=own_root)}
+        roots, [], lambda cwd: "", own_root=own_root)}
     assert facts[own_root]["own_checkout"] is True
     assert facts[os.path.realpath(str(parent))]["own_checkout"] is False
     assert facts[os.path.realpath(str(sibling))]["own_checkout"] is False
@@ -373,7 +280,7 @@ def test_no_root_is_own_checkout_when_there_is_no_self_root(tmp_path):
     a = tmp_path / "a"
     a.mkdir()
     for kwargs in ({}, {"own_root": ""}):
-        facts = dmod.checklist_facts([os.path.realpath(str(a))], [], [],
+        facts = dmod.checklist_facts([os.path.realpath(str(a))], [],
                                      lambda cwd: "", **kwargs)
         assert [f["own_checkout"] for f in facts] == [False]
 
@@ -441,7 +348,6 @@ def test_observe_checklist_passes_the_memoised_self_root(
     own, _ = _enrol(tmp_path, "dark-army")
     mine, _ = _enrol(tmp_path, "mine")
     d = BobDaemon()
-    monkeypatch.setattr(dmod.workspace, "windows", lambda force=False: ())
     calls = []
 
     def fake_self_root():
@@ -472,12 +378,10 @@ def test_launch_report_starts_pending_and_records_each_field():
     report = lr.LaunchReport()
     assert report.to_dict() == {
         "hooks": {"status": "pending", "detail": ""},
-        "extension": {"status": "pending", "detail": ""},
         "login_item": {"status": "pending", "detail": ""},
     }
     assert report.settled is False
     report.set(lr.HOOKS, lr.UNCHANGED, "hooks current")
-    report.set(lr.EXTENSION, lr.CHANGED, "editor extension 0.2.0 installed")
     report.set(lr.LOGIN_ITEM, lr.FAILED, "not registered")
     assert report.settled is True
     assert report.status(lr.LOGIN_ITEM) == "failed"
@@ -637,113 +541,15 @@ def test_the_boolean_face_is_unchanged(prefs_file, monkeypatch):
     assert first_run.FIRST_RUN_PREFERENCES == {}
 
 
-# ── vscode_extension.ensure_installed says what it did ───────────────────────
+# ── the editor extension is gone from the launch report ──────────────────────
 
-@pytest.fixture
-def ext(monkeypatch):
-    from dark_army_menubar import vscode_extension as vx
-    state = {"bundled": "0.2.0", "installed": "0.2.0",
-             "install": (True, "installed (reload a VS Code window to activate)"),
-             "installs": 0}
-    monkeypatch.setattr(vx, "reap_stale_code_cli", lambda: 0)
-    monkeypatch.setattr(vx, "bundled_version", lambda: state["bundled"])
-    monkeypatch.setattr(vx, "installed_version", lambda: state["installed"])
-
-    def install():
-        state["installs"] += 1
-        return state["install"]
-    monkeypatch.setattr(vx, "install_extension", install)
-    return vx, state
-
-
-def test_extension_current_is_unchanged_and_installs_nothing(ext):
-    vx, state = ext
-    result = vx.ensure_installed()
-    assert result.status == "unchanged" and state["installs"] == 0
-
-
-def test_extension_newer_than_bundled_is_never_downgraded(ext):
-    vx, state = ext
-    state["installed"] = "0.3.0"
-    result = vx.ensure_installed()
-    assert result.status == "unchanged" and state["installs"] == 0
-
-
-def test_extension_missing_package_is_skipped(ext):
-    vx, state = ext
-    state["bundled"] = None
-    result = vx.ensure_installed()
-    assert result.status == "skipped" and state["installs"] == 0
-
-
-def test_extension_missing_or_older_installs_and_says_reload(ext):
-    vx, state = ext
-    state["installed"] = None
-    result = vx.ensure_installed()
-    assert result.status == "changed" and state["installs"] == 1
-    assert "reload" in result.detail
-    state["installed"] = "0.1.0"
-    assert vx.ensure_installed().status == "changed"
-
-
-@pytest.mark.parametrize("detail", ["VS Code CLI not found",
-                                    "install failed: timeout"])
-def test_extension_cli_and_timeout_failures_are_failed_verbatim(ext, detail):
-    vx, state = ext
-    state["installed"] = None
-    state["install"] = (False, detail)
-    result = vx.ensure_installed()
-    assert result.status == "failed" and detail in result.detail
-
-
-def test_extension_raw_cli_output_is_summarised(ext):
-    vx, state = ext
-    state["installed"] = None
-    state["install"] = (False, "Error: EACCES /Users/somebody/.vscode/extensions")
-    result = vx.ensure_installed()
-    assert result.status == "failed"
-    assert "/Users/somebody" not in result.detail
-    assert "install command failed" in result.detail
-
-
-def test_extension_check_raising_is_unknown_not_a_crash(ext, monkeypatch):
-    vx, _ = ext
-
-    def boom():
-        raise RuntimeError("no")
-    monkeypatch.setattr(vx, "installed_version", boom)
-    assert vx.ensure_installed().status == "unknown"
-
-
-def test_extension_result_reaches_the_callback_once(ext):
-    vx, state = ext
-    seen = []
-    vx.ensure_installed(report=lambda s, d: seen.append((s, d)))
-    assert seen == [("unchanged", "editor extension 0.2.0 current")]
-
-
-def test_extension_result_callback_updates_the_report_without_respawning(monkeypatch):
-    from dark_army_menubar import app as A
+def test_launch_report_has_no_extension_field():
     from dark_army_menubar import launch_report as lr
-    hops = []
-    monkeypatch.setattr(A, "callAfter", lambda fn, *a: hops.append((fn, a)))
-    fake = MagicMock()
-    monkeypatch.setattr(A, "_RUNNING_APP", fake)
-    monkeypatch.setattr(A, "LAUNCH_REPORT", lr.LaunchReport())
-    A._report_extension_result("changed", "editor extension 0.2.0 installed")
-    assert A.LAUNCH_REPORT.status(lr.EXTENSION) == "changed"
-    # One hop, to the context push, with respawn False.
-    assert hops == [(fake._push_panel_context, (False,))]
-
-
-def test_extension_result_before_the_app_exists_is_held(monkeypatch):
-    from dark_army_menubar import app as A
-    from dark_army_menubar import launch_report as lr
-    monkeypatch.setattr(A, "callAfter", lambda *a: pytest.fail("hopped with no app"))
-    monkeypatch.setattr(A, "_RUNNING_APP", None)
-    monkeypatch.setattr(A, "LAUNCH_REPORT", lr.LaunchReport())
-    A._report_extension_result("skipped", "no bundled editor extension")
-    assert A.LAUNCH_REPORT.status(lr.EXTENSION) == "skipped"
+    assert not hasattr(lr, "EXTENSION")
+    assert lr.FIELDS == (lr.HOOKS, lr.LOGIN_ITEM)
+    report = lr.LaunchReport()
+    report.set("extension", lr.CHANGED, "ignored: not a field")
+    assert "extension" not in report.to_dict()
 
 
 # ── the stale login item: repaired at launch, and never a reason not to start ─
@@ -833,7 +639,6 @@ def test_context_push_ships_the_launch_report_and_notification_status(monkeypatc
     app._panel_probes = {"build_info": None}
     app._repo_root = None
     app._settings = {"version": "1"}
-    app._vscode_installing = False
     app._rebuilding = False
     app._notification_status = "denied"
     monkeypatch.setattr(A.pack_ledger, "published", lambda: [])
@@ -841,7 +646,7 @@ def test_context_push_ships_the_launch_report_and_notification_status(monkeypatc
     settings = app._panel.set_context.call_args.kwargs["settings"]
     assert settings["launch"]["hooks"] == {"status": "unchanged",
                                            "detail": "hooks current"}
-    assert settings["launch"]["extension"]["status"] == "pending"
+    assert "extension" not in settings["launch"]
     assert settings["notification_status"] == "denied"
 
 

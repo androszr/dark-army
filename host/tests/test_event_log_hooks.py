@@ -353,7 +353,7 @@ def _arm_spawn(d, monkeypatch):
     async def accept(root, argv, name, **_kw):
         return True, "bob", None
 
-    monkeypatch.setattr(dispatch, "spawn", accept)
+    monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
 @pytest.mark.asyncio

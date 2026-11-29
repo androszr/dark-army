@@ -12,8 +12,7 @@ SwiftUI panel. Its per-project Kanban board can launch sessions; `dispatch.py`
 holds the launch guards. An opt-in paired iPhone and relay read the same state.
 No Bluetooth or embedded device.
 
-`host/` is Python, `panel/` and `ios/` are Swift, `relay/` is JavaScript,
-`vscode-extension/` is TypeScript, and `tools/` holds asset pipelines.
+`host/` is Python, `panel/` and `ios/` are Swift, `relay/` is JavaScript, and `tools/` holds asset pipelines.
 `CLAUDE.md` has the architecture map and the subject-document index.
 
 ## Setup

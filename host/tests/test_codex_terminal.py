@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import codex_terminal as terminal, vscode_reveal
+from dark_army_daemon import codex_terminal as terminal, terminal_app
 from dark_army_daemon.daemon import BobDaemon
 from tests.test_codex_rollouts import _root
 
@@ -134,17 +134,19 @@ async def test_capability_and_jump_never_promote_control(fixture, monkeypatch):
     daemon._codex_records = {r.session_id: r for r in records}
     daemon._codex_terminals = await terminal.resolve(captured)
     reveal = AsyncMock(return_value=(True, "shown"))
-    monkeypatch.setattr(vscode_reveal, "reveal", reveal)
+    # The shared terminal is a Terminal.app window Dark Army opened.
+    monkeypatch.setattr(terminal_app, "owns", lambda pid: f"/dev/tty{pid}")
+    monkeypatch.setattr(terminal_app, "reveal", reveal)
     for root in captured:
         caps = daemon._session_capabilities(dict(provider="codex", session_id=root.session_id))
         assert caps == dict(can_jump=True, can_stop=False, can_hide=True, can_resume=False)
     target = daemon._codex_terminals[captured[0].session_id]
     monkeypatch.setattr(terminal, "resolve", AsyncMock(return_value={target.root.session_id: target}))
-    assert await daemon.reveal_in_vscode(target.root.session_id) == (True, "shown")
-    reveal.assert_awaited_once_with(700)
+    assert await daemon.reveal_session_terminal(target.root.session_id) == (True, "shown")
+    reveal.assert_awaited_once_with("/dev/tty700")
     reveal.reset_mock()
     monkeypatch.setattr(terminal, "resolve", AsyncMock(return_value={target.root.session_id: replace(target, created=99)}))
-    assert not (await daemon.reveal_in_vscode(target.root.session_id))[0]
+    assert not (await daemon.reveal_session_terminal(target.root.session_id))[0]
     reveal.assert_not_awaited()
     daemon._hidden_codex[records[0].session_id] = records[0].path, records[0].revision
     assert daemon._codex_terminal_current(records[0].session_id) is None

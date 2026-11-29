@@ -20,6 +20,7 @@ from Foundation import NSObject
 from PyObjCTools.AppHelper import callAfter
 
 from dark_army_daemon import agent_models
+from dark_army_daemon import dispatch
 # Module level on purpose: `_rebuild_finished` runs after `build.sh` has
 # replaced the bundle we execute from, and a cold import there dies.
 from dark_army_daemon import rebuild_state
@@ -27,7 +28,7 @@ from dark_army_daemon.daemon import BobDaemon, DaemonObserver
 from . import (
     channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
     launch_report, menu_format, notifier, pack_install,
-    pack_ledger, pack_render, self_restart, statusline, vscode_extension,
+    pack_ledger, pack_render, self_restart, statusline,
 )
 from .logsetup import log_file_path
 from . import preferences
@@ -49,10 +50,32 @@ def _tilde(path) -> str:
         return "~" + text[len(home):]
     return text
 
-#: What this launch did to hooks, the editor extension and the login item —
+def _launcher_value(value) -> str:
+    """A stored `board_launcher` as the rest of the app reads it: `"editor"`
+    (the VS Code launcher, removed) is `"own"`; anything else passes through."""
+    text = str(value or "")
+    return "own" if text == "editor" else text
+
+
+def _reconciled_launcher(prefs: dict) -> dict:
+    """`prefs` with a stored `board_launcher` of `"editor"` read as `"own"`.
+
+    Nothing is cleared or saved any more: the launcher and the legacy
+    `board_own_terminal` tick are both written together by
+    `_set_board_launcher` (the tick always true), and an older build's `False`
+    tick was the editor, which is the own terminal now — so the two can no
+    longer disagree. Nothing is written back; the stored key stays for a
+    downgrade to read."""
+    launcher = str(prefs.get("board_launcher", "") or "")
+    if launcher == "editor":
+        prefs = dict(prefs)
+        prefs["board_launcher"] = "own"
+    return prefs
+
+
+#: What this launch did to hooks and the login item —
 #: one per process, because there is one launch per process. Written by
-#: `main()` (hooks, first run), the `vscode-ext-install` worker (extension)
-#: and the stale-plist repair in `__init__`; shipped down the panel context
+#: `main()` (hooks, first run) and the stale-plist repair in `__init__`; shipped down the panel context
 #: as `settings["launch"]`. Ephemeral: never persisted, never a ledger.
 LAUNCH_REPORT = launch_report.LaunchReport()
 
@@ -61,16 +84,6 @@ LAUNCH_REPORT = launch_report.LaunchReport()
 #: under tests; a result landing then is simply held in `LAUNCH_REPORT`
 #: until the first push ships it.
 _RUNNING_APP = None
-
-
-def _report_extension_result(status: str, detail: str) -> None:
-    """`vscode_extension.ensure_installed`'s callback. Worker thread: records
-    the result and hops a **non-respawning** push onto the main thread — a
-    background completion may update the line, never open a panel."""
-    LAUNCH_REPORT.set(launch_report.EXTENSION, status, detail)
-    app = _RUNNING_APP
-    if app is not None:
-        callAfter(app._push_panel_context, False)
 
 
 def _record_hook_outcome(before_current: bool, after_current: bool,
@@ -121,14 +134,16 @@ def _repair_login_item_if_stale() -> None:
 
 
 def _write_hook_scripts() -> None:
-    """The three scripts the hook settings name, each rewritten only when its
-    content differs: the notify handler, the `/buildidea` close-out helper and the
-    shunt guard. Always before `hooks.install_hooks()`: a settings group
+    """The scripts the hook settings name, each rewritten only when its
+    content differs: the notify handler, the `/buildidea` close-out helper, the
+    shunt guard and — not a hook — the Terminal launch helper
+    (`hooks.LAUNCH_SCRIPT`). Always before `hooks.install_hooks()`: a settings group
     naming a script that is not there yet refuses every Read and Bash call in
     every Claude session on the machine (the 20 Sep 2026 lock-out)."""
     hooks.install_notify_script()
     hooks.install_close_out_script()
     hooks.install_shunt_script()
+    hooks.install_launch_script()
 
 
 def _hooks_current() -> bool:
@@ -638,7 +653,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # a successful rebuild left, so a fresh process does not forget it
         # landed. Replaced whole, never mutated in place.
         self._rebuild: dict = self._seed_rebuild()
-        self._vscode_installing = False
         # Roots whose pack install is in flight. A set, not a bool: two
         # projects can be installing at once, and the panel greys per row.
         self._pack_installing = set()
@@ -690,7 +704,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._grok_limits: dict = {}
         self._codex_limits: dict = {}
 
-        prefs = load_preferences()
+        prefs = _reconciled_launcher(load_preferences())
 
         # Build-staleness safeguard — surfaced only when the repo source is
         # locatable (dev checkout, or a .app that lives inside the repo). See
@@ -733,14 +747,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # command rather than changing anything on screen.
             "channel_enabled": bool(prefs.get("channel_enabled", False)),
             # What Dark Army does with a session that has run out of context: type
-            # `/compact` into its VS Code terminal, or wake you up to type it.
-            # Only ever reaches a session whose window can take the keystroke,
-            # so a session outside VS Code is never touched.
+            # `/compact` into its own terminal or a Terminal window, or wake you
+            # up to type it. Only ever reaches a session whose terminal can take
+            # the keystroke, so any other session is never touched.
             "auto_compact": bool(prefs.get("auto_compact", True)),
             # Carry a session on by typing `continue` once its usage limit
             # has reset (limit_resume.py), instead of leaving it for you.
             "limit_resume": bool(prefs.get("limit_resume", True)),
-            # Reply by typing onto the session's own input line in VS Code,
+            # Reply by typing onto the session's own input line in its terminal,
             # so a session need not be started with the channel command to
             # be answered. Off for the MVP; see preferences.DEFAULTS.
             "typed_reply": bool(prefs.get("typed_reply", False)),
@@ -748,10 +762,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # switch here that removes a *capability* rather than changing what
             # an existing one does. See preferences.DEFAULTS for why it is on.
             "board_dispatch": bool(prefs.get("board_dispatch", True)),
-            # Whether a started card runs on a terminal Dark Army itself owns
-            # rather than in the project's VS Code window. Off by default;
-            # see preferences.DEFAULTS.
+            # Legacy tick, kept so a downgraded build reads a consistent
+            # answer: written true, and a stored false reads as the own
+            # terminal. See preferences.DEFAULTS.
             "board_own_terminal": bool(prefs.get("board_own_terminal", False)),
+            # Where a started card's terminal opens: "own" or "terminal"
+            # (a stored "editor" reads as "own"), or "" for "read
+            # board_own_terminal" (see preferences.DEFAULTS).
+            "board_launcher": _launcher_value(prefs.get("board_launcher", "")),
             # Whether Dark Army starts the head of a project's queue by itself.
             # Beside `board_dispatch` because it is the narrower half of the
             # same capability: that switch removes launching entirely, this
@@ -841,10 +859,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 prefs.get("board_close_terminal", True)),
             "channel_command": channel_install.launch_command(),
             "hooks_installed": hooks.are_hooks_installed(),
-            # Deliberately not `is_installed()` here: it is a `code` subprocess
-            # with a 15s timeout and this is the main thread during construction.
-            # Start false and let the worker below correct it a moment later.
-            "vscode_extension": False,
             "version": get_version(),
         }
         # Idempotent, and cheap enough to do on every launch: it is the only way
@@ -866,7 +880,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._settings["channel_enabled"]:
             threading.Thread(target=self._install_channel_quietly,
                              name="channel-install-launch", daemon=True).start()
-        self._refresh_vscode_ext_state()
 
         _repair_login_item_if_stale()
 
@@ -947,6 +960,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("board_dispatch", True))
         self._daemon.board_own_terminal_enabled = bool(
             self._settings.get("board_own_terminal", False))
+        self._daemon.board_launcher = str(
+            self._settings.get("board_launcher", "") or "")
         self._daemon.board_autostart_enabled = bool(
             self._settings.get("board_autostart", True))
         # Through the clamping setter, not a plain attribute write: a
@@ -1060,9 +1075,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         ICON_TICK_REST at rest (only a count change in `on_activity_change`
         pokes the strip at once). Nothing here touches AppKit, so nothing
         here has to hop."""
-        # Open projects only (`open_counts`): a project whose VS Code window
-        # is closed is not waiting on anybody here. Empty — no window open, or
-        # a daemon one generation behind — falls back to the whole store.
+        # Open projects only (`open_counts`): a project with no live session
+        # is not waiting on anybody here. Empty — none open, or a daemon one
+        # generation behind — falls back to the whole store.
         counts = ((board or {}).get("open_counts")
                   or (board or {}).get("counts") or {})
         raw = counts.get("backlog")
@@ -1125,7 +1140,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         for alert in alerts:
             if alert.get("kind") == "security":
                 # A security alert is about nobody's session: `post` would
-                # stamp the category and hang Open in Editor / Dismiss / Mute
+                # stamp the category and hang Open / Dismiss / Mute
                 # on it, all inert against an empty session id. A notice
                 # carries no buttons and no thread.
                 self._notifier.post_notice(
@@ -1159,7 +1174,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             return
         coro = None
         if action == notifier.ACTION_REVEAL:
-            coro = self._daemon.reveal_in_vscode(session_id)
+            coro = self._daemon.reveal_session_terminal(session_id)
         elif action == notifier.ACTION_DISMISS:
             coro = self._daemon.dismiss_notification(session_id)
         if coro is not None:
@@ -2264,7 +2279,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._daemon.limit_resume_enabled = enabled
 
     def _set_typed_reply(self, enabled: bool) -> None:
-        """Deliver replies by typing into the session's VS Code terminal, or
+        """Deliver replies by typing into the session's own terminal, or
         go back to the channel alone.
 
         `_set_board_dispatch`'s shape: save the preference, set the daemon's
@@ -2371,7 +2386,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     self._daemon._publish_board(), self._loop)
 
     def _set_board_own_terminal(self, enabled: bool) -> None:
-        """Run started cards on a terminal Dark Army itself owns, or in VS Code.
+        """Legacy toggle: `True` is the own terminal, `False` reads the same
+        (the VS Code launcher it once meant is gone).
 
         `_set_board_dispatch`'s shape: save the preference, tell the daemon.
         Plain attribute write, read by `_dispatch_card_locked` at the moment
@@ -2380,10 +2396,42 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         flag rides the board snapshot (`own_terminal_enabled`) so the panel
         can say where the next terminal will open.
         """
-        self._settings["board_own_terminal"] = enabled
-        save_preferences(updates={"board_own_terminal": enabled})
+        # Either value is the own terminal now; the tick is written true so an
+        # older build reads a consistent answer, and the launcher says so.
+        self._settings["board_own_terminal"] = True
+        self._settings["board_launcher"] = "own"
+        save_preferences(updates={"board_own_terminal": True,
+                                  "board_launcher": "own"})
         if self._daemon:
-            self._daemon.board_own_terminal_enabled = enabled
+            self._daemon.board_own_terminal_enabled = True
+            self._daemon.board_launcher = "own"
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_board_launcher(self, value: str) -> None:
+        """Choose where a started card's terminal opens: `"own"` (Dark Army's
+        panel) or `"terminal"` (a plain Terminal window). A stale `"editor"`
+        is taken as `"own"`.
+
+        `_set_board_own_terminal`'s shape: save, tell the daemon, republish.
+        Both preferences are written — `board_own_terminal` as `value ==
+        "own"` — so a downgraded build reads a consistent answer from the
+        old key. Read at the moment of a press, so it changes the next Start
+        and nothing already running.
+        """
+        if value == "editor":
+            value = "own"
+        if value not in dispatch.LAUNCHERS:
+            logger.warning("set_board_launcher: %r is not a launcher", value)
+            return
+        self._settings["board_launcher"] = value
+        self._settings["board_own_terminal"] = True
+        save_preferences(updates={"board_launcher": value,
+                                  "board_own_terminal": True})
+        if self._daemon:
+            self._daemon.board_launcher = value
+            self._daemon.board_own_terminal_enabled = True
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
@@ -2892,7 +2940,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     def _channel_change_finished(self, enabled: bool, ok: bool) -> None:
         # A PyObjC selector: an escaping exception is swallowed by the bridge,
-        # so the whole body is guarded. Same shape as _vscode_install_finished.
+        # so the whole body is guarded. Same shape as _rebuild_finished.
         try:
             self._finish_channel_change(enabled, ok)
         except Exception:
@@ -2988,77 +3036,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                         f"{_tilde(hooks.GROK_HOOKS_PATH)}. "
                         "Restart your Claude Code and Grok sessions for the hooks to take effect.",
             )
-
-    def _on_install_vscode_extension(self) -> None:
-        """(Re)install the bundled dark-army-ide extension so "Reveal in VS
-        Code" can focus the terminal tab. Runs `code --install-extension`.
-
-        On a worker, like _on_rebuild: `install_extension` allows itself 90s and the
-        `is_installed` re-check another 15, and this is the AppKit main thread — run
-        inline, a slow or hung `code` freezes the whole menu bar for as long as it
-        takes. `_vscode_installing` keeps a second click from starting a concurrent
-        --force install of the same extension; it rides down to the panel with the
-        rest of the settings, so the row can show that it is working.
-        """
-        if self._vscode_installing:
-            return
-        self._vscode_installing = True
-        self._push_panel_context()
-
-        def worker():
-            try:
-                ok, detail = vscode_extension.install_extension()
-                installed = vscode_extension.is_installed()
-            except Exception as e:  # never leave the install flag stuck on
-                logger.exception("VS Code extension install failed to run")
-                ok, detail, installed = False, str(e), False
-            callAfter(self._vscode_install_finished, ok, detail, installed)
-
-        threading.Thread(target=worker, name="vscode-ext-install-click",
-                         daemon=True).start()
-
-    def _vscode_install_finished(self, ok, detail, installed):
-        # A PyObjC selector: an escaping exception is swallowed by the bridge and
-        # would leave the install flag stuck on. Same guard as _rebuild_finished.
-        try:
-            self._vscode_installing = False
-            self._apply_vscode_ext_state(installed)
-            if ok:
-                rumps.alert(
-                    title="VS Code Extension Installed",
-                    message="The Dark Army extension was installed. Reload or reopen "
-                            "a VS Code window for it to activate.",
-                )
-            else:
-                rumps.alert(title="Could not install extension", message=detail)
-        except Exception:
-            logger.exception("Could not finish the VS Code extension install")
-
-    def _refresh_vscode_ext_state(self) -> None:
-        """Read whether the extension is installed, from a worker.
-
-        `is_installed()` shells out to `code --list-extensions` (15s timeout), so it
-        cannot run on the main thread. It also cannot be asked only once: main()
-        kicks off `ensure_installed` on its own thread just before the app is
-        constructed, so a first launch reads the state *while the install is still
-        in flight* and would report it missing for the rest of the session.
-        """
-        def worker():
-            try:
-                installed = vscode_extension.is_installed()
-            except Exception:
-                logger.debug("Could not read VS Code extension state", exc_info=True)
-                return
-            callAfter(self._apply_vscode_ext_state, installed)
-
-        threading.Thread(target=worker, name="vscode-ext-state", daemon=True).start()
-
-    def _apply_vscode_ext_state(self, installed: bool) -> None:
-        try:
-            self._settings["vscode_extension"] = bool(installed)
-            self._push_panel_context()
-        except Exception:
-            logger.debug("Could not apply VS Code extension state", exc_info=True)
 
     def _pack_profile_rows(self) -> list:
         """Rows for the panel's Install agent pack submenu. Never raises:
@@ -3256,6 +3233,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_typed_reply":            lambda app, v: app._set_typed_reply(bool(v)),
         "set_board_dispatch":         lambda app, v: app._set_board_dispatch(bool(v)),
         "set_board_own_terminal":     lambda app, v: app._set_board_own_terminal(bool(v)),
+        "set_board_launcher":         lambda app, v: app._set_board_launcher(str(v or "")),
         "set_board_autostart":        lambda app, v: app._set_board_autostart(bool(v)),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
@@ -3277,7 +3255,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "dictate_up":                 lambda app, _v: app._on_dictate_up(),
         "open_accessibility_settings": lambda app, _v: app._on_open_accessibility_settings(),
         "install_hooks":              lambda app, _v: app._on_install_hooks(),
-        "install_vscode_extension":   lambda app, _v: app._on_install_vscode_extension(),
         "install_agent_pack":         lambda app, v: app._install_agent_pack(v),
         "stop_agent_pack_sync":       lambda app, v: app._stop_agent_pack_sync(v),
         "resync_agent_packs":         lambda app, _v: app._resync_agent_packs(),
@@ -3427,7 +3404,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # `_rebuilding` used to stay a local flag, and `Rebuild &
                 # Deploy` therefore never became `Rebuilding…` — the button
                 # stayed live and silent for the whole of `build.sh --install`.
-                "vscode_installing": self._vscode_installing,
                 "rebuilding": self._rebuilding,
                 # Which model each agent runs on, for the settings window:
                 # the machine-wide table *resolved* (stored over shipped,
@@ -3568,9 +3544,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     def _open_panel_on(self, session_id: str, card: bool = False) -> None:
         """Open the panel with one agent selected, opened and unfolded.
 
-        The tap on a banner, and — with `card` — the "Dark Army: Show this session"
-        press inside VS Code, which also asks the board to scroll that
-        session's card into view. `show` rather than `toggle`: the caller named
+        The tap on a banner, and — with `card` — a press that also asks the board
+        to scroll that session's card into view. `show` rather than `toggle`: the caller named
         a session, and closing the panel is never the answer to that — a press
         landing while the panel happens to be open would otherwise hide it.
 
@@ -3643,15 +3618,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._push_panel_context(respawn=False)
 
         callAfter(run)
-
-    def on_panel_reveal(self, session_id: str) -> None:
-        """A VS Code window asked Dark Army to come forward on its terminal's session.
-
-        Arrives on the daemon's loop thread and ends in AppKit, so it hops —
-        `on_alerts`' pattern, and nothing here does anything else: waiting on
-        the main thread from a loop callback is the frozen-status-item bug.
-        """
-        callAfter(self._open_panel_on, session_id or "", True)
 
     def on_desk_token_ready(self) -> None:
         """The daemon's desk token now exists. The panel's launch push
@@ -4104,15 +4070,13 @@ def _relaunch_command() -> str:
     difference is not cosmetic. A bare exec inherits the lineage of whatever
     started the app — which, on the restart path, is a terminal inside a VS Code
     window. Processes spawned by *that* app went on to deadlock: every `code` the
-    daemon ran (the Jump raiser, the extension installer) hung forever in module
-    init and was still hanging hours later, while the identical command from any
-    other parent returned in a second. Going through LaunchServices gives the new
+    daemon ran hung forever in module init and was still hanging hours later,
+    while the identical command from any other parent returned in a second. Going through LaunchServices gives the new
     process the same clean lineage a Finder launch does, and the hang disappears.
 
     In a source checkout there is no bundle to open, so the exec is kept — that
     build is already being launched from a terminal and has the same lineage
-    either way. `vscode_reveal` no longer depends on the `code` CLI for the raise,
-    so a dev build degrades in comfort, not in function.
+    either way.
     """
     bundle = _app_bundle_path()
     if bundle:
@@ -4267,17 +4231,6 @@ def main():
         _record_hook_outcome(hooks_before, False, error=True)
         raise
     _record_hook_outcome(hooks_before, _hooks_current())
-
-    # Install/upgrade the VS Code extension off the main thread: `code` is a
-    # subprocess and the install reloads extension hosts, neither of which should
-    # block the menu bar coming up. No-op when already current. Its actual
-    # result — current, installed, skipped, failed — lands in the launch
-    # report through the callback, which pushes without respawning.
-    threading.Thread(
-        target=vscode_extension.ensure_installed,
-        kwargs={"report": _report_extension_result},
-        name="vscode-ext-install", daemon=True
-    ).start()
 
     # Hide the Dock icon so only the menu-bar strip shows. The built .app sets
     # LSUIElement in its plist, but when launched via the Python interpreter

@@ -111,6 +111,22 @@ enum SettingsMenuModel {
         ("4", 4),
     ]
 
+    /// The action the two launcher picks send; its value is one of
+    /// `launcherOptions`' strings. The menu bar's `set_board_launcher`
+    /// refuses any other.
+    static let launcherAction = "set_board_launcher"
+
+    /// The two places a started card can open, matching the daemon's
+    /// `dispatch.LAUNCHERS`. The value is what `set_board_launcher` sends.
+    static let launcherOptions: [(label: String, value: String, tooltip: String)] = [
+        ("Dark Army's panel", "own",
+         "Start runs the assistant on a terminal Dark Army opens itself, "
+            + "drawn under the session in this window."),
+        ("The Terminal app", "terminal",
+         "Start opens a new Terminal window. Dark Army cannot type into it, "
+            + "and Close works only on a window with one tab."),
+    ]
+
     /// Every checkbox action, in the order the tree emits them. Away access
     /// is only in the tree while the daemon states `remote_enabled`, and
     /// Socket link only while it also states `relay_ws_enabled`, so a
@@ -123,7 +139,6 @@ enum SettingsMenuModel {
         "set_limit_resume",
         "set_board_dispatch",
         "set_board_autostart",
-        "set_board_own_terminal",
         "set_board_close_terminal",
         "set_board_compact",
         "set_cyber_cursor",
@@ -193,8 +208,8 @@ enum SettingsMenuModel {
             action: "set_auto_compact", isOn: s.autoCompact,
             tooltip: "When a session runs out of context, type /compact into its "
                 + "terminal instead of asking you to. Needs the session to "
-                + "be in VS Code; if the compact does not land, the "
-                + "notification comes back."))
+                + "be in a terminal Dark Army can type into; if the compact does "
+                + "not land, the notification comes back."))
         out.append(toggle(
             "Resume after usage limit",
             action: "set_limit_resume", isOn: s.limitResume,
@@ -237,15 +252,23 @@ enum SettingsMenuModel {
                         + "turn. On, Dark Army starts the next one as soon as a place "
                         + "frees. Off, it waits for your press — and says so on "
                         + "the card."),
-                toggle(
-                    "Dark Army's own terminal",
-                    action: "set_board_own_terminal", isOn: s.boardOwnTerminal,
-                    tooltip: "Start runs the assistant on a terminal Dark Army "
-                        + "itself opens, drawn under the session in this window "
-                        + "and watchable from the phone — no editor window "
-                        + "needed. Off, Start opens it in the project's VS Code "
-                        + "window as before. Refine always uses VS Code. "
-                        + "Restarting or quitting Dark Army ends these sessions."),
+                submenu(
+                    "Where Start opens its terminal",
+                    id: "submenu:board-launcher",
+                    tooltip: "Where a started card's assistant runs. Dark Army's "
+                        + "panel is a terminal Dark Army itself opens, drawn "
+                        + "under the session and watchable from the phone. "
+                        + "The Terminal app is an ordinary Terminal "
+                        + "window you can move and resize; Dark Army cannot "
+                        + "type into it, so answer questions and tidy up "
+                        + "there. The choice changes the next Start and "
+                        + "nothing already running.",
+                    rows: launcherOptions.map { option in
+                        pick(option.label, action: launcherAction,
+                             value: .string(option.value),
+                             selected: s.effectiveBoardLauncher == option.value,
+                             tooltip: option.tooltip)
+                    }),
             ]))
 
         // Absent, not empty, against a menu bar that sends no table.
@@ -261,7 +284,7 @@ enum SettingsMenuModel {
             action: "set_board_close_terminal", isOn: s.boardCloseTerminal,
             tooltip: "Moving a card to Done closes that assistant's terminal tab "
                 + "outright — there is no undo. Where Dark Army cannot close it "
-                + "(an editor window on an older extension, or an assistant "
+                + "(a Terminal window with more than one tab, or an assistant "
                 + "it has no handle on), the tab is left alone."))
 
         // Compact or standard cards, one choice for the whole board
@@ -296,8 +319,7 @@ enum SettingsMenuModel {
                 toggle("Cyber cursor", action: "set_cyber_cursor", isOn: s.cyberCursor,
                        tooltip: "The Matrix-style cursor in Dark Army's own terminal: "
                            + "glyph rain on Enter, a sweep when the answer lands. "
-                           + "Off is the plain cursor. Also drives the green terminal "
-                           + "look in VS Code for enrolled projects."),
+                           + "Off is the plain cursor."),
             ]))
 
         out.append(submenu("Dictation", id: "submenu:dictation",
@@ -340,8 +362,6 @@ enum SettingsMenuModel {
         var advanced: [SettingsRow] = [
             send(s.hooksInstalled ? "Reinstall hooks" : "Install hooks",
                  action: "install_hooks"),
-            send(vscodeLabel(s), action: "install_vscode_extension",
-                 disabled: s.vscodeInstalling),
         ]
         if s.agentPack.available {
             advanced.append(send("Re-sync agent packs", action: "resync_agent_packs"))
@@ -450,9 +470,9 @@ enum SettingsMenuModel {
         + "session inside a terminal Dark Army itself opened, the helper Dark "
         + "Army runs inside each of your sessions, and any background helper. "
         + "There is no clean shutdown and no undo — open Dark Army again to "
-        + "come back.\n\nAn assistant running in a VS Code terminal is left "
-        + "alone: that tab belongs to the editor, not to Dark Army. It carries "
-        + "on without it."
+        + "come back.\n\nAn assistant you started by hand in another app's "
+        + "terminal (Terminal.app, VS Code) is left alone: that tab belongs to "
+        + "that app, not to Dark Army. It carries on without it."
 
     /// Display titles of the top-level rows, with dividers as "—". The inventory
     /// test pins this so a rebuild cannot quietly drop or reorder a row.
@@ -496,12 +516,6 @@ enum SettingsMenuModel {
         let version = settings.version
         if build.isEmpty { return version.isEmpty ? "" : "Version \(version)" }
         return version.isEmpty ? build : "\(build) — \(version)"
-    }
-
-    static func vscodeLabel(_ s: DaemonClient.Settings) -> String {
-        if s.vscodeInstalling { return "Installing extension…" }
-        return s.vscodeExtension
-            ? "Reinstall VS Code extension" : "Install VS Code extension"
     }
 
     // MARK: - Construction helpers

@@ -1,28 +1,18 @@
 """The one place that decides where a session's terminal lives.
 
-Dark Army can type into, and close, two kinds of terminal: the VS Code one the
-extension opened for a hand-started session (`vscode_reveal.py`), and the
-pty Dark Army itself opened for a board-dispatched card (`ptyhost.py`). Every
-route that reaches an input line — the answer burst, `/clear`, `/compact`,
-`/low-priority`, a card's message — and every capability flag that says it
-could (`can_type`, `can_close`, `can_low_priority`, `can_message`) asks
-**here**, and nowhere asks `vscode_reveal` for these four names directly.
-`test_session_io.py` greps for that, because the failure mode is silent: a
-missed call site leaves a Dark Army-run session publishing `can_type: false` and
-refusing in words that read like a bug in the feature.
+Dark Army can type into, and close, two kinds of terminal it owns: the pty it
+opened for a board-dispatched card (`ptyhost.py`) and, for closing only, a
+Terminal.app window it opened (`terminal_app.py`). A session a person started
+by hand elsewhere (a VS Code terminal, say) is view-only: nothing types into
+it, and nothing closes it. Every route that reaches an input line — the answer
+burst, `/clear`, `/compact`, `/low-priority`, a card's message — and every
+capability flag that says it could (`can_type`, `can_close`,
+`can_low_priority`, `can_message`) asks **here**.
 
 Four functions, four identical signatures, four identical reply shapes. The
-pty is asked first (`ptyhost.owns`, the exact-pid or descent answer), and
-everything else falls through to the extension **with the caller's own
-argument shape** — tests stub `vscode_reveal.send_text` as
-`async def _send(pid, tty, text, newline=True)` and `can_send_text` as a
-one-argument lambda, so the fall-through forwards positionally and passes
-`newline=` only when it is not the default. Every `vscode_reveal.<name>` is
-looked up at call time so a monkeypatch on that module still bites.
-
-The refinement close (`close_refinement_terminal`) is deliberately **not**
-here: it is Codex's receipt path through the editor bridge, and a refinement
-that ran on Dark Army's own pty is simply left open with its reason.
+pty is asked first (`ptyhost.owns`, the exact-pid or descent answer); a
+Terminal.app window can be closed but never typed into; anything else is
+refused in one plain sentence (`VIEW_ONLY_REFUSAL`).
 
 Every line typed into a pty waits for its words to drain before its Enter
 (`_pty_settle`): a terminal takes about 1 KB at a time, and an Enter queued
@@ -33,7 +23,32 @@ from __future__ import annotations
 import asyncio
 from typing import Awaitable, Callable, Optional
 
-from . import ptyhost, vscode_reveal
+import os
+
+from . import ptyhost, terminal_app
+
+#: Said when a verb reaches a session Dark Army does not host: it is shown,
+#: view-only, and nothing here may type into or close its terminal.
+VIEW_ONLY_REFUSAL = ("Dark Army can only type into and close terminals it "
+                     "started itself; this session is view-only.")
+
+
+def pid_alive(pid: int) -> bool:
+    """Whether a process with this pid exists. `0` — no pid recorded — is
+    read as alive; a permission error is a live process owned by somebody
+    else, which is still a live process."""
+    if pid <= 0:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
 
 #: The pause between a line's words and its Enter on Dark Army's own pty —
 #: the question burst's `QUESTION_KEY_GAP_SECONDS`, for the same reason.
@@ -89,20 +104,16 @@ def _pty_settle(handle) -> Callable[[], Awaitable[bool]]:
 
 def can_send_text(pid, tty: str = "") -> bool:
     """Could Dark Army type into this process's terminal?"""
-    if ptyhost.owns(pid) is not None:
-        return True
-    if tty:
-        return bool(vscode_reveal.can_send_text(pid, tty))
-    return bool(vscode_reveal.can_send_text(pid))
+    return ptyhost.owns(pid) is not None
 
 
 def can_close_terminal(pid, tty: str = "") -> bool:
     """Could Dark Army dispose this process's terminal?"""
     if ptyhost.owns(pid) is not None:
         return True
-    if tty:
-        return bool(vscode_reveal.can_close_terminal(pid, tty))
-    return bool(vscode_reveal.can_close_terminal(pid))
+    if terminal_app.owns(pid):
+        return True
+    return False
 
 
 async def send_text(pid, tty: str, text: str, newline: bool = True, *,
@@ -115,7 +126,7 @@ async def send_text(pid, tty: str, text: str, newline: bool = True, *,
     `still_clear`, for a session-aware caller, is asked on the pty route only,
     after the drain and the gap and right before the Enter; a False answer
     sends no Enter and replies `sent: False` with `PTY_TYPED_NOT_SENT_REFUSAL`.
-    The editor route and `newline=False` keystrokes never ask it."""
+    `newline=False` keystrokes never ask it."""
     if not text:
         return None
     handle = ptyhost.owns(pid)
@@ -126,12 +137,10 @@ async def send_text(pid, tty: str, text: str, newline: bool = True, *,
                 still_clear=still_clear)
             if isinstance(reply, dict) and reply.get("settled") is False:
                 # `error` is what `_typed_nothing_refusal` hands the person,
-                # instead of "no VS Code window owns this terminal".
+                # instead of "no terminal owns this process".
                 reply = {**reply, "error": PTY_BUSY_REFUSAL}
             return reply
-    if newline:
-        return await vscode_reveal.send_text(pid, tty, text)
-    return await vscode_reveal.send_text(pid, tty, text, newline=False)
+    return None
 
 
 async def _type_into_pty(handle, text: str, newline: bool,
@@ -167,13 +176,25 @@ async def _type_into_pty(handle, text: str, newline: bool,
     return ptyhost.send(handle, "\r", False)
 
 
-async def close_terminal(pid, tty: str) -> Optional[dict]:
+#: `close_terminal`'s "the caller has not looked up the Terminal tty yet".
+UNRESOLVED = object()
+
+
+async def close_terminal(pid, tty: str, *, terminal_tty=UNRESOLVED
+                         ) -> Optional[dict]:
     """Dispose the terminal owning `pid`. The reply carries `matched` (what
-    every caller tests) or None."""
+    every caller tests) or None; a Terminal window refused in words carries
+    `error` too. `terminal_tty` is the caller's own lookup (`""` for none)
+    so the `ps` runs once and off the loop."""
     handle = ptyhost.owns(pid)
     if handle is not None:
         return await ptyhost.close(handle)
-    return await vscode_reveal.close_terminal(pid, tty)
+    if terminal_tty is UNRESOLVED:
+        terminal_tty = await asyncio.get_running_loop().run_in_executor(
+            None, terminal_app.owns, pid)
+    if terminal_tty:
+        return await terminal_app.close(terminal_tty)
+    return None
 
 
-__all__ = ["can_send_text", "can_close_terminal", "send_text", "close_terminal"]
+__all__ = ["pid_alive", "VIEW_ONLY_REFUSAL", "can_send_text", "can_close_terminal", "send_text", "close_terminal"]

@@ -2737,9 +2737,8 @@ struct BoardCardSheet: View {
     }
 
     /// Hand the file to VS Code if it is installed, and to whatever the system
-    /// would use otherwise. Not routed through the daemon's `vscode_reveal`:
-    /// that machinery is about finding the *window that owns a session*, and
-    /// this is a document with no session in it.
+    /// would use otherwise. Not routed through the daemon: this is a
+    /// document with no session in it.
     ///
     /// It posts `.panelDidJump` on success, because this press *is* the user
     /// sending their attention to the editor, and a panel left standing in

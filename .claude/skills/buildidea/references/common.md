@@ -151,9 +151,8 @@ Pass the same rule to every helper you spawn, in the packet.
    That writes `pre-ship.patch`, `pre-ship-staged.patch`, `pre-ship-status.txt`
    and `pre-ship-head.txt`. The patches are **text-only**: `*.vsix`, images
    and zip files are excluded, because `git apply` cannot replay a binary
-   hunk (no full index line) and one dirty packaged extension would mark
-   the whole baseline unbuildable. The committed `.vsix` stays the install
-   lockfile; snapshot simply does not record a rebuild of it.
+   hunk (no full index line) and one dirty packaged binary would mark
+   the whole baseline unbuildable.
 
    A **path** list cannot express "this file, but only those hunks", so a plan
    that touches an already-dirty file — the normal case — would put the

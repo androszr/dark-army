@@ -1015,79 +1015,37 @@ def test_strip_words_idle():
     assert [name for _brand, name in mf.PROVIDER_NAMES] == ["Claude", "Grok", "Codex"]
 
 
-def _vscode_app():
-    from dark_army_menubar.app import BobCompanionApp
-    app = object.__new__(BobCompanionApp)
-    app._vscode_installing = False
-    app._settings = {"vscode_extension": False}
-    app._push_panel_context = lambda: None
-    return app
-
-
 class _NoopThread:
     def start(self):
         pass
 
 
-def test_install_click_does_not_run_code_on_the_calling_thread(monkeypatch):
-    """The click handler must hand `code` to a worker, not run it inline."""
+def test_no_vscode_install_action_or_state_is_left():
+    """The editor extension is gone: its action, its flag and its installer
+    are not on the app any more, and the settings push does not carry them."""
     from dark_army_menubar import app as app_mod
-
-    threads = []
-    monkeypatch.setattr(app_mod.threading, "Thread",
-                        lambda **kw: threads.append(kw) or _NoopThread())
-    called = []
-    monkeypatch.setattr(app_mod.vscode_extension, "install_extension",
-                        lambda: called.append("install") or (True, "ok"))
-
-    app = _vscode_app()
-    app._on_install_vscode_extension()
-
-    # Nothing ran yet — it was handed to a thread — and the flag is up so a
-    # second click cannot start a concurrent --force install.
-    assert called == []
-    assert threads and threads[0]["daemon"] is True
-    assert app._vscode_installing is True
+    assert "install_vscode_extension" not in app_mod.BobCompanionApp.PANEL_ACTIONS
+    assert not hasattr(app_mod, "vscode_extension")
+    assert not hasattr(app_mod.BobCompanionApp, "_on_install_vscode_extension")
+    assert not hasattr(app_mod.BobCompanionApp, "on_panel_reveal")
 
 
-def test_a_second_click_while_installing_does_nothing(monkeypatch):
+def test_a_stored_editor_launcher_reads_as_own_and_is_not_rewritten(monkeypatch):
     from dark_army_menubar import app as app_mod
-
-    threads = []
-    monkeypatch.setattr(app_mod.threading, "Thread",
-                        lambda **kw: threads.append(kw) or _NoopThread())
-    app = _vscode_app()
-    app._on_install_vscode_extension()
-    app._on_install_vscode_extension()
-    assert len(threads) == 1
-
-
-def test_install_finished_clears_the_flag_and_reports(monkeypatch):
-    from dark_army_menubar import app as app_mod
-    alerts = []
-    monkeypatch.setattr(app_mod.rumps, "alert",
-                        lambda *a, **k: alerts.append(k.get("title", "")))
-
-    app = _vscode_app()
-    app._vscode_installing = True
-    app._vscode_install_finished(True, "ok", True)
-
-    assert app._settings["vscode_extension"] is True
-    # Cleared: a flag left up would make the row uncallable for the session.
-    assert app._vscode_installing is False
-    assert alerts == ["VS Code Extension Installed"]
-
-
-def test_install_finished_clears_the_flag_even_on_failure(monkeypatch):
-    from dark_army_menubar import app as app_mod
-    monkeypatch.setattr(app_mod.rumps, "alert", lambda *a, **k: None)
-
-    app = _vscode_app()
-    app._vscode_installing = True
-    app._vscode_install_finished(False, "code not found", False)
-
-    assert app._settings["vscode_extension"] is False
-    assert app._vscode_installing is False
+    saved = []
+    monkeypatch.setattr(app_mod, "save_preferences",
+                        lambda *a, **k: saved.append((a, k)))
+    prefs = {"board_launcher": "editor", "board_own_terminal": False}
+    out = app_mod._reconciled_launcher(prefs)
+    assert out["board_launcher"] == "own"
+    assert prefs["board_launcher"] == "editor"      # the stored key is left alone
+    assert saved == []
+    for kept in ({"board_launcher": "terminal", "board_own_terminal": True},
+                 {"board_launcher": "terminal", "board_own_terminal": False},
+                 {"board_launcher": "", "board_own_terminal": False}):
+        assert app_mod._reconciled_launcher(kept) == kept
+    assert app_mod._launcher_value("editor") == "own"
+    assert app_mod._launcher_value(None) == ""
 
 
 # ── the status button lookup ─────────────────────────────────────────────────
@@ -2153,7 +2111,6 @@ def _context_app(**state):
     app = object.__new__(BobCompanionApp)
     app._panel = _RecordingPanel()
     app._settings = {"notification_sound": True}
-    app._vscode_installing = False
     app._rebuilding = False
     app._repo_root = None
     app._grok_limits = {}
@@ -2174,12 +2131,12 @@ def test_panel_context_carries_dictation_facts(monkeypatch):
 
 
 def test_panel_context_carries_the_in_flight_jobs():
-    """Both long jobs reach the panel, so neither button lies about being idle."""
-    app = _context_app(_rebuilding=True, _vscode_installing=True)
+    """The long job reaches the panel, so its button never lies about being idle."""
+    app = _context_app(_rebuilding=True)
     app._push_panel_context()
     settings = app._panel.contexts[-1]["settings"]
     assert settings["rebuilding"] is True
-    assert settings["vscode_installing"] is True
+    assert "vscode_installing" not in settings
     # ...and the preferences still ride along beside them.
     assert settings["notification_sound"] is True
 
