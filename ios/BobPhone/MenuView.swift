@@ -8,7 +8,7 @@ import WebKit
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
-    case usage, history, comm, scouting, checks, plans, rebuild, designSystem, review, worktrees
+    case usage, history, comm, scouting, checks, plans, rebuild, designSystem, review, worktrees, terminals, files
 
     var id: String { rawValue }
 
@@ -25,6 +25,8 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .designSystem: return "Design system"
         case .review: return "Review"
         case .worktrees: return "Worktrees"
+        case .terminals: return "Terminals"
+        case .files: return "Files"
         }
     }
 
@@ -40,6 +42,8 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .designSystem: return "square.grid.2x2"
         case .review: return "doc.text.magnifyingglass"
         case .worktrees: return "arrow.triangle.branch"
+        case .terminals: return "terminal"
+        case .files: return "doc.text.below.ecg"
         }
     }
 
@@ -50,9 +54,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// light through `lit(scoutReports:manualChecks:plans:historyWeek:)`.
     var built: Bool {
         switch self {
-        case .usage, .comm, .designSystem, .review: return true
+        case .usage, .comm, .designSystem, .review, .terminals: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
-        case .worktrees: return false
+        case .worktrees, .files: return false
         }
     }
 
@@ -67,8 +71,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     func lit(scoutReports: Bool, manualChecks: Bool = false,
              plans: Bool = false, historyWeek: Bool = false,
              rebuild: Bool = false, review: Bool = true,
-             worktrees: Bool = false) -> Bool {
+             worktrees: Bool = false, files: Bool = false) -> Bool {
         switch self {
+        case .files: return files
         case .review: return review
         case .worktrees: return worktrees
         case .scouting: return scoutReports
@@ -139,7 +144,8 @@ struct MenuView: View {
                 away: client.via == .relay,
                 awayAllowed: client.snapshot.board.rebuildAwaySupported),
             review: client.snapshot.board.reviewSupported,
-            worktrees: client.snapshot.board.worktreesSupported)
+            worktrees: client.snapshot.board.worktreesSupported,
+            files: client.snapshot.board.projectGitSupported)
         return DecryptButton(action: { open = section }) {
             VStack(spacing: 8) {
                 Image(systemName: section.symbol)
@@ -259,6 +265,18 @@ struct MenuSectionScreen: View {
         case .review:
             ReviewView(client: client)
                 .navigationTitle("review")
+        case .terminals:
+            TerminalsView(client: client)
+                .navigationTitle("terminals")
+        case .files:
+            if client.snapshot.board.projectGitSupported {
+                ProjectGitView(client: client)
+                    .navigationTitle("files")
+            } else {
+                MenuNotYet(path: "~/files",
+                           sentence: "Files open here once the Mac's Dark Army serves a project's git.")
+                    .navigationTitle("files")
+            }
         case .worktrees:
             // The list only against a Mac that serves it, Scouting's rule.
             if client.snapshot.board.worktreesSupported {

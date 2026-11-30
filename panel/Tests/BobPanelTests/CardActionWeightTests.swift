@@ -12,6 +12,29 @@ final class CardActionWeightTests: XCTestCase {
     private let verbs: [CardActionWeight.Verb] = [.refine, .start, .startHere, .done, .reviewMerge]
 
     /// Refine in Prep, START in Backlog, Done in In progress, none in Done.
+    func testFixLeadsADoneCardWhoseMergeStandsStopped() {
+        XCTAssertEqual(CardActionWeight.primary(column: "done", reviewMergeOffered: true,
+                                                fixOffered: true), .fix)
+        XCTAssertEqual(CardActionWeight.primary(column: "done", reviewMergeOffered: true),
+                       .reviewMerge)
+        XCTAssertEqual(CardActionWeight.primary(column: "backlog", fixOffered: true), .start)
+    }
+
+    func testTheMergeWordAndTheBranchLine() {
+        XCTAssertEqual(CardMerge.statusWord(mergeState: "merged"), "MERGED")
+        XCTAssertEqual(CardMerge.statusWord(mergeState: "conflict"), "CONFLICT")
+        XCTAssertEqual(CardMerge.statusWord(mergeState: "conflict", fixRunning: true), "FIXING…")
+        XCTAssertNil(CardMerge.statusWord(mergeState: ""))
+        XCTAssertFalse(CardMerge.fixOffered(mergeState: "conflict", daemonOffers: true,
+                                            fixRunning: true))
+        XCTAssertTrue(CardMerge.fixOffered(mergeState: "conflict", daemonOffers: true))
+        XCTAssertEqual(CardMerge.branchLine(branch: "", mergeState: "merged"),
+                       "On main — its branch was merged and deleted")
+        XCTAssertEqual(CardMerge.branchLine(branch: "card/ab", mergeState: ""),
+                       "Branch card/ab — not on main yet")
+        XCTAssertNil(CardMerge.branchLine(branch: "", mergeState: ""))
+    }
+
     func testTheTable() {
         XCTAssertEqual(CardActionWeight.primary(column: "prep"), .refine)
         XCTAssertEqual(CardActionWeight.primary(column: "backlog"), .start)

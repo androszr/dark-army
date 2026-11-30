@@ -283,6 +283,10 @@ final class PhoneSheetRouter: ObservableObject {
     /// must not rebuild the detent sheet under a first-responder cover, which
     /// is the UIKit crash. The keyboard observer reads it; nothing draws it.
     var terminalPresented = false
+    /// A session the Terminals screen asked to open **on its live terminal**.
+    /// Read once by that agent's screen on arrival and cleared; not
+    /// published, `terminalPresented`'s reason.
+    var terminalRequest: String?
 
     /// UIKit presents one stable item for the whole trail. Changing the
     /// subject must not dismiss the presenter and write nil into its binding.

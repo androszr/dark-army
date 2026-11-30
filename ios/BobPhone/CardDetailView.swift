@@ -776,9 +776,11 @@ struct PhoneCardDetailView: View {
         BoardCard.dependencyChoices(for: card, in: board.cards)
     }
 
-    /// The Mac's met bit in words — the three `dependency_line` uses. `met`
-    /// is never re-derived here; the column only says *why*.
+    /// The Mac's word for the row, the one `dependency_line` uses; the
+    /// fallback is for an older Mac that sends none. `met` is never
+    /// re-derived here; the column only says *why*.
     static func dependencyWord(_ dep: CardDependency) -> String {
+        if !dep.word.isEmpty { return dep.word }
         if dep.column == "done" { return "done" }
         return dep.met ? "check pending" : "not yet"
     }
@@ -904,6 +906,21 @@ struct PhoneCardDetailView: View {
         // Mac's words verbatim (`merge_line`, `CardMerge.verdictLine`) —
         // drawn only against a Mac that publishes them, amber where it
         // needs you.
+        // Where the work lives: its branch, or on main (branch kept or gone).
+        if card.column == "done", let line = CardMerge.branchLine(
+            branch: card.worktreeBranch, mergeState: card.mergeState) {
+            Text(line)
+                .font(Theme.mono(12))
+                .foregroundStyle(card.mergeState == "merged" ? Theme.phosphor : Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(line)
+        }
+        if card.mergeFixRunning {
+            Text("FIXING… — the card's assistant is settling the merge")
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.phosphor)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if board.mergeWritable, !card.mergeLine.isEmpty {
             Text(card.mergeLine)
                 .font(Theme.mono(12))
@@ -1320,7 +1337,8 @@ struct PhoneCardDetailView: View {
     private var showsMergeFix: Bool {
         cardIsLive && board.mergeWritable
             && CardMerge.fixOffered(mergeState: card.mergeState,
-                                    daemonOffers: card.mergeOffered)
+                                    daemonOffers: card.mergeOffered,
+                                    fixRunning: card.mergeFixRunning)
     }
 
     private var showsReviewRun: Bool {

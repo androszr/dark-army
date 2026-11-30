@@ -122,6 +122,20 @@ struct FleetView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
+            // The branch the picked project's own checkout is on — the Mac's
+            // project line says the same. Absent for ALL and an older Mac.
+            let branch = activeProject.isEmpty
+                ? "" : client.snapshot.agents.checkoutBranch(activeProject)
+            if !branch.isEmpty {
+                Text("branch \(branch)")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+                    .accessibilityLabel("On branch \(branch)")
+            }
             PhoneProcessHeader()
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)

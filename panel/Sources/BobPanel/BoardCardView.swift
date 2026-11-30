@@ -125,7 +125,8 @@ struct BoardCardView: View {
     }
     private var fixOffered: Bool {
         CardMerge.fixOffered(mergeState: card.mergeState,
-                             daemonOffers: card.mergeOffered)
+                             daemonOffers: card.mergeOffered,
+                             fixRunning: card.mergeFixRunning)
     }
     private var reviewOffered: Bool {
         CardMerge.reviewOffered(column: card.column, branch: card.worktreeBranch,
@@ -360,7 +361,19 @@ struct BoardCardView: View {
     @ViewBuilder
     private var lineVerb: some View {
         switch CardActionWeight.primary(column: card.column, kind: card.kind,
-                                        reviewMergeOffered: reviewMergeShown) {
+                                        reviewMergeOffered: reviewMergeShown,
+                                        fixOffered: fixOffered) {
+        case .fix:
+            lineBox(isFixArmed ? CardMerge.fixLabel(armed: true)
+                               : CardMerge.fixLabel(armed: false).uppercased(),
+                    armed: isFixArmed) {
+                if isFixArmed {
+                    state.disarm()
+                    fixMerge()
+                } else {
+                    state.armFix(card.id)
+                }
+            }
         case .start:
             if canStart { lineStartButton }
         case .reviewMerge:
@@ -390,7 +403,12 @@ struct BoardCardView: View {
                 }
             }
         default:
-            if reviewMergeRunningShown {
+            if card.mergeFixRunning {
+                Text("Fixing…")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+            } else if reviewMergeRunningShown {
                 Text(CardMerge.reviewMergeLabel(running: true, armed: false))
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
@@ -486,6 +504,9 @@ struct BoardCardView: View {
     private var lineMarks: [(text: String, color: Color)] {
         let bucket = isLive ? (agent?.bucket ?? "") : ""
         return BoardCardView.lineMarks(
+            merge: card.column == BoardColumn.done.rawValue
+                ? CardMerge.statusWord(mergeState: card.mergeState,
+                                       fixRunning: card.mergeFixRunning) : nil,
             manualCheck: card.manualCheckDue, starting: isStarting,
             queued: card.isQueued, waits: !card.dependencyLine.isEmpty,
             refused: !facts.refusal.isEmpty || !card.dispatchError.isEmpty,
@@ -496,7 +517,9 @@ struct BoardCardView: View {
             working: bucket == "running"
         ).map { word in
             switch word {
-            case "MANUAL CHECK": return (word, Theme.amber)
+            case "MANUAL CHECK", "CONFLICT", "CHECKS FAILED", "MERGE STOPPED":
+                return (word, Theme.amber)
+            case "MERGED", "FIXING…", "MERGING…": return (word, Theme.phosphor)
             case "REFUSED", "ENDED": return (word, Color.orange)
             case "NEEDS YOU": return (word, Color.red)
             case "REVIEW", "WORKING": return (word, Theme.phosphor)
@@ -508,11 +531,15 @@ struct BoardCardView: View {
     /// The marks, in the order they are drawn: whose turn it is first,
     /// then what went wrong, then what is happening, then what it waits
     /// for. Pure, so a test holds it.
-    static func lineMarks(manualCheck: Bool, starting: Bool, queued: Bool,
+    static func lineMarks(merge: String? = nil,
+                          manualCheck: Bool, starting: Bool, queued: Bool,
                           waits: Bool, refused: Bool, review: Bool = false,
                           needsYou: Bool = false, ended: Bool = false,
                           refining: Bool = false, working: Bool = false) -> [String] {
         var out: [String] = []
+        // Where a Done card's merge stands comes first: MERGED, CONFLICT,
+        // FIXING… (`CardMerge.statusWord`).
+        if let merge { out.append(merge) }
         if manualCheck { out.append("MANUAL CHECK") }
         if review { out.append("REVIEW") }
         if needsYou { out.append("NEEDS YOU") }
@@ -814,6 +841,13 @@ struct BoardCardView: View {
                 Text(card.worktreeNote)
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if card.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
+                branch: card.worktreeBranch, mergeState: card.mergeState) {
+                Text(line)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(card.mergeState == "merged" ? Theme.phosphor : Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.mergeLine.isEmpty {
@@ -1361,14 +1395,20 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.dim)
             }
             if fixOffered {
-                dimVerb(CardMerge.fixLabel(armed: isFixArmed), armed: isFixArmed) {
-                    if isFixArmed {
-                        state.disarm()
-                        fixMerge()
-                    } else {
-                        state.armFix(card.id)
+                // Fix is the Done card's outlined verb while a merge stands
+                // stopped (`CardActionWeight`), a dim word otherwise.
+                weighted(.fix, armed: isFixArmed) {
+                    Button(CardMerge.fixLabel(armed: isFixArmed)) {
+                        if isFixArmed {
+                            state.disarm()
+                            fixMerge()
+                        } else {
+                            state.armFix(card.id)
+                        }
                     }
                 }
+            } else if card.mergeFixRunning {
+                Text("Fixing…").foregroundStyle(Theme.dim)
             }
             if reviewOffered {
                 dimVerb("Review", armed: false) {
@@ -1684,7 +1724,8 @@ struct BoardCardView: View {
                                          enabled: Bool = true,
                                          @ViewBuilder _ button: () -> Content) -> some View {
         if CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind,
-                                      reviewMergeOffered: reviewMergeShown) {
+                                      reviewMergeOffered: reviewMergeShown,
+                                      fixOffered: fixOffered) {
             button()
                 .buttonStyle(AlarmOutline(filled: true))
                 .disabled(!enabled)
@@ -1728,7 +1769,8 @@ struct BoardCardView: View {
             // there used to post `.panelDidJump` and hide the panel that
             // holds the screen.
             NotificationCenter.default.post(
-                name: .panelShowSession, object: row.sessionId)
+                name: .panelShowSession, object: row.sessionId,
+                userInfo: ["terminal": true])
             return
         }
         Task { @MainActor in

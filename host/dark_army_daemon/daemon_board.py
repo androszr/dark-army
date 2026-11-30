@@ -63,6 +63,7 @@ from . import subprocess_env
 from . import trust_marks
 from . import work_record
 from . import worktree_list
+from . import project_git
 from . import workspace
 from . import worktrees
 
@@ -104,6 +105,13 @@ MISSION_CLOSE_FAILED_REFUSAL = (
     "running; try again")
 #: The `open_mission` reply detail while a live one is already there.
 MISSION_ALREADY_RUNNING = mission.ALREADY_RUNNING
+#: At most this many extra Mission Control tabs live at once.
+MAX_MISSION_TABS = 4
+#: `open_mission_tab` with every extra place taken.
+MISSION_TABS_FULL_REFUSAL = (
+    f"Mission Control already has {MAX_MISSION_TABS} extra tabs — close one first")
+#: `close_mission_tab` naming a tab the record does not hold.
+MISSION_TAB_UNKNOWN_REFUSAL = "that Mission Control tab is already closed"
 
 
 
@@ -200,18 +208,24 @@ def _crew_output_is_copied(output: bytes, path: str, root: str) -> bool:
     return True
 
 
-def _bring_crew_output_home(output: bytes, path: str, root: str) -> bool:
+def _bring_crew_output_home(output: bytes, path: str, root: str, *,
+                            resolve: bool = False) -> bool:
     """Carry the crew's output out of a card's side folder into the main
     checkout, so the folder can go without losing a report, plan or check.
     **Executor only.** Every file `argv_crew_output` names inside `path` is
     copied to the same place in `root` when nothing is there yet, and left
-    as it is when the twin there is byte-identical; a twin that **differs**
-    is never overwritten — the answer is False and nothing is removed. Once
-    every file is home, the side copies are deleted (their bytes now live in
-    the main checkout) so a non-forced `git worktree remove` no longer
-    refuses an untracked check. The same bounds as `_crew_output_is_copied`:
-    a link, an entry outside the folder, more than `_CREW_COPY_LIMIT` files
-    or anything unreadable answers False — keep."""
+    as it is when the twin there is byte-identical. A twin that **differs**
+    is never overwritten: without `resolve` the answer is False and nothing
+    is removed (the Done-time release keeps the folder). With `resolve` —
+    the person's Delete — the clash is settled without asking: the main
+    checkout's copy wins when it is as new or newer (a check answered there
+    after the folder's copy was written is the later truth), and a newer
+    side copy is kept **beside** it as `<name>.from-<folder><ext>`, so
+    nothing is lost and main is never overwritten. Once every file is home,
+    the side copies are deleted so a non-forced `git worktree remove` no
+    longer refuses an untracked check. The same bounds as
+    `_crew_output_is_copied`: a link, an entry outside the folder, more than
+    `_CREW_COPY_LIMIT` files or anything unreadable answers False — keep."""
     import shutil
     base = os.path.realpath(str(path or ""))
     home = os.path.realpath(str(root or ""))
@@ -237,29 +251,52 @@ def _bring_crew_output_home(output: bytes, path: str, root: str) -> bool:
             files.append(full)
     if not files:
         return False
+    tag = os.path.basename(base) or "card"
+
+    def same(a_path: str, b_path: str) -> bool:
+        with open(a_path, "rb") as a, open(b_path, "rb") as b:
+            return a.read() == b.read()
+
     try:
-        # Decide first, write second: one differing twin keeps everything.
-        todo = []
+        # Decide first, write second: an unsettled clash keeps everything.
+        todo = []        # (side file, where it goes)
+        checks = []      # (side file, the file that must equal it), or
+                         # (side file, None) where main's newer copy won
         for full in files:
             if os.path.islink(full):
                 return False
             twin = os.path.join(home, os.path.relpath(full, base))
             if os.path.islink(twin) or os.path.isdir(twin):
                 return False
-            if os.path.exists(twin):
-                with open(full, "rb") as a, open(twin, "rb") as b:
-                    if a.read() != b.read():
-                        return False
+            if not os.path.exists(twin):
+                todo.append((full, twin))
+                checks.append((full, twin))
                 continue
-            todo.append((full, twin))
-        for full, twin in todo:
-            os.makedirs(os.path.dirname(twin), exist_ok=True)
-            shutil.copy2(full, twin)
-        for full in files:
-            twin = os.path.join(home, os.path.relpath(full, base))
-            with open(full, "rb") as a, open(twin, "rb") as b:
-                if a.read() != b.read():
+            if same(full, twin):
+                checks.append((full, twin))
+                continue
+            if not resolve:
+                return False
+            if os.path.getmtime(twin) >= os.path.getmtime(full):
+                checks.append((full, None))
+                continue
+            stem, ext = os.path.splitext(twin)
+            beside = f"{stem}.from-{tag}{ext}"
+            n = 2
+            while os.path.exists(beside) and not same(full, beside):
+                beside = f"{stem}.from-{tag}-{n}{ext}"
+                n += 1
+                if n > 50:
                     return False
+            if not os.path.exists(beside):
+                todo.append((full, beside))
+            checks.append((full, beside))
+        for full, dest in todo:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy2(full, dest)
+        for full, dest in checks:
+            if dest is not None and not same(full, dest):
+                return False
         for full in files:
             os.unlink(full)
     except OSError:
@@ -370,6 +407,11 @@ def _plan_state(path: str) -> tuple:
 #: ask does not sit there for a day. Held in memory only — a daemon restart
 #: drops every ask, and Mission Control asks again.
 START_ASK_TTL_SECONDS = 3600.0
+
+# How long the pending-merge look waits before asking git again whether the
+# branch a queued card waits on is already part of the trunk
+# (`_consider_pending_merges`).
+MERGE_PENDING_RECHECK_SECONDS = 60.0
 #: At most this many asks at once; a ninth is refused, not queued.
 MAX_START_ASKS = 8
 START_ASK_BY = "Mission Control"
@@ -419,8 +461,41 @@ BATCH_WAITING_REFUSAL = ("this card is waiting its turn in a batch — Leave "
                          "batch first")
 BATCH_DEPENDENCY_REFUSAL = ("it waits on a card that is not finished — start "
                             "it once that one is done")
+BATCH_DEPENDENCY_MERGE_REFUSAL = (
+    "it waits on a card whose work is not merged into main yet — press "
+    "Review & merge on that card, then start it")
 BATCH_NO_PLACE_REFUSAL = ("no free place in {project} — wait for a run to "
                           "finish or raise RUN")
+#: `_stray_dependency_refusal_sync`: the prerequisite left the board but its
+#: branch still holds work the trunk does not have. `.format(title, branch)`.
+STRAY_DEPENDENCY_REFUSAL = (
+    'Not started — it waits on "{title}", whose work is still only on '
+    "{branch} and not merged into main. Merge that branch into main (or "
+    "delete the branch if its work is not wanted), then press Start.")
+
+
+def _batch_dependency_refusal(unmet) -> str:
+    """The batch refusal for unmet dependencies: the merge-specific one when
+    a prerequisite is Done but not merged, else the plain one."""
+    if any(e.get("word") == board_queue.MERGE_PENDING_WORD
+           and e.get("column_name") == "done" for e in unmet or ()):
+        return BATCH_DEPENDENCY_MERGE_REFUSAL
+    return BATCH_DEPENDENCY_REFUSAL
+
+
+def _split_unmet_titles(entries) -> tuple:
+    """`(done_waits, merge_waits)` titles of the unmet `entries`. Only a card
+    **in Done** whose branch is unmerged is a merge-wait (Review & merge is
+    offered there alone); a card on the manual-check rung says `done`."""
+    merging = [str(e.get("title") or "") for e in entries
+               if e.get("word") == board_queue.MERGE_PENDING_WORD
+               and e.get("column_name") == "done"]
+    waits = [str(e.get("title") or "") for e in entries
+             if not (e.get("word") == board_queue.MERGE_PENDING_WORD
+                     and e.get("column_name") == "done")]
+    return waits, merging
+
+
 BATCH_NOT_BOUND_REFUSAL = "Dark Army could not tell which session asked"
 BATCH_NO_BATCH_REFUSAL = "this session is not working a batch card"
 BATCH_BUSY_REFUSAL = ("this session is on more than one card — close it on "
@@ -949,6 +1024,9 @@ class BoardVerbsMixin:
             # (`docs/card-worktrees.md`, *Several finished cards merge one
             # after another*).
             "worktrees_supported": True,
+            # The Files view: one project's own git state and a file's diff
+            # (`project_git`), on demand, on both doors.
+            "project_git_supported": True,
             "merge_batch_writable": True,
             # And a seventh: this daemon carries `board_worktree_remove`, so
             # the Worktrees screen's DELETE is drawn *absent* against an
@@ -1335,13 +1413,15 @@ class BoardVerbsMixin:
             if entries:
                 out["dependencies"] = entries
                 out["dependency_line"] = _D._dependency_line(entries)
-                unmet = [e["title"] for e in entries if not e["met"]]
+                unmet, merging = _split_unmet_titles(
+                    [e for e in entries if not e["met"]])
                 # A held queued card says what it is waiting for, not how
                 # full its project is: the dependency, not the slot, is what
                 # stands between it and a terminal.
-                if unmet and str(out.get("queue_state") or "") == "queued":
+                if ((unmet or merging)
+                        and str(out.get("queue_state") or "") == "queued"):
                     out["queue_reason"] = _D._dependency_reason(
-                        unmet, bool(self.board_autostart_enabled))
+                        unmet, bool(self.board_autostart_enabled), merging)
         kids = (dependents or {}).get(str(out.get("id") or ""))
         if kids:
             out["dependents"] = [dict(k) for k in kids]
@@ -4157,6 +4237,11 @@ class BoardVerbsMixin:
         """
         self._last_batch_token = ""
         card = await self._board_call("get", card_id)
+        # A replay of a card that is no longer queued (another replay
+        # started it first) is a quiet no-op, never a refusal to write.
+        if (queued_replay and card is not None
+                and str(card.get("queue_state") or "") != "queued"):
+            return False, ""
         # A batch member still waiting its turn is refused before anything
         # else, hard, never queued: it will be bound by its own session's
         # `dark_army_next_card`, and a second session on it would be two
@@ -4262,13 +4347,22 @@ class BoardVerbsMixin:
             running_ids = self._dependency_running_ids(
                 self._agents_snapshot_cache)
             by_id = {c["id"]: c for c in all_cards if c.get("id")}
+            # A prerequisite that left the board with its work unmerged is
+            # not "met": refused in words on a press (never queued — no
+            # event says when a hand merge lands), never on the replay.
+            if not queued_replay:
+                stray = await loop.run_in_executor(
+                    None, functools.partial(
+                        self._stray_dependency_refusal_sync, card, by_id))
+                if stray:
+                    return False, stray
             unmet = await loop.run_in_executor(
                 None, functools.partial(
                     self._unmet_dependencies, card, by_id,
                     running_ids, active))
             if unmet:
                 if batch is not None:
-                    return False, BATCH_DEPENDENCY_REFUSAL
+                    return False, _batch_dependency_refusal(unmet)
                 return await self._enqueue_card(card, queued_replay,
                                                 active=active, unmet=unmet)
             held = await loop.run_in_executor(
@@ -4550,13 +4644,18 @@ class BoardVerbsMixin:
         return True, spawn_detail
 
     # --- card dependencies (docs/card-dependencies.md) ---------------------
+    # A dependency is met in Done (or finished and waiting on a manual check)
+    # **and** recording no unmerged branch: a dependent is cut from main, so it
+    # waits for the merge (`board_queue.merge_pending`); a merge done by hand
+    # is noticed by `_consider_pending_merges`' once-a-minute look.
 
     def _dependency_entries(self, card: dict, by_id: dict,
                             running_ids: Optional[set],
                             active: Optional[set], *,
                             fetch: bool = True) -> list:
         """Every dependency of `card` that still names a card, with its met
-        bit: `[{id, title, column_name, met}]` in the stored order.
+        bit and its word: `[{id, title, column_name, met, word}]` in the
+        stored order.
         Blocking where `fetch` reads the store; executor only.
 
         **The one resolver.** The gate, the drain and the decoration all
@@ -4598,6 +4697,7 @@ class BoardVerbsMixin:
                 "title": str(dep.get("title") or ""),
                 "column_name": str(dep.get("column_name") or ""),
                 "met": board_queue.dependency_met(dep, working),
+                "word": board_queue.dependency_word(dep, working),
             })
         return out
 
@@ -4730,6 +4830,74 @@ class BoardVerbsMixin:
                             "project — use its id")
             ids.append(str(named[0]["id"]))
         return board.parse_ids(ids), ""
+
+    def _stray_dependency_refusal_sync(self, card: dict, by_id: dict) -> str:
+        """The refusal for a card whose prerequisite **left the board with its
+        work unmerged**, or `""`. Blocking (it reads the plan and runs git),
+        executor only; called by a person's Start alone.
+
+        A dependency that names no card counts as met (`board_queue`), and a
+        plan's `Depends on:` title that matches no card seeds no link at all.
+        Both are right for a card that was deleted with nothing to merge and
+        wrong for one cleared off the board while its `card/<id8>-<slug>`
+        branch still holds the work — the dependent's worktree is cut from
+        the trunk and starts without it (the model-trains lane card, 30 Nov
+        2026). So, for each such reference only, look for that branch in the
+        card's own project and refuse while it is not part of the trunk:
+        an id by its `card/<id8>-` prefix, a title by its slug. No branch, or
+        one already merged, refuses nothing; a git failure refuses nothing
+        either, because no branch could be read to name.
+        """
+        root = str(card.get("root") or "")
+        if not root or not os.path.isdir(root):
+            return ""
+        linked = board.parse_ids(card.get("blocked_by"))
+        missing_ids = [dep for dep in linked if dep not in by_id]
+        missing_titles: list = []
+        plan_path = str(card.get("plan_path") or "")
+        if not linked and plan_path:
+            try:
+                refs = board_workflow.read_plan_depends_on(plan_path)
+            except Exception:  # noqa: BLE001 — an unreadable plan holds nothing
+                refs = []
+            mine = dispatch.normalise_root(root)
+            pool = [c for c in by_id.values()
+                    if str(c.get("id") or "") != str(card.get("id") or "")
+                    and dispatch.normalise_root(str(c.get("root") or "")) == mine]
+            for ref in refs[:board.MAX_BLOCKERS]:
+                text = str(ref or "").strip()[:MAX_DEPENDENCY_REF_CHARS]
+                if not text:
+                    continue
+                if any(str(c.get("id") or "") == text
+                       or str(c.get("title") or "").strip().lower() == text.lower()
+                       for c in pool):
+                    continue
+                missing_titles.append(text)
+        if not missing_ids and not missing_titles:
+            return ""
+        ok, out, _why = self._git_blocking(
+            work_record._git(root) + [
+                "for-each-ref", "--format=%(refname:short)",
+                "refs/heads/" + worktrees.BRANCH_PREFIX], root)
+        if not ok:
+            return ""
+        branches = [line.strip() for line in
+                    out.decode("utf-8", "replace").splitlines() if line.strip()]
+        prefix_len = len(worktrees.BRANCH_PREFIX) + worktrees.ID_CHARS + 1
+        wanted: list = []   # (label, branch)
+        for dep in missing_ids:
+            head = f"{worktrees.BRANCH_PREFIX}{worktrees.short_id(dep)}-"
+            wanted.extend((dep[:8], b) for b in branches if b.startswith(head))
+        for title in missing_titles:
+            tail = worktrees.slug(title)
+            wanted.extend((title, b) for b in branches
+                          if b.startswith(worktrees.BRANCH_PREFIX)
+                          and b[prefix_len:] == tail)
+        for label, branch in wanted:
+            if not self._branch_contained_sync(root, branch):
+                return STRAY_DEPENDENCY_REFUSAL.format(
+                    title=label, branch=branch)
+        return ""
 
     # --- the per-project work queue -----------------------------------
 
@@ -4865,11 +5033,11 @@ class BoardVerbsMixin:
             return False, detail
         await self._publish_board()
         if unmet:
-            titles = [str(e.get("title") or "") for e in unmet]
+            titles, merging = _split_unmet_titles(unmet)
             logger.info("queued card %s: waiting on %d unfinished card(s)",
-                        card["id"][:8], len(titles))
+                        card["id"][:8], len(titles) + len(merging))
             return False, _D._dependency_reason(
-                titles, bool(self.board_autostart_enabled))
+                titles, bool(self.board_autostart_enabled), merging)
         project = str(card.get("project") or "")
         if active is None:
             active = self._claiming_session_ids()
@@ -4951,7 +5119,7 @@ class BoardVerbsMixin:
         await self._publish_board()
         return True, detail
 
-    async def _flush_queue_dispatches(self) -> None:
+    async def _flush_queue_dispatches(self, candidates=None) -> None:
         """Start the cards the reconcile decided may go. Runs on the loop.
 
         `_flush_auto_compacts`' pattern verbatim: the decision was made on the
@@ -4967,7 +5135,8 @@ class BoardVerbsMixin:
         candidate named a second before the toggle flipped must not still be
         started a second after it.
         """
-        candidates, self._queue_candidates = self._queue_candidates, []
+        if candidates is None:
+            candidates, self._queue_candidates = self._queue_candidates, []
         if not candidates:
             return
         if not (self.board_dispatch_enabled and self.board_autostart_enabled):
@@ -5468,8 +5637,9 @@ class BoardVerbsMixin:
                         running_ids, active))
                 # A card waiting on an earlier member of this same batch is
                 # fine: the session reaches it only after that one.
-                if [e for e in unmet if e.get("id") not in earlier]:
-                    refusal = BATCH_DEPENDENCY_REFUSAL
+                outside = [e for e in unmet if e.get("id") not in earlier]
+                if outside:
+                    refusal = _batch_dependency_refusal(outside)
             if refusal:
                 skips.append((title_of(card), refusal))
             else:
@@ -5664,8 +5834,17 @@ class BoardVerbsMixin:
                     None, functools.partial(
                         self._unmet_dependencies, member, {},
                         None, active))
+                # Members of this batch share the head's branch, so an
+                # earlier member closed in Done reads merge-pending; waiting
+                # on a card of the same batch is fine, as at the press.
+                member_ids = {str(m.get("id") or "") for m in members}
+                unmet = [e for e in unmet
+                         if not (e.get("id") in member_ids
+                                 and e.get("word")
+                                 == board_queue.MERGE_PENDING_WORD
+                                 and e.get("column_name") == "done")]
                 if unmet:
-                    refusal = BATCH_DEPENDENCY_REFUSAL
+                    refusal = _batch_dependency_refusal(unmet)
             if refusal:
                 await self._board_call("update", member["id"], {
                     "dispatch_error": refusal, "batch_id": "",
@@ -6118,8 +6297,7 @@ class BoardVerbsMixin:
                 (getattr(self, "_merge_helpers", None) or {}).items()):
             if (entry or {}).get("kind") != "fix":
                 continue
-            if now - float(entry.get("since") or 0.0) \
-                    > dispatch.DISPATCH_BIND_WINDOW:
+            if not self._helper_receipt_holds(entry):
                 continue
             in_flight.append({
                 "id": f"merge-fix:{cid}",
@@ -6373,7 +6551,10 @@ class BoardVerbsMixin:
         process — is adopted into the record rather than doubled. A card's
         terminal, whatever its title, never passes: the pty name is longer
         than a card's `title[:40]` and its session wears a card stamp."""
+        extra = {str(e.get("handle") or "") for e in self._mission_extras()}
         for term in self._pty.terminals():
+            if term.handle in extra:
+                continue
             if self._is_mission_terminal(term):
                 return term
         return None
@@ -6471,53 +6652,11 @@ class BoardVerbsMixin:
                             adopted.handle)
                 return True, MISSION_ALREADY_RUNNING
 
-            root = await loop.run_in_executor(None, _find_own_checkout)
-            if not root:
-                return False, MISSION_NO_CHECKOUT_REFUSAL
-            canonical = await loop.run_in_executor(
-                None, dispatch.normalise_root, str(root))
-            enrolled = await loop.run_in_executor(
-                None, enrollment.enrolled_roots)
-            roots = {dispatch.normalise_root(r) for r in enrolled if r}
-            roots.discard("")
-            if canonical not in roots:
-                return False, MISSION_NOT_ENROLLED_REFUSAL
-            label = await loop.run_in_executor(
-                None, enrollment.enrolled_label, canonical)
-
-            brief, refusal = await loop.run_in_executor(
-                None, mission.read_brief, canonical)
-            if refusal:
-                return False, refusal
-
-            all_cards = await self._board_call("cards") or []
-            in_flight = self._launch_inflight(all_cards)
-            ok, detail = dispatch.adhoc_guard(
-                root=canonical, project=label, roots=roots,
-                in_flight=in_flight, tool="claude", now=time.time(),
-                last_attempt=self._mission_attempt or None)
+            ok, detail, spawned_at = await self._spawn_mission_terminal()
             if not ok:
                 return False, detail
-
-            executable = await loop.run_in_executor(
-                None, dispatch.resolve_executable, "claude")
-            if not executable:
-                return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
-            argv = dispatch.mission_argv(
-                executable,
-                card_prepare.agents_json(
-                    mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
-                mission.allowed_tools(canonical), mission.AGENT_NAME,
-                mission.OPENING_PROMPT, display_name=mission.NAME)
-            spawned, spawn_detail, pid = await dispatch.spawn_local(
-                canonical, argv, mission.PTY_NAME,
-                stamp=origin.stamp("mission"))
-            if not spawned:
-                return False, spawn_detail
-
+            handle, canonical, label, digest = spawned_at
             now = time.time()
-            self._mission_attempt = now
-            handle = self._pty.owns(pid) or ""
             # A prior record whose terminal has exited is replaced whole:
             # the exited terminal is left for `PtyHost.reap`.
             self._mission = {
@@ -6527,7 +6666,13 @@ class BoardVerbsMixin:
                 "opened_at": now,
                 "ended": False,
                 "ended_at": 0.0,
-                "brief_digest": mission.brief_digest(brief),
+                "brief_digest": digest,
+                # Extra tabs outlive a fresh main terminal: they are their
+                # own terminals (`open_mission_tab`).
+                "extras": list((self._mission or {}).get("extras") or []),
+                # And so does the name a person gave the main tab.
+                "main_name": mission.clean_tab_name(
+                    (self._mission or {}).get("main_name")),
             }
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
@@ -6538,6 +6683,180 @@ class BoardVerbsMixin:
             }
             logger.info("opened Mission Control in %s", canonical)
             return True, handle
+
+    async def _spawn_mission_terminal(self) -> tuple:
+        """Spawn one Mission Control terminal: `(ok, detail, spawned)` where
+        `spawned` is `(handle, root, label, brief_digest)` on success. The
+        checks `open_mission` always made — own checkout, enrolled, brief,
+        `adhoc_guard`, the executable — in one place, so an extra tab
+        (`open_mission_tab`) passes every one of them too. Caller holds
+        `_dispatch_lock`."""
+        loop = asyncio.get_running_loop()
+        root = await loop.run_in_executor(None, _find_own_checkout)
+        if not root:
+            return False, MISSION_NO_CHECKOUT_REFUSAL, None
+        canonical = await loop.run_in_executor(
+            None, dispatch.normalise_root, str(root))
+        enrolled = await loop.run_in_executor(
+            None, enrollment.enrolled_roots)
+        roots = {dispatch.normalise_root(r) for r in enrolled if r}
+        roots.discard("")
+        if canonical not in roots:
+            return False, MISSION_NOT_ENROLLED_REFUSAL, None
+        label = await loop.run_in_executor(
+            None, enrollment.enrolled_label, canonical)
+
+        brief, refusal = await loop.run_in_executor(
+            None, mission.read_brief, canonical)
+        if refusal:
+            return False, refusal, None
+
+        all_cards = await self._board_call("cards") or []
+        in_flight = self._launch_inflight(all_cards)
+        ok, detail = dispatch.adhoc_guard(
+            root=canonical, project=label, roots=roots,
+            in_flight=in_flight, tool="claude", now=time.time(),
+            last_attempt=self._mission_attempt or None)
+        if not ok:
+            return False, detail, None
+
+        executable = await loop.run_in_executor(
+            None, dispatch.resolve_executable, "claude")
+        if not executable:
+            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"), None
+        argv = dispatch.mission_argv(
+            executable,
+            card_prepare.agents_json(
+                mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
+            mission.allowed_tools(canonical), mission.AGENT_NAME,
+            mission.OPENING_PROMPT, display_name=mission.NAME)
+        spawned, spawn_detail, pid = await dispatch.spawn_local(
+            canonical, argv, mission.PTY_NAME,
+            stamp=origin.stamp("mission"))
+        if not spawned:
+            return False, spawn_detail, None
+
+        self._mission_attempt = time.time()
+        handle = self._pty.owns(pid) or ""
+        return True, "", (handle, canonical, label,
+                          mission.brief_digest(brief))
+
+    # --- extra Mission Control tabs ---------------------------------
+
+    def _mission_extras(self) -> list:
+        """The record's extra tabs, each `{id, handle, root, opened_at}` —
+        a list of dicts whatever the file said."""
+        raw = (self._mission or {}).get("extras")
+        if not isinstance(raw, list):
+            return []
+        return [dict(e) for e in raw
+                if isinstance(e, dict) and str(e.get("id") or "")]
+
+    def _set_mission_extras(self, extras: list) -> None:
+        self._mission = {**dict(self._mission or {}),
+                         "extras": [dict(e) for e in extras]}
+
+    async def open_mission_tab(self) -> tuple:
+        """Open one more Mission Control terminal beside the main one — the
+        Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
+        label minted here, never the terminal handle). Every check a fresh
+        `open_mission` makes applies (`_spawn_mission_terminal`), under
+        `_dispatch_lock`, and at most `MAX_MISSION_TABS` extras live at once
+        so a stuck press cannot fill the machine."""
+        if not self.board_dispatch_enabled:
+            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+        async with self._dispatch_lock:
+            loop = asyncio.get_running_loop()
+            if not self._pty.connected:
+                return False, MISSION_HOST_RECONNECTING_REFUSAL
+            live = [e for e in self._mission_extras()
+                    if (t := self._pty.get(str(e.get("handle") or ""))) is not None
+                    and not t.exited]
+            if len(live) >= MAX_MISSION_TABS:
+                return False, MISSION_TABS_FULL_REFUSAL
+            ok, detail, spawned = await self._spawn_mission_terminal()
+            if not ok:
+                return False, detail
+            handle, canonical, label, _digest = spawned
+            tab_id = secrets.token_hex(4)
+            now = time.time()
+            self._set_mission_extras(live + [{
+                "id": tab_id, "handle": handle, "root": canonical,
+                "opened_at": now}])
+            await loop.run_in_executor(None, self._save_mission)
+            self._adhoc_launches[secrets.token_hex(4)] = {
+                "project": label, "root": canonical, "handle": handle,
+                "at": now}
+            logger.info("opened a Mission Control tab in %s", canonical)
+            return True, tab_id
+
+    async def close_mission_tab(self, tab_id: str) -> tuple:
+        """Close one extra Mission Control tab by its id. `(ok, detail)`.
+        `end_mission`'s guards: the terminal at the recorded handle must
+        still pass `_is_mission_terminal` at the moment it fires, and the
+        record drops the tab only on a confirmed close. A tab whose terminal
+        is already gone is simply dropped."""
+        tab_id = str(tab_id or "")
+        async with self._dispatch_lock:
+            loop = asyncio.get_running_loop()
+            extras = self._mission_extras()
+            entry = next((e for e in extras if e.get("id") == tab_id), None)
+            if entry is None:
+                return False, MISSION_TAB_UNKNOWN_REFUSAL
+            handle = str(entry.get("handle") or "")
+            term = self._pty.get(handle) if handle else None
+            if term is not None and not term.exited:
+                if not self._is_mission_terminal(term):
+                    return False, MISSION_IDENTITY_REFUSAL
+                if not await self._pty.close(handle):
+                    logger.warning("Mission Control tab close unconfirmed "
+                                   "(%s); kept", handle)
+                    return False, MISSION_CLOSE_FAILED_REFUSAL
+            self._set_mission_extras(
+                [e for e in extras if e.get("id") != tab_id])
+            await loop.run_in_executor(None, self._save_mission)
+            logger.info("closed a Mission Control tab (%s)", handle)
+            return True, "closed"
+
+    async def rename_mission_tab(self, tab_id: str, name) -> tuple:
+        """Give a Comm terminal tab a person's name, or clear it back to the
+        numbered default with `""`. `tab_id` is an extra tab's id, or `""` /
+        `main` for the main terminal. `(ok, detail)`; `detail` is the name
+        as kept (`mission.clean_tab_name`). Only the record's label changes:
+        no terminal is touched, so there is no identity to re-check."""
+        tab_id = str(tab_id or "")
+        clean = mission.clean_tab_name(name)
+        async with self._dispatch_lock:
+            loop = asyncio.get_running_loop()
+            if tab_id in ("", "main"):
+                self._mission = {**dict(self._mission or {}),
+                                 "main_name": clean}
+            else:
+                extras = self._mission_extras()
+                if not any(e.get("id") == tab_id for e in extras):
+                    return False, MISSION_TAB_UNKNOWN_REFUSAL
+                self._set_mission_extras(
+                    [{**e, "name": clean} if e.get("id") == tab_id else e
+                     for e in extras])
+            await loop.run_in_executor(None, self._save_mission)
+            return True, clean
+
+    def _mission_tabs_snapshot(self) -> list:
+        """The extra tabs on the `mission` section: `{id, session_id,
+        alive}` for each whose terminal is still held. Never a handle.
+        Loop-only."""
+        out = []
+        for entry in self._mission_extras():
+            term = self._pty.get(str(entry.get("handle") or ""))
+            if term is None or term.exited:
+                continue
+            out.append({"id": str(entry["id"]),
+                        "session_id": str(term.session_id or ""),
+                        "alive": bool(self._pty.connected),
+                        "opened_at": float(entry.get("opened_at") or 0.0),
+                        # A person's name for the tab, `""` for `#2`, `#3`…
+                        "name": mission.clean_tab_name(entry.get("name"))})
+        return out
 
     async def end_mission(self) -> tuple:
         """Close Mission Control's terminal. `(ok, detail)`.
@@ -6640,6 +6959,10 @@ class BoardVerbsMixin:
             "root": str(record.get("root") or ""),
             "name": mission.NAME,
             "opened_at": float(record.get("opened_at") or 0.0),
+            # Extra tabs opened with the Comm tab's +, oldest first.
+            "tabs": self._mission_tabs_snapshot(),
+            # A person's name for the main tab, `""` for `main`.
+            "main_name": mission.clean_tab_name(record.get("main_name")),
         }
 
     def _mission_successor(self, term) -> str:
@@ -7295,6 +7618,9 @@ class BoardVerbsMixin:
         # inside one reconcile, and the walk is not free.
         active = self._claiming_session_ids()
         self._decide_queue_dispatches(cards, active=active, snapshot=snapshot)
+        self._consider_pending_merges(cards, active=active, snapshot=snapshot)
+        self._bind_merge_helpers(cards)
+        self._consider_settled_fixes(cards)
         changed |= self._bind_consults(snapshot, now)
         changed |= self._manual_due_drifted(cards, snapshot, active=active)
         changed |= self._needs_you_drifted(cards, active=active)
@@ -7584,6 +7910,14 @@ class BoardVerbsMixin:
     def _decide_queue_dispatches(self, cards: list,
                                  active: Optional[set] = None,
                                  snapshot: Optional[dict] = None) -> None:
+        """The reconcile's decision: `_queue_decision`'s list, stored for
+        `_flush_queue_dispatches`. Blocking; executor only."""
+        self._queue_candidates = self._queue_decision(
+            cards, active=active, snapshot=snapshot)
+
+    def _queue_decision(self, cards: list,
+                        active: Optional[set] = None,
+                        snapshot: Optional[dict] = None) -> list:
         """Pick at most one startable card per project. Blocking; no side effects
         beyond `_queue_candidates`.
 
@@ -7605,19 +7939,19 @@ class BoardVerbsMixin:
         makes starting it legal is re-read by `dispatch_card` at the instant it
         fires. Failure here costs the drain a pass, never the reconcile.
         """
-        self._queue_candidates = []
+        candidates: list = []
         if not (self.board_dispatch_enabled and self.board_autostart_enabled):
             # The switches remove the decision, not the queue. With the drain
             # off a card stays queued in its order and simply waits for a
             # press; nothing here needs computing for it, because the sentence
             # it wears is composed from the running count at decoration time
             # rather than remembered from this pass.
-            return
+            return candidates
         try:
             queued = [c for c in cards
                       if str(c.get("queue_state") or "") == "queued"]
             if not queued:
-                return
+                return candidates
             if active is None:
                 active = self._claiming_session_ids()
             running_ids = self._dependency_running_ids(
@@ -7643,10 +7977,11 @@ class BoardVerbsMixin:
                     rows, running,
                     self._parallel_limit_for(rows[0].get("root")))
                 if head is not None:
-                    self._queue_candidates.append(str(head["id"]))
+                    candidates.append(str(head["id"]))
         except Exception:
             logger.debug("queue decision failed", exc_info=True)
-            self._queue_candidates = []
+            return []
+        return candidates
 
     def _record_card_stages(self, card_id: str, session_id: str, *,
                             since: Optional[float] = None,
@@ -10721,6 +11056,44 @@ class BoardVerbsMixin:
                         str(card_id)[:8], exc_info=True)
             return None
 
+    def _restore_managed_ignore(self, path: str) -> bool:
+        """Executor only. When the folder's `.gitignore` differs from its
+        committed copy **only** by Dark Army's own managed ignore block (a
+        carried pack copy that stopped matching its record, then un-marked),
+        put the committed copy back so `git worktree remove` — still without
+        `--force` — can take the folder. Anything else in the file, a link,
+        or a git failure leaves it as it is and git decides. True when it
+        restored the file."""
+        rel = worktrees.IGNORE_FILE
+        target = os.path.join(path, rel)
+        try:
+            if os.path.islink(target) or not os.path.isfile(target):
+                return False
+            with open(target, "rb") as fh:
+                current = fh.read(work_record.MAX_GIT_OUTPUT_BYTES + 1)
+            if len(current) > work_record.MAX_GIT_OUTPUT_BYTES:
+                return False
+            ok, committed, _why = self._git_blocking(
+                worktrees.argv_show_committed(path, rel), path)
+            if not ok:
+                return False
+            if not worktrees.only_managed_ignore_block(
+                    current.decode("utf-8", "replace"),
+                    committed.decode("utf-8", "replace")):
+                return False
+            self._git_blocking(
+                worktrees.argv_skip_worktree(path, [rel], False), path)
+            done, _o, _why = self._git_blocking(
+                worktrees.argv_restore_committed(path, rel), path)
+            if done:
+                logger.info("%s: put back the committed .gitignore — the "
+                            "only change was Dark Army's own ignore block",
+                            path)
+            return bool(done)
+        except Exception:  # noqa: BLE001 - best effort: git still decides
+            logger.debug("could not check %s", target, exc_info=True)
+            return False
+
     #: How the setup log is opened at both write sites: never through a
     #: symbolic link planted at its name, private to the person.
     _SETUP_LOG_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
@@ -11280,6 +11653,8 @@ class BoardVerbsMixin:
                             cid[:8], path)
                 await self._publish_board()
                 return True
+            await loop.run_in_executor(
+                None, self._restore_managed_ignore, path)
             removed, _o, why = await self._run_git(
                 worktrees.argv_worktree_remove(root, path), root,
                 timeout=worktrees.WORKTREE_ADD_TIMEOUT_SECONDS)
@@ -11321,11 +11696,45 @@ class BoardVerbsMixin:
         if cid in ((getattr(self, "_merge_batch", None) or {})
                    .get("queue") or []):
             return True
-        entry = (getattr(self, "_merge_helpers", None) or {}).get(cid)
-        if entry:
-            return (time.time() - float(entry.get("since") or 0.0)
-                    <= dispatch.DISPATCH_BIND_WINDOW)
-        return False
+        return self._helper_receipt_holds(
+            (getattr(self, "_merge_helpers", None) or {}).get(cid))
+
+    @staticmethod
+    def _helper_receipt_holds(entry) -> bool:
+        """Whether a helper's spawn receipt still speaks for the folder: for
+        the bind window, and only until the helper's own session has been
+        seen there (`bound`). From then on `_session_inside` is the reading,
+        so a helper that finishes inside the window stops reading as at
+        work the moment its session ends — not two minutes after it began."""
+        if not entry or entry.get("bound"):
+            return False
+        return (time.time() - float(entry.get("since") or 0.0)
+                <= dispatch.DISPATCH_BIND_WINDOW)
+
+    def _bind_merge_helpers(self, cards) -> None:
+        """Mark each helper receipt whose card's folder now has a live
+        session in it as `bound`. A helper is only ever started with nobody
+        in the folder, so the first session seen there after the receipt is
+        the helper. **Executor** (realpaths); replaced, never mutated."""
+        held = getattr(self, "_merge_helpers", None) or {}
+        if not held:
+            return
+        try:
+            paths = {str(c.get("id") or ""): str(c.get("worktree_path") or "")
+                     for c in cards or () if isinstance(c, dict)}
+            fresh = dict(held)
+            changed = False
+            for cid, entry in held.items():
+                path = paths.get(str(cid)) or ""
+                if not self._helper_receipt_holds(entry) or not path:
+                    continue
+                if self._session_inside(path):
+                    fresh[cid] = {**entry, "bound": True}
+                    changed = True
+            if changed:
+                self._merge_helpers = fresh
+        except Exception:
+            logger.debug("binding merge helpers failed", exc_info=True)
 
     def _merge_move_refusal(self, before, dest) -> str:
         """Moving a card out of Done while its merge runs would leave a
@@ -11443,8 +11852,7 @@ class BoardVerbsMixin:
             if cid in self._consults:
                 return (merges.REVIEW_RUNNING_REFUSAL,) + out
             helper = (getattr(self, "_merge_helpers", None) or {}).get(cid)
-            if (helper and time.time() - float(helper.get("since") or 0.0)
-                    <= dispatch.DISPATCH_BIND_WINDOW) \
+            if self._helper_receipt_holds(helper) \
                     or (path and self._session_inside(path)):
                 return (merges.SESSION_INSIDE_REFUSAL,) + out
             if cid in (getattr(self, "_worktree_release_queue", None) or []) \
@@ -12275,6 +12683,8 @@ class BoardVerbsMixin:
         if done is not None:
             self._log_card_event(done, "card_merged", trunk=trunk)
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
+        # The merge may be what a queued card waits on: start it now.
+        await self._drain_queue_now()
 
     # -- Fix and Run review: an assistant in the card's folder --
 
@@ -12752,6 +13162,72 @@ class BoardVerbsMixin:
                     cid, merges.CLOSING_FINISHED_REFUSED_NOTE.format(detail))
         if changed:
             await self._publish_board()
+
+    @staticmethod
+    def _merge_fix_ready(text: str) -> bool:
+        """Whether a Fix helper's last message ends on the `## Merge ready`
+        heading its orders name (`dispatch.merge_fix_prompt`): the last
+        `## ` heading in the text, exactly. Pure."""
+        heads = [ln.strip() for ln in str(text or "").splitlines()
+                 if ln.strip().startswith("## ")]
+        return bool(heads) and heads[-1].lower() == "## merge ready"
+
+    def _ready_merge_fixers_sync(self) -> list:
+        """The Fix helpers that have finished: a live session Dark Army
+        started as `card-merge-fix`, no longer running, whose last message
+        ends on `## Merge ready`, on a card still in Done. **Executor**; off
+        the cached agents snapshot. `## Merge needs you` stays open — that
+        terminal is waiting on a person."""
+        snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
+        if not isinstance(snapshot, dict):
+            return []
+        live = self._board_live_ids(snapshot)
+        tried = getattr(self, "_merge_fix_closed", None) or set()
+        found: list = []
+        for bucket in ("waiting", "sleeping", "finished"):
+            for row in snapshot.get(bucket) or []:
+                if not isinstance(row, dict) \
+                        or row.get("origin_by") != "card-merge-fix":
+                    continue
+                sid = str(row.get("session_id") or "")
+                cid = str(row.get("origin_card") or "")
+                if not sid or not cid or sid not in live or sid in tried:
+                    continue
+                if row.get("questions") or row.get("question"):
+                    continue
+                if not self._merge_fix_ready(row.get("last_text") or ""):
+                    continue
+                found.append((sid, cid))
+        return found
+
+    async def _close_ready_merge_fixers(self) -> None:
+        """Close a Fix helper's terminal once it has said `## Merge ready`,
+        from the agents push (no thread of its own). Its open terminal was
+        the only thing keeping the card on FIXING… (`_session_inside`): once
+        it has gone, `_consider_settled_fixes` sees the main line inside the
+        branch, clears the stop and the card offers Review & merge / MERGE
+        again. The merge itself stays the person's press. Each session is
+        tried once; the close re-checks identity and refuses an open
+        permission prompt, as the reviewer's close after SHIP does."""
+        if self._board is None:
+            return
+        loop = asyncio.get_running_loop()
+        ready = await loop.run_in_executor(None, self._ready_merge_fixers_sync)
+        for sid, cid in ready:
+            card = await self._board_call("get", cid)
+            if card is None or str(card.get("column_name") or "") != "done":
+                continue
+            self._merge_fix_closed = (
+                getattr(self, "_merge_fix_closed", None) or set()) | {sid}
+            try:
+                ok, detail = await self.close_session_terminal(
+                    sid, check_stopped=False)
+            except Exception:
+                logger.debug("merge fix: closing the helper failed",
+                             exc_info=True)
+                continue
+            logger.info("card %s: its Fix helper said Merge ready; closing "
+                        "its terminal (%s)", cid[:8], "ok" if ok else detail)
 
     async def _settle_open_check_for_review_merge(self, card: dict) -> tuple:
         """The press as the person's "checked, passed". `(ok, refusal)`.
@@ -13256,6 +13732,14 @@ class BoardVerbsMixin:
                              exc_info=True)
                 offered = False
             out["review_merge_offered"] = offered and not waiting
+        # A Fix helper at work on a stopped merge: the card says FIXING…
+        # and offers neither Fix again nor a merge over the helper's head.
+        if stored in merges.FIX_STATES:
+            path = str(out.get("worktree_path") or "")
+            if self._merge_hold(cid) or bool(path and self._session_inside(path)):
+                out["merge_fix_running"] = True
+                out["merge_offered"] = False
+                out["review_merge_offered"] = False
 
     # -- Remembering the branch of a card finished before this existed --
 
@@ -13332,6 +13816,219 @@ class BoardVerbsMixin:
             await self._publish_board()
         if self._branch_backfill_queue:
             await self._flush_branch_backfill()
+
+    def _consider_pending_merges(self, cards: list,
+                                 active: Optional[set] = None,
+                                 snapshot: Optional[dict] = None) -> None:
+        """Queue a containment look at every Done card a **queued** card is
+        held by for its unmerged branch, at most once per
+        `MERGE_PENDING_RECHECK_SECONDS` each. **Executor, no git**: it only
+        fills `_merge_pending_queue` for the loop's
+        `_flush_pending_merge_checks`. A merge done by hand raises no event
+        Dark Army hears, so this is the one honest place for a bounded
+        recheck; a dependency nobody queued is waiting on is never looked at.
+        State is replaced, never mutated."""
+        try:
+            if active is None:
+                active = self._claiming_session_ids()
+            running_ids = self._dependency_running_ids(
+                snapshot if snapshot is not None
+                else self._agents_snapshot_cache)
+            by_id = {c["id"]: c for c in cards or () if c.get("id")}
+            now = time.monotonic()
+            looked = self._merge_pending_looked
+            queued_ids = {str(i.get("id")) for i in self._merge_pending_queue}
+            fresh: list = []
+            for card in cards or ():
+                if str(card.get("queue_state") or "") != "queued":
+                    continue
+                if not board.parse_ids(card.get("blocked_by")):
+                    continue
+                for entry in self._dependency_entries(
+                        card, by_id, running_ids, active, fetch=False):
+                    if entry.get("word") != board_queue.MERGE_PENDING_WORD:
+                        continue
+                    dep = by_id.get(entry["id"]) or {}
+                    did = str(dep.get("id") or "")
+                    if (not did or did in queued_ids
+                            or str(dep.get("column_name") or "") != "done"):
+                        continue
+                    if now - looked.get(did, -MERGE_PENDING_RECHECK_SECONDS
+                                        - 1.0) < MERGE_PENDING_RECHECK_SECONDS:
+                        continue
+                    root = dispatch.normalise_root(str(dep.get("root") or ""))
+                    if not root:
+                        continue
+                    queued_ids.add(did)
+                    fresh.append({
+                        "id": did, "root": root,
+                        "branch": str(dep.get("worktree_branch") or "")})
+            if fresh:
+                self._merge_pending_queue = self._merge_pending_queue + fresh
+        except Exception:
+            logger.debug("pending merge consideration failed", exc_info=True)
+
+    def _consider_settled_fixes(self, cards: list) -> None:
+        """Queue a look at every Done card whose merge stands stopped
+        (conflict, failed checks) with no Fix helper at work, at most once
+        per `MERGE_PENDING_RECHECK_SECONDS`: once the main line is inside
+        the card's branch — a Fix helper, or a person by hand, brought it in
+        and committed — the stop is settled and the card goes back to
+        offering Review & merge / MERGE instead of Fix again. **Executor, no
+        git**: it fills `_merge_pending_queue` for the loop's flush, as
+        `_consider_pending_merges` does."""
+        try:
+            now = time.monotonic()
+            looked = self._merge_pending_looked
+            queued_ids = {str(i.get("id")) for i in self._merge_pending_queue}
+            fresh: list = []
+            for card in cards or ():
+                cid = str(card.get("id") or "")
+                if (not cid or cid in queued_ids
+                        or str(card.get("column_name") or "") != "done"
+                        or str(card.get("merge_state") or "")
+                        not in merges.FIX_STATES):
+                    continue
+                branch = str(card.get("worktree_branch") or "")
+                path = str(card.get("worktree_path") or "")
+                if not branch or self._merge_hold(cid) or (
+                        path and self._session_inside(path)):
+                    continue
+                if now - looked.get(cid, -MERGE_PENDING_RECHECK_SECONDS
+                                    - 1.0) < MERGE_PENDING_RECHECK_SECONDS:
+                    continue
+                root = dispatch.normalise_root(str(card.get("root") or ""))
+                if not root:
+                    continue
+                queued_ids.add(cid)
+                fresh.append({"id": cid, "root": root, "branch": branch,
+                              "kind": "fix",
+                              "state": str(card.get("merge_state") or "")})
+            if fresh:
+                self._merge_pending_queue = self._merge_pending_queue + fresh
+        except Exception:
+            logger.debug("settled fix consideration failed", exc_info=True)
+
+    def _trunk_inside_branch_sync(self, root: str, branch: str) -> bool:
+        """Whether the trunk's tip is already part of `branch` — the main
+        line was brought into the card's branch. **Executor**; False on any
+        unreadable answer, which keeps the stop standing."""
+        if not self._git_checkout(root):
+            return False
+        trunk = self._merge_trunk_sync(root)
+        if not trunk or not branch:
+            return False
+        ok, _o, _w = self._git_blocking(
+            worktrees.argv_is_ancestor(root, f"refs/heads/{trunk}",
+                                       f"refs/heads/{branch}"), root)
+        return bool(ok)
+
+    async def _flush_pending_merge_checks(self) -> None:
+        """Run the queued containment looks as one detached task, one in
+        flight (`_flush_branch_backfill`'s shape)."""
+        if not self._merge_pending_queue:
+            return
+        task = getattr(self, "_merge_pending_task", None)
+        if task is not None and not task.done():
+            return
+        queue, self._merge_pending_queue = self._merge_pending_queue, []
+        try:
+            self._merge_pending_task = asyncio.ensure_future(
+                self._check_pending_merges(queue))
+        except RuntimeError:
+            self._merge_pending_queue = queue
+
+    def _contained_in_checkout(self, root: str, branch: str) -> bool:
+        """`_branch_contained_sync` for a root that is a git checkout, False
+        otherwise. **Executor** (the checkout test stats the disk)."""
+        return self._git_checkout(root) and self._branch_contained_sync(
+            root, branch)
+
+    async def _drain_queue_now(self) -> None:
+        """Start whatever a just-written merge released, without waiting for
+        the next agents push: decide on the executor, flush on the loop.
+        Never raises."""
+        try:
+            loop = asyncio.get_running_loop()
+            cards = await self._board_call("cards") or []
+            # Decided into a local list, never the shared field the
+            # reconcile writes, so one card is not named twice.
+            named = await loop.run_in_executor(
+                None, self._queue_decision, cards)
+            await self._flush_queue_dispatches(named)
+        except Exception:
+            logger.debug("queue drain after merge failed", exc_info=True)
+
+    async def _check_pending_merges(self, queue: list) -> None:
+        """For each queued dependency: when its branch is already part of
+        the trunk, record the card merged (`ALREADY_MERGED_NOTE`); the
+        drain releases the waiter on its next pass. Each git look is the
+        bounded `_branch_contained_sync` on the executor."""
+        changed = False
+        loop = asyncio.get_running_loop()
+        for item in queue:
+            try:
+                cid = str(item["id"])
+                self._merge_pending_looked = {
+                    **self._merge_pending_looked, cid: time.monotonic()}
+                root = dispatch.normalise_root(str(item.get("root") or ""))
+                if not root:
+                    continue
+                if item.get("kind") == "fix":
+                    branch = str(item.get("branch") or "")
+                    if item.get("state") == "checks_failed":
+                        # Failed checks leave the branch untouched, so the
+                        # main line is usually inside it already: settled
+                        # only once the branch gains a commit after the
+                        # stop. The first look notes the tip (in memory; a
+                        # restart re-notes it, which keeps the stop).
+                        tip = await self._merge_tip(
+                            root, f"refs/heads/{branch}")
+                        tips = getattr(self, "_fix_stop_tips", None) or {}
+                        if not tip or tips.get(cid, tip) == tip:
+                            if tip and cid not in tips:
+                                self._fix_stop_tips = {**tips, cid: tip}
+                            continue
+                    settled = await loop.run_in_executor(
+                        None, self._trunk_inside_branch_sync, root, branch)
+                    if not settled:
+                        continue
+                    card = await self._board_call("get", cid)
+                    if (not card
+                            or str(card.get("column_name") or "") != "done"
+                            or str(card.get("merge_state") or "")
+                            not in merges.FIX_STATES):
+                        continue
+                    result = await self._board_call("record_merge", cid, "")
+                    changed = changed or bool(result and result[0])
+                    if cid in (getattr(self, "_fix_stop_tips", None) or {}):
+                        self._fix_stop_tips = {
+                            k: v for k, v in self._fix_stop_tips.items()
+                            if k != cid}
+                    logger.info("card %s: the main line is in its branch now; "
+                                "the stopped merge is settled", cid[:8])
+                    continue
+                contained = await loop.run_in_executor(
+                    None, self._contained_in_checkout, root,
+                    str(item.get("branch") or ""))
+                if not contained:
+                    continue
+                card = await self._board_call("get", cid)
+                if (not card
+                        or str(card.get("column_name") or "") != "done"
+                        or str(card.get("worktree_branch") or "")
+                        != str(item.get("branch") or "")
+                        or str(card.get("merge_state") or "") == "merged"):
+                    continue
+                result = await self._board_call(
+                    "record_merge", cid, "merged", merges.ALREADY_MERGED_NOTE)
+                changed = changed or bool(result and result[0])
+            except Exception:
+                logger.debug("pending merge look failed for %s",
+                             item.get("id"), exc_info=True)
+        if changed:
+            await self._publish_board()
+            await self._drain_queue_now()
 
     # -- The Changes read: on demand only, never the snapshot path --
 
@@ -13578,7 +14275,7 @@ class BoardVerbsMixin:
                 dirty = len([e for e in out.split(b"\0") if e])
             else:
                 dirty, failed = -1, True
-        ahead = 0
+        ahead = behind = 0
         ahead_read = False
         tip = ""
         gone = landed = False
@@ -13592,7 +14289,7 @@ class BoardVerbsMixin:
                 ok, out, _why = self._git_blocking(
                     merges.argv_ahead_behind(root, trunk, branch), root)
                 if ok:
-                    ahead = merges.parse_ahead_behind(out)[1]
+                    behind, ahead = merges.parse_ahead_behind(out)
                     ahead_read = True
                 else:
                     failed = True
@@ -13648,6 +14345,7 @@ class BoardVerbsMixin:
             column=str(card.get("column_name") or ""), branch=branch,
             folder=self._worktree_relative(root, path), status=status,
             word=word, line=line, ahead=ahead if ahead_read else -1,
+            behind=behind if ahead_read else -1,
             uncommitted=max(dirty, 0),
             mergeable=mergeable and not merging and not queued,
             branch_tip=tip,
@@ -13706,6 +14404,146 @@ class BoardVerbsMixin:
             out.append(worktree_list.orphan_row(
                 label, worktree_list.relative_folder(entry.name)))
         return out
+
+    # -- The Files view: a project checkout's own git state, on demand --
+
+    def _project_git_root(self, root: str) -> tuple:
+        """`(canonical_root, reason)`: the enrolled project `root` names, or
+        the reason in words. Executor."""
+        wanted = dispatch.normalise_root(str(root or ""))
+        roots = {dispatch.normalise_root(r) for r in enrollment.enrolled_roots() if r}
+        if not wanted or wanted not in roots:
+            return "", project_git.NOT_ENROLLED_REASON
+        if not self._git_checkout(wanted):
+            return "", project_git.NOT_GIT_REASON
+        return wanted, ""
+
+    def _project_git_entries(self, root: str) -> tuple:
+        """`(info, entries, reason)` — the status read, the listing the diff
+        indexes. Executor."""
+        ok, out, why = self._git_blocking(
+            project_git.argv_status(root), root, truncate=True)
+        if not ok:
+            return {}, [], why or work_record.GIT_FAILED_REASON
+        info, entries = project_git.parse_status(out)
+        return info, entries, ""
+
+    def _project_git_sync(self, root: str) -> dict:
+        page = {key: None for key in project_git.PAGE_KEYS}
+        page.update({"available": False, "root": str(root or ""), "project": "",
+                     "branch": "", "detached": False, "upstream": "",
+                     "ahead": 0, "behind": 0, "operation": "", "files": [],
+                     "files_total": 0, "truncated": False, "commits": [],
+                     "stash": 0, "clean": True, "generated_at": time.time(),
+                     "reason": ""})
+        canonical, reason = self._project_git_root(root)
+        if reason:
+            page["reason"] = reason
+            return page
+        lock = self.__dict__.setdefault("_project_git_lock", threading.Lock())
+        with lock:
+            info, entries, reason = self._project_git_entries(canonical)
+            if reason:
+                page["reason"] = reason
+                return page
+            page.update(info)
+            page["root"] = canonical
+            page["project"] = os.path.basename(canonical)
+            ok, out, _why = self._git_blocking(
+                project_git.argv_numstat(canonical), canonical, truncate=True)
+            counts = project_git.parse_numstat(out) if ok else {}
+            files = []
+            for i, entry in enumerate(entries[:project_git.MAX_FILES]):
+                added, removed = counts.get(entry["path"], (0, 0))
+                files.append({**entry, "index": i, "added": added,
+                              "removed": removed})
+            page["files"] = files
+            page["files_total"] = len(entries)
+            page["truncated"] = len(entries) > project_git.MAX_FILES
+            page["clean"] = not entries
+            ok, out, _why = self._git_blocking(
+                project_git.argv_log(canonical), canonical, truncate=True)
+            page["commits"] = project_git.parse_log(out) if ok else []
+            ok, out, _why = self._git_blocking(
+                project_git.argv_stash(canonical), canonical, truncate=True)
+            page["stash"] = (len([line for line in out.decode(
+                "utf-8", "replace").splitlines() if line.strip()])
+                if ok else 0)
+            ok, out, _why = self._git_blocking(
+                project_git.argv_operation(canonical), canonical)
+            if ok:
+                for name, line in zip(project_git.OPERATIONS,
+                                      out.decode("utf-8", "replace").splitlines()):
+                    where = line if os.path.isabs(line) else os.path.join(
+                        canonical, line)
+                    if os.path.exists(where):
+                        page["operation"] = name
+                        break
+            page["available"] = True
+        return page
+
+    def _project_git_diff_sync(self, root: str, index: int) -> dict:
+        body = {"available": False, "index": int(index), "path": "",
+                "text": "", "truncated": False, "reason": ""}
+        canonical, reason = self._project_git_root(root)
+        if reason:
+            body["reason"] = reason
+            return body
+        lock = self.__dict__.setdefault("_project_git_lock", threading.Lock())
+        with lock:
+            _info, entries, reason = self._project_git_entries(canonical)
+            if reason:
+                body["reason"] = reason
+                return body
+            if not (0 <= int(index) < min(len(entries), project_git.MAX_FILES)):
+                body["reason"] = project_git.NO_SUCH_FILE_REASON
+                return body
+            entry = entries[int(index)]
+            rel = str(entry["path"])
+            body["path"] = rel
+            real_root = os.path.realpath(canonical)
+            target = os.path.realpath(os.path.join(real_root, rel))
+            if not workspace._contains(real_root, target):
+                body["reason"] = "That file is outside the project."
+                return body
+            if entry["word"] == "untracked":
+                if os.path.islink(target) or not os.path.isfile(target):
+                    body["reason"] = "This is not a plain file."
+                    return body
+                try:
+                    with open(target, "rb") as handle:
+                        data = handle.read(project_git.MAX_UNTRACKED_BYTES + 1)
+                except OSError as exc:
+                    body["reason"] = f"Could not read it: {exc.strerror or exc}"
+                    return body
+                text, truncated, binary = project_git.untracked_text(data)
+                if binary:
+                    body["reason"] = project_git.BINARY_REASON
+                    return body
+                body.update({"available": True, "text": text,
+                             "truncated": truncated})
+                return body
+            ok, out, why = self._git_blocking(
+                project_git.argv_file_diff(canonical, rel), canonical,
+                truncate=True)
+            if not ok and not out:
+                body["reason"] = why or work_record.GIT_FAILED_REASON
+                return body
+            text, truncated = work_record.clamp_diff(out)
+            body.update({"available": True, "text": text,
+                         "truncated": truncated})
+            return body
+
+    async def project_git_report(self, root: str) -> dict:
+        """One project's git page for the Files view. On demand only."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._project_git_sync, root)
+
+    async def project_git_diff(self, root: str, index: int) -> dict:
+        """One changed file's diff, by the listing's index."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None, self._project_git_diff_sync, root, int(index))
 
     async def worktrees_report(self) -> dict:
         """Concurrent reads share one in-flight read, so repeated requests
@@ -13989,13 +14827,16 @@ class BoardVerbsMixin:
                         and not await loop.run_in_executor(
                             None, _crew_output_is_copied, crew, path, root)
                         and not await loop.run_in_executor(
-                            None, _bring_crew_output_home, crew, path, root)):
+                            None, functools.partial(
+                                _bring_crew_output_home, crew, path, root,
+                                resolve=True))):
             return merges.REMOVE_CREW_REFUSAL
         unmarked = await loop.run_in_executor(
             None, self._unskip_edited_pack_copies, root, path,
             self._pack_card_id(path))
         if unmarked is None:
             return merges.REMOVE_CREW_REFUSAL
+        await loop.run_in_executor(None, self._restore_managed_ignore, path)
         # The last look, immediately before the remove.
         if card:
             verdict = await self._release_still_safe(cid, path, False)

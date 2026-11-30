@@ -13,9 +13,9 @@ enum PanelMetrics {
     /// 520 puts them back to ~297pt.
     static let width: CGFloat = 520
 
-    /// Docked-only identity row above the tallies: face, wordmark, lock, `⋯`,
-    /// and the 2pt rule.
-    static let brandBar: CGFloat = 34
+    /// The top bar, drawn in the window's title row: 30pt of controls,
+    /// centred on the traffic lights, and the 2pt rule.
+    static let brandBar: CGFloat = 32
     /// One line of 11pt mono chips with 3pt of vertical padding and air
     /// either side. A constant: overflow is answered by scrolling sideways,
     /// never by the row growing. Nothing here may measure the window.
@@ -231,9 +231,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         panel = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: PanelMetrics.width, height: 160),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable,
+                        .fullSizeContentView],
             backing: .buffered, defer: false)
         panel.title = "Dark Army"
+        // One row, not two: the title row is see-through and says nothing,
+        // and the brand bar is drawn in it under the traffic lights. The
+        // title stays set for the Dock, the Window menu and Mission Control.
+        panel.titlebarAppearsTransparent = true
+        panel.titleVisibility = .hidden
+        panel.titlebarSeparatorStyle = .none
         panel.identifier = NSUserInterfaceItemIdentifier("bob-panel")
         panel.contentView = host
         panel.delegate = self

@@ -43,7 +43,7 @@ is ever started that nobody pressed Start on.
 
 `board_queue.dependency_met(dep, working)`: a dependency is met when it names
 **no card** (deleted, or cleared from Done — met and not drawn), when it is in
-**Done** (whatever its review state), or when **the run that flagged a manual
+**Done** (whatever its review state) **and records no unmerged branch**, or when **the run that flagged a manual
 check is still its run and has stopped**: `manual_steps` set, the card still In
 progress, not `dispatching`, bound to the session that flagged it
 (`manual_session_id`, v29, written by `flag_manual` alone and emptied by
@@ -54,6 +54,51 @@ reset to Backlog after a failed check, or re-started for rework on a new
 session, is not finished. Before the first agents snapshot after a restart
 (`_dependency_running_ids` answers None) a bound session counts as working, so
 a press in that window waits.
+
+**Done is not merged.** A started card works on its own branch and the
+dependent's worktree is cut from main, so a Done card whose work is still only
+on its branch is not what the dependent needs (the model-trains card that
+started on a tree without the north stretch it waited for). Both rungs (Done,
+and the manual-check one) therefore also require `not
+board_queue.merge_pending(dep)`: `worktree_branch` non-empty and `merge_state`
+not `merged` means **merge pending**. Two store columns, no git on the snapshot
+path. A card that ran in the main checkout records no branch and keeps the old
+reading; a landed merge writes `merged` (and may empty the branch); a card
+reopened from Done clears `merge_state` but keeps the branch name, so the
+column is tested first and it reads `not yet`.
+
+**A prerequisite that left the board.** A dependency naming no card is met
+for the queue, but a person's Start first asks
+`_stray_dependency_refusal_sync` (executor, bounded git, never on a queued
+replay): for a `blocked_by` id with no card, or a plan `Depends on:` title
+matching none, it looks for that card's own branch (`card/<id8>-…` or the
+title's slug); a branch that exists and is not contained in the trunk refuses
+the Start with `STRAY_DEPENDENCY_REFUSAL`. A deleted card whose branch never
+landed is not a finished prerequisite.
+
+**The word.** `board_queue.dependency_word` is the one place a row's word is
+chosen — `done`, `check pending`, `merge pending`, `not yet` — published as
+`word` on every `dependencies[]` entry beside `met`; `"merge pending"` is spelt
+in `board_queue.py` alone.
+
+**The look.** A merge done by hand raises no event Dark Army hears, so while a
+*queued* card is held by a merge-pending dependency in Done, `_reconcile_board`
+(executor, no git) calls `_consider_pending_merges`, which queues that
+dependency for a containment look at most once per
+`MERGE_PENDING_RECHECK_SECONDS` (60). The loop's `_flush_pending_merge_checks`
+runs one detached task, one in flight; each look is the bounded
+`_branch_contained_sync` (the MERGE gate's own check) on the executor, and a
+contained branch is recorded `merged` with `merges.ALREADY_MERGED_NOTE`, one
+`_publish_board()` after. A dependency nobody queued is waiting on is never
+looked at; a branch whose ref is gone reads "not contained" and stays pending
+(fail-safe). A landed MERGE needs no look: its own `record_merge` write is the
+news, and it (like a look that records `merged`) drains the queue at once
+(`_drain_queue_now`) rather than waiting for the next agents push. Only a
+dependency **in Done** is a merge-wait in the sentence (Review & merge is
+offered there alone); a manual-check prerequisite with a branch still holds but
+the sentence says `done`. A batch member waiting on an earlier member of the
+same batch is never held by the shared branch, and a batch refusal for a
+Done-but-unmerged prerequisite names the merge.
 
 `daemon_board._dependency_entries` is the one resolver, called by the gate, the
 drain and the snapshot decoration with the same `running_ids` / `active` pair;
@@ -91,17 +136,20 @@ no `queue_state`. `start_project` queues a held card and counts it as queued.
 Module-level in `host/dark_army_daemon/daemon.py`, drawn verbatim by both
 clients:
 
-- `_dependency_reason(titles, autostart)` — `Queued — Dark Army will start it
-  once "X" is done` / `… once "X" and "Y" are done`; `Queued — press Start once
-  "X" is done` with the drain off. It rides `queue_reason` on a held queued card
+- `_dependency_reason(titles, autostart, merge_titles=())` — `Queued — Dark
+  Army will start it once "X" is done` / `… once "X" and "Y" are done`; `Queued
+  — press Start once "X" is done` with the drain off; a merge-wait says `… once
+  "X" is merged into main (press Review & merge on that card)` (`those cards`
+  for several), mixed `… once "A" is done and "B" is merged into main (…)`. It rides `queue_reason` on a held queued card
   (decoration) and is the press's reply; it shares no prefix with the plan gate
   or the stale-copy refusal and equals none of `_queue_reason`'s strings.
 - `_dependency_line(entries)` — `Waits on: "X" (done) · "Y" (check pending) ·
-  "Z" (not yet)`.
+  "Z" (not yet) · "W" (merge pending)`, each word the entry's `word` (the old
+  column / met rule where an entry has none).
 - `_dependents_line(titles)` — `Unblocks: "A" · "B"`.
 
 The snapshot publishes, per card, `dependencies` (`[{id, title, column_name,
-met}]`), `dependents` (`[{id, title}]`, Done cards left out), `dependency_line`
+met, word}]`), `dependents` (`[{id, title}]`, Done cards left out), `dependency_line`
 and `dependents_line` — **all four absent where empty**, `work_record`'s rule.
 A met flip is a column write or a `manual_check_due` flip, both already news
 (`_manual_due_drifted`), so nothing joins `_CLOCK_FIELDS`.
@@ -110,7 +158,9 @@ A met flip is a column write or a `manual_check_due` flip, both already news
 ## The two clients
 
 - **Mac.** `BoardCard` decodes `blocked_by`, `dependencies`, `dependents` and
-  the two lines tolerantly (`panel/Sources/BobPanel/BoardModels.swift`); the
+  the two lines tolerantly (`panel/Sources/BobPanel/BoardModels.swift`;
+  `CardDependency.word` decodes `""` from an older daemon and
+  `DependencyEditor.word` then falls back to the column / met reading); the
   tile draws both lines under the queued line (`BoardCardView.swift`); the card
   window's `WAITS ON` section (`CardSections.Section.dependencies`, pinned
   beside QUEUED in every stage's order) lists each dependency with its word and
@@ -125,7 +175,9 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   sentence (`BoardView.swift`); `WAITS ON` rows with ✕ and the Add picker under
   EDIT CARD (`CardDetailView.swift`), drawn only where `dependencies_supported`,
   written through `PhoneActions.boardUpdate` with `expected_revision`.
-  `PipelineView.swift` draws `queue_reason` verbatim already.
+  `PipelineView.swift` draws `queue_reason` verbatim already. `CardDependency
+  .word` decodes the same way and `CardDetailView.dependencyWord` prefers it,
+  falling back for an older Mac.
 
 ## Filing: the plan header and the tool argument
 

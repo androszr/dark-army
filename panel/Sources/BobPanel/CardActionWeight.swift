@@ -14,23 +14,30 @@ import Foundation
 /// never primary. Foundation only, column ids as the daemon's plain strings,
 /// so the phone compiles the same block with no panel column type in reach.
 enum CardActionWeight {
-    enum Verb: String { case refine, start, startHere, done, reviewMerge }
+    enum Verb: String { case refine, start, startHere, done, reviewMerge, fix }
 
     /// The one verb a column outlines. `nil` for done (unless the card
     /// offers Review & merge) and any id the daemon does not speak.
+    /// Done: Fix where a merge stands stopped and no Fix helper is at work
+    /// (the next step), else Review & merge where offered.
     static func primary(column: String, kind: String = "",
-                        reviewMergeOffered: Bool = false) -> Verb? {
+                        reviewMergeOffered: Bool = false,
+                        fixOffered: Bool = false) -> Verb? {
         switch column {
         case "prep": return kind == "scout" ? .start : .refine
         case "backlog": return .start
         case "in_progress": return .done
-        case "done": return reviewMergeOffered ? .reviewMerge : nil
+        case "done":
+            if fixOffered { return .fix }
+            return reviewMergeOffered ? .reviewMerge : nil
         default: return nil
         }
     }
 
     static func isPrimary(_ verb: Verb, column: String, kind: String = "",
-                          reviewMergeOffered: Bool = false) -> Bool {
-        primary(column: column, kind: kind, reviewMergeOffered: reviewMergeOffered) == verb
+                          reviewMergeOffered: Bool = false,
+                          fixOffered: Bool = false) -> Bool {
+        primary(column: column, kind: kind, reviewMergeOffered: reviewMergeOffered,
+                fixOffered: fixOffered) == verb
     }
 }

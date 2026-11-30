@@ -177,10 +177,15 @@ struct ProjectFactsLine: Equatable {
     var branch: String?
     var running: Int
     var lastActive: String?
+    /// True when `branch` is the project checkout's own branch (the daemon's
+    /// `project_facts.branch`), drawn as `branch <name>`; false for the
+    /// older fallback, the first live session's branch, drawn bare.
+    var checkout = false
 
     static func compose(branches: [String], running: Int,
                         facts: ProjectFacts?, now: Double) -> ProjectFactsLine {
-        let branch = branches.first { !$0.isEmpty }
+        let own = facts?.branch ?? ""
+        let branch = own.isEmpty ? branches.first { !$0.isEmpty } : own
         let lastActive: String?
         if running > 0 {
             lastActive = "now"
@@ -190,7 +195,7 @@ struct ProjectFactsLine: Equatable {
             lastActive = nil
         }
         return ProjectFactsLine(branch: branch, running: running,
-                                lastActive: lastActive)
+                                lastActive: lastActive, checkout: !own.isEmpty)
     }
 
     /// Branch, "N running", last-active — omitted segments dropped. The
@@ -198,11 +203,9 @@ struct ProjectFactsLine: Equatable {
     var segments: [String] {
         var parts: [String] = []
         if let branch {
-            if branch.count > Self.maxBranchChars {
-                parts.append(String(branch.prefix(Self.maxBranchChars)) + "…")
-            } else {
-                parts.append(branch)
-            }
+            let shown = branch.count > Self.maxBranchChars
+                ? String(branch.prefix(Self.maxBranchChars)) + "…" : branch
+            parts.append(checkout ? "branch \(shown)" : shown)
         }
         parts.append("\(running) running")
         if let lastActive {

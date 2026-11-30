@@ -170,6 +170,44 @@ struct TerminalScreen: Equatable {
 }
 
 
+/// Mission Control's extra terminals — the Comm tab's **+** — as the
+/// `mission.tabs` list publishes them: an id the daemon minted (never a
+/// terminal handle), the session running in it and whether it is held.
+/// Its rules are `MissionTabRules` (`MissionTabs.swift`).
+struct MissionTab: Decodable, Equatable, Identifiable {
+    var id = ""
+    var sessionId = ""
+    var alive = false
+    var openedAt: Double = 0
+    /// A person's name for the tab (the Mac's right-click Rename), `""`
+    /// for the numbered default; `""` from an older Mac.
+    var name = ""
+
+    enum CodingKeys: String, CodingKey {
+        case id, alive, name
+        case sessionId = "session_id"
+        case openedAt = "opened_at"
+    }
+
+    init(id: String = "", sessionId: String = "", alive: Bool = false,
+         openedAt: Double = 0, name: String = "") {
+        self.id = id
+        self.sessionId = sessionId
+        self.alive = alive
+        self.openedAt = openedAt
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
+        sessionId = (try? c.decodeIfPresent(String.self, forKey: .sessionId)) ?? ""
+        alive = (try? c.decodeIfPresent(Bool.self, forKey: .alive)) ?? false
+        openedAt = (try? c.decodeIfPresent(Double.self, forKey: .openedAt)) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+    }
+}
+
 /// The `mission` section of `/api/state`: whether Mission Control — the one
 /// standing, read-only chief-of-staff session — is alive, which session it
 /// is and where it lives (`BobDaemon.mission_snapshot`). `available` is
@@ -184,11 +222,18 @@ struct MissionSection: Decodable, Equatable {
     var root = ""
     var name = ""
     var openedAt: Double = 0
+    /// The extra terminals opened with the Comm tab's +, oldest first
+    /// (`MissionTabs.swift`); `[]` from an older Mac.
+    var tabs: [MissionTab] = []
+    /// A person's name for the main tab, `""` for `main`; `""` from an
+    /// older Mac.
+    var mainName = ""
 
     enum CodingKeys: String, CodingKey {
-        case available, alive, exited, root, name
+        case available, alive, exited, root, name, tabs
         case sessionId = "session_id"
         case openedAt = "opened_at"
+        case mainName = "main_name"
     }
 
     init(available: Bool = false, alive: Bool = false, exited: Bool = false,
@@ -212,6 +257,8 @@ struct MissionSection: Decodable, Equatable {
         root = c.value(.root, "")
         name = c.value(.name, "")
         openedAt = c.value(.openedAt, 0)
+        tabs = (try? c.decodeIfPresent([MissionTab].self, forKey: .tabs)) ?? []
+        mainName = c.value(.mainName, "")
     }
 }
 

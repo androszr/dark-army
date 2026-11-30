@@ -34,8 +34,38 @@ enum CardMerge {
 
     /// Fix: only where a merge stopped on a conflict or failed checks, and
     /// the daemon would still take the card (`daemonOffers`).
-    static func fixOffered(mergeState: String, daemonOffers: Bool) -> Bool {
-        daemonOffers && fixStates.contains(mergeState)
+    static func fixOffered(mergeState: String, daemonOffers: Bool,
+                           fixRunning: Bool = false) -> Bool {
+        daemonOffers && fixStates.contains(mergeState) && !fixRunning
+    }
+
+    /// The merge's state as one word on the card's line — `nil` where
+    /// nothing has happened. A Fix helper at work reads `FIXING…`, never a
+    /// second Fix.
+    static func statusWord(mergeState: String, fixRunning: Bool = false) -> String? {
+        if fixRunning { return "FIXING…" }
+        switch mergeState {
+        case "merged": return "MERGED"
+        case "merging": return "MERGING…"
+        case "queued": return "MERGE QUEUED"
+        case "conflict": return "CONFLICT"
+        case "checks_failed": return "CHECKS FAILED"
+        case "blocked": return "MERGE STOPPED"
+        default: return nil
+        }
+    }
+
+    /// Where the card's work lives, for the opened card: its branch while it
+    /// is not on main, or that it is on main (and whether the branch is
+    /// still kept). `nil` for a card that never had a branch.
+    static func branchLine(branch: String, mergeState: String) -> String? {
+        if mergeState == "merged" {
+            return branch.isEmpty
+                ? "On main — its branch was merged and deleted"
+                : "On main — merged; branch \(branch) is still kept"
+        }
+        if !branch.isEmpty { return "Branch \(branch) — not on main yet" }
+        return nil
     }
 
     /// Run review: a Done card with a recorded branch, no review running,

@@ -1,0 +1,144 @@
+"""A prerequisite that left the board with its work unmerged holds Start.
+
+`daemon_board._stray_dependency_refusal_sync` over a real `BoardStore` and a
+real git repository: a card whose `blocked_by` names a card that is gone, or
+whose plan's `Depends on:` names a title no card carries, is refused while a
+`card/<id8>-<slug>` branch for that prerequisite is not part of main (the
+model-trains lane card of 30 Nov 2026, started on a tree without the street
+it waited on). No branch, or a merged one, refuses nothing.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+
+import pytest
+
+from dark_army_daemon import daemon_board, merges
+from dark_army_daemon.board import BoardStore
+from dark_army_daemon.daemon import BobDaemon
+
+GONE_TITLE = "Run the station street on to the board edge"
+GONE_BRANCH = "card/d486aed7-run-the-station-street-on-to-the-board-e"
+
+
+@pytest.fixture
+def daemon(tmp_path):
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    d._board = store
+    try:
+        yield d, store
+    finally:
+        store.close()
+
+
+def _git(root, *args) -> str:
+    done = subprocess.run(["git", *args], cwd=str(root), stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=merges.merge_env())
+    assert done.returncode == 0, done.stderr
+    return done.stdout.decode()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "user.email", "t@example.com")
+    _git(root, "config", "user.name", "t")
+    (root / "a.txt").write_text("one\n")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "first")
+    return os.path.realpath(root)
+
+
+def _branch_with_work(root, name):
+    _git(root, "checkout", "-q", "-b", name)
+    with open(os.path.join(root, "street.txt"), "w") as handle:
+        handle.write("north leg\n")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "north leg")
+    _git(root, "checkout", "-q", "main")
+
+
+def _plan(tmp_path, depends_on):
+    path = tmp_path / "plan.md"
+    path.write_text("# Lane\n\n- **Date:** 2026-11-29\n"
+                    f"- **Depends on:** {depends_on}\n\n## What this does\n\nA lane.\n")
+    return str(path)
+
+
+def _card(store, root, **kw):
+    fields = {"title": "Add a lane", "project": "proj", "root": root,
+              "prompt": "go", "tool": "claude", "column_name": "backlog"}
+    fields.update(kw)
+    card, detail = store.create(fields)
+    assert card is not None, detail
+    time.sleep(0.002)
+    return card
+
+
+def _refusal(d, store, card, plan_path=""):
+    # `plan_path` is the store's single-writer `attach_plan` column; the
+    # check only reads it, so the row is handed over with it set.
+    by_id = {c["id"]: c for c in store.cards()}
+    row = dict(store.get(card["id"]))
+    if plan_path:
+        row["plan_path"] = plan_path
+    return d._stray_dependency_refusal_sync(row, by_id)
+
+
+def test_a_plan_title_with_no_card_and_an_unmerged_branch_refuses(
+        daemon, repo, tmp_path):
+    d, store = daemon
+    _branch_with_work(repo, GONE_BRANCH)
+    card = _card(store, repo)
+    refusal = _refusal(d, store, card, _plan(tmp_path, GONE_TITLE))
+    assert refusal == daemon_board.STRAY_DEPENDENCY_REFUSAL.format(
+        title=GONE_TITLE, branch=GONE_BRANCH)
+
+
+def test_a_merged_branch_refuses_nothing(daemon, repo, tmp_path):
+    d, store = daemon
+    _branch_with_work(repo, GONE_BRANCH)
+    _git(repo, "merge", "-q", "--no-edit", GONE_BRANCH)
+    card = _card(store, repo)
+    assert _refusal(d, store, card, _plan(tmp_path, GONE_TITLE)) == ""
+
+
+def test_no_branch_refuses_nothing(daemon, repo, tmp_path):
+    d, store = daemon
+    card = _card(store, repo)
+    assert _refusal(d, store, card, _plan(tmp_path, GONE_TITLE)) == ""
+
+
+def test_a_plan_title_still_on_the_board_is_the_queue_gates_business(
+        daemon, repo, tmp_path):
+    d, store = daemon
+    _branch_with_work(repo, GONE_BRANCH)
+    _card(store, repo, title=GONE_TITLE)
+    card = _card(store, repo)
+    assert _refusal(d, store, card, _plan(tmp_path, GONE_TITLE)) == ""
+
+
+def test_a_linked_id_whose_card_is_gone_is_found_by_its_branch(daemon, repo):
+    d, store = daemon
+    gone = _card(store, repo, title=GONE_TITLE, column_name="done")
+    _branch_with_work(repo, f"card/{gone['id'][:8]}-whatever-it-was-called")
+    card = _card(store, repo, blocked_by=gone["id"])
+    store.delete(gone["id"])
+    refusal = _refusal(d, store, card)
+    assert refusal.startswith("Not started")
+    assert gone["id"][:8] in refusal
+
+
+def test_a_linked_card_still_present_refuses_nothing(daemon, repo):
+    d, store = daemon
+    dep = _card(store, repo, title=GONE_TITLE, column_name="done")
+    _branch_with_work(repo, f"card/{dep['id'][:8]}-run-the-station")
+    card = _card(store, repo, blocked_by=dep["id"])
+    assert _refusal(d, store, card) == ""

@@ -608,11 +608,13 @@ async def test_a_card_moving_to_done_closes_a_running_terminal_window(
     ok, detail = await d._close_session_terminal("s1", check_stopped=False)
     assert ok, detail
     assert closed == ["/dev/ttys007"]
-    # And the board's own callers pass exactly that.
+    # And the board's own callers pass exactly that: the wrap-up for Done,
+    # the reviewer's close after SHIP and the Fix helper's close once it
+    # says Merge ready (`_close_ready_merge_fixers`).
     import inspect
     from dark_army_daemon import daemon_board
     src = inspect.getsource(daemon_board)
-    assert src.count("check_stopped=False") == 2
+    assert src.count("check_stopped=False") == 3
 
 
 @pytest.mark.asyncio

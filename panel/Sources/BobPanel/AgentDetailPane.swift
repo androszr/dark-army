@@ -50,6 +50,10 @@ struct AgentDetailPane: View {
     var onReplyFocus: (Bool) -> Void = { _ in }
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
+    /// Set while a Jump asked for this row's live screen: the pane opens on
+    /// Terminal instead of Details. A count, not a flag, so a second Jump
+    /// after the person went back to Details switches again.
+    var terminalRequest: Int? = nil
 
     /// Which tab a hosted row is showing. Not persisted and not remembered
     /// per session: `DetailTab.defaultTab` is where every open lands, and
@@ -58,24 +62,29 @@ struct AgentDetailPane: View {
     @State private var tab: DetailTab = DetailTab.defaultTab
 
     var body: some View {
-        VStack(spacing: 0) {
+        let terminalUp = DetailTab.terminalAttached(hosted: agent.ownTerminal, tab: tab)
+        return VStack(spacing: 0) {
+            // The way back and the chips, always; on the Terminal tab it also
+            // carries the card's title, since the hero is not drawn there.
             AgentDetailHeader(agent: agent, category: category,
                               asOf: client.snapshot.agentsStamp,
                               ticking: client.visible,
                               onBack: onBack, onJump: onJump,
-                              onShowCard: onShowCard, boardCard: boardCard)
-            Rectangle().fill(Theme.hair).frame(height: 1)
+                              onShowCard: onShowCard, boardCard: boardCard,
+                              part: terminalUp ? .navWithTitle : .nav)
+            // The tabs sit at the top: Summary (the hero and the details)
+            // and Terminal, each with the pane's full height below.
             if DetailTab.showsTabBar(hosted: agent.ownTerminal) {
                 DetailTabBar(tab: $tab)
-                Rectangle().fill(Theme.hair).frame(height: 1)
             }
+            Rectangle().fill(Theme.hair).frame(height: 1)
             // What waits to be typed and what was not delivered: the daemon's
             // own list, on both tabs, drawn verbatim.
             if let queue = agent.messageQueue, !queue.items.isEmpty {
                 MessageQueueBand(queue: queue)
                 Rectangle().fill(Theme.hair).frame(height: 1)
             }
-            if DetailTab.terminalAttached(hosted: agent.ownTerminal, tab: tab) {
+            if terminalUp {
                 VStack(spacing: 0) {
                     if showsActions {
                         stdout(messageHidden: true)
@@ -90,6 +99,12 @@ struct AgentDetailPane: View {
                     }
                 }
             } else {
+                AgentDetailHeader(agent: agent, category: category,
+                                  asOf: client.snapshot.agentsStamp,
+                                  ticking: client.visible,
+                                  onShowCard: onShowCard, boardCard: boardCard,
+                                  part: .hero)
+                Rectangle().fill(Theme.hair).frame(height: 1)
                 if !agent.ownTerminal {
                     ElsewhereTerminalBand(agent: agent, category: category,
                                           asOf: client.snapshot.agentsStamp,
@@ -105,9 +120,25 @@ struct AgentDetailPane: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .onAppear { applyTerminalRequest() }
         .onChange(of: agent.sessionId) { _, _ in
             tab = DetailTab.defaultTab
+            applyTerminalRequest()
         }
+        .onChange(of: terminalRequest) { _, _ in applyTerminalRequest() }
+    }
+
+    /// A Jump lands on the live screen; a plain open stays on Details.
+    private func applyTerminalRequest() {
+        tab = AgentDetailPane.landing(hosted: agent.ownTerminal,
+                                      terminalAsked: terminalRequest != nil,
+                                      current: tab)
+    }
+
+    /// The tab an open or a Jump leaves showing. Only a hosted row with a
+    /// Jump outstanding moves to Terminal; everything else keeps `current`.
+    static func landing(hosted: Bool, terminalAsked: Bool, current: DetailTab) -> DetailTab {
+        hosted && terminalAsked ? .terminal : current
     }
 
     /// Permission, a question, reply, wrap-up, low-priority, or a refusal
@@ -163,7 +194,7 @@ struct DetailTabBar: View {
         HStack(spacing: 0) {
             ForEach(DetailTab.allCases, id: \.self) { item in
                 Button { tab = item } label: {
-                    Text(item.rawValue.uppercased())
+                    Text(Self.label(item).uppercased())
                         .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
                         .tracking(0.8)
                         .foregroundStyle(tab == item ? Theme.phosphor : Theme.faint)
@@ -173,13 +204,21 @@ struct DetailTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .accessibilityLabel("\(item.rawValue) tab")
+                .accessibilityLabel("\(Self.label(item)) tab")
                 .accessibilityAddTraits(tab == item ? [.isButton, .isSelected] : .isButton)
             }
         }
         .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+    }
+
+    /// The Mac's word for each tab. `DetailTab.details` is byte-pinned with
+    /// the phone, so the case keeps its name; on the Mac it holds the hero
+    /// as well as the details, and reads **Summary**.
+    static func label(_ item: DetailTab) -> String {
+        item == .details ? "Summary" : item.rawValue
     }
 }
 
@@ -209,6 +248,11 @@ struct AgentDetailHeader: View {
     /// The board card this session is on, drawn as the header's lead line.
     /// Named `boardCard` because the pane's `card` is the notification.
     var boardCard: BoardCard? = nil
+    /// Which slice of the header to draw. The pane draws the navigation row
+    /// at the very top, above the tabs, and the hero only on Summary.
+    var part: Part = .full
+
+    enum Part { case full, nav, navWithTitle, hero }
 
     /// The portrait's size in the hero. Large enough to read as a person
     /// rather than a bullet — this is the one place a face has the room.
@@ -260,6 +304,15 @@ struct AgentDetailHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if part != .hero { navRow }
+            if part == .full || part == .hero { hero }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, part == .nav ? 6 : 10)
+    }
+
+    private var navRow: some View {
             HStack(spacing: 10) {
                 Button(action: onBack) {
                     Text("‹ Board")
@@ -269,6 +322,13 @@ struct AgentDetailHeader: View {
                 .buttonStyle(.plain)
                 .clickable()
                 .accessibilityLabel("Back to the board")
+                if part == .navWithTitle {
+                    Text(titleLine.isEmpty ? name : titleLine)
+                        .font(Theme.prose(15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .truncationMode(.tail)
+                        .accessibilityLabel(titleLine.isEmpty ? name : "Card: \(titleLine)")
+                }
                 Spacer(minLength: 4)
                 if let onShowCard {
                     Button(action: onShowCard) {
@@ -291,6 +351,9 @@ struct AgentDetailHeader: View {
                     .accessibilityLabel("Jump to terminal")
                 }
             }
+    }
+
+    private var hero: some View {
             HStack(alignment: .center, spacing: 14) {
                 AvatarView(character: Cast.character(for: agent),
                            state: Cast.state(for: agent, category: category),
@@ -299,7 +362,7 @@ struct AgentDetailHeader: View {
                     if !titleLine.isEmpty {
                         Button(action: { onShowCard?() }) {
                             Text(titleLine)
-                                .font(Theme.prose(22, weight: .semibold))
+                                .font(Theme.prose(30, weight: .bold))
                                 .foregroundStyle(Theme.text)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -311,8 +374,9 @@ struct AgentDetailHeader: View {
                                             : "Card: \(titleLine). Show it on the board")
                     }
                     Text(name)
-                        .font(Theme.prose(20, weight: titleLine.isEmpty ? .semibold : .regular))
-                        .foregroundStyle(Theme.text)
+                        .font(titleLine.isEmpty ? Theme.prose(24, weight: .semibold)
+                                                : Theme.prose(16, weight: .medium))
+                        .foregroundStyle(titleLine.isEmpty ? Theme.text : Theme.muted)
                     if !quote.isEmpty {
                         Text(quote)
                             .font(Theme.prose(12))
@@ -359,10 +423,6 @@ struct AgentDetailHeader: View {
                                    asOf: asOf, ticking: ticking)
                 }
             }
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
     }
 }
 
@@ -898,4 +958,11 @@ struct FactFlow: Layout {
                        proposal: ProposedViewSize(width: width, height: rowHeight))
         }
     }
+}
+
+/// One Jump to a hosted terminal, held by the panel until the selection
+/// moves elsewhere (`PanelView.terminalRequest`).
+struct TerminalRequest: Equatable {
+    let agentId: String
+    let seq: Int
 }

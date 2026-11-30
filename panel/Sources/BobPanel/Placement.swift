@@ -115,6 +115,28 @@ enum PanelPlacement {
         writeBody(body)
     }
 
+    /// The names a person gave the Comm tab's Mission Control terminals
+    /// (`MissionTabNames`), keyed by tab id with `main` for the main one, or
+    /// nil when none were ever saved. A wrong shape decodes as absent, and a
+    /// non-string value is dropped.
+    static func missionTabNames() -> [String: String]? {
+        guard let raw = readBody()["mission_tab_names"] as? [String: Any] else { return nil }
+        return raw.compactMapValues { $0 as? String }
+    }
+
+    /// Merge the names in, removing the key when empty — the numbered
+    /// defaults need no record, `saveBoardRowFlips`' rule. Every other key
+    /// survives.
+    static func saveMissionTabNames(_ names: [String: String]) {
+        var body = readBody()
+        if names.isEmpty {
+            body.removeValue(forKey: "mission_tab_names")
+        } else {
+            body["mission_tab_names"] = names
+        }
+        writeBody(body)
+    }
+
     /// The project root the last successfully filed composer card used, or
     /// nil when none has been saved (or the stored value is garbage).
     static func composerRoot() -> String? {

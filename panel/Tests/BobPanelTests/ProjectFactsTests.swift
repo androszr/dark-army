@@ -37,6 +37,30 @@ final class ProjectFactsTests: XCTestCase {
         XCTAssertEqual(line.segments, ["main", "0 running"])
     }
 
+    func testTheCheckoutBranchWinsOverASessionBranch() {
+        let facts = ProjectFacts(project: "p", sessions: 1, lastActive: 0,
+                                 branch: "main")
+        let line = ProjectFactsLine.compose(
+            branches: ["card/2cb211b0-add-a-lane"], running: 7, facts: facts,
+            now: 0)
+        XCTAssertEqual(line.segments, ["branch main", "7 running", "active now"])
+    }
+
+    func testAnOlderDaemonKeepsTheSessionBranchBare() {
+        let facts = ProjectFacts(project: "p", sessions: 1, lastActive: 0)
+        let line = ProjectFactsLine.compose(
+            branches: ["dev"], running: 1, facts: facts, now: 0)
+        XCTAssertEqual(line.segments.first, "dev")
+    }
+
+    func testProjectFactsDecodeTheBranch() throws {
+        let agents = try JSONDecoder().decode(Agents.self, from: Data("""
+        {"project_facts": [{"project": "bob", "sessions": 1,
+                            "last_active": 0, "branch": "feature/x"}]}
+        """.utf8))
+        XCTAssertEqual(agents.projectFacts[0].branch, "feature/x")
+    }
+
     func testVisibleOnlyForAProjectOnTheAgentsTab() {
         XCTAssertTrue(projectFactsVisible(
             tab: .agents, resolvedTab: .project("dark-army")))

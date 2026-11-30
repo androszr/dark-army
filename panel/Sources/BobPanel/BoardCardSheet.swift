@@ -731,6 +731,20 @@ struct BoardCardSheet: View {
             }
             // What the last MERGE press came to and the review's verdict —
             // the daemon's words, verbatim, as the card face draws them.
+            // Where the work lives: its branch, or on main (kept or gone).
+            if live.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
+                branch: live.worktreeBranch, mergeState: live.mergeState) {
+                Text(line)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(live.mergeState == "merged" ? Theme.phosphor : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            if live.mergeFixRunning {
+                Text("FIXING… — the card's assistant is settling the merge")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.phosphor)
+            }
             if !live.mergeLine.isEmpty {
                 Text(live.mergeLine)
                     .font(.system(size: 12))
@@ -2054,7 +2068,8 @@ struct BoardCardSheet: View {
         reviewMergeOffered(live) || live.reviewMergeRunning
             || mergeOffered(live)
             || CardMerge.fixOffered(mergeState: live.mergeState,
-                                    daemonOffers: live.mergeOffered)
+                                    daemonOffers: live.mergeOffered,
+                                    fixRunning: live.mergeFixRunning)
             || CardMerge.reviewOffered(column: live.column, branch: live.worktreeBranch,
                                        reviewRunning: live.reviewRunning,
                                        manualDue: live.needsManualCheck,
@@ -2097,7 +2112,12 @@ struct BoardCardSheet: View {
                 }
                 .buttonStyle(.plain)
                 .controlSize(.small)
-                .foregroundStyle(armed ? Color.orange : Theme.phosphor)
+                // Fix leads while a merge stands stopped (`CardActionWeight`).
+                .foregroundStyle(armed ? Color.orange
+                    : (CardMerge.fixOffered(mergeState: live.mergeState,
+                                            daemonOffers: live.mergeOffered,
+                                            fixRunning: live.mergeFixRunning)
+                       ? Theme.faint : Theme.phosphor))
                 .clickable()
             } else if live.reviewMergeRunning {
                 Text(CardMerge.reviewMergeLabel(running: true, armed: false))
@@ -2124,7 +2144,8 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.faint)
             }
             if CardMerge.fixOffered(mergeState: live.mergeState,
-                                    daemonOffers: live.mergeOffered) {
+                                    daemonOffers: live.mergeOffered,
+                                    fixRunning: live.mergeFixRunning) {
                 let armed = state.fixArmed == live.id
                 Button(CardMerge.fixLabel(armed: armed)) {
                     if armed {
@@ -2136,7 +2157,7 @@ struct BoardCardSheet: View {
                 }
                 .buttonStyle(.plain)
                 .controlSize(.small)
-                .foregroundStyle(armed ? Color.orange : Theme.faint)
+                .foregroundStyle(armed ? Color.orange : Theme.phosphor)
                 .clickable()
             }
             if CardMerge.reviewOffered(column: live.column, branch: live.worktreeBranch,
@@ -3205,7 +3226,8 @@ struct BoardCardSheet: View {
         sendNote = ""
         if row.ownTerminal {
             NotificationCenter.default.post(
-                name: .panelShowSession, object: row.sessionId)
+                name: .panelShowSession, object: row.sessionId,
+                userInfo: ["terminal": true])
             return
         }
         Task { @MainActor in

@@ -752,6 +752,7 @@ struct BoardView: View {
         case .start: plain = PhoneCardSwipe.startLabel; armed = arm.start
         case .refine: plain = PhoneCardSwipe.refineLabel; armed = arm.refine
         case .reviewMerge: plain = PhoneCardSwipe.reviewMergeShort; armed = arm.reviewMerge
+        case .fix: plain = PhoneCardSwipe.fixShort; armed = arm.mergeFix
         }
         if label != plain { return label }
         return armed == card.id ? PhoneCardLine.armedLabel(plain) : nil
@@ -794,6 +795,7 @@ struct BoardView: View {
         case .start: held = arm.start; kind = .start
         case .refine: held = arm.refine; kind = .refine
         case .reviewMerge: held = arm.reviewMerge; kind = .reviewMerge
+        case .fix: held = arm.mergeFix; kind = .mergeFix
         }
         if held == card.id {
             arm.disarm()
@@ -873,6 +875,14 @@ struct BoardView: View {
                             .buttonStyle(AlarmOutline(size: 11))
                             .disabled(out)
                             .accessibilityLabel(PhoneCardSwipe.reviewMergeSpoken)
+                        case .fix:
+                            DecryptButton(lineVerbWords(.fix, for: card)
+                                          ?? PhoneCardSwipe.fixLabel) {
+                                pressArmed(.fix, card)
+                            }
+                            .buttonStyle(AlarmOutline(size: 11))
+                            .disabled(out)
+                            .accessibilityLabel(PhoneCardSwipe.fixSpoken)
                         case .select:
                             DecryptButton(PhoneCardLine.selectLabel) { hold(card) }
                                 .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
@@ -922,7 +932,17 @@ struct BoardView: View {
                                                   dispatchEnabled: board.dispatchEnabled),
             canStart: PhoneCardSwipe.canStart(card: card,
                                               dispatchEnabled: board.dispatchEnabled),
-            reviewMerge: showsReviewMerge(card))
+            reviewMerge: showsReviewMerge(card),
+            fix: showsFix(card))
+    }
+
+    /// Fix on a Done card's line: the merge stopped on a conflict or failed
+    /// checks, the Mac takes the verb, and no Fix helper is already at work.
+    private func showsFix(_ card: BoardCard) -> Bool {
+        board.mergeWritable && card.column == "done"
+            && CardMerge.fixOffered(mergeState: card.mergeState,
+                                    daemonOffers: card.mergeOffered,
+                                    fixRunning: card.mergeFixRunning)
     }
 
     /// Review & merge on a Done card's line and opened card: the Mac takes
@@ -956,6 +976,12 @@ struct BoardView: View {
                 return mark
             }
             return PhoneCardSwipe.reviewMergeShort
+        case .fix:
+            if client.queuedAction(for: card.id) == PhoneActions.boardMergeFix,
+               let mark = client.queueMark(for: card.id) {
+                return mark
+            }
+            return PhoneCardSwipe.fixShort
         }
     }
 
@@ -964,6 +990,7 @@ struct BoardView: View {
         case .start: pressSwipeStart(card)
         case .refine: pressSwipeRefine(card)
         case .reviewMerge: pressSwipeReviewMerge(card)
+        case .fix: pressSwipeFix(card)
         }
     }
 
@@ -1045,6 +1072,17 @@ struct BoardView: View {
         swipeRefusal[card.id] = nil
         Task {
             let result = await client.enqueue(action: PhoneActions.boardReviewMerge,
+                                              fields: ["card_id": card.id], scope: card.id)
+            if !result.ok { swipeRefusal[card.id] = result.detail }
+        }
+    }
+
+    /// Fix from a line: the card's assistant opens in the card's folder to
+    /// bring the main line in and settle the conflict.
+    private func pressSwipeFix(_ card: BoardCard) {
+        swipeRefusal[card.id] = nil
+        Task {
+            let result = await client.enqueue(action: PhoneActions.boardMergeFix,
                                               fields: ["card_id": card.id], scope: card.id)
             if !result.ok { swipeRefusal[card.id] = result.detail }
         }
@@ -2290,6 +2328,7 @@ enum PhoneCardLine {
         case .start: return "play.fill"
         case .refine: return "wand.and.stars"
         case .reviewMerge: return "arrow.triangle.merge"
+        case .fix: return "wrench.and.screwdriver"
         }
     }
 
@@ -2315,7 +2354,7 @@ enum PhoneCardLine {
     /// Delete and Select where the row has them, and always the way on to
     /// the card's screen. In progress and Done answer from that screen.
     enum Action: Equatable {
-        case refine, start, reviewMerge, delete, select, more
+        case refine, start, reviewMerge, fix, delete, select, more
     }
 
     static func actions(primary: PhoneCardSwipe.Primary?, canStart: Bool,
@@ -2329,6 +2368,8 @@ enum PhoneCardLine {
             out.append(.start)
         case .reviewMerge?:
             out.append(.reviewMerge)
+        case .fix?:
+            out.append(.fix)
         case nil:
             break
         }
@@ -2342,6 +2383,13 @@ enum PhoneCardLine {
                       noticed: Bool = false) -> [String] {
         var out: [String] = []
         if leaving { out.append("DELETING") }
+        // Where the merge stands comes first on a Done card: MERGED,
+        // CONFLICT, FIXING… — the line draws only its first mark.
+        if card.column == "done",
+           let word = CardMerge.statusWord(mergeState: card.mergeState,
+                                           fixRunning: card.mergeFixRunning) {
+            out.append(word)
+        }
         if card.manualCheckDue { out.append("MANUAL CHECK") }
         if card.column == "done" && card.awaitsReview { out.append("REVIEW") }
         if !card.dispatchError.isEmpty { out.append("REFUSED") }

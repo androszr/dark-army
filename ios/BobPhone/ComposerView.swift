@@ -185,7 +185,7 @@ struct ComposerView: View {
     }
 
     var body: some View {
-        ScrollView {
+        decorated(ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 field("your idea", text: $idea, axis: .vertical,
                       hint: "the whole thought — PREPARE writes the rest",
@@ -422,7 +422,14 @@ struct ComposerView: View {
                     .onTapGesture { focusedField = nil }
                     .accessibilityHidden(true)
             )
-        }
+        })
+    }
+
+    /// The form's modifiers, applied outside `body`: the form and this
+    /// chain as one expression were past the Swift type checker's time
+    /// budget (`PanelView.watchOpening`'s shape).
+    private func decorated<V: View>(_ base: V) -> some View {
+        base
         // A drag lowers it straight away; `.interactively` would tie the
         // keyboard to the finger and read as sluggish on a flick.
         .scrollDismissesKeyboard(.immediately)

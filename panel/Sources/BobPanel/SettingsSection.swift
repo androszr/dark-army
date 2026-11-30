@@ -90,20 +90,30 @@ struct UsageRow: View {
     }
 }
 
-/// The panel's identity row: the mark, the subtitle, and the ⋯ menu.
-/// Drawn on every window — there is no popover.
+/// The panel's top bar, drawn **in the window's title row**: the window hides
+/// its title and lets the content run under it (`fullSizeContentView`), so the
+/// close, minimise and zoom buttons sit over this bar's leading edge and the
+/// board gains the height a second row cost. The window keeps its title
+/// ("Dark Army") for the Dock, the Window menu and Mission Control.
 ///
-/// The subtitle is a fact, not a tagline. `Companion` when the fleet is quiet;
-/// `N need you` when someone is waiting (the same words the tally uses);
-/// `offline` when the daemon is gone. The mark says none of that: it is the
-/// mask, still, with a clear ground. The Dock tile is the same mask in
-/// Dark Army green.
-/// Identity does not pose — the subtitle and the 2pt rule carry the news, and
-/// a header twitching next to the editor is noise the strip already covers.
+/// Four groups, read left to right, each one job:
+/// - **where you are** — the mask and a prompt whose path is the view that is
+///   showing (`BrandBarRules.shown`), never a fixed `~/board`;
+/// - **what the fleet is doing** — the status tally (`BrandBarRules.status`)
+///   in place of a tagline; a press jumps to Inbox, where Needs you is;
+/// - **which view** — one switch: board, terminals, then the rail's rarely
+///   opened pages (`PanelView.Tab.tucked`). Exactly one is lit, and board is
+///   always one press away;
+/// - **actions** — rebuild only when there is something to rebuild
+///   (`BrandBarRules.rebuildOnBar`), `?` for the shortcut legend, and `⋯`.
 ///
-/// Colour is an exception signal, same house rule as the usage meters.
-/// Green is body ink now, so a painted wash would paint the whole bar;
-/// the 2pt rule flips red only when someone is waiting.
+/// Identity does not pose — the mark is the mask, still, with a clear ground.
+/// Colour is an exception signal, same house rule as the usage meters: the 2pt
+/// rule flips red, and the tally's need-you words go red, only when someone is
+/// waiting.
+///
+/// Empty bar is the window's drag handle (`WindowDragArea`): with the title
+/// row gone, it is the only place left to grab the window by.
 struct BrandBar: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var board: BoardState
@@ -115,16 +125,54 @@ struct BrandBar: View {
     let attention: Int
     /// Whether the shortcut legend is open under the bar.
     var keysShown: Bool = false
-    /// The **keys** chip's press; nil draws no chip.
+    /// The **?** button's press; nil draws no button.
     var onKeys: (() -> Void)? = nil
+    /// Whether the Terminals view is covering the board.
+    var terminalsShown: Bool = false
+    /// The **terminals** segment's press; nil draws no segment.
+    var onTerminals: (() -> Void)? = nil
+    /// Hosted terminals open now, said beside the terminals segment.
+    var terminalCount: Int = 0
+    /// The rail's rarely-opened pages — Reports, Review, History
+    /// (`PanelView.Tab.tucked`) — drawn as segments here, not on the tab strip.
+    var pages: [PanelView.Tab] = []
+    /// The rail tab showing, so its segment lights.
+    var shownPage: PanelView.Tab? = nil
+    /// A page segment's press; nil draws no page segments.
+    var onPage: ((PanelView.Tab) -> Void)? = nil
+    /// The **board** segment's press: take away whatever covers the board.
+    var onBoard: (() -> Void)? = nil
+    /// The status tally's press: open Inbox, where Needs you is.
+    var onStatus: (() -> Void)? = nil
 
     private var needsYou: Bool { client.connected && attention > 0 }
     private var snapshotBoard: Board { client.snapshot.board }
 
-    private var subtitle: String {
-        if !client.connected { return "offline" }
-        if attention > 0 { return "\(attention) need you" }
-        return "Companion"
+    private var shown: BrandBarRules.View {
+        BrandBarRules.shown(terminals: terminalsShown,
+                            page: shownPage?.rawValue,
+                            pages: pages.map(\.rawValue))
+    }
+
+    private var statusParts: [BrandBarRules.Part] {
+        let counts = client.snapshot.counts
+        return BrandBarRules.status(connected: client.connected,
+                                    working: counts.working,
+                                    attention: attention,
+                                    idle: counts.idle)
+    }
+
+    private var showsRebuild: Bool {
+        BrandBarRules.rebuildOnBar(canRebuild: client.context.canRebuild,
+                                   stale: client.context.buildStale,
+                                   rebuilding: client.context.settings.rebuilding,
+                                   outcome: client.context.rebuildOutcome)
+    }
+
+    /// The traffic lights' room in this view's own (scaled) points.
+    private var leadingInset: CGFloat {
+        BrandBarRules.trafficLightsInset
+            / PanelScale.factor(client.context.settings.panelScale)
     }
 
     private var ruleColor: Color { needsYou ? .red : Theme.phosphor }
@@ -132,20 +180,35 @@ struct BrandBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                BrandMark(size: 20)
-                PromptLine(path: "~/board", command: subtitle,
-                           commandColor: needsYou ? .red : Theme.phosphor,
-                           size: 12)
+                BrandMark(size: 18)
+                PromptLine(path: shown.path, size: 12)
+                statusTally
                 Spacer(minLength: 8)
                 if snapshotBoard.available, !snapshotBoard.dispatchEnabled {
-                    Text("Dark Army is not allowed to start sessions")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
+                    // A short pill, the sentence kept for the tooltip and
+                    // VoiceOver: the bar is too busy for a faint sentence.
+                    Text("dispatch off")
+                        .font(Theme.mono(10))
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 3)
+                            .stroke(Color.red.opacity(0.6), lineWidth: 1))
+                        .help("Dark Army is not allowed to start sessions. Turn it on in settings.")
+                        .accessibilityLabel("Dark Army is not allowed to start sessions")
+                }
+                viewSwitch
+                Rectangle()
+                    .fill(Theme.rule)
+                    .frame(width: 1, height: 16)
+                if showsRebuild {
+                    RebuildButton(client: client)
                 }
                 if let onKeys {
                     // The shortcut legend, one press away: the letter verbs
-                    // are otherwise told to nobody. A view, not a tooltip.
-                    Button("keys", action: onKeys)
+                    // are otherwise told to nobody. A view, not a tooltip —
+                    // `?` is the key that opens it and the glyph that says so.
+                    Button("?", action: onKeys)
                         .buttonStyle(AlarmOutline(color: keysShown ? Theme.phosphor : Theme.dim,
                                                   size: 10))
                         .clickable()
@@ -153,20 +216,137 @@ struct BrandBar: View {
                         .reportsKeyboardFocus()
                         .accessibilityValue(keysShown ? "shown" : "hidden")
                 }
-                if client.context.canRebuild {
-                    RebuildButton(client: client)
-                }
                 SettingsButton(client: client)
                     .frame(width: 20, height: 18)
                     .fixedSize()
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, leadingInset)
+            .padding(.trailing, 14)
             .frame(height: PanelMetrics.brandBar - 2)
+            .background(WindowDragArea())
             Rectangle()
                 .fill(ruleColor)
                 .frame(height: 2)
         }
         .frame(height: PanelMetrics.brandBar)
+    }
+
+    /// The tally, a button when there is somewhere to go.
+    @ViewBuilder
+    private var statusTally: some View {
+        let parts = statusParts
+        let words = HStack(spacing: 0) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                if index > 0 {
+                    Text(" · ").foregroundStyle(Theme.faint)
+                }
+                Text(part.text).foregroundStyle(part.alarm ? Color.red : Theme.dim)
+            }
+        }
+        .font(Theme.mono(11))
+        .lineLimit(1)
+        let spoken = parts.map(\.text).joined(separator: ", ")
+        if let onStatus {
+            Button(action: onStatus) { words.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .clickable()
+                .help("Open Inbox — everything waiting on you")
+                .accessibilityLabel(spoken)
+                .accessibilityHint("Opens Inbox")
+        } else {
+            words.accessibilityElement(children: .combine)
+                .accessibilityLabel(spoken)
+        }
+    }
+
+    /// Board, terminals and the pages, one outlined row with one segment lit.
+    private var viewSwitch: some View {
+        HStack(spacing: 0) {
+            if let onBoard {
+                segment("board", count: 0, lit: shown == .board,
+                        spoken: "Board", action: onBoard)
+            }
+            if let onTerminals {
+                // Every hosted terminal, by project then by card, in the
+                // board's place; the rail stays as it is.
+                divider
+                segment("terminals", count: terminalCount, lit: shown == .terminals,
+                        spoken: "Terminals", action: onTerminals)
+            }
+            if let onPage {
+                // Reports, Review, History: whole pages in the board's
+                // place, opened from here so the rail's strip stays four.
+                ForEach(pages, id: \.self) { page in
+                    divider
+                    segment(page.rawValue.lowercased(), count: 0,
+                            lit: shown == .page(page.rawValue),
+                            spoken: page.rawValue) { onPage(page) }
+                }
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 5)
+            .stroke(Theme.dim.opacity(0.55), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .fixedSize()
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.dim.opacity(0.35)).frame(width: 1)
+    }
+
+    private func segment(_ label: String, count: Int, lit: Bool, spoken: String,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(label)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Theme.phosphorBright)
+                        .padding(.horizontal, 4)
+                        .background(Capsule().fill(Theme.dim.opacity(0.25)))
+                }
+            }
+            .font(Theme.mono(10))
+            .foregroundStyle(lit ? Theme.phosphor : Theme.dim)
+            .padding(.horizontal, 9)
+            .frame(height: 22)
+            .background(lit ? Theme.phosphor.opacity(0.14) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .reportsKeyboardFocus()
+        .accessibilityLabel(spoken)
+        .accessibilityValue(lit ? "shown" : "hidden")
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+}
+
+/// The empty stretches of the top bar move the window, and a double-click
+/// there does what a double-click on a title bar does (the person's own
+/// System Settings choice: zoom, minimise or nothing). Drawn behind the bar's
+/// controls, so a button still takes its own click.
+struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")
+                switch action {
+                case "Minimize": window.performMiniaturize(nil)
+                case "None": break
+                default: window.performZoom(nil)
+                }
+                return
+            }
+            window.performDrag(with: event)
+        }
     }
 }
 

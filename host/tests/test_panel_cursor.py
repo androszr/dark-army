@@ -155,7 +155,11 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`plans/2026-09-25-usability-accessibility-pass.md`). The ceiling is a
     # budget, not a target. 2026-11-28 the Done column's Review & merge all
     # drew two (the verb and its Cancel) on a tree at 149: 155.
-    assert 80 <= count <= 155, (
+    # 2026-11-30 the Terminals view (its chip, project and session tabs and
+    # close), Comm's terminal tabs (tab, +, close) and the rail's ⋯ menu
+    # took a tree at 155 to 163, and the Files view's file rows, git switch
+    # and refresh to 166: 170.
+    assert 80 <= count <= 170, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

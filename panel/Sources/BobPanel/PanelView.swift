@@ -40,14 +40,36 @@ struct PanelView: View {
         /// as a document — the wide pane (`ScoutReportsPane`); the rail
         /// holds the search and the project rows (`ScoutReportsRail`).
         case reports = "Reports"
+        /// Every card's side folder and branch per project, with a status
+        /// word, one MERGE for several finished cards and a confirmed
+        /// DELETE for a leftover folder: the wide pane (`WorktreesPane`);
+        /// the rail holds the tally and Refresh (`WorktreesRail`).
+        case worktrees = "Worktrees"
+
+        /// The tabs drawn on the strip itself. Reports, Review and History
+        /// are whole pages opened now and then, so they are chips on the
+        /// window's top bar instead (`tucked`, `BrandBar`) — still one press
+        /// and ⌃Tab away, never removed.
+        static let primary: [Tab] = [.inbox, .agents, .comm, .worktrees]
+        static let tucked: [Tab] = [.reports, .review, .history]
     }
 
     @State private var tab: Tab = .inbox
     /// The Review tab's form and open run, held across rail rebuilds.
     @StateObject private var review = ReviewState()
+    /// The Worktrees tab's list, ticks and armed presses, held across rail
+    /// rebuilds.
+    @StateObject private var worktrees = WorktreesState()
     /// The one-line shortcut legend under the brand bar, opened by the
     /// **keys** chip or `?` (`TriageLegend`, drawn from `TriageKeys`).
     @State private var keysLegendShown = false
+    /// The Terminals view covers the board (`RailLayout.LeftPane.terminals`),
+    /// and the project and session it shows (`TerminalTabs` resolves both).
+    @State private var terminalsOpen = false
+    @State private var terminalsProject: String?
+    @State private var terminalsSession: String?
+    /// The Terminals view's git switch (`ProjectGitPane`).
+    @State private var terminalsShowGit = false
     /// Reduce Motion, read once here and handed to every `Motion` call.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// History's own lenses. They do not refetch: the report is already
@@ -535,7 +557,7 @@ struct PanelView: View {
     /// arrow keys have to walk: the process table, in arrival order with
     /// waiters in place. History draws no rows, so the arrows walk nothing.
     private var visibleItems: [VisibleItem] {
-        if tab == .history || tab == .comm || tab == .reports || tab == .review { return [] }
+        if tab == .history || tab == .comm || tab == .reports || tab == .review || tab == .worktrees { return [] }
         return processRows.map { VisibleItem(row: $0, region: .list) }
     }
 
@@ -600,7 +622,15 @@ struct PanelView: View {
             BrandBar(client: client, board: board,
                      attention: inboxItems.count,
                      keysShown: keysLegendShown,
-                     onKeys: { keysLegendShown.toggle() })
+                     onKeys: { keysLegendShown.toggle() },
+                     terminalsShown: terminalsOpen,
+                     onTerminals: { toggleTerminals() },
+                     terminalCount: terminalEntries.count,
+                     pages: Tab.tucked,
+                     shownPage: tab,
+                     onPage: { openPage($0) },
+                     onBoard: { showBoard() },
+                     onStatus: { openInbox() })
             .onChange(of: board.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
             }
@@ -656,6 +686,9 @@ struct PanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        // The window's content runs under its hidden title row and the
+        // brand bar is drawn there (`BrandBar`, `fullSizeContentView`).
+        .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(.dark)
     }
 
@@ -822,6 +855,7 @@ struct PanelView: View {
             // selection is somewhere else — by key, by click, or by the row
             // going away.
             if now != focusedRow { focusedRow = nil }
+            if now != terminalRequest?.agentId { terminalRequest = nil }
             // The board stays mounted under the detail; a caret left in its
             // search field would keep eating letters behind an opaque pane.
             if now != nil, tab == .agents, board.searchFocused {
@@ -906,6 +940,10 @@ struct PanelView: View {
             syncKeyFlags()
         case .leaveReview:
             leaveReview()
+        case .leaveWorktrees:
+            leaveWorktrees()
+        case .closeTerminals:
+            if terminalsOpen { toggleTerminals() }
         case .open:
             if let item = selectedItem {
                 if item.region == .band {
@@ -1004,8 +1042,8 @@ struct PanelView: View {
         }
     }
 
-    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Comm, History,
-    /// Reports — in order, wrapping, exactly as pressing the tab would. A
+    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Comm, Review, History,
+    /// Reports, Worktrees — in order, wrapping, exactly as pressing the tab would. A
     /// plain Tab is AppKit's since 25 Sep 2026 and walks the drawn buttons;
     /// a project tab is one of those buttons.
     private func cycleRailTab(_ step: Int) {
@@ -1014,7 +1052,7 @@ struct PanelView: View {
         let count = all.count
         let next = all[(i + step % count + count) % count]
         actions.disarm()
-        if next == .history || next == .reports || next == .review { selected = nil }
+        if next == .history || next == .reports || next == .review || next == .worktrees { selected = nil }
         tab = next
     }
 
@@ -1058,6 +1096,8 @@ struct PanelView: View {
         keys.reportsOpen = tab == .reports
         keys.reviewRunOpen = tab == .review && !review.openRunId.isEmpty
         keys.reviewOpen = tab == .review
+        keys.worktreesOpen = tab == .worktrees
+        keys.terminalsOpen = terminalsOpen
     }
 
     /// Leave History the way the Board control does: the board comes back,
@@ -1089,6 +1129,15 @@ struct PanelView: View {
     /// was.
     private func leaveReview() {
         review.close()
+        selected = nil
+        tab = .inbox
+        syncKeyFlags()
+    }
+
+    /// Leave the Worktrees tab the way Review is left: the board comes back.
+    /// The page and the ticks are kept, so a return finds them as they were.
+    private func leaveWorktrees() {
+        worktrees.disarm()
         selected = nil
         tab = .inbox
         syncKeyFlags()
@@ -1136,7 +1185,7 @@ struct PanelView: View {
                 // Out of the focus chain too, and claiming nothing: Return
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
-            if tab == .comm {
+            if case .mission = workspacePane {
                 MissionTerminalColumn(
                     client: client,
                     onInputFocus: { setStripEditing($0) },
@@ -1174,7 +1223,82 @@ struct PanelView: View {
                     // Escape's run rung follows the open run.
                     .onChange(of: review.openRunId) { _, _ in syncKeyFlags() }
             }
+            if case .worktrees = workspacePane {
+                WorktreesPane(client: client, board: board, state: worktrees,
+                              showing: tab == .worktrees
+                                  && (client.visible || client.boardOpen))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if case .terminals = workspacePane {
+                TerminalsPane(entries: terminalEntries,
+                              project: $terminalsProject,
+                              session: $terminalsSession,
+                              showGit: $terminalsShowGit,
+                              gitRoots: snapshot.board.openProjectRoots,
+                              client: client,
+                              onClose: { toggleTerminals() }) { sid in
+                    if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
+                        agentDetail(row, terminal: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // A row picked in the rail while the view is up is a request
+                // for that row's terminal, when Dark Army hosts it; a row it
+                // does not host closes the view so the row's detail shows.
+                .onChange(of: selected) { _, now in
+                    if let now, terminalsOpen,
+                       !terminalEntries.contains(where: { $0.sessionId == now }) {
+                        toggleTerminals()
+                    } else {
+                        aimTerminals(at: now)
+                    }
+                }
+            }
             if let row = detailRow {
+                agentDetail(row, terminal: false)
+            }
+        }
+    }
+
+    /// Every live hosted session as a Terminals tab — Mission Control is
+    /// already out of `liveRows`.
+    private var terminalEntries: [TerminalTabs.Entry] {
+        TerminalTabs.entries(
+            liveRows.filter { $0.agent.ownTerminal }.map { row in
+                TerminalTabs.Entry(sessionId: row.agent.sessionId,
+                                   project: row.agent.project,
+                                   cardTitle: row.agent.cardTitle,
+                                   nickname: row.agent.nickname,
+                                   bucket: row.category.rawValue,
+                                   startedAt: row.agent.startedAt)
+            },
+            mission: snapshot.mission.sessionId)
+    }
+
+    private func toggleTerminals() {
+        terminalsOpen.toggle()
+        if terminalsOpen {
+            // Opening from a selected hosted row shows that row first.
+            aimTerminals(at: selected)
+            // A wide page on the rail would hide the view the press asked for.
+            if [.history, .reports, .review, .worktrees].contains(tab) {
+                tab = .agents
+            }
+        }
+        syncKeyFlags()
+    }
+
+    private func aimTerminals(at id: String?) {
+        guard let id, let entry = terminalEntries.first(where: { $0.sessionId == id })
+        else { return }
+        terminalsProject = entry.project
+        terminalsSession = entry.sessionId
+    }
+
+    /// One agent's pane in the board's place: the selected row's detail, or
+    /// the Terminals view's session opened on its Terminal tab.
+    @ViewBuilder
+    private func agentDetail(_ row: SectionRow, terminal: Bool) -> some View {
                 let bound = client.snapshot.board
                     .card(forSession: row.agent.sessionId)
                 let flaggedCard = client.snapshot.board
@@ -1198,7 +1322,7 @@ struct PanelView: View {
                         let path = flagged.manualCheckPath
                         return { board.onOpenManualCheck?(path) }
                     },
-                    onBack: { deselect() },
+                    onBack: { if terminal { toggleTerminals() } else { deselect() } },
                     collaborationHelper: collaborationHelper,
                     onCollaborationSession: { provider, sid, helper in
                         showCollaboration(provider: provider, session: sid, helper: helper)
@@ -1206,22 +1330,24 @@ struct PanelView: View {
                     onCollaborationCard: { showCard(card: $0) },
                     onReplyFocus: setStripEditing,
                     onInputFocus: setStripEditing,
-                    onTerminalFocus: { keys.terminalFocused = $0 })
+                    onTerminalFocus: { keys.terminalFocused = $0 },
+                    // The Terminals view always lands on the live screen.
+                    terminalRequest: terminal ? 1
+                        : (terminalRequest?.agentId == row.agent.id
+                           ? terminalRequest?.seq : nil))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
     }
 
     /// The one place the wide pane is decided. History covers the board
     /// the way a selected agent's detail does; Comm only narrows it.
     private var workspacePane: RailLayout.LeftPane {
-        RailLayout.leftPane(tab: tab, selected: selected)
+        RailLayout.leftPane(tab: tab, selected: selected, terminals: terminalsOpen)
     }
 
     private var boardCovered: Bool {
         switch workspacePane {
         case .detail, .history: return true
-        case .reports, .review: return true
+        case .reports, .review, .worktrees, .terminals: return true
         case .board, .mission: return false
         }
     }
@@ -1445,6 +1571,11 @@ struct PanelView: View {
     /// between landing on the row and landing on what it said) and the table
     /// scrolls to it.
     @State private var collaborationHelper = ""
+    /// A Jump to a terminal Dark Army hosts: the row it named and a count
+    /// that steps on every press. The pane opens on its Terminal tab while
+    /// this names the selected row; any other selection drops it, so a plain
+    /// click still lands on Details (`DetailTab.defaultTab`).
+    @State private var terminalRequest: TerminalRequest?
     private func showCollaboration(provider: String, session sid: String, helper: String) {
                                 let fleet = client.snapshot.agents
                                 let groups: [(Category, [Agent])] = [(.running, fleet.running),
@@ -1897,6 +2028,11 @@ struct PanelView: View {
             } else if tab == .review {
                 ReviewRail(client: client, state: review)
                     .frame(maxHeight: .infinity)
+            } else if tab == .worktrees {
+                WorktreesRail(state: worktrees, board: board,
+                              showing: client.visible || client.boardOpen,
+                              client: client, onBoard: leaveWorktrees)
+                    .frame(maxHeight: .infinity)
             } else if tab == .reports {
                 ScoutReportsRail(index: reportsIndex,
                                  hits: reportsHits,
@@ -1980,6 +2116,10 @@ struct PanelView: View {
                                   helper: note.userInfo?["helper"] as? String ?? "")
             } else if let row = focusableRow(sid) {
                 show(row)
+                if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {
+                    terminalRequest = TerminalRequest(
+                        agentId: row.agent.id, seq: (terminalRequest?.seq ?? 0) + 1)
+                }
             }
         }
     }
@@ -2269,9 +2409,9 @@ struct PanelView: View {
         // entry, since nothing FYI is listed any more.
         let blocking = inboxItems.count
         return HStack(spacing: 0) {
-            ForEach(Tab.allCases, id: \.self) { item in
+            ForEach(Tab.primary, id: \.self) { item in
                 Button {
-                    if item == .history || item == .reports || item == .review { selected = nil }
+                    if item == .history || item == .reports || item == .review || item == .worktrees { selected = nil }
                     tab = item
                 } label: {
                     HStack(spacing: 4) {
@@ -2300,6 +2440,35 @@ struct PanelView: View {
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 8)
+    }
+
+    /// A top-bar page chip: open that page, or — pressed again while it is
+    /// showing — go back to the Inbox, the way the terminals chip toggles.
+    private func openPage(_ page: Tab) {
+        actions.disarm()
+        selected = nil
+        // The bar lights one view at a time: a page opened over the
+        // Terminals view takes its place rather than hiding under it.
+        if terminalsOpen { terminalsOpen = false; syncKeyFlags() }
+        tab = (tab == page) ? .inbox : page
+    }
+
+    /// The bar's **board** segment: whatever covers the board goes — the
+    /// Terminals view, a tucked page (back to Inbox) and a selected row's
+    /// detail.
+    private func showBoard() {
+        actions.disarm()
+        selected = nil
+        if terminalsOpen { terminalsOpen = false }
+        if Tab.tucked.contains(tab) { tab = .inbox }
+        syncKeyFlags()
+    }
+
+    /// The bar's status tally: Inbox, where Needs you is, with the board in
+    /// the wide pane.
+    private func openInbox() {
+        showBoard()
+        tab = .inbox
     }
 
     private var tallies: some View {

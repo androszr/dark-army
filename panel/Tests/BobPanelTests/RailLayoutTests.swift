@@ -119,6 +119,38 @@ final class RailLayoutTests: XCTestCase {
             historyOpen: false, reportsOpen: false), .hide)
     }
 
+    func testWorktreesCoversTheBoardWithOrWithoutASelection() {
+        XCTAssertEqual(RailLayout.leftPane(tab: .worktrees, selected: "s1"), .worktrees)
+        XCTAssertEqual(RailLayout.leftPane(tab: .worktrees, selected: nil), .worktrees)
+    }
+
+    func testEscapeOnWorktreesLeavesAfterTheCaretAndBeforeTheDetail() {
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
+            worktreesOpen: true), .leaveWorktrees)
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: true, filterActive: false, detailOpen: false, drilledIn: false,
+            worktreesOpen: true), .endEditing)
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
+            reviewOpen: true, worktreesOpen: true), .leaveReview)
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
+            worktreesOpen: false), .hide)
+    }
+
+    func testEscapeClosesTheTerminalsViewBeforeDeselectingOrHiding() {
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: false, filterActive: false, detailOpen: true, drilledIn: false,
+            terminalsOpen: true), .closeTerminals)
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
+            terminalsOpen: true), .closeTerminals)
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: true, filterActive: false, detailOpen: false, drilledIn: false,
+            terminalsOpen: true), .endEditing)
+    }
+
     // MARK: selectionAfterTap
 
     func testTapOnSelectedRowUnselects() {

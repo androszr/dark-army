@@ -218,9 +218,12 @@ struct ProjectFacts: Decodable, Equatable {
     var project = ""
     var sessions = 0
     var lastActive: Double = 0
+    /// The branch the project's own checkout has checked out (`""` from an
+    /// older daemon, or when it could not be read).
+    var branch = ""
 
     enum CodingKeys: String, CodingKey {
-        case project, sessions
+        case project, sessions, branch
         case lastActive = "last_active"
     }
 
@@ -229,12 +232,15 @@ struct ProjectFacts: Decodable, Equatable {
         project = c.value(.project, "")
         sessions = c.value(.sessions, 0)
         lastActive = c.value(.lastActive, 0)
+        branch = c.value(.branch, "")
     }
 
-    init(project: String = "", sessions: Int = 0, lastActive: Double = 0) {
+    init(project: String = "", sessions: Int = 0, lastActive: Double = 0,
+         branch: String = "") {
         self.project = project
         self.sessions = sessions
         self.lastActive = lastActive
+        self.branch = branch
     }
 }
 

@@ -403,7 +403,10 @@ and **carries what is there into the main checkout**
 byte-identical twin is left alone, and then the side copies are deleted so
 a non-forced remove no longer refuses an untracked check. A twin that
 **differs** is never overwritten — the folder is kept, with the same note —
-as it is when git cannot say. A review, Review & merge or Fix helper that
+as it is when git cannot say. **The Worktrees tab's Delete resolves the
+clash instead** (`resolve=True`): main's copy stays when it is newer, a newer
+side copy is saved beside it as `<stem>.from-<folder><ext>`, and the folder
+goes. A review, Review & merge or Fix helper that
 leaves (answers or is dropped) forgets the card's folder consideration, so
 the next reconcile releases the folder the helper recreated. A check file flagged from inside a card folder is copied to the
 main checkout's `manual-check/` at the flag (`_manual_check_side_folder`),
@@ -711,6 +714,25 @@ is what the release and MERGE read, so MERGE and the release wait for it. The
 Fix helper commits on the card branch inside the card's folder — the existing
 exception to "never commit from an agent run".
 
+**While a Fix helper works, the card says FIXING…** (`merge_fix_running`,
+set by `_decorate_merge` while the state is `conflict` / `checks_failed` and
+the helper holds the folder): no Fix and no MERGE is offered, and FIX is the
+row's outlined verb otherwise (`CardActionWeight.fix`). Once the helper has
+committed and the trunk is contained in the card branch,
+`_consider_settled_fixes` queues one look and `record_merge(cid, "")` clears
+the stop, so the card reads Review & merge again. A helper that ends on
+`## Merge ready` and then sits idle would hold the folder (and FIXING…) for
+ever, so the agents push closes it (`_close_ready_merge_fixers`, once per
+session, `check_stopped=False` as the reviewer's close after SHIP): a running
+helper, one holding a question and one ending `## Merge needs you` stay open.
+**The spawn receipt lets go once the helper is seen** (`_bind_merge_helpers`,
+each reconcile, marks the entry `bound` when a live session is in the folder;
+`_helper_receipt_holds` is the one reading). A helper only starts with nobody
+in the folder, so that session is the helper; from then on `_session_inside`
+alone holds, and a helper that finishes inside the 120 s window settles the
+card on its end instead of reading FIXING… with no verb until the window runs
+out (the 30 Nov stall, `test_merge_fix_journey.py`).
+
 **Run review** (`run_card_review`) starts the project's review routine
 (`.claude/skills/review/SKILL.md`, `/review <branch>`) in the card's folder
 with orders to change no files and file no cards, as a **Claude** helper on
@@ -775,9 +797,17 @@ allowlist) and notice the merge to release folder and branch; the person chose
 the local button (28 Sep, 3 Oct 2026). The frozen bundle needs nothing:
 `merges.py` sits inside the `dark_army_daemon` package py2app already freezes.
 
+**A card waiting on a Done card waits for its merge.** A dependent's worktree
+is cut from main, so a prerequisite in Done whose branch is not yet on main
+holds it (`merge pending`), queued with the sentence that names Review &
+merge. A landed merge releases it at once; a merge done by hand is noticed by
+a once-a-minute containment look while some queued card is held by it
+(`docs/card-dependencies.md`, *What "met" means*).
+
 ## Several finished cards merge one after another
 
-The phone's Menu has a **Worktrees** screen (`ios/BobPhone/WorktreesView.swift`)
+The phone's Menu and the Mac panel each have a **Worktrees** screen
+(`ios/BobPhone/WorktreesView.swift`; `panel/Sources/BobPanel/WorktreesPane.swift`)
 that lists every card's side folder across the enrolled projects with a plain
 status, and one MERGE that lands several finished cards on main in a row
 (3 Oct 2026, `plans/2026-10-03-phone-worktrees-batch-merge.md`). **There is no
@@ -842,7 +872,8 @@ no merge state, no hold, branch tip equal to the one read — records it
 `merged` with `ALREADY_MERGED_NOTE`, the branch backfill's own path, so the
 card stops offering MERGE and Review & merge. The batch gate
 (`merge_cards`) refuses such a card in words (`NOTHING_TO_MERGE_REFUSAL`) and
-records it the same way. Rows carry `removable`.
+records it the same way. Rows carry `removable` and `behind` (commits the
+trunk has that the branch lacks; -1 where not read).
 
 **DELETE a leftover folder** (`board_worktree_remove` on `BOARD_ACTIONS`, both
 phone tuples and `_LAN_BOARD`; marker `worktree_remove_writable`; keyed on
@@ -864,3 +895,21 @@ touched. The phone draws DELETE on `removable` rows, armed on its own
 `Arm.Slot.worktreeRemove` and sent by `post`, then re-reads. The screen has the
 Board's project strip (`@SceneStorage("worktrees.project")`); hidden rows are
 neither drawn nor sent by the batch MERGE.
+
+**The Mac's Worktrees tab** (29 Nov 2026, `plans/2026-11-29-mac-worktrees-tab.md`)
+is the last tab of the panel's row and draws this page in the wide pane
+(`WorktreesPane`, the rail `WorktreesRail`; held state `WorktreesState`). It
+reads `GET /api/worktrees` with the desk token (`worktreesPage()`), when the tab
+opens, on Refresh and once more every few seconds while a shown row reads
+`merging` or `queued` and the pane is on screen: those two are snapshot-only,
+so the board's own cards do not move until the merge lands. Nothing polls. Rows
+follow the board's project picker (`showsProject`); the batch sends shown ticks
+only. A tick is the shared `WorktreeRows.tickable` (byte-pinned with the
+phone's by `test_panel_worktrees.py`) with `mergeWritable` true, because the
+panel decodes no markers. `board_merge_batch` and `board_worktree_remove` go
+through `postReporting`, because `postAny` drops the detail of a 200 and both
+verbs answer their report there. MERGE and DELETE arm on the pane's own slots
+(`armedKey`, `removeArmed`), exclusive with each other and with the board's
+arms; the daemon decides again as DELETE fires and never forces. CARD opens the
+card window; REVIEW & MERGE and Fix are the tile's own routes. Escape leaves
+the tab after a text box and before the detail.

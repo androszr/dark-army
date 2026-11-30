@@ -299,7 +299,7 @@ def test_terminal_whereabouts_is_one_table_on_both_clients():
                    'originBy == "adhoc" ? .gone : .editor',
                    'case .gone: return "terminal gone"',
                    'case .lost: return "tab gone"',
-                   'case .editor: return "runs in the editor"'):
+                   'case .editor: return "runs in its own terminal"'):
         assert needle in panel, needle
 
 

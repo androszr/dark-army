@@ -14,6 +14,27 @@ import SwiftUI
 /// Source of truth for what is drawn: `snapshot.mission` (which session,
 /// alive) and `snapshot.agents.row(session:)` (the row's bucket). Nothing is
 /// re-derived; the words are `CommRules`', byte-pinned to the phone.
+/// Which Mission Control terminal Comm is showing — `""` the main one, else
+/// an extra tab's id — shared by the column (which draws it) and the rail
+/// (whose Send types into it). One per process, `GraceCover.shared`'s shape.
+@MainActor
+final class MissionTabChoice: ObservableObject {
+    static let shared = MissionTabChoice()
+    @Published var selected = ""
+
+    /// The session the tab showing runs, the main one's when none.
+    func session(in mission: MissionSection) -> String {
+        let tab = MissionTabRules.selection(selected, tabs: mission.tabs)
+        if tab.isEmpty { return mission.sessionId }
+        return mission.tabs.first { $0.id == tab }?.sessionId ?? mission.sessionId
+    }
+
+    func extra(in mission: MissionSection) -> MissionTab? {
+        let tab = MissionTabRules.selection(selected, tabs: mission.tabs)
+        return tab.isEmpty ? nil : mission.tabs.first { $0.id == tab }
+    }
+}
+
 struct CommRail: View {
     @ObservedObject var client: DaemonClient
     /// `PanelView.setStripEditing`: the key monitor stands aside while the
@@ -30,6 +51,7 @@ struct CommRail: View {
     @State private var opening = false
     @State private var endArmed = false
     @FocusState private var composerFocused: Bool
+    @ObservedObject private var tabChoice = MissionTabChoice.shared
 
     private var mission: MissionSection { client.snapshot.mission }
 
@@ -144,7 +166,8 @@ struct CommRail: View {
     /// drawn verbatim under the composer.
     private func send(_ text: String) {
         let line = CommRules.line(from: text)
-        let sid = mission.sessionId
+        // The tab Comm's column is showing: main, or an extra terminal.
+        let sid = tabChoice.session(in: mission)
         guard !line.isEmpty, !sid.isEmpty, !working else { return }
         working = true
         note = ""
@@ -203,11 +226,87 @@ struct MissionTerminalColumn: View {
     /// the header may say "starting".
     @State private var opening = false
     @State private var note = ""
+    @State private var adding = false
+    @State private var closeArmed = false
+    @ObservedObject private var tabChoice = MissionTabChoice.shared
+    /// The tab being renamed (`""` is main), nil when none.
+    @State private var renaming: String?
+    @State private var renameDraft = ""
+    @FocusState private var renameFocused: Bool
+    /// A name just sent, drawn until the snapshot carries it (tab id → name).
+    @State private var pendingNames: [String: String] = [:]
 
     private var mission: MissionSection { client.snapshot.mission }
 
+    private func tabLabel(_ id: String) -> String {
+        if let pending = pendingNames[id] {
+            return pending.isEmpty ? MissionTabRules.defaultLabel(id, tabs: mission.tabs) : pending
+        }
+        return MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName)
+    }
+
+    private func startRename(_ id: String) {
+        renameDraft = tabLabel(id)
+        renaming = id
+        closeArmed = false
+        // The key monitor stands aside while the field holds the caret, or
+        // every letter typed is a triage verb.
+        onInputFocus(true)
+        DispatchQueue.main.async { renameFocused = true }
+    }
+
+    private func commitRename() {
+        guard let id = renaming else { return }
+        let name = MissionTabNames.toSend(renameDraft, id: id, tabs: mission.tabs)
+        endRename()
+        sendName(name, for: id)
+    }
+
+    private func endRename() {
+        renaming = nil
+        renameFocused = false
+        onInputFocus(false)
+    }
+
+    private func sendName(_ name: String, for id: String) {
+        pendingNames[id] = name
+        note = ""
+        Task { @MainActor in
+            let result = await client.missionTabRename(id, name: name)
+            if !result.ok { note = result.detail }
+            await client.refresh()
+            pendingNames.removeValue(forKey: id)
+        }
+    }
+
+    /// Names given before Dark Army kept them lived in `panel-position.json`
+    /// for one build: sent once, then the local key is cleared.
+    private func moveLocalNames() {
+        guard let local = PanelPlacement.missionTabNames(), !local.isEmpty else { return }
+        PanelPlacement.saveMissionTabNames([:])
+        for (key, name) in local {
+            let id = key == "main" ? "" : key
+            guard id.isEmpty || mission.tabs.contains(where: { $0.id == id }) else { continue }
+            sendName(MissionTabNames.cleaned(name), for: id)
+        }
+    }
+
+    /// The extra tab showing, nil on main.
+    private var extra: MissionTab? { tabChoice.extra(in: mission) }
+
+    /// The session the column draws: main's, or the extra tab's.
+    private var activeSession: String { tabChoice.session(in: mission) }
+
+    private var activeAlive: Bool { extra?.alive ?? mission.alive }
+
     private var status: String {
-        CommRules.status(
+        if let extra {
+            return CommRules.status(
+                available: mission.available, alive: extra.alive,
+                exited: false, sessionId: extra.sessionId,
+                rowState: client.snapshot.agents.row(session: extra.sessionId)?.1 ?? "")
+        }
+        return CommRules.status(
             available: mission.available, alive: mission.alive,
             exited: mission.exited, sessionId: mission.sessionId,
             rowState: client.snapshot.agents.row(session: mission.sessionId)?.1 ?? "")
@@ -216,8 +315,107 @@ struct MissionTerminalColumn: View {
     /// The snapshot's row, or a stub carrying only the id — the pane is
     /// drawn before the row's first hook lands.
     private var missionAgent: Agent {
-        client.snapshot.agents.row(session: mission.sessionId)?.0
-            ?? Agent.stub(sessionId: mission.sessionId)
+        client.snapshot.agents.row(session: activeSession)?.0
+            ?? Agent.stub(sessionId: activeSession)
+    }
+
+    /// Main, each extra tab, then +; the close verb (armed, then confirmed)
+    /// on an extra tab. Absent until Mission Control is up.
+    private var tabStrip: some View {
+        HStack(spacing: 4) {
+            ForEach([""] + mission.tabs.map(\.id), id: \.self) { id in
+                let on = id == MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs)
+                if renaming == id {
+                    TextField("", text: $renameDraft)
+                        .textFieldStyle(.plain)
+                        .font(Theme.mono(10, weight: .semibold))
+                        .foregroundStyle(Theme.phosphorBright)
+                        .focused($renameFocused)
+                        .frame(width: 110)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 4)
+                            .stroke(Theme.phosphor, lineWidth: 1))
+                        .onSubmit { commitRename() }
+                        .onExitCommand { endRename() }
+                        .onChange(of: renameFocused) { focused in
+                            // Clicking away keeps what was typed, Finder's way.
+                            if !focused, renaming == id { commitRename() }
+                        }
+                        .onChange(of: renameDraft) { typed in
+                            if typed.count > MissionTabNames.maxLength {
+                                renameDraft = String(typed.prefix(MissionTabNames.maxLength))
+                            }
+                        }
+                        .accessibilityLabel("New name for this Mission Control terminal")
+                } else {
+                    Button {
+                        tabChoice.selected = id
+                        closeArmed = false
+                    } label: {
+                        Text(tabLabel(id))
+                            .font(Theme.mono(10, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                            .lineLimit(1)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 4)
+                                .fill(on ? Color.primary.opacity(0.10) : .clear))
+                    }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .contextMenu {
+                        Button(MissionTabNames.renameVerb) { startRename(id) }
+                        if MissionTabNames.isNamed(id, mission: mission) {
+                            Button(MissionTabNames.resetVerb) { sendName("", for: id) }
+                        }
+                    }
+                    .accessibilityLabel("Mission Control terminal \(tabLabel(id))")
+                    .accessibilityAction(named: MissionTabNames.renameVerb) { startRename(id) }
+                }
+            }
+            Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
+                .buttonStyle(.plain)
+                .font(Theme.mono(12, weight: .semibold))
+                .foregroundStyle(Theme.phosphor)
+                .disabled(adding)
+                .clickable(!adding)
+                .accessibilityLabel("Open another Mission Control terminal")
+            Spacer(minLength: 4)
+            if extra != nil {
+                Button(closeArmed ? "close? yes" : "close") { closeTab() }
+                    .buttonStyle(AlarmOutline(color: closeArmed ? .orange : Theme.dim, size: 10))
+                    .clickable()
+                    .accessibilityLabel(closeArmed
+                        ? MissionTabRules.closeQuestion + " Press again to close."
+                        : MissionTabRules.closeVerb)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: PanelMetrics.terminalHeader)
+    }
+
+    private func addTab() {
+        guard !adding else { return }
+        adding = true
+        note = ""
+        Task { @MainActor in
+            let result = await client.missionTabOpen()
+            adding = false
+            if result.ok { tabChoice.selected = result.detail } else { note = result.detail }
+        }
+    }
+
+    /// Armed, then confirmed: the first press asks, the second closes.
+    private func closeTab() {
+        guard let extra else { return }
+        guard closeArmed else { closeArmed = true; return }
+        closeArmed = false
+        note = ""
+        Task { @MainActor in
+            let result = await client.missionTabClose(extra.id)
+            if result.ok { tabChoice.selected = "" } else { note = result.detail }
+        }
     }
 
     var body: some View {
@@ -230,11 +428,22 @@ struct MissionTerminalColumn: View {
                     .padding(.horizontal, 12)
                     .frame(height: PanelMetrics.terminalHeader, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if mission.alive, !mission.sessionId.isEmpty {
+                if mission.available, mission.alive || !mission.tabs.isEmpty {
+                    tabStrip
+                        .onAppear { moveLocalNames() }
+                    if extra != nil, !note.isEmpty {
+                        Text(note)
+                            .font(Theme.mono(11))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 12)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if activeAlive, !activeSession.isEmpty {
                     TerminalPane(agent: missionAgent, client: client,
                                  onInputFocus: onInputFocus,
                                  onTerminalFocus: onTerminalFocus)
-                        .id(mission.sessionId)
+                        .id(activeSession)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {

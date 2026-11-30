@@ -29,6 +29,13 @@ extension Foundation.Notification.Name {
     static let panelOpenAccessLog = Foundation.Notification.Name("bob.panelOpenAccessLog")
 }
 
+/// Ask the main panel to put this session's row in front, on the Agents tab,
+/// opened on its default detail tab (no terminal request). The Worktrees
+/// tab's in-progress rows use it.
+func requestShowSession(_ sessionId: String) {
+    NotificationCenter.default.post(name: .panelShowSession, object: sessionId)
+}
+
 /// The exact store-wide Done scope a person confirmed. Count alone is not a
 /// token: one card can leave while another enters and preserve it.
 struct BulkClearDoneScope: Equatable {

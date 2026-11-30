@@ -1,0 +1,60 @@
+import XCTest
+@testable import BobPanel
+
+/// Named Comm tabs: the name Dark Army keeps rides the snapshot and wins
+/// over the numbered label (the byte-pinned rule the phone draws with too);
+/// an empty or default name goes back to `main` / `#2`; an older Mac's
+/// section without names decodes as unnamed.
+final class MissionTabNamesTests: XCTestCase {
+    private let tabs = [MissionTab(id: "t1", sessionId: "s1", alive: true, name: "review"),
+                        MissionTab(id: "t2", sessionId: "s2", alive: true)]
+
+    func testNamesWinAndUnnamedTabsKeepTheNumberedLabels() {
+        XCTAssertEqual(MissionTabRules.label("", tabs: tabs), "main")
+        XCTAssertEqual(MissionTabRules.label("", tabs: tabs, mainName: "chief"), "chief")
+        XCTAssertEqual(MissionTabRules.label("t1", tabs: tabs), "review")
+        XCTAssertEqual(MissionTabRules.label("t2", tabs: tabs), "#3")
+        XCTAssertEqual(MissionTabRules.defaultLabel("t1", tabs: tabs), "#2")
+    }
+
+    func testTheSnapshotCarriesTheNames() throws {
+        let section = try JSONDecoder().decode(MissionSection.self, from: Data(#"""
+            {"available": true, "main_name": "chief",
+             "tabs": [{"id": "t1", "session_id": "s1", "alive": true, "name": "review"},
+                      {"id": "t2", "session_id": "s2", "alive": true}]}
+            """#.utf8))
+        XCTAssertEqual(section.mainName, "chief")
+        XCTAssertEqual(section.tabs.map(\.name), ["review", ""])
+        XCTAssertTrue(MissionTabNames.isNamed("", mission: section))
+        XCTAssertTrue(MissionTabNames.isNamed("t1", mission: section))
+        XCTAssertFalse(MissionTabNames.isNamed("t2", mission: section))
+        let older = try JSONDecoder().decode(MissionSection.self,
+                                             from: Data(#"{"available": true}"#.utf8))
+        XCTAssertEqual(older.mainName, "")
+    }
+
+    func testWhatIsSent() {
+        XCTAssertEqual(MissionTabNames.toSend("  ops  ", id: "t2", tabs: tabs), "ops")
+        XCTAssertEqual(MissionTabNames.toSend("#3", id: "t2", tabs: tabs), "")
+        XCTAssertEqual(MissionTabNames.toSend("main", id: "", tabs: tabs), "")
+        XCTAssertEqual(MissionTabNames.toSend("   ", id: "t1", tabs: tabs), "")
+        XCTAssertEqual(MissionTabNames.cleaned("a\nb"), "a b")
+        XCTAssertEqual(MissionTabNames.cleaned(String(repeating: "x", count: 40)).count,
+                       MissionTabNames.maxLength)
+    }
+
+    func testLocalNamesFromTheFirstBuildRoundTripAndClear() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        let saved = PanelPlacement.root
+        PanelPlacement.root = dir
+        defer { PanelPlacement.root = saved; try? FileManager.default.removeItem(at: dir) }
+        XCTAssertNil(PanelPlacement.missionTabNames())
+        PanelPlacement.saveBoardRowFlips(["done"])
+        PanelPlacement.saveMissionTabNames(["main": "chief"])
+        XCTAssertEqual(PanelPlacement.missionTabNames(), ["main": "chief"])
+        PanelPlacement.saveMissionTabNames([:])
+        XCTAssertNil(PanelPlacement.missionTabNames())
+        XCTAssertEqual(PanelPlacement.boardRowFlips(), ["done"])
+    }
+}

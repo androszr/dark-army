@@ -2972,6 +2972,47 @@ final class PhoneClient: ObservableObject {
         return try? JSONDecoder().decode(WorktreesPage.self, from: answer.body)
     }
 
+    /// One project's own git state (`project_git`): the sealed read,
+    /// `fetchWorktrees`' shape, relay first when away. Called from the Files
+    /// screen when it appears, on pull and on a project change, never from a
+    /// poll. `root` and `file` ride the sealed body. A 404 is an older Mac.
+    func fetchProjectGit(root: String) async -> ProjectGitPage? {
+        guard let data = await projectGitAnswer(["root": root]) else { return nil }
+        return try? JSONDecoder().decode(ProjectGitPage.self, from: data)
+    }
+
+    /// One changed file's diff, by its index in the page.
+    func fetchProjectGitDiff(root: String, file: Int) async -> ProjectGitDiff? {
+        guard let data = await projectGitAnswer(["root": root, "file": file]) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(ProjectGitDiff.self, from: data)
+    }
+
+    private func projectGitAnswer(_ body: [String: Any]) async -> Data? {
+        guard let record, !backgroundRun, !(body["root"] as? String ?? "").isEmpty
+        else { return nil }
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "project_git", body: body,
+                                           timeout: Self.relayLegCap)
+        } else if let home = homeChannel {
+            answer = await home.request(
+                kind: "project_git", body: body, host: record.host,
+                port: record.port, timeout: 30)
+        } else {
+            return nil
+        }
+        guard record.token == self.record?.token else { return nil }
+        guard let answer else { return nil }
+        if answer.status == 403 {
+            forgetPairing()
+            return nil
+        }
+        guard answer.failure.isEmpty, answer.status == 200 else { return nil }
+        return answer.body
+    }
+
     /// One file's changes, by its index in the page and the tip it was read
     /// at (a moved branch is refused by the Mac, not drawn).
     func fetchCardChangeDiff(_ cardId: String, file: Int,

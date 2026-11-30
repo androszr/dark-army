@@ -37,6 +37,10 @@ enum TriageIntent: Equatable {
     case closeReviewRun
     /// Leave the Review tab and bring the board back.
     case leaveReview
+    /// Leave the Worktrees tab and bring the board back.
+    case leaveWorktrees
+    /// Close the Terminals view.
+    case closeTerminals
 }
 
 /// One press. The sequence number is what makes two identical presses in a row
@@ -88,6 +92,9 @@ final class KeyRouter: ObservableObject {
     /// The Review tab's two rungs: a run open inside the tab.
     @Published var reviewRunOpen = false
     @Published var reviewOpen = false
+    /// The Worktrees tab is the wide pane.
+    @Published var worktreesOpen = false
+    @Published var terminalsOpen = false
     /// The hosted native terminal holds the caret. Escape must reach the
     /// pty (vim, grok, a cancel) rather than close the detail.
     @Published var terminalFocused = false
@@ -210,7 +217,8 @@ final class RowActions: ObservableObject {
             // the live screen. Never `.panelDidJump`: that yields the
             // panel, and the panel is the destination.
             NotificationCenter.default.post(
-                name: .panelShowSession, object: agent.sessionId)
+                name: .panelShowSession, object: agent.sessionId,
+                userInfo: ["terminal": true])
             return
         }
         guard agent.canJump else {

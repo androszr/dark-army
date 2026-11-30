@@ -74,6 +74,10 @@ ALLOWED = {
         "one-line caption shrinking to 0.7 before it truncates; it is "
         "flavour, never the agent's own words "
         "(`test_phone_decrypt_motion.py` pins it)",
+    ("TerminalsView.swift", ".lineLimit(1)"):
+        "the terminal switcher is a horizontally scrolling strip of fixed-"
+        "width tabs inside the full-screen terminal; each tab's spoken label "
+        "carries its whole title",
     ("ComposerView.swift", ".lineLimit(1)"):
         "a TextField's single-line entry policy, not display truncation; iOS "
         "scrolls the field",
@@ -90,6 +94,7 @@ CEILING = {
     "AnswerBox.swift": 1,
     "CommView.swift": 1,
     "AgentDetailView.swift": 1,
+    "TerminalsView.swift": 1,
 }
 
 #: The one file allowed its own text size: a real terminal is a grid of
@@ -119,7 +124,8 @@ TITLES = {'"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
           '"knowledge"', '"access log"', '"usage"', '"comm"',
           '"scouting"', '"manual checks"', '"scout reports"', '"report"',
           '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
-          '"review"', '"review run"', '"worktrees"'}
+          '"review"', '"review run"', '"worktrees"',
+          '"terminals"', '"files"'}
 
 #: Sheet subjects still appear in full in their content, with no bar title.
 SHEET_HEADERS = (

@@ -119,8 +119,8 @@ final class TerminalWhereaboutsTests: XCTestCase {
     func testTheWordsNeverSendSomebodyToAnEditorForAGoneTerminal() {
         XCTAssertEqual(TerminalWhereabouts.gone.label, "terminal gone")
         XCTAssertFalse(TerminalWhereabouts.gone.hint.contains("editor"))
-        XCTAssertEqual(TerminalWhereabouts.editor.label, "runs in the editor")
-        XCTAssertTrue(TerminalWhereabouts.editor.hint.contains("find it in the editor yourself"))
+        XCTAssertEqual(TerminalWhereabouts.editor.label, "runs in its own terminal")
+        XCTAssertTrue(TerminalWhereabouts.editor.hint.contains("find it where you started it"))
     }
 
     /// A lost tab is not an editor to go and find, and it has not ended.

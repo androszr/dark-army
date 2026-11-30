@@ -210,3 +210,53 @@ def test_a_history_row_folds_under_its_enrolled_folders_name(tmp_path):
     assert [row["project"] for row in facts] == ["finance-demo"]
     assert facts[0]["sessions"] == 2
     store.close()
+
+
+# --- the checkout branch ---------------------------------------------------
+
+def _checkout(tmp_path, name, head):
+    root = tmp_path / name
+    (root / ".git").mkdir(parents=True)
+    (root / ".git" / "HEAD").write_text(head)
+    return str(root)
+
+
+def test_checkout_branch_reads_the_head_file(tmp_path):
+    from dark_army_daemon.daemon import checkout_branch
+    assert checkout_branch(_checkout(tmp_path, "a", "ref: refs/heads/main\n")) == "main"
+    assert checkout_branch(_checkout(
+        tmp_path, "b", "ref: refs/heads/card/1234abcd-x\n")) == "card/1234abcd-x"
+    assert checkout_branch(_checkout(
+        tmp_path, "c", "0123456789abcdef0123456789abcdef01234567\n")) == "detached 0123456"
+    assert checkout_branch(str(tmp_path / "nothing-here")) == ""
+
+
+def test_checkout_branch_follows_a_gitdir_file(tmp_path):
+    from dark_army_daemon.daemon import checkout_branch
+    real = tmp_path / "store"
+    real.mkdir()
+    (real / "HEAD").write_text("ref: refs/heads/feature\n")
+    root = tmp_path / "linked"
+    root.mkdir()
+    (root / ".git").write_text(f"gitdir: {real}\n")
+    assert checkout_branch(str(root)) == "feature"
+
+
+def test_facts_carry_each_live_projects_checkout_branch(tmp_path):
+    root = _checkout(tmp_path, "dark-army", "ref: refs/heads/main\n")
+    quiet = _checkout(tmp_path, "trains", "ref: refs/heads/wip\n")
+    daemon, store = _daemon_with_history(
+        tmp_path, ("s1", "dark-army", 1_700_000_000.0))
+    projects = [{"root": root}, {"root": quiet}]
+    with patch("dark_army_daemon.daemon.enrollment.projects",
+               return_value=projects):
+        facts = daemon._project_facts_snapshot({"dark-army", "trains"})
+    by_name = {row["project"]: row for row in facts}
+    assert by_name["dark-army"]["branch"] == "main"
+    assert by_name["dark-army"]["sessions"] == 1
+    # A live project with no history row still says its branch.
+    assert by_name["trains"] == {"project": "trains", "sessions": 0,
+                                 "last_active": 0, "branch": "wip"}
+    # The history cache itself is never decorated.
+    assert all("branch" not in row for row in daemon._project_facts)
+    store.close()

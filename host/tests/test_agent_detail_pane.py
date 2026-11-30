@@ -229,7 +229,10 @@ def test_board_stays_mounted_under_the_detail():
     # modal with a greyed-out Cancel — a wedge only Quit recovers.
     assert ".disabled(" not in body
     assert ".accessibilityHidden(boardCovered)" in body
-    assert "AgentDetailPane(" in body
+    # The detail is drawn inside the ZStack, through the one builder the
+    # Terminals view shares (`agentDetail`), which builds the pane.
+    assert "agentDetail(row, terminal: false)" in body
+    assert "AgentDetailPane(" in _block(view, "private func agentDetail(")
 
 
 def test_aim_rides_a_deliberate_open_not_the_sse_gate():
@@ -358,3 +361,22 @@ def test_permitted_hide_is_visible_and_uses_selected_agent_action():
     assert 'Text(Verbs.hide.label)' in stdout
     assert 'if agent.canHide { return true }' in _read(DETAIL)
     assert 'agent.canHide ? "hide_session" : "dismiss"' in _read(TRIAGE)
+
+
+def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
+    # Every Jump that routes a hosted row to its pane says it wants the live
+    # screen; the panel holds that request for the row it named and the pane
+    # switches to Terminal on it. A plain selection carries no request.
+    for name, sig in (("Triage.swift", "func jump(_ agent: Agent"),
+                      ("BoardCardView.swift", "private func jump(to row: Agent)"),
+                      ("BoardCardSheet.swift", "private func jump(_ row: Agent)")):
+        hosted = _block(_read(PANEL / name), sig).split("act(\"reveal_session\"")[0]
+        assert 'userInfo: ["terminal": true]' in hosted, name
+    view = _read(PANEL_VIEW)
+    receive = _block(view, "private func receiveNavigation(")
+    assert 'note.userInfo?["terminal"] as? Bool == true' in receive
+    assert receive.index("show(row)") < receive.index("terminalRequest = TerminalRequest(")
+    assert "if now != terminalRequest?.agentId { terminalRequest = nil }" in view
+    pane = _read(DETAIL)
+    assert ".onChange(of: terminalRequest)" in pane
+    assert "hosted && terminalAsked ? .terminal : current" in pane

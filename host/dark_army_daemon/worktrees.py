@@ -467,6 +467,60 @@ def argv_skip_worktree(root: str, paths, skip: bool) -> list:
         "update-index", flag, "--", *[str(p) for p in paths]]
 
 
+#: The heading of the ignore block Dark Army appends to a project's
+#: `.gitignore` (`dark_army_menubar.pack_gitignore.HEADER`; a test pins the
+#: two equal — the daemon does not import the menu bar at module level).
+MANAGED_IGNORE_HEADER = "# managed by Dark Army"
+IGNORE_FILE = ".gitignore"
+
+
+def argv_show_committed(root: str, rel: str) -> list:
+    """The committed bytes of one file at the folder's HEAD."""
+    return work_record._git(root) + ["show", f"HEAD:{rel}"]
+
+
+def argv_restore_committed(root: str, rel: str) -> list:
+    """Put one file back to its committed bytes, index and folder both."""
+    return work_record._git(root) + [
+        "--literal-pathspecs", "checkout", "HEAD", "--", str(rel)]
+
+
+def without_managed_ignore_block(text: str) -> str:
+    """`text` with Dark Army's managed ignore block taken out: the heading,
+    every line under it up to the next blank line, and the blank lines just
+    above it. Trailing whitespace is dropped so two files that differ only
+    by the block compare equal."""
+    lines = str(text or "").splitlines()
+    out: list = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == MANAGED_IGNORE_HEADER:
+            while out and not out[-1].strip():
+                out.pop()
+            i += 1
+            while i < len(lines) and lines[i].strip():
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out).rstrip()
+
+
+def only_managed_ignore_block(current: str, committed: str) -> bool:
+    """Is the folder's `.gitignore` its committed copy plus nothing but Dark
+    Army's own managed block? Then the difference is Dark Army's, not an
+    agent's, and DELETE may put the committed copy back. A file without the
+    heading is never ours, whatever it says."""
+    current = str(current or "")
+    if current == str(committed or ""):
+        return False
+    if not any(line.strip() == MANAGED_IGNORE_HEADER
+               for line in current.splitlines()):
+        return False
+    return (without_managed_ignore_block(current)
+            == without_managed_ignore_block(committed))
+
+
 # --- the parsers and the text --------------------------------------------------
 
 def parse_worktree_entries(text) -> list:

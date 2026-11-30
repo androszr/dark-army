@@ -115,6 +115,16 @@ final class CardSwipeTests: XCTestCase {
         XCTAssertEqual(PhoneCardSwipe.reviewMergeRunningLabel, "Reviewing…")
     }
 
+    func testFixLeadsADoneCardWhoseMergeStandsStopped() {
+        XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false, canStart: false,
+                                              reviewMerge: true, fix: true), .fix)
+        XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false, canStart: false,
+                                              reviewMerge: true, fix: false), .reviewMerge)
+        XCTAssertEqual(PhoneCardSwipe.fixLabel, "FIX")
+        XCTAssertEqual(PhoneCardSwipe.fixShort, "Fix")
+        XCTAssertEqual(PhoneCardSwipe.fixSpoken, "Fix the merge")
+    }
+
     func testTheLabelsAreTheCardScreensWords() {
         XCTAssertEqual(PhoneCardSwipe.startLabel, "START")
         XCTAssertEqual(PhoneCardSwipe.refineLabel, "Refine")

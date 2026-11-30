@@ -1,0 +1,215 @@
+import SwiftUI
+
+/// Every terminal Dark Army hosts, in the board's place: project tabs on top,
+/// one tab per session under them, and the chosen session's own pane —
+/// `AgentDetailPane` opened on its Terminal tab, handed in by `PanelView` —
+/// filling the rest. The rail stays beside it, so Inbox, Agents and Comm
+/// remain one click away (`RailLayout.LeftPane.terminals`).
+///
+/// The rules — who is listed, the order, which project and tab are chosen —
+/// are `TerminalTabs`, shared byte-equal with the phone. This view only draws
+/// them and writes the two choices back.
+struct TerminalsPane<Content: View>: View {
+    let entries: [TerminalTabs.Entry]
+    @Binding var project: String?
+    @Binding var session: String?
+    /// The **git** switch: the chosen project's own git state and diffs
+    /// (`ProjectGitPane`) in the session strip's place.
+    @Binding var showGit: Bool
+    /// Every open project's folder, by name — the git switch lists them
+    /// all, terminals or not.
+    let gitRoots: [String: String]
+    let client: DaemonClient
+    var onClose: () -> Void
+    @ViewBuilder var content: (String) -> Content
+
+    /// The project tabs: projects with a hosted terminal; with git showing,
+    /// every open project too (counted 0 where none runs).
+    private var projectTabs: [TerminalTabs.Project] {
+        let hosted = TerminalTabs.projects(entries)
+        guard showGit else { return hosted }
+        let names = Set(hosted.map(\.name)).union(gitRoots.keys)
+        return names.sorted(by: TerminalTabs.projectOrder).map { name in
+            hosted.first { $0.name == name }
+                ?? TerminalTabs.Project(name: name, count: 0, waiting: 0)
+        }
+    }
+
+    private var shownProject: String? {
+        if showGit {
+            let tabs = projectTabs
+            if let project, tabs.contains(where: { $0.name == project }) { return project }
+            return TerminalTabs.project(selected: project, in: entries) ?? tabs.first?.name
+        }
+        return TerminalTabs.project(selected: project, in: entries)
+    }
+
+    private var shownSession: String? {
+        TerminalTabs.session(selected: session, project: shownProject, in: entries)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            projectStrip
+            Rectangle().fill(Theme.hair).frame(height: 1)
+            if showGit {
+                if let name = shownProject, let root = gitRoots[name] {
+                    ProjectGitPane(client: client, root: root)
+                        .id(root)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Text("This project's folder is not known to Dark Army here.")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            } else if entries.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("No terminals Dark Army hosts are open.")
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.dim)
+                    Text("Start a card, or open a terminal from a project, and it appears here.")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                sessionStrip
+                Rectangle().fill(Theme.hair).frame(height: 1)
+                if let sid = shownSession {
+                    content(sid)
+                        .id(sid)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
+    // MARK: the strips
+
+    private var projectStrip: some View {
+        HStack(spacing: 6) {
+            Text("TERMINALS")
+                .font(Theme.mono(11, weight: .semibold))
+                .foregroundStyle(Theme.phosphor)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.trailing, 6)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(projectTabs) { item in
+                        projectTab(item)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            // Terminals or the project's files and git, one press apart.
+            Button(showGit ? "terminals" : "git") { showGit.toggle() }
+                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+                .clickable()
+                .accessibilityLabel(showGit ? "Show the terminals"
+                                            : "Show the project's files and git")
+            Button("close", action: onClose)
+                .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))
+                .clickable()
+                .accessibilityLabel("Close the terminals and show the board")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+    }
+
+    private func projectTab(_ item: TerminalTabs.Project) -> some View {
+        let on = item.name == shownProject
+        return Button {
+            project = item.name
+            session = nil
+        } label: {
+            HStack(spacing: 5) {
+                if item.waiting > 0 {
+                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+                Text(TerminalTabs.label(item.name))
+                    .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                Text("\(item.count)")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(on ? Color.primary.opacity(0.10) : .clear))
+            .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel("\(TerminalTabs.label(item.name)), \(item.count) terminals"
+                            + (item.waiting > 0 ? ", \(item.waiting) need you" : ""))
+    }
+
+    private var sessionStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(entries.filter { $0.project == shownProject }) { entry in
+                    sessionTab(entry)
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .frame(height: 40)
+    }
+
+    private func sessionTab(_ entry: TerminalTabs.Entry) -> some View {
+        let on = entry.sessionId == shownSession
+        return Button {
+            project = entry.project
+            session = entry.sessionId
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Self.colour(entry.state)).frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.title)
+                        .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(entry.nickname.isEmpty || entry.nickname == entry.title
+                         ? entry.state.word
+                         : "\(entry.nickname) · \(entry.state.word)")
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Self.colour(entry.state))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: 220, alignment: .leading)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(on ? Color.primary.opacity(0.10) : .clear))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(on ? Self.colour(entry.state).opacity(0.6) : Theme.hair,
+                                  lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel(TerminalTabs.spoken(entry, selected: on))
+    }
+
+    static func colour(_ state: TerminalTabs.State) -> Color {
+        switch state {
+        case .waiting: return .red
+        case .working: return Theme.phosphor
+        case .idle: return Theme.faint
+        }
+    }
+}

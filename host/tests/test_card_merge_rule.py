@@ -110,7 +110,10 @@ def test_the_rule_is_pure_and_names_its_statics():
     for needle in (
             "static func offered(column: String, branch: String, mergeState: String,",
             "manualDue: Bool, daemonOffers: Bool) -> Bool",
-            "static func fixOffered(mergeState: String, daemonOffers: Bool) -> Bool",
+            "static func fixOffered(mergeState: String, daemonOffers: Bool,",
+            "fixRunning: Bool = false) -> Bool",
+            "static func statusWord(mergeState: String, fixRunning: Bool = false) -> String?",
+            "static func branchLine(branch: String, mergeState: String) -> String?",
             "static func reviewOffered(column: String, branch: String,",
             "static func mergeLabel(mergeState: String, armed: Bool) -> String",
             "static func fixLabel(armed: Bool) -> String",
@@ -232,8 +235,9 @@ def test_the_tile_sends_the_three_verbs_and_arms_merge_and_fix_in_their_own_slot
 def test_the_action_weight_rule_is_untouched():
     weight = _read(PANEL / "CardActionWeight.swift")
     assert "case merge" not in weight
-    # Review & merge (15 Nov 2026) is the one Done verb, only where offered.
-    assert "enum Verb: String { case refine, start, startHere, done, reviewMerge }" in weight
+    # Review & merge (15 Nov 2026) is the Done verb where offered, and Fix
+    # (30 Nov 2026) leads it while a merge stands stopped.
+    assert "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix }" in weight
 
 
 def test_the_phone_arms_merge_and_fix_and_sends_through_the_queue():
