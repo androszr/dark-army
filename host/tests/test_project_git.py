@@ -90,3 +90,40 @@ def test_the_rules_file_is_byte_equal_on_both_clients_and_compiled():
     for name in ("ProjectGitRules.swift", "ProjectGitModels.swift",
                  "ProjectGitView.swift"):
         assert project.count(f"/* {name} in Sources */") == 2, name
+
+
+@pytest.mark.asyncio
+async def test_the_loopback_query_string_reaches_the_read(repo, daemon):
+    """30 Nov 2026: the loopback route passes `request.query`, a raw string.
+    It was ignored, so every panel read was a 400 and the git view showed no
+    file in any project. The string and the sealed dict both reach the read."""
+    from urllib.parse import quote
+    from dark_army_daemon.api_server import ApiServer
+    (open(os.path.join(repo, "a.txt"), "a")).write("three\n")
+    api = ApiServer.__new__(ApiServer)
+    api._daemon = daemon
+    status, _, body = await api._project_git_for("root=" + quote(repo, safe=""))
+    assert status == 200, body
+    import json
+    page = json.loads(body)
+    assert page["available"], page
+    assert [f["path"] for f in page["files"]] == ["a.txt"]
+    status, _, body = await api._project_git_for(
+        "root=" + quote(repo, safe="") + "&file=" + str(page["files"][0]["index"]))
+    assert status == 200 and json.loads(body)["available"], body
+    status, _, _ = await api._project_git_for({"root": repo})
+    assert status == 200
+    status, _, _ = await api._project_git_for("")
+    assert status == 400
+
+
+def test_terminals_and_git_is_a_switch_with_both_sides_drawn():
+    """30 Nov 2026: one button naming the *other* view hid which one was on.
+    The strip draws both sides, the shown one marked selected."""
+    from pathlib import Path
+    pane = (Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
+            / "TerminalsPane.swift").read_text()
+    assert 'Button(showGit ? "terminals" : "git")' not in pane
+    assert 'modeSegment("terminals", on: !showGit' in pane
+    assert 'modeSegment("git", on: showGit' in pane
+    assert ".accessibilityAddTraits(on ? .isSelected : [])" in pane

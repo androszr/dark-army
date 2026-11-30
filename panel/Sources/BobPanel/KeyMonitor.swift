@@ -58,6 +58,13 @@ extension AppDelegate {
                 || self.manualChecksWindow?.isKey == true {
                 return event
             }
+            // **And the project picker**, same two-test shape: its search box
+            // has no caret guard of its own, and Escape there closes the list
+            // rather than hiding the panel (`ProjectPicker.swift`).
+            if ProjectPickerKeys.owns(event.window)
+                || (ProjectPickerKeys.isOpen && event.window !== self.panel) {
+                return event
+            }
             // **And the access-log window**, same two-test shape and the
             // same place in the ladder.
             if self.accessLogWindow?.owns(event.window) == true

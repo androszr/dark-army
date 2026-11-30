@@ -1,7 +1,10 @@
 # Fleet activity map contract
 
-The panel rail's **Table | Map** switch. Map draws the selected tab's live
-agents as portraits inside a ring of seven stations; each tool call flies to
+The panel rail's **Map** tab, third beside Inbox and Agents (Agents is the
+table alone since 30 Nov 2026). Map draws the selected project tab's live
+agents (every live agent with no project tab) plus Mission Control's own
+sessions, which are on every map; pressing Mission Control's portrait opens
+the Terminals view. Each is drawn as a portrait inside a ring of seven stations; each tool call flies to
 its station in the agent's colour. Mac panel only: the phone, relay and strip
 never receive it. Inspired by lot-map (MIT); no code or art copied.
 
@@ -47,4 +50,5 @@ finished runs at one station folded with `+n`. A portrait press is
 `reduceMotion` and nothing in flight; flight is a pure function of the pane's
 arrival stamp, and a call first seen in the first second of watching counts as
 landed. Reduce Motion draws still dots. No `GeometryReader`, no `ProgressView`.
-The choice is `fleet_rail_view` in `panel-position.json`, not preferences.
+The tab is not remembered; an old `fleet_rail_view` key in
+`panel-position.json` is ignored.

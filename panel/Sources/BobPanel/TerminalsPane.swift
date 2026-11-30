@@ -123,15 +123,9 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                 }
             }
             Spacer(minLength: 8)
-            // Terminals or the project's files and git, one press apart.
-            Button(showGit ? "terminals" : "git") {
-                missionShown = false
-                showGit.toggle()
-            }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                .clickable()
-                .accessibilityLabel(showGit ? "Show the terminals"
-                                            : "Show the project's files and git")
+            // Terminals or the project's files and git: a two-way switch
+            // with the side that is on lit, never a button naming the other.
+            modeSwitch
             Button("close", action: onClose)
                 .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))
                 .clickable()
@@ -139,6 +133,46 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 34)
+    }
+
+    /// The **terminals | git** switch: both sides always drawn, the one on
+    /// filled and bright, so what the pane shows is never a guess.
+    private var modeSwitch: some View {
+        HStack(spacing: 0) {
+            modeSegment("terminals", on: !showGit,
+                        voiceOver: "Terminals") { showGit = false }
+            Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
+                .accessibilityHidden(true)
+            modeSegment("git", on: showGit,
+                        voiceOver: "The project's files and git") { showGit = true }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Theme.phosphor.opacity(0.5), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Show terminals or git")
+    }
+
+    private func modeSegment(_ word: String, on: Bool, voiceOver: String,
+                             pick: @escaping () -> Void) -> some View {
+        Button {
+            missionShown = false
+            pick()
+        } label: {
+            Text(word)
+                .font(Theme.mono(10, weight: on ? .semibold : .regular))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(on ? Theme.phosphor.opacity(0.22) : .clear)
+                .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .reportsKeyboardFocus()
+        .accessibilityLabel(voiceOver)
+        .accessibilityValue(on ? "shown" : "hidden")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// The Mission Control group's one tab: Comm, ahead of the projects.

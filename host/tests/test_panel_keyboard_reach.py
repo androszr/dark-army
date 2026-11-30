@@ -433,15 +433,16 @@ def test_a_selection_change_and_a_covered_board_claim_nothing():
     watcher = watcher[:watcher.index("syncKeyFlags()")]
     assert "FocusedControls.shared.clear()" in watcher
     cover = view[view.index(".opacity(boardCovered ? 0 : 1)"):]
-    cover = cover[:cover.index("if tab == .comm {")]
+    cover = cover[:cover.index("if case .history = workspacePane {")]
     assert ".allowsHitTesting(!boardCovered)" in cover
     assert ".environment(\\.keyboardClaimsSuppressed, boardCovered)" in cover
 
 
 def test_rarely_opened_pages_are_top_bar_chips_not_strip_tabs():
     view = _code(_read(PANEL_VIEW))
-    assert "static let primary: [Tab] = [.inbox, .agents, .comm, .worktrees]" in view
-    assert "static let tucked: [Tab] = [.reports, .review, .history]" in view
+    assert "static let primary: [Tab] = [.inbox, .agents, .map]" in view
+    assert "static let tucked: [Tab] = [.reports, .review, .history, .worktrees]" in view
+    assert "case comm" not in view, "Comm is a group in the Terminals view, not a rail tab"
     assert "tuckedTabsMenu" not in view, "the strip's ⋯ menu is gone"
     assert "pages: Tab.tucked," in view
     assert "onPage: { openPage($0) }," in view
@@ -481,3 +482,23 @@ def test_the_top_bar_lives_in_the_title_row_with_one_view_switch():
     switch = bar[bar.index("private var viewSwitch: some View {"):bar.index("private var divider")]
     assert switch.index('segment("board"') < switch.index('segment("terminals"') \
         < switch.index("ForEach(pages")
+
+
+def test_comm_is_the_mission_control_group_in_the_terminals_view():
+    """30 Nov 2026: Comm left the rail. The Terminals view carries Mission
+    Control as its own group, ahead of the projects, and that group draws the
+    composer beside Mission Control's terminal — the only place either is."""
+    pane = _code(_read(PANEL / "TerminalsPane.swift"))
+    assert "@Binding var missionShown: Bool" in pane
+    strip = pane[pane.index("private var projectStrip: some View {"):]
+    assert strip.index("missionTab") < strip.index("ForEach(projectTabs)")
+    assert "if missionShown {" in pane and "mission()" in pane
+    view = _code(_read(PANEL_VIEW))
+    # 30 Nov 2026, later: the composer rail left too — the group is the
+    # Mission Control terminal alone, at full width.
+    assert "CommRail(" not in view
+    assert view.count("MissionTerminalColumn(") == 1
+    terminals = view[view.index("TerminalsPane(entries: terminalEntries"):]
+    terminals = terminals[:terminals.index("{ sid in")]
+    assert "MissionTerminalColumn(" in terminals
+    assert "missionShown: $terminalsMission" in terminals

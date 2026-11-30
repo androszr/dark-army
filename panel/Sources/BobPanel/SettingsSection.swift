@@ -185,7 +185,20 @@ struct BrandBar: View {
                 // The switch sits on the left, beside the mask: it decides
                 // what fills the window's left side, so it reads first.
                 viewSwitch
-                PromptLine(path: shown.path, size: 12)
+                if shown == .board, snapshotBoard.available {
+                    // On the board the path names the projects shown, and
+                    // that name is the project picker (`ProjectPicker.swift`).
+                    HStack(spacing: 0) {
+                        PromptLine(path: shown.path + "/", size: 12, closes: false)
+                            .layoutPriority(-1)
+                        ProjectScopeButton(client: client, board: board, size: 12)
+                        Text("$")
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.phosphor)
+                    }
+                } else {
+                    PromptLine(path: shown.path, size: 12)
+                }
                 statusTally
                 Spacer(minLength: 8)
                 if snapshotBoard.available, !snapshotBoard.dispatchEnabled {

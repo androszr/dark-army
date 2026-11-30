@@ -184,6 +184,12 @@ final class BoardState: ObservableObject {
         PanelPlacement.saveBoardProjects(projectFilter.sorted())
     }
 
+    /// Show one project alone — the project picker's row press and ⌘1…⌘9.
+    func soloProjectFilter(_ name: String) {
+        projectFilter = [name]
+        PanelPlacement.saveBoardProjects([name])
+    }
+
     func clearProjectFilter() {
         projectFilter = []
         PanelPlacement.saveBoardProjects([])

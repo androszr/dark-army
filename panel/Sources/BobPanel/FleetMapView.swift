@@ -1,36 +1,10 @@
 import SwiftUI
 
-// The fleet rail's Map: the selected project's live agents as portraits in the
+// The rail's Map tab: the selected project's live agents as portraits in the
 // middle of a ring of stations, every tool call flying to its station in that
 // agent's colour. Everything on it is a fact the daemon already stated (bucket,
 // context figure, card ties, stations, calls); the pane only draws. Read-only
 // apart from selecting an agent. `docs/fleet-map-contract.md`.
-
-/// The two-word Table | Map control under the project tabs.
-struct FleetRailSwitch: View {
-    @Binding var selection: FleetRailView
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(FleetRailView.allCases, id: \.self) { view in
-                Button { selection = view } label: {
-                    Text(view == .table ? "Table" : "Map")
-                        .font(Theme.mono(10, weight: selection == view ? .medium : .regular))
-                        .foregroundStyle(selection == view ? Theme.phosphorBright : Theme.dim)
-                        .underline(selection == view)
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .accessibilityAddTraits(selection == view ? .isSelected : [])
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Fleet view")
-    }
-}
 
 /// The map and the feed beneath it. `agents` are the tab's live rows in
 /// `byStart` order; the colour slot is the index in that order.

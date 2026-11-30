@@ -4879,8 +4879,18 @@ class ApiServer:
         """The Files view — loopback `GET /api/project-git?root=&file=` and
         the sealed `project_git` kind. `root` must be an enrolled project;
         `file`, when present, is the listing's integer index. A malformed
-        request is 400 in words; an unanswerable one is `available: false`."""
-        data = query_or_payload if isinstance(query_or_payload, dict) else {}
+        request is 400 in words; an unanswerable one is `available: false`.
+
+        The loopback route hands over the raw query string, the sealed kind
+        a dict: both are read here. (30 Nov 2026: the string was once dropped
+        on the floor, so every loopback read was a 400 and the panel's git
+        view never showed a file.)"""
+        if isinstance(query_or_payload, dict):
+            data = query_or_payload
+        elif isinstance(query_or_payload, str):
+            data = parse_qs(query_or_payload, keep_blank_values=True)
+        else:
+            data = {}
 
         def one(key):
             value = data.get(key)

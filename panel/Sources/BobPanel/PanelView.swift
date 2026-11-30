@@ -26,6 +26,11 @@ struct PanelView: View {
         /// gets opened, so it is what the panel opens on.
         case inbox = "Inbox"
         case agents = "Agents"
+        /// The selected project's live agents as portraits on a ring of
+        /// stations (`FleetMapPane`), with Mission Control's own sessions
+        /// drawn on it too. Its own tab since 30 Nov 2026 — Agents is the
+        /// table alone, with no Table | Map switch.
+        case map = "Map"
         /// Pick a project, a provider and the after-steps, read the findings
         /// as a checklist and tick the fixes: the form in the rail and the
         /// open run in the wide pane (`ReviewRail`, `ReviewPane`).
@@ -49,7 +54,11 @@ struct PanelView: View {
         /// press and ⌃Tab away, never removed. Comm is no tab: talking to
         /// Mission Control is its own group in the Terminals view
         /// (`TerminalsPane`, `CommRail`).
-        static let primary: [Tab] = [.inbox, .agents]
+        static let primary: [Tab] = [.inbox, .agents, .map]
+
+        /// The tabs that list the fleet — the table and the map share the
+        /// project tabs, the selection and the detail pane.
+        var showsFleet: Bool { self == .agents || self == .map }
         static let tucked: [Tab] = [.reports, .review, .history, .worktrees]
     }
 
@@ -189,9 +198,6 @@ struct PanelView: View {
     /// that opens with a row already highlighted invites a press of Return that
     /// nobody aimed.
     @State private var selected: String?
-    /// The rail's Table | Map choice, remembered in the panel's own position
-    /// file (`PanelPlacement.fleetRailView`); the table until chosen otherwise.
-    @State private var railView = FleetRailView.fromStored(PanelPlacement.fleetRailView())
     /// The row a focus request put the selection on, and the sequence number of
     /// the request that did it. The id is what stops `selectTopAttentionIfNeeded`
     /// taking the selection straight back off a grid row we were *asked* to show
@@ -657,12 +663,6 @@ struct PanelView: View {
                     .background(Theme.bar)
                     .accessibilityLabel("Keyboard shortcuts: " + TriageLegend.line)
             }
-            if snapshot.board.available {
-                ProjectSwitchStrip(board: board, names: snapshot.board.openProjectNames,
-                                   roots: snapshot.board.openProjectRoots,
-                                   addable: snapshot.board.addableProjects,
-                                   client: client)
-            }
             HStack(spacing: 0) {
                 // The wide pane is the board, or the selected agent drawn
                 // large over it (`RailLayout.leftPane`); the rail keeps the
@@ -863,7 +863,7 @@ struct PanelView: View {
             if now != terminalRequest?.agentId { terminalRequest = nil }
             // The board stays mounted under the detail; a caret left in its
             // search field would keep eating letters behind an opaque pane.
-            if now != nil, tab == .agents, board.searchFocused {
+            if now != nil, tab.showsFleet, board.searchFocused {
                 board.searchFocused = false
             }
             // Escape reads `detailOpen` off the router, and the selection is
@@ -1092,8 +1092,8 @@ struct PanelView: View {
     /// what is actually on screen.
     private func syncKeyFlags() {
         keys.filterActive = !filter.isEmpty
-        keys.drilledIn = tab == .agents && drilled != nil && projectsVisible
-        keys.detailOpen = tab == .agents && selected != nil
+        keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
+        keys.detailOpen = tab.showsFleet && selected != nil
         keys.historyRun = tab == .history && !historyRun.isEmpty
         keys.historyDay = tab == .history && !historyDay.isEmpty
         keys.historyOpen = tab == .history
@@ -1231,17 +1231,14 @@ struct PanelView: View {
                               client: client,
                               onClose: { toggleTerminals() },
                               mission: {
-                                  HStack(spacing: 0) {
-                                      CommRail(client: client, onEditing: setStripEditing)
-                                          .frame(width: PanelMetrics.width)
-                                          .frame(maxHeight: .infinity)
-                                      Rectangle().fill(Theme.hair).frame(width: 1)
-                                      MissionTerminalColumn(
-                                          client: client,
-                                          onInputFocus: { setStripEditing($0) },
-                                          onTerminalFocus: { keys.terminalFocused = $0 })
-                                      .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                  }
+                                  // The terminal alone, full width: the
+                                  // composer rail beside it is gone (30 Nov
+                                  // 2026) — the terminal is where you type.
+                                  MissionTerminalColumn(
+                                      client: client,
+                                      onInputFocus: { setStripEditing($0) },
+                                      onTerminalFocus: { keys.terminalFocused = $0 })
+                                  .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
                         agentDetail(row, terminal: true)
@@ -1983,15 +1980,7 @@ struct PanelView: View {
             header
             VStack(spacing: 0) {
                 tabs
-                if tab == .agents { projectTabStrip }
-                if tab == .agents, tabSlices != nil {
-                    FleetRailSwitch(selection: Binding(
-                        get: { railView },
-                        set: { next in
-                            railView = next
-                            PanelPlacement.saveFleetRailView(next.rawValue)
-                        }))
-                }
+                if tab.showsFleet { projectTabStrip }
                 if tab == .agents, offersAdhocTerminal {
                     AdhocTerminalButton {
                         adhocRefusal = ""
@@ -2048,12 +2037,13 @@ struct PanelView: View {
                                  onRefresh: { reportsReload += 1 },
                                  onBoard: leaveReports)
                     .frame(maxHeight: .infinity)
+            } else if tab == .map {
+                // Before `allEmpty`: Mission Control alone still draws a map.
+                fleetMapPane(mapRows)
             } else if allEmpty {
                 empty
             } else if processRows.isEmpty, !filter.isEmpty {
                 noMatches
-            } else if railView == .map, let slices = tabSlices {
-                fleetMapPane(slices.live)
             } else {
                 processSplit
             }
@@ -2291,9 +2281,38 @@ struct PanelView: View {
         }
     }
 
-    /// The Map in place of the table: the tab's live rows, the daemon's
-    /// activity section and the board's card ties. A portrait press is a row
-    /// press (`tapRow`).
+    /// Mission Control's own live sessions — the rows `rows(_:)` keeps out
+    /// of every project list — in arrival order.
+    private var missionLiveRows: [SectionRow] {
+        let mission = snapshot.mission.sessionId
+        let tabs = snapshot.mission.tabs.map(\.sessionId)
+        return byStart(Category.live.flatMap { category in
+            category.rows(snapshot.agents)
+                .filter {
+                    CommRules.isMissionRow(sessionId: $0.sessionId, originBy: $0.originBy,
+                                           missionSessionId: mission,
+                                           tabSessionIds: tabs)
+                }
+                .map { SectionRow(agent: $0, category: category) }
+        })
+    }
+
+    /// What the Map tab draws: the selected project's live agents (every
+    /// live agent when no project tab is chosen), then Mission Control's
+    /// sessions, which belong to no project and so are on every map.
+    private var mapRows: [SectionRow] {
+        let project = tabSlices?.live ?? byStart(liveRows)
+        return project + missionLiveRows
+    }
+
+    private func isMission(_ row: SectionRow) -> Bool {
+        missionLiveRows.contains { $0.id == row.id }
+    }
+
+    /// The Map tab's pane: the rows above, the daemon's activity section and
+    /// the board's card ties. A portrait press is a row press (`tapRow`);
+    /// Mission Control's portrait opens the Terminals view instead, where
+    /// its terminal lives.
     private func fleetMapPane(_ live: [SectionRow]) -> some View {
         FleetMapPane(agents: live,
                      activity: client.snapshot.fleetActivity,
@@ -2301,7 +2320,13 @@ struct PanelView: View {
                      visible: client.visible,
                      reduceMotion: reduceMotion,
                      selected: selected,
-                     onSelect: { tapRow($0) })
+                     onSelect: { row in
+                         if isMission(row) {
+                             if !terminalsOpen { toggleTerminals() }
+                         } else {
+                             tapRow(row)
+                         }
+                     })
             .frame(maxHeight: .infinity, alignment: .top)
     }
 

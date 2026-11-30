@@ -43,7 +43,9 @@ def test_a_portrait_press_and_a_row_press_share_one_handler():
     assert view.count("tapRow(") >= 3
     assert "func tapRow(_ row: SectionRow)" in view
     assert "onSelect: { tapRow(row) }" in view
-    assert "onSelect: { tapRow($0) }" in view
+    pane = view[view.index("private func fleetMapPane"):][:900]
+    assert "tapRow(row)" in pane
+    assert "isMission(row)" in pane
     assert "RailLayout.selectionAfterTap" in view[view.index("func tapRow"):][:900]
 
 
@@ -54,11 +56,11 @@ def test_the_ring_reads_the_rows_own_ctx_function():
     assert "private var ctxColor: Color { Self.ctxColor(agent.metrics) }" in table
 
 
-def test_the_choice_is_stored_in_the_panels_own_position_file():
+def test_the_old_table_map_switch_is_gone():
     placement = _read("Placement.swift")
-    assert placement.count("fleet_rail_view") >= 2
-    assert "func fleetRailView()" in placement
-    assert "func saveFleetRailView(" in placement
+    assert "fleetRailView" not in placement
+    assert "FleetRailSwitch" not in _read("FleetMapView.swift")
+    assert "FleetRailView" not in _read("FleetMap.swift")
 
 
 def test_the_section_is_decoded_and_carried_like_the_others():
@@ -71,8 +73,9 @@ def test_the_section_is_decoded_and_carried_like_the_others():
 
 def test_the_map_and_the_feed_are_wired_in_the_rail():
     view = _read("PanelView.swift")
-    assert "FleetRailSwitch(" in view
-    assert "railView == .map" in view
+    assert "case map = \"Map\"" in view
+    assert "} else if tab == .map {" in view
+    assert "fleetMapPane(mapRows)" in view
     assert "FleetMapPane(" in view
     assert "client.snapshot.fleetActivity" in view
 
@@ -87,3 +90,11 @@ def test_the_map_neither_rebuilds_its_views_nor_traps_on_a_duplicate_key():
     assert ".id(settle)" not in code
     assert "uniqueKeysWithValues" not in code
     assert "uniquingKeysWith" in code
+
+
+def test_mission_control_is_drawn_on_every_map():
+    view = _read("PanelView.swift")
+    rows = view[view.index("private var mapRows"):][:400]
+    assert "missionLiveRows" in rows
+    mission = view[view.index("private var missionLiveRows"):][:700]
+    assert "CommRules.isMissionRow(" in mission

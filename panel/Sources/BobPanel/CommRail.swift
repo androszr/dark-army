@@ -355,14 +355,37 @@ struct MissionTerminalColumn: View {
                         tabChoice.selected = id
                         closeArmed = false
                     } label: {
-                        Text(tabLabel(id))
-                            .font(Theme.mono(10, weight: on ? .semibold : .regular))
-                            .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                            .lineLimit(1)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 4)
+                        // The agents' terminal tab, drawn the same way
+                        // (`TerminalsPane.sessionTab`): a state dot, the
+                        // name, the state word, an outlined card.
+                        let state = tabState(id)
+                        HStack(spacing: 6) {
+                            Circle().fill(TerminalsPane<EmptyView, EmptyView>.colour(state))
+                                .frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(tabLabel(id))
+                                    .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                                    .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Text(tabWord(id))
+                                    .font(Theme.mono(9))
+                                    .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: 220, alignment: .leading)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(on ? Color.primary.opacity(0.10) : .clear))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(on ? TerminalsPane<EmptyView, EmptyView>.colour(state).opacity(0.6)
+                                                 : Theme.hair, lineWidth: 1))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .clickable()
@@ -397,8 +420,32 @@ struct MissionTerminalColumn: View {
                         : MissionTabRules.closeVerb)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: PanelMetrics.terminalHeader)
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+    }
+
+    /// One tab's session: main's, or that extra tab's.
+    private func tabSession(_ id: String) -> String {
+        id.isEmpty ? mission.sessionId
+            : (mission.tabs.first { $0.id == id }?.sessionId ?? "")
+    }
+
+    /// The bucket the snapshot files the tab's row under, as the agents'
+    /// tabs read it.
+    private func tabState(_ id: String) -> TerminalTabs.State {
+        TerminalTabs.State(bucket: client.snapshot.agents.row(session: tabSession(id))?.1 ?? "")
+    }
+
+    /// The tab's second line: the state word once its row is on the
+    /// snapshot, Mission Control's own status word before that.
+    private func tabWord(_ id: String) -> String {
+        if client.snapshot.agents.row(session: tabSession(id)) != nil {
+            return tabState(id).word
+        }
+        if id.isEmpty { return opening ? "starting" : status }
+        return CommRules.status(available: mission.available,
+                                alive: mission.tabs.first { $0.id == id }?.alive ?? false,
+                                exited: false, sessionId: tabSession(id), rowState: "")
     }
 
     /// Either tab verb in flight: + and close both wait for it.
@@ -452,18 +499,14 @@ struct MissionTerminalColumn: View {
     }
 
     var body: some View {
+        // Full width in the Terminals view, laid out as an agent's terminal
+        // is there: the tab strip, a hairline, then the terminal pane.
         HStack(spacing: 0) {
-            Rectangle().fill(Theme.rule).frame(width: 1)
             VStack(alignment: .leading, spacing: 0) {
-                Text("# mission control · \(opening ? "starting" : status)")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .padding(.horizontal, 12)
-                    .frame(height: PanelMetrics.terminalHeader, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 if mission.available, mission.alive || !mission.tabs.isEmpty {
                     tabStrip
                         .onAppear { moveLocalNames() }
+                    Rectangle().fill(Theme.hair).frame(height: 1)
                     if extra != nil, !note.isEmpty {
                         Text(note)
                             .font(Theme.mono(11))
@@ -481,7 +524,7 @@ struct MissionTerminalColumn: View {
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(mission.available
-                             ? "Mission Control is \(status). Open it to ask what the agents are doing."
+                             ? "Mission Control is \(opening ? "starting" : status). Open it to ask what the agents are doing."
                              : "This Mac's Dark Army is too old for Mission Control.")
                             .font(Theme.mono(11))
                             .foregroundStyle(Theme.dim)
