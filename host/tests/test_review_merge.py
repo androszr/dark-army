@@ -750,3 +750,107 @@ async def test_review_merge_needs_no_live_session_or_window_only_enrolment(
     ok, detail = await d.review_merge_card(card["id"])
     assert ok, detail
     assert len(opened) == 1  # through `spawn_local`, the own terminal
+
+
+# --- the main line overtakes a SHIP ---------------------------------------------
+
+
+def test_the_orders_bring_the_main_line_in_before_the_review():
+    prompt = dispatch.review_merge_prompt(
+        {"title": "t"}, branch="card/x", trunk="main", worktree="/w")
+    assert "`git merge main`" in prompt
+    assert prompt.index("`git merge main`") < prompt.index("/review card/x")
+    retry = dispatch.review_merge_prompt(
+        {"title": "t"}, branch="card/x", trunk="main", worktree="/w",
+        retry_note="Merge needs you: conflicts in a.txt.")
+    assert "already reviewed and said SHIP" in retry
+    assert "conflicts in a.txt" in retry and "`git merge main`" in retry
+    assert "/review card/x" not in retry
+    assert retry.rstrip().endswith("bob-tldr or bob-actions blocks.")
+
+
+def test_trunk_moved_is_read_whatever_the_trunk():
+    assert merges.trunk_moved(merges.TRUNK_MOVED_REFUSAL.format("main"))
+    assert merges.trunk_moved(merges.TRUNK_MOVED_REFUSAL.format("trunk"))
+    assert not merges.trunk_moved("Merge needs you: conflicts.")
+    assert not merges.trunk_moved("")
+
+
+async def _ship_round(d, store, card, sid):
+    d._consults[card["id"]]["session_id"] = sid
+    await d.answer_card_by_session(sid, _SHIP)
+    assert card["id"] in d._review_merge_pending
+    d._review_attempts.clear()  # the test runs inside the start cooldown
+    await d._flush_review_merge_pending()
+    await _settle(d)
+
+
+@pytest.mark.asyncio
+async def test_a_ship_overtaken_by_the_main_line_starts_the_next_round(
+        daemon, repo, monkeypatch):
+    """The 30 Nov loop: three cards pressed together, the first lands, the
+    others' merges conflict — and each used to need Fix, a new review and
+    another press. Now Dark Army starts the next round itself, a bounded
+    number of times."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    _stub_close(d, monkeypatch)
+    monkeypatch.setattr(d, "_session_inside", lambda p: False)
+    card = await _done_card(d, store, repo, file="a.txt", text="branch\n")
+    ok, _ = await d.review_merge_card(card["id"])
+    assert ok and len(opened) == 1
+    assert "/review " in opened[0]["argv"][-1]
+    # Another card lands on main between the review and the merge.
+    with open(os.path.join(repo, "a.txt"), "w") as handle:
+        handle.write("main edit\n")
+    _git(repo, "commit", "-q", "-am", "another card landed")
+    await _ship_round(d, store, card, "rm-r1")
+    assert len(opened) == 2, "the next round starts by itself"
+    prompt = opened[1]["argv"][-1]
+    assert "already reviewed and said SHIP" in prompt and "a.txt" in prompt
+    assert d._consults[card["id"]]["round"] == 1
+    assert store.get(card["id"])["merge_state"] == ""
+    # Still overtaken (nothing resolved in this test): one more round...
+    await _ship_round(d, store, card, "rm-r2")
+    assert len(opened) == 3
+    assert d._consults[card["id"]]["round"] == 2
+    # ...and past the limit the conflict stands, offering Fix.
+    await _ship_round(d, store, card, "rm-r3")
+    assert len(opened) == 3
+    row = store.get(card["id"])
+    assert row["merge_state"] == "conflict"
+    assert card["id"] not in d._consults
+
+
+@pytest.mark.asyncio
+async def test_a_person_press_starts_the_count_afresh(daemon, repo, monkeypatch):
+    d, store = daemon
+    d._review_merge_rounds = {"abc": 2}
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    card = await _done_card(d, store, repo)
+    d._review_merge_rounds[card["id"]] = 2
+    ok, _ = await d.review_merge_card(card["id"])
+    assert ok
+    assert card["id"] not in d._review_merge_rounds
+    assert d._consults[card["id"]]["round"] == 0
+    assert "/review " in opened[0]["argv"][-1]
+
+
+@pytest.mark.asyncio
+async def test_a_landed_merge_starts_no_round(daemon, repo, monkeypatch):
+    d, store = daemon
+    card = await _armed(d, store, repo, monkeypatch)
+    monkeypatch.setattr(d, "_session_inside", lambda p: False)
+    spawned: list = []
+
+    async def no_round(*a, **kw):
+        spawned.append(a)
+        return True, ""
+
+    monkeypatch.setattr(d, "_review_merge_next_round", no_round)
+    await d._flush_review_merge_pending()
+    await _settle(d)
+    assert store.get(card["id"])["merge_state"] == "merged"
+    assert spawned == [] and not d._review_merge_auto

@@ -75,6 +75,7 @@ struct In: Decodable {
     let rowState: String?
     let originBy: String?
     let missionSessionId: String?
+    let tabSessionIds: [String]?
 }
 let input = try! JSONDecoder().decode(In.self, from: FileHandle.standardInput.readDataToEndOfFile())
 var out: [String: Any] = [:]
@@ -83,7 +84,8 @@ if input.mode == "line" {
 } else if input.mode == "mission_row" {
     out["isMissionRow"] = CommRules.isMissionRow(
         sessionId: input.sessionId!, originBy: input.originBy!,
-        missionSessionId: input.missionSessionId!)
+        missionSessionId: input.missionSessionId!,
+        tabSessionIds: input.tabSessionIds ?? [])
 } else {
     let status = CommRules.status(available: input.available!, alive: input.alive!,
                                   exited: input.exited!, sessionId: input.sessionId!,
@@ -203,6 +205,31 @@ def test_a_mission_row_is_known_by_id_or_stamp(probe, sid, by, mission, expected
     out = probe({"mode": "mission_row", "sessionId": sid, "originBy": by,
                  "missionSessionId": mission})
     assert out["isMissionRow"] is expected
+
+
+@pytest.mark.parametrize("sid,tabs,expected", [
+    ("t1", ["t1", "t2"], True),    # an extra Comm tab that lost its stamp
+    ("t3", ["t1", "t2"], False),   # a session that is no tab
+    ("", ["", "t1"], False),       # an unbound tab never matches everything
+])
+def test_an_extra_comm_tab_is_mission_control_too(probe, sid, tabs, expected):
+    out = probe({"mode": "mission_row", "sessionId": sid, "originBy": "",
+                 "missionSessionId": "s1", "tabSessionIds": tabs})
+    assert out["isMissionRow"] is expected
+
+
+@pytest.mark.parametrize("path,start,end", [
+    (REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift",
+     "private func rows(_ category: Category)", "private var liveRows"),
+    (REPO / "ios" / "BobPhone" / "FleetView.swift",
+     "private var allRows: [Row] {", "private var allLive"),
+])
+def test_both_fleet_lists_pass_the_extra_tabs(path, start, end):
+    text = path.read_text()
+    at = text.index(start)
+    body = text[at:text.index(end, at)]
+    assert "snapshot.mission.tabs.map(\\.sessionId)" in body
+    assert "tabSessionIds: tabs" in body
 
 
 FLEET_VIEW = REPO / "ios" / "BobPhone" / "FleetView.swift"

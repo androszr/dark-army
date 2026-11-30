@@ -3,24 +3,34 @@ import SwiftUI
 /// Every terminal Dark Army hosts, in the board's place: project tabs on top,
 /// one tab per session under them, and the chosen session's own pane —
 /// `AgentDetailPane` opened on its Terminal tab, handed in by `PanelView` —
-/// filling the rest. The rail stays beside it, so Inbox, Agents and Comm
-/// remain one click away (`RailLayout.LeftPane.terminals`).
+/// filling the rest. The rail stays beside it, so Inbox and Agents remain one
+/// click away (`RailLayout.LeftPane.terminals`).
+///
+/// **Mission Control is its own group**, ahead of the projects and set apart
+/// by a rule: chosen, it draws Comm — the status line, chips and composer
+/// (`CommRail`) beside Mission Control's own terminal
+/// (`MissionTerminalColumn`) — handed in by `PanelView` as `mission`. This is
+/// the only place either is drawn, so the pty keeps one width owner.
 ///
 /// The rules — who is listed, the order, which project and tab are chosen —
 /// are `TerminalTabs`, shared byte-equal with the phone. This view only draws
 /// them and writes the two choices back.
-struct TerminalsPane<Content: View>: View {
+struct TerminalsPane<Content: View, Mission: View>: View {
     let entries: [TerminalTabs.Entry]
     @Binding var project: String?
     @Binding var session: String?
     /// The **git** switch: the chosen project's own git state and diffs
     /// (`ProjectGitPane`) in the session strip's place.
     @Binding var showGit: Bool
+    /// The **Mission Control** group is chosen: Comm fills the pane.
+    @Binding var missionShown: Bool
     /// Every open project's folder, by name — the git switch lists them
     /// all, terminals or not.
     let gitRoots: [String: String]
     let client: DaemonClient
     var onClose: () -> Void
+    /// Comm: Mission Control's composer beside its terminal.
+    @ViewBuilder var mission: () -> Mission
     @ViewBuilder var content: (String) -> Content
 
     /// The project tabs: projects with a hosted terminal; with git showing,
@@ -52,7 +62,10 @@ struct TerminalsPane<Content: View>: View {
         VStack(spacing: 0) {
             projectStrip
             Rectangle().fill(Theme.hair).frame(height: 1)
-            if showGit {
+            if missionShown {
+                mission()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if showGit {
                 if let name = shownProject, let root = gitRoots[name] {
                     ProjectGitPane(client: client, root: root)
                         .id(root)
@@ -99,6 +112,9 @@ struct TerminalsPane<Content: View>: View {
                 .foregroundStyle(Theme.phosphor)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.trailing, 6)
+            missionTab
+            Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
+                .accessibilityHidden(true)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(projectTabs) { item in
@@ -108,7 +124,10 @@ struct TerminalsPane<Content: View>: View {
             }
             Spacer(minLength: 8)
             // Terminals or the project's files and git, one press apart.
-            Button(showGit ? "terminals" : "git") { showGit.toggle() }
+            Button(showGit ? "terminals" : "git") {
+                missionShown = false
+                showGit.toggle()
+            }
                 .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
                 .clickable()
                 .accessibilityLabel(showGit ? "Show the terminals"
@@ -122,9 +141,34 @@ struct TerminalsPane<Content: View>: View {
         .frame(height: 34)
     }
 
-    private func projectTab(_ item: TerminalTabs.Project) -> some View {
-        let on = item.name == shownProject
+    /// The Mission Control group's one tab: Comm, ahead of the projects.
+    private var missionTab: some View {
+        let on = missionShown
         return Button {
+            missionShown = true
+        } label: {
+            Text("Mission Control")
+                .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(on ? Color.primary.opacity(0.10) : .clear))
+                .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .reportsKeyboardFocus()
+        .accessibilityLabel("Mission Control, Comm")
+        .accessibilityValue(on ? "shown" : "hidden")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func projectTab(_ item: TerminalTabs.Project) -> some View {
+        let on = item.name == shownProject && !missionShown
+        return Button {
+            missionShown = false
             project = item.name
             session = nil
         } label: {
@@ -168,6 +212,7 @@ struct TerminalsPane<Content: View>: View {
     private func sessionTab(_ entry: TerminalTabs.Entry) -> some View {
         let on = entry.sessionId == shownSession
         return Button {
+            missionShown = false
             project = entry.project
             session = entry.sessionId
         } label: {

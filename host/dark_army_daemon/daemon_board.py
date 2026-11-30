@@ -12362,9 +12362,66 @@ class BoardVerbsMixin:
         finally:
             self._pop_merging(card_id, token)
             try:
+                await self._review_merge_after_merge(card_id)
+            except Exception:
+                logger.debug("review+merge: the next round could not be "
+                             "decided", exc_info=True)
+            try:
                 await self._publish_board()
             except Exception:
                 logger.debug("could not publish after a merge", exc_info=True)
+
+    async def _review_merge_after_merge(self, card_id: str) -> None:
+        """A merge that a Review & merge SHIP fired has ended. When the main
+        line overtook it — another card landed between the review and the
+        merge, so it stopped on a conflict or `TRUNK_MOVED` — Dark Army
+        starts the next round itself instead of leaving the person a Fix, a
+        new review and another press: the next helper brings the main line
+        in, re-checks only that and answers again. Bounded by
+        `merges.REVIEW_MERGE_MAX_ROUNDS`; past it the stop stands."""
+        auto = getattr(self, "_review_merge_auto", None) or {}
+        cid = str(card_id or "")
+        if cid not in auto:
+            return
+        done_round = int(auto.get(cid) or 0)
+        self._review_merge_auto = {k: v for k, v in auto.items() if k != cid}
+        card = await self._board_call("get", cid)
+        if card is None or str(card.get("column_name") or "") != "done":
+            return
+        state = str(card.get("merge_state") or "")
+        note = str(card.get("merge_note") or "")
+        overtaken = state == "conflict" or (
+            state == "blocked" and merges.trunk_moved(note))
+        if not overtaken:
+            if state == "merged":
+                self._review_merge_rounds = {
+                    k: v for k, v in (getattr(self, "_review_merge_rounds",
+                                              None) or {}).items()
+                    if k != cid}
+            return
+        next_round = done_round + 1
+        if next_round >= merges.REVIEW_MERGE_MAX_ROUNDS:
+            logger.info("review+merge: card %s overtaken %d times; the stop "
+                        "stands", cid[:8], next_round)
+            return
+        logger.info("review+merge: card %s was overtaken by the main line; "
+                    "starting round %d", cid[:8], next_round + 1)
+        task = asyncio.ensure_future(self._review_merge_next_round(
+            cid, next_round))
+        self._merge_tasks.add(task)
+        task.add_done_callback(self._merge_tasks.discard)
+
+    async def _review_merge_next_round(self, cid: str, round_: int) -> None:
+        try:
+            ok, detail = await self.review_merge_card(cid, round_=round_)
+            if not ok:
+                logger.info("review+merge: round %d of card %s not started: "
+                            "%s", round_ + 1, cid[:8], detail)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("review+merge: round %d of card %s failed",
+                           round_ + 1, cid[:8], exc_info=True)
 
     async def _merge_stop(self, card_id: str, state: str, note: str) -> None:
         """A merge that did not land: record why, log one line (no path)."""
@@ -12910,13 +12967,25 @@ class BoardVerbsMixin:
                 self._drop_hold(cid)
 
     async def review_merge_card(self, card_id: str, *,
-                                close_finished: bool = True) -> tuple:
+                                close_finished: bool = True,
+                                round_: int = 0) -> tuple:
         """The Review & merge press: one Claude helper reviews the card's
         branch, repairs BLOCK and FIX findings on it and answers
         `VERDICT: SHIP` or `VERDICT: STOP`; a SHIP merges once the helper's
         terminal has closed (`_flush_review_merge_pending`). `(ok, detail)`.
         The gate is Run review's, except that an open hand-check is accepted:
-        the press records it Passed (or clears the steps)."""
+        the press records it Passed (or clears the steps).
+
+        `round_` is Dark Army's own next round after a SHIP whose merge the
+        main line overtook (`_review_merge_after_merge`); a person's press is
+        round 0 and starts the count afresh."""
+        cid0 = str(card_id or "")
+        rounds = dict(getattr(self, "_review_merge_rounds", None) or {})
+        if round_ > 0:
+            rounds[cid0] = int(round_)
+        else:
+            rounds.pop(cid0, None)
+        self._review_merge_rounds = rounds
         if str(card_id or "") in (getattr(self, "_review_merge_pending", None)
                                   or {}):
             return False, merges.REVIEW_MERGE_PENDING_REFUSAL
@@ -12940,10 +13009,11 @@ class BoardVerbsMixin:
         if not ok and dispatch.is_transient(detail):
             # One helper per project starts at a time: pressed on several
             # cards at once, the others wait their turn rather than refuse.
-            return self._queue_review_merge(str(card_id), detail)
+            return self._queue_review_merge(str(card_id), detail, round_)
         return ok, detail
 
-    def _queue_review_merge(self, card_id: str, detail: str) -> tuple:
+    def _queue_review_merge(self, card_id: str, detail: str,
+                            round_: int = 0) -> tuple:
         """Hold a Review & merge refused only for *this instant*; the agents
         push presses it again (`_flush_card_press_waiting`). The first
         hold's time is kept, so the wait is bounded by
@@ -12954,7 +13024,8 @@ class BoardVerbsMixin:
         if time.time() - since > merges.REVIEW_MERGE_WAIT_SECONDS:
             return False, detail
         waiting[card_id] = {"verb": "review_merge", "tip": "",
-                            "since": since, "why": "queued"}
+                            "since": since, "why": "queued",
+                            "round": int(round_ or 0)}
         self._card_press_waiting = waiting
         return True, merges.REVIEW_MERGE_QUEUED_NOTE
 
@@ -13148,7 +13219,8 @@ class BoardVerbsMixin:
                 continue
             if verb == "review_merge":
                 ok, detail = await self.review_merge_card(
-                    cid, close_finished=False)
+                    cid, close_finished=False,
+                    round_=int(entry.get("round") or 0))
                 if ok and detail == merges.REVIEW_MERGE_QUEUED_NOTE:
                     continue  # still waiting its turn; held again
                 self._drop_card_press_waiting(cid)
@@ -13270,8 +13342,20 @@ class BoardVerbsMixin:
             tip = await self._merge_tip(root, f"refs/heads/{branch}")
             if not tip:
                 return False, merges.NO_BRANCH_REFUSAL
+            # The helper brings the main line into the card branch first,
+            # which the carried pack files would refuse (Fix's own rule).
+            refusal = await self._merge_uncarry(path)
+            if refusal:
+                return False, refusal
+            round_ = int((getattr(self, "_review_merge_rounds", None)
+                          or {}).get(cid) or 0)
+            retry_note = ""
+            if round_ > 0:
+                retry_note = (str(card.get("merge_note") or "")
+                              or "another card landed first.")
             prompt = dispatch.review_merge_prompt(
-                card, branch=branch, trunk=trunk, worktree=path)
+                card, branch=branch, trunk=trunk, worktree=path,
+                retry_note=retry_note)
             roots = await loop.run_in_executor(None, self._known_project_roots)
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
@@ -13300,9 +13384,11 @@ class BoardVerbsMixin:
             if not ok:
                 return False, spawn_detail
             spawned = True
-            if str(card.get("merge_state") or "") == "blocked":
+            if str(card.get("merge_state") or "") in (
+                    ("blocked",) + merges.FIX_STATES):
                 # A fresh start: an earlier stop's words no longer describe
-                # the card while its new review runs.
+                # the card while its new review runs (and this helper brings
+                # the main line in itself, so a conflict is its to resolve).
                 try:
                     await self._board_call("record_merge", cid, "", "")
                 except Exception:
@@ -13321,6 +13407,7 @@ class BoardVerbsMixin:
                 "shell_pid": shell_pid,
                 "purpose": "review_merge",
                 "tip": tip,
+                "round": round_,
             }
             # Only a spawn that went through counts as the person's "checked,
             # passed": a refused press never records the hand-check Passed.
@@ -13374,7 +13461,8 @@ class BoardVerbsMixin:
         session_id = str((entry or {}).get("session_id") or "")
         pending = dict(getattr(self, "_review_merge_pending", None) or {})
         pending[card_id] = {"tip": tip, "session_id": session_id,
-                            "since": time.time()}
+                            "since": time.time(),
+                            "round": int((entry or {}).get("round") or 0)}
         self._review_merge_pending = pending
         if session_id:
             try:
@@ -13404,7 +13492,7 @@ class BoardVerbsMixin:
             consults[str(cid)] = {
                 k: entry.get(k) for k in ("card_id", "project", "root", "tool",
                                           "started", "session_id", "purpose",
-                                          "tip")}
+                                          "tip", "round")}
         return {
             "version": 1,
             "consults": consults,
@@ -13473,6 +13561,7 @@ class BoardVerbsMixin:
                     "shell_pid": None,
                     "purpose": entry["purpose"],
                     "tip": str(entry.get("tip") or ""),
+                    "round": int(entry.get("round") or 0),
                     "restored_at": now,
                 }
                 restored += 1
@@ -13581,7 +13670,15 @@ class BoardVerbsMixin:
                 changed = True
                 continue
             self._drop_review_merge_pending(cid)
+            # Remember the round, so a merge the main line overtakes starts
+            # the next one by itself (`_review_merge_after_merge`).
+            auto = dict(getattr(self, "_review_merge_auto", None) or {})
+            auto[cid] = int(entry.get("round") or 0)
+            self._review_merge_auto = auto
             ok, detail = await self.merge_card(cid, expected_tip=tip)
+            if not ok:
+                self._review_merge_auto = {
+                    k: v for k, v in auto.items() if k != cid}
             if not ok and detail not in self._REVIEW_MERGE_QUIET_REFUSALS:
                 await self._review_merge_stop(
                     cid, merges.REVIEW_MERGE_REFUSED_NOTE.format(detail))

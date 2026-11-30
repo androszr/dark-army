@@ -97,13 +97,14 @@ struct UsageRow: View {
 /// ("Dark Army") for the Dock, the Window menu and Mission Control.
 ///
 /// Four groups, read left to right, each one job:
-/// - **where you are** — the mask and a prompt whose path is the view that is
-///   showing (`BrandBarRules.shown`), never a fixed `~/board`;
+/// - **which view** — right after the mask, one switch: board, terminals,
+///   then the rail's rarely opened pages (`PanelView.Tab.tucked`). It decides
+///   what fills the window's left side, so it sits there. Exactly one is lit,
+///   and board is always one press away;
+/// - **where you are** — a prompt whose path is the view that is showing
+///   (`BrandBarRules.shown`), never a fixed `~/board`;
 /// - **what the fleet is doing** — the status tally (`BrandBarRules.status`)
 ///   in place of a tagline; a press jumps to Inbox, where Needs you is;
-/// - **which view** — one switch: board, terminals, then the rail's rarely
-///   opened pages (`PanelView.Tab.tucked`). Exactly one is lit, and board is
-///   always one press away;
 /// - **actions** — rebuild only when there is something to rebuild
 ///   (`BrandBarRules.rebuildOnBar`), `?` for the shortcut legend, and `⋯`.
 ///
@@ -180,27 +181,25 @@ struct BrandBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                BrandMark(size: 18)
+                BrandMark(size: 20)
+                // The switch sits on the left, beside the mask: it decides
+                // what fills the window's left side, so it reads first.
+                viewSwitch
                 PromptLine(path: shown.path, size: 12)
                 statusTally
                 Spacer(minLength: 8)
                 if snapshotBoard.available, !snapshotBoard.dispatchEnabled {
-                    // A short pill, the sentence kept for the tooltip and
+                    // A short red pill, the full sentence kept for
                     // VoiceOver: the bar is too busy for a faint sentence.
-                    Text("dispatch off")
+                    Text("can't start sessions")
                         .font(Theme.mono(10))
                         .foregroundStyle(.red)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .overlay(RoundedRectangle(cornerRadius: 3)
                             .stroke(Color.red.opacity(0.6), lineWidth: 1))
-                        .help("Dark Army is not allowed to start sessions. Turn it on in settings.")
                         .accessibilityLabel("Dark Army is not allowed to start sessions")
                 }
-                viewSwitch
-                Rectangle()
-                    .fill(Theme.rule)
-                    .frame(width: 1, height: 16)
                 if showsRebuild {
                     RebuildButton(client: client)
                 }
@@ -250,7 +249,6 @@ struct BrandBar: View {
             Button(action: onStatus) { words.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .clickable()
-                .help("Open Inbox — everything waiting on you")
                 .accessibilityLabel(spoken)
                 .accessibilityHint("Opens Inbox")
         } else {
@@ -264,14 +262,14 @@ struct BrandBar: View {
         HStack(spacing: 0) {
             if let onBoard {
                 segment("board", count: 0, lit: shown == .board,
-                        spoken: "Board", action: onBoard)
+                        label11y: "Board", action: onBoard)
             }
             if let onTerminals {
                 // Every hosted terminal, by project then by card, in the
                 // board's place; the rail stays as it is.
                 divider
                 segment("terminals", count: terminalCount, lit: shown == .terminals,
-                        spoken: "Terminals", action: onTerminals)
+                        label11y: "Terminals", action: onTerminals)
             }
             if let onPage {
                 // Reports, Review, History: whole pages in the board's
@@ -280,7 +278,7 @@ struct BrandBar: View {
                     divider
                     segment(page.rawValue.lowercased(), count: 0,
                             lit: shown == .page(page.rawValue),
-                            spoken: page.rawValue) { onPage(page) }
+                            label11y: page.rawValue) { onPage(page) }
                 }
             }
         }
@@ -294,7 +292,7 @@ struct BrandBar: View {
         Rectangle().fill(Theme.dim.opacity(0.35)).frame(width: 1)
     }
 
-    private func segment(_ label: String, count: Int, lit: Bool, spoken: String,
+    private func segment(_ label: String, count: Int, lit: Bool, label11y: String,
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
@@ -317,7 +315,7 @@ struct BrandBar: View {
         .buttonStyle(.plain)
         .clickable()
         .reportsKeyboardFocus()
-        .accessibilityLabel(spoken)
+        .accessibilityLabel(label11y)
         .accessibilityValue(lit ? "shown" : "hidden")
         .accessibilityAddTraits(lit ? .isSelected : [])
     }

@@ -143,6 +143,17 @@ CLOSING_FINISHED_WAIT_SECONDS = 120.0
 #: Seconds a SHIP waits for the reviewer's terminal to close.
 REVIEW_MERGE_WAIT_SECONDS = 900.0
 REVIEW_STALE_SUFFIX = " — reviewed at an earlier version"
+#: Review & merge rounds one press may run on its own. After a SHIP whose
+#: merge stopped because the main line moved (another card landed first, a
+#: conflict or `TRUNK_MOVED`), Dark Army starts the next round itself; past
+#: this many the stop stands and the card offers Fix.
+REVIEW_MERGE_MAX_ROUNDS = 3
+
+
+def trunk_moved(note) -> bool:
+    """Whether a stored stop is `TRUNK_MOVED_REFUSAL`, whatever the trunk."""
+    tail = TRUNK_MOVED_REFUSAL.split("{0}", 1)[1]
+    return str(note or "").endswith(tail) and bool(tail)
 
 # One refusal per way a press can be turned away. Each is plain words a
 # person reads on the card; `.format` fields are named where there are any.

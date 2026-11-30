@@ -16,9 +16,6 @@ enum RailLayout {
     enum LeftPane: Equatable {
         case board
         case detail(String)
-        /// The board with Mission Control's terminal column beside it —
-        /// the Comm tab. The board stays mounted and merely narrows.
-        case mission
         /// History, drawn across the board's pane. The board stays mounted
         /// underneath, the same way the agent's detail does.
         case history
@@ -41,12 +38,11 @@ enum RailLayout {
     }
 
     /// History and Reports take the board's place whatever is selected. The detail
-    /// takes it only on the Agents tab with a row selected. The Comm tab
-    /// draws the board beside Mission Control's terminal column. Every
-    /// other tab shows the board alone.
-    /// The Terminals view (`terminals`) covers the board on every tab that
-    /// is not itself a wide page — Inbox, Agents and Comm — so those rails
-    /// stay usable beside it.
+    /// takes it only on the Agents tab with a row selected. Every other tab
+    /// shows the board alone. The Terminals view (`terminals`) covers the
+    /// board on every tab that is not itself a wide page — Inbox and
+    /// Agents — so those rails stay usable beside it; Comm lives inside it,
+    /// as the Mission Control group.
     static func leftPane(tab: PanelView.Tab, selected: String?,
                          terminals: Bool = false) -> LeftPane {
         if tab == .history { return .history }
@@ -54,7 +50,6 @@ enum RailLayout {
         if tab == .review { return .review }
         if tab == .worktrees { return .worktrees }
         if terminals { return .terminals }
-        if tab == .comm { return .mission }
         if tab == .agents, let selected { return .detail(selected) }
         return .board
     }

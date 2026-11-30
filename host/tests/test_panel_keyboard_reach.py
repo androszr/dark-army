@@ -163,7 +163,7 @@ def test_the_legend_is_a_view_behind_a_keys_chip_and_the_question_mark():
     handler = view[view.index("case .toggleKeys:"):]
     assert handler.split("\n", 2)[1].strip() == "keysLegendShown.toggle()"
     bar = _code(_read(BRAND_BAR))
-    chip = bar[bar.index('Button("keys", action: onKeys)'):]
+    chip = bar[bar.index('Button("?", action: onKeys)'):]
     chip = chip[:chip.index("SettingsButton(")]
     assert ".clickable()" in chip
     assert '.accessibilityLabel("Keyboard shortcuts")' in chip
@@ -444,11 +444,40 @@ def test_rarely_opened_pages_are_top_bar_chips_not_strip_tabs():
     assert "static let tucked: [Tab] = [.reports, .review, .history]" in view
     assert "tuckedTabsMenu" not in view, "the strip's ⋯ menu is gone"
     assert "pages: Tab.tucked," in view
-    assert "onPage: { openPage($0) })" in view
+    assert "onPage: { openPage($0) }," in view
     opener = view[view.index("private func openPage(_ page: Tab) {"):]
     opener = opener[:opener.index("\n    }\n")]
     assert "tab = (tab == page) ? .inbox : page" in opener
     bar = _code(_read(BRAND_BAR))
-    chips = bar[bar.index("if let onPage {"):bar.index("if let onTerminals {")]
+    chips = bar[bar.index("if let onPage {"):bar.index("private var divider")]
     assert "ForEach(pages, id: \\.self)" in chips
-    assert ".clickable()" in chips and ".reportsKeyboardFocus()" in chips
+    assert "segment(page.rawValue.lowercased()" in chips
+    segment = bar[bar.index("private func segment("):bar.index("struct WindowDragArea")]
+    assert ".clickable()" in segment and ".reportsKeyboardFocus()" in segment
+
+
+def test_the_top_bar_lives_in_the_title_row_with_one_view_switch():
+    """Plan B of the top-bar redesign (30 Nov 2026): the bar is drawn in the
+    window's hidden title row, its views are one switch with board first, and
+    the prompt's path is the view on screen."""
+    main = _code(_read(PANEL / "main.swift"))
+    assert ".fullSizeContentView" in main
+    assert "panel.titlebarAppearsTransparent = true" in main
+    assert "panel.titleVisibility = .hidden" in main
+    assert 'panel.title = "Dark Army"' in main, "the Dock and Window menu keep the name"
+    view = _code(_read(PANEL_VIEW))
+    assert ".ignoresSafeArea(.container, edges: .top)" in view
+    assert "onBoard: { showBoard() }" in view
+    assert "onStatus: { openInbox() }" in view
+    bar = _code(_read(BRAND_BAR))
+    assert "PromptLine(path: shown.path" in bar
+    body = bar[bar.index("var body: some View {"):bar.index("private var statusTally")]
+    assert body.index("BrandMark(") < body.index("viewSwitch") \
+        < body.index("PromptLine(path: shown.path") < body.index("Spacer("), \
+        "the view switch sits on the left: mask, switch, then the prompt"
+    assert ".background(WindowDragArea())" in bar
+    assert "BrandBarRules.rebuildOnBar(" in bar
+    assert "BrandBarRules.trafficLightsInset" in bar
+    switch = bar[bar.index("private var viewSwitch: some View {"):bar.index("private var divider")]
+    assert switch.index('segment("board"') < switch.index('segment("terminals"') \
+        < switch.index("ForEach(pages")

@@ -227,6 +227,8 @@ struct MissionTerminalColumn: View {
     @State private var opening = false
     @State private var note = ""
     @State private var adding = false
+    /// The extra tab being closed, until the snapshot drops it.
+    @State private var closing: String?
     @State private var closeArmed = false
     @ObservedObject private var tabChoice = MissionTabChoice.shared
     /// The tab being renamed (`""` is main), nil when none.
@@ -374,18 +376,22 @@ struct MissionTerminalColumn: View {
                     .accessibilityAction(named: MissionTabNames.renameVerb) { startRename(id) }
                 }
             }
-            Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
-                .buttonStyle(.plain)
-                .font(Theme.mono(12, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-                .disabled(adding)
-                .clickable(!adding)
-                .accessibilityLabel("Open another Mission Control terminal")
             Spacer(minLength: 4)
-            if extra != nil {
-                Button(closeArmed ? "close? yes" : "close") { closeTab() }
+            // + sits on the right beside close, in close's outline; both stay
+            // dimmed while either verb is in flight, until the snapshot shows
+            // the tab arrived (or left).
+            Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
+                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+                .disabled(busy)
+                .opacity(busy ? 0.45 : 1)
+                .clickable(!busy)
+                .accessibilityLabel("Open another Mission Control terminal")
+            if extra != nil || closing != nil {
+                Button(closing != nil ? "closing…" : closeArmed ? "close? yes" : "close") { closeTab() }
                     .buttonStyle(AlarmOutline(color: closeArmed ? .orange : Theme.dim, size: 10))
-                    .clickable()
+                    .disabled(busy)
+                    .opacity(busy ? 0.45 : 1)
+                    .clickable(!busy)
                     .accessibilityLabel(closeArmed
                         ? MissionTabRules.closeQuestion + " Press again to close."
                         : MissionTabRules.closeVerb)
@@ -395,26 +401,53 @@ struct MissionTerminalColumn: View {
         .frame(height: PanelMetrics.terminalHeader)
     }
 
+    /// Either tab verb in flight: + and close both wait for it.
+    private var busy: Bool { adding || closing != nil }
+
+    /// Refreshes until the snapshot agrees the verb landed, about four
+    /// seconds at most — the daemon's reply comes before its next push.
+    private func settle(until landed: @escaping () -> Bool) async {
+        for _ in 0..<16 {
+            await client.refresh()
+            if landed() { return }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
+
     private func addTab() {
-        guard !adding else { return }
+        guard !busy else { return }
         adding = true
+        closeArmed = false
         note = ""
         Task { @MainActor in
             let result = await client.missionTabOpen()
+            if result.ok {
+                let id = result.detail
+                await settle { mission.tabs.contains { $0.id == id } }
+                tabChoice.selected = id
+            } else {
+                note = result.detail
+            }
             adding = false
-            if result.ok { tabChoice.selected = result.detail } else { note = result.detail }
         }
     }
 
     /// Armed, then confirmed: the first press asks, the second closes.
     private func closeTab() {
-        guard let extra else { return }
+        guard !busy, let extra else { return }
         guard closeArmed else { closeArmed = true; return }
         closeArmed = false
+        closing = extra.id
         note = ""
         Task { @MainActor in
             let result = await client.missionTabClose(extra.id)
-            if result.ok { tabChoice.selected = "" } else { note = result.detail }
+            if result.ok {
+                tabChoice.selected = ""
+                await settle { !mission.tabs.contains { $0.id == extra.id } }
+            } else {
+                note = result.detail
+            }
+            closing = nil
         }
     }
 

@@ -109,10 +109,16 @@ def test_the_panel_draws_the_tab_bar_and_reads_the_rules():
     assert pane.count("DetailTab.terminalAttached(") == 1
     assert "DetailTabBar(tab: $tab)" in pane
     assert "@State private var tab: DetailTab = DetailTab.defaultTab" in pane
-    # The tab bar is between the hero's hairline and the body, never above
-    # the header: the `card ⌗` / `jump ↗` chips stay reachable from both.
-    assert pane.index("AgentDetailHeader(") < pane.index("DetailTabBar(")
-    assert pane.index("DetailTabBar(") < pane.index("DetailTab.terminalAttached(")
+    # The tab bar sits at the top, under the navigation row (the `card ⌗` /
+    # `jump ↗` chips stay reachable from both tabs) and above the hero: the
+    # hero belongs to Summary, so Terminal gets the pane's full height.
+    nav = pane.index("AgentDetailHeader(")
+    assert "part: terminalUp ? .navWithTitle : .nav" in pane
+    assert nav < pane.index("DetailTabBar(")
+    assert pane.index("DetailTab.terminalAttached(") < pane.index("DetailTabBar(")
+    assert pane.index("DetailTabBar(") < pane.index("if terminalUp {")
+    assert pane.index("if terminalUp {") < pane.index("part: .hero")
+    assert "Summary" in _code(_block(src, "struct DetailTabBar: View"))
     bar = _code(_block(src, "struct DetailTabBar: View"))
     assert "@Binding var tab: DetailTab" in bar
     assert "ForEach(DetailTab.allCases" in bar
