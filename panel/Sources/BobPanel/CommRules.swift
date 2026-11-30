@@ -67,10 +67,15 @@ enum CommRules {
     /// by the snapshot's `mission.session_id` (a quiet, evicted Mission
     /// Control keeps its id on the wire) or by the `mission` origin stamp
     /// the row carries while its state is live; the two together cover the
-    /// `/clear` successor before the record learns its id.
+    /// `/clear` successor before the record learns its id. The Comm tab's
+    /// extra tabs (its **+**) are Mission Control too: their ids ride
+    /// `mission.tabs`, because a quiet extra tab re-bound after eviction
+    /// carries no stamp and would otherwise land in the project's list.
     static func isMissionRow(sessionId: String, originBy: String,
-                             missionSessionId: String) -> Bool {
+                             missionSessionId: String,
+                             tabSessionIds: [String] = []) -> Bool {
         if originBy == "mission" { return true }
-        return !missionSessionId.isEmpty && sessionId == missionSessionId
+        guard !sessionId.isEmpty else { return false }
+        return sessionId == missionSessionId || tabSessionIds.contains(sessionId)
     }
 }

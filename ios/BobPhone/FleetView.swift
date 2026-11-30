@@ -221,6 +221,7 @@ struct FleetView: View {
     private var allRows: [Row] {
         let a = snapshot.agents
         let mission = snapshot.mission.sessionId
+        let tabs = snapshot.mission.tabs.map(\.sessionId)
         let rows = a.waiting.map { Row(agent: $0, category: .waiting) }
             + a.running.map { Row(agent: $0, category: .running) }
             + a.sleeping.map { Row(agent: $0, category: .sleeping) }
@@ -229,7 +230,8 @@ struct FleetView: View {
         return rows.filter {
             !CommRules.isMissionRow(sessionId: $0.agent.sessionId,
                                     originBy: $0.agent.originBy,
-                                    missionSessionId: mission)
+                                    missionSessionId: mission,
+                                    tabSessionIds: tabs)
         }
     }
 

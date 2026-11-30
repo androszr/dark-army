@@ -753,8 +753,10 @@ Run review plus a merge. The gate is Run review's with `open_ok=True`: open
 hand-check steps are accepted and the press records Passed (`record_manual_outcome`,
 else clears the steps); a Failed file still refuses. The Claude helper is
 Run review's (`purpose: "review_merge"`, stamp `card-review-merge`,
-`dispatch.review_merge_prompt`: fix every BLOCK and FIX on the card branch, run
-the tests, commit, answer `VERDICT: SHIP` or `STOP`). A SHIP records the verdict
+`dispatch.review_merge_prompt`: first `git merge <trunk>` into the card branch,
+so the review judges what will land, then fix every BLOCK and FIX on the card
+branch, run the tests, commit, answer `VERDICT: SHIP` or `STOP`; the carried
+pack files are released first, as for Fix). A SHIP records the verdict
 at the tip read then, arms `_review_merge_pending[cid] = {tip, session_id,
 since}` (replaced, memory only) and closes the helper's terminal with
 `close_session_terminal` (not `by_person`). `_flush_review_merge_pending`, on the
@@ -762,6 +764,15 @@ agents push, calls `merge_card(expected_tip=tip)` once the busy gate passes; it
 drops with a `blocked` note when the tip moved, a merge refused or 15 minutes
 passed. The snapshot adds `review_merge_offered` and `review_merge_running`;
 `review_running` stays true, so MERGE, Fix and Run review wait.
+**A SHIP the main line overtakes goes round again by itself** (30 Nov 2026:
+cards pressed together each needed Fix, a new review and another press once
+the first landed). The flush remembers the round in `_review_merge_auto`;
+when that merge ends `conflict`, or `blocked` on `TRUNK_MOVED`
+(`merges.trunk_moved`), `_review_merge_after_merge` presses Review & merge
+again with `round_` (the stop cleared, `retry_note` narrowing the orders to
+bringing the main line in and re-checking that), at most
+`REVIEW_MERGE_MAX_ROUNDS` (3) rounds a press; past it the stop stands and Fix
+is offered. A person's press starts the count afresh.
 
 **A finished assistant still open.** A MERGE or Review & merge refused only on
 the card's own `sleeping`/`finished` sessions closes them (not `by_person`) and

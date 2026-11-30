@@ -26,9 +26,6 @@ struct PanelView: View {
         /// gets opened, so it is what the panel opens on.
         case inbox = "Inbox"
         case agents = "Agents"
-        /// Talk to Mission Control: the board beside its terminal column,
-        /// the chips and composer in the rail (`CommRail.swift`).
-        case comm = "Comm"
         /// Pick a project, a provider and the after-steps, read the findings
         /// as a checklist and tick the fixes: the form in the rail and the
         /// open run in the wide pane (`ReviewRail`, `ReviewPane`).
@@ -46,12 +43,14 @@ struct PanelView: View {
         /// the rail holds the tally and Refresh (`WorktreesRail`).
         case worktrees = "Worktrees"
 
-        /// The tabs drawn on the strip itself. Reports, Review and History
-        /// are whole pages opened now and then, so they are chips on the
-        /// window's top bar instead (`tucked`, `BrandBar`) — still one press
-        /// and ⌃Tab away, never removed.
-        static let primary: [Tab] = [.inbox, .agents, .comm, .worktrees]
-        static let tucked: [Tab] = [.reports, .review, .history]
+        /// The tabs drawn on the strip itself. Reports, Review, History and
+        /// Worktrees are whole pages opened now and then, so they are chips
+        /// on the window's top bar instead (`tucked`, `BrandBar`) — still one
+        /// press and ⌃Tab away, never removed. Comm is no tab: talking to
+        /// Mission Control is its own group in the Terminals view
+        /// (`TerminalsPane`, `CommRail`).
+        static let primary: [Tab] = [.inbox, .agents]
+        static let tucked: [Tab] = [.reports, .review, .history, .worktrees]
     }
 
     @State private var tab: Tab = .inbox
@@ -70,6 +69,10 @@ struct PanelView: View {
     @State private var terminalsSession: String?
     /// The Terminals view's git switch (`ProjectGitPane`).
     @State private var terminalsShowGit = false
+    /// The Terminals view's **Mission Control** group: Comm's composer and
+    /// chips beside Mission Control's own terminal, in place of the
+    /// project tabs' sessions.
+    @State private var terminalsMission = false
     /// Reduce Motion, read once here and handed to every `Motion` call.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// History's own lenses. They do not refetch: the report is already
@@ -273,10 +276,12 @@ struct PanelView: View {
     /// rule). Every bucket the table draws goes through here.
     private func rows(_ category: Category) -> [SectionRow] {
         let mission = snapshot.mission.sessionId
+        let tabs = snapshot.mission.tabs.map(\.sessionId)
         return category.rows(snapshot.agents)
             .filter {
                 !CommRules.isMissionRow(sessionId: $0.sessionId, originBy: $0.originBy,
-                                        missionSessionId: mission)
+                                        missionSessionId: mission,
+                                        tabSessionIds: tabs)
             }
             .map { SectionRow(agent: $0, category: category) }
     }
@@ -557,7 +562,7 @@ struct PanelView: View {
     /// arrow keys have to walk: the process table, in arrival order with
     /// waiters in place. History draws no rows, so the arrows walk nothing.
     private var visibleItems: [VisibleItem] {
-        if tab == .history || tab == .comm || tab == .reports || tab == .review || tab == .worktrees { return [] }
+        if tab == .history || tab == .reports || tab == .review || tab == .worktrees { return [] }
         return processRows.map { VisibleItem(row: $0, region: .list) }
     }
 
@@ -1042,7 +1047,7 @@ struct PanelView: View {
         }
     }
 
-    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Comm, Review, History,
+    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Review, History,
     /// Reports, Worktrees — in order, wrapping, exactly as pressing the tab would. A
     /// plain Tab is AppKit's since 25 Sep 2026 and walks the drawn buttons;
     /// a project tab is one of those buttons.
@@ -1174,10 +1179,6 @@ struct PanelView: View {
                     if board.compactCards != on { board.compactCards = on }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // On Comm the board keeps its structural place and
-                // merely narrows: padding, never an `HStack` move,
-                // or its `@State` resets.
-                .padding(.trailing, tab == .comm ? PanelMetrics.commTerminalWidth : 0)
                 .opacity(boardCovered ? 0 : 1)
                 .allowsHitTesting(!boardCovered)
                 .accessibilityHidden(boardCovered)
@@ -1185,15 +1186,6 @@ struct PanelView: View {
                 // Out of the focus chain too, and claiming nothing: Return
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
-            if case .mission = workspacePane {
-                MissionTerminalColumn(
-                    client: client,
-                    onInputFocus: { setStripEditing($0) },
-                    onTerminalFocus: { keys.terminalFocused = $0 })
-                .frame(width: PanelMetrics.commTerminalWidth)
-                .frame(maxWidth: .infinity, maxHeight: .infinity,
-                       alignment: .trailing)
-            }
             if case .history = workspacePane {
                 LedgerPane(client: client, lens: $historyLens,
                            person: $historyPerson, day: $historyDay,
@@ -1234,9 +1226,23 @@ struct PanelView: View {
                               project: $terminalsProject,
                               session: $terminalsSession,
                               showGit: $terminalsShowGit,
+                              missionShown: $terminalsMission,
                               gitRoots: snapshot.board.openProjectRoots,
                               client: client,
-                              onClose: { toggleTerminals() }) { sid in
+                              onClose: { toggleTerminals() },
+                              mission: {
+                                  HStack(spacing: 0) {
+                                      CommRail(client: client, onEditing: setStripEditing)
+                                          .frame(width: PanelMetrics.width)
+                                          .frame(maxHeight: .infinity)
+                                      Rectangle().fill(Theme.hair).frame(width: 1)
+                                      MissionTerminalColumn(
+                                          client: client,
+                                          onInputFocus: { setStripEditing($0) },
+                                          onTerminalFocus: { keys.terminalFocused = $0 })
+                                      .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                  }
+                              }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
                         agentDetail(row, terminal: true)
                     }
@@ -1250,6 +1256,8 @@ struct PanelView: View {
                        !terminalEntries.contains(where: { $0.sessionId == now }) {
                         toggleTerminals()
                     } else {
+                        // A hosted row picked leaves the Mission Control group.
+                        if now != nil { terminalsMission = false }
                         aimTerminals(at: now)
                     }
                 }
@@ -1339,7 +1347,7 @@ struct PanelView: View {
     }
 
     /// The one place the wide pane is decided. History covers the board
-    /// the way a selected agent's detail does; Comm only narrows it.
+    /// the way a selected agent's detail does.
     private var workspacePane: RailLayout.LeftPane {
         RailLayout.leftPane(tab: tab, selected: selected, terminals: terminalsOpen)
     }
@@ -1348,7 +1356,7 @@ struct PanelView: View {
         switch workspacePane {
         case .detail, .history: return true
         case .reports, .review, .worktrees, .terminals: return true
-        case .board, .mission: return false
+        case .board: return false
         }
     }
 
@@ -2016,9 +2024,6 @@ struct PanelView: View {
                 InboxView(client: client, board: board,
                           groups: inboxGroups, onOpen: open(item:),
                           faceFor: inboxFace(for:))
-                    .frame(maxHeight: .infinity)
-            } else if tab == .comm {
-                CommRail(client: client, onEditing: setStripEditing)
                     .frame(maxHeight: .infinity)
             } else if tab == .history {
                 HistoryView(client: client, lens: $historyLens,

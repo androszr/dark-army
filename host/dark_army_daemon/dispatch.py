@@ -1329,11 +1329,18 @@ REVIEW_MERGE_PREAMBLE = (
 
 
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
-                        worktree: str) -> str:
-    """The prompt the Review & merge helper opens with: the review routine,
-    every BLOCK and FIX repaired on the card branch, the project's tests,
-    commits, and a verdict on the first line of the one answer. The standing
-    orders repeat last."""
+                        worktree: str, retry_note: str = "") -> str:
+    """The prompt the Review & merge helper opens with: the main line brought
+    into the card branch first (so the review judges what will land and the
+    merge that follows a SHIP has nothing left to conflict on), the review
+    routine, every BLOCK and FIX repaired on the card branch, the project's
+    tests, commits, and a verdict on the first line of the one answer. The
+    standing orders repeat last.
+
+    `retry_note`, when given, is the stop that sent the card back: an earlier
+    round said SHIP and the main line moved before the merge landed. That
+    round's orders are narrower — bring the main line in, repair what the
+    meeting broke, re-check only that."""
     card = card or {}
     title = str(card.get("title") or "").strip()
     parts = [REVIEW_MERGE_PREAMBLE.rstrip(), ""]
@@ -1343,17 +1350,35 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     parts.append("Folder (checked out on that branch): " + str(worktree))
     parts.append("Main line: " + str(trunk))
     parts.append("")
-    parts.append(
-        f"Orders: run the project's review routine (`/review {branch}`, in "
-        f".claude/skills/review/SKILL.md) in this folder, comparing the "
-        f"branch against {trunk}. Fix every BLOCK and FIX finding on the "
-        f"card branch ({branch}) in this folder. Run the tests the "
-        "project's CLAUDE.md names for what changed. Commit the fixes on the "
-        "card branch with real messages and leave the folder clean. Answer "
-        f"once, through {CONSULT_ANSWER_TOOL}: the first line of your answer "
-        "must be `VERDICT: SHIP` (everything fixed, tests pass, ready to "
-        "merge) or `VERDICT: STOP — <the reason in a few words>`, then a "
-        "short account of the findings and the fixes.")
+    bring_in = (
+        f"First bring the main line into the card branch: `git merge "
+        f"{trunk}` in this folder (the main line into the branch, never the "
+        "other way round). Where it conflicts, keep what both sides meant, "
+        "and commit the merge on the card branch. ")
+    answer = (
+        "Run the tests the project's CLAUDE.md names for what changed. Commit "
+        "the fixes on the card branch with real messages and leave the folder "
+        f"clean. Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
+        "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
+        "pass, ready to merge) or `VERDICT: STOP — <the reason in a few "
+        "words>`, then a short account of the findings and the fixes.")
+    if retry_note:
+        parts.append(
+            "This branch was already reviewed and said SHIP, but the main "
+            f"line moved before it could land: {retry_note.strip()}")
+        parts.append("")
+        parts.append(
+            "Orders: " + bring_in + "Then review only what bringing the main "
+            "line in changed or broke (the earlier review covered the rest), "
+            f"and fix every BLOCK and FIX finding on the card branch "
+            f"({branch}) in this folder. " + answer)
+    else:
+        parts.append(
+            "Orders: " + bring_in + "Then run the project's review routine "
+            f"(`/review {branch}`, in .claude/skills/review/SKILL.md) in this "
+            f"folder, comparing the branch against {trunk}. Fix every BLOCK "
+            f"and FIX finding on the card branch ({branch}) in this folder. "
+            + answer)
     parts.append("")
     parts.append(
         f"Standing orders, again: commit on {branch} only. Never switch to "

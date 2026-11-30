@@ -66,8 +66,7 @@ def test_neither_view_holds_a_text_literal_a_clock_or_a_verb():
 def test_the_band_sits_under_the_header_before_the_terminal_branch():
     body = _block(_read(PANEL / "AgentDetailPane.swift"),
                   "var body: some View")
-    assert body.index("MessageQueueBand(") < body.index(
-        "DetailTab.terminalAttached")
+    assert body.index("MessageQueueBand(") < body.index("if terminalUp {")
     assert body.index("DetailTabBar(") < body.index("MessageQueueBand(")
     assert "agent.messageQueue" in body
 

@@ -18,7 +18,7 @@ with a per-agent face from `assets/cast`. Launched and driven over stdin by the
 menu bar (`panel_process.py`), not respawned per click.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
-a `BrandBar` across the top, then an `HStack` of the wide pane taking every
+a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the wide pane taking every
 point that is left, a hairline, and the fleet as a fixed `PanelMetrics.width`
 rail on the right. The wide pane is `BoardView` **or the selected agent's
 detail** (`AgentDetailPane`), decided by `RailLayout.leftPane(tab:selected:)`
@@ -175,9 +175,7 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift`).
 The rail's tabs are **Inbox**, Agents, Comm, Review, **History**, **Reports** and **Worktrees**;
 Inbox, Agents, Comm and Worktrees are the strip (`Tab.primary`); Reports, Review
-and History are chips on the window's top bar beside terminals and keys
-(`Tab.tucked`, `BrandBar`'s `onPage`), lit while showing, a second press back to
-Inbox; ⌃Tab still walks all seven. Inbox is the first case of `Tab` and the panel's default. The Reports
+and History are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all seven. Inbox is the first case of `Tab` and the panel's default. The Reports
 tab is the scout-report list in the board's place
 (`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
 project rows (`ScoutReportsRail`), a text search merged in after a pause;

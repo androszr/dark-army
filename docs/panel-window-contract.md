@@ -37,7 +37,7 @@ addressed.
 ## The panel is an ordinary window
 
 `.regular` activation policy, a titled/closable/miniaturizable/resizable
-`NSWindow` at `.normal` level with `.moveToActiveSpace`, in Cmd-Tab and
+`NSWindow` (`.fullSizeContentView`, hidden title: the brand bar sits in the title row) at `.normal` level with `.moveToActiveSpace`, in Cmd-Tab and
 Mission Control, with a real menu bar and Dock icon. The red close button and
 ⌘W put the window away exactly as the strip's toggle does (`windowWillClose`
 mirrors `hide()`; `isReleasedWhenClosed = false` keeps the object for the next
@@ -145,8 +145,8 @@ Review or Worktrees, then close the detail
 `plans/2026-09-25-usability-accessibility-pass.md`). `TriageKeys.table`
 (`TriageKeys.swift`, Foundation only) maps each character to its
 `TriageIntent` and its word; the monitor performs `TriageKeys.intent(for:)`
-and hands anything the table does not name back to AppKit, and the **keys**
-chip in the brand bar (or `?`) opens `TriageLegend.line`, composed from the
+and hands anything the table does not name back to AppKit, and the **?**
+button in the brand bar (or the `?` key) opens `TriageLegend.line`, composed from the
 same table, under the bar — a view, never a tooltip. The words are
 `Verbs.swift`'s, the list the phone shares. **A plain Tab is AppKit's**:
 it walks the keyboard focus between the drawn buttons (Full Keyboard
@@ -405,7 +405,7 @@ the footer's `dispatchError`, once. Pinned by
 
 ## The Terminals view
 
-**The Terminals view** (the brand bar's *terminals* chip,
+**The Terminals view** (the brand bar's *terminals* segment,
 `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
 the board's place, the rail kept — project tabs on top, one tab per session
 under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal

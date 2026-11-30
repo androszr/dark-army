@@ -322,9 +322,7 @@ struct BoardCardView: View {
             // the columns before it line up down the row.
             Group {
                 if let row = lineJumpTarget {
-                    jumpChip(to: row, help: isRefining
-                             ? "Jump to the session refining this card"
-                             : "Jump to the session working on this card")
+                    jumpChip(to: row, help: lineJumpHelp)
                 }
             }
             .frame(width: 16)
@@ -461,12 +459,23 @@ struct BoardCardView: View {
     /// The session a line's jump chip reaches: the tile's own choice
     /// (`liveState`) — the refiner while the card is refining, otherwise
     /// the session bound to it, and none on a Done card.
+    /// Done included: a bare arrow asserts nothing outstanding, it only
+    /// reaches a terminal still connected to the card (a fix run, or the
+    /// session that closed it and is still open).
     private var lineJumpTarget: Agent? {
         let row = BoardCardView.lineJumpsToRefiner(refining: isRefining)
             ? refinerAgent?.agent
-            : (card.column == BoardColumn.done.rawValue ? nil : agent?.agent)
+            : agent?.agent
         guard let row, row.isJumpable else { return nil }
         return row
+    }
+
+    /// The jump's words: Done says "terminal", never "working".
+    private var lineJumpHelp: String {
+        if isRefining { return "Jump to the session refining this card" }
+        return card.column == BoardColumn.done.rawValue
+            ? "Jump to this card's terminal"
+            : "Jump to the session working on this card"
     }
 
     /// Pure, so a test holds the rule: a refining card's jump is to its
@@ -1237,7 +1246,8 @@ struct BoardCardView: View {
     /// What the *fleet* says the session is doing. Read off the agents snapshot
     /// and never re-derived, so the board and the menu-bar strip cannot disagree.
     ///
-    /// **Nothing here is drawn on a Done card**, and the gate is hoisted to one
+    /// **No status is drawn on a Done card** (only the bare jump arrow, when a
+    /// terminal is still connected), and the gate is hoisted to one
     /// `isDone` rather than repeated per arm so the next status line added
     /// inherits it. Both arms need it and only one of them used to have it. The
     /// ended arm *offers a choice* — "mark done or send it back" — which is
@@ -1284,8 +1294,14 @@ struct BoardCardView: View {
                 }
             }
         } else if isDone {
-            // Deliberately nothing. See the note above.
-            EmptyView()
+            // No status words (see the note above) — only the bare arrow to a
+            // terminal still connected, which claims nothing outstanding.
+            if let row = agent?.agent, row.isJumpable {
+                HStack {
+                    Spacer(minLength: 4)
+                    jumpChip(to: row, help: "Jump to this card's terminal")
+                }
+            }
         } else if card.sessionEnded {
             // Never moved to Done by Dark Army. A session ending says nothing about
             // whether the work was finished. Where the "SESSION ENDED · NO
