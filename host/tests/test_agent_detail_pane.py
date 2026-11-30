@@ -105,7 +105,7 @@ def test_deselect_intent_and_detail_flag_exist():
     assert triage.count("case deselect") == 1
     assert "@Published var detailOpen = false" in triage
     view = _read(PANEL_VIEW)
-    assert "keys.detailOpen = tab == .agents && selected != nil" in view
+    assert "keys.detailOpen = tab.showsFleet && selected != nil" in view
     assert "case .deselect:" in view
 
 

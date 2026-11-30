@@ -22,11 +22,6 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(RailLayout.leftPane(tab: .inbox, selected: nil), .board)
     }
 
-    func testTheCommTabDrawsTheMissionColumnWhateverIsSelected() {
-        XCTAssertEqual(RailLayout.leftPane(tab: .comm, selected: nil), .mission)
-        XCTAssertEqual(RailLayout.leftPane(tab: .comm, selected: "x"), .mission)
-    }
-
     func testHistoryCoversTheBoardWithOrWithoutASelection() {
         XCTAssertEqual(RailLayout.leftPane(tab: .history, selected: "s1"), .history)
         XCTAssertEqual(RailLayout.leftPane(tab: .history, selected: nil), .history)

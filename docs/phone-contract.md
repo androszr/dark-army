@@ -296,11 +296,17 @@ the snapshot the phone already holds and sends no request. Pinned by
 
 **The project strip names only open projects** (17 Oct 2026), on the
 phone and the Mac alike: a chip is one of the board's `projects` — every enrolled project the
-person added with the Mac strip's **+** or a live session works in, minus the ones removed with
-its confirmed **×** (`_board_projects`, saved in `board-projects.json`; loopback-only
+person brought onto the list on the Mac or a live session works in, minus the ones hidden
+(`_board_projects`, saved in `board-projects.json`; loopback-only
 `board_project_show` / `board_project_hide`, keyed on `root`) — never a project known only
-from its cards. The **+** menu lists `addable_projects`: every enrolled project not on the
-strip. Removing starts, closes and moves nothing (`test_board_open_projects.py`). A project with neither leaves the strip, its cards stay under ALL, and the
+from its cards. **On the Mac the chip row is gone** (30 Nov 2026): the top bar's prompt
+reads `~/board/<scope>` and the scope is the project picker (`ProjectPicker.swift`, ⌘P,
+⌘1…⌘9 for the first nine rows; `ProjectPickerTests`). It lists the open projects (those
+with sessions waiting or working first), then **Hidden** — `addable_projects`, every
+enrolled project not on the list, one click from coming back — then the folders Dark Army
+saw sessions in but has not enrolled (`enrollment.pending`), and **Add a project…** or a
+folder dropped on the list, which enrols it, shows it and narrows the board to it. Hiding
+is a row's right-click **Hide from this list**. Removing starts, closes and moves nothing (`test_board_open_projects.py`). A project with neither leaves the strip, its cards stay under ALL, and the
 phone's write-back forgets it as a choice; the Mac still draws a stale tick
 so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).

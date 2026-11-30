@@ -16,10 +16,6 @@ enum PanelMetrics {
     /// The top bar, drawn in the window's title row: 30pt of controls,
     /// centred on the traffic lights, and the 2pt rule.
     static let brandBar: CGFloat = 32
-    /// One line of 11pt mono chips with 3pt of vertical padding and air
-    /// either side. A constant: overflow is answered by scrolling sideways,
-    /// never by the row growing. Nothing here may measure the window.
-    static let projectSwitches: CGFloat = 30
 
     static let sectionHeader: CGFloat = 27
 

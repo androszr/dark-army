@@ -7,16 +7,6 @@ import Foundation
 /// is a pure function of the pane's own arrival stamp.
 /// Contract: `docs/fleet-map-contract.md`.
 
-/// The rail's two views of the selected project's agents.
-enum FleetRailView: String, CaseIterable {
-    case table, map
-
-    /// Only `"map"` is ever stored; absent or any other word is the table.
-    static func fromStored(_ word: String?) -> FleetRailView {
-        word == FleetRailView.map.rawValue ? .map : .table
-    }
-}
-
 /// One line of the feed under the map.
 struct FleetFeedRow: Equatable {
     var sessionId: String

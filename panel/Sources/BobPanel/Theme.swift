@@ -136,6 +136,9 @@ struct PromptLine: View {
     var command: String = ""
     var commandColor: Color? = nil
     var size: CGFloat = 12
+    /// False leaves the `$` off, for a caller that draws more path after it
+    /// (the board's project scope, `ProjectScopeButton`).
+    var closes: Bool = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -143,8 +146,10 @@ struct PromptLine: View {
                 .foregroundStyle(Theme.phosphor)
             Text(path)
                 .foregroundStyle(Theme.phosphorBright)
-            Text("$")
-                .foregroundStyle(Theme.phosphor)
+            if closes {
+                Text("$")
+                    .foregroundStyle(Theme.phosphor)
+            }
             if !command.isEmpty {
                 Text(" \(command)")
                     .foregroundStyle(commandColor ?? Theme.phosphor)

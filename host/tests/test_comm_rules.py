@@ -267,7 +267,14 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     # No bucket is read raw: every `.rows(snapshot.agents)` outside the helper
     # would be a list that still shows Mission Control.
     rest = text[:start] + text[start + len(body):]
-    assert ".rows(snapshot.agents)" not in rest
+    # One deliberate exception: the Map tab draws Mission Control too, and
+    # `missionLiveRows` reads the buckets keeping *only* its rows.
+    m = rest.index("private var missionLiveRows: [SectionRow] {")
+    mission = rest[m:rest.index("\n    }", m)]
+    assert mission.count(".rows(snapshot.agents)") == 1
+    assert "CommRules.isMissionRow(" in mission
+    assert "!CommRules.isMissionRow(" not in mission
+    assert ".rows(snapshot.agents)" not in rest.replace(mission, "")
     for name in ("liveRows", "finishedRows", "abandonedRows"):
         s = text.index(f"private var {name}: [SectionRow] {{")
         assert "rows(" in text[s:text.index("}", s) + 1]

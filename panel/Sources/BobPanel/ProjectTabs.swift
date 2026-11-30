@@ -218,7 +218,7 @@ struct ProjectFactsLine: Equatable {
 /// True only for a real project on the Agents tab. A nil tab is
 /// absent, not empty — the PipelineBand rule.
 func projectFactsVisible(tab: PanelView.Tab, resolvedTab: ProjectTab?) -> Bool {
-    guard tab == .agents else { return false }
+    guard tab.showsFleet else { return false }
     if case .project = resolvedTab { return true }
     return false
 }

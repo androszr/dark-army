@@ -37,3 +37,17 @@ def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
     assert "guard !busy" in close
     assert "await settle { !mission.tabs.contains" in close
     assert close.index("await settle") < close.index("closing = nil")
+
+
+def test_mission_tabs_are_drawn_like_the_agents_terminal_tabs():
+    """30 Nov 2026: Mission Control's terminals wore a smaller strip under
+    an extra header line. They now match an agent's terminal tab in the
+    Terminals view: state dot, name over state word, outlined card, 40pt."""
+    strip = _strip()
+    assert "TerminalsPane<EmptyView, EmptyView>.colour(state)" in strip
+    assert "Theme.mono(11, weight: on ? .semibold : .regular)" in strip
+    assert ".frame(height: 40)" in strip
+    assert "PanelMetrics.terminalHeader" not in strip
+    body = RAIL.read_text()
+    body = body[body.index("struct MissionTerminalColumn"):]
+    assert '"# mission control · ' not in body

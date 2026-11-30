@@ -50,7 +50,7 @@ enum RailLayout {
         if tab == .review { return .review }
         if tab == .worktrees { return .worktrees }
         if terminals { return .terminals }
-        if tab == .agents, let selected { return .detail(selected) }
+        if tab.showsFleet, let selected { return .detail(selected) }
         return .board
     }
 
