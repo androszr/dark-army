@@ -1030,7 +1030,7 @@ def _quoted_titles(titles, joiner: str = " and ") -> str:
     return ", ".join(names[:-1]) + joiner + names[-1]
 
 
-def _dependency_reason(titles, autostart: bool) -> str:
+def _dependency_reason(titles, autostart: bool, merge_titles=()) -> str:
     """What a card queued behind an unmet dependency says, in one sentence.
 
     `_queue_reason`'s sibling for the other reason a queued card waits: not a
@@ -1043,38 +1043,53 @@ def _dependency_reason(titles, autostart: bool) -> str:
     The same promise head as `_queue_reason` (with the drain off nobody is
     coming, so it says "press Start"), then **"once … done"** rather than
     "when … finishes": `when` is `_queue_reason`'s word for a place freeing,
-    and a different word keeps the two waits apart on the card. It never
+    and a different word keeps the two waits apart on the card. `titles` are
+    the done-waits; `merge_titles` are the cards finished but not merged
+    into main yet, which say so and point at Review & merge. It never
     begins with the plan gate's or the stale-copy refusal's opening words —
     both clients match those by prefix.
     """
     head = ("Queued — Dark Army will start it" if autostart
             else "Queued — press Start")
     names = [str(t or "").strip() for t in (titles or ())]
-    if not names:
+    merges = [str(t or "").strip() for t in (merge_titles or ())]
+    if not names and not merges:
         return f"{head} once the cards it waits on are done"
-    verb = "is" if len(names) == 1 else "are"
-    return f"{head} once {_quoted_titles(names)} {verb} done"
+    parts = []
+    if names:
+        verb = "is" if len(names) == 1 else "are"
+        parts.append(f"{_quoted_titles(names)} {verb} done")
+    if merges:
+        verb = "is" if len(merges) == 1 else "are"
+        which = "that card" if len(merges) == 1 else "those cards"
+        parts.append(f"{_quoted_titles(merges)} {verb} merged into main "
+                     f"(press Review & merge on {which})")
+    return f"{head} once " + " and ".join(parts)
 
 
 def _dependency_line(entries) -> str:
     """`Waits on: "X" (done) · "Y" (not yet)` — a card's dependencies as the
     tile and the card screen draw them, verbatim, on both clients.
 
-    One word per dependency, and the word is the met rule
-    (`board_queue.dependency_met`) spelt out: `done` for a card in Done,
-    `check pending` for one finished and waiting only on a person's manual
-    check (met, and the reason it is met is worth seeing), `not yet`
-    otherwise. `""` for none, so the line is absent rather than empty.
+    One word per dependency, published by the resolver
+    (`board_queue.dependency_word`) as the entry's `word`: `done` for a card
+    in Done, `check pending` for one finished and waiting only on a person's
+    manual check, `merge pending` for one finished whose branch is not on
+    main yet, `not yet` otherwise. An entry without a `word` (one from an
+    older build) falls back to the old column / met rule. `""` for none, so
+    the line is absent rather than empty.
     """
     parts = []
     for entry in entries or ():
         title = str((entry or {}).get("title") or "").strip() or "untitled"
-        if str(entry.get("column_name") or "") == "done":
-            word = "done"
-        elif entry.get("met"):
-            word = "check pending"
-        else:
-            word = "not yet"
+        word = str(entry.get("word") or "")
+        if not word:
+            if str(entry.get("column_name") or "") == "done":
+                word = "done"
+            elif entry.get("met"):
+                word = "check pending"
+            else:
+                word = "not yet"
         parts.append(f'"{title}" ({word})')
     if not parts:
         return ""
@@ -1239,6 +1254,70 @@ SNAPSHOT_REFRESH_SECONDS = 10.0
 # slowly (all-time counts, last-active to the minute), and a live-project set
 # change bypasses the floor so a new tab does not wait a minute for its facts.
 PROJECT_FACTS_INTERVAL = 60.0
+
+#: The longest checkout branch name `project_facts` carries.
+MAX_CHECKOUT_BRANCH_CHARS = 120
+
+
+def checkout_branch(root: str) -> str:
+    """The branch the project's own checkout has checked out, read from git's
+    `HEAD` file — no git process, so it is cheap enough for every snapshot.
+    `.git` may be a folder or a `gitdir:` file. A detached head answers
+    `detached <sha7>`; anything unreadable answers `""` (the segment is then
+    omitted, never faked)."""
+    try:
+        dot_git = os.path.join(str(root), ".git")
+        if os.path.isfile(dot_git):
+            with open(dot_git, encoding="utf-8") as handle:
+                line = handle.read(4096).strip()
+            if not line.startswith("gitdir:"):
+                return ""
+            git_dir = line[len("gitdir:"):].strip()
+            if not os.path.isabs(git_dir):
+                git_dir = os.path.join(str(root), git_dir)
+        else:
+            git_dir = dot_git
+        with open(os.path.join(git_dir, "HEAD"), encoding="utf-8") as handle:
+            head = handle.read(4096).strip()
+    except (OSError, ValueError):
+        return ""
+    if head.startswith("ref:"):
+        ref = head[len("ref:"):].strip()
+        name = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
+        return name[:MAX_CHECKOUT_BRANCH_CHARS]
+    if len(head) >= 7 and all(ch in "0123456789abcdef" for ch in head):
+        return f"detached {head[:7]}"
+    return ""
+
+
+def _with_checkout_branches(facts: list, names: set) -> list:
+    """`facts` with each live project's checkout branch as `branch` — a new
+    list, so the history cache is never written to. A live project with no
+    history row still gets an entry when its branch reads. The key is absent
+    where nothing reads (an older panel ignores it either way)."""
+    roots: dict = {}
+    for project in enrollment.projects():
+        root = str(project.get("root") or "")
+        label = os.path.basename(root.rstrip(os.sep))
+        if label and label in names and label not in roots:
+            roots[label] = root
+    out: list = []
+    seen: set = set()
+    for fact in facts:
+        row = dict(fact)
+        label = str(row.get("project") or "")
+        seen.add(label)
+        branch = checkout_branch(roots[label]) if label in roots else ""
+        if branch:
+            row["branch"] = branch
+        out.append(row)
+    for label in sorted(set(roots) - seen):
+        branch = checkout_branch(roots[label])
+        if branch:
+            out.append({"project": label, "sessions": 0, "last_active": 0,
+                        "branch": branch})
+    return out
+
 
 # How often `_power_source_snapshot` re-runs `pmset -g batt`. A minute is the
 # phone's own full-resync floor, and the reading is quantised (whole percent,
@@ -2209,6 +2288,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         self._card_press_waiting: dict = {}
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
+        # The once-a-minute look at whether a branch a queued card waits on
+        # is already part of the trunk (`_consider_pending_merges`): the
+        # queue the executor fills, the loop's last look per card id; both
+        # replaced, never mutated.
+        self._merge_pending_queue: list = []
+        self._merge_pending_looked: dict = {}
         self._changes_lock = threading.Lock()
         # A batch of merges from the phone: `{"token", "queue": [ids],
         # "tips": {id: tip}, "total": n}`, or `{}`. Created on the loop,
@@ -9147,6 +9232,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         clock as news. A raising query keeps the last cache: this is
         decoration on the seven-flow snapshot path.
         """
+        return _with_checkout_branches(self._project_history_facts(names),
+                                       names)
+
+    def _project_history_facts(self, names: set[str]) -> list[dict]:
+        """`_project_facts_snapshot`'s history half, on its own interval."""
         cache = self.__dict__.setdefault("_project_facts", [])
         if self._history is None:
             return cache
@@ -11875,12 +11965,23 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             await self._flush_branch_backfill()
         except Exception:
             logger.debug("branch backfill failed to start", exc_info=True)
+        # And the branches a queued card waits on, looked at once a minute.
+        try:
+            await self._flush_pending_merge_checks()
+        except Exception:
+            logger.debug("pending merge look failed to start", exc_info=True)
         # And a Review & merge whose reviewer said SHIP: it fires once the
         # reviewer's terminal has closed. No thread of its own.
         try:
             await self._flush_review_merge_pending()
         except Exception:
             logger.debug("review+merge pending check failed", exc_info=True)
+        # And a Fix helper that has said `## Merge ready`: its terminal is
+        # the only thing holding the card on FIXING….
+        try:
+            await self._close_ready_merge_fixers()
+        except Exception:
+            logger.debug("ready merge fixer close failed", exc_info=True)
         # And a press that closed the card's finished assistant first.
         try:
             await self._flush_card_press_waiting()

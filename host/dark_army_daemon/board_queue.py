@@ -230,6 +230,43 @@ def queue_key(card: Mapping) -> tuple:
     return (rank if rank is not None else stamp, str(card.get("id") or ""))
 
 
+# The word a dependency waits behind a landed merge wears; the one spelling.
+MERGE_PENDING_WORD = "merge pending"
+
+
+def merge_pending(dep: Optional[Mapping]) -> bool:
+    """Whether `dep` still remembers a branch that is not on main yet.
+
+    Two columns, no git: `worktree_branch` (written by `record_worktree`,
+    emptied by a landed merge that deleted the branch) and `merge_state`
+    (`merged` is written only by a landed merge, a contained-branch backfill
+    or the pending-merge look). A card that ran in the main checkout records
+    no branch and is never merge-pending.
+
+    Pure, no I/O.
+    """
+    dep = dep or {}
+    return (bool(str(dep.get("worktree_branch") or "").strip())
+            and str(dep.get("merge_state") or "") != "merged")
+
+
+def _finished(dep: Mapping, working: bool) -> bool:
+    """The old reading of "finished": in Done, or on the manual-check rung."""
+    column = str(dep.get("column_name") or "")
+    if column == "done":
+        return True
+    if not str(dep.get("manual_steps") or "").strip():
+        return False
+    if column != "in_progress":
+        return False
+    if str(dep.get("link_state") or "") == "dispatching":
+        return False
+    flagger = str(dep.get("manual_session_id") or "")
+    if flagger and flagger != str(dep.get("session_id") or ""):
+        return False
+    return not working
+
+
 def dependency_met(dep: Optional[Mapping], working: bool) -> bool:
     """Whether one card another waits on counts as finished.
 
@@ -248,23 +285,37 @@ def dependency_met(dep: Optional[Mapping], working: bool) -> bool:
     `working` is the caller's `_card_session_working` answer — asked there
     because only the daemon holds the hook-stream freshness it needs.
 
+    With card worktrees "Done" alone no longer means "on the code the
+    dependent will be cut from": a finished card (either rung) that still
+    remembers an unmerged branch (`merge_pending`) is **not** met until its
+    merge lands. A card that ran in the main checkout records no branch and
+    keeps the old reading.
+
     Pure, no I/O.
     """
     if dep is None:
         return True
-    column = str(dep.get("column_name") or "")
-    if column == "done":
-        return True
-    if not str(dep.get("manual_steps") or "").strip():
-        return False
-    if column != "in_progress":
-        return False
-    if str(dep.get("link_state") or "") == "dispatching":
-        return False
-    flagger = str(dep.get("manual_session_id") or "")
-    if flagger and flagger != str(dep.get("session_id") or ""):
-        return False
-    return not working
+    return _finished(dep, working) and not merge_pending(dep)
+
+
+def dependency_word(dep: Optional[Mapping], working: bool) -> str:
+    """The one word a dependency wears on every surface.
+
+    `done` (in Done, met), `check pending` (met on the manual-check rung),
+    `merge pending` (finished on either rung but its branch is not on main
+    yet), `not yet` otherwise. The column is tested first: a card reopened
+    from Done clears its merge state but keeps the branch name, and reads
+    `not yet`. A deleted card is met and reads `done`.
+
+    Pure, no I/O.
+    """
+    if dep is None:
+        return "done"
+    if not _finished(dep, working):
+        return "not yet"
+    if merge_pending(dep):
+        return MERGE_PENDING_WORD
+    return "done" if str(dep.get("column_name") or "") == "done" else "check pending"
 
 
 def eligible(rows: Iterable[Mapping], held_ids) -> list:

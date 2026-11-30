@@ -134,10 +134,11 @@ window is **unscaled**.
 ↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in
 the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
 terminal, `/` filters, `?` opens the key legend, ⌃Tab / ⌃⇧Tab walk the
-rail's tabs (Inbox → Agents → Comm → History → Reports, wrapping), and
+rail's tabs (Inbox → Agents → Comm → Review → History → Reports → Worktrees, wrapping), and
 Escape climbs `RailLayout.escapeRung`: give up a text box (reply,
 terminal input or filter), then close an open History run, then a chosen
-History day, then leave History, then close the detail
+History day, then leave History, an open report, Reports, an open review run,
+Review or Worktrees, then close the detail
 (`KeyRouter.detailOpen`), then pop the drill, then close the panel.
 
 **The letters are one table, read twice** (25 Sep 2026,
@@ -345,7 +346,15 @@ dropped text that is not a file is typed as it is. The bytes are wrapped in
 bracketed-paste markers when the program turned bracketed paste on — how
 Claude Code recognises a dragged image path — and go through the pane's own
 `send`, so chunking, the reconnect note and the exited guard all apply.
-`TerminalDropTests` tables it.
+A dropped regular file inside a folder macOS guards per app (Desktop,
+Documents, Downloads, Pictures, Movies, Music, iCloud Drive) is typed as a
+**copy**: the assistant runs under Dark Army's terminal host, which holds no
+grant to those folders, so the original path reaches it as "Operation not
+permitted". On the drop (never the hover) the panel, which may read what the
+person dropped on it, copies the file to `dark-army-drops/<uuid>/` in its
+own temporary folder and types that path; a folder, a file over 200 MB or a
+failed copy types the original path; copies older than a day are swept on
+the next drop. `TerminalDropTests` tables it.
 
 ## The user sizes the window; content scrolls inside it
 
@@ -393,3 +402,33 @@ words, one rule, off the daemon's `refine_state` alone, no optimistic press)
 with the refining caret, then `batchPlanningLine`; the unplanned note stays
 the footer's `dispatchError`, once. Pinned by
 `host/tests/test_card_window_refining_status.py`.
+
+## The Terminals view
+
+**The Terminals view** (the brand bar's *terminals* chip,
+`RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
+the board's place, the rail kept — project tabs on top, one tab per session
+under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
+with the phone's `TerminalsView`, `test_terminal_tabs.py`), the chosen
+session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
+draws `ProjectGitPane`: the project checkout's branch, upstream counts,
+operation in progress, changed files and one file's diff against `HEAD`
+(`GET /api/project-git`, sealed kind `project_git`; the phone's Files
+screen). Mission Control is not listed; it has Comm.
+
+**Mission Control has up to four terminal tabs** (`MAX_MISSION_TABS`):
+`mission_tab_open` / `mission_tab_close` (both phone tuples), drawn as a strip
+with **+** above the Comm column and an armed *close? yes* (a confirmation
+dialog on the phone); `mission_snapshot()["tabs"]` carries id, session,
+alive and opened-at, never a handle; Send goes to the chosen tab.
+**A tab can be renamed on the Mac and the name shows on the phone**:
+right-click, *Rename…* turns it into a field (Return or clicking away keeps,
+Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the
+name in the Mission Control record (`rename_mission_tab`, the
+`mission_tab_rename` action — **loopback only**, on no phone tuple;
+`mission.clean_tab_name`, one line, at most 24 characters) and publishes it as
+`mission.tabs[].name` and `mission.main_name`, `""` for the default; a closed
+tab's name goes with it and a fresh main terminal keeps both. Both clients
+draw it through the byte-pinned `MissionTabRules.label(_:tabs:mainName:)`.
+The first build kept names in `panel-position.json` (`mission_tab_names`);
+the panel sends any it finds once and clears the key.

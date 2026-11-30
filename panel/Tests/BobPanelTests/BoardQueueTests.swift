@@ -359,6 +359,21 @@ final class BoardQueueTests: XCTestCase {
         XCTAssertEqual(row.dependents, [CardLink()])
     }
 
+    /// The daemon's `word` rides each dependency; an older daemon sends none
+    /// and the editor falls back to the column / met reading.
+    func testTheDependencyWordDecodesAndIsPreferredWithAFallback() throws {
+        let row = try card(#"""
+        {"id":"a","dependencies":[
+          {"id":"b","column_name":"done","met":false,"word":"merge pending"},
+          {"id":"c","column_name":"done","met":true}]}
+        """#)
+        XCTAssertEqual(row.dependencies.map(\.word), ["merge pending", ""])
+        XCTAssertEqual(DependencyEditor.word(row.dependencies[0]), "merge pending")
+        XCTAssertEqual(DependencyEditor.word(row.dependencies[1]), "done")
+        XCTAssertEqual(DependencyEditor.word(
+            CardDependency(id: "x", column: "backlog", met: false)), "not yet")
+    }
+
     /// A card held by a dependency wears the daemon's dependency sentence as
     /// its `queue_reason`, and `queuedLine` draws it verbatim, unchanged.
     func testTheDependencySentenceIsTheQueuedLineVerbatim() throws {

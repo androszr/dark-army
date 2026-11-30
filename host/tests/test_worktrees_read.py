@@ -173,6 +173,22 @@ def test_the_closed_key_set_and_no_absolute_path(setup):
     assert os.path.dirname(root) not in json.dumps(page)
 
 
+def test_the_row_carries_behind(setup):
+    api, daemon, store, root = setup
+    assert worktree_list.ROW_KEYS.index("behind") == \
+        worktree_list.ROW_KEYS.index("ahead") + 1
+    _card(store, root, "ahead", commits=1)
+    with open(os.path.join(root, "trunk-only.txt"), "w") as handle:
+        handle.write("main moved\n")
+    _git(root, "add", "trunk-only.txt")
+    _git(root, "commit", "-q", "-m", "main moves on")
+    rows = _by_title(daemon._worktrees_sync())
+    assert rows["ahead"]["behind"] == 1 and rows["ahead"]["ahead"] == 1
+    _git(root, "branch", "-m", "main", "trunk")
+    row = _by_title(daemon._worktrees_sync())["ahead"]
+    assert row["status"] == "unreadable" and row["behind"] == -1
+
+
 def test_over_the_row_bound_the_page_is_truncated(setup, monkeypatch):
     api, daemon, store, root = setup
     for n in range(4):

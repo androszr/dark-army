@@ -173,8 +173,11 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 *back*.
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift`).
-The rail's tabs are **Inbox**, Agents, Comm, **History** and **Reports**,
-and Inbox is the first case of `Tab` and the panel's default. The Reports
+The rail's tabs are **Inbox**, Agents, Comm, Review, **History**, **Reports** and **Worktrees**;
+Inbox, Agents, Comm and Worktrees are the strip (`Tab.primary`); Reports, Review
+and History are chips on the window's top bar beside terminals and keys
+(`Tab.tucked`, `BrandBar`'s `onPage`), lit while showing, a second press back to
+Inbox; ⌃Tab still walks all seven. Inbox is the first case of `Tab` and the panel's default. The Reports
 tab is the scout-report list in the board's place
 (`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
 project rows (`ScoutReportsRail`), a text search merged in after a pause;
@@ -576,8 +579,9 @@ tile's; `closeEditor()` disarms. Phone copy byte-equal
 draws the file in its manual-check section with **Passed** / **Failed** and
 **Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from
 Settings → Projects), where Mark checked is hidden.
-**Done-card review and merge**: `CardMerge.swift` (pinned with the phone's),
-`docs/card-worktrees.md`.
+**Done-card review and merge**, and the Worktrees tab (`WorktreesPane`; the tick
+rule `WorktreeRows`, pinned with the phone's by `test_panel_worktrees.py`):
+`CardMerge.swift` (pinned with the phone's), `docs/card-worktrees.md`.
 
 `refiningLine`: the card window's refining line.
 
@@ -646,6 +650,9 @@ under a `TimelineView`, a caption is never replaced (only the spinner), and
 
 **The Review tab** (`ReviewRail`, `ReviewPane`, `ReviewRules`;
 `snapshot.review`): `docs/review-runs.md`.
+
+**The Terminals view and Mission Control's tabs**: `docs/panel-window-contract.md`,
+*The Terminals view*.
 
 **The Comm tab talks to Mission Control** (`PanelView.Tab.comm`,
 `CommRail.swift`, `CommRules.swift`): the wide pane is the board **with

@@ -51,7 +51,7 @@ enum DetailTab: String, CaseIterable {
 /// row on its own (`_retire_hostless_sessions`); this is the wording for the
 /// frames in between, and it is one pure table both clients read.
 enum TerminalWhereabouts: Equatable {
-    /// The session runs in an editor window the Mac may or may not raise.
+    /// The session runs in a terminal Dark Army did not open (an editor, iTerm, a window started by hand); Jump raises it only when the daemon found its window.
     case editor
     /// Dark Army opened this terminal and no longer holds it.
     case gone
@@ -72,7 +72,7 @@ enum TerminalWhereabouts: Equatable {
     /// The short label beside `# terminal`.
     var label: String {
         switch self {
-        case .editor: return "runs in the editor"
+        case .editor: return "runs in its own terminal"
         case .gone: return "terminal gone"
         case .lost: return "tab gone"
         case .window: return "runs in a Terminal window"
@@ -83,7 +83,7 @@ enum TerminalWhereabouts: Equatable {
     var hint: String {
         switch self {
         case .editor:
-            return "Dark Army cannot raise this terminal — find it in the editor yourself."
+            return "Dark Army did not open this terminal, so it cannot raise it — reply here, or find it where you started it."
         case .gone:
             return "Dark Army opened this terminal and no longer holds it — the session inside it has ended."
         case .lost:
@@ -382,6 +382,12 @@ struct AgentDetailView: View {
             // A refusal that landed while this screen was not up is still
             // the Mac's last word about this agent: read it on arrival.
             takeNote(client.queueNote(for: agent.sessionId))
+            // Opened from Terminals (or its switcher): straight onto the
+            // live screen, once.
+            if sheets.terminalRequest == agent.sessionId {
+                sheets.terminalRequest = nil
+                if hostedTerminal { screen = .terminal }
+            }
         }
         .onChange(of: client.snapshot.board.conversationSupported) { _, supported in
             // The first live picture after a cold launch flips this; a page
@@ -545,6 +551,18 @@ struct AgentDetailView: View {
             hostedIdentity
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
+            // Every other hosted terminal, one tap away (`TerminalsView`).
+            TerminalSwitcherStrip(entries: TerminalSwitcher.entries(client.snapshot),
+                                  current: agent.sessionId) { sid in
+                // The cover comes down first (the keyboard crash), then the
+                // rung is swapped for the other agent on its terminal.
+                dismissTerminal()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    TerminalSwitcher.open(sid, client: client, sheets: sheets,
+                                          replacing: true)
+                }
+            }
+            .padding(.top, 4)
             HStack(spacing: 8) {
                 DecryptButton(action: { dismissTerminal() }) {
                     Text("Done")

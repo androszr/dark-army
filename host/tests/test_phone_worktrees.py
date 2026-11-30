@@ -1,7 +1,7 @@
 """The phone's Worktrees screen: source pins, and the tick rule run.
 
-`WorktreeRows.swift` is Foundation-only and phone-only (no Mac copy, so no
-byte pin); it is compiled with `CardMerge.swift` under `swiftc` and its table
+`WorktreeRows.swift` is Foundation-only and byte-pinned with the Mac
+panel's copy (`test_panel_worktrees.py`); it is compiled with `CardMerge.swift` under `swiftc` and its table
 is run rather than read (`test_comm_rules.py`'s pattern). The view is pinned
 by grep for the wiring only a source read can see.
 """
@@ -118,11 +118,10 @@ def test_the_row_rule_stays_foundation_only_and_leaves_card_merge_alone():
     rows = _read("WorktreeRows.swift")
     assert "import Foundation" in rows and "SwiftUI" not in rows
     assert "CardMerge.offered(" in rows
-    diff = subprocess.run(
-        ["git", "diff", "--quiet", "HEAD", "--",
-         "ios/BobPhone/CardMerge.swift", "panel/Sources/BobPanel/CardMerge.swift"],
-        cwd=REPO)
-    assert diff.returncode == 0
+    # `CardMerge` itself moved on 30 Nov 2026 (status word, branch line, Fix
+    # helper gate) and is pinned by `test_card_merge_rule.py`; the row rule
+    # still only reads it.
+    assert "enum CardMerge" not in rows
 
 
 HARNESS = r'''

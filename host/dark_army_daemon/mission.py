@@ -164,6 +164,21 @@ OPENING_PROMPT = (
 ALREADY_RUNNING = "already running"
 STARTED = "started"
 
+#: The longest name a person may give a Comm terminal tab (`clean_tab_name`).
+TAB_NAME_MAX = 24
+
+
+def clean_tab_name(raw) -> str:
+    """A person's name for a Comm terminal tab as it is kept: a string, one
+    line, control characters dropped, trimmed, at most `TAB_NAME_MAX`
+    characters. `""` means the numbered default (`main`, `#2`…)."""
+    if not isinstance(raw, str):
+        return ""
+    text = "".join(" " if ch in "\r\n\t" else ch for ch in raw
+                   if ch in "\r\n\t" or (ord(ch) >= 32 and ord(ch) != 127))
+    return text.strip()[:TAB_NAME_MAX].strip()
+
+
 #: The record's known keys and their defaults. `load_record` fills every one
 #: of these in and keeps whatever else the file says.
 RECORD_DEFAULTS = {

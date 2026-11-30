@@ -436,3 +436,19 @@ def test_a_selection_change_and_a_covered_board_claim_nothing():
     cover = cover[:cover.index("if tab == .comm {")]
     assert ".allowsHitTesting(!boardCovered)" in cover
     assert ".environment(\\.keyboardClaimsSuppressed, boardCovered)" in cover
+
+
+def test_rarely_opened_pages_are_top_bar_chips_not_strip_tabs():
+    view = _code(_read(PANEL_VIEW))
+    assert "static let primary: [Tab] = [.inbox, .agents, .comm, .worktrees]" in view
+    assert "static let tucked: [Tab] = [.reports, .review, .history]" in view
+    assert "tuckedTabsMenu" not in view, "the strip's ⋯ menu is gone"
+    assert "pages: Tab.tucked," in view
+    assert "onPage: { openPage($0) })" in view
+    opener = view[view.index("private func openPage(_ page: Tab) {"):]
+    opener = opener[:opener.index("\n    }\n")]
+    assert "tab = (tab == page) ? .inbox : page" in opener
+    bar = _code(_read(BRAND_BAR))
+    chips = bar[bar.index("if let onPage {"):bar.index("if let onTerminals {")]
+    assert "ForEach(pages, id: \\.self)" in chips
+    assert ".clickable()" in chips and ".reportsKeyboardFocus()" in chips

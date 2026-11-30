@@ -291,14 +291,30 @@ struct WorktreesView: View {
         }
     }
 
+    /// The agent a row's card is being worked by, while the fleet has it —
+    /// the Mac's Worktrees row opens the same agent.
+    private func agent(for row: WorktreeRow) -> (Agent, Category)? {
+        guard let live = card(for: row), !live.sessionId.isEmpty,
+              let (agent, bucket) = client.snapshot.agents.row(session: live.sessionId)
+        else { return nil }
+        return (agent, Category(rawValue: bucket) ?? .running)
+    }
+
     private func rowView(_ row: WorktreeRow) -> some View {
         let canTick = isTickable(row)
+        let worker = canTick ? nil : agent(for: row)
         let isTicked = ticked.contains(row.id)
         let box = canTick ? (isTicked ? "[x]" : "[ ]") : "[-]"
         let spoken = spokenRow(row, canTick: canTick, isTicked: isTicked)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
-                DecryptButton(action: { toggle(row, canTick: canTick) }) {
+                DecryptButton(action: {
+                    if let (agent, category) = worker {
+                        sheets.show(.agent(agent, category))
+                    } else {
+                        toggle(row, canTick: canTick)
+                    }
+                }) {
                     HStack(alignment: .top, spacing: 8) {
                         Text(box)
                             .font(Theme.mono(13, weight: .semibold))
@@ -341,7 +357,8 @@ struct WorktreesView: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)
-                .accessibilityHint(canTick ? "Ticks this card for the merge" : "")
+                .accessibilityHint(canTick ? "Ticks this card for the merge"
+                                   : (worker != nil ? "Opens its agent" : ""))
             }
             HStack(spacing: 14) {
                 if let live = card(for: row) {
@@ -354,6 +371,15 @@ struct WorktreesView: View {
                         .contentShape(Rectangle())
                         .buttonStyle(.plain)
                         .accessibilityLabel("Open the card \(live.title)")
+                    if let (agent, category) = agent(for: row) {
+                        DecryptButton("OPEN AGENT") { sheets.show(.agent(agent, category)) }
+                            .font(Theme.mono(11, weight: .medium))
+                            .foregroundStyle(Theme.phosphor)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Open the agent working \(live.title)")
+                    }
                     if showsFix(live) { fixButton(live) }
                 }
                 if canRemove(row) { removeButton(row) }
@@ -476,6 +502,7 @@ struct WorktreesView: View {
 
     private func showsFix(_ live: BoardCard) -> Bool {
         board.mergeWritable
+            && !live.mergeFixRunning
             && CardMerge.fixOffered(mergeState: live.mergeState,
                                     daemonOffers: live.mergeOffered)
     }

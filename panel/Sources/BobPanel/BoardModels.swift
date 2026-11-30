@@ -621,6 +621,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// waiting merge in flight. Absent — an older daemon — is false.
     var reviewMergeOffered = false
     var reviewMergeRunning = false
+    /// A Fix helper is at work on this card's stopped merge
+    /// (`merge_fix_running`): the card reads FIXING… and offers no Fix.
+    var mergeFixRunning = false
     var isScout: Bool { kind == "scout" }
     /// The number `cardOrder` sorts on. `""` and `"0"` fold together here
     /// exactly as `CAST(priority AS INTEGER)` folds them in
@@ -996,6 +999,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case mergeOffered = "merge_offered"
         case reviewMergeOffered = "review_merge_offered"
         case reviewMergeRunning = "review_merge_running"
+        case mergeFixRunning = "merge_fix_running"
         case revision
         case refineState = "refine_state"
         case refineSessionId = "refine_session_id"
@@ -1095,6 +1099,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         mergeOffered = c.value(.mergeOffered, false)
         reviewMergeOffered = c.value(.reviewMergeOffered, false)
         reviewMergeRunning = c.value(.reviewMergeRunning, false)
+        mergeFixRunning = c.value(.mergeFixRunning, false)
         revision = c.value(.revision, 0)
         refineState = c.value(.refineState, "")
         refineSessionId = c.value(.refineSessionId, "")
@@ -1213,9 +1218,13 @@ struct CardDependency: Decodable, Identifiable, Equatable {
     var title = ""
     var column = ""
     var met = false
+    /// The daemon's word for this row (`done`, `check pending`,
+    /// `merge pending`, `not yet`); `""` from an older daemon.
+    var word = ""
 
     enum CodingKeys: String, CodingKey {
         case id, title, met
+        case word
         case column = "column_name"
     }
 
@@ -1225,14 +1234,16 @@ struct CardDependency: Decodable, Identifiable, Equatable {
         title = c.value(.title, "")
         column = c.value(.column, "")
         met = c.value(.met, false)
+        word = c.value(.word, "")
     }
 
     init(id: String = "", title: String = "", column: String = "",
-         met: Bool = false) {
+         met: Bool = false, word: String = "") {
         self.id = id
         self.title = title
         self.column = column
         self.met = met
+        self.word = word
     }
 }
 

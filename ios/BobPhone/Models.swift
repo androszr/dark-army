@@ -135,6 +135,44 @@ struct Snapshot: Decodable {
     }
 }
 
+/// Mission Control's extra terminals — the Comm tab's **+** — as the
+/// `mission.tabs` list publishes them: an id the daemon minted (never a
+/// terminal handle), the session running in it and whether it is held.
+/// Its rules are `MissionTabRules` (`MissionTabs.swift`).
+struct MissionTab: Decodable, Equatable, Identifiable {
+    var id = ""
+    var sessionId = ""
+    var alive = false
+    var openedAt: Double = 0
+    /// A person's name for the tab (the Mac's right-click Rename), `""`
+    /// for the numbered default; `""` from an older Mac.
+    var name = ""
+
+    enum CodingKeys: String, CodingKey {
+        case id, alive, name
+        case sessionId = "session_id"
+        case openedAt = "opened_at"
+    }
+
+    init(id: String = "", sessionId: String = "", alive: Bool = false,
+         openedAt: Double = 0, name: String = "") {
+        self.id = id
+        self.sessionId = sessionId
+        self.alive = alive
+        self.openedAt = openedAt
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
+        sessionId = (try? c.decodeIfPresent(String.self, forKey: .sessionId)) ?? ""
+        alive = (try? c.decodeIfPresent(Bool.self, forKey: .alive)) ?? false
+        openedAt = (try? c.decodeIfPresent(Double.self, forKey: .openedAt)) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+    }
+}
+
 /// The `mission` section of the state (`BobDaemon.mission_snapshot`):
 /// whether Mission Control — the Mac's one standing, read-only chief of
 /// staff — is alive, which session it is and where it lives. `available` is
@@ -148,11 +186,18 @@ struct MissionSection: Decodable, Equatable {
     var root = ""
     var name = ""
     var openedAt: Double = 0
+    /// The extra terminals opened with the Comm tab's +, oldest first
+    /// (`MissionTabs.swift`); `[]` from an older Mac.
+    var tabs: [MissionTab] = []
+    /// A person's name for the main tab, `""` for `main`; `""` from an
+    /// older Mac.
+    var mainName = ""
 
     enum CodingKeys: String, CodingKey {
-        case available, alive, exited, root, name
+        case available, alive, exited, root, name, tabs
         case sessionId = "session_id"
         case openedAt = "opened_at"
+        case mainName = "main_name"
     }
 
     init(available: Bool = false, alive: Bool = false, exited: Bool = false,
@@ -176,6 +221,8 @@ struct MissionSection: Decodable, Equatable {
         root = c.value(.root, "")
         name = c.value(.name, "")
         openedAt = c.value(.openedAt, 0)
+        tabs = (try? c.decodeIfPresent([MissionTab].self, forKey: .tabs)) ?? []
+        mainName = c.value(.mainName, "")
     }
 }
 
@@ -889,15 +936,42 @@ struct FleetFigures: Decodable, Equatable {
     init() {}
 }
 
+/// One project's standing facts (`project_facts`); the phone reads only the
+/// branch its checkout has checked out. `""` from an older Mac.
+struct ProjectBranch: Decodable, Equatable {
+    var project = ""
+    var branch = ""
+
+    enum CodingKeys: String, CodingKey { case project, branch }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        project = c.value(.project, "")
+        branch = c.value(.branch, "")
+    }
+
+    init(project: String = "", branch: String = "") {
+        self.project = project
+        self.branch = branch
+    }
+}
+
 struct Agents: Decodable {
     var waiting: [Agent] = []
     var running: [Agent] = []
     var sleeping: [Agent] = []
     var finished: [Agent] = []
     var abandoned: [Agent] = []
+    var projectFacts: [ProjectBranch] = []
 
     enum CodingKeys: String, CodingKey {
         case waiting, running, sleeping, finished, abandoned
+        case projectFacts = "project_facts"
+    }
+
+    /// The branch `project`'s own checkout is on, or `""`.
+    func checkoutBranch(_ project: String) -> String {
+        projectFacts.first { $0.project == project }?.branch ?? ""
     }
 
     init(from decoder: Decoder) throws {
@@ -908,6 +982,7 @@ struct Agents: Decodable {
         sleeping = c.value(.sleeping, [])
         finished = c.value(.finished, [])
         abandoned = c.value(.abandoned, [])
+        projectFacts = c.value(.projectFacts, [])
     }
 
     init() {}
@@ -1737,6 +1812,8 @@ struct Board: Decodable {
     /// and whether it honours `board_merge_batch` from a phone. Absent from
     /// an older Mac is **false**: the tile is dim and MERGE is drawn absent.
     var worktreesSupported = false
+    /// This Mac serves a project's own git page (`project_git`).
+    var projectGitSupported = false
     var mergeBatchWritable = false
     /// Whether this Mac honours `board_worktree_remove` (the Worktrees
     /// screen's DELETE). Absent from an older Mac is **false**: DELETE is
@@ -1822,6 +1899,7 @@ struct Board: Decodable {
         case reviewSupported = "review_supported"
         case reviewRunWritable = "review_run_writable"
         case worktreesSupported = "worktrees_supported"
+        case projectGitSupported = "project_git_supported"
         case mergeBatchWritable = "merge_batch_writable"
         case worktreeRemoveWritable = "worktree_remove_writable"
         case reviewSectionWritable = "review_section_writable"
@@ -1891,6 +1969,7 @@ struct Board: Decodable {
         reviewSupported = c.value(.reviewSupported, false)
         reviewRunWritable = c.value(.reviewRunWritable, false)
         worktreesSupported = c.value(.worktreesSupported, false)
+        projectGitSupported = c.value(.projectGitSupported, false)
         mergeBatchWritable = c.value(.mergeBatchWritable, false)
         worktreeRemoveWritable = c.value(.worktreeRemoveWritable, false)
         reviewSectionWritable = c.value(.reviewSectionWritable, false)
@@ -2680,6 +2759,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// merge it armed, is at work (`review_merge_running`). Absent is false.
     var reviewMergeOffered = false
     var reviewMergeRunning = false
+    /// A Fix helper is at work on this card's stopped merge
+    /// (`merge_fix_running`): the card reads FIXING… and offers no Fix.
+    var mergeFixRunning = false
     /// The daemon decides which cards have lost their session.
     var needsYou = false
     /// Mission Control asked for this card to be started (the daemon's
@@ -2892,6 +2974,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case mergeOffered = "merge_offered"
         case reviewMergeOffered = "review_merge_offered"
         case reviewMergeRunning = "review_merge_running"
+        case mergeFixRunning = "merge_fix_running"
         case needsYou = "needs_you"
         case startAskId = "start_ask_id"
         case startAskedAt = "start_asked_at"
@@ -2954,6 +3037,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         mergeOffered = c.value(.mergeOffered, false)
         reviewMergeOffered = c.value(.reviewMergeOffered, false)
         reviewMergeRunning = c.value(.reviewMergeRunning, false)
+        mergeFixRunning = c.value(.mergeFixRunning, false)
         manualSteps = c.value(.manualSteps, "")
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
@@ -3057,9 +3141,12 @@ struct CardDependency: Decodable, Identifiable, Equatable {
     var title = ""
     var column = ""
     var met = false
+    /// The Mac's word for this row; `""` from an older Mac.
+    var word = ""
 
     enum CodingKeys: String, CodingKey {
         case id, title, met
+        case word
         case column = "column_name"
     }
 
@@ -3069,6 +3156,7 @@ struct CardDependency: Decodable, Identifiable, Equatable {
         title = c.value(.title, "")
         column = c.value(.column, "")
         met = c.value(.met, false)
+        word = c.value(.word, "")
     }
 
     init() {}

@@ -100,6 +100,13 @@ enum PhoneActions {
     /// terminal, the one thing that ends it. Armed then confirmed; rides
     /// `post`; not in `settlingActions`.
     static let missionEnd = "mission_end"
+    /// Route: `BoardVerbsMixin.open_mission_tab` — one more Mission Control
+    /// terminal, the Comm tab's +. Every check `mission_open` makes, at most
+    /// four extra; the reply's detail is the new tab's id. Rides `post`.
+    static let missionTabOpen = "mission_tab_open"
+    /// Route: `BoardVerbsMixin.close_mission_tab` — close one extra tab by
+    /// its `tab` id, after a confirmation. Rides `post`.
+    static let missionTabClose = "mission_tab_close"
     /// Route: `BobDaemon.request_rebuild` — ask the Mac to rebuild and
     /// restart Dark Army. On both phone tuples: away it rides the lease, the
     /// app's Face ID unlock and the receipt token, and is offered only where

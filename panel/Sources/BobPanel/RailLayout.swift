@@ -30,16 +30,30 @@ enum RailLayout {
         /// terminal, drawn across the board's pane. The board stays
         /// mounted underneath, History's way.
         case review
+        /// The Worktrees tab: every card's side folder and branch, drawn
+        /// across the board's pane. The board stays mounted underneath,
+        /// Reports' way.
+        case worktrees
+        /// The Terminals view: every terminal Dark Army hosts, by project
+        /// and then by session, drawn across the board's pane while the
+        /// top bar's **terminals** chip is on. The rail keeps its tab.
+        case terminals
     }
 
     /// History and Reports take the board's place whatever is selected. The detail
     /// takes it only on the Agents tab with a row selected. The Comm tab
     /// draws the board beside Mission Control's terminal column. Every
     /// other tab shows the board alone.
-    static func leftPane(tab: PanelView.Tab, selected: String?) -> LeftPane {
+    /// The Terminals view (`terminals`) covers the board on every tab that
+    /// is not itself a wide page — Inbox, Agents and Comm — so those rails
+    /// stay usable beside it.
+    static func leftPane(tab: PanelView.Tab, selected: String?,
+                         terminals: Bool = false) -> LeftPane {
         if tab == .history { return .history }
         if tab == .reports { return .reports }
         if tab == .review { return .review }
+        if tab == .worktrees { return .worktrees }
+        if terminals { return .terminals }
         if tab == .comm { return .mission }
         if tab == .agents, let selected { return .detail(selected) }
         return .board
@@ -64,6 +78,10 @@ enum RailLayout {
         case closeReviewRun
         /// Leave the Review tab and bring the board back.
         case leaveReview
+        /// Leave the Worktrees tab and bring the board back.
+        case leaveWorktrees
+        /// Close the Terminals view; the pane it covered comes back.
+        case closeTerminals
         /// Close the selected agent's detail and bring the board back.
         case deselect
         /// Pop the project drill-in.
@@ -87,7 +105,9 @@ enum RailLayout {
                            reportOpen: Bool = false,
                            reportsOpen: Bool = false,
                            reviewRunOpen: Bool = false,
-                           reviewOpen: Bool = false) -> EscapeRung {
+                           reviewOpen: Bool = false,
+                           worktreesOpen: Bool = false,
+                           terminalsOpen: Bool = false) -> EscapeRung {
         if editing || filterActive { return .endEditing }
         if historyRun { return .closeHistoryRun }
         if historyDay { return .closeHistoryDay }
@@ -96,6 +116,8 @@ enum RailLayout {
         if reportsOpen { return .leaveReports }
         if reviewRunOpen { return .closeReviewRun }
         if reviewOpen { return .leaveReview }
+        if worktreesOpen { return .leaveWorktrees }
+        if terminalsOpen { return .closeTerminals }
         if detailOpen { return .deselect }
         if drilledIn { return .back }
         return .hide

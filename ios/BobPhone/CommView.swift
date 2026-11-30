@@ -49,17 +49,38 @@ struct CommView: View {
     /// The label the selected helper had while live, so its tab keeps a
     /// name after it finishes.
     @State private var helperLabel = ""
+    /// The terminal tab showing: `""` is the main Mission Control, else an
+    /// extra tab's id (`MissionTabRules`).
+    @State private var terminalTab = ""
+    @State private var addingTab = false
+    @State private var confirmClose = false
     @StateObject private var arm = Arm()
     @FocusState private var composerFocused: Bool
 
     private var mission: MissionSection { client.snapshot.mission }
 
+    /// The extra tab showing, or nil on main.
+    private var extraTab: MissionTab? {
+        terminalTab.isEmpty ? nil : mission.tabs.first { $0.id == terminalTab }
+    }
+
+    /// The session the column talks to: the main one, or the extra tab's.
+    private var activeSessionId: String {
+        extraTab?.sessionId ?? mission.sessionId
+    }
+
     private var row: (Agent, String)? {
-        client.snapshot.agents.row(session: mission.sessionId)
+        client.snapshot.agents.row(session: activeSessionId)
     }
 
     private var status: String {
         if opening { return "starting" }
+        if let extra = extraTab {
+            return CommRules.status(
+                available: mission.available, alive: extra.alive,
+                exited: false, sessionId: extra.sessionId,
+                rowState: row?.1 ?? "")
+        }
         return CommRules.status(
             available: mission.available, alive: mission.alive,
             exited: mission.exited, sessionId: mission.sessionId,
@@ -69,7 +90,7 @@ struct CommView: View {
     /// The snapshot's row, or a stub carrying only the id — the cover is
     /// drawn before the row's first hook lands.
     private var missionAgent: Agent {
-        row?.0 ?? Agent.stub(sessionId: mission.sessionId)
+        row?.0 ?? Agent.stub(sessionId: activeSessionId)
     }
 
     private var helperTabs: [CommHelperTabs.Tab] {
@@ -77,7 +98,7 @@ struct CommView: View {
         return CommHelperTabs.tabs(
             live: live, selected: helper, selectedLabel: helperLabel,
             supported: client.snapshot.board.subagentConversationSupported
-                && mission.alive)
+                && mission.alive && terminalTab.isEmpty)
     }
 
     private var selectedHelper: SubagentRow? {
@@ -86,6 +107,9 @@ struct CommView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if mission.available, mission.alive || !mission.tabs.isEmpty {
+                terminalTabStrip
+            }
             let tabs = helperTabs
             if !tabs.isEmpty {
                 tabStrip(tabs)
@@ -120,8 +144,17 @@ struct CommView: View {
         .fullScreenCover(isPresented: $terminalShown) {
             terminalScreen
                 .environment(\.decryptActive, true)
-                .onAppear { client.watchTerminal(mission.sessionId) }
+                .onAppear { client.watchTerminal(activeSessionId) }
                 .onDisappear { client.watchTerminal(nil) }
+        }
+        .onChange(of: mission.tabs.map(\.id)) { _, _ in
+            let next = MissionTabRules.selection(terminalTab, tabs: mission.tabs)
+            if next != terminalTab { terminalTab = next }
+        }
+        .confirmationDialog(MissionTabRules.closeQuestion,
+                            isPresented: $confirmClose, titleVisibility: .visible) {
+            DecryptButton(MissionTabRules.closeVerb, role: .destructive) { closeTab() }
+            DecryptButton("Cancel", role: .cancel) {}
         }
         .onChange(of: helperTabs.map(\.id)) { _, _ in
             let next = CommHelperTabs.selection(helper, tabs: helperTabs)
@@ -162,6 +195,88 @@ struct CommView: View {
                 .padding(.horizontal, 10)
             }
             Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    /// Mission Control's terminals: main, each extra tab, then +. The
+    /// showing one is bright and underlined; the strip scrolls sideways.
+    private var terminalTabStrip: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach([""] + mission.tabs.map(\.id), id: \.self) { id in
+                        let on = id == terminalTab
+                        DecryptButton(action: { chooseTerminal(id) }) {
+                            VStack(spacing: 3) {
+                                Text(MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName))
+                                    .font(Theme.mono(12, weight: on ? .semibold : .regular))
+                                    .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                                Rectangle()
+                                    .fill(on ? Theme.phosphorBright : Color.clear)
+                                    .frame(height: 2)
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Mission Control terminal \(MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName))")
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                    DecryptButton(action: { addTab() }) {
+                        Text(addingTab ? "…" : MissionTabRules.addLabel)
+                            .font(Theme.mono(14, weight: .semibold))
+                            .foregroundStyle(Theme.phosphor)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(addingTab)
+                    .accessibilityLabel("Open another Mission Control terminal")
+                }
+                .padding(.horizontal, 10)
+            }
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    private func chooseTerminal(_ id: String) {
+        terminalTab = id
+        helper = ""
+        helperLabel = ""
+        composerFocused = false
+        arm.disarm()
+    }
+
+    private func addTab() {
+        guard !addingTab else { return }
+        addingTab = true
+        note = ""
+        Task { @MainActor in
+            let result = await client.post(action: PhoneActions.missionTabOpen)
+            addingTab = false
+            if result.ok {
+                // The new tab shows once the Mac lists it.
+                terminalTab = result.detail
+            } else {
+                note = result.detail
+            }
+        }
+    }
+
+    private func closeTab() {
+        let id = terminalTab
+        guard !id.isEmpty else { return }
+        note = ""
+        Task { @MainActor in
+            let result = await client.post(action: PhoneActions.missionTabClose,
+                                           fields: ["tab": id])
+            if result.ok {
+                terminalTab = ""
+            } else {
+                note = result.detail
+            }
         }
     }
 
@@ -329,7 +444,7 @@ struct CommView: View {
             .disabled(CommRules.line(from: draft).isEmpty
                       || !CommRules.canAsk(status: status) || sending)
             .accessibilityLabel("Send the question to Mission Control")
-            if mission.alive, !mission.sessionId.isEmpty {
+            if extraTab?.alive ?? mission.alive, !activeSessionId.isEmpty {
                 DecryptButton(action: { terminalShown = true }) {
                     Text("Terminal")
                         .font(Theme.mono(13))
@@ -338,7 +453,15 @@ struct CommView: View {
                 .accessibilityLabel("Open Mission Control's live terminal")
             }
             Spacer(minLength: 0)
-            if CommRules.showsEnd(status: status) {
+            if extraTab != nil {
+                DecryptButton(role: .destructive, action: { confirmClose = true }) {
+                    Text(MissionTabRules.closeVerb)
+                        .font(Theme.mono(13))
+                        .foregroundStyle(Theme.dim)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel("Close this Mission Control terminal")
+            } else if CommRules.showsEnd(status: status) {
                 let armed = arm.missionEnd != nil
                 DecryptButton(role: armed ? .destructive : nil, action: { end() }) {
                     Text(armed ? "Really end?" : "End")
@@ -411,7 +534,7 @@ struct CommView: View {
     /// A chip is Send with the chip's question as the line.
     private func send(_ text: String) {
         let line = CommRules.line(from: text)
-        let sid = mission.sessionId
+        let sid = activeSessionId
         guard !line.isEmpty, !sid.isEmpty, !sending else { return }
         sending = true
         note = ""

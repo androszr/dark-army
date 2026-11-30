@@ -791,6 +791,33 @@ final class DaemonClient: ObservableObject {
         return ActionResult(ok: false,
                             detail: ActionResult.refusalText(detail: ""))
     }
+
+    /// `post`'s sibling for the two batch verbs, which answer a report on a
+    /// **200** — `merge_cards`' "Merging 2 cards…" and `REMOVED_NOTE`.
+    /// `postAny` stays as it is: its 22 callers read `detail` only on a
+    /// refusal, and `startSelected` writes `result.detail` into a slot on
+    /// success, so it would start showing a report if `postAny` kept it.
+    func postReporting(_ body: [String: String]) async -> ActionResult {
+        var req = request("/api/action")
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return ActionResult(ok: false, detail: "The daemon did not answer.")
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        return Self.reportingResult(code: code, data: data)
+    }
+
+    /// `postReporting`'s reading of a reply, pure: a 200 is ok and carries the
+    /// body's `detail` (or `""`); anything else is `postAny`'s refusal reading.
+    nonisolated static func reportingResult(code: Int, data: Data) -> ActionResult {
+        let detail = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["detail"] as? String
+        if code == 200 { return ActionResult(ok: true, detail: detail ?? "") }
+        if let detail, !detail.isEmpty { return ActionResult(ok: false, detail: detail) }
+        return ActionResult(ok: false, detail: ActionResult.refusalText(detail: ""))
+    }
 }
 
 /// What the board and its cards observe instead of the whole client.

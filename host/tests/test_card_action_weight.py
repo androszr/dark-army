@@ -34,9 +34,10 @@ HELPER = "private func weighted<Content: View>("
 
 #: Every static the rule declares.
 STATICS = (
-    "enum Verb: String { case refine, start, startHere, done, reviewMerge }",
-    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false) -> Verb?',
-    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false) -> Bool',
+    # Fix (30 Nov 2026) leads a Done card whose merge stands stopped.
+    "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix }",
+    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false) -> Verb?',
+    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false) -> Bool',
 )
 
 #: The table, as the plan states it: column → the verb outlined there.
@@ -164,7 +165,7 @@ def test_the_panel_face_has_one_outline_site():
     assert ".buttonStyle(AlarmOutline" in helper
     assert ".buttonStyle(.plain)" in helper
     assert ("CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind, "
-            "reviewMergeOffered: reviewMergeShown)") in " ".join(helper.split())
+            "reviewMergeOffered: reviewMergeShown, fixOffered: fixOffered)") in " ".join(helper.split())
     # Each branch carries its own tracking area; the call sites add none.
     assert helper.count(".clickable(enabled)") == 2
     for name, call in (

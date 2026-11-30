@@ -936,3 +936,74 @@ async def test_a_reconcile_between_the_bind_and_dispatched_at_copies_nothing(
     ok, detail, _b = await d.advance_batch_by_session(sid)
     assert ok, detail
     assert _trail(store, cards[1]["id"]) == []
+
+
+@pytest.mark.asyncio
+async def test_a_member_waiting_on_an_earlier_member_still_advances_when_the_batch_shares_a_branch(
+        daemon, project, monkeypatch):
+    """Members share the head's branch, so the closed first card reads
+    merge-pending; the advance must not read that as an unmet dependency."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, project, opened)
+    c1 = _make(store, project, "card 1")
+    c2 = _make(store, project, "card 2")
+    store.update(c2["id"], {"blocked_by": c1["id"]}, bump=False)
+    ok, detail = await d.start_cards([c1["id"], c2["id"]])
+    assert ok, detail
+    store.bind_session(c1["id"], "s-batch")
+    store.record_worktree(c1["id"], "/tmp/wt", "card/abc-card-1")
+    closed, why = await d.close_card_by_session("s-batch", "built")
+    assert closed is not None, why
+    ok, detail, bound = await d.advance_batch_by_session("s-batch")
+    assert ok and "now on card 2 of 2" in detail, detail
+    assert bound["id"] == c2["id"]
+
+
+@pytest.mark.asyncio
+async def test_a_member_whose_earlier_dependency_was_refused_is_refused_too(
+        daemon, project, monkeypatch):
+    """Only the shared-branch reading is excused: c2 never ran (its plan is
+    gone), so c3, which waits on it, must not start without its work."""
+    import os
+    from dark_army_daemon import daemon_board
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, project, opened)
+    c1 = _make(store, project, "card 1")
+    c2 = _make(store, project, "card 2")
+    c3 = _make(store, project, "card 3")
+    store.update(c3["id"], {"blocked_by": c2["id"]}, bump=False)
+    ok, detail = await d.start_cards([c1["id"], c2["id"], c3["id"]])
+    assert ok, detail
+    store.bind_session(c1["id"], "s-batch")
+    closed, why = await d.close_card_by_session("s-batch", "built")
+    assert closed is not None, why
+    os.remove(store.get(c2["id"])["plan_path"])
+    ok, detail, bound = await d.advance_batch_by_session("s-batch")
+    assert not (bound and bound["id"] == c3["id"])
+    assert store.get(c2["id"])["column_name"] != "in_progress"
+    assert store.get(c3["id"])["dispatch_error"] == (
+        daemon_board.BATCH_DEPENDENCY_REFUSAL)
+
+
+@pytest.mark.asyncio
+async def test_a_member_whose_earlier_dependency_is_still_in_progress_is_refused(
+        daemon, project, monkeypatch):
+    from dark_army_daemon import daemon_board
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, project, opened)
+    c1 = _make(store, project, "card 1")
+    c2 = _make(store, project, "card 2")
+    c3 = _make(store, project, "card 3")
+    store.update(c3["id"], {"blocked_by": c1["id"]}, bump=False)
+    ok, detail = await d.start_cards([c1["id"], c2["id"], c3["id"]])
+    assert ok, detail
+    store.bind_session(c1["id"], "s-batch")
+    # c1 is still In progress (the session moved on without closing it).
+    store.record_worktree(c1["id"], "/tmp/wt", "card/abc-card-1")
+    ok, detail, bound = await d.advance_batch_by_session("s-batch")
+    assert store.get(c3["id"])["dispatch_error"] in (
+        daemon_board.BATCH_DEPENDENCY_REFUSAL, "")
+    assert not (bound and bound["id"] == c3["id"])

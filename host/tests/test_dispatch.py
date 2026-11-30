@@ -2192,6 +2192,9 @@ async def test_a_queued_replay_honours_the_press_that_enqueued_it(
     monkeypatch.setattr(dispatch, "spawn_local", local)
 
     card = _make(store)
+    # A replay is of a card that is queued; one that is not is a quiet no-op.
+    store.update(card["id"], {"queue_state": "queued", "queued_at": 1.0},
+                 bump=False)
     d._own_terminal_dispatch.add(card["id"])
     ok, detail = await d.dispatch_card(
         card["id"], allow_unplanned=True, queued_replay=True)

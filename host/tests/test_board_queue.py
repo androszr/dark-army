@@ -1357,6 +1357,7 @@ async def test_an_auto_start_on_a_full_project_queues_and_the_drain_starts_it(
 # asserted where they can be: on the list the stub appends to.
 
 from dark_army_daemon import board as board_mod            # noqa: E402
+from dark_army_daemon import merges                        # noqa: E402
 from dark_army_daemon.daemon import _already_queued_reason  # noqa: E402
 
 
@@ -1808,3 +1809,248 @@ async def test_a_refused_effort_never_triggers_worktree_preparation(
     assert not ok
     assert detail == dispatch.EFFORT_REFUSAL.format(tool="codex")
     assert prepared == [] and opened == []
+
+
+# --- a dependency waits for its merge, not just for Done --------------------
+
+_BRANCH = "card/abcd1234-the-foundation"
+
+
+def test_merge_pending_reads_two_columns():
+    mp = board_queue.merge_pending
+    assert mp({}) is False and mp(None) is False
+    assert mp({"worktree_branch": _BRANCH}) is True
+    assert mp({"worktree_branch": _BRANCH, "merge_state": "blocked"}) is True
+    assert mp({"worktree_branch": _BRANCH, "merge_state": "merged"}) is False
+    assert mp({"merge_state": "conflict"}) is False
+
+
+def test_dependency_met_and_word_over_the_merge_rung():
+    met, word = board_queue.dependency_met, board_queue.dependency_word
+    done = {"column_name": "done"}
+    assert met(None, False) is True and word(None, False) == "done"
+    assert met(done, False) is True and word(done, False) == "done"
+    held = dict(done, worktree_branch=_BRANCH)
+    assert met(held, False) is False and word(held, False) == "merge pending"
+    landed = dict(held, merge_state="merged")
+    assert met(landed, False) is True and word(landed, False) == "done"
+    conflict = dict(held, merge_state="conflict")
+    assert met(conflict, False) is False
+    check = {"column_name": "in_progress", "manual_steps": "1. look"}
+    assert met(check, False) is True and word(check, False) == "check pending"
+    assert met(check, True) is False and word(check, True) == "not yet"
+    check_b = dict(check, worktree_branch=_BRANCH)
+    assert met(check_b, False) is False
+    assert word(check_b, False) == "merge pending"
+    # Reopened from Done: the branch name stays, the column says not yet.
+    assert word({"column_name": "backlog", "worktree_branch": _BRANCH},
+                False) == "not yet"
+
+
+def _finish_with_branch(store, dep, *, state=""):
+    store.update(dep["id"], {"column_name": "done"})
+    got, detail = store.record_worktree(dep["id"], "", _BRANCH)
+    assert got is not None, detail
+    if state:
+        got, detail = store.record_merge(dep["id"], state, "x")
+        assert got is not None, detail
+
+
+@pytest.mark.asyncio
+async def test_a_dependency_in_done_with_an_unmerged_branch_holds_until_the_merge_lands(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    dep, card = _dependent_pair(store, project)
+    _finish_with_branch(store, dep)
+
+    ok, detail = await d.dispatch_card(card["id"])
+    assert not ok
+    assert "merged into main" in detail and "Review & merge" in detail
+    assert '"the foundation"' in detail
+    assert store.get(card["id"])["queue_state"] == "queued"
+    assert opened == []
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == []
+
+    store.record_merge(dep["id"], "merged", "landed")
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [card["id"]]
+    await d._flush_queue_dispatches()
+    assert opened == ["the waiter"]
+
+
+@pytest.mark.asyncio
+async def test_a_landed_merge_that_deleted_the_branch_releases_the_waiter(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    dep, card = _dependent_pair(store, project)
+    _finish_with_branch(store, dep)
+    await d.dispatch_card(card["id"])
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == []
+
+    store.clear_worktree(dep["id"], branch=True)
+    store.record_merge(dep["id"], "merged", "landed")
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [card["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_dependency_that_ran_in_the_main_checkout_is_met_at_done(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    dep, card = _dependent_pair(store, project)
+    await d.dispatch_card(card["id"])
+    store.update(dep["id"], {"column_name": "done"})
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [card["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_check_pending_dependency_with_an_unmerged_branch_holds(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    dep, card = _dependent_pair(store, project)
+    store.update(dep["id"], {"link_state": "live", "session_id": "s1",
+                             "column_name": "in_progress"})
+    _hear(d, "s1")
+    await d.dispatch_card(card["id"])
+    flagged, detail = store.flag_manual(dep["id"], "s1", "1. Look.")
+    assert flagged is not None, detail
+    d._agents_snapshot_cache = {"running": [], "waiting": [{"session_id": "s1"}]}
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [card["id"]], "no branch: met, as today"
+
+    got, detail = store.record_worktree(dep["id"], "", _BRANCH)
+    assert got is not None, detail
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == []
+
+
+@pytest.mark.asyncio
+async def test_a_merge_pending_dependency_never_blocks_the_card_behind_it(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    dep, card = _dependent_pair(store, project)
+    _finish_with_branch(store, dep)
+    free = _make(store, root=str(project), title="free",
+                 plan_path=_plan(project, "free", ["host/c.py"]))
+    await d.dispatch_card(card["id"])
+    store.update(free["id"], {"queue_state": "queued",
+                              "queued_at": time.time() + 5})
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [free["id"]]
+
+
+@pytest.mark.asyncio
+async def test_the_pending_merge_look_records_a_contained_branch_and_releases_the_waiter(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    dep, card = _dependent_pair(store, project)
+    _finish_with_branch(store, dep)
+    await d.dispatch_card(card["id"])
+    looks: list = []
+    verdict = {"contained": False}
+
+    def contained(root, branch):
+        looks.append(branch)
+        return verdict["contained"]
+
+    monkeypatch.setattr(d, "_branch_contained_sync", contained)
+    monkeypatch.setattr(d, "_git_checkout", lambda root: True)
+    monkeypatch.setattr(d, "_wants_worktree", lambda cwd: False)
+
+    # Not contained: looked at, nothing written, still held.
+    d._consider_pending_merges(store.cards())
+    assert [i["id"] for i in d._merge_pending_queue] == [dep["id"]]
+    await d._flush_pending_merge_checks()
+    await d._merge_pending_task
+    assert looks == [_BRANCH]
+    assert store.get(dep["id"])["merge_state"] == ""
+    # Inside the recheck window nothing is queued again.
+    d._consider_pending_merges(store.cards())
+    assert d._merge_pending_queue == []
+
+    # Contained, once the window has passed: recorded, waiter released.
+    verdict["contained"] = True
+    d._merge_pending_looked = {}
+    d._consider_pending_merges(store.cards())
+    await d._flush_pending_merge_checks()
+    await d._merge_pending_task
+    got = store.get(dep["id"])
+    assert got["merge_state"] == "merged"
+    assert got["merge_note"] == merges.ALREADY_MERGED_NOTE
+    # The look drained the queue itself: the waiter is already started.
+    assert opened == ["the waiter"]
+
+
+@pytest.mark.asyncio
+async def test_a_dependency_nobody_waits_on_is_never_looked_at(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    dep, _card = _dependent_pair(store, project)
+    _finish_with_branch(store, dep)   # the waiter was never queued
+    d._consider_pending_merges(store.cards())
+    assert d._merge_pending_queue == []
+
+
+def test_only_a_done_prerequisite_is_a_merge_wait_and_the_batch_refusal_says_so():
+    from dark_army_daemon import daemon_board
+    done = {"title": "A", "column_name": "done", "word": "merge pending"}
+    check = {"title": "B", "column_name": "in_progress",
+             "word": "merge pending"}
+    assert daemon_board._split_unmet_titles([done, check]) == (["B"], ["A"])
+    assert daemon_board._batch_dependency_refusal([done]) == (
+        daemon_board.BATCH_DEPENDENCY_MERGE_REFUSAL)
+    assert daemon_board._batch_dependency_refusal([check]) == (
+        daemon_board.BATCH_DEPENDENCY_REFUSAL)
+    assert "Review & merge" in daemon_board.BATCH_DEPENDENCY_MERGE_REFUSAL
+
+
+@pytest.mark.asyncio
+async def test_a_second_replay_of_a_card_already_started_is_a_quiet_no_op(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    monkeypatch.setattr(d, "_wants_worktree", lambda cwd: False)
+    monkeypatch.setattr(d, "_git_checkout", lambda root: True)
+    card = _make(store, root=str(project), title="queued",
+                 plan_path=_plan(project, "queued", ["host/q.py"]))
+    store.update(card["id"], {"queue_state": "queued",
+                              "queued_at": time.time()})
+    ok, detail = await d.dispatch_card(card["id"], queued_replay=True)
+    assert ok, detail
+    ok, detail = await d.dispatch_card(card["id"], queued_replay=True)
+    assert (ok, detail) == (False, "")
+    assert store.get(card["id"])["dispatch_error"] == ""
+    assert opened == ["queued"]
+
+
+@pytest.mark.asyncio
+async def test_the_drain_after_a_merge_decides_into_a_local_list(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    monkeypatch.setattr(d, "_wants_worktree", lambda cwd: False)
+    monkeypatch.setattr(d, "_git_checkout", lambda root: True)
+    dep, card = _dependent_pair(store, project)
+    await d.dispatch_card(card["id"])
+    store.update(dep["id"], {"column_name": "done"})
+    d._queue_candidates = ["sentinel"]
+    await d._drain_queue_now()
+    assert opened == ["the waiter"]
+    assert d._queue_candidates == ["sentinel"], "the shared field is untouched"

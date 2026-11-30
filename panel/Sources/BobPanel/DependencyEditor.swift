@@ -50,9 +50,11 @@ struct DependencyEditor: View {
         Set(cards.filter { $0.root == root && $0.column != "done" }.map(\.id))
     }
 
-    /// The daemon's met bit in words — the same three `dependency_line`
-    /// uses. `met` is never re-derived here; the column only says *why*.
+    /// The daemon's word for the row — the same one `dependency_line` uses.
+    /// The fallback below is for an older daemon that sends none; `met` is
+    /// never re-derived here, the column only says *why*.
     static func word(_ dep: CardDependency) -> String {
+        if !dep.word.isEmpty { return dep.word }
         if dep.column == "done" { return "done" }
         return dep.met ? "check pending" : "not yet"
     }

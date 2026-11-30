@@ -632,6 +632,17 @@ class _Request:
         return data if isinstance(data, dict) else {}
 
 
+class _PayloadOnly:
+    """A stand-in request whose `json()` is an already-parsed payload, so a
+    phone door's handler can share the panel route's `_mission`."""
+
+    def __init__(self, payload):
+        self._payload = payload if isinstance(payload, dict) else {}
+
+    def json(self):
+        return self._payload
+
+
 class ApiServer:
     """Serves the panel and streams daemon state. Registers itself as a
     DaemonObserver, so it is a peer of the menu bar rather than a hanger-on."""
@@ -1480,6 +1491,18 @@ class ApiServer:
                     request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/project-git" and request.method == "GET":
+                # One project's own git state, or one file's diff with
+                # `file=<index>`: git on demand, never on the snapshot path.
+                # The desk token only, `/api/worktrees`' rule.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._project_git_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/worktrees" and request.method == "GET":
                 # Every card's side folder and its plain status: git on
                 # demand, never on the snapshot path. Token gated although a
@@ -1662,7 +1685,8 @@ class ApiServer:
             # open starts a session and spends money, End closes one.
             mission_action = self._mission_request(request)
             if mission_action is not None:
-                status, ctype, body = await self._mission(mission_action)
+                status, ctype, body = await self._mission(
+                    mission_action, request)
                 await self._respond(writer, status, ctype, body)
                 return
             # Rebuild & restart is awaited for the same reason as the Mission
@@ -2327,7 +2351,9 @@ class ApiServer:
         return (200 if ok else 409), "application/json", body
 
     #: The two Mission Control verbs, one name each.
-    MISSION_ACTIONS = ("mission_open", "mission_end")
+    MISSION_ACTIONS = ("mission_open", "mission_end",
+                       "mission_tab_open", "mission_tab_close",
+                       "mission_tab_rename")
 
     def _mission_request(self, request: _Request):
         """The action name if this is an authorised `mission_open` /
@@ -2346,13 +2372,37 @@ class ApiServer:
             return None
         return str(action)
 
-    async def _mission(self, action: str):
-        """Open or end Mission Control. `_spawn_terminal`'s answer shape:
-        200 with the daemon's detail, 409 for a refusal in its own words."""
+    async def _mission(self, action: str, request: Optional[_Request] = None):
+        """Open or end Mission Control, or open or close one of its extra
+        tabs. `_spawn_terminal`'s answer shape: 200 with the daemon's
+        detail, 409 for a refusal in its own words. `mission_tab_close`
+        reads one payload field, `tab` (the id `mission.tabs` publishes)."""
         if action == "mission_open":
             ok, detail = await self._daemon.open_mission()
         elif action == "mission_end":
             ok, detail = await self._daemon.end_mission()
+        elif action == "mission_tab_open":
+            ok, detail = await self._daemon.open_mission_tab()
+        elif action == "mission_tab_close":
+            payload = request.json() if request is not None else {}
+            tab = payload.get("tab") if isinstance(payload, dict) else None
+            if not isinstance(tab, str) or not tab or len(tab) > 32:
+                return 400, "application/json", json.dumps(
+                    {"ok": False, "detail": "say which tab"}).encode()
+            ok, detail = await self._daemon.close_mission_tab(tab)
+        elif action == "mission_tab_rename":
+            # Loopback only (the Mac's right-click Rename): on no phone
+            # tuple. Reads `tab` (`""` or `main` is the main terminal) and
+            # `name` (`""` clears it); the daemon cleans and caps the name.
+            payload = request.json() if request is not None else {}
+            payload = payload if isinstance(payload, dict) else {}
+            tab = payload.get("tab", "")
+            name = payload.get("name", "")
+            if not isinstance(tab, str) or len(tab) > 32 \
+                    or not isinstance(name, str) or len(name) > 200:
+                return 400, "application/json", json.dumps(
+                    {"ok": False, "detail": "say which tab and its name"}).encode()
+            ok, detail = await self._daemon.rename_mission_tab(tab, name)
         else:
             return 404, "application/json", b'{"error":"not found"}'
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
@@ -3008,7 +3058,7 @@ class ApiServer:
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "manual_checks", "plans", "plan", "image",
                     "history_week", "card_changes", "review_offer", "worktrees",
-                    "action"):
+                    "project_git", "action"):
             status, ctype, out = await self._sealed_run(
                 kind, payload, device_id, actions=self.LAN_ACTIONS,
                 check_lease=False, record=False)
@@ -3570,6 +3620,12 @@ class ApiServer:
         # by identity at the moment it fires; a mistaken End costs one
         # reopen. No parenthesis in this block.
         "mission_end",
+        # One more Mission Control terminal, and closing one: mission_open
+        # and mission_end's reach exactly, the same fixed session in the
+        # same folder, at most four extra, closed by identity. No
+        # parenthesis in this block.
+        "mission_tab_open",
+        "mission_tab_close",
         # Starting a review run from the phone's Menu. It opens a session
         # that can act on the project, so its reach is bounded by
         # terminal_input and no lower: one provider in one enrolled folder
@@ -3773,6 +3829,11 @@ class ApiServer:
         # reopen. Away it rides the lease like every other write. No
         # parenthesis in this block.
         "mission_end",
+        # Away as well as at home: mission_open and mission_end's reach,
+        # one more of the same session and closing one by identity. No
+        # parenthesis in this block.
+        "mission_tab_open",
+        "mission_tab_close",
         # Away as well as at home, and its own decision: a review of what
         # is not yet on the remote is a thing to start from the train, and
         # the press can start nothing but that one provider in that one
@@ -4090,6 +4151,9 @@ class ApiServer:
             ok, detail = await self._daemon.end_mission()
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail or ""}).encode()
+        if action in ("mission_tab_open", "mission_tab_close"):
+            # The panel route's own handler: `tab` is the one field read.
+            return await self._mission(action, _PayloadOnly(payload))
         if action == "rebuild_app":
             # `command_token` is the one payload field read (the press's
             # one-time mark, handed to `request_rebuild` so the stamp can
@@ -4462,6 +4526,12 @@ class ApiServer:
             # `q`, `status` and `path` ride the JSON body, never a query
             # string.
             return await self._manual_checks_for(payload)
+        if kind == "project_git":
+            # One project's own git state, or one file's diff with `file`.
+            # `worktrees`' rule: a **read**, above the `action` branch —
+            # neither action tuple, no lease check, no `remote_activity`
+            # record. `root` and `file` ride the JSON body.
+            return await self._project_git_for(payload)
         if kind == "worktrees":
             # Every card's side folder with a plain status. `card_changes`'
             # rule: a **read**, above the `action` branch — neither action
@@ -4804,6 +4874,47 @@ class ApiServer:
         except (ValueError, TypeError) as exc:
             return 400, "application/json", json.dumps(
                 {"error": str(exc)}).encode()
+
+    async def _project_git_for(self, query_or_payload):
+        """The Files view — loopback `GET /api/project-git?root=&file=` and
+        the sealed `project_git` kind. `root` must be an enrolled project;
+        `file`, when present, is the listing's integer index. A malformed
+        request is 400 in words; an unanswerable one is `available: false`."""
+        data = query_or_payload if isinstance(query_or_payload, dict) else {}
+
+        def one(key):
+            value = data.get(key)
+            if isinstance(value, list):
+                value = value[0] if value else None
+            return value
+
+        root = one("root")
+        if not isinstance(root, str) or not root or len(root) > 1024:
+            return 400, "application/json", json.dumps(
+                {"error": "say which project"}).encode()
+        report = getattr(self._daemon, "project_git_report", None)
+        diff = getattr(self._daemon, "project_git_diff", None)
+        if report is None or diff is None:
+            return 200, "application/json", json.dumps(
+                {"available": False,
+                 "reason": "Dark Army cannot read a project's git"}).encode()
+        raw = one("file")
+        try:
+            if raw is None or raw == "":
+                body = await report(root)
+            else:
+                try:
+                    index = int(str(raw))
+                except ValueError:
+                    return 400, "application/json", json.dumps(
+                        {"error": "file is the listing's index"}).encode()
+                body = await diff(root, index)
+        except Exception:
+            logger.warning("the project git read failed", exc_info=True)
+            body = {"available": False,
+                    "reason": "Dark Army could not read the project's git"}
+        return 200, "application/json", json.dumps(
+            body, allow_nan=False).encode()
 
     async def _worktrees_for(self, _payload):
         """The Worktrees page — loopback `GET /api/worktrees` and the sealed

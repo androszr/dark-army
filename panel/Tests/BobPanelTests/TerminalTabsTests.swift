@@ -1,0 +1,68 @@
+import XCTest
+@testable import BobPanel
+
+/// The Terminals view's shared rules (`TerminalTabs`, byte-equal on the phone)
+/// and the layout rung that draws it.
+final class TerminalTabsTests: XCTestCase {
+    private func entry(_ sid: String, _ project: String, bucket: String = "running",
+                       card: String = "", nick: String = "Zosia",
+                       started: Double = 0) -> TerminalTabs.Entry {
+        TerminalTabs.Entry(sessionId: sid, project: project, cardTitle: card,
+                           nickname: nick, bucket: bucket, startedAt: started)
+    }
+
+    func testEntriesDropMissionAndDuplicatesAndKeepAStableOrder() {
+        let rows = [entry("b", "trains", started: 2), entry("m", "dark-army"),
+                    entry("a", "trains", started: 1), entry("x", ""),
+                    entry("a", "trains", started: 1), entry("c", "army", started: 5)]
+        let kept = TerminalTabs.entries(rows, mission: "m")
+        XCTAssertEqual(kept.map(\.sessionId), ["c", "a", "b", "x"])
+    }
+
+    func testProjectsCountTerminalsAndWaiters() {
+        let rows = TerminalTabs.entries([
+            entry("a", "trains", bucket: "waiting"), entry("b", "trains"),
+            entry("c", "army", bucket: "sleeping")], mission: "")
+        XCTAssertEqual(TerminalTabs.projects(rows), [
+            TerminalTabs.Project(name: "army", count: 1, waiting: 0),
+            TerminalTabs.Project(name: "trains", count: 2, waiting: 1)])
+    }
+
+    func testTheChosenProjectAndSessionStickWhileTheyExist() {
+        let rows = TerminalTabs.entries([
+            entry("a", "army"), entry("b", "trains"),
+            entry("c", "trains", bucket: "waiting", started: 9)], mission: "")
+        // Nothing chosen: the project with a waiter, then its waiter.
+        XCTAssertEqual(TerminalTabs.project(selected: nil, in: rows), "trains")
+        XCTAssertEqual(TerminalTabs.session(selected: nil, project: "trains", in: rows), "c")
+        // A choice holds.
+        XCTAssertEqual(TerminalTabs.project(selected: "army", in: rows), "army")
+        XCTAssertEqual(TerminalTabs.session(selected: "b", project: "trains", in: rows), "b")
+        // A choice that left falls back.
+        XCTAssertEqual(TerminalTabs.project(selected: "gone", in: rows), "trains")
+        XCTAssertEqual(TerminalTabs.session(selected: "a", project: "trains", in: rows), "c")
+        XCTAssertNil(TerminalTabs.project(selected: nil, in: []))
+        XCTAssertNil(TerminalTabs.session(selected: nil, project: nil, in: rows))
+    }
+
+    func testATabSaysItsCardAndItsState() {
+        let carded = entry("a", "p", bucket: "waiting", card: "Add a lane", nick: "Zosia")
+        XCTAssertEqual(carded.title, "Add a lane")
+        XCTAssertEqual(carded.state.word, "needs you")
+        XCTAssertEqual(TerminalTabs.spoken(carded, selected: true),
+                       "Add a lane, Zosia, needs you, showing")
+        let bare = entry("b", "p", bucket: "sleeping", nick: "Hex")
+        XCTAssertEqual(bare.title, "Hex")
+        XCTAssertEqual(bare.state, .idle)
+        XCTAssertEqual(entry("c", "p", bucket: "running").state, .working)
+        XCTAssertEqual(TerminalTabs.label(""), "Other")
+    }
+
+    func testTheTerminalsViewCoversTheBoardButNotTheWidePages() {
+        XCTAssertEqual(RailLayout.leftPane(tab: .inbox, selected: nil, terminals: true), .terminals)
+        XCTAssertEqual(RailLayout.leftPane(tab: .agents, selected: "s", terminals: true), .terminals)
+        XCTAssertEqual(RailLayout.leftPane(tab: .comm, selected: nil, terminals: true), .terminals)
+        XCTAssertEqual(RailLayout.leftPane(tab: .worktrees, selected: nil, terminals: true), .worktrees)
+        XCTAssertEqual(RailLayout.leftPane(tab: .agents, selected: "s"), .detail("s"))
+    }
+}

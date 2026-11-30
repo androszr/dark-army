@@ -51,6 +51,118 @@ enum TerminalDrop {
         return out
     }
 
+    // MARK: Files from a protected folder are typed as a readable copy
+
+    /// The home folders macOS guards per app (privacy & security → Files
+    /// and Folders). The assistant on a hosted terminal runs under Dark
+    /// Army's terminal host, which holds none of these grants, so a path
+    /// into one of them reaches it as "Operation not permitted" — a
+    /// screenshot dragged off the Desktop arrived as an unreadable path.
+    /// The panel itself may read a file the person dropped on it (the drop
+    /// is the consent), so it copies such a file out and types the copy.
+    static let protectedFolders = [
+        "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music",
+        "Library/Mobile Documents",
+    ]
+
+    /// Copies are kept at most this long, then swept on the next drop.
+    static let stageMaxAge: TimeInterval = 24 * 60 * 60
+    /// A file larger than this is typed by its own path, never copied: the
+    /// copy runs inside the drop, on the main thread, so it stays small.
+    static let stageMaxBytes = 25 * 1024 * 1024
+
+    /// Whether `path` lies inside one of `protectedFolders` under `home`.
+    static func isProtected(_ path: String, home: String) -> Bool {
+        let base = home.hasSuffix("/") ? String(home.dropLast()) : home
+        guard !base.isEmpty else { return false }
+        return protectedFolders.contains { folder in
+            let root = base + "/" + folder
+            return path == root || path.hasPrefix(root + "/")
+        }
+    }
+
+    /// The paths to type: a protected path replaced by `stage`'s copy, every
+    /// other path — a protected one inside a project (`inProject`), whose
+    /// edits must land in the real file, and one `stage` could not copy —
+    /// unchanged.
+    static func typedPaths(_ paths: [String], home: String,
+                           inProject: (String) -> Bool = { _ in false },
+                           stage: (String) -> String?) -> [String] {
+        paths.map { path in
+            guard isProtected(path, home: home), !inProject(path) else { return path }
+            return stage(path) ?? path
+        }
+    }
+
+    /// Whether `path` lies in a git work tree below its guarded folder — a
+    /// project kept under Documents, say. A session working there can read
+    /// it already, and a copy would send its edits to a throwaway file.
+    static func inProject(_ path: String, home: String) -> Bool {
+        let base = home.hasSuffix("/") ? String(home.dropLast()) : home
+        guard let folder = protectedFolders.first(where: {
+            path.hasPrefix(base + "/" + $0 + "/") }) else { return false }
+        let stop = base + "/" + folder
+        let fm = FileManager.default
+        var dir = (path as NSString).deletingLastPathComponent
+        while dir.count > stop.count, dir.hasPrefix(stop + "/") {
+            if fm.fileExists(atPath: dir + "/.git") { return true }
+            dir = (dir as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
+    /// The folder the copies go in: the panel's own temporary folder, which
+    /// is private to this user and in no guarded folder.
+    static var stageRoot: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("dark-army-drops", isDirectory: true)
+    }
+
+    /// Copy one dropped regular file to `<root>/<uuid>/<its name>` and
+    /// return the copy's path, or `nil` (a folder, too large, unreadable),
+    /// in which case the original path is typed.
+    static func stage(_ path: String, root: URL = stageRoot,
+                      now: Date = Date()) -> String? {
+        let fm = FileManager.default
+        guard let attrs = try? fm.attributesOfItem(atPath: path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let size = attrs[.size] as? NSNumber,
+              size.intValue <= stageMaxBytes else { return nil }
+        // An iCloud file not on this Mac yet would block the drop while it
+        // downloads; type its own path instead.
+        if let status = try? URL(fileURLWithPath: path).resourceValues(
+                forKeys: [.ubiquitousItemDownloadingStatusKey])
+                .ubiquitousItemDownloadingStatus,
+           status != .current { return nil }
+        sweep(root, now: now)
+        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+            let target = folder.appendingPathComponent(
+                (path as NSString).lastPathComponent)
+            try fm.copyItem(atPath: path, toPath: target.path)
+            return target.path
+        } catch {
+            try? fm.removeItem(at: folder)
+            return nil
+        }
+    }
+
+    /// Remove copies older than `stageMaxAge`.
+    static func sweep(_ root: URL, now: Date = Date()) {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        for entry in entries {
+            let made = (try? entry.resourceValues(forKeys: [.creationDateKey]))?
+                .creationDate ?? now
+            if now.timeIntervalSince(made) > stageMaxAge {
+                try? fm.removeItem(at: entry)
+            }
+        }
+    }
+
     /// The bytes to send: the text, wrapped in the bracketed-paste markers
     /// when the program on the pty turned bracketed paste on.
     static func bytes(_ text: String, bracketed: Bool) -> [UInt8] {

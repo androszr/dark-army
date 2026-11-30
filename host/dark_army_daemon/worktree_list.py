@@ -5,6 +5,7 @@ a plain status the phone draws verbatim (`docs/card-worktrees.md`, *Several
 finished cards merge one after another*). This module reads no file and runs
 no git: `BobDaemon._worktrees_sync` gathers the facts and hands them here, so
 the rule that sorts a card into a status is one function a test can table.
+The phone and the Mac panel's Worktrees tab are the two readers of a row.
 """
 
 from __future__ import annotations
@@ -34,7 +35,8 @@ STATUS_WORDS = {
 
 #: The closed key set of one row.
 ROW_KEYS = ("card_id", "title", "project", "column", "branch", "folder",
-            "status", "word", "line", "ahead", "uncommitted", "mergeable",
+            "status", "word", "line", "ahead", "behind", "uncommitted",
+            "mergeable",
             "branch_tip", "removable")
 
 #: How long a card that landed stays listed as Merged after its folder and
@@ -126,7 +128,7 @@ def status_for(card, *, dirty: int = 0, ahead: int = 0, merging: bool = False,
 def row(*, card_id: str = "", title: str = "", project: str = "",
         column: str = "", branch: str = "", folder: str = "",
         status: str = "", word: str = "", line: str = "", ahead: int = 0,
-        uncommitted: int = 0, mergeable: bool = False,
+        behind: int = 0, uncommitted: int = 0, mergeable: bool = False,
         branch_tip: str = "", removable: bool = False) -> dict:
     """One closed row. `mergeable` is only ever true for a status in
     `MERGEABLE`, a clean folder and a tip the page can echo; `removable`
@@ -138,6 +140,7 @@ def row(*, card_id: str = "", title: str = "", project: str = "",
         "column": str(column), "branch": str(branch), "folder": str(folder),
         "status": str(status), "word": str(word), "line": str(line),
         "ahead": max(-1, int(ahead)),  # -1: not read
+        "behind": max(-1, int(behind)),  # -1: not read
         "uncommitted": max(0, int(uncommitted)),
         "mergeable": ok, "branch_tip": str(branch_tip),
         "removable": bool(removable) and status in REMOVABLE

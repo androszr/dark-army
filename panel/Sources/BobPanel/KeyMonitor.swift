@@ -192,7 +192,9 @@ extension AppDelegate {
                                              reportOpen: self.keys.reportOpen,
                                              reportsOpen: self.keys.reportsOpen,
                                              reviewRunOpen: self.keys.reviewRunOpen,
-                                             reviewOpen: self.keys.reviewOpen) {
+                                             reviewOpen: self.keys.reviewOpen,
+                                             worktreesOpen: self.keys.worktreesOpen,
+                                             terminalsOpen: self.keys.terminalsOpen) {
                 case .endEditing:
                     // A filter is a thing you back out of before the panel is,
                     // even when the field itself no longer has focus.
@@ -222,6 +224,10 @@ extension AppDelegate {
                     self.keys.send(.closeReviewRun)
                 case .leaveReview:
                     self.keys.send(.leaveReview)
+                case .leaveWorktrees:
+                    self.keys.send(.leaveWorktrees)
+                case .closeTerminals:
+                    self.keys.send(.closeTerminals)
                 case .deselect:
                     self.keys.send(.deselect)
                 case .back:

@@ -50,7 +50,7 @@ enum DetailTab: String, CaseIterable {
 /// row on its own (`_retire_hostless_sessions`); this is the wording for the
 /// frames in between, and it is one pure table both clients read.
 enum TerminalWhereabouts: Equatable {
-    /// The session runs in an editor window the Mac may or may not raise.
+    /// The session runs in a terminal Dark Army did not open (an editor, iTerm, a window started by hand); Jump raises it only when the daemon found its window.
     case editor
     /// Dark Army opened this terminal and no longer holds it.
     case gone
@@ -71,7 +71,7 @@ enum TerminalWhereabouts: Equatable {
     /// The short label beside `# terminal`.
     var label: String {
         switch self {
-        case .editor: return "runs in the editor"
+        case .editor: return "runs in its own terminal"
         case .gone: return "terminal gone"
         case .lost: return "tab gone"
         case .window: return "runs in a Terminal window"
@@ -82,7 +82,7 @@ enum TerminalWhereabouts: Equatable {
     var hint: String {
         switch self {
         case .editor:
-            return "Dark Army cannot raise this terminal — find it in the editor yourself."
+            return "Dark Army did not open this terminal, so it cannot raise it — reply here, or find it where you started it."
         case .gone:
             return "Dark Army opened this terminal and no longer holds it — the session inside it has ended."
         case .lost:

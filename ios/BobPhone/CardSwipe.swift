@@ -44,7 +44,15 @@ enum PhoneCardSwipe {
         case start
         /// A Done card's Review & merge (`board_review_merge`).
         case reviewMerge
+        /// A Done card whose merge stopped on a conflict or failed checks,
+        /// with no Fix helper at work: Fix (`board_merge_fix`) is the next
+        /// step, ahead of Review & merge.
+        case fix
     }
+
+    static let fixLabel = "FIX"
+    static let fixShort = "Fix"
+    static let fixSpoken = "Fix the merge"
 
     /// Whether a Done card offers Review & merge is `CardMerge.reviewMergeOffered`
     /// (the Mac's own fact; a manual check still open does not hide it).
@@ -57,9 +65,10 @@ enum PhoneCardSwipe {
     /// started; Backlog: Start when it may be started; Done: Review & merge where
     /// the Mac offers it; nil elsewhere.
     static func primary(column: String, canRefine: Bool, canStart: Bool,
-                        reviewMerge: Bool = false) -> Primary? {
+                        reviewMerge: Bool = false, fix: Bool = false) -> Primary? {
         switch column {
         case "done":
+            if fix { return .fix }
             return reviewMerge ? .reviewMerge : nil
         case "prep":
             if canRefine { return .refine }

@@ -218,7 +218,7 @@ re-derives none of this — what a queued card waits on arrives as
 
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
 after the plan gate and *before* `dispatch.guard`. **A queued card does not
-move.** (`blocked_by`: `docs/card-dependencies.md`.) The drain
+move.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependencies.md`.) The drain
 (`_decide_queue_dispatches` on the executor, `_flush_queue_dispatches` on the
 loop) takes one card per project per pass: transient refusals **hold**,
 every other refusal **dequeues** with its words in `dispatch_error` — except

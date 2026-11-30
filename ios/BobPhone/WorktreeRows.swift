@@ -2,8 +2,10 @@ import Foundation
 
 /// What the Worktrees screen ticks, orders and says — the pure half.
 ///
-/// Phone-only: the Mac draws no such list, so there is no byte pin
-/// (`Plans.swift`'s precedent). **Foundation only**, so `host/tests/
+/// Byte-pinned with the Mac panel's copy
+/// (`panel/Sources/BobPanel/WorktreeRows.swift`, from `enum WorktreeRows {`
+/// down; `host/tests/test_panel_worktrees.py`): a change edits both.
+/// **Foundation only**, so `host/tests/
 /// test_phone_worktrees.py` compiles it under `swiftc` with `CardMerge.swift`
 /// and tables the rule, and `ios/BobPhoneTests/WorktreeRowsTests.swift` runs
 /// the same table under XCTest. The words on each row (status, line) are the

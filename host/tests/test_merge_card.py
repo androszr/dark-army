@@ -195,6 +195,47 @@ def _rev(root, ref="main"):
     return _git(root, "rev-parse", ref).strip()
 
 
+@pytest.mark.asyncio
+async def test_a_waiter_starts_when_the_merge_lands_and_its_branch_holds_the_work(
+        daemon, repo, tmp_path, monkeypatch):
+    """A waits unmerged in Done, so B stays queued naming the merge; once the
+    real merge lands the drain names B, and B's own branch, cut after the
+    merge, contains A's commit."""
+    d, store = daemon
+    _trust(monkeypatch, tmp_path, repo)
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    a = await _done_card(d, store, repo, "the foundation")
+    b = _make(store, repo, title="the waiter", column_name="backlog",
+              blocked_by=a["id"])
+
+    ok, detail = await d.dispatch_card(b["id"], allow_unplanned=True)
+    assert not ok
+    assert "merged into main" in detail and "Review & merge" in detail
+    assert store.get(b["id"])["queue_state"] == "queued"
+    assert opened == []
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == []
+
+    tip = _git(repo, "rev-parse",
+               f"refs/heads/{store.get(a['id'])['worktree_branch']}").strip()
+    ok, detail = await _merge(d, a["id"])
+    assert ok, detail
+    # The landed merge drained the queue itself: B starts through the real
+    # worktree preparation, with no unrelated agents push in between.
+    await _settle(d)
+    got = store.get(b["id"])
+    assert got["queue_state"] == ""
+    assert [o["name"] for o in opened] == ["the waiter"]
+    branch, path = got["worktree_branch"], got["worktree_path"]
+    assert branch and path
+    done = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", tip, f"refs/heads/{branch}"],
+        cwd=str(repo), env=merges.merge_env())
+    assert done.returncode == 0
+    assert os.path.exists(os.path.join(path, "c.txt"))
+
+
 # --- the success criterion ---------------------------------------------------------
 
 
@@ -1521,3 +1562,68 @@ async def test_a_detached_folder_mid_rebase_or_merge_is_left_alone(
     assert await d._reusable_worktree(store.get(card["id"])) == path
     assert _git(path, "rev-parse", "--abbrev-ref", "HEAD").strip() \
         == card["worktree_branch"]
+
+
+def _fixer_row(sid, cid, path, text, **kw):
+    row = {"session_id": sid, "cwd": path, "origin_by": "card-merge-fix",
+           "origin_card": cid, "last_text": text, "questions": [],
+           "question": {}}
+    row.update(kw)
+    return row
+
+
+@pytest.mark.asyncio
+async def test_a_fixer_that_says_merge_ready_is_closed_once(
+        daemon, repo, monkeypatch):
+    """A Fix helper that ends on `## Merge ready` and sits idle in its
+    terminal kept the card on FIXING… for ever: its open terminal is the
+    whole of `merge_fix_running`. The agents push closes it, once; a
+    running one, a `## Merge needs you` one and one holding a question are
+    left alone."""
+    d, store = daemon
+    card = await _done_card(d, store, repo)
+    store.record_merge(card["id"], "conflict", "Merge needs you: stopped.")
+    cid = card["id"]
+    path = store.get(cid)["worktree_path"]
+    closed: list = []
+
+    async def fake_close(sid, **kw):
+        closed.append((sid, kw))
+        return True, ""
+
+    monkeypatch.setattr(d, "close_session_terminal", fake_close)
+    ready = "Resolved and committed.\n\n## Merge ready"
+    d._agents_snapshot_cache = {
+        "running": [_fixer_row("s-run", cid, path, ready)],
+        "waiting": [
+            _fixer_row("s-ready", cid, path, ready),
+            _fixer_row("s-needs", cid, path, "## Merge needs you\nREADME"),
+            _fixer_row("s-asks", cid, path, ready,
+                       questions=[{"question": "which?"}]),
+            {**_fixer_row("s-other", cid, path, ready),
+             "origin_by": "card-review-merge"},
+        ],
+    }
+    snap = d._decorate_card_for_snapshot(
+        d._trim_card_for_snapshot(store.get(cid)), {})
+    assert snap["merge_fix_running"] is True
+
+    await d._close_ready_merge_fixers()
+    assert closed == [("s-ready", {"check_stopped": False})]
+    # Tried once: a second push does not close it again.
+    await d._close_ready_merge_fixers()
+    assert len(closed) == 1
+    # Once it has gone, FIXING… is over.
+    d._agents_snapshot_cache = {}
+    snap = d._decorate_card_for_snapshot(
+        d._trim_card_for_snapshot(store.get(cid)), {})
+    assert "merge_fix_running" not in snap
+
+
+def test_merge_ready_reads_the_last_heading_only():
+    ready = BobDaemon._merge_fix_ready
+    assert ready("text\n\n## Merge ready")
+    assert ready("## Merge ready\n")
+    assert not ready("## Merge ready\nthen\n## Merge needs you\nREADME")
+    assert not ready("I will end with ## Merge ready")
+    assert not ready("")

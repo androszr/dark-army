@@ -137,3 +137,6 @@ relay/skills-lock.json
 
 # Personal working files (slides, drafts), never committed
 user-data/
+
+# A Swift build cache left at the checkout root.
+/.build/

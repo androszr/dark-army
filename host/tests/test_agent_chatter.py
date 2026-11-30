@@ -42,7 +42,7 @@ PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 MARKER = "enum AgentChatter {"
 
-PANEL_CALL_SITES = 8  # + the card window's refining caret (3 Oct 2026)
+PANEL_CALL_SITES = 9  # + the card window's refining caret (3 Oct 2026), + the Worktrees tab's first read (29 Nov 2026)
 #: 4 non-action waits (BoardView `.clearingDone`, BrandBar `.connecting`,
 #: CatchUpView `.readingHistory` — the same call speaks `.refreshing` during
 #: a pull — and `.opening`), 6 pull-to-refresh lines (BoardView `unavailable`
@@ -61,6 +61,7 @@ PHONE_CALL_SITES += 1  # Comm's helper tab: the caret beside a helper's activity
 PHONE_CALL_SITES += 1  # ConversationScreen's "now doing" line while the agent works
 PHONE_CALL_SITES += 1  # the History screen's "Checking with the Mac" line (HistoryWeekView)
 PHONE_CALL_SITES += 1  # the Worktrees screen's "Checking with the Mac" line (WorktreesView)
+PHONE_CALL_SITES += 1  # the Files screen's pull-to-refresh line (ProjectGitView)
 
 #: The panel's action waits; each must have a phone caller outside the shared
 #: file, or the phone's buttons fall silent again.

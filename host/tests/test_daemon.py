@@ -1476,7 +1476,7 @@ def test_snapshot_carries_the_dependencies_both_ways(tmp_path):
         got = by_id[waiter["id"]]
         assert got["dependencies"] == [{
             "id": blocker["id"], "title": "the blocker",
-            "column_name": "backlog", "met": False}]
+            "column_name": "backlog", "met": False, "word": "not yet"}]
         assert got["dependency_line"] == 'Waits on: "the blocker" (not yet)'
         assert "dependents" not in got and "dependents_line" not in got
         assert by_id[blocker["id"]]["dependents"] == [
@@ -1523,7 +1523,7 @@ def test_a_dependency_outside_the_frame_is_resolved_not_read_as_missing(tmp_path
         got = {c["id"]: c for c in state["cards"]}[waiter["id"]]
         assert got["dependencies"] == [{
             "id": old["id"], "title": "long done", "column_name": "done",
-            "met": True}]
+            "met": True, "word": "done"}]
         assert got["dependency_line"] == 'Waits on: "long done" (done)'
     finally:
         store.close()
@@ -2238,13 +2238,30 @@ def test_the_dependency_sentence_names_the_cards_and_keeps_the_promise():
     assert reason([""], True).endswith('once "untitled" is done')
 
 
+def test_the_dependency_sentence_names_the_merge_and_review_and_merge():
+    reason = daemon_mod._dependency_reason
+    assert reason([], True, ["A"]) == (
+        'Queued — Dark Army will start it once "A" is merged into main '
+        "(press Review & merge on that card)")
+    assert reason([], True, ["A", "B"]) == (
+        'Queued — Dark Army will start it once "A" and "B" are merged into '
+        "main (press Review & merge on those cards)")
+    assert reason(["A"], True, ["B"]) == (
+        'Queued — Dark Army will start it once "A" is done and "B" is '
+        "merged into main (press Review & merge on that card)")
+    assert reason([], False, ["A"]) == (
+        'Queued — press Start once "A" is merged into main '
+        "(press Review & merge on that card)")
+
+
 def test_the_dependency_sentence_never_collides_with_a_prefix_both_clients_match():
     """Both clients match refusals by prefix (`ActionResult`,
     `PhoneActions.planGatePrefix` …), and `_queue_reason`'s exact strings are
     pinned elsewhere: the dependency sentence is none of them."""
     for autostart in (True, False):
-        for titles in (["x"], ["x", "y"], []):
-            line = daemon_mod._dependency_reason(titles, autostart)
+        for titles, merging in ((["x"], ()), (["x", "y"], ()), ([], ()),
+                                ([], ["x"]), (["x"], ["y", "z"])):
+            line = daemon_mod._dependency_reason(titles, autostart, merging)
             for prefix in (daemon_mod.PLAN_GATE_REFUSAL[:28],
                            daemon_mod.PLAN_CHANGED_REFUSAL[:28],
                            daemon_mod.board.CARD_CHANGED_REFUSAL[:24],
@@ -2263,6 +2280,10 @@ def test_the_two_dependency_lines():
                  {"title": "B", "column_name": "in_progress", "met": True},
                  {"title": "C", "column_name": "backlog", "met": False}]) == (
         'Waits on: "A" (done) \u00b7 "B" (check pending) \u00b7 "C" (not yet)')
+    # The published word wins; an entry without one keeps the old rule.
+    assert line([{"title": "A", "column_name": "done", "met": False,
+                  "word": "merge pending"}]) == (
+        'Waits on: "A" (merge pending)')
     assert daemon_mod._dependents_line([]) == ""
     assert daemon_mod._dependents_line(["A", "B"]) == 'Unblocks: "A" \u00b7 "B"'
 
@@ -2291,6 +2312,33 @@ def test_a_held_queued_card_says_what_it_waits_for_and_a_slot_held_one_does_not(
         # Met: the same card now waits only for a place, and says so.
         store.update(dep["id"], {"column_name": "done"})
         by_id = {c["id"]: c for c in daemon._build_board_state()["cards"]}
+        assert by_id[held["id"]]["queue_reason"] == daemon_mod._queue_reason(
+            0, True)
+    finally:
+        store.close()
+
+
+def test_a_card_held_by_an_unmerged_branch_says_merge_pending(tmp_path):
+    daemon, store = _board_daemon(tmp_path)
+    try:
+        dep, _ = store.create({"title": "the foundation", "project": "bob",
+                               "root": "/tmp", "column_name": "backlog"})
+        held, _ = store.create({"title": "held", "project": "bob",
+                                "root": "/tmp", "column_name": "backlog"})
+        store.update(dep["id"], {"column_name": "done"})
+        store.record_worktree(dep["id"], "", "card/abc-the-foundation")
+        store.update(held["id"], {"blocked_by": dep["id"],
+                                  "queue_state": "queued", "queued_at": 1.0})
+        by_id = {c["id"]: c for c in daemon._build_board_state()["cards"]}
+        row = by_id[held["id"]]
+        assert row["dependencies"][0]["word"] == "merge pending"
+        assert row["dependency_line"].endswith("(merge pending)")
+        assert row["queue_reason"] == (
+            'Queued — Dark Army will start it once "the foundation" is '
+            "merged into main (press Review & merge on that card)")
+        store.record_merge(dep["id"], "merged", "landed")
+        by_id = {c["id"]: c for c in daemon._build_board_state()["cards"]}
+        assert by_id[held["id"]]["dependencies"][0]["word"] == "done"
         assert by_id[held["id"]]["queue_reason"] == daemon_mod._queue_reason(
             0, True)
     finally:

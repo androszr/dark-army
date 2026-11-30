@@ -289,7 +289,10 @@ final class PaneTerminalView: TerminalView {
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let text = Self.dropText(sender.draggingPasteboard) else { return false }
+        // Only the drop itself copies a file out of a guarded folder; the
+        // hover above asks without staging anything.
+        guard let text = Self.dropText(sender.draggingPasteboard, staging: true)
+        else { return false }
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(self)
         let bracketed = getTerminal().bracketedPasteMode
@@ -297,11 +300,18 @@ final class PaneTerminalView: TerminalView {
         return true
     }
 
-    private static func dropText(_ board: NSPasteboard) -> String? {
+    private static func dropText(_ board: NSPasteboard, staging: Bool = false) -> String? {
         let urls = board.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        return TerminalDrop.text(paths: urls.map(\.path),
+        var paths = urls.map(\.path)
+        if staging {
+            paths = TerminalDrop.typedPaths(
+                paths, home: NSHomeDirectory(),
+                inProject: { TerminalDrop.inProject($0, home: NSHomeDirectory()) },
+                stage: { TerminalDrop.stage($0) })
+        }
+        return TerminalDrop.text(paths: paths,
                                  string: board.string(forType: .string))
     }
 

@@ -256,6 +256,24 @@ extension DaemonClient {
         await post(["action": "mission_end"])
     }
 
+    /// One more Mission Control terminal — Comm's +. The detail of a
+    /// success is the new tab's id (`mission.tabs`).
+    func missionTabOpen() async -> ActionResult {
+        await postReporting(["action": "mission_tab_open"])
+    }
+
+    /// Close one extra Mission Control terminal by its tab id.
+    func missionTabClose(_ tab: String) async -> ActionResult {
+        await post(["action": "mission_tab_close", "tab": tab])
+    }
+
+    /// Name a Mission Control terminal tab (`""` is main) — loopback only;
+    /// `""` as the name goes back to the numbered default. The daemon keeps
+    /// it, so the phone draws it too.
+    func missionTabRename(_ tab: String, name: String) async -> ActionResult {
+        await post(["action": "mission_tab_rename", "tab": tab, "name": name])
+    }
+
     /// Start a review run (docs/review-runs.md). `post` sends strings only,
     /// so the ticked step ids ride as one comma-joined `steps` in the order
     /// given; the daemon re-runs every guard under its dispatch lock and
@@ -427,6 +445,74 @@ extension DaemonClient {
     /// confirmed, by the caller; a still-open hand-check counts as passed.
     func boardReviewMerge(_ cardId: String) async -> ActionResult {
         await post(["action": "board_review_merge", "card_id": cardId])
+    }
+
+    /// Every card's side folder and branch across the enrolled projects, each
+    /// with the daemon's own status word (`GET /api/worktrees`, the desk
+    /// token). Git on demand: read when the Worktrees tab opens, on Refresh
+    /// and briefly after a merge on it moves, never on a poll. `scoutReportsIndex`'s
+    /// shape; a longer timeout, because the daemon runs up to three bounded git
+    /// reads per row. `nil` on a non-200 or a body that will not decode.
+    func worktreesPage() async -> WorktreesPage? {
+        var req = request("/api/worktrees")
+        req.timeoutInterval = 30
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return try? JSONDecoder().decode(WorktreesPage.self, from: data)
+    }
+
+    /// One project's own git state for the Files view (`GET /api/project-git`,
+    /// the desk token). On demand only: when the view opens, on Refresh and
+    /// on a project change. `nil` on a non-200 or a body that will not decode.
+    func projectGit(root: String) async -> ProjectGitPage? {
+        guard let data = await projectGitData(root: root, file: nil) else { return nil }
+        return try? JSONDecoder().decode(ProjectGitPage.self, from: data)
+    }
+
+    /// One changed file's diff, by its index in the page the daemon sent.
+    func projectGitDiff(root: String, file: Int) async -> ProjectGitDiff? {
+        guard let data = await projectGitData(root: root, file: file) else { return nil }
+        return try? JSONDecoder().decode(ProjectGitDiff.self, from: data)
+    }
+
+    private func projectGitData(root: String, file: Int?) async -> Data? {
+        guard !root.isEmpty,
+              let encoded = root.addingPercentEncoding(
+                withAllowedCharacters: .alphanumerics) else { return nil }
+        let tail = file.map { "&file=\($0)" } ?? ""
+        var req = request("/api/project-git?root=\(encoded)\(tail)")
+        req.timeoutInterval = 20
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return data
+    }
+
+    /// Merge several finished cards onto main one after another, in the order
+    /// given (`board_merge_batch`). Synchronous and never banked; the daemon
+    /// re-gates each card at its turn and answers its report on a 200.
+    /// `tips` echo each card's branch tip, in the same order.
+    func boardMergeBatch(_ ids: [String], tips: [String]) async -> ActionResult {
+        await postReporting(["action": "board_merge_batch",
+                             "card_ids": ids.joined(separator: ","),
+                             "expected_tips": tips.joined(separator: ",")])
+    }
+
+    /// Delete a merged or orphaned card folder (`board_worktree_remove`). The
+    /// daemon decides again at the moment it fires — nothing inside, no
+    /// unmerged work lost, never forced — and answers its own sentence; this
+    /// sends the row's three strings and nothing else.
+    func boardWorktreeRemove(cardId: String, folder: String, project: String) async -> ActionResult {
+        await postReporting(["action": "board_worktree_remove",
+                             "card_id": cardId, "folder": folder,
+                             "project": project])
     }
 
     /// A Done card's branch against the main line — commits and files with
