@@ -41,6 +41,9 @@ struct BoardCardView: View {
     /// still lists it. `nil` while a refinement is merely dispatching — no
     /// session exists yet, so there is nothing a chip could aim at.
     let refinerAgent: FleetRow?
+    /// The helper reviewing this Done card (Run review, Review & merge), once
+    /// its session has bound and the fleet still lists it; `nil` otherwise.
+    var reviewerAgent: FleetRow? = nil
     /// Tile, one line, or the tile a line opened into
     /// (`BoardRowDensity.Face`). Tile unless the row is compact.
     var face: BoardRowDensity.Face = .tile
@@ -462,7 +465,11 @@ struct BoardCardView: View {
     /// Done included: a bare arrow asserts nothing outstanding, it only
     /// reaches a terminal still connected to the card (a fix run, or the
     /// session that closed it and is still open).
+    ///
+    /// A Done card under review reaches the reviewing helper's terminal
+    /// first: that is the work going on, the closed session is history.
     private var lineJumpTarget: Agent? {
+        if let r = reviewerAgent?.agent, r.isJumpable { return r }
         let row = BoardCardView.lineJumpsToRefiner(refining: isRefining)
             ? refinerAgent?.agent
             : agent?.agent
@@ -472,6 +479,9 @@ struct BoardCardView: View {
 
     /// The jump's words: Done says "terminal", never "working".
     private var lineJumpHelp: String {
+        if let r = reviewerAgent?.agent, r.isJumpable {
+            return "Jump to the session reviewing this card"
+        }
         if isRefining { return "Jump to the session refining this card" }
         return card.column == BoardColumn.done.rawValue
             ? "Jump to this card's terminal"
@@ -1296,7 +1306,13 @@ struct BoardCardView: View {
         } else if isDone {
             // No status words (see the note above) — only the bare arrow to a
             // terminal still connected, which claims nothing outstanding.
-            if let row = agent?.agent, row.isJumpable {
+            // A review at work is the terminal worth reaching first.
+            if let r = reviewerAgent?.agent, r.isJumpable {
+                HStack {
+                    Spacer(minLength: 4)
+                    jumpChip(to: r, help: "Jump to the session reviewing this card")
+                }
+            } else if let row = agent?.agent, row.isJumpable {
                 HStack {
                     Spacer(minLength: 4)
                     jumpChip(to: row, help: "Jump to this card's terminal")
@@ -1968,5 +1984,6 @@ extension BoardCardView: Equatable {
             && a.face == b.face
             && a.agent == b.agent && a.authorAgent == b.authorAgent
             && a.refinerAgent == b.refinerAgent
+            && a.reviewerAgent == b.reviewerAgent
     }
 }

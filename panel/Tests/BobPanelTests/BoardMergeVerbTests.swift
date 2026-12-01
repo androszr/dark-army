@@ -159,6 +159,15 @@ final class BoardMergeVerbTests: XCTestCase {
         XCTAssertEqual(malformed.title, "kept")
     }
 
+    func testReviewSessionIdDecodesTolerantly() throws {
+        XCTAssertEqual(try card(#"{"id":"a"}"#).reviewSessionId, "")
+        XCTAssertEqual(try card(#"{"id":"a","review_session_id":"rev-1"}"#).reviewSessionId,
+                       "rev-1")
+        let bad = try card(#"{"id":"a","title":"kept","review_session_id":7}"#)
+        XCTAssertEqual(bad.reviewSessionId, "")
+        XCTAssertEqual(bad.title, "kept")
+    }
+
     @MainActor
     func testArmingReviewMergeDropsEveryOtherArm() {
         let state = BoardState()

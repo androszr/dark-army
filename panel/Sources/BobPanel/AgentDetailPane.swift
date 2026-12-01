@@ -15,7 +15,9 @@ import SwiftUI
 /// *does* host the terminal there are two tabs, `DetailTab`: **Details** is
 /// that same `StdoutPane`, and **Terminal** is the live screen with those
 /// bars kept as a compact strip above it, only when they have something to
-/// show. Details is where every open lands, and leaving the Terminal tab
+/// show. Summary also carries `HostedTerminalBand` (its jump opens the
+/// Terminal tab) and, for a session on a card, `CardBriefBand` — the card's
+/// summary, instructions and plan. Details is where every open lands, and leaving the Terminal tab
 /// takes the pane out of the hierarchy — which is the stream's disconnect
 /// and the hand-back of the pty's width to the phone.
 ///
@@ -105,11 +107,22 @@ struct AgentDetailPane: View {
                                   onShowCard: onShowCard, boardCard: boardCard,
                                   part: .hero)
                 Rectangle().fill(Theme.hair).frame(height: 1)
-                if !agent.ownTerminal {
+                if agent.ownTerminal {
+                    // The terminal Dark Army hosts is one tab away; Summary
+                    // says so and takes you there, as the band below does
+                    // for a terminal somewhere else.
+                    HostedTerminalBand(agent: agent, category: category,
+                                       asOf: client.snapshot.agentsStamp,
+                                       ticking: client.visible,
+                                       onOpen: { tab = .terminal })
+                } else {
                     ElsewhereTerminalBand(agent: agent, category: category,
                                           asOf: client.snapshot.agentsStamp,
                                           ticking: client.visible,
                                           onJump: onJump)
+                }
+                if let boardCard {
+                    CardBriefBand(card: boardCard, onShowCard: onShowCard)
                 }
                 CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId),
                                   helperFocus: collaborationHelper,
@@ -851,6 +864,131 @@ struct ElsewhereTerminalBand: View {
             .font(Theme.mono(12))
             .foregroundStyle(Theme.phosphorBright)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Summary's terminal strip for a session Dark Army hosts: what is happening
+/// now and the way to its live screen, which is the Terminal tab. The twin of
+/// `ElsewhereTerminalBand`, whose jump raises a window somewhere else.
+struct HostedTerminalBand: View {
+    let agent: Agent
+    let category: Category
+    var asOf: Double = 0
+    var ticking: Bool = true
+    var onOpen: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("# terminal").foregroundStyle(Theme.faint)
+                Text("·").foregroundStyle(Theme.faint)
+                Text(HostedTerminalBand.label).foregroundStyle(Theme.dim)
+                Spacer(minLength: 4)
+                Button(action: onOpen) {
+                    Text("jump to terminal ↗")
+                        .font(Theme.mono(10, weight: .medium))
+                        .foregroundStyle(Theme.phosphor)
+                }
+                .buttonStyle(.plain)
+                .clickable()
+                .accessibilityLabel("Open this session's terminal")
+            }
+            .font(Theme.mono(10))
+            if ticking {
+                TimelineView(Clocks.SecondHand()) { context in
+                    happeningLine(now: context.date.timeIntervalSince1970)
+                }
+            } else {
+                happeningLine(now: Date().timeIntervalSince1970)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.bar)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    static let label = "runs in Dark Army's terminal"
+
+    private func happeningLine(now: Double) -> some View {
+        Text(AgentFacts.happening(agent: agent, category: category,
+                                  asOf: asOf, now: now))
+            .font(Theme.mono(12))
+            .foregroundStyle(Theme.phosphorBright)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Summary's card section: the board card this session is on — its column,
+/// its summary, its instructions and its plan — so the pane says what the
+/// work *is*, not only who is doing it. `open card ⌗` reaches the full card.
+struct CardBriefBand: View {
+    let card: BoardCard
+    var onShowCard: (() -> Void)? = nil
+
+    /// The lines the band draws, in order, each a label and its text; empty
+    /// fields are left out. Pure, so a test holds it.
+    static func lines(_ card: BoardCard) -> [(String, String)] {
+        func clean(_ s: String) -> String {
+            s.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var out: [(String, String)] = []
+        if !clean(card.summary).isEmpty { out.append(("summary", clean(card.summary))) }
+        if !clean(card.prompt).isEmpty { out.append(("instructions", clean(card.prompt))) }
+        if !clean(card.planPath).isEmpty {
+            out.append(("plan", (clean(card.planPath) as NSString).lastPathComponent))
+        }
+        return out
+    }
+
+    private var columnTitle: String {
+        BoardColumn(rawValue: card.column)?.title ?? card.column
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("# card").foregroundStyle(Theme.faint)
+                Text("·").foregroundStyle(Theme.faint)
+                Text(columnTitle).foregroundStyle(Theme.dim)
+                Spacer(minLength: 4)
+                if let onShowCard {
+                    Button(action: onShowCard) {
+                        Text("open card ⌗")
+                            .font(Theme.mono(10, weight: .medium))
+                            .foregroundStyle(Theme.phosphor)
+                    }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .accessibilityLabel("Show this session's card on the board")
+                }
+            }
+            .font(Theme.mono(10))
+            ForEach(Array(Self.lines(card).enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(line.0)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .frame(width: 86, alignment: .leading)
+                    Text(line.1)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(line.0 == "instructions" ? 6 : 3)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
     }
 }
 

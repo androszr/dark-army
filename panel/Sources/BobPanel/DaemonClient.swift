@@ -837,7 +837,8 @@ final class DaemonClient: ObservableObject {
 final class BoardFeed: ObservableObject {
     @Published private(set) var board = Board()
     /// The fleet rows the cards name — a card's bound session, an
-    /// agent-authored card's author, a live refinement's session — keyed by
+    /// agent-authored card's author, a live refinement's session, a running
+    /// review's session — keyed by
     /// session id, `Agents.row(session:)`'s answer for each.
     @Published private(set) var rows: [String: FleetRow] = [:]
     @Published private(set) var chrome = BoardChrome(Board())
@@ -851,6 +852,7 @@ final class BoardFeed: ObservableObject {
             if card.refineState == "live", !card.refineSessionId.isEmpty {
                 named.insert(card.refineSessionId)
             }
+            if !card.reviewSessionId.isEmpty { named.insert(card.reviewSessionId) }
         }
         let rows = named.isEmpty
             ? [:] : snap.agents.index().filter { named.contains($0.key) }

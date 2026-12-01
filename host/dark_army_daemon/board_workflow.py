@@ -588,3 +588,25 @@ def parse_header_depends_on(text: str) -> list:
 
 def read_plan_depends_on(path) -> list:
     return parse_header_depends_on(read_plan_text(path))
+
+
+def parse_plan_heading(text: str) -> str:
+    """The plan's own name: its first `# ` heading, trimmed, or `""`.
+
+    A planner's `Depends on:` line names the prerequisite the way the plan
+    it read names it — that plan's heading — and a card's title is often
+    worded differently ("Garden fences and lamp posts along the village back
+    street" against the card "Add garden fences or a lamp post along the
+    village block", model-trains, 1 Dec 2026). The resolver reads this as a
+    second name for a planned card."""
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("# "):
+            return stripped[2:].strip()
+    return ""
+
+
+def read_plan_heading(path) -> str:
+    if not path:
+        return ""
+    return parse_plan_heading(read_plan_text(Path(str(path))))

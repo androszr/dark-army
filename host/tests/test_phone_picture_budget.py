@@ -67,8 +67,33 @@ def test_the_digest_fingerprints_the_slimmed_picture():
     assert api_mod._state_digests(slim) != api_mod._state_digests(state)
 
 
-def test_a_board_with_nothing_finished_to_shed_is_returned_whole():
-    state = _picture(prep=300)
+def test_a_board_of_open_cards_sheds_its_oldest_ideas_and_fits():
+    # The live failure: 300+ open cards, nothing finished, every check-in
+    # refused as "an envelope was too large".
+    state = _picture(prep=150)
+    state["board"]["cards"] += [
+        dict(_card(1000 + i, "backlog"), updated_at=float(i)) for i in range(150)]
+    for i, card in enumerate(state["board"]["cards"][:150]):
+        card["updated_at"] = float(i)
+    state["board"]["cards"].append(_card(9999, "in_progress"))
+    assert _reply_plain(state) >= relay.RELAY_FRAME_MAX_BYTES
+    out = api_mod.phone_picture(state)
+    cards = out["board"]["cards"]
+    withheld = out["board"][api_mod.CARDS_WITHHELD_KEY]
+    assert withheld > 0 and len(cards) == 301 - withheld
+    assert _reply_plain(out) < relay.RELAY_FRAME_MAX_BYTES - 50_000
+    # the running card stays; Prep goes before Backlog, oldest first
+    assert any(c["column_name"] == "in_progress" for c in cards)
+    prep_kept = [c["updated_at"] for c in cards if c["column_name"] == "prep"]
+    backlog_kept = [c for c in cards if c["column_name"] == "backlog"]
+    assert prep_kept == [] or min(prep_kept) == float(150 - len(prep_kept))
+    if len(backlog_kept) < 150:
+        assert prep_kept == []
+
+
+def test_cards_that_are_never_shed_stay_even_over_budget():
+    state = _picture()
+    state["board"]["cards"] = [_card(i, "in_progress") for i in range(300)]
     out = api_mod.phone_picture(state)
     assert len(out["board"]["cards"]) == 300
     assert api_mod.CARDS_WITHHELD_KEY not in out["board"]

@@ -24,4 +24,5 @@
    `UIBackgroundModes`. *(preflight BLOCK)*
 7. **Clock times print both digits.** `.minute(.twoDigits)`, never
    `.minute()` — "10:0" beside money is a wrong number. *(verifier grep, CI)*
-8. **Never commit or push** unless explicitly asked.
+8. **Never commit or push** unless explicitly asked. A run inside its card
+   worktree commits to that card's own branch; that is asked for.

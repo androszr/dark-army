@@ -353,14 +353,34 @@ def _embedded_bytes(value) -> int:
     return len(json.dumps(json.dumps(value)).encode("utf-8"))
 
 
-def _board_within_budget(picture: dict) -> dict:
-    """`picture` with the oldest finished cards left out of the board until
-    it fits `PHONE_PICTURE_MAX_BYTES`.
+# The order cards are left out of an over-budget phone picture, and the
+# timestamp that says which is oldest in each tier. Finished cards go first;
+# then ideas nobody has started (Prep), then planned work (Backlog). A card
+# that is running, under review or waiting on a person is never shed: those
+# are what the phone is for.
+_SHED_TIERS = (("done", "done_at"), ("prep", "updated_at"),
+               ("backlog", "updated_at"))
 
-    Only Done cards are shed, oldest `done_at` first: every card that still
-    has a column to move through stays, and `counts` still says how many
-    are finished. The board says how many it left out. A picture that is
-    over budget with no finished card left to shed is returned as it is —
+
+def _card_age(card: dict, field: str) -> float:
+    try:
+        return float(card.get(field) or card.get("created_at") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _board_within_budget(picture: dict) -> dict:
+    """`picture` with the board's oldest cards left out until it fits
+    `PHONE_PICTURE_MAX_BYTES`.
+
+    Shed in `_SHED_TIERS` order — every Done card oldest `done_at` first,
+    then Prep, then Backlog, each oldest `updated_at` first — and never a
+    card in any other column. `counts` still says how many cards each column
+    holds, the card itself still opens in full on demand, and the board says
+    how many it left out. A board of a few hundred open cards outgrows the
+    frame with nothing finished to shed; without the later tiers every
+    check-in failed as "an envelope was too large". A picture still over
+    budget with nothing sheddable left is returned as it is —
     `relay.seal_frame` refuses it and the phone is told why."""
     board_section = picture.get("board")
     cards = board_section.get("cards") if isinstance(board_section, dict) \
@@ -370,12 +390,14 @@ def _board_within_budget(picture: dict) -> dict:
     over = _embedded_bytes(picture) - PHONE_PICTURE_MAX_BYTES
     if over <= 0:
         return picture
-    done = sorted(
-        (c for c in cards
-         if isinstance(c, dict) and c.get("column_name") == "done"),
-        key=lambda c: float(c.get("done_at") or 0.0))
+    sheddable = []
+    for column, field in _SHED_TIERS:
+        sheddable += sorted(
+            (c for c in cards
+             if isinstance(c, dict) and c.get("column_name") == column),
+            key=lambda c, f=field: _card_age(c, f))
     withheld: set[int] = set()
-    for card in done:
+    for card in sheddable:
         if over <= 0:
             break
         # A list entry costs its own JSON plus a two-byte separator, which

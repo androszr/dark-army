@@ -651,11 +651,20 @@ commit was built on (`TRUNK_MOVED`); (b) the main checkout holds none of
 folder, read by branch name from `git worktree list`, never by count
 (`TRUNK_ELSEWHERE`); (d) where the main checkout is on the trunk, its
 uncommitted files (`argv_status`, both sides of a rename, every untracked file)
-must not meet the files the merge changes (`argv_incoming`) — `OVERLAP` names
-them, and nothing has moved — then `git merge --ff-only`, which git itself
-refuses over a local change; (e) where the trunk is checked out nowhere, only
-the pointer moves, `update-ref` with the old value, which cannot lose a race.
-The main checkout's uncommitted files are never touched. An ignored file at a
+are compared with the files the merge changes (`argv_incoming`). No meeting:
+`git merge --ff-only`. A meeting is **carried** when it is provably safe — no
+met path is untracked (an autostash never holds those), and the tracked
+changes, held by `git stash create` (which writes nothing visible), merge
+cleanly onto the merge commit over the old tip in `git merge-tree
+--write-tree` (object store only): then `git merge --ff-only --autostash`, and
+the merged note adds `CARRIED_SUFFIX` naming them. Should git still fail to lay
+them back, it keeps them in its stash list (the list is counted before and
+after) and the note says so (`STASH_KEPT_SUFFIX`). Any other meeting refuses
+with `OVERLAP` naming the paths, and nothing has moved. This is what landed the
+1 Dec 2026 model-trains stops, where the main checkout's unsaved edits to
+`docs/context.md` and sources met every card. (e) where the trunk is checked out
+nowhere, only the pointer moves, `update-ref` with the old value, which cannot
+lose a race. The main checkout's uncommitted files are never discarded. An ignored file at a
 path the merge adds is overwritten silently — git's rule, not Dark Army's.
 "What is the main checkout on" is asked twice, of `git worktree list` and of
 `symbolic-ref`; both must be readable and agree (a detached `HEAD` is `""` in

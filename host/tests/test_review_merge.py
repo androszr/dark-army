@@ -112,6 +112,13 @@ async def test_the_press_records_passed_spawns_and_names_the_orders(
         d._trim_card_for_snapshot(store.get(card["id"])), {})
     assert snap["review_running"] is True
     assert snap["review_merge_running"] is True
+    # No session bound yet: nothing to jump to.
+    assert "review_session_id" not in snap
+    entry["session_id"] = "rev-1"
+    snap = d._decorate_card_for_snapshot(
+        d._trim_card_for_snapshot(store.get(card["id"])), {})
+    assert snap["review_session_id"] == "rev-1"
+    entry["session_id"] = ""
     # Busy rungs: merge, Run review and a second press all wait.
     assert (await d.merge_card(card["id"]))[1] == merges.REVIEW_RUNNING_REFUSAL
     assert (await d.run_card_review(card["id"]))[1] \

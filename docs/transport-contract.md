@@ -264,9 +264,12 @@ nothing. Pinned by `test_unchanged_state.py` and
 a check-in that fails without a word.** The phone refuses a frame that
 inflates to `RELAY_FRAME_MAX_BYTES` or more, and the reply embeds the picture
 as a JSON string with its escapes doubled. `phone_picture` therefore sheds
-the oldest finished cards (`done_at`, Done only) until the picture fits
-`PHONE_PICTURE_MAX_BYTES`, and the board carries `cards_withheld`, a present
-count, before either digest is taken. `relay.seal_frame` refuses a frame
+cards until the picture fits `PHONE_PICTURE_MAX_BYTES`, in `_SHED_TIERS`
+order: every Done card oldest `done_at` first, then Prep, then Backlog, each
+oldest `updated_at` first — never a card in any other column, because a board
+of a few hundred open cards outgrows the frame with nothing finished to shed.
+The board carries `cards_withheld`, a present count, before either digest is
+taken; a withheld card still opens in full through the `card` kind. `relay.seal_frame` refuses a frame
 whose plain size reaches the cap, not only its deflated wire, so anything
 still too large becomes the sealed `err` the phone words. Pinned by
 `test_phone_picture_budget.py`.

@@ -621,6 +621,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// waiting merge in flight. Absent — an older daemon — is false.
     var reviewMergeOffered = false
     var reviewMergeRunning = false
+    /// The reviewing helper's session once it has bound
+    /// (`review_session_id`), so a Done card can jump to the terminal doing
+    /// the review. Absent — not bound yet, or an older daemon — is `""`.
+    var reviewSessionId = ""
     /// A Fix helper is at work on this card's stopped merge
     /// (`merge_fix_running`): the card reads FIXING… and offers no Fix.
     var mergeFixRunning = false
@@ -999,6 +1003,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case mergeOffered = "merge_offered"
         case reviewMergeOffered = "review_merge_offered"
         case reviewMergeRunning = "review_merge_running"
+        case reviewSessionId = "review_session_id"
         case mergeFixRunning = "merge_fix_running"
         case revision
         case refineState = "refine_state"
@@ -1099,6 +1104,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         mergeOffered = c.value(.mergeOffered, false)
         reviewMergeOffered = c.value(.reviewMergeOffered, false)
         reviewMergeRunning = c.value(.reviewMergeRunning, false)
+        reviewSessionId = c.value(.reviewSessionId, "")
         mergeFixRunning = c.value(.mergeFixRunning, false)
         revision = c.value(.revision, 0)
         refineState = c.value(.refineState, "")

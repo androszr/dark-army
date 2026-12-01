@@ -120,7 +120,11 @@ The project's own rules are the `## Conventions` section of `docs/context.md`.
 Two hold everywhere:
 
 1. **Never commit or push** unless explicitly asked. Pressing Start on a card
-   authorises the work in that card's plan and nothing else.
+   authorises the work in that card's plan and, inside the card worktree
+   Dark Army made for it, commits on that card's own branch: that is the
+   person's standing request, not an unasked commit. Nothing else: never a
+   commit on `main` or outside a card worktree, never a push, merge, tag or
+   release.
 2. **Persisted shapes are forward-compatible.** A new key gets a default on
    read, a removed key is tolerated on load, a migration is additive.
 

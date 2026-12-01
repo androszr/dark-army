@@ -389,6 +389,67 @@ async def test_a_root_dirty_in_a_file_the_branch_changes_is_refused(
 
 
 @pytest.mark.asyncio
+async def test_unsaved_edits_on_other_lines_of_a_merged_file_are_carried(
+        daemon, repo, monkeypatch):
+    """The model-trains stop of 1 Dec 2026: the main checkout held unsaved
+    edits to files every card also changed (`docs/context.md`), on other
+    lines. The merge lands and the edits stay on top, unsaved."""
+    d, store = daemon
+    base = "".join(f"line {i}\n" for i in range(1, 11))
+    with open(os.path.join(repo, "doc.txt"), "w") as handle:
+        handle.write(base)
+    _git(repo, "add", "doc.txt")
+    _git(repo, "commit", "-q", "-m", "doc")
+    card = await _done_card(d, store, repo, file="doc.txt",
+                            text=base.replace("line 1\n", "line 1 card\n"))
+    with open(os.path.join(repo, "doc.txt"), "w") as handle:
+        handle.write(base.replace("line 10\n", "line 10 local\n"))
+    stashes = _git(repo, "stash", "list")
+    ok, _ = await _merge(d, card["id"])
+    assert ok
+    got = store.get(card["id"])
+    assert got["merge_state"] == "merged", got["merge_note"]
+    assert merges.CARRIED_SUFFIX.format("doc.txt") in got["merge_note"]
+    assert _git(repo, "show", "main:doc.txt") == base.replace(
+        "line 1\n", "line 1 card\n")
+    assert open(os.path.join(repo, "doc.txt")).read() == base.replace(
+        "line 1\n", "line 1 card\n").replace("line 10\n", "line 10 local\n")
+    # Still the person's unsaved edit, and no stash entry left behind.
+    assert _git(repo, "status", "--porcelain", "--", "doc.txt") \
+        == " M doc.txt\n"
+    assert _git(repo, "stash", "list") == stashes
+
+
+@pytest.mark.asyncio
+async def test_an_untracked_file_where_the_merge_adds_one_is_refused(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card = await _done_card(d, store, repo, file="new.txt", text="branch\n")
+    old = _rev(repo)
+    with open(os.path.join(repo, "new.txt"), "w") as handle:
+        handle.write("mine\n")
+    ok, _ = await _merge(d, card["id"])
+    assert ok
+    got = store.get(card["id"])
+    assert got["merge_state"] == "blocked"
+    assert got["merge_note"] == merges.OVERLAP_REFUSAL.format("new.txt")
+    assert _rev(repo) == old
+    assert open(os.path.join(repo, "new.txt")).read() == "mine\n"
+
+
+def test_the_carry_argv_touch_nothing_but_the_object_store():
+    check = merges.argv_carry_check("/r", "b" * 40, "t" * 40, "l" * 40)
+    assert check[-3:] == [f"--merge-base={'b' * 40}", "t" * 40, "l" * 40]
+    assert "merge-tree" in check and "--write-tree" in check
+    assert merges.argv_stash_create("/r")[-2:] == ["stash", "create"]
+    assert "--autostash" in merges.argv_ff("/r", "t", autostash=True)
+    assert "--autostash" not in merges.argv_ff("/r", "t")
+    assert merges.parse_status_untracked(
+        b" M a.txt\0?? n.txt\0R  x\0y\0") == ["n.txt"]
+    assert merges.is_sha("a" * 40) and not merges.is_sha("")
+
+
+@pytest.mark.asyncio
 async def test_a_root_on_a_feature_branch_moves_only_the_pointer(
         daemon, repo, monkeypatch):
     d, store = daemon

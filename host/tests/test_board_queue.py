@@ -2054,3 +2054,58 @@ async def test_the_drain_after_a_merge_decides_into_a_local_list(
     await d._drain_queue_now()
     assert opened == ["the waiter"]
     assert d._queue_candidates == ["sentinel"], "the shared field is untouched"
+
+
+def _named_plan(project, name, heading, depends_on=""):
+    """A plan whose `# heading` differs from its card's title — the way a
+    planner names a prerequisite — optionally with a `Depends on:` header."""
+    header = f"- **Depends on:** {depends_on}\n" if depends_on else ""
+    text = (f"# {heading}\n\n- **Stages:** bc-implementer\n{header}\n"
+            "## Files to change\n\n| File | Change |\n|---|---|\n"
+            f"| `host/{name}.py` | change it |\n\n## Out of scope\n\nnothing\n")
+    path = project / "plans" / f"{name}.md"
+    path.write_text(text)
+    return str(path)
+
+
+def test_a_plan_heading_names_its_card_to_the_dependency_resolver(daemon, project):
+    """The model-trains gates card, 1 Dec 2026: the dependent plan named its
+    prerequisite by that plan's heading, the card's title was worded
+    otherwise, and the header seeded no link."""
+    d, store = daemon
+    fences = _make(store, root=str(project),
+                   title="Add garden fences or a lamp post along the village block",
+                   plan_path=_named_plan(
+                       project, "fences",
+                       "Garden fences and lamp posts along the village back street"))
+    ids, refusal = d._resolve_dependency_refs(
+        ["garden fences and lamp posts along the village back street"],
+        str(project))
+    assert refusal == ""
+    assert ids == [fences["id"]]
+
+
+@pytest.mark.asyncio
+async def test_start_links_a_plan_dependency_the_attach_never_linked(
+        daemon, project, monkeypatch):
+    """A planned card whose `Depends on:` never became a link must not start
+    ahead of its prerequisite: a person's press links it and queues."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    heading = "Garden fences and lamp posts along the village back street"
+    fences = _make(store, root=str(project),
+                   title="Add garden fences or a lamp post along the village block",
+                   plan_path=_named_plan(project, "fences", heading))
+    gates = _make(store, root=str(project),
+                  title="Add a gate and garden path to the village houses' fences",
+                  plan_path=_named_plan(project, "gates", "Gates", heading))
+    assert store.get(gates["id"])["blocked_by"] == ""
+
+    ok, detail = await d.dispatch_card(gates["id"])
+    assert not ok
+    assert opened == [], "a card whose plan waits must not open a terminal"
+    got = store.get(gates["id"])
+    assert board_mod.parse_ids(got["blocked_by"]) == [fences["id"]]
+    assert got["queue_state"] == "queued"
+    assert fences["title"] in detail
