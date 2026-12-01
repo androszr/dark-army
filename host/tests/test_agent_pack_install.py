@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
+import subprocess
 import time
 from pathlib import Path
 
@@ -671,6 +673,67 @@ def test_install_names_the_app_after_the_xcodeproj_not_the_folder(
     text = (root / ".github" / "workflows" / "testflight.yml").read_text()
     assert "ios/Ledgerly.xcodeproj" in text
     assert "FinanceDemo" not in text
+
+
+def test_the_testflight_template_builds_on_xcode_27_and_demands_it(
+        tmp_path, monkeypatch):
+    root = tmp_path / "sample-app"
+    (root / "ios" / "Sample.xcodeproj").mkdir(parents=True)
+    monkeypatch.setattr(
+        "dark_army_daemon.paths.AGENT_PACK_PATH",
+        tmp_path / "agent-pack.json",
+    )
+    folder = _admit(monkeypatch, root)
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "ios", "xx", "sample-app")
+    assert ok, detail
+    text = (root / ".github" / "workflows" / "testflight.yml").read_text()
+    assert "runs-on: xcode-27" in text
+    assert "macos-26" not in text
+    assert "Swift 6.2" not in text
+    name = "- name: Demand a toolchain this app compiles on"
+    assert name in text
+    step = text.split(name, 1)[1].split("- name:", 1)[0]
+    assert '"${major:-0}" -lt 27' in step
+    assert "::error::Xcode 27 or newer" in step
+    assert "xcode-select -s" in step
+    assert "{{" not in step
+    assert pack_render.project_adapted(".github/workflows/testflight.yml")
+
+
+def test_the_testflight_templates_xcode_27_guard_refuses_26_and_takes_27(
+        tmp_path):
+    template = (Path(pack_install.pack_root())
+                / "profiles/ios-swift-testflight/workflows/testflight.yml")
+    found = re.search(r"(major=\$\(xcodebuild -version.*?\n\s*fi\n)",
+                      template.read_text(), re.S)
+    assert found, "the guard moved; the extraction found nothing"
+    lines = found.group(1).splitlines()
+    indent = len(lines[0]) - len(lines[0].lstrip())
+    guard = "\n".join(line[indent:] for line in lines) + "\n"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "xcodebuild"
+    stub.write_text(
+        '#!/bin/bash\nif [ "$XCODE_STUB_VERSION" = nonsense ]; then\n'
+        '  echo nonsense; exit 0\nfi\n'
+        'printf "Xcode %s\\nBuild version X\\n" "$XCODE_STUB_VERSION"\n')
+    stub.chmod(0o755)
+
+    def run(version):
+        return subprocess.run(
+            ["bash", "-c", "set -euo pipefail\n" + guard],
+            env={**os.environ,
+                 "PATH": f"{bindir}:{os.environ['PATH']}",
+                 "XCODE_STUB_VERSION": version},
+            capture_output=True, text=True)
+
+    old = run("26.6")
+    assert old.returncode == 1
+    assert "::error::Xcode 27 or newer" in old.stdout
+    assert "Xcode 26.6" in old.stdout
+    assert run("27.2").returncode == 0
+    assert run("nonsense").returncode == 1
 
 
 def test_is_pack_path_mirrors_admissible_on_the_probes():

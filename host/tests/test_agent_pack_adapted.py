@@ -17,6 +17,7 @@ from dark_army_menubar import pack_install, pack_ledger, pack_render
 
 SCRIPT = "scripts/check-entitlements.py"
 WORKFLOW = ".github/workflows/ios.yml"
+TESTFLIGHT = ".github/workflows/testflight.yml"
 
 
 def _admit(monkeypatch, root: Path):
@@ -154,3 +155,34 @@ def test_a_projects_own_security_audit_skill_is_never_overwritten(tmp_path, monk
 def test_a_fresh_project_gets_the_security_audit_skill(tmp_path, monkeypatch):
     root, _folder = _project(tmp_path, monkeypatch)
     assert (root / ".claude/skills/security-audit/SKILL.md").is_file()
+
+
+def _older_testflight(root, folder):
+    old = (root / TESTFLIGHT).read_bytes().replace(
+        b"runs-on: xcode-27", b"runs-on: macos-26")
+    assert old != (root / TESTFLIGHT).read_bytes()
+    return old
+
+
+def test_an_older_untouched_testflight_workflow_takes_the_xcode_27_one(
+        tmp_path, monkeypatch):
+    root, folder = _project(tmp_path, monkeypatch)
+    old = _older_testflight(root, folder)
+    (root / TESTFLIGHT).write_bytes(old)
+    pack_ledger.update(folder, pack_digests={
+        **pack_ledger.digests_of(pack_ledger.entry(folder)),
+        TESTFLIGHT: pack_render.file_digest(old),
+    })
+    _resync(folder)
+    now = (root / TESTFLIGHT).read_bytes()
+    assert b"runs-on: xcode-27" in now
+    assert b"macos-26" not in now
+
+
+def test_an_adapted_testflight_workflow_keeps_the_projects_runner(
+        tmp_path, monkeypatch):
+    root, folder = _project(tmp_path, monkeypatch)
+    adapted = _older_testflight(root, folder) + b"\n# ours\n"
+    (root / TESTFLIGHT).write_bytes(adapted)
+    _resync(folder)
+    assert (root / TESTFLIGHT).read_bytes() == adapted

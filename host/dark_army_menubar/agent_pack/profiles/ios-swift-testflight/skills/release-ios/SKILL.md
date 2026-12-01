@@ -23,7 +23,7 @@ commits or pushes; releasing is the user's push.
 | Workflow | Trigger | Does |
 |---|---|---|
 | `ios.yml` | every PR and push, **no path filter** | runs the guard scripts' own tests; refuses `Double(` near money, `.minute()`, an ATS exception in a shipping plist, drifted entitlements, a keychain group referenced by some files and not others and a missing privacy string (source guards only: no Node, no codegen) |
-| `testflight.yml` | push to `main` touching `ios/**`, or manual dispatch | selects the newest Xcode and demands Swift 6.2+; writes the ASC key outside the workspace; archives with `CURRENT_PROJECT_VERSION=<run number>` and `DEVELOPMENT_TEAM` from the `APPLE_TEAM_ID` secret; exports a distribution build; **reads `aps-environment` back from the `.ipa`** and refuses anything but `production` (skipped while the app declares no push capability); uploads; shreds the key |
+| `testflight.yml` | push to `main` touching `ios/**`, or manual dispatch | selects the newest Xcode and demands Xcode 27 or newer; writes the ASC key outside the workspace; archives with `CURRENT_PROJECT_VERSION=<run number>` and `DEVELOPMENT_TEAM` from the `APPLE_TEAM_ID` secret; exports a distribution build; **reads `aps-environment` back from the `.ipa`** and refuses anything but `production` (skipped while the app declares no push capability); uploads; shreds the key |
 
 `ios.yml` deliberately has no `paths-ignore`: a guard that skips the files it
 guards is decoration. It costs about a minute of Linux on commits that touch
@@ -37,11 +37,12 @@ neither side.
 - **Never cancel an upload in flight.** A half-sent binary still consumes its
   build number and the next run collides with it. The workflow's concurrency
   group is set not to cancel.
-- **The runner image is a dependency of the source.** Swift 6.2's default
-  main-actor isolation is what the app compiles against; the workflow selects
-  the newest Xcode on the image and fails on the toolchain line rather than on
-  forty concurrency errors later. When Apple ships a new SDK, bump `runs-on`
-  and the version demand together.
+- **The runner image is a dependency of the source.** App Store Connect
+  accepts only builds made with the iOS 27 SDK (Xcode 27) from April 2027, so
+  the workflow runs on GitHub's `xcode-27` image, selects the newest Xcode on
+  it and fails on the toolchain line, naming the Xcode it found, rather than at
+  upload time. When Apple raises the floor again,
+  bump `runs-on` and the version demand together.
 - **Certificates are imported, never minted; no profile secrets.** A runner
   is a blank Mac, and left to `-allowProvisioningUpdates` alone it minted a
   new certificate on every run until the Apple account hit its cap ("Choose
