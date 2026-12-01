@@ -48,8 +48,15 @@ MAX_TITLE_CHARS = 72
 #: What `merge_state` can hold. `""` is "nothing has happened"; `merging` is
 #: never stored — the snapshot composes it from the running set.
 STATES = ("", "blocked", "conflict", "checks_failed", "merged")
-#: The two states the Fix press answers.
+#: The two stored states the Fix press answers.
 FIX_STATES = ("conflict", "checks_failed")
+#: Snapshot-only, like `merging`: a `blocked` stop whose note is
+#: `OVERLAP_REFUSAL` — the main checkout's unsaved edits clash with the
+#: merge. Never stored (the stored state stays `blocked`, so an older build
+#: reads it as before); the Fix press answers it too (`FIXABLE_STATES`).
+SNAPSHOT_UNSAVED = "unsaved"
+#: Every state, stored or composed by `fix_state`, the Fix press answers.
+FIXABLE_STATES = FIX_STATES + (SNAPSHOT_UNSAVED,)
 SNAPSHOT_MERGING = "merging"
 #: Snapshot-only like `merging`: a card waiting its turn in a batch. Never
 #: stored, never in `STATES`.
@@ -93,6 +100,10 @@ CHECKS_FAILED_NOTE = ("Merge needs you: the project's merge checks failed "
 HELPER_AT_WORK_SUFFIX = " An assistant is working on it in the card's folder."
 PRESS_AGAIN_SUFFIX = (" Press Fix to open this card's assistant in its "
                       "folder, or fix it by hand and press MERGE again.")
+#: The unsaved-edits stop's own offer, after `OVERLAP_REFUSAL`.
+PRESS_FIX_UNSAVED_SUFFIX = (" Or press Fix: the card's assistant commits "
+                            "those edits on main, then brings main into this "
+                            "card's branch and resolves the clash there.")
 #: `.format(trunk, sha8)`.
 MERGED_NOTE = "Merged into {0} as {1}."
 MERGED_UNCHECKED_NOTE = " No checks ran: the project has no merge check script."
@@ -154,6 +165,23 @@ def trunk_moved(note) -> bool:
     """Whether a stored stop is `TRUNK_MOVED_REFUSAL`, whatever the trunk."""
     tail = TRUNK_MOVED_REFUSAL.split("{0}", 1)[1]
     return str(note or "").endswith(tail) and bool(tail)
+
+def overlap_stop(note) -> bool:
+    """Whether a stored stop is `OVERLAP_REFUSAL`, whatever the files."""
+    head, tail = OVERLAP_REFUSAL.split("{0}", 1)
+    note = str(note or "")
+    return bool(head) and note.startswith(head) and note.endswith(tail)
+
+
+def fix_state(state, note) -> str:
+    """The merge state the Fix press and the snapshot read: the stored one,
+    except a `blocked` stop on the main checkout's unsaved edits, which reads
+    `SNAPSHOT_UNSAVED`."""
+    state = str(state or "")
+    if state == "blocked" and overlap_stop(note):
+        return SNAPSHOT_UNSAVED
+    return state
+
 
 # One refusal per way a press can be turned away. Each is plain words a
 # person reads on the card; `.format` fields are named where there are any.
@@ -258,7 +286,7 @@ OVERLAP_REFUSAL = ("The merge would change files you have not saved in the "
 #: `.format(files)` — the main checkout's unsaved edits the merge met, laid
 #: back on top of it because they did not touch the same lines.
 CARRIED_SUFFIX = (" Your unsaved changes in {0} were kept on top of the "
-                  "merge.")
+                  "merge, unstaged.")
 #: The lay-back failed after all: git kept the changes in its stash list.
 STASH_KEPT_SUFFIX = (" Your unsaved changes in {0} could not be put back on "
                      "top — git kept them in its stash list (`git stash "
@@ -269,7 +297,8 @@ MERGE_FAILED_REFUSAL = ("Git could not build the merge ({0}) — nothing was "
                         "changed on {1}.")
 GIT_FAILED_REFUSAL = "Git could not answer ({0}), so Dark Army changed nothing."
 FIX_NOT_NEEDED_REFUSAL = ("This card's merge does not need fixing — there was "
-                          "no conflict or failed check.")
+                          "no conflict, failed check or clash with unsaved "
+                          "edits on main.")
 HELPER_TOOL_MISSING_REFUSAL = ("Dark Army could not find the {0} program to "
                                "start an assistant in this card's folder.")
 CHANGES_MOVED_REFUSAL = ("This card's branch changed since the list was "

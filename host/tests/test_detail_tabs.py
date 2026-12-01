@@ -136,7 +136,11 @@ def test_the_panel_counted_literals_did_not_move():
     assert _code(src).count("GeometryReader") == 1
     assert "messageHidden: true" in src
     assert "messageHidden: false" in src
-    assert src.count(".lineLimit(") == 0
+    # The one capped text is the card brief's summary and instructions; the
+    # pane's own lines (title, stream, bands) stay uncapped.
+    brief = _block(src, "struct CardBriefBand")
+    assert src.replace(brief, "").count(".lineLimit(") == 0
+    assert brief.count(".lineLimit(") == 1
 
 
 def test_a_fresh_row_lands_on_details_on_the_panel():
@@ -151,11 +155,14 @@ def test_a_fresh_row_lands_on_details_on_the_panel():
 def test_a_row_in_an_editor_kept_todays_layout_on_the_panel():
     pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
     assert "ElsewhereTerminalBand(agent: agent, category: category," in pane
-    assert "if !agent.ownTerminal {" in pane
-    # The band belongs to the non-hosted row alone — it must sit inside that
-    # guard, and the guard inside the detached branch.
-    assert pane.index("if !agent.ownTerminal {") < pane.index("ElsewhereTerminalBand(")
-    assert pane.index("DetailTab.terminalAttached(") < pane.index("if !agent.ownTerminal {")
+    assert "if agent.ownTerminal {" in pane
+    # A hosted row's Summary draws the band whose jump opens the Terminal
+    # tab; every other row keeps the band that raises its own window. Both
+    # sit in the detached branch, hosted first.
+    guard = pane.index("if agent.ownTerminal {")
+    assert pane.index("DetailTab.terminalAttached(") < guard
+    assert guard < pane.index("HostedTerminalBand(") < pane.index("} else {", guard)
+    assert pane.index("} else {", guard) < pane.index("ElsewhereTerminalBand(")
 
 
 def test_escape_and_the_key_router_gained_no_rung():

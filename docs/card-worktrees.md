@@ -657,7 +657,8 @@ met path is untracked (an autostash never holds those), and the tracked
 changes, held by `git stash create` (which writes nothing visible), merge
 cleanly onto the merge commit over the old tip in `git merge-tree
 --write-tree` (object store only): then `git merge --ff-only --autostash`, and
-the merged note adds `CARRIED_SUFFIX` naming them. Should git still fail to lay
+the merged note adds `CARRIED_SUFFIX` naming them (git lays them back
+with a plain `stash apply`, so a staged file comes back unstaged). Should git still fail to lay
 them back, it keeps them in its stash list (the list is counted before and
 after) and the note says so (`STASH_KEPT_SUFFIX`). Any other meeting refuses
 with `OVERLAP` naming the paths, and nothing has moved. This is what landed the
@@ -722,6 +723,29 @@ folder is *held* (`_merge_helpers`, the bind window) and then `_session_inside`
 is what the release and MERGE read, so MERGE and the release wait for it. The
 Fix helper commits on the card branch inside the card's folder — the existing
 exception to "never commit from an agent run".
+
+**Fix also answers a clash with unsaved edits on main** (1 Dec 2026). A merge
+stopped by `OVERLAP_REFUSAL` — the main checkout's uncommitted edits meet the
+merge and do not carry across cleanly — is stored as `blocked` with that note,
+as before, so an older build reads it unchanged; `merges.fix_state` composes
+the snapshot-only state `unsaved` from the pair (`SNAPSHOT_UNSAVED`, never
+stored, like `merging`), and `FIXABLE_STATES` (`FIX_STATES` plus `unsaved`) is
+what the gate, the card's line, FIXING…, the worktree note and
+`_consider_settled_fixes` read. The line adds `PRESS_FIX_UNSAVED_SUFFIX`, and
+`CardMerge` offers both Fix and MERGE on `unsaved` (`fixStates`, `openStates`,
+`stopStates`; the word `UNSAVED ON MAIN`). The helper starts in the card's
+folder as any Fix, with its own orders (`MERGE_FIX_UNSAVED_PREAMBLE`,
+`main_checkout` the project root): in the main checkout, refuse if it is off
+the trunk, mid-merge or still being edited; otherwise commit the named files
+(and only edits plainly of the same work — never `add -A`, never untracked or
+unrelated files) as **one commit on the trunk**; then bring the trunk into the
+card branch and resolve there. Never stash, `reset --hard` or restore a file
+in the main checkout, never merge into the trunk, never push. That one commit
+is the person's own edits, made at their Fix press — the second exception to
+"never commit from an agent run". It settles like `checks_failed`: once the
+branch tip moved after the stop and the trunk is inside it, the stop clears
+and the card offers Review & merge / MERGE again; the merge itself stays Dark
+Army's.
 
 **While a Fix helper works, the card says FIXING…** (`merge_fix_running`,
 set by `_decorate_merge` while the state is `conflict` / `checks_failed` and

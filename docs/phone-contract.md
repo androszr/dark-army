@@ -300,8 +300,9 @@ person brought onto the list on the Mac or a live session works in, minus the on
 (`_board_projects`, saved in `board-projects.json`; loopback-only
 `board_project_show` / `board_project_hide`, keyed on `root`) — never a project known only
 from its cards. **On the Mac the chip row is gone** (30 Nov 2026): the top bar's prompt
-reads `~/board/<scope>` and the scope is the project picker (`ProjectPicker.swift`, ⌘P,
-⌘1…⌘9 for the first nine rows; `ProjectPickerTests`). It lists the open projects (those
+reads `~/board/<scope>` and the scope is the project picker (`ProjectPicker.swift`, ⌘P;
+`ProjectPickerTests`); ⌘1…⌘9 and the always-visible tiles are the left-edge project rail
+(`ProjectRail.swift`, contract in its header). The picker lists the open projects (those
 with sessions waiting or working first), then **Hidden** — `addable_projects`, every
 enrolled project not on the list, one click from coming back — then the folders Dark Army
 saw sessions in but has not enrolled (`enrollment.pending`), and **Add a project…** or a
@@ -317,7 +318,8 @@ Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
 `BoardView.swift`; the Mac's compact board, `BoardRowDensity`, at phone
 measure): the importance number, the title **in full** — it wraps, the
 line grows — and the first of the card's marks with a count of the rest
-(DELETING, MANUAL CHECK, REVIEW,
+(DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
+CONFLICT, FIXING…; then MANUAL CHECK, REVIEW,
 NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
 WORKING, QUEUED, WAITS). NEEDS YOU and WORKING read the bucket
 `Agents.row(session:)` returns for `card.sessionId` (`waiting` / `running`;

@@ -4354,12 +4354,15 @@ class BoardVerbsMixin:
                 plan_ids = await loop.run_in_executor(
                     None, self._plan_dependency_ids_sync, card)
                 if plan_ids:
-                    linked, _detail = await self._board_call(
+                    linked, detail = await self._board_call(
                         "fill_dependencies_if_empty", card["id"], plan_ids)
                     if linked is not None:
                         card = linked
                         all_cards = [linked if c.get("id") == linked["id"]
                                      else c for c in all_cards]
+                    # Only a write is news; "already set" and "nothing to
+                    # fill" changed no row, so the board is not re-sent.
+                    if detail == "filled":
                         await self._publish_board()
             by_id = {c["id"]: c for c in all_cards if c.get("id")}
             # A prerequisite that left the board with its work unmerged is
@@ -11327,7 +11330,8 @@ class BoardVerbsMixin:
         path = str(card.get("worktree_path") or "")
         if not path or str(card.get("column_name") or "") != "done":
             return ""
-        if str(card.get("merge_state") or "") in merges.FIX_STATES:
+        if merges.fix_state(card.get("merge_state"), card.get("merge_note")) \
+                in merges.FIXABLE_STATES:
             # The card's own line says what to do (`merge_line`).
             return ""
         if str(card.get("link_state") or "") in ("live", "dispatching"):
@@ -12899,8 +12903,9 @@ class BoardVerbsMixin:
                                     open_ok=open_ok))
         if refusal:
             return refusal, card, root, branch, path
-        if fix and str(card.get("merge_state") or "") \
-                not in merges.FIX_STATES:
+        if fix and merges.fix_state(card.get("merge_state"),
+                                    card.get("merge_note")) \
+                not in merges.FIXABLE_STATES:
             return merges.FIX_NOT_NEEDED_REFUSAL, card, root, branch, path
         if not self.board_dispatch_enabled:
             return merges.DISPATCH_OFF_REFUSAL, card, root, branch, path
@@ -12943,12 +12948,14 @@ class BoardVerbsMixin:
             refusal = await self._merge_uncarry(path)
             if refusal:
                 return False, refusal
-            state = str(card.get("merge_state") or "")
+            state = merges.fix_state(card.get("merge_state"),
+                                     card.get("merge_note"))
             prompt = dispatch.merge_fix_prompt(
                 card, branch=branch, worktree=path, trunk=trunk, state=state,
                 detail=str(card.get("merge_note") or ""),
                 log=(merges.merge_log_path(root, cid)
-                     if state == "checks_failed" else ""))
+                     if state == "checks_failed" else ""),
+                main_checkout=root)
             roots = await loop.run_in_executor(None, self._known_project_roots)
             in_flight = [c for c in self._launch_inflight(
                 await self._board_call("cards") or [])
@@ -13873,12 +13880,17 @@ class BoardVerbsMixin:
         note = str(card.get("merge_note") or "")
         if state not in merges.STATES or not state or not note:
             return ""
-        if state in merges.FIX_STATES:
+        fixable = merges.fix_state(state, note)
+        if fixable in merges.FIXABLE_STATES:
             path = str(card.get("worktree_path") or "")
             at_work = self._merge_hold(cid) or bool(
                 path and self._session_inside(path))
-            note += (merges.HELPER_AT_WORK_SUFFIX if at_work
-                     else merges.PRESS_AGAIN_SUFFIX)
+            if at_work:
+                note += merges.HELPER_AT_WORK_SUFFIX
+            elif fixable == merges.SNAPSHOT_UNSAVED:
+                note += merges.PRESS_FIX_UNSAVED_SUFFIX
+            else:
+                note += merges.PRESS_AGAIN_SUFFIX
         return note
 
     def _decorate_merge(self, out: dict) -> None:
@@ -13887,7 +13899,8 @@ class BoardVerbsMixin:
         `merging` while the task runs), `merge_line`, `review_verdict` and
         `review_running`. `merge_note` and `review_tip` never ride."""
         cid = str(out.get("id") or "")
-        stored = str(out.get("merge_state") or "")
+        stored = merges.fix_state(out.get("merge_state"),
+                                  out.get("merge_note"))
         line = self._merge_line(out)
         out.pop("merge_note", None)
         out.pop("review_tip", None)
@@ -13898,6 +13911,10 @@ class BoardVerbsMixin:
             out["merge_state"] = merges.SNAPSHOT_QUEUED
         elif not stored:
             out.pop("merge_state", None)
+        elif stored == merges.SNAPSHOT_UNSAVED:
+            # Composed from the stored `blocked` and its note, so every
+            # surface can offer Fix without reading the words.
+            out["merge_state"] = stored
         if line:
             out["merge_line"] = line
         if not str(out.get("review_verdict") or ""):
@@ -13940,7 +13957,7 @@ class BoardVerbsMixin:
             out["review_merge_offered"] = offered and not waiting
         # A Fix helper at work on a stopped merge: the card says FIXING…
         # and offers neither Fix again nor a merge over the helper's head.
-        if stored in merges.FIX_STATES:
+        if stored in merges.FIXABLE_STATES:
             path = str(out.get("worktree_path") or "")
             if self._merge_hold(cid) or bool(path and self._session_inside(path)):
                 out["merge_fix_running"] = True
@@ -14090,10 +14107,11 @@ class BoardVerbsMixin:
             fresh: list = []
             for card in cards or ():
                 cid = str(card.get("id") or "")
+                state = merges.fix_state(card.get("merge_state"),
+                                         card.get("merge_note"))
                 if (not cid or cid in queued_ids
                         or str(card.get("column_name") or "") != "done"
-                        or str(card.get("merge_state") or "")
-                        not in merges.FIX_STATES):
+                        or state not in merges.FIXABLE_STATES):
                     continue
                 branch = str(card.get("worktree_branch") or "")
                 path = str(card.get("worktree_path") or "")
@@ -14108,8 +14126,7 @@ class BoardVerbsMixin:
                     continue
                 queued_ids.add(cid)
                 fresh.append({"id": cid, "root": root, "branch": branch,
-                              "kind": "fix",
-                              "state": str(card.get("merge_state") or "")})
+                              "kind": "fix", "state": state})
             if fresh:
                 self._merge_pending_queue = self._merge_pending_queue + fresh
         except Exception:
@@ -14182,7 +14199,8 @@ class BoardVerbsMixin:
                     continue
                 if item.get("kind") == "fix":
                     branch = str(item.get("branch") or "")
-                    if item.get("state") == "checks_failed":
+                    if item.get("state") in ("checks_failed",
+                                             merges.SNAPSHOT_UNSAVED):
                         # Failed checks leave the branch untouched, so the
                         # main line is usually inside it already: settled
                         # only once the branch gains a commit after the
@@ -14202,8 +14220,9 @@ class BoardVerbsMixin:
                     card = await self._board_call("get", cid)
                     if (not card
                             or str(card.get("column_name") or "") != "done"
-                            or str(card.get("merge_state") or "")
-                            not in merges.FIX_STATES):
+                            or merges.fix_state(card.get("merge_state"),
+                                                card.get("merge_note"))
+                            not in merges.FIXABLE_STATES):
                         continue
                     result = await self._board_call("record_merge", cid, "")
                     changed = changed or bool(result and result[0])
