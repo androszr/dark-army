@@ -34,31 +34,30 @@ concurrency:
 jobs:
   upload:
     name: Archive and upload to TestFlight
-    # macos-15 ships Xcode 16.4, and this app does not compile there: it
-    # relies on Swift 6.2's default MainActor isolation, so on 6.0 every
-    # UIKit touch and every `@Observable` store becomes a concurrency error. The runner image is a real dependency of the source,
-    # not a detail of the CI setup.
-    runs-on: macos-26
+    # `xcode-27` is GitHub's Xcode 27 image (macOS 27; Xcode 27.0 to 27.2 with
+    # the iOS 27 SDK and simulators). App Store Connect accepts only builds
+    # made with the iOS 27 SDK from April 2027, and the previous image
+    # generation stops at Xcode 26.6. The runner image is a real dependency of the source, not a detail
+    # of the CI setup; the step below refuses anything older than Xcode 27.
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
 
-      # Fail on the toolchain rather than on forty confusing concurrency
-      # errors five minutes later. An image can quietly change what its
-      # default Xcode is; this notices in one line and says what it wanted.
+      # Fail on the toolchain line rather than at upload time. An image can
+      # quietly change what its newest Xcode is; this notices in one line and
+      # says what it wanted: Xcode 27 or newer.
       - name: Demand a toolchain this app compiles on
         run: |
           set -euo pipefail
           newest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$newest"
           xcodebuild -version
-          swift_version=$(xcrun swift -version | sed -n 's/.*Swift version \([0-9][0-9.]*\).*/\1/p' | head -1)
-          echo "Swift $swift_version from $newest"
-          major=${swift_version%%.*}
-          minor=$(echo "$swift_version" | cut -d. -f2)
-          if [ "$major" -lt 6 ] || { [ "$major" -eq 6 ] && [ "${minor:-0}" -lt 2 ]; }; then
-            echo "::error::Need Swift 6.2+ (default MainActor isolation); this image's newest is $swift_version"
+          echo "Swift $(xcrun swift -version 2>/dev/null | sed -n 's/.*Swift version \([0-9][0-9.]*\).*/\1/p' | head -1) from $newest"
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ "${major:-0}" -lt 27 ]; then
+            echo "::error::Xcode 27 or newer is required (App Store Connect takes only iOS 27 SDK builds from April 2027); this image's newest is $(xcodebuild -version | head -1)"
             exit 1
           fi
 
