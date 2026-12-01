@@ -53,6 +53,38 @@ final class BoardSearchTests: XCTestCase {
         XCTAssertTrue(BoardSearch.placeholder.contains("summary"))
         XCTAssertTrue(BoardSearch.placeholder.contains("project"))
     }
+
+    // MARK: the line's NEEDS YOU and ATTENTION marks (`PhoneCardLine.marks`)
+
+    private func lineCard(_ fields: [String: Any]) -> BoardCard {
+        var json: [String: Any] = ["id": "c1", "column_name": "backlog"]
+        for (key, value) in fields { json[key] = value }
+        let data = try! JSONSerialization.data(withJSONObject: json)
+        return try! JSONDecoder().decode(BoardCard.self, from: data)
+    }
+
+
+    func testNeedsYouLeadsTheInProgressMarks() {
+        let working = lineCard(["link_state": "live", "column_name": "in_progress"])
+        XCTAssertEqual(PhoneCardLine.marks(working, bucket: "waiting"), ["NEEDS YOU"])
+        let check = lineCard(["link_state": "live", "column_name": "in_progress",
+                              "manual_check_due": true])
+        XCTAssertEqual(PhoneCardLine.marks(check, bucket: "waiting"),
+                       ["MANUAL CHECK", "NEEDS YOU"])
+        let done = lineCard(["column_name": "done", "link_state": "live",
+                             "closed_by": "s1"])
+        // The view hands a Done card an empty bucket (`sessionBucket`).
+        XCTAssertEqual(PhoneCardLine.marks(done, bucket: ""), ["REVIEW"])
+    }
+
+    func testAttentionFollowsTheMacsBit() {
+        let card = lineCard(["column_name": "in_progress",
+                             "run_health": ["attention": true]])
+        XCTAssertEqual(PhoneCardLine.marks(card, attention: true), ["ATTENTION"])
+        XCTAssertEqual(PhoneCardLine.marks(card), [])
+        XCTAssertEqual(PhoneCardLine.marks(card, bucket: "running", attention: true),
+                       ["ATTENTION", "WORKING"])
+    }
 }
 
 /// The Board tab scrolls without stalling: the state answer is read off the
@@ -249,16 +281,23 @@ final class BoardScrollTests: XCTestCase {
         XCTAssertEqual(PhoneCardLine.marks(lineCard([:])), [])
         let busy = lineCard(["manual_check_due": true, "dispatch_error": "no",
                              "link_state": "dispatching", "refine_state": "live",
-                             "queue_state": "queued", "dependency_line": "Waits on x"])
-        XCTAssertEqual(PhoneCardLine.marks(busy, leaving: true, noticed: true),
-                       ["DELETING", "MANUAL CHECK", "REFUSED", "STARTING",
+                             "queue_state": "queued", "dependency_line": "Waits on x",
+                             "run_health": ["class": "worrying", "attention": true]])
+        XCTAssertEqual(PhoneCardLine.marks(busy, leaving: true, noticed: true,
+                                           attention: true),
+                       ["DELETING", "MANUAL CHECK", "REFUSED", "ATTENTION", "STARTING",
                         "REFINING", "QUEUED", "WAITS"])
-        XCTAssertEqual(PhoneCardLine.marks(busy, noticed: true),
-                       ["MANUAL CHECK", "REFUSED", "NOTICE", "STARTING",
+        XCTAssertEqual(PhoneCardLine.marks(busy, noticed: true, attention: true),
+                       ["MANUAL CHECK", "REFUSED", "ATTENTION", "NOTICE", "STARTING",
                         "REFINING", "QUEUED", "WAITS"])
         XCTAssertEqual(PhoneCardLine.marks(lineCard(["link_state": "live",
-                                                     "column_name": "in_progress"])),
+                                                     "column_name": "in_progress"]),
+                                           bucket: "running"),
                        ["WORKING"])
+        // A live link with no fleet row is no mark: the Mac's rule.
+        XCTAssertEqual(PhoneCardLine.marks(lineCard(["link_state": "live",
+                                                     "column_name": "in_progress"])),
+                       [])
         // A Done card asserts nothing outstanding but a review.
         let done = lineCard(["column_name": "done", "link_state": "live",
                              "closed_by": "s1"])
