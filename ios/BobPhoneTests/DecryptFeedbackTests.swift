@@ -99,17 +99,19 @@ final class DecryptFeedbackTests: XCTestCase {
         let window = try window()
         window.rootViewController = navigation; window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await Task.sleep(for: .milliseconds(100))
+        // Appearance is asynchronous: a fixed 100 ms sleep failed on a loaded
+        // CI simulator on 1 Dec 2026, so each step is awaited until it lands.
+        try await settle { owner.state.surface != nil }
         let first = owner.state.surface
         XCTAssertNotNil(first)
         let detail = UIHostingController(rootView: Text("Detail").decryptSurface("detail")
             .environment(\.decryptFeedback, owner).environment(\.scenePhase, .active))
         navigation.pushViewController(detail, animated: false)
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle { owner.state.surface != nil && owner.state.surface != first }
         XCTAssertNotNil(owner.state.surface)
         XCTAssertNotEqual(owner.state.surface, first)
         navigation.popViewController(animated: false)
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle { owner.state.surface == first }
         XCTAssertEqual(owner.state.surface, first)
     }
     func testHostedTabVisibilityAndSceneCancellation() async throws {
@@ -125,16 +127,16 @@ final class DecryptFeedbackTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(owner.state.surface)
         host.rootView = page(active: true, phase: .active)
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle { owner.state.surface != nil }
         XCTAssertNotNil(owner.state.surface)
         host.rootView = page(active: true, phase: .inactive)
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle { owner.state.surface == nil }
         XCTAssertNil(owner.state.surface)
         host.rootView = page(active: true, phase: .active)
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle { owner.state.surface != nil }
         XCTAssertNotNil(owner.state.surface)
         host.rootView = page(active: false, phase: .active)
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle { owner.state.surface == nil }
         XCTAssertNil(owner.state.surface)
     }
 
