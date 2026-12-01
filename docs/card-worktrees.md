@@ -819,7 +819,7 @@ waits the same way with nothing to close. A transient Review & merge refusal wai
 `HELPER_AT_WORK_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
 and `review_running` where non-empty; the stored `merge_note` and `review_tip`
 never ride a snapshot. No git runs on the snapshot path. `_worktree_note`
-returns `""` while `merge_state` is `conflict` or `checks_failed`.
+returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` stop.
 
 **The Changes read** (`card_changes`, loopback `GET /api/card-changes?card=`
 and the sealed kind on both doors, `docs/sealed-reads-contract.md`) is on demand

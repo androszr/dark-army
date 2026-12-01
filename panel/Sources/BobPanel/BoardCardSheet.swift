@@ -759,7 +759,7 @@ struct BoardCardSheet: View {
             if !live.mergeLine.isEmpty {
                 Text(live.mergeLine)
                     .font(.system(size: 12))
-                    .foregroundStyle(["blocked", "conflict", "checks_failed"]
+                    .foregroundStyle(CardMerge.stopStates
                         .contains(live.mergeState) ? Theme.amber : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

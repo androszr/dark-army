@@ -210,7 +210,9 @@ stated in full, with its reasons, in the subject document named.
   the person asked for exactly that; releases go through
   `.claude/skills/releasing/SKILL.md`. The one exception: a run inside a
   card worktree commits to its own card branch, and still never pushes,
-  merges, tags, installs or releases (`docs/card-worktrees.md`). Never kill
+  merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
+  unsaved edits on main also commits those edits on main, once, at the
+  person's press. Never kill
   the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read

@@ -20,7 +20,7 @@ final class BoardMergeVerbTests: XCTestCase {
     /// MERGE is offered only on a Done card with a recorded branch, no
     /// hand-check due, and a merge state of nothing or a stop.
     func testOfferedTable() {
-        for state in ["", "blocked", "conflict", "checks_failed"] {
+        for state in ["", "blocked", "unsaved", "conflict", "checks_failed"] {
             XCTAssertTrue(CardMerge.offered(column: "done", branch: "card/x",
                                             mergeState: state, manualDue: false, daemonOffers: true), state)
         }
@@ -41,6 +41,13 @@ final class BoardMergeVerbTests: XCTestCase {
     func testFixIsOfferedOnlyWhereAMergeStopped() {
         XCTAssertTrue(CardMerge.fixOffered(mergeState: "conflict", daemonOffers: true))
         XCTAssertTrue(CardMerge.fixOffered(mergeState: "checks_failed", daemonOffers: true))
+        // Unsaved edits on main clash with the merge: Fix commits them and
+        // resolves on the card's branch.
+        XCTAssertTrue(CardMerge.fixOffered(mergeState: "unsaved", daemonOffers: true))
+        XCTAssertFalse(CardMerge.fixOffered(mergeState: "unsaved", daemonOffers: true,
+                                            fixRunning: true))
+        XCTAssertEqual(CardMerge.statusWord(mergeState: "unsaved"), "UNSAVED ON MAIN")
+        XCTAssertEqual(CardMerge.stopStates, ["blocked", "unsaved", "conflict", "checks_failed"])
         for state in ["", "blocked", "merging", "merged"] {
             XCTAssertFalse(CardMerge.fixOffered(mergeState: state, daemonOffers: true), state)
         }
