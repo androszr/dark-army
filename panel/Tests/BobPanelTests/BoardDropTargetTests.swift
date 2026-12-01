@@ -23,14 +23,14 @@ final class BoardDropTargetTests: XCTestCase {
     func testLateLeaveFromTheHeadingKeepsTheTilesTint() {
         let state = BoardState()
         state.noteHover(.heading(.backlog), hovering: true)
-        XCTAssertEqual(state.dropTarget?.row, .backlog)
+        XCTAssertEqual(state.drag.dropTarget?.row, .backlog)
         // Pointer crosses from the heading into the tiles; the enter lands
         // before the leave, as it commonly does.
         state.noteHover(.column(.backlog), hovering: true)
         state.noteHover(.heading(.backlog), hovering: false)
-        XCTAssertEqual(state.dropTarget, .column(.backlog),
+        XCTAssertEqual(state.drag.dropTarget, .column(.backlog),
                        "the heading's late leave must not clear the tiles' slot")
-        XCTAssertEqual(state.dropTarget?.row, .backlog)
+        XCTAssertEqual(state.drag.dropTarget?.row, .backlog)
     }
 
     @MainActor
@@ -39,7 +39,7 @@ final class BoardDropTargetTests: XCTestCase {
         state.noteHover(.column(.done), hovering: true)
         state.noteHover(.heading(.done), hovering: true)
         state.noteHover(.column(.done), hovering: false)
-        XCTAssertEqual(state.dropTarget, .heading(.done))
+        XCTAssertEqual(state.drag.dropTarget, .heading(.done))
     }
 
     @MainActor

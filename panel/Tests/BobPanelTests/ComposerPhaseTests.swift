@@ -116,7 +116,7 @@ final class ComposerPhaseTests: XCTestCase {
         var card = BoardCard()
         card.id = "c1"
         state.openEditor(card, client: DaemonClient())
-        XCTAssertTrue(state.draft.expanded)
+        XCTAssertTrue(state.editor.draft.expanded)
         XCTAssertNotEqual(state.saveHoldReason(preparing: false),
                           ComposerPhase.holdReason)
         XCTAssertEqual(state.saveHoldReason(preparing: false), "Name it first")

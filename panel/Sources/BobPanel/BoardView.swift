@@ -549,14 +549,16 @@ struct BoardView: View {
                     // only when a fold changed the stack's `.id` (23 Sep 2026).
                     Section {
                         BoardRowRedraw(state: state, feed: feed,
-                                       archive: doneArchive, refresh: refreshVisible) {
+                                       archive: doneArchive, rowDrag: state.drag.row(column),
+                                       refresh: refreshVisible) {
                             if !state.rowFolded(column) {
                                 rowTiles(column)
                             }
                         }
                     } header: {
                         BoardRowRedraw(state: state, feed: feed,
-                                       archive: doneArchive, refresh: refreshVisible) {
+                                       archive: doneArchive, rowDrag: state.drag.row(column),
+                                       refresh: refreshVisible) {
                             rowHeading(column)
                         }
                     }
@@ -645,7 +647,7 @@ struct BoardView: View {
         let displayedCount = counted.map(String.init) ?? "…"
         // The heading and the tiles are one row to the eye, so either
         // being the target lights both.
-        let targeted = state.dropTarget?.row == column
+        let targeted = state.drag.dropTarget?.row == column
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
                 // Rotated rather than swapped for a second glyph, so the
@@ -861,7 +863,7 @@ struct BoardView: View {
         // of them — where the drop visibly lands — never after the last card
         // of the whole column, which is off the screen.
         let tailBefore = held > 0 ? all[cards.count].id : ""
-        let targeted = state.dropTarget?.row == column
+        let targeted = state.drag.dropTarget?.row == column
         // The facts ride in the data, never only in the closure: the grid
         // skips content whose data is unchanged (`BoardTileItem`), and so
         // does `RowCardStack`, which is handed the same items for that
@@ -931,7 +933,7 @@ struct BoardView: View {
                                 handleDrop(ids, fallback: .card(card.id))
                                 return true
                             } isTargeted: { hovering in
-                                state.noteHover(.card(card.id), hovering: hovering)
+                                state.noteHover(.card(card.id), row: column, hovering: hovering)
                             }
                     }
                 }
@@ -1201,7 +1203,7 @@ struct BoardView: View {
     private func gapView(_ column: BoardColumn, beforeId: String,
                          axis: Axis) -> some View {
         let active: Bool = {
-            if case .gap(let col, let bid) = state.dropTarget {
+            if case .gap(let col, let bid) = state.drag.dropTarget {
                 return col == column && bid == beforeId
             }
             return false
@@ -1672,6 +1674,9 @@ struct BoardRowRedraw<Content: View>: View {
     @ObservedObject var state: BoardState
     @ObservedObject var feed: BoardFeed
     @ObservedObject var archive: DoneArchive
+    /// This row's slice of the drag hover: a hover step re-runs the row it
+    /// lands in (so the tile under the pointer gets fresh facts) and no other.
+    @ObservedObject var rowDrag: BoardRowDrag
     let refresh: () -> Void
     @ViewBuilder let content: () -> Content
 

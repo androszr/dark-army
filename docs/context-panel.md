@@ -438,6 +438,8 @@ search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
 
+**Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
+
 **The drop is the dispatch.** `.draggable(card.id)` on the card,
 `.dropDestination` on the row, and `BoardView.drop(_:into:)` resolves
 against the *current* snapshot: the payload is the **id**, not the card.

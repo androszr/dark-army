@@ -96,16 +96,16 @@ final class ModelChoiceTests: XCTestCase {
         let state = BoardState()
         state.openComposer(defaultProject: "proj", defaultRoot: "/tmp/proj",
                            offeredTools: ["codex"])
-        state.draft.title = "Try Sol"
-        state.draft.tool = "codex"
-        state.draft.model = "gpt-6-sol"
+        state.editor.draft.title = "Try Sol"
+        state.editor.draft.tool = "codex"
+        state.editor.draft.model = "gpt-6-sol"
         state.bankComposerDraft()
         CardDrafts.root = root // Force a fresh read of the banked file.
         let banked = try XCTUnwrap(CardDrafts.all().first)
         XCTAssertEqual(banked.model, "gpt-6-sol")
         state.resumeDraft(banked)
-        XCTAssertEqual(state.draft.model, "gpt-6-sol")
-        XCTAssertEqual(state.draft.tool, "codex")
+        XCTAssertEqual(state.editor.draft.model, "gpt-6-sol")
+        XCTAssertEqual(state.editor.draft.tool, "codex")
         state.closeEditor()
     }
 
