@@ -36,9 +36,11 @@ jobs:
     # skips the job instead of failing on a secret it was never given.
     if: github.repository == 'androszr/dark-army'
     environment: testflight
-    # macos-15 still ships the iOS 18 SDK. App Store Connect now refuses
-    # uploads not built with the iOS 26 SDK (Xcode 26).
-    runs-on: macos-26
+    # `xcode-27` is GitHub's Xcode 27 image. From April 2027 App Store
+    # Connect refuses uploads not built with the iOS 27 SDK, and the
+    # previous image stops at Xcode 26.6; the step below fails the job on
+    # anything older.
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
@@ -47,9 +49,26 @@ jobs:
       - name: Use the newest Xcode on the image
         run: |
           set -euo pipefail
-          newest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          # Beta and release-candidate Xcodes ride on the newest image only;
+          # a shipping build never takes one. `|| true` keeps a list that is
+          # all betas (grep drops every line) from ending the step under
+          # pipefail, so the empty-pick error below fires instead.
+          newest=$(ls -d /Applications/Xcode*.app | { grep -viE 'beta|_rc|release_candidate' || true; } | sort -V | tail -1)
+          if [ -z "$newest" ]; then
+            echo "::error::No release Xcode (beta and release candidates are skipped) under /Applications"
+            exit 1
+          fi
           sudo xcode-select -s "$newest"
           xcodebuild -version
+          if printf '%s\n' "$newest" "$(xcodebuild -version)" | grep -qiE 'beta|release candidate|_rc'; then
+            echo "::error::A beta or release-candidate Xcode is selected ($newest); a shipping build needs a release Xcode"
+            exit 1
+          fi
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ "${major:-0}" -lt 27 ]; then
+            echo "::error::Xcode 27 or newer is required (App Store Connect takes only iOS 27 SDK builds from April 2027); this image's newest is $(xcodebuild -version | head -1)"
+            exit 1
+          fi
 
       - name: Take the App Store Connect key
         env:

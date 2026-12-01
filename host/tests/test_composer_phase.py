@@ -162,19 +162,24 @@ def test_the_phone_form_draws_only_phase_one_before_the_gate():
         "PhoneProviderSwitch(",
     ):
         assert needle in before, needle
+    # The second phase lives in two sub-views declared after `body`, split
+    # so the type checker takes each in reasonable time on Xcode 27.
+    assert "phaseTwo" in after
+    phase_two = _code(_block(_read(PHONE_COMPOSER), "private var phaseTwo: some View"))
+    last = -1
     for needle in (
         "projectPicker",
         'field("title"',
         'field("summary"',
         'field("notes"',
         '"expected specialists"',
-        '"SAVE"',
+        "saveFooter",
     ):
-        assert needle in after, needle
-    notes = after.index('field("notes"')
-    specialists = after.index('"expected specialists"')
-    save = after.index('"SAVE"')
-    assert notes < specialists < save
+        assert needle in phase_two, needle
+        assert phase_two.index(needle) > last, needle
+        last = phase_two.index(needle)
+    footer = _code(_block(_read(PHONE_COMPOSER), "private var saveFooter: some View"))
+    assert '"SAVE"' in footer
 
 
 # --- drafts carry the flag; the daemon does not -------------------------------

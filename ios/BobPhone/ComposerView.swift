@@ -219,174 +219,7 @@ struct ComposerView: View {
                     }
                 }
                 if phaseTwoVisible {
-                if let words = ComposerPhase.caption(for: revealReason) {
-                    Text(words)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                projectPicker
-                if board.scoutSupported {
-                    kindControl
-                }
-                field("title", text: $title, hint: "one line naming the card",
-                      dictation: "composer.title")
-                field("summary", text: $summary, axis: .vertical,
-                      hint: "a sentence or two on what this is",
-                      multiline: true, dictation: "composer.summary")
-                if !board.modelOptions(for: tool).isEmpty {
-                    modelPicker
-                }
-                if !board.effortOptions(for: tool, model: model).isEmpty {
-                    effortPicker
-                }
-                field("notes", text: $prompt, axis: .vertical,
-                      hint: "what the assistant should do",
-                      multiline: true, dictation: "composer.notes")
-                if !Specialists.parse(workflow).isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("expected specialists")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
-                            .fixedSize(horizontal: false, vertical: true)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132),
-                                                     spacing: 8)],
-                                  alignment: .leading, spacing: 8) {
-                            ForEach(Specialists.parse(workflow), id: \.self) { stage in
-                                HStack(alignment: .top, spacing: 6) {
-                                    if Specialists.face(for: stage).isEmpty {
-                                        StageMark(name: stage, active: false)
-                                    } else {
-                                        PixelMark(character: Specialists.face(for: stage),
-                                                  state: .sleep, size: 22)
-                                    }
-                                    Text(stage)
-                                        .font(Theme.mono(11))
-                                        .foregroundStyle(Theme.phosphor)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Spacer(minLength: 0)
-                                }
-                            }
-                        }
-                    }
-                }
-                // The objective stays independent of the chosen delivery area.
-                if board.objectiveOnCreateSupported {
-                    field("who benefits", text: $beneficiary,
-                          hint: "who this work is for",
-                          dictation: "composer.beneficiary")
-                    field("intended benefit", text: $intendedBenefit,
-                          axis: .vertical,
-                          hint: "what good it should do for them",
-                          multiline: true, dictation: "composer.benefit")
-                    field("success criterion", text: $successCriterion,
-                          axis: .vertical,
-                          hint: "one sentence you could check",
-                          multiline: true, dictation: "composer.criterion")
-                }
-                // The importance number. **Absent, never inert** against an
-                // older Mac (the editor's rule): a number typed here is
-                // stored from the start and the Mac's scorer leaves the
-                // card alone. Not `field(...)`: that helper capitalises
-                // sentences and this is a number.
-                if board.areasSupported {
-                    Text("Area").font(Theme.mono(11)).foregroundStyle(Theme.faint)
-                    AreaGrid(selected: $area)
-                }
-                // The waits-on box, only against a Mac that takes the link
-                // and only once a project is chosen: the choices are that
-                // project's unfinished cards.
-                if board.dependenciesSupported, !projectRoot.isEmpty {
-                    Text("waits on").font(Theme.mono(11)).foregroundStyle(Theme.faint)
-                    ComposerDependencyPicker(selected: $blockedBy,
-                                             root: projectRoot, cards: board.cards)
-                }
-                if board.prioritySupported {
-                    Text("priority (0–100, empty for no opinion)")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                    TextField("", text: $draftPriority)
-                        .font(Theme.mono(13))
-                        .foregroundStyle(Theme.phosphorBright)
-                        .textFieldStyle(.plain)
-                        .keyboardType(.numberPad)
-                        // The number pad has no return key, so without a focus
-                        // binding the background tap has nothing to clear and
-                        // this is the one keyboard with no way down.
-                        .focused($focusedField, equals: "composer.priority")
-                        .hidesKeyboard(when: focusedField == "composer.priority")
-                        .padding(6)
-                        .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
-                        .accessibilityLabel("Priority, 0 to 100, empty for no opinion")
-                }
-                if !note.isEmpty {
-                    Text(note)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(.orange)
-                }
-                // A photo still on the wire is not yet a stored path, so
-                // both verbs are held until the batch lands — and the hold
-                // says so, because a button that is merely dim reads as a
-                // missing field rather than as a wait.
-                if uploading {
-                    Text("photos are still sending…")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                } else if staging {
-                    Text("photos are being saved on this phone…")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                }
-                DecryptButton(saving && !refinePressed ? "SAVING…" : "SAVE") {
-                    // An armed refine must not outlive a plain save.
-                    arm.disarm()
-                    Task { await save() }
-                }
-                .disabled(tool.isEmpty || saving || preparing || uploading || staging)
-                .buttonStyle(AlarmOutline())
-                // The same create with the Mac's Refine on the end of it.
-                // Absent while the Mac is out of reach: SAVE keeps banking
-                // the card, and the outbox carries no refine intent. A Mac
-                // that vanishes between this draw and the tap lands in
-                // `save`'s "Could not reach the Mac." branch, which banks
-                // the card without the flag — the person gets the card and
-                // not the refinement, and nothing is queued to refine later
-                // without a press. Absent too when Dark Army may not start
-                // sessions, like the board's own Refine.
-                // A scout has no plan to refine, so neither Save & Refine
-                // nor the start-when-planned tick — Start is its Prep verb.
-                if board.dispatchEnabled && !offline && kind != "scout" {
-                    DecryptButton(saveRefineLabel) {
-                        if arm.confirm(.refine, id: stagingId) {
-                            Task { await save(refine: true) }
-                        } else {
-                            arm.arm(.refine, id: stagingId)
-                        }
-                    }
-                    .disabled(tool.isEmpty || saving || preparing || uploading || staging)
-                    .buttonStyle(AlarmOutline())
-                    // Absent, never present and refused, against a Mac that
-                    // predates the column — the marker's own argument.
-                    if board.startWhenPlannedSupported {
-                        DecryptButton(startWhenPlanned
-                               ? "[x] START WHEN PLANNED"
-                               : "[ ] START WHEN PLANNED") {
-                            startWhenPlanned.toggle()
-                        }
-                        .buttonStyle(AlarmOutline())
-                        .accessibilityLabel(startWhenPlanned
-                            ? "Start the work when the plan lands, on. Press to turn off."
-                            : "Start the work when the plan lands, off. Press to turn on.")
-                    }
-                }
-                // Greyed is not an explanation: the card itself is not lost,
-                // which is the half a dim button never says. Outside the
-                // helper's switch, because Save is there either way.
-                if offline {
-                    Text("This card will be saved on your phone and sent to the board when the Mac is back in reach.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                }
+                    phaseTwo
                 }
             }
             .padding(.horizontal, 14)
@@ -423,6 +256,186 @@ struct ComposerView: View {
                     .accessibilityHidden(true)
             )
         })
+    }
+
+    /// The second phase of the form, split out of `body` so the type
+    /// checker takes each part in reasonable time on Xcode 27.
+    @ViewBuilder private var phaseTwo: some View {
+        if let words = ComposerPhase.caption(for: revealReason) {
+            Text(words)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        projectPicker
+        if board.scoutSupported {
+            kindControl
+        }
+        field("title", text: $title, hint: "one line naming the card",
+              dictation: "composer.title")
+        field("summary", text: $summary, axis: .vertical,
+              hint: "a sentence or two on what this is",
+              multiline: true, dictation: "composer.summary")
+        if !board.modelOptions(for: tool).isEmpty {
+            modelPicker
+        }
+        if !board.effortOptions(for: tool, model: model).isEmpty {
+            effortPicker
+        }
+        field("notes", text: $prompt, axis: .vertical,
+              hint: "what the assistant should do",
+              multiline: true, dictation: "composer.notes")
+        if !Specialists.parse(workflow).isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("expected specialists")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132),
+                                             spacing: 8)],
+                          alignment: .leading, spacing: 8) {
+                    ForEach(Specialists.parse(workflow), id: \.self) { stage in
+                        HStack(alignment: .top, spacing: 6) {
+                            if Specialists.face(for: stage).isEmpty {
+                                StageMark(name: stage, active: false)
+                            } else {
+                                PixelMark(character: Specialists.face(for: stage),
+                                          state: .sleep, size: 22)
+                            }
+                            Text(stage)
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.phosphor)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+            }
+        }
+        // The objective stays independent of the chosen delivery area.
+        if board.objectiveOnCreateSupported {
+            field("who benefits", text: $beneficiary,
+                  hint: "who this work is for",
+                  dictation: "composer.beneficiary")
+            field("intended benefit", text: $intendedBenefit,
+                  axis: .vertical,
+                  hint: "what good it should do for them",
+                  multiline: true, dictation: "composer.benefit")
+            field("success criterion", text: $successCriterion,
+                  axis: .vertical,
+                  hint: "one sentence you could check",
+                  multiline: true, dictation: "composer.criterion")
+        }
+        // The importance number. **Absent, never inert** against an
+        // older Mac (the editor's rule): a number typed here is
+        // stored from the start and the Mac's scorer leaves the
+        // card alone. Not `field(...)`: that helper capitalises
+        // sentences and this is a number.
+        if board.areasSupported {
+            Text("Area").font(Theme.mono(11)).foregroundStyle(Theme.faint)
+            AreaGrid(selected: $area)
+        }
+        // The waits-on box, only against a Mac that takes the link
+        // and only once a project is chosen: the choices are that
+        // project's unfinished cards.
+        if board.dependenciesSupported, !projectRoot.isEmpty {
+            Text("waits on").font(Theme.mono(11)).foregroundStyle(Theme.faint)
+            ComposerDependencyPicker(selected: $blockedBy,
+                                     root: projectRoot, cards: board.cards)
+        }
+        if board.prioritySupported {
+            Text("priority (0–100, empty for no opinion)")
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.faint)
+            TextField("", text: $draftPriority)
+                .font(Theme.mono(13))
+                .foregroundStyle(Theme.phosphorBright)
+                .textFieldStyle(.plain)
+                .keyboardType(.numberPad)
+                // The number pad has no return key, so without a focus
+                // binding the background tap has nothing to clear and
+                // this is the one keyboard with no way down.
+                .focused($focusedField, equals: "composer.priority")
+                .hidesKeyboard(when: focusedField == "composer.priority")
+                .padding(6)
+                .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                .accessibilityLabel("Priority, 0 to 100, empty for no opinion")
+        }
+        if !note.isEmpty {
+            Text(note)
+                .font(Theme.mono(12))
+                .foregroundStyle(.orange)
+        }
+        saveFooter
+    }
+
+    /// The save buttons and the holds that explain them, split out of
+    /// `phaseTwo` so the type checker takes each part in reasonable time
+    /// on Xcode 27.
+    @ViewBuilder private var saveFooter: some View {
+        // A photo still on the wire is not yet a stored path, so
+        // both verbs are held until the batch lands — and the hold
+        // says so, because a button that is merely dim reads as a
+        // missing field rather than as a wait.
+        if uploading {
+            Text("photos are still sending…")
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.faint)
+        } else if staging {
+            Text("photos are being saved on this phone…")
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.faint)
+        }
+        DecryptButton(saving && !refinePressed ? "SAVING…" : "SAVE") {
+            // An armed refine must not outlive a plain save.
+            arm.disarm()
+            Task { await save() }
+        }
+        .disabled(tool.isEmpty || saving || preparing || uploading || staging)
+        .buttonStyle(AlarmOutline())
+        // The same create with the Mac's Refine on the end of it.
+        // Absent while the Mac is out of reach: SAVE keeps banking
+        // the card, and the outbox carries no refine intent. A Mac
+        // that vanishes between this draw and the tap lands in
+        // `save`'s "Could not reach the Mac." branch, which banks
+        // the card without the flag — the person gets the card and
+        // not the refinement, and nothing is queued to refine later
+        // without a press. Absent too when Dark Army may not start
+        // sessions, like the board's own Refine.
+        // A scout has no plan to refine, so neither Save & Refine
+        // nor the start-when-planned tick — Start is its Prep verb.
+        if board.dispatchEnabled && !offline && kind != "scout" {
+            DecryptButton(saveRefineLabel) {
+                if arm.confirm(.refine, id: stagingId) {
+                    Task { await save(refine: true) }
+                } else {
+                    arm.arm(.refine, id: stagingId)
+                }
+            }
+            .disabled(tool.isEmpty || saving || preparing || uploading || staging)
+            .buttonStyle(AlarmOutline())
+            // Absent, never present and refused, against a Mac that
+            // predates the column — the marker's own argument.
+            if board.startWhenPlannedSupported {
+                DecryptButton(startWhenPlanned
+                       ? "[x] START WHEN PLANNED"
+                       : "[ ] START WHEN PLANNED") {
+                    startWhenPlanned.toggle()
+                }
+                .buttonStyle(AlarmOutline())
+                .accessibilityLabel(startWhenPlanned
+                    ? "Start the work when the plan lands, on. Press to turn off."
+                    : "Start the work when the plan lands, off. Press to turn on.")
+            }
+        }
+        // Greyed is not an explanation: the card itself is not lost,
+        // which is the half a dim button never says. Outside the
+        // helper's switch, because Save is there either way.
+        if offline {
+            Text("This card will be saved on your phone and sent to the board when the Mac is back in reach.")
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.faint)
+        }
     }
 
     /// The form's modifiers, applied outside `body`: the form and this
