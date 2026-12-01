@@ -225,7 +225,7 @@ def test_the_phone_board_is_four_foldable_rows_in_one_scroll():
     assert "BoardRowFold.decode(joined: rowFlipsJoined)" in code
     assert "BoardRowFold.drawnFolded(item.id, flipped: rowFlips," in code
     assert "private func rowHeading(for item:" in code
-    assert "private func rowBody(for id: String)" in code
+    assert "private func rowBody(for id: String," in code
     for gone in ("chipStrip", "private var heading", "private func page(for id"):
         assert gone not in code, gone
     # The whole file carries no cap now that the chip strip is gone.

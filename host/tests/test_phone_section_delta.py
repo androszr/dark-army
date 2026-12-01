@@ -160,10 +160,10 @@ def test_the_digests_are_stored_after_the_assignment():
 def test_the_floor_and_the_held_picture_move_only_on_a_whole_answer():
     apply = _code(_block(_read(CLIENT), "private func applyState("))
     assert apply.count("lastFullState = Date()") == 1
-    floor = _block(apply, "if answer.sectionsUnchanged.isEmpty {")
+    floor = _block(apply, "if answer.sectionsUnchanged.isEmpty && !wasDelta {")
     assert "lastFullState = Date()" in floor
     guarded = _block(apply, "if !backgroundRun {")
-    remember = _block(guarded, "if answer.sectionsUnchanged.isEmpty {")
+    remember = _block(guarded, "if answer.sectionsUnchanged.isEmpty && !wasDelta {")
     assert "heldPicture.remember(" in remember
 
 
@@ -175,9 +175,11 @@ def test_the_sections_ride_only_beside_the_digest():
     only when the phone holds a section digest at all."""
     body = _code(_block(_read(CLIENT), "private func stateRequestBody()"))
     assert body.count('"sections"') == 1
+    # The delta opt-in rides only beside `sections`, in the same return.
+    assert body.count('"cards"') == 1
     quoting = body[body.rindex("return "):]
     assert '"digest"' in quoting
-    assert '"sections": heldSectionDigests' in quoting
+    assert '"sections": heldSectionDigests, "cards": "delta"' in quoting
     assert "heldSectionDigests.isEmpty ? [:]" in quoting
     # Never on the floor's whole-picture answer.
     floor = body[body.index("guard "):body.index("}")]
@@ -246,3 +248,51 @@ def test_the_socket_lane_push_quotes_no_sections():
     push = text[start:end]
     assert '"digest"' in push
     assert '"sections"' not in push
+
+
+# --- the board as a per-card delta ---------------------------------------------
+
+
+def test_the_board_delta_is_merged_before_the_wire_copy_and_the_assignment():
+    """The empty-snapshot trap, a third time: a partial board on screen is
+    `Receipts.landed` / `Outbox.alreadyLanded` / `CardCacheStore` reading a
+    list with only the changed cards."""
+    apply = _code(_block(_read(CLIENT), "private func applyState("))
+    merge = apply.index("BoardCardDelta.merge(")
+    assert apply.index("for name in answer.sectionsUnchanged") < merge
+    assert merge < apply.index("heldWire = decoded") < apply.index("snapshot = decoded")
+    # Merged against the wire copy, never the screen's board.
+    assert "held: heldWire.board.cards" in apply
+    assert "snapshot.board.cards" not in apply[merge:apply.index("heldWire = decoded")]
+
+
+def test_the_delta_marker_is_cleared_before_the_screen_sees_the_board():
+    apply = _code(_block(_read(CLIENT), "private func applyState("))
+    assert apply.index("decoded.board.cardsDelta = false") \
+        < apply.index("heldWire = decoded") < apply.index("snapshot = decoded")
+    assert "decoded.board.cardOrder = []" in apply
+
+
+def test_a_stale_id_or_no_wire_copy_takes_the_mismatch_rule():
+    apply = _code(_block(_read(CLIENT), "private func applyState("))
+    guard = apply[apply.index("BoardCardDelta.merge("):apply.index("wasDelta = true")]
+    assert "merged.missing.isEmpty" in guard
+    assert "heldWire.generatedAt != 0" in guard
+    for dropped in ('heldStateDigest = ""', "heldSectionDigests = [:]",
+                    "heldWire = Snapshot()", "lastFullState = nil",
+                    "return .unchanged"):
+        assert dropped in guard, dropped
+
+
+def test_a_delta_board_is_not_a_whole_picture():
+    apply = _code(_block(_read(CLIENT), "private func applyState("))
+    assert apply.count("!wasDelta") == 2  # the floor and the held picture
+
+
+def test_the_board_carries_the_two_delta_keys_tolerantly():
+    models = _code(_read(MODELS))
+    board = _block(models, "struct Board: Decodable")
+    assert 'case cardsDelta = "cards_delta"' in board
+    assert 'case cardOrder = "card_order"' in board
+    assert "cardsDelta = c.value(.cardsDelta, false)" in board
+    assert "cardOrder = c.value(.cardOrder, [])" in board

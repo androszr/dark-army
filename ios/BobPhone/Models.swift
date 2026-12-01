@@ -1839,6 +1839,14 @@ struct Board: Decodable {
     /// every clear after any finished card was edited. Empty from an older
     /// Mac, which withholds nothing and so never asks for a refetch.
     var doneViewToken = ""
+    /// A board the Mac sent as a per-card delta (`cards_delta`): `cards` then
+    /// holds only the cards that moved and `cardOrder` names every card of
+    /// the board in the Mac's own order. A present key; absent from an older
+    /// Mac, which decodes false. `PhoneClient.applyState` merges it
+    /// (`BoardCardDelta`) before anything reads the board, then clears both,
+    /// so no screen ever sees a partial list.
+    var cardsDelta = false
+    var cardOrder: [String] = []
 
     /// Store-wide, unlike the bounded Done preview in `cards`.
     var doneCount: Int { max(0, counts["done"] ?? 0) }
@@ -1907,6 +1915,8 @@ struct Board: Decodable {
         case ownTerminalSpawnSupported = "own_terminal_spawn_supported"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
+        case cardsDelta = "cards_delta"
+        case cardOrder = "card_order"
     }
 
     init(from decoder: Decoder) throws {
@@ -1977,6 +1987,8 @@ struct Board: Decodable {
         ownTerminalSpawnSupported = c.value(.ownTerminalSpawnSupported, false)
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
+        cardsDelta = c.value(.cardsDelta, false)
+        cardOrder = c.value(.cardOrder, [])
     }
 
     init() {}
@@ -3243,7 +3255,7 @@ struct RunHealth: Decodable, Equatable {
     init() {}
 }
 
-struct UsageBar: Decodable, Identifiable {
+struct UsageBar: Decodable, Identifiable, Equatable {
     /// The title is part of the identity because `kind` is not unique. Every
     /// per-model weekly window is `weekly_scoped` — only the title varies — so
     /// two of them collide on a two-part id, and a `ForEach(id: \.id)` over a
@@ -3361,13 +3373,13 @@ struct UsageReport: Decodable {
     }
 }
 
-struct UsageAttribution: Decodable {
+struct UsageAttribution: Decodable, Equatable {
     var available = false
     var models: [ModelShare] = []
     // nil means an older daemon; a present empty array is authoritative.
     var providers: [ProviderShare]?
 
-    struct ModelShare: Decodable, Identifiable {
+    struct ModelShare: Decodable, Identifiable, Equatable {
         var model = ""
         var pct: Double?
         var id: String { model }
@@ -3381,7 +3393,7 @@ struct UsageAttribution: Decodable {
         }
     }
 
-    struct ProviderShare: Decodable, Identifiable {
+    struct ProviderShare: Decodable, Identifiable, Equatable {
         var provider = ""
         var available = false
         var reason = ""

@@ -201,7 +201,7 @@ home and away gained this once rather than twice, and `state` is still a
 *read* on neither action tuple. Every full answer carries
 `state_digest`; a phone may quote it back as `digest`, and when the
 Mac's own picture still fingerprints the same the reply is
-`{"unchanged": true, ...}` — under 200 bytes against ~80 KB. The digest
+`{"unchanged": true, ...}` — under 200 bytes against the picture (~780 KB with a large board, the board alone a measured median of ~776 KB; the budget below caps it). The digest
 is a **cache validator, never a credential**: the frame is already
 authenticated by the seal, so a plain `==` is right and
 `hmac.compare_digest` would be cargo cult, and a digest of the wrong
@@ -260,6 +260,29 @@ phone gets the whole picture plus one key it ignores; a newer phone
 talking to an older Mac receives no `section_digests` and so quotes
 nothing. Pinned by `test_unchanged_state.py` and
 `test_phone_section_delta.py`.
+**The board rides as a per-card delta (14 Nov 2026).** The board is the
+largest section (a measured median of ~776 KB embedded,
+`tools/phone_board_measure.py`). A phone that can merge a partial board
+adds `"cards": "delta"` beside `sections` (never alone). When the board
+changed, the quoted `sections.board` is a version the Mac still remembers
+and the cards can be keyed, the board comes back with `cards` holding only
+the cards whose clock-stripped news moved, `card_order` naming every id in
+the Mac's order and `cards_delta: true` - the panel's `?cards=delta` shape
+(`CARDS_DELTA_KEY`, `CARD_ORDER_KEY`), the other board keys whole. The
+memory is a Mac-wide, memory-only ring of the last `PHONE_BOARD_VERSIONS`
+(8) boards, keyed on the board digest the phone already quotes
+(`ApiServer._phone_boards`, per-card SHA-256s): no per-phone state, no
+upstream bytes, and a pure function of the digest, so a forged quote yields
+at worst a whole board. Every full board fingerprinted in `_state_answer`
+feeds it; the relay socket push stays whole and sends no `cards`. The whole
+board comes when `cards` is absent (older phones quote `sections` and
+cannot merge), the quote is not in the ring, after a restart, or when a card
+id is missing or repeated; an older Mac ignores the key. The short line,
+`sections_unchanged`, the digests, `_POLL_ECHO_FIELDS` and
+`_CLOCK_FIELDS` are as before, `_board_within_budget` runs first, and
+nothing new rides the picture but ids and a bool. Pinned by
+`test_phone_board_delta.py` (sixty cards, one moves: under a tenth of the
+bytes), `test_unchanged_state.py` and `test_phone_section_delta.py`.
 **The phone's picture is budgeted, because a frame the phone cannot open is
 a check-in that fails without a word.** The phone refuses a frame that
 inflates to `RELAY_FRAME_MAX_BYTES` or more, and the reply embeds the picture

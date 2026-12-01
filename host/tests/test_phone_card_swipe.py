@@ -346,7 +346,7 @@ def test_the_swipe_is_wired_to_the_card_screens_presses():
     assert ".highPriorityGesture(" not in board
     assert ".confirmationDialog(" not in board
     assert "role: .destructive" not in board
-    link = board.split("    private func cardLink(_ card: BoardCard)", 1)[1].split(
+    link = board.split("    private func cardLink(_ card: BoardCard,", 1)[1].split(
         "    // MARK:", 1)[0]
     assert link.count(".accessibilityActions {") == 1
     primary = board.split("    private func swipePrimary(for", 1)[1].split("\n    }\n", 1)[0]
