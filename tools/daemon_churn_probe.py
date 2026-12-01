@@ -14,6 +14,7 @@ sends no signal to anything and writes nothing under `~/.dark-army`.
 
     python3 tools/daemon_churn_probe.py              # 60s window
     python3 tools/daemon_churn_probe.py --seconds 30
+    python3 tools/daemon_churn_probe.py --threads    # plus one line per thread
 """
 from __future__ import annotations
 
@@ -86,6 +87,44 @@ def parse_top(output: str, pid: int) -> list[tuple[float, float]]:
     return samples[1:]
 
 
+_TIME = re.compile(r"\b(?:(\d+):)?(\d+):(\d\d(?:\.\d+)?)\b")
+
+
+def _seconds(match: "re.Match[str]") -> float:
+    hours, minutes, seconds = match.groups()
+    return int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def parse_ps_threads(text: str) -> list[tuple[str, float]]:
+    """`ps -M -p <pid>` as `(label, cpu seconds)` per thread.
+
+    The header row is skipped; the first row carries the command and is the
+    main thread (`main`), the rest are `t1`, `t2`, … in `ps`'s order. A
+    row's seconds are its first two `m:ss.cc` columns, STIME plus UTIME."""
+    rows = []
+    for line in text.splitlines()[1:]:
+        times = [_seconds(m) for m in _TIME.finditer(line)][:2]
+        if len(times) == 2:
+            rows.append(sum(times))
+    return [("main" if i == 0 else f"t{i}", secs) for i, secs in enumerate(rows)]
+
+
+def thread_deltas(before: list[tuple[str, float]],
+                  after: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """Seconds each thread used between two readings, largest first. A thread
+    present only in the second reading starts from zero; one that vanished is
+    dropped; a difference is never negative."""
+    start = dict(before)
+    deltas = [(label, max(0.0, secs - start.get(label, 0.0))) for label, secs in after]
+    return sorted(deltas, key=lambda item: -item[1])
+
+
+def _ps_threads(pid: int) -> list[tuple[str, float]]:
+    done = subprocess.run(["ps", "-M", "-p", str(pid)], capture_output=True,
+                          text=True, timeout=10.0, check=False)
+    return parse_ps_threads(done.stdout)
+
+
 def _wal_mtime() -> int | None:
     try:
         return WAL_PATH.stat().st_mtime_ns
@@ -106,7 +145,8 @@ def live_sessions() -> str:
     return str(sum(len(agents.get(b) or []) for b in LIVE_BUCKETS))
 
 
-def measure(pid: int, seconds: int) -> str:
+def measure(pid: int, seconds: int, threads: bool = False) -> str:
+    before = _safe_threads(pid) if threads else []
     count = max(1, seconds // SAMPLE_SECONDS)
     top = subprocess.Popen(
         ["top", "-l", str(count + 1), "-s", str(SAMPLE_SECONDS), "-c", "d",
@@ -128,13 +168,25 @@ def measure(pid: int, seconds: int) -> str:
     cpus = [cpu for cpu, _ in samples]
     csw_rate = sum(csw for _, csw in samples) / (len(samples) * SAMPLE_SECONDS)
     per_minute = rewrites * 60.0 / elapsed
-    return (f"daemon pid {pid}: cpu avg {sum(cpus) / len(cpus):.1f}% "
+    line = (f"daemon pid {pid}: cpu avg {sum(cpus) / len(cpus):.1f}% "
             f"({min(cpus):.1f}–{max(cpus):.1f}), csw/s avg {csw_rate:.0f}, "
             f"wal rewrites {per_minute:.0f}/min, sessions live {live_sessions()}")
+    if not threads:
+        return line
+    rows = thread_deltas(before, _safe_threads(pid))
+    return "\n".join([line] + [f"  {label:<5} {secs:.1f}s" for label, secs in rows])
+
+
+def _safe_threads(pid: int) -> list[tuple[str, float]]:
+    try:
+        return _ps_threads(pid)
+    except (OSError, subprocess.SubprocessError):
+        return []
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        usage="daemon_churn_probe.py [options]",
         description="Measure Dark Army's background service: CPU, context "
                     "switches and board database rewrites over a window. "
                     "Read-only; never signals or installs anything.")
@@ -143,6 +195,10 @@ def main(argv: list[str] | None = None) -> int:
                              "(default 60)" % SAMPLE_SECONDS)
     parser.add_argument("--pid", type=int, default=None,
                         help="measure this process instead of looking it up")
+    parser.add_argument("--threads", action="store_true",
+                        help="after the summary line, print one line per "
+                             "thread: its CPU-seconds over the window "
+                             "(ps -M, read twice, differenced)")
     args = parser.parse_args(argv)
     if args.seconds < SAMPLE_SECONDS:
         parser.error(f"--seconds must be at least {SAMPLE_SECONDS}")
@@ -153,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     if not _lines(["ps", "-p", str(pid), "-o", "pid="]):
         print(f"daemon_churn_probe: no process {pid}", file=sys.stderr)
         return 2
-    print(measure(pid, args.seconds))
+    print(measure(pid, args.seconds, args.threads))
     return 0
 
 
