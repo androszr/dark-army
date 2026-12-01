@@ -66,7 +66,7 @@ cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider
 
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
 `xcodebuild test` on a simulator: `BobPhoneTests` and `BobPhoneWidgetTests`,
-`macos-26` for `testflight.yml` SDK parity. It runs only for `ios/**` or workflow
+on GitHub's `xcode-27` image like `testflight.yml` for SDK parity; both refuse an Xcode below 27 after `xcode-select`. It runs only for `ios/**` or workflow
 changes. The unconditional syntax floor is
 `test_phone_offline_and_receipts.test_every_phone_source_parses`:
 `xcrun swiftc -parse` over all `ios/` Swift sources (~4s).

@@ -71,9 +71,29 @@ def test_the_gate_and_the_phone_job_both_exist():
 
 
 def test_the_phone_job_runs_on_the_sdk_the_archive_ships_from():
-    # macos-15 still ships the iOS 18 SDK; a gate green against a different
-    # SDK than the shipped binary can pass while TestFlight fails.
-    assert "runs-on: macos-26" in _job("phone")
+    # App Store Connect takes only iOS 27 SDK builds from April 2027, and a
+    # gate green against a different SDK than the shipped binary can pass
+    # while TestFlight fails; `macos-26` stops at Xcode 26.6.
+    assert "runs-on: xcode-27" in _job("phone")
+
+
+def test_both_phone_workflows_demand_xcode_27():
+    testflight = (REPO_ROOT / ".github/workflows/testflight.yml").read_text()
+    for name, text in (("tests.yml phone", _job("phone")),
+                       ("testflight.yml", testflight)):
+        assert "runs-on: xcode-27" in text, name
+        assert "macos-26" not in text, name
+        assert "iOS 26 SDK" not in text, name
+        assert "-lt 27" in text, name
+        step = text[text.index("Use the newest Xcode on the image"):]
+        step = step[:step.index("\n      - name:", 10)]
+        assert "-lt 27" in step and "::error::" in step, name
+        # No beta or release candidate: dropped from the pick and refused
+        # after the selection.
+        assert "grep -viE 'beta|_rc" in step, name
+        assert "|| true" in step, name
+        assert "grep -qiE 'beta|release candidate" in step, name
+        assert step.count("::error::") >= 3, name
 
 
 def test_the_phone_job_actually_runs_the_tests():
