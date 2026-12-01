@@ -244,10 +244,13 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     assert "CommRules.isMissionRow(" in body
     assert "missionSessionId: mission" in body
     assert "snapshot.mission.sessionId" in body
-    # The needs-you chip reads the same filtered rows, not the raw bucket.
-    start = text.index("private var waitingProjects: Set<String> {")
-    body = text[start:text.index("\n    }", start)]
-    assert "allRows" in body and "snapshot.agents.waiting" not in body
+    # The chips' waiting counts and working dots drop Mission Control's
+    # rows the same way, on every tab (`ProjectChipFacts.live`).
+    start = text.index("static func live(_ agents: Agents")
+    body = text[start:text.index("\n    }\n", start)]
+    assert "CommRules.isMissionRow(" in body
+    assert "missionSessionId: mission" in body
+    assert "live: snapshot.projectChipFacts" in text
 
 
 PANEL_VIEW = REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift"

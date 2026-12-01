@@ -301,6 +301,7 @@ struct BoardView: View {
         PhoneProjectStrip(names: projects, active: activeProject,
                           total: openProjects.count,
                           counts: BoardProjects.counts(openProjects),
+                          live: client.snapshot.projectChipFacts,
                           noun: (one: "open card", many: "open cards")) { project = $0 }
     }
 

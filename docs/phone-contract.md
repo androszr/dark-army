@@ -312,6 +312,15 @@ phone's write-back forgets it as a choice; the Mac still draws a stale tick
 so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).
 
+**The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
+Fleet, Board and Worktrees alike (`ProjectChipFacts`, `FleetView.swift`): a
+**red count** of sessions waiting on a person and a **phosphor dot** while one
+works, both from `Snapshot.projectChipFacts` with Mission Control's rows
+dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
+whatever that tab counts. The chip already shown, tapped again, is ALL — the
+rail's second press. Each tab still keeps its own stored choice
+(`test_phone_board_project_filter.py`, `ProjectChipFactsTests`).
+
 ## The Board tab draws one line per card
 
 Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in

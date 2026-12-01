@@ -108,6 +108,7 @@ struct WorktreesView: View {
         PhoneProjectStrip(names: projects, active: activeProject,
                           total: allRows.count,
                           counts: WorktreeRows.counts(allRows.map(\.project)),
+                          live: client.snapshot.projectChipFacts,
                           noun: (one: "worktree", many: "worktrees")) {
             project = $0
             ticked = []
