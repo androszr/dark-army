@@ -424,6 +424,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `c9f6912ee3d4` | SwiftPM builds only the panel.** `test | `docs/context-development.md` (the phone job moved to the Xcode 27 runner, 1 Dec 2026) | 46 → 58 |
 | `87a6fa8164e0` | The gate lives inside `_dispatch_card_locked` | `docs/context-board.md` (card dependencies, 24 Sep 2026) | 84 → 74 |
 | `4a16e136909b` | Three rules in the API layer (`Models.swift` — envelope and fleet | `docs/context-panel.md` (the flag count dropped, 3 Oct 2026: the *split transport contract* plan) | 127 → 126 |
+| `602f3af9a2c4` | The inbox routes; it does not answer | `docs/context-panel.md` (the phone's Needs you row answers a permission ask, 14 Nov 2026) | 209 → 233 |
 
 | Old section | Paragraphs | Where they are now |
 |---|---:|---|

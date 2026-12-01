@@ -738,9 +738,9 @@ def test_inbox_ack_is_a_chosen_phone_verb_and_swipe_exists():
 
 
 def test_sheets_and_action_boundary():
-    """The tab routes and does not answer: no answer box, no verdict, no
-    board verb and no delete on the list. Every one of those lives on the
-    screen a row opens."""
+    """The tab routes and answers one thing, a permission ask: no answer box,
+    no board verb and no delete on the list. Those live on the screen a row
+    opens."""
     needs = NEEDS.read_text()
     assert "PhoneInboxRoute.open" in needs
     assert "sheets.show(.catchUp())" not in needs
@@ -748,8 +748,9 @@ def test_sheets_and_action_boundary():
     assert "AnswerBox(" not in needs
     assert "PhoneProcessRow" not in needs
     assert "PhoneBoardCard" not in needs
-    for verb in ("Allow", "Deny", "permission_verdict", "pressPermission",
-                 "boardUpdate", "boardReset", "boardDelete", "boardManualClear",
+    assert "PhoneInboxVerdict.offered" in needs
+    assert "pressPermission" not in needs
+    for verb in ("boardUpdate", "boardReset", "boardDelete", "boardManualClear",
                  "boardReview", "PhoneActions.dismiss"):
         assert verb not in needs, verb
     assert needs.count("PhoneActions.inboxAck") == 2
