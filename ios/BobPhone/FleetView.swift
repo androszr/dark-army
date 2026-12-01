@@ -31,6 +31,68 @@ enum FleetProjects {
     }
 }
 
+/// What every chip on the shared strip says about its project, ported from
+/// the Mac's project rail (1 Dec 2026): a **red count** of sessions waiting
+/// on a person and a **phosphor dot** while a session works — on Fleet,
+/// Board and Worktrees alike, so the strip reads the same on every tab —
+/// and the rail's second press: the project already shown, pressed again,
+/// is ALL.
+///
+/// Pure, and kept in this file for `FleetProjects`' reason. Mission
+/// Control's sessions are nobody's project work (`CommRules.isMissionRow`),
+/// so they never count.
+enum ProjectChipFacts {
+    struct Live: Equatable {
+        /// Waiting sessions per project, one entry per session.
+        var waiting: [String: Int] = [:]
+        /// Projects with at least one session at work.
+        var working: Set<String> = []
+    }
+
+    /// The live facts from the snapshot's buckets, Mission Control's rows
+    /// dropped, rows with no project dropped.
+    static func live(_ agents: Agents, mission: String, tabs: [String]) -> Live {
+        func keep(_ agent: Agent) -> Bool {
+            !agent.project.isEmpty
+                && !CommRules.isMissionRow(sessionId: agent.sessionId,
+                                           originBy: agent.originBy,
+                                           missionSessionId: mission,
+                                           tabSessionIds: tabs)
+        }
+        var out = Live()
+        for agent in agents.waiting where keep(agent) {
+            out.waiting[agent.project, default: 0] += 1
+        }
+        for agent in agents.running where keep(agent) {
+            out.working.insert(agent.project)
+        }
+        return out
+    }
+
+    /// What a press on a chip chooses: the name, or ALL (`""`) when that
+    /// project is the one already shown.
+    static func pressed(_ name: String, active: String) -> String {
+        !name.isEmpty && name == active ? "" : name
+    }
+
+    /// "dark-army, 3 agents, 2 need you, working" — the chip's own facts.
+    static func spoken(title: String, count: Int, noun: (one: String, many: String),
+                       waiting: Int, working: Bool) -> String {
+        var parts = [title, count == 1 ? "1 \(noun.one)" : "\(count) \(noun.many)"]
+        if waiting > 0 { parts.append("\(waiting) need\(waiting == 1 ? "s" : "") you") }
+        if working { parts.append("working") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+extension Snapshot {
+    /// The strip's live facts for this snapshot (`ProjectChipFacts.live`).
+    var projectChipFacts: ProjectChipFacts.Live {
+        ProjectChipFacts.live(agents, mission: mission.sessionId,
+                              tabs: mission.tabs.map(\.sessionId))
+    }
+}
+
 /// The host Mac's battery in words — the one rule the Fleet line and its
 /// spoken label share.
 ///
@@ -205,11 +267,12 @@ struct FleetView: View {
     }
 
     /// The shared strip (`PhoneProjectStrip`, below), fed Fleet's own facts:
-    /// live rows per project, and the red dot for a project with a waiter.
+    /// live rows per project, and every tab's live marks — the red waiting
+    /// count and the working dot (`ProjectChipFacts`).
     private var projectStrip: some View {
         PhoneProjectStrip(names: projects, active: activeProject,
                           total: allLive.count, counts: liveCounts,
-                          needsYou: waitingProjects,
+                          live: snapshot.projectChipFacts,
                           noun: (one: "agent", many: "agents")) { project = $0 }
     }
 
@@ -297,10 +360,6 @@ struct FleetView: View {
     /// may carry an empty `project`.
     private var heardSomething: Bool { !allRows.isEmpty }
 
-    private var waitingProjects: Set<String> {
-        Set(allRows.filter { $0.category == .waiting }
-                .map(\.agent.project).filter { !$0.isEmpty })
-    }
 }
 
 /// The project chip strip, shared by Fleet and Board so the two tabs filter
@@ -315,8 +374,9 @@ struct PhoneProjectStrip: View {
     /// The `ALL` chip's number: every item before the filter.
     let total: Int
     let counts: [String: Int]
-    /// Projects that get the red "needs you" dot.
-    var needsYou: Set<String> = []
+    /// The red waiting count and the working dot per chip (the Mac rail's
+    /// tile marks), the same on every tab.
+    var live = ProjectChipFacts.Live()
     /// What a count counts, for the spoken label ("3 agents", "1 open card").
     let noun: (one: String, many: String)
     let select: (String) -> Void
@@ -327,12 +387,14 @@ struct PhoneProjectStrip: View {
     /// hides everything is never off screen.
     var body: some View {
         HStack(spacing: 8) {
-            chip(title: "ALL", name: "", dot: false, count: total)
+            chip(title: "ALL", name: "", waiting: 0, working: false, count: total)
             Rectangle().fill(Theme.rule).frame(width: 1, height: 18)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(names, id: \.self) { name in
-                        chip(title: name, name: name, dot: needsYou.contains(name),
+                        chip(title: name, name: name,
+                             waiting: live.waiting[name, default: 0],
+                             working: live.working.contains(name),
                              count: counts[name, default: 0])
                     }
                 }
@@ -342,12 +404,14 @@ struct PhoneProjectStrip: View {
         .padding(.vertical, 6)
     }
 
-    private func chip(title: String, name: String, dot: Bool, count: Int) -> some View {
+    private func chip(title: String, name: String, waiting: Int, working: Bool,
+                      count: Int) -> some View {
         // Against what is *shown*, not what is stored: a stale stored name
         // would otherwise leave every chip unlit, `ALL` included.
         let on = active == name
         return DecryptButton {
-            select(name)
+            // The shown project pressed again is ALL — the Mac rail's rule.
+            select(ProjectChipFacts.pressed(name, active: active))
         } label: {
             HStack(spacing: 5) {
                 Text(title)
@@ -358,10 +422,20 @@ struct PhoneProjectStrip: View {
                 Text("\(count)")
                     .font(Theme.mono(10).monospacedDigit())
                     .foregroundStyle(Theme.faint)
-                if dot {
-                    // Never colour alone: this dot always coexists with the
-                    // row's own `wait` word and the bar's "n need you".
-                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                if working {
+                    // At work: the Mac rail's phosphor dot.
+                    Circle().fill(Theme.phosphor).frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+                if waiting > 0 {
+                    // Never colour alone: the count is a number, and the
+                    // row's own `wait` word and the bar's "n need you" say it too.
+                    Text("\(waiting)")
+                        .font(Theme.mono(10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Capsule().fill(Color.red))
                         .accessibilityHidden(true)
                 }
             }
@@ -377,15 +451,9 @@ struct PhoneProjectStrip: View {
         .buttonStyle(.plain)
         // On the `Button`, so `.combine`: `.ignore` would drop the press.
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(chipSpoken(title: title, dot: dot, count: count))
+        .accessibilityLabel(ProjectChipFacts.spoken(title: title, count: count, noun: noun,
+                                                    waiting: waiting, working: working))
+        .accessibilityHint(on && !name.isEmpty ? "Tap again to show every project" : "")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-    }
-
-    /// "dark-army, 3 agents, needs you" — the chip's own three facts, and
-    /// nothing walked out of the snapshot a second time.
-    private func chipSpoken(title: String, dot: Bool, count: Int) -> String {
-        var parts = [title, count == 1 ? "1 \(noun.one)" : "\(count) \(noun.many)"]
-        if dot { parts.append("needs you") }
-        return parts.joined(separator: ", ")
     }
 }

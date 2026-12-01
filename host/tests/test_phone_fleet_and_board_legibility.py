@@ -229,7 +229,7 @@ def test_fleet_chips_draw_a_live_count():
     assert text.count('Text("\\(count)")') == 1
     assert text.count(".monospacedDigit()") >= 1
     count_text = text[text.index('Text("\\(count)")'):]
-    count_text = count_text[:count_text.index("if dot")]
+    count_text = count_text[:count_text.index("if working")]
     assert "Theme.mono(10)" in count_text
 
 
@@ -269,7 +269,10 @@ def test_fleet_chip_order_and_size_are_unchanged():
     assert ".sorted()" in names
     assert text.count("minHeight: 32") == 1
     assert text.count("padding(.vertical, 6)") == 2
-    assert "Circle().fill(Color.red)" in text
+    # The waiting mark is the Mac rail's red count, the working mark its
+    # phosphor dot (1 Dec 2026).
+    assert "Capsule().fill(Color.red)" in text
+    assert "Circle().fill(Theme.phosphor)" in text
 
 
 def test_fleet_view_is_not_byte_pinned_to_the_panel():

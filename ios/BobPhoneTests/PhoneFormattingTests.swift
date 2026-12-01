@@ -399,3 +399,41 @@ final class PhoneEffortCatalogueTests: XCTestCase {
         XCTAssertEqual(card.effort, "")
     }
 }
+
+/// The Mac rail's tile marks on the phone's shared project strip (1 Dec 2026).
+final class ProjectChipFactsTests: XCTestCase {
+    private func agent(_ sid: String, _ project: String, origin: String = "") -> Agent {
+        var a = Agent.stub(sessionId: sid)
+        a.project = project
+        a.originBy = origin
+        return a
+    }
+
+    func testLiveCountsWaitersAndMarksWorkersLeavingMissionControlOut() {
+        var agents = Agents()
+        agents.waiting = [agent("w1", "jar"), agent("w2", "jar"), agent("w3", "fit-app"),
+                          agent("m", "dark-army"), agent("o", "")]
+        agents.running = [agent("r1", "jar"), agent("t", "dark-army"),
+                          agent("x", "dark-army", origin: "mission")]
+        let live = ProjectChipFacts.live(agents, mission: "m", tabs: ["t"])
+        XCTAssertEqual(live.waiting, ["jar": 2, "fit-app": 1])
+        XCTAssertEqual(live.working, ["jar"])
+    }
+
+    func testTheShownProjectPressedAgainIsAll() {
+        XCTAssertEqual(ProjectChipFacts.pressed("jar", active: ""), "jar")
+        XCTAssertEqual(ProjectChipFacts.pressed("jar", active: "fit-app"), "jar")
+        XCTAssertEqual(ProjectChipFacts.pressed("jar", active: "jar"), "")
+        XCTAssertEqual(ProjectChipFacts.pressed("", active: ""), "")
+    }
+
+    func testSpokenSaysTheCountsAndWork() {
+        let noun = (one: "agent", many: "agents")
+        XCTAssertEqual(ProjectChipFacts.spoken(title: "jar", count: 3, noun: noun,
+                                               waiting: 2, working: true),
+                       "jar, 3 agents, 2 need you, working")
+        XCTAssertEqual(ProjectChipFacts.spoken(title: "jar", count: 1, noun: noun,
+                                               waiting: 1, working: false),
+                       "jar, 1 agent, 1 needs you")
+    }
+}

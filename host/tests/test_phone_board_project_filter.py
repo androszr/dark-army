@@ -79,8 +79,9 @@ def test_the_strip_owns_no_selection():
     assert "let active: String" in strip
     assert "let select: (String) -> Void" in strip
     assert "let on = active == name" in strip
-    assert "select(name)" in strip
-    assert 'chip(title: "ALL", name: "", dot: false, count: total)' in strip
+    # The shown project pressed again is ALL (the Mac rail's rule).
+    assert "select(ProjectChipFacts.pressed(name, active: active))" in strip
+    assert 'chip(title: "ALL", name: "", waiting: 0, working: false, count: total)' in strip
 
 
 def test_the_board_keeps_its_own_choice_with_fleet_s_storage():
@@ -267,3 +268,11 @@ print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .
     got = json.loads(ran.stdout)
     assert got == {"asked": 3, "project": ["alpha dark"], "visible": ["alpha dark"],
                    "backlog": [], "unknown": [], "any": True}
+
+
+def test_every_strip_carries_the_live_marks():
+    """The Mac rail's tile marks on every phone strip (1 Dec 2026): Fleet,
+    Board and Worktrees all hand the strip the same snapshot facts."""
+    for path in (FLEET, BOARD, PHONE / "WorktreesView.swift"):
+        block = _block(_code(_read(path)), "private var projectStrip")
+        assert "projectChipFacts" in block, path.name
