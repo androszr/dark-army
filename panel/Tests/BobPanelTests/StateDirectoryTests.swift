@@ -40,7 +40,7 @@ final class StateDirectoryTests: XCTestCase {
         let state = BoardState()
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
-        state.draft.title = "half typed"
+        state.editor.draft.title = "half typed"
         state.closeEditor()
         let real = PanelStateDirectory.home
             .appendingPathComponent("card-drafts.json")

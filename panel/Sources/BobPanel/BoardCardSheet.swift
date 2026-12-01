@@ -27,11 +27,22 @@ import UniformTypeIdentifiers
 struct BoardCardSheet: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var state: BoardState
+    /// The draft, staged files and staging count (`CardEditorState`): a
+    /// keystroke publishes this object, not `BoardState`.
+    @ObservedObject var editor: CardEditorState
     /// `nil` in composer mode — `isComposer` says so explicitly rather than
     /// being inferred, because a card can also legitimately be `nil` for a
     /// moment when the snapshot that would carry it has not arrived.
     let card: BoardCard?
     let isComposer: Bool
+
+    init(client: DaemonClient, state: BoardState, card: BoardCard?, isComposer: Bool) {
+        _client = ObservedObject(wrappedValue: client)
+        _state = ObservedObject(wrappedValue: state)
+        _editor = ObservedObject(wrappedValue: state.editor)
+        self.card = card
+        self.isComposer = isComposer
+    }
 
     /// Which referenced document is open in the reader, and what it said.
     @State private var openedPath: String?
@@ -315,9 +326,9 @@ struct BoardCardSheet: View {
     /// them — computed once here so the fold row's count and the section's
     /// presence read the same list.
     private var documentPaths: [String] {
-        BoardDocuments.references(in: state.draft.prompt + "\n" + state.draft.summary
+        BoardDocuments.references(in: editor.draft.prompt + "\n" + editor.draft.summary
                                     + "\n" + (live?.reportPath ?? ""),
-                                  root: state.draft.root)
+                                  root: editor.draft.root)
     }
 
     /// What a closed row may say, all of it already on the card or already
@@ -659,7 +670,7 @@ struct BoardCardSheet: View {
             let result = await client.outcomeWrite(
                 action: "board_update", cardId: live.id,
                 fields: ["tool": tool,
-                         "expected_revision": String(state.draft.revision)])
+                         "expected_revision": String(editor.draft.revision)])
             await client.refresh()
             // The refusal lands only while this window still shows the
             // card: a Save that closed the editor mid-flight has nothing
@@ -671,11 +682,11 @@ struct BoardCardSheet: View {
                 return
             }
             guard result.ok else { return }
-            state.draft.tool = tool
-            state.draft.model = ""
-            state.draft.effort = ""
+            editor.draft.tool = tool
+            editor.draft.model = ""
+            editor.draft.effort = ""
             if let revision = result.cardRevision {
-                state.draft.revision = revision
+                editor.draft.revision = revision
             }
             cardChangedAt = nil
         }
@@ -940,7 +951,7 @@ struct BoardCardSheet: View {
                         DictateButton(focus: { ideaFocused = true })
                     }
                 }) {
-                    TextEditor(text: $state.draft.idea)
+                    TextEditor(text: $editor.draft.idea)
                         .focused($ideaFocused)
                         .font(.system(size: 12))
                         .frame(height: 72)
@@ -966,8 +977,8 @@ struct BoardCardSheet: View {
                     if !preparing,
                        let missing = PrepareGate.missing(
                             summaryEmpty: prepareInputEmpty,
-                            toolEmpty: state.draft.tool.isEmpty,
-                            rootEmpty: state.draft.root.isEmpty) {
+                            toolEmpty: editor.draft.tool.isEmpty,
+                            rootEmpty: editor.draft.root.isEmpty) {
                         Text(missing)
                             .font(Theme.mono(10))
                             .foregroundStyle(Theme.faint)
@@ -1005,9 +1016,9 @@ struct BoardCardSheet: View {
                 // offered, or a card naming an assistant no longer offered —
                 // an inert word chip says so and answers no press.
                 if ProviderChoice.wordChipOnly(tools: board.tools,
-                                               selected: state.draft.tool) {
-                    Text(state.draft.tool.isEmpty ? ProviderChoice.nobody
-                                                  : state.draft.tool)
+                                               selected: editor.draft.tool) {
+                    Text(editor.draft.tool.isEmpty ? ProviderChoice.nobody
+                                                  : editor.draft.tool)
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.faint)
                         .padding(.horizontal, 4)
@@ -1015,14 +1026,14 @@ struct BoardCardSheet: View {
                         .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
                         .accessibilityLabel(ProviderChoice.groupLabel)
                         .accessibilityValue(ProviderChoice.value(
-                            selected: state.draft.tool,
+                            selected: editor.draft.tool,
                             name: ProviderMark.displayName))
                 } else {
                     ProviderSwitch(tools: board.tools, installed: board.installed,
-                                   selected: state.draft.tool,
+                                   selected: editor.draft.tool,
                                    interactive: true,
                                    showsNobody: true,
-                                   pick: { state.draft.tool = $0 })
+                                   pick: { editor.draft.tool = $0 })
                 }
             }
             field("Kind", "Build writes code; Scout investigates and writes a report.") {
@@ -1042,20 +1053,20 @@ struct BoardCardSheet: View {
         // Default, so a model from the wrong provider can never be left
         // behind on a draft. The store does the same on its own, which is
         // why this is a mirror rather than the rule.
-        .onChange(of: state.draft.tool) {
-            state.draft.model = ""
-            state.draft.effort = ""
+        .onChange(of: editor.draft.tool) {
+            editor.draft.model = ""
+            editor.draft.effort = ""
         }
         // And the effort's own mirror of the store's clear: a model whose
         // list no longer offers the chosen level puts it back to Default.
         // The store judges the (tool, model, effort) triple itself.
-        .onChange(of: state.draft.model) {
-            if !state.draft.effort.isEmpty,
+        .onChange(of: editor.draft.model) {
+            if !editor.draft.effort.isEmpty,
                !Board.effortOptions(efforts: board.efforts,
-                                    tool: state.draft.tool,
-                                    model: state.draft.model)
-                    .contains(state.draft.effort) {
-                state.draft.effort = ""
+                                    tool: editor.draft.tool,
+                                    model: editor.draft.model)
+                    .contains(editor.draft.effort) {
+                editor.draft.effort = ""
             }
         }
         // Every route that opens or replaces the composer bumps the
@@ -1100,14 +1111,14 @@ struct BoardCardSheet: View {
         field("Who benefits",
               "Who this work is for. Dark Army suggests one on "
               + "Prepare; a box you have filled keeps your words.") {
-            TextField("", text: $state.draft.outcome.beneficiary)
+            TextField("", text: $editor.draft.outcome.beneficiary)
                 .textFieldStyle(.roundedBorder)
                 .font(Theme.mono(12))
         }
         field("Intended benefit",
               "What good it should do for them, in a sentence or "
               + "three. Handed to the assistant under the instructions.") {
-            TextField("", text: $state.draft.outcome.intendedBenefit,
+            TextField("", text: $editor.draft.outcome.intendedBenefit,
                       axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .font(Theme.mono(12))
@@ -1116,7 +1127,7 @@ struct BoardCardSheet: View {
               "One observable sentence a person could check. The plan "
               + "answers it, the checker reports against it, and only "
               + "you accept the outcome.") {
-            TextField("", text: $state.draft.outcome.successCriterion,
+            TextField("", text: $editor.draft.outcome.successCriterion,
                       axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .font(Theme.mono(12))
@@ -1163,7 +1174,7 @@ struct BoardCardSheet: View {
                     DictateButton(focus: { workflowFocused = true })
                 }
             }) {
-                TextEditor(text: $state.draft.workflow)
+                TextEditor(text: $editor.draft.workflow)
                     .focused($workflowFocused)
                     .font(.system(size: 12, design: .monospaced))
                     .frame(minHeight: 52)
@@ -1203,7 +1214,7 @@ struct BoardCardSheet: View {
     private var editedFields: [String] {
         guard let live else { return [] }
         let opened = BoardDraft(live)
-        let d = state.draft
+        let d = editor.draft
         var out: [String] = []
         if d.title != opened.title { out.append("title") }
         if d.summary != opened.summary { out.append("plain words") }
@@ -1247,17 +1258,17 @@ struct BoardCardSheet: View {
     private func discardEdits() {
         guard let live else { return }
         let opened = BoardDraft(live)
-        state.draft.title = opened.title
-        state.draft.summary = opened.summary
-        state.draft.project = opened.project
-        state.draft.root = opened.root
-        state.draft.tool = opened.tool
-        state.draft.model = opened.model
-        state.draft.effort = opened.effort
-        state.draft.area = opened.area
-        state.draft.priority = opened.priority
-        state.draft.prompt = opened.prompt
-        state.draft.workflow = opened.workflow
+        editor.draft.title = opened.title
+        editor.draft.summary = opened.summary
+        editor.draft.project = opened.project
+        editor.draft.root = opened.root
+        editor.draft.tool = opened.tool
+        editor.draft.model = opened.model
+        editor.draft.effort = opened.effort
+        editor.draft.area = opened.area
+        editor.draft.priority = opened.priority
+        editor.draft.prompt = opened.prompt
+        editor.draft.workflow = opened.workflow
     }
 
     private var projectField: some View {
@@ -1286,7 +1297,7 @@ struct BoardCardSheet: View {
                 DictateButton(focus: { titleFocused = true })
             }
         }) {
-            TextField("", text: $state.draft.title)
+            TextField("", text: $editor.draft.title)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 13))
                 .focused($titleFocused)
@@ -1307,15 +1318,15 @@ struct BoardCardSheet: View {
                 DictateButton(focus: { summaryFocused = true })
             }
         }) {
-            TextEditor(text: $state.draft.summary)
+            TextEditor(text: $editor.draft.summary)
                 // Not editable while this is a preview. The board's live
                 // payload carries only the first part of a long description,
                 // and typing into that and saving would replace the whole of
                 // somebody's paragraph with its opening — no warning, no
                 // undo. Disabled rather than hidden, so the text that *is*
                 // here can still be read while the rest arrives.
-                .disabled(state.draft.summaryTruncated)
-                .opacity(state.draft.summaryTruncated ? 0.55 : 1)
+                .disabled(editor.draft.summaryTruncated)
+                .opacity(editor.draft.summaryTruncated ? 0.55 : 1)
                 .focused($summaryFocused)
                 .font(.system(size: 12))
                 .frame(height: 56)
@@ -1339,16 +1350,16 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private var modelField: some View {
         if !Board.modelOptions(models: board.models,
-                               tool: state.draft.tool).isEmpty {
+                               tool: editor.draft.tool).isEmpty {
             field("Model",
                   "Which model the assistant runs on. An alias like "
                   + "\"opus\" always means the newest of that family; a "
                   + "full name pins one exactly. Default lets the "
                   + "assistant decide.") {
-                Picker("", selection: $state.draft.model) {
+                Picker("", selection: $editor.draft.model) {
                     Text("Default").tag("")
                     ForEach(Board.modelOptions(models: board.models,
-                                               tool: state.draft.tool),
+                                               tool: editor.draft.tool),
                             id: \.self) { model in
                         Text(Board.modelLabel(model)).tag(model)
                     }
@@ -1368,14 +1379,14 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private var effortField: some View {
         let levels = Board.effortOptions(efforts: board.efforts,
-                                         tool: state.draft.tool,
-                                         model: state.draft.model)
+                                         tool: editor.draft.tool,
+                                         model: editor.draft.model)
         if !levels.isEmpty {
             field("Effort",
                   "How hard the model thinks on each answer: lower is "
                   + "quicker and cheaper, higher is slower and more "
                   + "thorough. Default lets the assistant decide.") {
-                Picker("", selection: $state.draft.effort) {
+                Picker("", selection: $editor.draft.effort) {
                     Text("Default").tag("")
                     ForEach(levels, id: \.self) { level in
                         Text(level).tag(level)
@@ -1409,11 +1420,11 @@ struct BoardCardSheet: View {
               + "column. The number decides the order, so dragging "
               + "only rearranges cards that share one.") {
             HStack(spacing: 8) {
-                TextField("0–100", text: $state.draft.priority)
+                TextField("0–100", text: $editor.draft.priority)
                     .textFieldStyle(.roundedBorder)
                     .font(Theme.mono(12))
                     .frame(width: 90, alignment: .leading)
-                if let problem = PriorityInput.problem(state.draft.priority) {
+                if let problem = PriorityInput.problem(editor.draft.priority) {
                     Text(problem)
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.amber)
@@ -1425,7 +1436,7 @@ struct BoardCardSheet: View {
 
     private var instructionsField: some View {
         field("Instructions",
-              state.draft.promptTruncated
+              editor.draft.promptTruncated
               ? "Loading the full text — Save is held until it arrives."
               : "Handed to the assistant verbatim, as one argument. No "
               + "shell sees it.",
@@ -1434,15 +1445,15 @@ struct BoardCardSheet: View {
                 DictateButton(focus: { promptFocused = true })
             }
         }) {
-            TextEditor(text: $state.draft.prompt)
+            TextEditor(text: $editor.draft.prompt)
                 // Not editable while this is a preview. The board's live
                 // payload carries only the first part of a long prompt, and
                 // typing into that and saving would replace the whole of
                 // somebody's instructions with its opening — no warning, no
                 // undo. Disabled rather than hidden, so the text that *is*
                 // here can still be read while the rest arrives.
-                .disabled(state.draft.promptTruncated)
-                .opacity(state.draft.promptTruncated ? 0.55 : 1)
+                .disabled(editor.draft.promptTruncated)
+                .opacity(editor.draft.promptTruncated ? 0.55 : 1)
                 .focused($promptFocused)
                 .font(.system(size: 12, design: .monospaced))
                 .frame(minHeight: 150)
@@ -1456,7 +1467,7 @@ struct BoardCardSheet: View {
     /// Area is card metadata and stays editable independently of the stages.
     @ViewBuilder private var areaPicker: some View {
         Text("Area").font(Theme.mono(11, weight: .semibold))
-        AreaGrid(selected: $state.draft.area)
+        AreaGrid(selected: $editor.draft.area)
     }
 
     /// The waits-on box, composer only and only once the draft names a
@@ -1464,10 +1475,10 @@ struct BoardCardSheet: View {
     /// card's WAITS ON section draws the same `DependencyEditor`. Prepare
     /// fills it only while empty; Create sends it.
     @ViewBuilder private var dependencyPicker: some View {
-        if isComposer, !state.draft.root.isEmpty {
+        if isComposer, !editor.draft.root.isEmpty {
             Text("Waits on").font(Theme.mono(11, weight: .semibold))
-            DependencyEditor(selected: $state.draft.blockedBy,
-                             root: state.draft.root, cards: board.cards)
+            DependencyEditor(selected: $editor.draft.blockedBy,
+                             root: editor.draft.root, cards: board.cards)
         }
     }
 
@@ -1478,12 +1489,12 @@ struct BoardCardSheet: View {
     /// shows a lone caption over nothing.
     @ViewBuilder
     private var composerSpecialists: some View {
-        if !Specialists.parse(state.draft.workflow).isEmpty {
+        if !Specialists.parse(editor.draft.workflow).isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Expected specialists")
                     .font(Theme.mono(11, weight: .semibold))
                     .foregroundStyle(Theme.phosphor)
-                SpecialistGrid(stages: Specialists.parse(state.draft.workflow))
+                SpecialistGrid(stages: Specialists.parse(editor.draft.workflow))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1589,14 +1600,14 @@ struct BoardCardSheet: View {
     /// and somewhere to prepare it for.
     private var canPrepare: Bool {
         !prepareInputEmpty
-            && !state.draft.tool.isEmpty
-            && !state.draft.root.isEmpty
+            && !editor.draft.tool.isEmpty
+            && !editor.draft.root.isEmpty
     }
 
     private var prepareInputEmpty: Bool {
-        state.draft.idea
+        editor.draft.idea
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        && state.draft.summary
+        && editor.draft.summary
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -1606,7 +1617,7 @@ struct BoardCardSheet: View {
             Text("Attachments")
                 .font(Theme.mono(11, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
-            ForEach(state.stagedAttachments, id: \.self) { rel in
+            ForEach(editor.stagedAttachments, id: \.self) { rel in
                 HStack(spacing: 8) {
                     Text(CardAttachments.display(rel))
                         .font(.system(size: 11, design: .monospaced))
@@ -1704,8 +1715,8 @@ struct BoardCardSheet: View {
                 && state.editing == BoardState.newCard
                 && state.stagingId == id
             let accepted = CardAttachments.keepIfOwned(staged, owned: owned)
-            for rel in accepted where !state.stagedAttachments.contains(rel) {
-                state.stagedAttachments.append(rel)
+            for rel in accepted where !editor.stagedAttachments.contains(rel) {
+                editor.stagedAttachments.append(rel)
             }
             if owned, !refused.isEmpty {
                 attachNote = refused.joined(separator: "\n")
@@ -1729,7 +1740,7 @@ struct BoardCardSheet: View {
         prepareNote = ""
         suggestedRoot = ""
         revertRoot = ""
-        let draft = state.draft
+        let draft = editor.draft
         let generation = state.prepareGeneration
         Task { @MainActor in
             // A drop that has not finished writing must not be omitted
@@ -1741,7 +1752,7 @@ struct BoardCardSheet: View {
                 preparing = false
                 return
             }
-            let attached = state.stagedAttachments.joined(separator: "\n")
+            let attached = editor.stagedAttachments.joined(separator: "\n")
             let idea = draft.idea.trimmingCharacters(
                 in: .whitespacesAndNewlines)
             let typedSummary = draft.summary.trimmingCharacters(
@@ -1766,15 +1777,15 @@ struct BoardCardSheet: View {
             revealReason = result.ok ? .prepared : .manual
             state.revealPhaseTwo()
             if result.ok {
-                state.draft.prompt = result.prompt
-                state.draft.workflow = result.workflow
+                editor.draft.prompt = result.prompt
+                editor.draft.workflow = result.workflow
                 // Non-empty only. An older daemon answers without these two,
                 // which arrives here as empty, and blanking a typed title on
                 // the strength of a key that was never sent is the one way
                 // this could lose somebody's words.
-                if !result.title.isEmpty { state.draft.title = result.title }
+                if !result.title.isEmpty { editor.draft.title = result.title }
                 if !result.summary.isEmpty {
-                    state.draft.summary = result.summary
+                    editor.draft.summary = result.summary
                 }
                 // The objective is a suggestion, not a rewrite: each line
                 // lands only in an *empty* box. Title and summary are
@@ -1783,16 +1794,16 @@ struct BoardCardSheet: View {
                 // whenever they were typed; a box holding only whitespace
                 // counts as empty.
                 if !result.beneficiary.isEmpty,
-                   state.draft.outcome.beneficiary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    state.draft.outcome.beneficiary = result.beneficiary
+                   editor.draft.outcome.beneficiary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    editor.draft.outcome.beneficiary = result.beneficiary
                 }
                 if !result.intendedBenefit.isEmpty,
-                   state.draft.outcome.intendedBenefit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    state.draft.outcome.intendedBenefit = result.intendedBenefit
+                   editor.draft.outcome.intendedBenefit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    editor.draft.outcome.intendedBenefit = result.intendedBenefit
                 }
                 if !result.successCriterion.isEmpty,
-                   state.draft.outcome.successCriterion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    state.draft.outcome.successCriterion = result.successCriterion
+                   editor.draft.outcome.successCriterion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    editor.draft.outcome.successCriterion = result.successCriterion
                 }
                 // Dark Army's pick wins unless the person says otherwise: apply
                 // it through the picker's own path and remember the project
@@ -1800,24 +1811,24 @@ struct BoardCardSheet: View {
                 // the binding — its setter clears both slots. With `decide`
                 // nil (same project, unlisted, no opinion) neither slot is
                 // written and the picker keeps the person's choice.
-                if let offered = AreaSuggestion.decide(offer: result.suggestedArea, current: state.draft.area) {
-                    state.draft.area = offered
+                if let offered = AreaSuggestion.decide(offer: result.suggestedArea, current: editor.draft.area) {
+                    editor.draft.area = offered
                 }
-                let boxBeforePrepare = state.draft.blockedBy
+                let boxBeforePrepare = editor.draft.blockedBy
                 // The waits-on box, `AreaSuggestion`'s rule: only an empty
                 // box, only ids this project still lists. Before the project
                 // move below, which clears the box with the rest of the
                 // old project's choices.
                 if let offered = DependencySuggestion.decide(
                     offer: result.suggestedDependencies,
-                    current: state.draft.blockedBy,
+                    current: editor.draft.blockedBy,
                     listed: DependencyEditor.listedIds(
-                        root: state.draft.root, in: board.cards)) {
-                    state.draft.blockedBy = offered
+                        root: editor.draft.root, in: board.cards)) {
+                    editor.draft.blockedBy = offered
                 }
                 if DependencySuggestion.allowsProjectMove(boxBeforePrepare: boxBeforePrepare),
                    let d = ProjectSuggestion.decide(
-                    root: result.suggestedRoot, current: state.draft.root,
+                    root: result.suggestedRoot, current: editor.draft.root,
                     projects: board.projects) {
                     selectProject(d.apply.root)
                     suggestedRoot = d.apply.root
@@ -2386,11 +2397,11 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private var kindControl: some View {
         HStack(spacing: 0) {
-            kindChip("Build", selected: state.draft.kind != "scout") {
-                state.draft.kind = ""
+            kindChip("Build", selected: editor.draft.kind != "scout") {
+                editor.draft.kind = ""
             }
-            kindChip("Scout", selected: state.draft.kind == "scout") {
-                state.draft.kind = "scout"
+            kindChip("Scout", selected: editor.draft.kind == "scout") {
+                editor.draft.kind = "scout"
             }
         }
         .font(Theme.mono(10))
@@ -2686,9 +2697,9 @@ struct BoardCardSheet: View {
     /// the person looking at it can already open in any editor.
     @ViewBuilder
     private var documents: some View {
-        let paths = BoardDocuments.references(in: state.draft.prompt + "\n"
-                                              + state.draft.summary,
-                                              root: state.draft.root)
+        let paths = BoardDocuments.references(in: editor.draft.prompt + "\n"
+                                              + editor.draft.summary,
+                                              root: editor.draft.root)
         if !paths.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Referenced files")
@@ -2700,7 +2711,7 @@ struct BoardCardSheet: View {
                             openDocument(path)
                         } label: {
                             Text(BoardDocuments.display(path,
-                                                        root: state.draft.root))
+                                                        root: editor.draft.root))
                                 .font(.system(size: 11, design: .monospaced))
                         }
                         .buttonStyle(.link)
@@ -2717,7 +2728,7 @@ struct BoardCardSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(BoardDocuments.display(openedPath,
-                                                        root: state.draft.root))
+                                                        root: editor.draft.root))
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -3414,7 +3425,7 @@ struct BoardCardSheet: View {
             let result = await client.outcomeWrite(
                 action: "board_update", cardId: live.id,
                 fields: ["blocked_by": ids.joined(separator: "\n"),
-                         "expected_revision": String(state.draft.revision)])
+                         "expected_revision": String(editor.draft.revision)])
             await client.refresh()
             guard state.editing == live.id else { return }
             state.refusals[live.id] = result.ok ? "" : result.detail
@@ -3424,7 +3435,7 @@ struct BoardCardSheet: View {
             }
             guard result.ok else { return }
             if let revision = result.cardRevision {
-                state.draft.revision = revision
+                editor.draft.revision = revision
             }
             cardChangedAt = nil
         }
@@ -3703,17 +3714,17 @@ struct BoardCardSheet: View {
             if isComposer, board.dispatchEnabled {
                 // A scout has no plan to refine, so neither the tick nor
                 // Add & Refine — Start is its Prep verb.
-                if state.draft.kind != "scout" {
+                if editor.draft.kind != "scout" {
                     // A draft tick rather than an immediate write — the card does
                     // not exist yet, so it rides the create.
-                    Button(state.draft.startWhenPlanned
+                    Button(editor.draft.startWhenPlanned
                            ? "[x] start when planned"
                            : "[ ] start when planned") {
-                        state.draft.startWhenPlanned.toggle()
+                        editor.draft.startWhenPlanned.toggle()
                     }
                     .buttonStyle(.plain)
                     .controlSize(.small)
-                    .foregroundStyle(state.draft.startWhenPlanned
+                    .foregroundStyle(editor.draft.startWhenPlanned
                                      ? Theme.phosphor : Theme.faint)
                     .clickable()
                     Button("Add & Refine") { saveAndRefine() }
@@ -3779,7 +3790,7 @@ struct BoardCardSheet: View {
     /// refused at dispatch.
     private var projectBinding: Binding<String> {
         Binding(
-            get: { state.draft.root },
+            get: { editor.draft.root },
             set: { root in
                 selectProject(root)
                 // Choosing for yourself answers the question too.
@@ -3798,12 +3809,12 @@ struct BoardCardSheet: View {
         // survive the save must not sit on screen looking like a promise.
         // Composer only: a saved card's box is typed by a person and the
         // daemon refuses it in words, which is a correction, not a loss.
-        if isComposer, !state.draft.root.isEmpty, root != state.draft.root {
-            state.draft.workflow = ""
-            state.draft.blockedBy = ""
+        if isComposer, !editor.draft.root.isEmpty, root != editor.draft.root {
+            editor.draft.workflow = ""
+            editor.draft.blockedBy = ""
         }
-        state.draft.root = root
-        state.draft.project = board.projects
+        editor.draft.root = root
+        editor.draft.project = board.projects
             .first(where: { $0.root == root })?.name ?? ""
     }
 
@@ -3823,7 +3834,7 @@ struct BoardCardSheet: View {
             saveComposer()
             return
         }
-        let draft = state.draft
+        let draft = editor.draft
         let existing = card
         guard !state.outcomeSaving else { return }
         state.outcomeSaving = true
@@ -3864,8 +3875,8 @@ struct BoardCardSheet: View {
                     state.refusals[existing.id] = result.detail
                     cardChangedAt = result.currentRevision
                 } else if result.ok, let revision = result.revision {
-                    state.draft.outcomeRevision = revision
-                    if let card = result.cardRevision { state.draft.revision = card }
+                    editor.draft.outcomeRevision = revision
+                    if let card = result.cardRevision { editor.draft.revision = card }
                     cardChangedAt = nil
                     state.closeEditor()
                 } else {
@@ -3912,7 +3923,7 @@ struct BoardCardSheet: View {
         guard !state.composerSaving else { return }
         state.composerSaving = true
         state.refusals[BoardState.newCard] = ""
-        let draft = state.draft
+        let draft = editor.draft
         let generation = state.prepareGeneration
         let id = state.stagingId
         Task { @MainActor in
@@ -3924,7 +3935,7 @@ struct BoardCardSheet: View {
                 state.composerSaving = false
                 return
             }
-            let attached = state.stagedAttachments.joined(separator: "\n")
+            let attached = editor.stagedAttachments.joined(separator: "\n")
             // Always Prep — a newly written card is an idea, not a plan.
             // In progress is a dispatch, and a dispatch is a gesture
             // somebody makes on the board, not a dropdown in a form —

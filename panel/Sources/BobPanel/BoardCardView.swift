@@ -237,12 +237,15 @@ struct BoardCardView: View {
     @MainActor static var bodyEvaluations = 0
     /// The ids whose last drawn face was armed — the arm test's probe.
     @MainActor static var armedDrawn: Set<String> = []
+    /// The ids whose last drawn face was the drag-targeted one — the drag test's probe.
+    @MainActor static var dropTargetedDrawn: Set<String> = []
     #endif
 
     var body: some View {
         #if DEBUG
         Self.bodyEvaluations += 1
         if isArmed { Self.armedDrawn.insert(card.id) } else { Self.armedDrawn.remove(card.id) }
+        if facts.dropTargeted { Self.dropTargetedDrawn.insert(card.id) } else { Self.dropTargetedDrawn.remove(card.id) }
         #endif
         return Group {
             if face == .line { lineFace } else { tileFace }

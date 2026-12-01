@@ -267,7 +267,7 @@ final class AttachmentTests: XCTestCase {
     @MainActor
     func testSaveHeldIncludesStagingInFlight() {
         let state = BoardState()
-        state.draft.title = "A card"
+        state.editor.draft.title = "A card"
         XCTAssertFalse(state.saveHeld(preparing: false),
                        "a titled draft with no copy in flight must be saveable")
         state.stagingId = "abcd-efgh"
@@ -280,7 +280,7 @@ final class AttachmentTests: XCTestCase {
     @MainActor
     func testSaveHeldIncludesComposerSaving() {
         let state = BoardState()
-        state.draft.title = "A card"
+        state.editor.draft.title = "A card"
         state.composerSaving = true
         XCTAssertTrue(state.saveHeld(preparing: false))
     }
@@ -292,13 +292,13 @@ final class AttachmentTests: XCTestCase {
                            offeredTools: [])
         let id = state.stagingId
         XCTAssertFalse(id.isEmpty)
-        state.stagedAttachments = ["\(id)/shot.png"]
-        state.draft.title = "A card"
+        state.editor.stagedAttachments = ["\(id)/shot.png"]
+        state.editor.draft.title = "A card"
         state.composerSaving = true
         state.finishComposerCreate(ok: false,
                                    detail: "the board is full (500 cards)")
         XCTAssertEqual(state.stagingId, id)
-        XCTAssertEqual(state.stagedAttachments, ["\(id)/shot.png"])
+        XCTAssertEqual(state.editor.stagedAttachments, ["\(id)/shot.png"])
         XCTAssertEqual(state.editing, BoardState.newCard)
         XCTAssertEqual(state.refusals[BoardState.newCard],
                        "the board is full (500 cards)")
@@ -313,11 +313,11 @@ final class AttachmentTests: XCTestCase {
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
         let id = state.stagingId
-        state.stagedAttachments = ["\(id)/shot.png"]
+        state.editor.stagedAttachments = ["\(id)/shot.png"]
         state.composerSaving = true
         state.finishComposerCreate(ok: true, detail: "")
         XCTAssertEqual(state.stagingId, "")
-        XCTAssertTrue(state.stagedAttachments.isEmpty)
+        XCTAssertTrue(state.editor.stagedAttachments.isEmpty)
         XCTAssertNil(state.editing)
         XCTAssertFalse(state.composerSaving)
     }
@@ -328,10 +328,10 @@ final class AttachmentTests: XCTestCase {
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
         XCTAssertFalse(state.stagingId.isEmpty)
-        state.stagedAttachments = ["x/shot.png"]
+        state.editor.stagedAttachments = ["x/shot.png"]
         state.closeEditor()
         XCTAssertEqual(state.stagingId, "")
-        XCTAssertTrue(state.stagedAttachments.isEmpty)
+        XCTAssertTrue(state.editor.stagedAttachments.isEmpty)
         XCTAssertNil(state.editing)
     }
 
@@ -341,11 +341,11 @@ final class AttachmentTests: XCTestCase {
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
         let id = state.stagingId
-        state.stagedAttachments = ["\(id)/shot.png"]
+        state.editor.stagedAttachments = ["\(id)/shot.png"]
         state.composerSaving = true
         state.closeEditor()
         XCTAssertEqual(state.stagingId, id)
-        XCTAssertEqual(state.stagedAttachments, ["\(id)/shot.png"])
+        XCTAssertEqual(state.editor.stagedAttachments, ["\(id)/shot.png"])
         XCTAssertEqual(state.editing, BoardState.newCard)
     }
 
@@ -355,7 +355,7 @@ final class AttachmentTests: XCTestCase {
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
         let id = state.stagingId
-        state.stagedAttachments = ["\(id)/shot.png"]
+        state.editor.stagedAttachments = ["\(id)/shot.png"]
         state.composerSaving = true
         var card = BoardCard()
         card.id = "existing-card"
@@ -363,8 +363,8 @@ final class AttachmentTests: XCTestCase {
         state.openEditor(card, client: DaemonClient())
         XCTAssertEqual(state.editing, BoardState.newCard)
         XCTAssertEqual(state.stagingId, id)
-        XCTAssertEqual(state.stagedAttachments, ["\(id)/shot.png"])
-        XCTAssertEqual(state.draft.project, "p")
+        XCTAssertEqual(state.editor.stagedAttachments, ["\(id)/shot.png"])
+        XCTAssertEqual(state.editor.draft.project, "p")
         XCTAssertTrue(state.composerSaving)
     }
 
@@ -374,10 +374,10 @@ final class AttachmentTests: XCTestCase {
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
         let rel = "\(state.stagingId)/shot.png"
-        state.stagedAttachments = [rel]
+        state.editor.stagedAttachments = [rel]
         state.composerSaving = true
         state.unstageAttachment(rel)
-        XCTAssertEqual(state.stagedAttachments, [rel])
+        XCTAssertEqual(state.editor.stagedAttachments, [rel])
     }
 
     @MainActor
@@ -386,12 +386,12 @@ final class AttachmentTests: XCTestCase {
         state.openComposer(defaultProject: "p", defaultRoot: "/tmp",
                            offeredTools: [])
         let id = state.stagingId
-        state.stagedAttachments = ["\(id)/shot.png"]
+        state.editor.stagedAttachments = ["\(id)/shot.png"]
         state.composerSaving = true
         state.editing = "other-card"
         state.finishComposerCreate(ok: true, detail: "", stillComposer: false)
         XCTAssertEqual(state.stagingId, "")
-        XCTAssertTrue(state.stagedAttachments.isEmpty)
+        XCTAssertTrue(state.editor.stagedAttachments.isEmpty)
         XCTAssertEqual(state.editing, "other-card")
         XCTAssertFalse(state.composerSaving)
     }
@@ -402,16 +402,16 @@ final class AttachmentTests: XCTestCase {
         state.stagingId = "live-id-01"
         state.beginStaging(for: "live-id-01")
         state.endStaging(for: "old-id-01")
-        XCTAssertEqual(state.stagingInFlight, 1)
+        XCTAssertEqual(state.editor.stagingInFlight, 1)
         state.endStaging(for: "live-id-01")
-        XCTAssertEqual(state.stagingInFlight, 0)
+        XCTAssertEqual(state.editor.stagingInFlight, 0)
     }
 
     @MainActor
     func testWaitForStagingReturnsImmediatelyWhenIdle() async {
         let state = BoardState()
         await state.waitForStaging()
-        XCTAssertEqual(state.stagingInFlight, 0)
+        XCTAssertEqual(state.editor.stagingInFlight, 0)
     }
 
     @MainActor
@@ -425,7 +425,7 @@ final class AttachmentTests: XCTestCase {
         await Task.yield()
         state.endStaging(for: "abcd-efgh")
         await waiter.value
-        XCTAssertEqual(state.stagingInFlight, 0)
+        XCTAssertEqual(state.editor.stagingInFlight, 0)
     }
 
     func testKeepIfOwnedOfALateCollidingStageLeavesTheKeptFile() async throws {

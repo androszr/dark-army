@@ -73,7 +73,7 @@ final class BoardState: ObservableObject {
     func applyOutcomeReport(_ report: OutcomeReport, cardId: String,
                             expectedRevision: Int) -> Bool {
         guard editing == cardId,
-              expectedRevision >= draft.outcomeRevision,
+              expectedRevision >= editor.draft.outcomeRevision,
               !report.available || report.matches(cardId: cardId, revision: expectedRevision) else { return false }
         guard report.available else { return true }
         if let current = report.card {
@@ -83,14 +83,14 @@ final class BoardState: ObservableObject {
             // daemon, and untouched boxes should show that rather than
             // hold the old empties until a Save is refused; a typed word
             // is never replaced.
-            let untouched = draft.outcomeLoaded
-                && draft.outcome == draft.outcomeAsLoaded
-                && current.revision > draft.outcomeRevision
-            if !draft.outcomeLoaded || untouched {
-                draft.outcome = current.objective
-                draft.outcomeAsLoaded = current.objective
-                draft.outcomeRevision = current.revision
-                draft.outcomeLoaded = true
+            let untouched = editor.draft.outcomeLoaded
+                && editor.draft.outcome == editor.draft.outcomeAsLoaded
+                && current.revision > editor.draft.outcomeRevision
+            if !editor.draft.outcomeLoaded || untouched {
+                editor.draft.outcome = current.objective
+                editor.draft.outcomeAsLoaded = current.objective
+                editor.draft.outcomeRevision = current.revision
+                editor.draft.outcomeLoaded = true
             }
         }
         return true
@@ -99,9 +99,9 @@ final class BoardState: ObservableObject {
     @discardableResult
     func applyOutcomeDecision(_ reply: OutcomeActionReply, cardId: String,
                               expectedRevision: Int) -> Bool {
-        guard editing == cardId, draft.outcomeRevision == expectedRevision else { return false }
+        guard editing == cardId, editor.draft.outcomeRevision == expectedRevision else { return false }
         if reply.ok, let revision = reply.revision {
-            draft.outcomeRevision = revision
+            editor.draft.outcomeRevision = revision
         } else {
             refusals[cardId] = reply.detail
         }
@@ -420,15 +420,12 @@ final class BoardState: ObservableObject {
     /// moves when a launch does not happen, so a discarded `detail` reads as a
     /// press that did not register.
     @Published var refusals: [String: String] = [:]
-    /// The destination the pointer is currently over during a drag, so it can
-    /// say so before the release rather than after. View state and nothing
-    /// else — a drop is resolved against the snapshot, never against this.
-    @Published var dropTarget: BoardDropTarget?
-    /// Kept when `isTargeted(false)` clears the highlight before the drop
-    /// lands. Not published: it is a drop-time latch, not a draw.
-    var lastDropTarget: BoardDropTarget?
-    var dropHandled = false
-    @Published var draft = BoardDraft()
+    /// The drag hover target and its drop-time latch. A plain `let`: its
+    /// changes fan out per row (`BoardRowDrag`) and never publish this object.
+    let drag = BoardDragState()
+    /// The card window's draft, staged files and staging count. A plain
+    /// `let` for the same reason: typing publishes `editor`, not this object.
+    let editor = CardEditorState()
     /// Every composer shares `newCard`, so a late Prepare result must not
     /// land in the next draft. Identity for an in-flight Task, not a draw.
     var prepareGeneration: UInt = 0
@@ -436,15 +433,6 @@ final class BoardState: ObservableObject {
     /// it stays the folder name for the card's life — nothing renames it
     /// on save, so there is no rename race with the daemon.
     var stagingId = ""
-    /// Relative paths (`<stagingId>/<name>`) of files copied for the open
-    /// composer. Published so the sheet's list redraws as copies land.
-    @Published var stagedAttachments: [String] = []
-    /// Outstanding `CardAttachments.stage` copies for *this* `stagingId`.
-    /// Save is held while this is > 0; Prepare joins them before sending
-    /// the list. Published so the Save button redraws when a copy starts
-    /// or lands. Counted per composer: a late `endStaging` from a closed
-    /// sheet must not decrement the next one's count.
-    @Published var stagingInFlight = 0
     /// Composer create is on the wire. The sheet stays open so a refusal
     /// can put the daemon's sentence back on the form with the copies
     /// still listed; Escape/Close are ignored so they cannot discard a
@@ -854,50 +842,12 @@ final class BoardState: ObservableObject {
         return false
     }
 
-    func noteHover(_ target: BoardDropTarget, hovering: Bool) {
-        if hovering {
-            // A column stays targeted while the pointer is over a card or a
-            // gap inside it, and that re-enter must not demote the inner
-            // destination — otherwise a drop on a card becomes a column move.
-            // Demote only while the *inner highlight is still up*. Once
-            // `dropTarget` is nil the inner view has been left, and a column
-            // enter is a real retarget (header / empty In progress), not a
-            // leftover. Reading the latch here would freeze the last card
-            // forever and turn "drop here to start" into a wait-on mark.
-            // The heading is not in this test: it is the row's own sibling
-            // view, pinned above the tiles and overlapping none of them, so
-            // an enter there is always a retarget — and its own slot value
-            // (`BoardDropTarget.heading`) is what keeps a late leave from it
-            // out of the tiles' tint.
-            if case .column = target {
-                switch dropTarget {
-                case .card, .gap: return
-                default: break
-                }
-                // A leftover column enter after the drop was already consumed
-                // must not start a second session. A new drag begins on a
-                // card or a gap, not on the empty column.
-                if dropHandled && lastDropTarget == nil { return }
-            } else if lastDropTarget == nil {
-                dropHandled = false
-            }
-            dropTarget = target
-            lastDropTarget = target
-        } else if dropTarget == target {
-            // Highlight only. The latch has to survive until takeDrop —
-            // SwiftUI clears hover before the drop lands, and nested
-            // destinations are not inner-wins.
-            dropTarget = nil
-        }
+    func noteHover(_ target: BoardDropTarget, row: BoardColumn? = nil, hovering: Bool) {
+        drag.noteHover(target, row: row, hovering: hovering)
     }
 
     func takeDrop(fallback: BoardDropTarget) -> BoardDropTarget? {
-        if dropHandled { return nil }
-        dropHandled = true
-        let target = lastDropTarget ?? dropTarget ?? fallback
-        lastDropTarget = nil
-        dropTarget = nil
-        return target
+        drag.takeDrop(fallback: fallback)
     }
 
     /// Open an existing card.
@@ -924,7 +874,7 @@ final class BoardState: ObservableObject {
         stopDraftAutosave()
         disarm()
         prepareGeneration += 1
-        draft = BoardDraft(card)
+        editor.draft = BoardDraft(card)
         editing = card.id
         if card.promptTruncated || card.summaryTruncated {
             fetchFullCard(card.id, client: client)
@@ -944,15 +894,15 @@ final class BoardState: ObservableObject {
         // than burns; an empty one still discards its folder.
         bankComposerDraft()
         stagingId = CardAttachments.mintStagingId()
-        stagedAttachments = []
+        editor.stagedAttachments = []
         refusals[BoardState.newCard] = ""
-        draft = BoardDraft()
-        draft.project = defaultProject
-        draft.root = defaultRoot
+        editor.draft = BoardDraft()
+        editor.draft.project = defaultProject
+        editor.draft.root = defaultRoot
         // Pre-select Claude only where the daemon says it can start it. The
         // field's own default stays "" so `resumeDraft` and `init(_ card:)`
         // never inherit a choice nobody made. `model` stays "" from `init()`.
-        draft.tool = BoardDraft.defaultTool(offered: offeredTools)
+        editor.draft.tool = BoardDraft.defaultTool(offered: offeredTools)
         editing = BoardState.newCard
         startDraftAutosave()
     }
@@ -1043,9 +993,9 @@ final class BoardState: ObservableObject {
     /// the copies now belong to a draft row that names them, so deleting the
     /// folder here would throw away exactly the work being kept.
     func releaseStagingToDraft() {
-        stagedAttachments = []
+        editor.stagedAttachments = []
         stagingId = ""
-        stagingInFlight = 0
+        editor.stagingInFlight = 0
         let waiters = stagingWaiters
         stagingWaiters.removeAll()
         waiters.forEach { $0.resume() }
@@ -1065,29 +1015,29 @@ final class BoardState: ObservableObject {
     private func composerDraftRecord() -> CardDraft? {
         guard editing == BoardState.newCard, !stagingId.isEmpty,
               !composerSaving,
-              CardDrafts.worthKeeping(draft: draft, staged: stagedAttachments)
+              CardDrafts.worthKeeping(draft: editor.draft, staged: editor.stagedAttachments)
         else { return nil }
         return CardDraft(id: stagingId,
-                         project: draft.project,
-                         root: draft.root,
-                         title: draft.title,
-                         summary: draft.summary,
-                         prompt: draft.prompt,
-                         workflow: draft.workflow,
-                         idea: draft.idea,
-                         tool: draft.tool,
-                         kind: draft.kind,
-                         model: draft.model,
-                         effort: draft.effort,
-                         attachments: stagedAttachments,
+                         project: editor.draft.project,
+                         root: editor.draft.root,
+                         title: editor.draft.title,
+                         summary: editor.draft.summary,
+                         prompt: editor.draft.prompt,
+                         workflow: editor.draft.workflow,
+                         idea: editor.draft.idea,
+                         tool: editor.draft.tool,
+                         kind: editor.draft.kind,
+                         model: editor.draft.model,
+                         effort: editor.draft.effort,
+                         attachments: editor.stagedAttachments,
                          updatedAt: Date().timeIntervalSince1970,
-                         priority: draft.priority,
-                         area: draft.area,
-                         beneficiary: draft.outcome.beneficiary,
-                         intendedBenefit: draft.outcome.intendedBenefit,
-                         successCriterion: draft.outcome.successCriterion,
-                         expanded: draft.expanded,
-                         blockedBy: draft.blockedBy)
+                         priority: editor.draft.priority,
+                         area: editor.draft.area,
+                         beneficiary: editor.draft.outcome.beneficiary,
+                         intendedBenefit: editor.draft.outcome.intendedBenefit,
+                         successCriterion: editor.draft.outcome.successCriterion,
+                         expanded: editor.draft.expanded,
+                         blockedBy: editor.draft.blockedBy)
     }
 
     /// The autosave tick. Writes the row and leaves the folder where it is —
@@ -1125,7 +1075,7 @@ final class BoardState: ObservableObject {
         disarm()
         prepareGeneration += 1
         stagingId = d.id
-        stagedAttachments = d.attachments.filter {
+        editor.stagedAttachments = d.attachments.filter {
             CardAttachments.resolve($0) != nil
         }
         var next = BoardDraft()
@@ -1147,7 +1097,7 @@ final class BoardState: ObservableObject {
         next.area = d.area
         next.blockedBy = d.blockedBy
         next.expanded = d.expanded
-        draft = next
+        editor.draft = next
         refusals[BoardState.newCard] = ""
         editing = BoardState.newCard
         startDraftAutosave()
@@ -1173,7 +1123,7 @@ final class BoardState: ObservableObject {
     /// In-flight copies must have finished first (`waitForStaging`),
     /// or `keepIfOwned` would see a cleared stagingId and unlink them.
     func keepStagedAttachments() {
-        stagedAttachments = []
+        editor.stagedAttachments = []
         stagingId = ""
     }
 
@@ -1182,7 +1132,7 @@ final class BoardState: ObservableObject {
     /// `keepIfOwned` will unlink.
     func beginStaging(for id: String) {
         guard stagingId == id, !id.isEmpty else { return }
-        stagingInFlight += 1
+        editor.stagingInFlight += 1
     }
 
     /// One copy finished (accepted or refused). Ignored when `id` is not
@@ -1190,9 +1140,9 @@ final class BoardState: ObservableObject {
     /// next New card's Save.
     func endStaging(for id: String) {
         guard stagingId == id else { return }
-        guard stagingInFlight > 0 else { return }
-        stagingInFlight -= 1
-        guard stagingInFlight == 0 else { return }
+        guard editor.stagingInFlight > 0 else { return }
+        editor.stagingInFlight -= 1
+        guard editor.stagingInFlight == 0 else { return }
         let waiters = stagingWaiters
         stagingWaiters.removeAll()
         waiters.forEach { $0.resume() }
@@ -1203,7 +1153,7 @@ final class BoardState: ObservableObject {
     /// too, so a closed sheet cannot leave Prepare parked.
     func waitForStaging() async {
         await withCheckedContinuation { continuation in
-            if stagingInFlight == 0 {
+            if editor.stagingInFlight == 0 {
                 continuation.resume()
             } else {
                 stagingWaiters.append(continuation)
@@ -1212,13 +1162,13 @@ final class BoardState: ObservableObject {
     }
 
     var composerExpanded: Bool {
-        ComposerPhase.expanded(flag: draft.expanded, fields: [
-            draft.title, draft.summary, draft.prompt, draft.workflow,
-            draft.outcome.beneficiary, draft.outcome.intendedBenefit,
-            draft.outcome.successCriterion, draft.priority, draft.model,
-            draft.effort, draft.area, draft.blockedBy])
+        ComposerPhase.expanded(flag: editor.draft.expanded, fields: [
+            editor.draft.title, editor.draft.summary, editor.draft.prompt, editor.draft.workflow,
+            editor.draft.outcome.beneficiary, editor.draft.outcome.intendedBenefit,
+            editor.draft.outcome.successCriterion, editor.draft.priority, editor.draft.model,
+            editor.draft.effort, editor.draft.area, editor.draft.blockedBy])
     }
-    func revealPhaseTwo() { draft.expanded = true }
+    func revealPhaseTwo() { editor.draft.expanded = true }
 
     /// Why Save is held, in the words the sheet draws beside the button, or
     /// `nil` when nothing holds it. The single source: `saveHeld` is this
@@ -1240,13 +1190,13 @@ final class BoardState: ObservableObject {
         if editing == BoardState.newCard, !composerExpanded {
             return ComposerPhase.holdReason
         }
-        if draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if editor.draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Name it first"
         }
-        if draft.promptTruncated { return "Waiting for the full instructions" }
-        if draft.summaryTruncated { return "Waiting for the full description" }
+        if editor.draft.promptTruncated { return "Waiting for the full instructions" }
+        if editor.draft.summaryTruncated { return "Waiting for the full description" }
         if preparing { return "Dark Army is still writing the instructions" }
-        if stagingInFlight > 0 { return "Still copying files" }
+        if editor.stagingInFlight > 0 { return "Still copying files" }
         return nil
     }
 
@@ -1282,8 +1232,8 @@ final class BoardState: ObservableObject {
             stopDraftAutosave()
             keepStagedAttachments()
             reloadDrafts()
-            if !draft.root.isEmpty {
-                PanelPlacement.saveComposerRoot(draft.root)
+            if !editor.draft.root.isEmpty {
+                PanelPlacement.saveComposerRoot(editor.draft.root)
             }
             if stillComposer {
                 closeEditor()
@@ -1297,7 +1247,7 @@ final class BoardState: ObservableObject {
     /// on the wire: the request already snapshotted the list.
     func unstageAttachment(_ rel: String) {
         guard !composerSaving else { return }
-        stagedAttachments.removeAll { $0 == rel }
+        editor.stagedAttachments.removeAll { $0 == rel }
         if let path = CardAttachments.resolve(rel) {
             try? FileManager.default.removeItem(atPath: path)
         }
@@ -1327,14 +1277,14 @@ final class BoardState: ObservableObject {
     func applyFetchedCard(_ full: BoardCard) {
         // The full read is a later copy of the same card, so the number the
         // Save guards against moves with the text it seeded.
-        draft.revision = full.revision
-        if draft.promptTruncated {
-            draft.prompt = full.prompt
-            draft.promptTruncated = false
+        editor.draft.revision = full.revision
+        if editor.draft.promptTruncated {
+            editor.draft.prompt = full.prompt
+            editor.draft.promptTruncated = false
         }
-        if draft.summaryTruncated {
-            draft.summary = full.summary
-            draft.summaryTruncated = false
+        if editor.draft.summaryTruncated {
+            editor.draft.summary = full.summary
+            editor.draft.summaryTruncated = false
         }
     }
 

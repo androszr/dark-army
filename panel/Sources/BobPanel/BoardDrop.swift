@@ -58,3 +58,101 @@ struct PendingMove: Equatable {
     /// Start leave the preference in charge.
     var ownTerminal: Bool = false
 }
+
+
+/// One row's view of the drag hover: the shared slot's value when it
+/// concerns this row, else nil. `BoardRowRedraw` observes it, so a hover
+/// step re-runs the row it lands in and no other (14 Nov 2026).
+@MainActor final class BoardRowDrag: ObservableObject {
+    @Published fileprivate(set) var target: BoardDropTarget?
+}
+
+/// The drag hover slot and its drop-time latch, moved off `BoardState` so a
+/// hover step publishes nothing on the object every tile observes. Nothing
+/// observes this object directly: `dropTarget` fans out to the per-row
+/// `BoardRowDrag`s, writing one only when its value differs.
+@MainActor final class BoardDragState: ObservableObject {
+    /// The destination the pointer is currently over during a drag, so it can
+    /// say so before the release rather than after. View state and nothing
+    /// else — a drop is resolved against the snapshot, never against this.
+    var dropTarget: BoardDropTarget? { didSet { fanOut() } }
+    /// Kept when `isTargeted(false)` clears the highlight before the drop
+    /// lands. Not published: it is a drop-time latch, not a draw.
+    var lastDropTarget: BoardDropTarget?
+    var dropHandled = false
+    /// The row a `.card` target was tagged with; fan-out bookkeeping only.
+    private var dropTargetRow: BoardColumn?
+    private let rows: [BoardColumn: BoardRowDrag]
+
+    init() {
+        var made: [BoardColumn: BoardRowDrag] = [:]
+        for column in BoardColumn.allCases { made[column] = BoardRowDrag() }
+        rows = made
+    }
+
+    func row(_ column: BoardColumn) -> BoardRowDrag { rows[column]! }
+
+    private func concerns(_ column: BoardColumn) -> Bool {
+        switch dropTarget {
+        case .none: return false
+        case .column(let c), .heading(let c), .gap(let c, _): return c == column
+        case .card: return dropTargetRow == nil || dropTargetRow == column
+        }
+    }
+
+    private func fanOut() {
+        for column in BoardColumn.allCases {
+            let next = concerns(column) ? dropTarget : nil
+            let slot = row(column)
+            // An equal @Published write still publishes.
+            if slot.target != next { slot.target = next }
+        }
+    }
+
+    func noteHover(_ target: BoardDropTarget, row: BoardColumn? = nil, hovering: Bool) {
+        if case .card = target { dropTargetRow = row }
+        if hovering {
+            // A column stays targeted while the pointer is over a card or a
+            // gap inside it, and that re-enter must not demote the inner
+            // destination — otherwise a drop on a card becomes a column move.
+            // Demote only while the *inner highlight is still up*. Once
+            // `dropTarget` is nil the inner view has been left, and a column
+            // enter is a real retarget (header / empty In progress), not a
+            // leftover. Reading the latch here would freeze the last card
+            // forever and turn "drop here to start" into a wait-on mark.
+            // The heading is not in this test: it is the row's own sibling
+            // view, pinned above the tiles and overlapping none of them, so
+            // an enter there is always a retarget — and its own slot value
+            // (`BoardDropTarget.heading`) is what keeps a late leave from it
+            // out of the tiles' tint.
+            if case .column = target {
+                switch dropTarget {
+                case .card, .gap: return
+                default: break
+                }
+                // A leftover column enter after the drop was already consumed
+                // must not start a second session. A new drag begins on a
+                // card or a gap, not on the empty column.
+                if dropHandled && lastDropTarget == nil { return }
+            } else if lastDropTarget == nil {
+                dropHandled = false
+            }
+            dropTarget = target
+            lastDropTarget = target
+        } else if dropTarget == target {
+            // Highlight only. The latch has to survive until takeDrop —
+            // SwiftUI clears hover before the drop lands, and nested
+            // destinations are not inner-wins.
+            dropTarget = nil
+        }
+    }
+
+    func takeDrop(fallback: BoardDropTarget) -> BoardDropTarget? {
+        if dropHandled { return nil }
+        dropHandled = true
+        let target = lastDropTarget ?? dropTarget ?? fallback
+        lastDropTarget = nil
+        dropTarget = nil
+        return target
+    }
+}

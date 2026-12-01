@@ -24,7 +24,7 @@ DRAFTS = ROOT / "panel" / "Sources" / "BobPanel" / "Drafts.swift"
 
 PHONE_GRID = "AreaGrid(selected: $area)"
 PANEL_GRID = "areaPicker"
-PANEL_EDITOR = "TextEditor(text: $state.draft.workflow)"
+PANEL_EDITOR = "TextEditor(text: $editor.draft.workflow)"
 
 
 def _read(path: Path) -> str:
