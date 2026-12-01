@@ -149,8 +149,7 @@ private struct PickerWindowReader: NSViewRepresentable {
 }
 
 /// The prompt's scope: `<scope> ▾`, a button that opens the picker. ⌘P opens
-/// it from anywhere in the panel, and ⌘1…⌘9 show one project alone without
-/// opening anything.
+/// it from anywhere in the panel. ⌘1…⌘9 belong to the project rail.
 struct ProjectScopeButton: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var board: BoardState
@@ -158,10 +157,6 @@ struct ProjectScopeButton: View {
     @State private var open = false
 
     private var names: [String] { client.snapshot.board.openProjectNames }
-
-    private var groups: ProjectPickerRules.Groups {
-        ProjectPickerView.groups(client: client, board: board, query: "")
-    }
 
     var body: some View {
         Button { open.toggle() } label: {
@@ -186,23 +181,8 @@ struct ProjectScopeButton: View {
             ProjectPickerView(client: client, board: board, close: { open = false })
         }
         .onChange(of: open) { _, shown in ProjectPickerKeys.isOpen = shown }
-        .background(numberShortcuts)
-    }
-
-    /// ⌘1…⌘9, invisible: each shows the n-th row alone.
-    private var numberShortcuts: some View {
-        let rows = groups.numbered
-        return ZStack {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                Button("") { board.soloProjectFilter(row.name) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")),
-                                      modifiers: .command)
-                    .opacity(0)
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            }
-        }
-        .allowsHitTesting(false)
+        // ⌘1…⌘9 live on the project rail (`ProjectRail.swift`), numbered by
+        // the list's own order so a number never moves with activity.
     }
 }
 

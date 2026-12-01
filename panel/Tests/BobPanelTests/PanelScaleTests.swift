@@ -56,7 +56,7 @@ final class PanelScaleTests: XCTestCase {
             NSRect(x: 0, y: 0, width: 520, height: 400),
             to: NSRect(x: 0, y: 0, width: 3000, height: 2000),
             scale: 1.75)
-        XCTAssertEqual(frame.width, 910)
+        XCTAssertEqual(frame.width, PanelPlacement.minWidth * 1.75)
         XCTAssertEqual(frame.height, 630)
     }
 

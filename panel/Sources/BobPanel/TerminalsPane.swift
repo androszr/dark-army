@@ -6,11 +6,13 @@ import SwiftUI
 /// filling the rest. The rail stays beside it, so Inbox and Agents remain one
 /// click away (`RailLayout.LeftPane.terminals`).
 ///
-/// **Mission Control is its own group**, ahead of the projects and set apart
-/// by a rule: chosen, it draws Comm — the status line, chips and composer
-/// (`CommRail`) beside Mission Control's own terminal
-/// (`MissionTerminalColumn`) — handed in by `PanelView` as `mission`. This is
-/// the only place either is drawn, so the pty keeps one width owner.
+/// **Mission Control is not a project tab** (1 Dec 2026): its door is the
+/// tile at the foot of the project rail (`ProjectRail`). Opened from there,
+/// this pane draws Mission Control's own terminal and tabs
+/// (`MissionTerminalColumn`, handed in by `PanelView` as `mission`) under a
+/// strip naming it, with no project tabs. This is the only place it is
+/// drawn, so the pty keeps one width owner. The project tabs list only the
+/// projects the rail has chosen (`ProjectRailRules.terminalsInScope`).
 ///
 /// The rules — who is listed, the order, which project and tab are chosen —
 /// are `TerminalTabs`, shared byte-equal with the phone. This view only draws
@@ -22,8 +24,11 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     /// The **git** switch: the chosen project's own git state and diffs
     /// (`ProjectGitPane`) in the session strip's place.
     @Binding var showGit: Bool
-    /// The **Mission Control** group is chosen: Comm fills the pane.
+    /// Mission Control's terminals fill the pane (the rail's tile).
     @Binding var missionShown: Bool
+    /// The rail's chosen projects; empty is all. Only words for the empty
+    /// state — `entries` and `gitRoots` arrive already scoped.
+    var scope: Set<String> = []
     /// Every open project's folder, by name — the git switch lists them
     /// all, terminals or not.
     let gitRoots: [String: String]
@@ -79,7 +84,10 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                 }
             } else if entries.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("No terminals Dark Army hosts are open.")
+                    Text(scope.isEmpty
+                         ? "No terminals Dark Army hosts are open."
+                         : "No terminals Dark Army hosts are open in "
+                           + scope.sorted().joined(separator: ", ") + ".")
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.dim)
                     Text("Start a card, or open a terminal from a project, and it appears here.")
@@ -107,25 +115,25 @@ struct TerminalsPane<Content: View, Mission: View>: View {
 
     private var projectStrip: some View {
         HStack(spacing: 6) {
-            Text("TERMINALS")
+            Text(missionShown ? "MISSION CONTROL" : "TERMINALS")
                 .font(Theme.mono(11, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.trailing, 6)
-            missionTab
-            Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
-                .accessibilityHidden(true)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(projectTabs) { item in
-                        projectTab(item)
+            if !missionShown {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(projectTabs) { item in
+                            projectTab(item)
+                        }
                     }
                 }
             }
             Spacer(minLength: 8)
             // Terminals or the project's files and git: a two-way switch
             // with the side that is on lit, never a button naming the other.
-            modeSwitch
+            // Mission Control has no project, so no git.
+            if !missionShown { modeSwitch }
             Button("close", action: onClose)
                 .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))
                 .clickable()
@@ -171,30 +179,6 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         .clickable()
         .reportsKeyboardFocus()
         .accessibilityLabel(voiceOver)
-        .accessibilityValue(on ? "shown" : "hidden")
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// The Mission Control group's one tab: Comm, ahead of the projects.
-    private var missionTab: some View {
-        let on = missionShown
-        return Button {
-            missionShown = true
-        } label: {
-            Text("Mission Control")
-                .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(on ? Color.primary.opacity(0.10) : .clear))
-                .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .reportsKeyboardFocus()
-        .accessibilityLabel("Mission Control, Comm")
         .accessibilityValue(on ? "shown" : "hidden")
         .accessibilityAddTraits(on ? .isSelected : [])
     }

@@ -1,0 +1,405 @@
+import AppKit
+import SwiftUI
+
+/// The project rail down the window's left edge: one tile per project on the
+/// board's list, an **ALL** tile on top and **+** at the foot (1 Dec 2026).
+/// It is the window's project selection — the board shows what it selects,
+/// and Fleet's project tab follows a single choice (`PanelView`).
+///
+/// The rail exists because the prompt's scope stopped being legible once
+/// several projects ran in parallel: `{dark-army,model-trains,+2}` hid the
+/// projects added on purpose, showed no state, and ⌘1…⌘9 followed a list
+/// that re-sorted by activity. So, three rules:
+///
+/// - **Order is the board's own list order and never activity.** A tile's
+///   place, and so its ⌘ number, changes only when the list does — the
+///   person's muscle memory is the point.
+/// - **State rides on the tile**: a red count of sessions waiting on a
+///   person, a phosphor dot while any session works.
+/// - **Two verbs, two gestures**: a click shows that project alone (a click
+///   on the one already shown alone goes back to all); ⇧- or ⌘-click adds it
+///   to, or takes it from, what is shown.
+///
+/// **+** opens the existing picker (`ProjectPickerView`): search, Hidden,
+/// the folders not yet enrolled, Add a project.
+enum ProjectRailRules {
+    struct Tile: Equatable, Identifiable {
+        var name: String
+        var root: String
+        var monogram: String
+        var working = 0
+        var needsYou = 0
+        var selected = false
+        /// 1…9 for the first nine tiles, nil after.
+        var number: Int?
+        var id: String { name }
+    }
+
+    /// One tile per named project on the list, first occurrence wins, in the
+    /// list's own order. `waiting` and `working` are one entry per session,
+    /// named by its project.
+    static func tiles(onBoard: [BoardProject], waiting: [String],
+                      working: [String], selected: Set<String>) -> [Tile] {
+        func count(_ list: [String], _ name: String) -> Int {
+            list.reduce(0) { $0 + ($1 == name ? 1 : 0) }
+        }
+        var seen = Set<String>()
+        var out: [Tile] = []
+        for project in onBoard where !project.name.isEmpty && !seen.contains(project.name) {
+            seen.insert(project.name)
+            out.append(Tile(name: project.name, root: project.root,
+                            monogram: monogram(project.name),
+                            working: count(working, project.name),
+                            needsYou: count(waiting, project.name),
+                            selected: selected.contains(project.name),
+                            number: out.count < 9 ? out.count + 1 : nil))
+        }
+        return out
+    }
+
+    /// Two capitals: the first letters of the first two words (split on
+    /// `-`, `_`, `.` and spaces), or the first two letters of a one-word
+    /// name. `dark-army` → `DA`, `fit-app` → `FA`, `jar` → `JA`.
+    static func monogram(_ name: String) -> String {
+        let words = name.split(whereSeparator: { "-_. ".contains($0) })
+            .map(String.init).filter { !$0.isEmpty }
+        let letters: String
+        if words.count >= 2 {
+            letters = String(words[0].prefix(1)) + String(words[1].prefix(1))
+        } else {
+            letters = String((words.first ?? name).prefix(2))
+        }
+        return letters.uppercased()
+    }
+
+    enum Press: Equatable { case solo, toggle }
+
+    /// What a press on a tile does to the selection. `solo` on the project
+    /// already shown alone clears the selection (back to all); `toggle` adds
+    /// or removes it, and removing the last one is all again.
+    static func selection(after press: Press, on name: String,
+                          current: Set<String>) -> Set<String> {
+        switch press {
+        case .solo:
+            return current == [name] ? [] : [name]
+        case .toggle:
+            var next = current
+            if next.contains(name) { next.remove(name) } else { next.insert(name) }
+            return next
+        }
+    }
+
+    /// Whether the ALL tile is lit: nothing narrows the board, or every
+    /// project on the list is selected.
+    static func allLit(selected: Set<String>, names: [String]) -> Bool {
+        projectFilterShowsAll(selected: selected, allNames: names)
+    }
+
+    /// The Fleet tab a rail selection turns to: the one project chosen, when
+    /// Fleet has a tab for it; nil for several, for all, or for a project
+    /// with nothing on Fleet.
+    static func fleetTab(for selected: Set<String>, in tabs: [ProjectTab]) -> ProjectTab? {
+        guard selected.count == 1, let name = selected.first else { return nil }
+        let tab = ProjectTab.project(name)
+        return tabs.contains(tab) ? tab : nil
+    }
+
+    /// What the other views turn to when the rail's selection changes
+    /// (1 Dec 2026): the rail is the window's project, not the board's
+    /// alone. A nil field leaves that view where it is.
+    struct Follow: Equatable {
+        /// The Terminals view's project tab.
+        var terminalsProject: String?
+        /// The Reports tab's project row; "" is ALL.
+        var reportsProject: String?
+        /// History's project; "" is All.
+        var historyRoot: String?
+        /// The Review tab's chosen project.
+        var reviewRoot: String?
+    }
+
+    /// One project chosen turns every view that has it to it; ALL turns the
+    /// views that have an "all" back to it; several leave everything be —
+    /// none of those views shows a set. A view never turns to a project it
+    /// cannot show: Terminals needs a hosted session there, Review an
+    /// enrolled folder.
+    static func follow(selected: Set<String>, projects: [BoardProject],
+                       terminalProjects: [String], reviewRoots: [String]) -> Follow {
+        if selected.isEmpty {
+            return Follow(reportsProject: "", historyRoot: "")
+        }
+        guard selected.count == 1, let name = selected.first else { return Follow() }
+        let root = projects.first { $0.name == name }?.root ?? ""
+        return Follow(
+            terminalsProject: terminalProjects.contains(name) ? name : nil,
+            reportsProject: name,
+            historyRoot: root.isEmpty ? nil : root,
+            reviewRoot: !root.isEmpty && reviewRoots.contains(root) ? root : nil)
+    }
+
+    /// The terminals the Terminals view lists under a rail choice (1 Dec
+    /// 2026): only the chosen projects' terminals, every one under ALL.
+    /// Mission Control is never among them — it has its own tile at the
+    /// rail's foot.
+    static func terminalsInScope(_ entries: [TerminalTabs.Entry],
+                                 selected: Set<String>) -> [TerminalTabs.Entry] {
+        selected.isEmpty ? entries : entries.filter { selected.contains($0.project) }
+    }
+
+    /// The git switch's folders under a rail choice, the same way.
+    static func gitRootsInScope(_ roots: [String: String],
+                                selected: Set<String>) -> [String: String] {
+        selected.isEmpty ? roots : roots.filter { selected.contains($0.key) }
+    }
+
+    /// What a press on the **Mission Control** tile does: opens the
+    /// Terminals view on Mission Control's own terminals, and a press while
+    /// they already show closes the view back to the board.
+    static func missionPress(terminalsOpen: Bool, missionShown: Bool)
+        -> (terminalsOpen: Bool, missionShown: Bool) {
+        terminalsOpen && missionShown ? (false, false) : (true, true)
+    }
+
+    /// What VoiceOver says for a tile.
+    static func spoken(_ tile: Tile) -> String {
+        var parts = [tile.name]
+        if tile.needsYou > 0 {
+            parts.append("\(tile.needsYou) need\(tile.needsYou == 1 ? "s" : "") you")
+        }
+        if tile.working > 0 { parts.append("\(tile.working) working") }
+        if tile.selected { parts.append("shown") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The rail itself. Fixed width, scrolls when the list outgrows the window.
+struct ProjectRail: View {
+    @ObservedObject var client: DaemonClient
+    @ObservedObject var board: BoardState
+    /// Mission Control's terminals fill the window: its tile is lit.
+    var missionShown = false
+    /// The **Mission Control** tile at the rail's foot was pressed.
+    var onMission: () -> Void = {}
+    @State private var pickerOpen = false
+
+    static let width: CGFloat = 58
+
+    private var tiles: [ProjectRailRules.Tile] {
+        let snap = client.snapshot
+        return ProjectRailRules.tiles(
+            onBoard: snap.board.projects,
+            waiting: snap.agents.waiting.map(\.project),
+            working: snap.agents.running.map(\.project),
+            selected: board.projectFilter)
+    }
+
+    var body: some View {
+        let tiles = tiles
+        VStack(spacing: 0) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 10) {
+                    allTile(lit: ProjectRailRules.allLit(
+                        selected: board.projectFilter,
+                        names: client.snapshot.board.openProjectNames))
+                    Rectangle().fill(Theme.rule).frame(width: 28, height: 1)
+                    ForEach(tiles) { tile in
+                        projectTile(tile)
+                    }
+                    addTile
+                }
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+            }
+            // Pinned at the foot, apart from the projects: Mission Control is
+            // nobody's project, so its terminals have a door of their own.
+            Rectangle().fill(Theme.rule).frame(width: 28, height: 1)
+            missionTile
+                .padding(.vertical, 10)
+        }
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.bar)
+        .background(numberShortcuts(tiles))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Projects")
+    }
+
+    // MARK: tiles
+
+    private func allTile(lit: Bool) -> some View {
+        Button { board.clearProjectFilter() } label: {
+            VStack(spacing: 3) {
+                square(text: "ALL", lit: lit, size: 10)
+                caption("all", lit: lit)
+            }
+            .contentShape(Rectangle())
+        }
+        .railPress()
+        .accessibilityLabel("All projects")
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    private func projectTile(_ tile: ProjectRailRules.Tile) -> some View {
+        Button { press(tile.name) } label: {
+            VStack(spacing: 3) {
+                square(text: tile.monogram, lit: tile.selected, size: 12)
+                    .overlay(alignment: .topTrailing) {
+                        if tile.needsYou > 0 {
+                            Text("\(tile.needsYou)")
+                                .font(Theme.mono(9, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .frame(minWidth: 15, minHeight: 15)
+                                .background(Circle().fill(Theme.alarm))
+                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
+                                .offset(x: 6, y: -6)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if tile.working > 0 {
+                            Circle()
+                                .fill(Theme.phosphor)
+                                .frame(width: 9, height: 9)
+                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
+                                .offset(x: 4, y: 4)
+                        }
+                    }
+                caption(tile.name, lit: tile.selected)
+            }
+            .contentShape(Rectangle())
+        }
+        .railPress()
+        .accessibilityLabel(ProjectRailRules.spoken(tile))
+        .accessibilityHint(hint(tile))
+        .accessibilityAddTraits(tile.selected ? .isSelected : [])
+        .contextMenu {
+            Button("Show only \(tile.name)") { board.soloProjectFilter(tile.name) }
+            Button(tile.selected ? "Take out of the view" : "Add to the view") {
+                board.toggleProjectFilter(tile.name)
+            }
+            Divider()
+            Button("Hide from this list") { hide(tile) }
+        }
+    }
+
+    /// Mission Control's door: an icon in a box, lit while its terminals
+    /// show.
+    private var missionTile: some View {
+        let lit = missionShown
+        return Button(action: onMission) {
+            VStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(lit ? Theme.phosphor.opacity(0.18) : Theme.card)
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .stroke(lit ? Theme.phosphor : Theme.rule, lineWidth: lit ? 1.5 : 1))
+                    .frame(width: 34, height: 34)
+                    .overlay(Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim))
+                Text("mission\ncontrol")
+                    .font(Theme.mono(8))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
+                    .lineLimit(2)
+                    .frame(width: Self.width - 6)
+            }
+            .contentShape(Rectangle())
+        }
+        .railPress()
+        .accessibilityLabel("Mission Control")
+        .accessibilityHint(lit ? "Closes Mission Control's terminals and shows the board"
+                               : "Opens Mission Control's terminals")
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    private var addTile: some View {
+        Button { pickerOpen.toggle() } label: {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Theme.rule, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .frame(width: 34, height: 34)
+                .overlay(Text("+").font(Theme.mono(14)).foregroundStyle(Theme.dim))
+                .contentShape(Rectangle())
+        }
+        .railPress()
+        .accessibilityLabel("More projects")
+        .accessibilityHint("Find, bring back or add a project")
+        .popover(isPresented: $pickerOpen, arrowEdge: .trailing) {
+            ProjectPickerView(client: client, board: board, close: { pickerOpen = false })
+        }
+        .onChange(of: pickerOpen) { _, shown in ProjectPickerKeys.isOpen = shown }
+    }
+
+    private func square(text: String, lit: Bool, size: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(lit ? Theme.phosphor.opacity(0.18) : Theme.card)
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .stroke(lit ? Theme.phosphor : Theme.rule, lineWidth: lit ? 1.5 : 1))
+            .frame(width: 34, height: 34)
+            .overlay(Text(text)
+                .font(Theme.mono(size, weight: .semibold))
+                .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim))
+    }
+
+    private func caption(_ text: String, lit: Bool) -> some View {
+        Text(text)
+            .font(Theme.mono(8))
+            .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(width: Self.width - 6)
+    }
+
+    private func hint(_ tile: ProjectRailRules.Tile) -> String {
+        let key = tile.number.map { " Command \($0) does the same." } ?? ""
+        return "Shows this project alone; shift-click adds it to the view." + key
+    }
+
+    // MARK: verbs
+
+    private func press(_ name: String) {
+        let flags = NSEvent.modifierFlags
+        let kind: ProjectRailRules.Press =
+            flags.contains(.shift) || flags.contains(.command) ? .toggle : .solo
+        let next = ProjectRailRules.selection(after: kind, on: name, current: board.projectFilter)
+        if next.isEmpty {
+            board.clearProjectFilter()
+        } else if next.count == 1, let only = next.first {
+            board.soloProjectFilter(only)
+        } else {
+            board.toggleProjectFilter(name)
+        }
+    }
+
+    private func hide(_ tile: ProjectRailRules.Tile) {
+        guard !tile.root.isEmpty else { return }
+        Task { @MainActor in
+            let result = await client.boardSetProjectShown(root: tile.root, show: false)
+            if result.ok, board.projectFilter.contains(tile.name) {
+                board.toggleProjectFilter(tile.name)
+            }
+        }
+    }
+
+    /// ⌘1…⌘9, invisible: each shows the n-th tile alone. Moved here from the
+    /// prompt's scope button so the number follows a place that only moves
+    /// when the list does.
+    private func numberShortcuts(_ tiles: [ProjectRailRules.Tile]) -> some View {
+        ZStack {
+            ForEach(tiles.filter { $0.number != nil }) { tile in
+                Button("") { board.soloProjectFilter(tile.name) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(tile.number ?? 0)")),
+                                      modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private extension View {
+    /// Every press on the rail: plain, with the pointing hand.
+    func railPress() -> some View {
+        buttonStyle(.plain).clickable()
+    }
+}

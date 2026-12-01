@@ -924,7 +924,7 @@ struct PhoneCardDetailView: View {
         if board.mergeWritable, !card.mergeLine.isEmpty {
             Text(card.mergeLine)
                 .font(Theme.mono(12))
-                .foregroundStyle(["blocked", "conflict", "checks_failed"]
+                .foregroundStyle(CardMerge.stopStates
                     .contains(card.mergeState) ? Theme.amber : Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(card.mergeLine)

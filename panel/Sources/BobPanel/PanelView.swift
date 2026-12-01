@@ -666,6 +666,15 @@ struct PanelView: View {
                     .accessibilityLabel("Keyboard shortcuts: " + TriageLegend.line)
             }
             HStack(spacing: 0) {
+                // The project rail down the left edge is the window's project
+                // selection (`ProjectRail.swift`): the board shows what it
+                // selects and Fleet's tab follows a single choice.
+                ProjectRail(client: client, board: board,
+                            missionShown: terminalsOpen && terminalsMission,
+                            onMission: { pressMission() })
+                Rectangle()
+                    .fill(Theme.rule)
+                    .frame(width: 1)
                 // The wide pane is the board, or the selected agent drawn
                 // large over it (`RailLayout.leftPane`); the rail keeps the
                 // compact table either way. The board is **mounted
@@ -884,6 +893,15 @@ struct PanelView: View {
                !tabs.contains(.project(name)) {
                 popDrill()
             }
+        }
+        // The project rail is the window's selection: one project chosen there
+        // turns Fleet to that project's tab, where it has one, and every
+        // other view with a project of its own follows (`followRail`).
+        .onChange(of: board.projectFilter) { _, chosen in
+            followRail(chosen)
+            guard let tab = ProjectRailRules.fleetTab(for: chosen, in: projectTabs),
+                  tab != selectedTab else { return }
+            selectedTab = tab
         }
         // A prompt hidden on press stays hidden until the daemon stops listing
         // it, and is then forgotten: ids are five letters and do come round
@@ -1224,12 +1242,15 @@ struct PanelView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if case .terminals = workspacePane {
-                TerminalsPane(entries: terminalEntries,
+                TerminalsPane(entries: scopedTerminalEntries,
                               project: $terminalsProject,
                               session: $terminalsSession,
                               showGit: $terminalsShowGit,
                               missionShown: $terminalsMission,
-                              gitRoots: snapshot.board.openProjectRoots,
+                              scope: board.projectFilter,
+                              gitRoots: ProjectRailRules.gitRootsInScope(
+                                  snapshot.board.openProjectRoots,
+                                  selected: board.projectFilter),
                               client: client,
                               onClose: { toggleTerminals() },
                               mission: {
@@ -1252,7 +1273,7 @@ struct PanelView: View {
                 // does not host closes the view so the row's detail shows.
                 .onChange(of: selected) { _, now in
                     if let now, terminalsOpen,
-                       !terminalEntries.contains(where: { $0.sessionId == now }) {
+                       !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
                         toggleTerminals()
                     } else {
                         // A hosted row picked leaves the Mission Control group.
@@ -1282,8 +1303,27 @@ struct PanelView: View {
             mission: snapshot.mission.sessionId)
     }
 
+    /// The terminals the rail's project choice lets the Terminals view list
+    /// (`ProjectRailRules.terminalsInScope`).
+    private var scopedTerminalEntries: [TerminalTabs.Entry] {
+        ProjectRailRules.terminalsInScope(terminalEntries, selected: board.projectFilter)
+    }
+
+    /// The rail's **Mission Control** tile: open the Terminals view on
+    /// Mission Control's own terminals, or close it when they already show.
+    private func pressMission() {
+        let next = ProjectRailRules.missionPress(terminalsOpen: terminalsOpen,
+                                                 missionShown: terminalsMission)
+        terminalsMission = next.missionShown
+        if next.terminalsOpen != terminalsOpen { toggleTerminals() }
+    }
+
     private func toggleTerminals() {
         terminalsOpen.toggle()
+        // Closed, the view forgets Mission Control: the brand bar's
+        // Terminals opens on the projects' terminals, the rail's tile on
+        // Mission Control's.
+        if !terminalsOpen { terminalsMission = false }
         if terminalsOpen {
             // Opening from a selected hosted row shows that row first.
             aimTerminals(at: selected)
@@ -1293,6 +1333,42 @@ struct PanelView: View {
             }
         }
         syncKeyFlags()
+    }
+
+    /// Turn Terminals, Reports, History and Review to the rail's choice
+    /// (`ProjectRailRules.follow`); Worktrees reads the board's filter
+    /// itself. An open report or review run from another project closes,
+    /// so the page shows the project the rail names.
+    private func followRail(_ chosen: Set<String>) {
+        let follow = ProjectRailRules.follow(
+            selected: chosen,
+            projects: snapshot.board.projects,
+            terminalProjects: TerminalTabs.projects(terminalEntries).map(\.name),
+            reviewRoots: AdhocSpawn.candidates(snapshot.enrollment.enrolled).map(\.root))
+        // Any project choice on the rail leaves Mission Control's terminals
+        // for the projects' own.
+        terminalsMission = false
+        if let name = follow.terminalsProject, name != terminalsProject {
+            terminalsProject = name
+        }
+        if let name = follow.reportsProject, name != reportsProject {
+            reportsProject = name
+            if !name.isEmpty, !openReportPath.isEmpty,
+               reportsIndex.rows.first(where: { $0.path == openReportPath })?.project != name {
+                openReportPath = ""
+            }
+        }
+        if let root = follow.historyRoot, root != client.historyRoot {
+            client.historyRoot = root
+            historyRun = ""
+        }
+        if let root = follow.reviewRoot, root != review.root {
+            review.root = root
+            if !review.openRunId.isEmpty,
+               snapshot.review.run(id: review.openRunId)?.root != root {
+                review.close()
+            }
+        }
     }
 
     private func aimTerminals(at id: String?) {
@@ -2345,7 +2421,7 @@ struct PanelView: View {
                      selected: selected,
                      onSelect: { row in
                          if isMission(row) {
-                             if !terminalsOpen { toggleTerminals() }
+                             if !(terminalsOpen && terminalsMission) { pressMission() }
                          } else {
                              tapRow(row)
                          }
@@ -2507,7 +2583,7 @@ struct PanelView: View {
         selected = nil
         // The bar lights one view at a time: a page opened over the
         // Terminals view takes its place rather than hiding under it.
-        if terminalsOpen { terminalsOpen = false; syncKeyFlags() }
+        if terminalsOpen { terminalsOpen = false; terminalsMission = false; syncKeyFlags() }
         tab = (tab == page) ? .inbox : page
     }
 
@@ -2517,7 +2593,7 @@ struct PanelView: View {
     private func showBoard() {
         actions.disarm()
         selected = nil
-        if terminalsOpen { terminalsOpen = false }
+        if terminalsOpen { terminalsOpen = false; terminalsMission = false }
         if Tab.tucked.contains(tab) { tab = .inbox }
         syncKeyFlags()
     }

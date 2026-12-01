@@ -205,12 +205,13 @@ enum PanelPlacement {
     }
 
     /// The size floor in *logical* points, shared with the window's own
-    /// `contentMinSize`: the fleet rail's width (`PanelMetrics.width`), and
+    /// `contentMinSize`: the fleet rail's width (`PanelMetrics.width`) plus
+    /// the project rail on the left edge and its hairline, and
     /// enough height for the header, a few rows and the footer. Multiplied
     /// by the panel scale when applied to a physical frame. Without it a
     /// garbage-small stored frame round-trips forever — `frame(for:)` only
     /// refuses non-positive sizes — and the user can shrink Dark Army to a sliver.
-    static let minWidth: CGFloat = PanelMetrics.width
+    static let minWidth: CGFloat = PanelMetrics.width + ProjectRail.width + 1
     static let minHeight: CGFloat = 360
 
     /// A frame that is certainly reachable on this screen: size floored at

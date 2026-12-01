@@ -178,8 +178,8 @@ The rail's tabs are **Inbox**, Agents, Review, **History**, **Reports** and **Wo
 Inbox and Agents are the strip (`Tab.primary`); Reports, Review, History and
 Worktrees are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all six.
 The view switch sits on the bar's left, right after the mask and before the
-prompt: it decides what fills the window's left side. Comm is no tab — it is
-the Terminals view's **Mission Control** group (below). Inbox is the first case of `Tab` and the panel's default. The Reports
+prompt: it decides what fills the window's left side. Comm is no tab — its door is
+the **Mission Control** tile at the foot of the project rail (below). Inbox is the first case of `Tab` and the panel's default. The Reports
 tab is the scout-report list in the board's place
 (`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
 project rows (`ScoutReportsRail`), a text search merged in after a pause;
@@ -662,15 +662,18 @@ under a `TimelineView`, a caption is never replaced (only the spinner), and
 *The Terminals view*.
 
 **Comm talks to Mission Control** (`CommRail.swift`, `CommRules.swift`),
-inside the **Terminals view**: Mission Control is its own group on the
-view's strip, ahead of the project tabs and set apart by a rule
-(`TerminalsPane.missionShown`). Chosen, the pane draws `MissionTerminalColumn`
-alone, full width. `CommRail` (drawn nowhere since 30 Nov) was the status line, the four quick-question chips, a
+inside the **Terminals view**, opened from the **Mission Control** tile at
+the foot of the project rail (`ProjectRailRules.missionPress`; a second press
+closes the view, any project choice on the rail leaves it). It is no project
+tab: with `TerminalsPane.missionShown` the strip reads MISSION CONTROL, draws
+no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
+alone, full width. The project tabs list only the rail's chosen projects
+(`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). `CommRail` (drawn nowhere since 30 Nov) was the status line, the four quick-question chips, a
 `TextEditor` composer with the card composer's `DictateButton` gate, Send
 (`client.terminalInput(session:text:)`, the text route), Open where it is
 off or ended, and an armed-then-confirmed End (`missionOpen` /
 `missionEnd` on `BoardClient`, `X-Bob-Token` through `post`). The column is
-a second `TerminalPane` for the mission session drawn **only** in that group —
+a second `TerminalPane` for the mission session drawn **only** there —
 `AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
 that session at a time and the pty's width keeps one owner. The reply prose
 is not drawn on the Mac: the transcript is on screen. Source of truth is

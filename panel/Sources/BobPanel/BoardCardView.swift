@@ -155,7 +155,7 @@ struct BoardCardView: View {
     /// The merge line is amber where the person is wanted ("Merge needs
     /// you"), dim otherwise.
     private var mergeNeedsYou: Bool {
-        ["blocked", "conflict", "checks_failed"].contains(card.mergeState)
+        CardMerge.stopStates.contains(card.mergeState)
     }
 
     /// Whether a confirmed Start would skip the plan gate — the armed label
@@ -483,12 +483,27 @@ struct BoardCardView: View {
     /// The jump's words: Done says "terminal", never "working".
     private var lineJumpHelp: String {
         if let r = reviewerAgent?.agent, r.isJumpable {
-            return "Jump to the session reviewing this card"
+            return helperJumpHelp
         }
         if isRefining { return "Jump to the session refining this card" }
         return card.column == BoardColumn.done.rawValue
             ? "Jump to this card's terminal"
             : "Jump to the session working on this card"
+    }
+
+    /// The helper chip's words: a Fix helper is fixing, never reviewing.
+    private var helperJumpHelp: String {
+        BoardCardView.helperJumpHelp(
+            reviewing: card.reviewRunning || card.reviewMergeRunning,
+            fixing: card.mergeFixRunning)
+    }
+
+    /// Pure, so a test holds the words: reviewing wins over fixing, as
+    /// `BoardView.reviewerAgent` prefers the reviewer's session.
+    static func helperJumpHelp(reviewing: Bool, fixing: Bool) -> String {
+        !reviewing && fixing
+            ? "Jump to the session fixing this card"
+            : "Jump to the session reviewing this card"
     }
 
     /// Pure, so a test holds the rule: a refining card's jump is to its
@@ -1318,7 +1333,7 @@ struct BoardCardView: View {
             if let r = reviewerAgent?.agent, r.isJumpable {
                 HStack {
                     Spacer(minLength: 4)
-                    jumpChip(to: r, help: "Jump to the session reviewing this card")
+                    jumpChip(to: r, help: helperJumpHelp)
                 }
             } else if let row = agent?.agent, row.isJumpable {
                 HStack {

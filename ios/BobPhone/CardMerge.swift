@@ -5,21 +5,25 @@ import Foundation
 ///
 /// `plans/2026-10-03-review-and-merge-done-card.md`. A Done card whose branch
 /// the daemon remembers shows **MERGE** (armed, then confirmed), **Fix** where
-/// a merge stopped on a conflict or failed checks, and **Run review**; the
+/// a merge stopped on a conflict, failed checks or unsaved edits on main,
+/// and **Run review**; the
 /// daemon decides everything else (the hand-check, the folder, the main
 /// checkout) at the press and re-checks it when each verb fires, so these
 /// functions only hide a control that cannot succeed. `mergeState` is the
-/// card's published `merge_state` (`""`, `merging`, `blocked`, `conflict`,
-/// `checks_failed`, `merged`); `manualDue` is the daemon's own
+/// card's published `merge_state` (`""`, `merging`, `queued`, `blocked`,
+/// `unsaved`, `conflict`, `checks_failed`, `merged`); `manualDue` is the daemon's own
 /// `manual_check_due`. **Pure**: Foundation only, column ids as the daemon's
 /// plain strings. Copied byte-equal into `ios/BobPhone/CardMerge.swift` and
 /// pinned by `host/tests/test_card_merge_rule.py`; tabled in
 /// `panel/Tests/BobPanelTests/BoardMergeVerbTests.swift`.
 enum CardMerge {
-    /// The two states the Fix press answers.
-    static let fixStates: Set<String> = ["conflict", "checks_failed"]
+    /// The states the Fix press answers: a conflict, failed checks, or
+    /// `unsaved` — the main checkout's unsaved edits clash with the merge.
+    static let fixStates: Set<String> = ["conflict", "checks_failed", "unsaved"]
     /// The states in which MERGE is offered: nothing yet, or a stop.
-    static let openStates: Set<String> = ["", "blocked", "conflict", "checks_failed"]
+    static let openStates: Set<String> = ["", "blocked", "unsaved", "conflict", "checks_failed"]
+    /// The stops a card's merge line is drawn amber for.
+    static let stopStates: Set<String> = ["blocked", "unsaved", "conflict", "checks_failed"]
 
     /// MERGE: a Done card with a recorded branch, not merged, not mid-merge,
     /// no hand-check due, **and the daemon's own fact** (`merge_offered` on
@@ -32,7 +36,8 @@ enum CardMerge {
             && openStates.contains(mergeState)
     }
 
-    /// Fix: only where a merge stopped on a conflict or failed checks, and
+    /// Fix: only where a merge stopped on a conflict, failed checks or
+    /// unsaved edits on main, and
     /// the daemon would still take the card (`daemonOffers`).
     static func fixOffered(mergeState: String, daemonOffers: Bool,
                            fixRunning: Bool = false) -> Bool {
@@ -50,6 +55,7 @@ enum CardMerge {
         case "queued": return "MERGE QUEUED"
         case "conflict": return "CONFLICT"
         case "checks_failed": return "CHECKS FAILED"
+        case "unsaved": return "UNSAVED ON MAIN"
         case "blocked": return "MERGE STOPPED"
         default: return nil
         }
