@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import math
 import base64
+import collections
 import functools
 import hashlib
 import hmac
@@ -453,6 +454,28 @@ def _state_digests(state) -> tuple[str, dict[str, str]]:
     return whole, sections
 
 
+# How many recent board versions the phone's sealed `state` read remembers, so
+# a phone that quotes one of them is sent only the cards that moved since.
+# Mac-wide and memory only: a restart empties it and the next answer is whole
+# (`ApiServer._remember_phone_board`, `docs/transport-contract.md`, *The board
+# rides as a per-card delta*).
+PHONE_BOARD_VERSIONS = 8
+
+
+def _board_card_digests(board) -> Optional[dict[str, str]]:
+    """Card id -> a SHA-256 of that card's clock-stripped news, off the same
+    stripped board the section digest hashes; `None` when a card lacks a
+    string id or an id repeats (the panel's `_card_news` rule), which sends
+    every delta client the whole board. Digests, not the cards: a ring of
+    eight versions of an ~800 KB board stays a few tens of KB."""
+    news = ApiServer._card_news(
+        _news(board, _CLOCK_FIELDS | _POLL_ECHO_FIELDS))
+    if news is None:
+        return None
+    return {card_id: hashlib.sha256(text.encode()).hexdigest()
+            for card_id, text in news.items()}
+
+
 def _state_digest(state) -> str:
     """A fingerprint of everything in `state` a phone would have to redraw.
 
@@ -821,6 +844,12 @@ class ApiServer:
         self._card_delta_clients: set = set()
         self._last_cards_sent_full: dict[str, str] = {}
         self._last_cards_sent_review: dict[str, str] = {}
+        # The phone's sealed `state` read: board section digest -> (card id ->
+        # card-news digest, the board's card order), the last
+        # `PHONE_BOARD_VERSIONS` versions sent. Loop-only, memory only, no
+        # per-phone state: the key is the digest the phone already quotes.
+        self._phone_boards: collections.OrderedDict[
+            str, tuple[dict[str, str], list[str]]] = collections.OrderedDict()
 
     # --- lifecycle ---
 
@@ -4362,12 +4391,51 @@ class ApiServer:
         unchanged = [k for k in _OMITTABLE_SECTIONS
                      if k in state and quotes.get(k) == section_digests[k]]
         answer = {k: v for k, v in state.items() if k not in unchanged}
+        # Every full board fingerprinted here is remembered, so a later
+        # phone's quote of it can be answered with the cards that moved.
+        card_news = self._remember_phone_board(state, section_digests)
+        if (payload.get("cards") == "delta" and card_news is not None
+                and "board" not in unchanged):
+            held = self._phone_boards.get(quotes.get("board", ""))
+            if held is not None:
+                cards = state["board"]["cards"]
+                delta = dict(
+                    state["board"],
+                    cards=[c for c in cards
+                           if card_news[c["id"]] != held[0].get(c["id"])])
+                delta[CARD_ORDER_KEY] = [c["id"] for c in cards]
+                delta[CARDS_DELTA_KEY] = True
+                answer["board"] = delta
         # Added after hashing, so no digest is ever part of its own input.
         answer["state_digest"] = digest
         answer["section_digests"] = section_digests
         if unchanged:
             answer["sections_unchanged"] = unchanged
         return 200, "application/json", json.dumps(answer).encode()
+
+    def _remember_phone_board(self, state: dict, section_digests: dict
+                              ) -> Optional[dict[str, str]]:
+        """Remember this picture's board under its section digest and return
+        its per-card news digests; `None` when there is no board or its
+        cards cannot be keyed. A digest already held is only refreshed, so a
+        standing board costs a dictionary hit per check-in, and the ring is
+        bounded at `PHONE_BOARD_VERSIONS` (oldest dropped)."""
+        digest = section_digests.get("board")
+        board = state.get("board")
+        if not digest or not isinstance(board, dict):
+            return None
+        held = self._phone_boards.get(digest)
+        if held is not None:
+            self._phone_boards.move_to_end(digest)
+            return held[0]
+        news = _board_card_digests(board)
+        if news is None:
+            return None
+        self._phone_boards[digest] = (
+            news, [c["id"] for c in board["cards"]])
+        while len(self._phone_boards) > PHONE_BOARD_VERSIONS:
+            self._phone_boards.popitem(last=False)
+        return news
 
     async def _state_with_usage(self, body: bytes, query: str) -> bytes:
         """The usage bars, folded into a sealed `state` answer.

@@ -368,10 +368,10 @@ def test_the_batch_is_armed_then_confirmed_on_the_joined_ids():
 
 def test_select_is_drawn_only_where_the_mac_says_so_and_one_row_at_a_time():
     board = _read(BOARD)
-    control = board.split("private var backlogBatchControl: some View", 1)[1].split(
+    control = board.split("private func backlogBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var startBatchButton", 1)[0]
     for term in ("board.startBatchSupported", "selectingRow == nil",
-                 'PhoneRowSelection.offersSelect("backlog", cards: visibleCards(in: "backlog")',
+                 'PhoneRowSelection.offersSelect("backlog", cards: all.visible(in: "backlog")',
                  'DecryptButton("SELECT")', 'DecryptButton("CANCEL")',
                  "{ leaveSelectMode() }"):
         assert term in control, term
@@ -380,10 +380,10 @@ def test_select_is_drawn_only_where_the_mac_says_so_and_one_row_at_a_time():
     bar = board.split("private var selectionBar: some View", 1)[1].split(
         "private var batchAssistantRow", 1)[0]
     assert "batchAssistantRow" in bar
-    prep = board.split("private var prepBatchControl: some View", 1)[1].split(
+    prep = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var batchButton", 1)[0]
     assert "selectingRow == nil" in prep.split('DecryptButton("SELECT")', 1)[0]
-    link = board.split("private func cardLink(_ card: BoardCard)", 1)[1].split(
+    link = board.split("private func cardLink(_ card: BoardCard,", 1)[1].split(
         "// MARK: - Select mode", 1)[0]
     assert 'else if selectingRow == "backlog" && card.column == "backlog"' in link
     # A Refine receipt leaving the queue never ends a Backlog selection.

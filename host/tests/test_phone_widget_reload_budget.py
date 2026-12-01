@@ -212,7 +212,7 @@ def test_the_summary_write_reports_its_outcome_and_the_client_keeps_it():
     for words in ("no shared container", "encode failed", "write failed"):
         assert words in summary
     client = CLIENT.read_text()
-    assert "@Published private(set) var widgetWriteReport" in client
+    assert "@Published var widgetWriteReport" in client  # on LinkClock
     assert "let writeError = summary.store()" in client
     assert client.count("summary.store()") == 1
 

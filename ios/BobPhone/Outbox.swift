@@ -620,9 +620,15 @@ final class OutboxStore: ObservableObject {
     func remember(board: Board) {
         guard board.available else { return }
         let made = BoardCatalogue(board: board)
-        guard let data = try? JSONEncoder().encode(made) else { return }
-        catalogue = made
+        // Sorted keys: the catalogue holds dictionaries, and an unsorted
+        // encode differs byte for byte between two identical boards.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(made) else { return }
+        // Below the guard: `catalogue` is published, and this runs on every
+        // check-in (`onLive`); an unchanged board must publish nothing.
         guard data != lastCatalogueBytes else { return }
+        if made != catalogue { catalogue = made }
         lastCatalogueBytes = data
         if let url = catalogueURL { write(data, to: url) }
     }
