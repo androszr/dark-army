@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -938,7 +939,7 @@ def test_the_daemon_marks_scout_support_for_the_phone():
 
 def test_the_phone_composer_offers_scout_and_sends_kind_only_for_a_scout():
     composer = (ROOT / "ios/BobPhone/ComposerView.swift").read_text()
-    assert "if board.scoutSupported {\n                    kindControl" in composer
+    assert re.search(r"if board\.scoutSupported \{\s+kindControl", composer)
     assert 'kindChip("Build", selected: kind != "scout") { kind = "" }' in composer
     assert 'kindChip("Scout", selected: kind == "scout") { kind = "scout" }' in composer
     start = composer.index("private func save(refine: Bool = false) async {")

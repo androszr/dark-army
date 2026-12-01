@@ -421,6 +421,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `dccf23073986` | The enrolment rungs are one rule with | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 92 → 91 |
 | `e7202dcecf54` | 4. **It refuses a directory that is not | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 43 → 38 |
 | `fe576598d895` | Binding is by elimination, narrowed to | `docs/context-board.md` (the VS Code extension's removal, 29 Nov 2026) | 159 → 162 |
+| `c9f6912ee3d4` | SwiftPM builds only the panel.** `test | `docs/context-development.md` (the phone job moved to the Xcode 27 runner, 1 Dec 2026) | 46 → 58 |
 | `87a6fa8164e0` | The gate lives inside `_dispatch_card_locked` | `docs/context-board.md` (card dependencies, 24 Sep 2026) | 84 → 74 |
 | `4a16e136909b` | Three rules in the API layer (`Models.swift` — envelope and fleet | `docs/context-panel.md` (the flag count dropped, 3 Oct 2026: the *split transport contract* plan) | 127 → 126 |
 

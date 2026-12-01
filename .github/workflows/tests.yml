@@ -156,20 +156,39 @@ jobs:
     name: Phone (xcodebuild test)
     needs: changes
     if: needs.changes.outputs.phone == 'true'
-    # macos-26 rather than macos-15, for SDK parity with the shipping
-    # archive: macos-15 still ships the iOS 18 SDK, and a gate green against
-    # a different SDK than the shipped binary can pass while TestFlight
-    # fails. `testflight.yml` runs on the same image for the same reason.
-    runs-on: macos-26
+    # `xcode-27` is GitHub's Xcode 27 image (macOS 27; Xcode 27.0 to 27.2, the
+    # iOS 27 SDK and simulators), chosen for SDK parity with the archive
+    # `testflight.yml` ships and because App Store Connect takes only iOS 27
+    # SDK builds from April 2027. The previous image stops at Xcode 26.6, so
+    # the step below refuses anything older than 27 rather than build on it
+    # quietly.
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Use the newest Xcode on the image
         run: |
           set -euo pipefail
-          newest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          # Beta and release-candidate Xcodes ride on the newest image only;
+          # a shipping build never takes one. `|| true` keeps a list that is
+          # all betas (grep drops every line) from ending the step under
+          # pipefail, so the empty-pick error below fires instead.
+          newest=$(ls -d /Applications/Xcode*.app | { grep -viE 'beta|_rc|release_candidate' || true; } | sort -V | tail -1)
+          if [ -z "$newest" ]; then
+            echo "::error::No release Xcode (beta and release candidates are skipped) under /Applications"
+            exit 1
+          fi
           sudo xcode-select -s "$newest"
           xcodebuild -version
+          if printf '%s\n' "$newest" "$(xcodebuild -version)" | grep -qiE 'beta|release candidate|_rc'; then
+            echo "::error::A beta or release-candidate Xcode is selected ($newest); a shipping build needs a release Xcode"
+            exit 1
+          fi
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ "${major:-0}" -lt 27 ]; then
+            echo "::error::Xcode 27 or newer is required (App Store Connect takes only iOS 27 SDK builds from April 2027); this image's newest is $(xcodebuild -version | head -1)"
+            exit 1
+          fi
       - name: Pick a simulator
         id: sim
         run: |
