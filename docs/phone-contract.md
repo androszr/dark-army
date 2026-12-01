@@ -570,8 +570,24 @@ own line only where it has one (a card's `dispatchError`, then
 `queueReason`; the orphan line for a permission with no row). The kind's
 word is spelled next to the red accent, never colour alone.
 
-**The tab routes; it does not answer.** The whole row is one press and
-opens the agent or card sheet, where the answer box, the permission verdict,
+**The tab routes, and answers one thing: a permission ask** (14 Nov 2026,
+`plans/2026-11-14-phone-permission-from-needs-you-row.md`). A permission row
+carries **Allow** and **Deny** beneath the full ask (`PhoneInboxVerdict`,
+`NeedsYouView.verdictRow`), armed then confirmed on the `permission` slot
+keyed `request_id|behavior` (`PhoneInboxVerdict.armId`, shared with the agent
+screen, so an arm on one row never confirms another): the first press reads
+"Really allow?" / "Really deny?", the second sends the same `permission_verdict`
+the agent screen and the banner send, queued under the session, judged
+`.permissionGone`, and the Mac refuses in words ("That prompt has already been
+answered.") when the ask was answered at the desk first. A prompt the Mac marks
+unanswerable (`answerable` false) shows its `answer_note` instead, and an
+orphan prompt with no agent row still gets the buttons. The earlier rule (the tab only
+routes) gave one arm-then-confirm surface per
+verdict; it is retired for this verb because the lock screen is already a
+second surface for it, the arm is per request id, and the daemon refuses the
+second answer by id. Allow is allow-once, never "always allow", and the
+verdict is never a swipe. The whole row is one press and opens the agent or
+card sheet, where the question and the answer box,
 Mark done / Send back and Mark checked / Mark reviewed (`board_manual_clear`
 / `board_review`, with Passed / Failed as `board_manual_outcome`, each chosen on its own line of both phone tuples, each
 carrying a current-state echo) live; outcome accept/revise are not phone
@@ -581,7 +597,7 @@ swipe offers **Close** (Acknowledge & close terminal, `close_terminal` with
 `by_person`, confirmed in a dialog) and **More** (Hide, Low priority, Stop),
 each gated on the same `can_*` flag the agent screen reads and queued under
 the session — so a finished agent is acknowledged and closed without
-opening it; the verdict and the answer stay on the agent screen. **One verb, one meaning: Dismiss** — the
+opening it; the answer stays on the agent screen. **One verb, one meaning: Dismiss** — the
 trailing swipe on any row but a permission ask (`PhoneInboxAck.showsDismiss`
 over the reducer's `dismissable`), and **Dismiss all** above the list, armed
 against the exact id set and disarmed by a changed list — both `inbox_ack`,
@@ -595,8 +611,10 @@ older Mac (`inbox.available` false) draws no Dismiss control. A refused
 dismiss is the Mac's own words under the row, in refusal colour. There is
 no Delete on the list.
 
-Pinned by `host/tests/test_phone_inbox.py`, `PhoneInboxTests.swift` and
-`DecodeToleranceTests.swift`.
+Pinned by `host/tests/test_phone_inbox.py`, `host/tests/test_phone_needs_you.py`,
+`PhoneInboxTests.swift` (`testOnlyAnAnswerablePermissionOffersAVerdict`,
+`testVerdictArmIdNamesTheRequestAndTheBehavior`,
+`testVerdictWordsArmAndSpeakInPairs`) and `DecodeToleranceTests.swift`.
 
 ## The verbs are one word list
 
@@ -1315,7 +1333,8 @@ action, Open review** (`bob.review` / `bob.review.open`), rides a picks buzz on
 every paired phone, switch or not: it is `.foreground` +
 `.authenticationRequired`, writes nothing, and `LockScreenActions.opens`
 hands the run id (`run_id`, `idOK`) to `PhoneRouter.openReview`; the body tap
-is unchanged. Pinned by `test_lock_screen_actions.py`.
+is unchanged. The app's Needs you row offers the same two verbs, with the arm
+in place of the unlock. Pinned by `test_lock_screen_actions.py`.
 
 **The banner's three lines are iOS's own rendering of the `aps` dict the
 mailbox built, and the phone reads none of them.** Top to bottom: who and

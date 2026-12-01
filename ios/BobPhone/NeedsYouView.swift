@@ -7,9 +7,13 @@ import SwiftUI
 /// of compact rows — face, the kind's word, title, how long it has waited,
 /// the detail in full, Dark Army's own line where it has one — and opens the
 /// agent or card screen through `PhoneInboxRoute`, never a second
-/// presenter. **The tab routes; it does not answer**: the answer box, the
-/// permission verdict, Mark done and the rest live on the screen a row
-/// opens. The swipe carries **Dismiss** (and Dismiss all above the list),
+/// presenter. **The tab routes, and answers one thing** (14 Nov 2026): a
+/// permission ask carries Allow / Deny on its row beneath the full ask
+/// (`verdictRow`), armed then confirmed on a request-keyed id — the lock
+/// screen is already a second surface for this verb, the arm is per request
+/// id so two surfaces cannot half-answer one ask, and the daemon refuses the
+/// second answer by id. The question's answer, the answer box, Mark done and
+/// the rest still live on the screen a row opens. The swipe carries **Dismiss** (and Dismiss all above the list),
 /// which hides an entry until it changes, and — on an agent's row — that
 /// agent's own verbs from its screen (`InboxAgentVerb`: Close terminal,
 /// Hide, Low priority, Stop — the words are `Verbs`), each gated on the same `can_*` flag, so a
@@ -27,6 +31,10 @@ struct NeedsYouView: View {
     @State private var closing: PhoneInboxItem?
     /// The row whose More was pressed: its other agent verbs, in a dialog.
     @State private var moreFor: PhoneInboxItem?
+    /// Allow / Deny, armed then confirmed, keyed by request id and behavior.
+    @StateObject private var arm = Arm()
+    /// request id -> the behavior whose verdict is on its way.
+    @State private var verdictInPlay: [String: String] = [:]
 
     private var snapshot: Snapshot { client.snapshot }
     private var groups: [PhoneInboxGroup] {
@@ -68,6 +76,14 @@ struct NeedsYouView: View {
         .background(Theme.bg)
         .tint(Theme.phosphor)
         .refreshable { await client.refreshNow() }
+        .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
+            // A changed list disarms the verdict and forgets answered asks.
+            if let armed = arm.permission,
+               !ids.contains(where: { armed.hasPrefix($0 + "|") }) {
+                arm.disarm()
+            }
+            verdictInPlay = verdictInPlay.filter { ids.contains($0.key) }
+        }
         .confirmationDialog(
             Verbs.closeTerminal.noUndo ?? "",
             isPresented: Binding(get: { closing != nil },
@@ -207,6 +223,7 @@ struct NeedsYouView: View {
                     .accessibilityLabel(PhoneInbox.spokenLabel(for: item))
             }
             bobsLine(item)
+            verdictRow(item)
             if let mark = client.queueMark(for: scope(item)) {
                 Text(mark)
                     .font(Theme.mono(9, weight: .semibold))
@@ -237,6 +254,80 @@ struct NeedsYouView: View {
             onDismiss: { dismiss(item) },
             onClose: { closing = item },
             onMore: { moreFor = item }))
+    }
+
+    /// Allow and Deny beneath a permission ask, or the Mac's note where it
+    /// cannot be answered from the phone. Siblings of the row's own button,
+    /// never nested in its label.
+    @ViewBuilder
+    private func verdictRow(_ item: PhoneInboxItem) -> some View {
+        if PhoneInboxVerdict.offered(item) {
+            // In play only while the verdict is still in the queue: a Mac
+            // refusal that leaves the ask published frees the row to retry.
+            let inPlay = client.queuedAction(for: scope(item))
+                == PhoneActions.permissionVerdict
+                ? verdictInPlay[item.requestId] : nil
+            HStack(spacing: 8) {
+                verdictButton("allow", on: item, inPlay: inPlay)
+                    .buttonStyle(AlarmOutline())
+                verdictButton("deny", on: item, inPlay: inPlay)
+                    .buttonStyle(AlarmOutline(color: Theme.alarm))
+            }
+            .padding(.horizontal, 12)
+        } else {
+            let note = PhoneInboxVerdict.note(item)
+            if !note.isEmpty {
+                Text(note)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+            }
+        }
+    }
+
+    private func verdictButton(_ behavior: String, on item: PhoneInboxItem,
+                               inPlay: String?) -> some View {
+        let armed = arm.permission == PhoneInboxVerdict.armId(
+            requestId: item.requestId, behavior: behavior)
+        let label: String
+        let spoken: String
+        if inPlay == behavior, let mark = client.queueMark(for: scope(item)) {
+            label = mark
+            spoken = mark
+        } else {
+            label = PhoneInboxVerdict.label(behavior, armed: armed)
+            spoken = PhoneInboxVerdict.spoken(behavior, armed: armed)
+        }
+        return DecryptButton(label) {
+            pressVerdict(behavior, on: item)
+        }
+        .disabled(inPlay != nil)
+        .accessibilityLabel(spoken)
+    }
+
+    /// First press arms; the second, on the same button of the same ask,
+    /// sends the one `permission_verdict` the agent screen and the banner
+    /// send, aimed at the request id this row drew.
+    private func pressVerdict(_ behavior: String, on item: PhoneInboxItem) {
+        let id = PhoneInboxVerdict.armId(requestId: item.requestId, behavior: behavior)
+        if arm.confirm(.permission, id: id) {
+            verdictInPlay[item.requestId] = behavior
+            Task {
+                let result = await client.enqueue(
+                    action: PhoneActions.permissionVerdict,
+                    fields: ["request_id": item.requestId, "behavior": behavior],
+                    scope: scope(item))
+                if result.ok {
+                    notes[item.id] = ""
+                } else {
+                    verdictInPlay[item.requestId] = nil
+                    notes[item.id] = result.detail
+                }
+            }
+        } else {
+            arm.arm(.permission, id: id)
+        }
     }
 
     /// The face the fleet's own row wears for this session — never a
@@ -401,8 +492,9 @@ private struct InboxSwipeModifier: ViewModifier {
 /// The agent screen's verbs, offered on a Needs you row too, so a person
 /// acknowledges and closes a finished agent without opening it. Each is
 /// gated on the same `can_*` flag the agent screen reads and sends the
-/// same action with the same fields; the permission verdict and the answer stay on
-/// the agent screen, and an abandoned row's removal is never offered here.
+/// same action with the same fields; the **question's** answer stays on the
+/// agent screen (a permission verdict is the row's own, below the ask:
+/// `verdictRow`), and an abandoned row's removal is never offered here.
 enum InboxAgentVerb: String, Identifiable, CaseIterable {
     case close, hide, lowPriority, stop
 

@@ -1210,14 +1210,12 @@ struct AgentDetailView: View {
                 }
                 if prompt.answerable {
                 HStack(spacing: 8) {
-                    DecryptButton(permissionLabel("allow", plain: "Allow",
-                                           armed: "Really allow?")) {
+                    DecryptButton(permissionLabel("allow", requestId: prompt.requestId)) {
                         pressPermission("allow", requestId: prompt.requestId)
                     }
                     .buttonStyle(AlarmOutline())
                     .disabled(busy)
-                    DecryptButton(permissionLabel("deny", plain: "Deny",
-                                           armed: "Really deny?")) {
+                    DecryptButton(permissionLabel("deny", requestId: prompt.requestId)) {
                         pressPermission("deny", requestId: prompt.requestId)
                     }
                     .buttonStyle(AlarmOutline(color: Theme.alarm))
@@ -1412,13 +1410,14 @@ struct AgentDetailView: View {
             : Verbs.closeTerminal.label
     }
 
-    private func permissionLabel(_ behavior: String, plain: String,
-                                 armed: String) -> String {
+    private func permissionLabel(_ behavior: String, requestId: String) -> String {
         if outAction == PhoneActions.permissionVerdict,
            sendingBehavior == behavior {
             return mark
         }
-        return arm.permission == behavior ? armed : plain
+        let armed = arm.permission
+            == PhoneInboxVerdict.armId(requestId: requestId, behavior: behavior)
+        return PhoneInboxVerdict.label(behavior, armed: armed)
     }
 
     /// The bucket the *current* snapshot holds this agent in, falling back
@@ -1581,8 +1580,9 @@ struct AgentDetailView: View {
     }
 
     private func pressPermission(_ behavior: String, requestId: String) {
-        if arm.permission == behavior {
-            guard arm.confirm(.permission) else { return }
+        let armId = PhoneInboxVerdict.armId(requestId: requestId, behavior: behavior)
+        if arm.permission == armId {
+            guard arm.confirm(.permission, id: armId) else { return }
             Task {
                 // Held until the verdict leaves the queue, so the pressed
                 // button — not both — wears the mark for as long as the
@@ -1595,7 +1595,7 @@ struct AgentDetailView: View {
                 }
             }
         } else {
-            arm.arm(.permission, id: behavior)
+            arm.arm(.permission, id: armId)
         }
     }
 
