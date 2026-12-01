@@ -401,8 +401,10 @@ fold, and a folded heading takes a drop. Prep has **Refine** (dispatches a plann
 
 **The board draws one line per card** (13 Nov 2026, `BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
-(MANUAL CHECK, REVIEW, NEEDS YOU, ENDED, REFUSED, STARTING, REFINING,
-WORKING, QUEUED, WAITS), area, project, assistant, the jump chip to its
+(MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
+REFUSED, ATTENTION, STARTING, REFINING,
+WORKING, QUEUED, WAITS; the phone's twin and the bucket rule:
+`docs/phone-contract.md`), area, project, assistant, the jump chip to its
 session where one is jumpable, and the column's one
 outlined verb (`CardActionWeight`, behind the tile's own gates and arms).
 A click opens that card in place as the tile (`Face.opened`) across the

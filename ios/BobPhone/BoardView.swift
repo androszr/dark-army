@@ -627,6 +627,7 @@ struct BoardView: View {
                                notice: client.boardNotices[card.id] ?? "",
                                leaving: leaving,
                                live: liveStageNames(card),
+                               bucket: sessionBucket(card),
                                face: isOpen ? .opened : .line,
                                verbSlot: isOpen ? 0 : verbSlot)
                     .equatable()
@@ -1167,6 +1168,7 @@ struct BoardView: View {
                            notice: client.boardNotices[card.id] ?? "",
                            leaving: leaving,
                            live: liveStageNames(card),
+                           bucket: sessionBucket(card),
                            tick: tick,
                            face: .line)
                 .equatable()
@@ -1689,6 +1691,17 @@ struct BoardView: View {
         }
     }
 
+    /// The daemon's bucket for this card's session (`running`, `waiting`,
+    /// ...), through the fleet's own `row(session:)`. Empty for a Done card
+    /// and for a row the fleet no longer lists: the Mac's `isLive` gate.
+    private func sessionBucket(_ card: BoardCard) -> String {
+        if card.column == "done" || card.sessionId.isEmpty { return "" }
+        guard let (_, bucket) = client.snapshot.agents.row(session: card.sessionId) else {
+            return ""
+        }
+        return bucket
+    }
+
     /// Store-wide Done sweep. Drawn only on the Done page, and absent rather
     /// than inert against a Mac that does not publish `clear_done_writable`.
     @ViewBuilder
@@ -1867,6 +1880,10 @@ struct PhoneBoardCard: View {
     /// legitimate answer everywhere — the fleet has forgotten the row, or
     /// nothing is running — and reads as "every stage it reached is done".
     var live: Set<String> = []
+    /// The daemon's bucket for the card's session, from `Agents.row(session:)`
+    /// - never `needsYou`, which is the lost-session bit. Stored so
+    /// `.equatable()` redraws the line when it moves.
+    var bucket = ""
     /// The select-mode box, `nil` outside select mode — every other
     /// constructor is unchanged and draws no box.
     var tick: PhoneRowSelection.Tick? = nil
@@ -1895,7 +1912,9 @@ struct PhoneBoardCard: View {
     /// and the first of its marks — whose turn it is, or what
     /// stands in its way. Everything else is one tap away, in place.
     private var lineFace: some View {
-        let marks = PhoneCardLine.marks(card, leaving: leaving, noticed: !notice.isEmpty)
+        let marks = PhoneCardLine.marks(
+            card, leaving: leaving, noticed: !notice.isEmpty, bucket: bucket,
+            attention: card.column != "done" && card.runHealth?.attention == true)
         return HStack(alignment: .center, spacing: 8) {
             if let tick {
                 Text(Self.tickGlyph(tick))
@@ -1950,6 +1969,8 @@ struct PhoneBoardCard: View {
 
     static func markColour(_ mark: String) -> Color {
         switch mark {
+        case "NEEDS YOU": return Color.red
+        case "ATTENTION": return Theme.amber
         case "MANUAL CHECK": return Theme.amber
         case "REFUSED", "NOTICE": return .orange
         case "REVIEW", "WORKING": return Theme.phosphor
@@ -2140,6 +2161,10 @@ struct PhoneBoardCard: View {
     private var spoken: String {
         var parts: [String] = []
         if card.manualCheckDue { parts.append("manual check needed") }
+        if card.column != "done" && bucket.elementsEqual("waiting") { parts.append("needs you") }
+        if card.column != "done" && card.runHealth?.attention == true {
+            parts.append("run needs attention")
+        }
         parts.append(card.title.isEmpty ? "untitled" : card.title)
         if let tick { parts.append(Self.tickWord(tick)) }
         if !card.project.isEmpty { parts.append(card.project) }
@@ -2312,8 +2337,9 @@ enum PhoneCardLine {
 
     /// What a person has to know before opening the card, most pressing
     /// first; the line draws the first and counts the rest. The Mac's order
-    /// (`BoardCardView.lineMarks`), with the phone's own two in front: a
-    /// delete on its way out and the phone's notice about the card.
+    /// (`BoardCardView.lineMarks`) less its ENDED, with the phone's own two:
+    /// DELETING in front and NOTICE after ATTENTION. NEEDS YOU and WORKING
+    /// read the session `bucket` (`waiting` / `running`), never `needsYou`.
     // MARK: Verbs
 
     /// The width a line's verb takes: an icon, or — armed, or with its
@@ -2382,7 +2408,8 @@ enum PhoneCardLine {
     }
 
     static func marks(_ card: BoardCard, leaving: Bool = false,
-                      noticed: Bool = false) -> [String] {
+                      noticed: Bool = false, bucket: String = "",
+                      attention: Bool = false) -> [String] {
         var out: [String] = []
         if leaving { out.append("DELETING") }
         // Where the merge stands comes first on a Done card: MERGED,
@@ -2394,11 +2421,13 @@ enum PhoneCardLine {
         }
         if card.manualCheckDue { out.append("MANUAL CHECK") }
         if card.column == "done" && card.awaitsReview { out.append("REVIEW") }
+        if bucket == "waiting" { out.append("NEEDS YOU") }
         if !card.dispatchError.isEmpty { out.append("REFUSED") }
+        if attention { out.append("ATTENTION") }
         if noticed && !leaving { out.append("NOTICE") }
         if card.linkState == "dispatching" { out.append("STARTING") }
         if card.isRefining { out.append("REFINING") }
-        if card.linkState == "live" && card.column != "done" { out.append("WORKING") }
+        if bucket == "running" { out.append("WORKING") }
         if card.isQueued { out.append("QUEUED") }
         if !card.dependencyLine.isEmpty { out.append("WAITS") }
         return out
