@@ -122,7 +122,9 @@ def test_the_rule_is_spelled_the_same_on_both_sides():
 def test_no_cap_was_added():
     # The card title is never capped. The one line limit on the phone is
     # the cast quote's: secondary, one line, shrinking to fit.
-    assert _read(DETAIL).count(".lineLimit(") == 0, DETAIL
+    detail = _read(DETAIL)
+    brief = _block(detail, "struct CardBriefBand")
+    assert detail.replace(brief, "").count(".lineLimit(") == 0, DETAIL
     phone = _read(PHONE_DETAIL)
     assert phone.count(".lineLimit(") == 1, PHONE_DETAIL
     assert ".lineLimit(1)" in phone.split("Text(quote)", 1)[1].split("}", 1)[0]

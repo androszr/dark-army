@@ -52,6 +52,8 @@ TABLE = (
     ("fix:conflict:false", "false"),
     ("fix:checks_failed:true", "true"),
     ("fix:blocked:true", "false"),
+    ("fix:unsaved:true", "true"),
+    ("fix:unsaved:false", "false"),
     ("fix::true", "false"),
     ("review:done:card/x:false:false:true", "true"),
     ("review:done:card/x:false:true:true", "false"),

@@ -648,6 +648,121 @@ async def test_fix_is_refused_without_a_stopped_merge_and_when_dispatch_is_off(
         == merges.FIX_NOT_NEEDED_REFUSAL
 
 
+# --- unsaved edits on main: Fix ------------------------------------------------------
+
+
+def test_the_unsaved_stop_is_read_from_the_note_and_never_stored():
+    note = merges.OVERLAP_REFUSAL.format("a.txt, b.txt")
+    assert merges.overlap_stop(note)
+    assert merges.fix_state("blocked", note) == merges.SNAPSHOT_UNSAVED
+    assert merges.fix_state("blocked", "other words") == "blocked"
+    assert merges.fix_state("conflict", note) == "conflict"
+    assert merges.fix_state("", "") == ""
+    assert merges.SNAPSHOT_UNSAVED not in merges.STATES
+    assert merges.SNAPSHOT_UNSAVED in merges.FIXABLE_STATES
+    assert set(merges.FIX_STATES) < set(merges.FIXABLE_STATES)
+
+
+def test_the_unsaved_fix_prompt_commits_only_the_named_edits_on_main():
+    card = {"title": "-horn", "id": "c1"}
+    note = merges.OVERLAP_REFUSAL.format("a.txt")
+    fix = dispatch.merge_fix_prompt(
+        card, branch="card/x", worktree="/w", trunk="main", state="unsaved",
+        detail=note, main_checkout="/proj")
+    assert fix.startswith(dispatch.MERGE_FIX_UNSAVED_PREAMBLE.strip())
+    assert not fix.startswith("-")
+    assert "Main checkout: /proj" in fix and note in fix
+    assert "git -C /proj commit" in fix and "git merge main" in fix
+    for words in ("never `git add -A`", "Never stash",
+                  "never `git reset --hard`", "never merge into main",
+                  "never push", "## Merge ready", "## Merge needs you"):
+        assert words in fix, words
+    assert "Never touch the main line" not in fix
+    assert dispatch.prompt_refusal("claude", fix) is None
+    # Without the main checkout's path it falls back to the plain orders.
+    plain = dispatch.merge_fix_prompt(
+        card, branch="card/x", worktree="/w", trunk="main", state="unsaved",
+        detail=note)
+    assert plain.startswith(dispatch.MERGE_FIX_PREAMBLE.strip())
+
+
+@pytest.mark.asyncio
+async def test_unsaved_edits_on_main_offer_fix_and_settle_into_a_clean_merge(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    card = await _done_card(d, store, repo, file="a.txt", text="branch\n")
+    with open(os.path.join(repo, "a.txt"), "w") as handle:
+        handle.write("unsaved\n")
+    ok, _ = await _merge(d, card["id"])
+    assert ok
+    got = store.get(card["id"])
+    # Stored as before, so an older build reads it unchanged.
+    assert got["merge_state"] == "blocked"
+    assert merges.overlap_stop(got["merge_note"])
+    snap = d._decorate_card_for_snapshot(d._trim_card_for_snapshot(got), {})
+    assert snap["merge_state"] == merges.SNAPSHOT_UNSAVED
+    assert snap["merge_line"].endswith(merges.PRESS_FIX_UNSAVED_SUFFIX)
+    assert snap["merge_offered"] is True
+    assert "merge_fix_running" not in snap
+
+    ok, detail = await d.fix_merge_card(card["id"])
+    assert ok, detail
+    path = got["worktree_path"]
+    assert opened[0]["kw"]["cwd"] == path
+    assert opened[0]["kw"]["stamp"].startswith("card-merge-fix|")
+    prompt = opened[0]["argv"][-1]
+    assert "Main checkout: " + repo in prompt and "a.txt" in prompt
+    snap = d._decorate_card_for_snapshot(
+        d._trim_card_for_snapshot(store.get(card["id"])), {})
+    assert snap["merge_fix_running"] is True
+    assert snap["merge_line"].endswith(merges.HELPER_AT_WORK_SUFFIX)
+
+    # The helper is gone before it did anything: the first look only notes
+    # the tip, so the stop stands.
+    d._merge_helpers = {}
+    item = {"id": card["id"], "root": repo, "branch": card["worktree_branch"],
+            "kind": "fix", "state": merges.SNAPSHOT_UNSAVED}
+    await d._check_pending_merges([dict(item)])
+    assert store.get(card["id"])["merge_state"] == "blocked"
+
+    # What the helper's orders say: commit the edit on main, bring main
+    # into the card branch and resolve there.
+    _git(repo, "commit", "-q", "-am", "the person's edit")
+    _git(path, "merge", "main", check=False)
+    with open(os.path.join(path, "a.txt"), "w") as handle:
+        handle.write("unsaved\nbranch\n")
+    _git(path, "add", "a.txt")
+    _git(path, "commit", "-q", "-m", "resolve")
+    d._merge_pending_looked = {}
+    d._merge_pending_queue = []
+    d._consider_settled_fixes([store.get(card["id"])])
+    assert [q["state"] for q in d._merge_pending_queue] \
+        == [merges.SNAPSHOT_UNSAVED]
+    await d._check_pending_merges(d._merge_pending_queue)
+    assert store.get(card["id"])["merge_state"] == ""
+
+    ok, _ = await _merge(d, card["id"])
+    assert ok
+    assert store.get(card["id"])["merge_state"] == "merged"
+    assert open(os.path.join(repo, "a.txt")).read() == "unsaved\nbranch\n"
+    assert _git(repo, "status", "--porcelain", "--untracked-files=no") == ""
+
+
+@pytest.mark.asyncio
+async def test_a_plain_blocked_stop_still_offers_no_fix(daemon, repo):
+    d, store = daemon
+    card = await _done_card(d, store, repo)
+    store.record_merge(card["id"], "blocked", merges.ROOT_BUSY_REFUSAL)
+    snap = d._decorate_card_for_snapshot(
+        d._trim_card_for_snapshot(store.get(card["id"])), {})
+    assert snap["merge_state"] == "blocked"
+    assert snap["merge_line"] == merges.ROOT_BUSY_REFUSAL
+    assert (await d.fix_merge_card(card["id"]))[1] \
+        == merges.FIX_NOT_NEEDED_REFUSAL
+
+
 # --- the checks ----------------------------------------------------------------------
 
 

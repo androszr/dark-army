@@ -18,7 +18,8 @@ with a per-agent face from `assets/cast`. Launched and driven over stdin by the
 menu bar (`panel_process.py`), not respawned per click.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
-a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the wide pane taking every
+a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
+project rail (`ProjectRail.swift`), a hairline, the wide pane taking every
 point that is left, a hairline, and the fleet as a fixed `PanelMetrics.width`
 rail on the right. The wide pane is `BoardView` **or the selected agent's
 detail** (`AgentDetailPane`), decided by `RailLayout.leftPane(tab:selected:)`
@@ -241,7 +242,8 @@ reason), drawn only where non-empty.
 **The inbox routes; it does not answer, on both surfaces.** The whole row
 is one press: a session entry calls `show(_ row:)`, a card entry
 `showCard(card:)`; the phone opens the agent or card sheet. Every board
-verb and the answer box live on the destination, as does the Mac's permission verdict; the one exception is the phone's row, which answers a permission ask itself (`docs/phone-contract.md`, *The tab routes, and answers one thing*). **One verb,
+verb, the answer box and the Mac's permission verdict live on the destination;
+only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
 one meaning: Dismiss.** A row's Dismiss (a swipe on the phone) and the
 header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
@@ -262,8 +264,7 @@ buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 The phone restores the tab, Menu section, sheet trail and drafts after the
 lock and a cold launch (`docs/phone-contract.md`,
 *The phone comes back where you left it*).
-An "unchanged" check-in redraws no phone tab (`docs/phone-contract.md`,
-*A quiet check-in publishes nothing*).
+An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
 
 **The rail uses Signal** (`Theme.swift`, `docs/design-system.md`). Generated
 semantic tokens from `design-system/tokens.json` supply graphite surfaces,
@@ -403,8 +404,7 @@ fold, and a folded heading takes a drop. Prep has **Refine** (dispatches a plann
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
 (MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
-WORKING, QUEUED, WAITS; the phone's twin and the bucket rule:
-`docs/phone-contract.md`), area, project, assistant, the jump chip to its
+WORKING, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
 session where one is jumpable, and the column's one
 outlined verb (`CardActionWeight`, behind the tile's own gates and arms).
 A click opens that card in place as the tile (`Face.opened`) across the

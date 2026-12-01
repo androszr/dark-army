@@ -1249,18 +1249,73 @@ MERGE_FIX_PREAMBLE = (
 )
 
 
+#: The unsaved-edits Fix's lead: the one Fix that commits on the main line —
+#: the person's own clashing edits, at their press — and then works on the
+#: card's branch like any other Fix.
+MERGE_FIX_UNSAVED_PREAMBLE = (
+    "You are fixing the merge of one Dark Army board card's branch into the "
+    "project's main line. The merge stopped because the main checkout has "
+    "edits nobody committed that clash with this card. The person pressed "
+    "Fix to have those edits committed on the main line and the clash "
+    "resolved on the card's branch. Commit on the main line only those "
+    "edits, and nothing else.\n\n"
+)
+
+
+def _merge_fix_unsaved_orders(*, branch: str, trunk: str,
+                              main_checkout: str) -> str:
+    root = str(main_checkout)
+    return (
+        f"Orders, in this order. (1) In the main checkout ({root}): run "
+        f"`git -C {root} status`. Stop with `## Merge needs you` and commit "
+        f"nothing if it is not on {trunk}, is in the middle of a merge or a "
+        "rebase, or the files keep changing while you look (another "
+        "assistant is still editing them). Otherwise "
+        f"`git -C {root} add` the files Dark Army's note names, plus any other edited file that "
+        "plainly belongs to the same piece of work — never `git add -A` or "
+        "`git add .`, and leave unrelated and untracked files alone — and "
+        f"`git -C {root} commit` with a real message describing those edits. "
+        "(2) In this folder: run "
+        f"`git merge {trunk}` into the card branch, resolve every conflict "
+        "keeping both the person's edit and the card's change, `git add` the "
+        "files and commit with a real message. Commit on the card branch "
+        f"({branch}) here, and on {trunk} only the one commit of step 1. "
+        "Never stash, never `git reset --hard`, never `git checkout` or "
+        f"restore a file in the main checkout, never merge into {trunk}, "
+        "never push, tag, install, release or delete a branch. Use no "
+        "bob-tldr or bob-actions blocks. End your last message with the "
+        "heading `## Merge ready` when the branch is ready for the person to "
+        "press MERGE again, or `## Merge needs you` with what is left.")
+
+
 def merge_fix_prompt(card: dict, *, branch: str, worktree: str, trunk: str,
-                     state: str, detail: str, log: str = "") -> str:
+                     state: str, detail: str, log: str = "",
+                     main_checkout: str = "") -> str:
     """The prompt the Fix helper opens with. Preamble first; the card's words
-    after; the standing orders repeat last so a long note cannot bury them."""
+    after; the standing orders repeat last so a long note cannot bury them.
+    `state` `unsaved` (the main checkout's edits clash) takes its own
+    preamble and orders and needs `main_checkout`."""
     card = card or {}
     title = str(card.get("title") or "").strip()
-    parts = [MERGE_FIX_PREAMBLE.rstrip(), ""]
+    unsaved = state == "unsaved" and bool(main_checkout)
+    parts = [(MERGE_FIX_UNSAVED_PREAMBLE if unsaved
+              else MERGE_FIX_PREAMBLE).rstrip(), ""]
     if title:
         parts.append("Card title: " + title)
     parts.append("Card branch: " + str(branch))
     parts.append("Folder: " + str(worktree))
     parts.append("Main line: " + str(trunk))
+    if unsaved:
+        parts.append("Main checkout: " + str(main_checkout))
+        parts.append("What happened: the merge would change files that have "
+                     "edits nobody committed in the main checkout, and those "
+                     "edits do not sit cleanly on top of the merge.")
+        if detail:
+            parts.append("Dark Army's note: " + str(detail))
+        parts.append("")
+        parts.append(_merge_fix_unsaved_orders(
+            branch=branch, trunk=trunk, main_checkout=main_checkout))
+        return "\n".join(parts)
     if state == "checks_failed":
         parts.append("What happened: the project's merge checks failed.")
         if log:
