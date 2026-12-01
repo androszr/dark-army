@@ -16,4 +16,5 @@
    *(verifier grep, security reviewer)*
 7. **Migrations are additive.** They run before the new code deploys, so a
    destructive change is split across two deploys. *(preflight BLOCK)*
-8. **Never commit or push** unless explicitly asked.
+8. **Never commit or push** unless explicitly asked. A run inside its card
+   worktree commits to that card's own branch; that is asked for.

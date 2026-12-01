@@ -4346,6 +4346,21 @@ class BoardVerbsMixin:
             # replay re-runs every gate above at that instant.
             running_ids = self._dependency_running_ids(
                 self._agents_snapshot_cache)
+            # A plan that says it waits but whose header never became a
+            # link (worded by the prerequisite's plan heading, or filed
+            # before it) is linked now, on a person's press, through the
+            # store's empty-list-only writer — so the gate below reads it.
+            if not queued_replay:
+                plan_ids = await loop.run_in_executor(
+                    None, self._plan_dependency_ids_sync, card)
+                if plan_ids:
+                    linked, _detail = await self._board_call(
+                        "fill_dependencies_if_empty", card["id"], plan_ids)
+                    if linked is not None:
+                        card = linked
+                        all_cards = [linked if c.get("id") == linked["id"]
+                                     else c for c in all_cards]
+                        await self._publish_board()
             by_id = {c["id"]: c for c in all_cards if c.get("id")}
             # A prerequisite that left the board with its work unmerged is
             # not "met": refused in words on a press (never queued — no
@@ -4815,6 +4830,7 @@ class BoardVerbsMixin:
         pool = [c for c in self._board.cards()
                 if str(c.get("id") or "") != str(exclude_id or "")
                 and same_project(c)]
+        headings: dict = {}
         ids: list = []
         for ref in wanted:
             by_id = [c for c in pool if str(c.get("id") or "") == ref]
@@ -4824,12 +4840,58 @@ class BoardVerbsMixin:
             named = [c for c in pool
                      if str(c.get("title") or "").strip().lower() == ref.lower()]
             if not named:
+                # A plan names its prerequisite by that card's **plan
+                # heading**, which is often worded unlike the card's title;
+                # an unmatched title seeded no link and the dependent card
+                # started without it (model-trains gates card, 1 Dec 2026).
+                named = [c for c in pool
+                         if self._plan_heading_cached(headings, c) == ref.lower()]
+            if not named:
                 return [], f'no card in this project is called "{ref}"'
             if len(named) > 1:
                 return [], (f'"{ref}" names more than one card in this '
                             "project — use its id")
             ids.append(str(named[0]["id"]))
         return board.parse_ids(ids), ""
+
+    @staticmethod
+    def _plan_heading_cached(cache: dict, card: dict) -> str:
+        """A card's plan heading, lower-cased, read once per resolve.
+        Blocking (a bounded file read); executor only."""
+        path = str(card.get("plan_path") or "")
+        if not path:
+            return ""
+        if path not in cache:
+            cache[path] = board_workflow.read_plan_heading(path).lower()
+        return cache[path]
+
+    def _plan_dependency_ids_sync(self, card: dict) -> list:
+        """The ids a planned card's `Depends on:` header names, for a card
+        whose `blocked_by` is still empty, or `[]`. Blocking, executor only.
+
+        The attach seeds the list once; a header that did not resolve then
+        (the prerequisite was worded by its plan heading, before the
+        resolver read headings, or the card was filed later) left the card
+        free to start. A person's Start asks again, so a plan that says it
+        waits never starts unlinked."""
+        if board.parse_ids(card.get("blocked_by")):
+            return []
+        plan_path = str(card.get("plan_path") or "")
+        if not plan_path:
+            return []
+        try:
+            refs = board_workflow.read_plan_depends_on(plan_path)
+        except Exception:  # noqa: BLE001 — an unreadable plan holds nothing
+            return []
+        if not refs:
+            return []
+        ids, refusal = self._resolve_dependency_refs(
+            refs, str(card.get("root") or ""), str(card.get("id") or ""))
+        if refusal:
+            logger.info("card %s: plan dependencies not linked at start: %s",
+                        str(card.get("id") or "")[:8], refusal)
+            return []
+        return ids
 
     def _stray_dependency_refusal_sync(self, card: dict, by_id: dict) -> str:
         """The refusal for a card whose prerequisite **left the board with its
@@ -12577,13 +12639,15 @@ class BoardVerbsMixin:
         if refusal:
             await self._merge_abandon(cid, path, branch, "blocked", refusal)
             return
+        carried: list = []
         refusal = await self._merge_checkout_gate(root, trunk, base_tip,
-                                                  merge_tip)
+                                                  merge_tip, carried)
         if refusal:
             await self._merge_abandon(cid, path, branch, "blocked", refusal)
             return
         await self._merge_land(card, root, path, branch, trunk,
-                               merges.MERGED_NOTE.format(trunk, merge_tip[:8]),
+                               merges.MERGED_NOTE.format(trunk, merge_tip[:8])
+                               + "".join(carried),
                                unchecked=unchecked, branch_tip=branch_tip)
 
     def _merge_recheck_sync(self, card, branch_tip: str) -> str:
@@ -12612,7 +12676,8 @@ class BoardVerbsMixin:
         return ""
 
     async def _merge_checkout_gate(self, root: str, trunk: str,
-                                   base_tip: str, merge_tip: str) -> str:
+                                   base_tip: str, merge_tip: str,
+                                   carried: list | None = None) -> str:
         """The last look at the main checkout, then the move. `""` when the
         trunk moved forward onto `merge_tip`; the refusal words otherwise,
         with **nothing changed**.
@@ -12620,9 +12685,12 @@ class BoardVerbsMixin:
         (a) the trunk still at the tip the merge was built on; (b) the main
         checkout in the middle of nothing; (c) the trunk not checked out in
         some other folder; (d) the trunk checked out in the main checkout:
-        its uncommitted files must not meet the files the merge changes,
-        then `--ff-only`; (e) checked out nowhere: only the pointer moves,
-        and only from the old value."""
+        its uncommitted files may meet the files the merge changes only when
+        none is untracked and they apply cleanly on top of the merge
+        (`argv_carry_check`) — then `--ff-only --autostash` carries them and
+        the sentence saying so is appended to `carried`; otherwise plain
+        `--ff-only`; (e) checked out nowhere: only the pointer moves, and
+        only from the old value."""
         if await self._merge_tip(root, f"refs/heads/{trunk}") != base_tip:
             return merges.TRUNK_MOVED_REFUSAL.format(trunk)
         if await self._merge_markers(root, merges.ROOT_BUSY_MARKERS):
@@ -12662,15 +12730,50 @@ class BoardVerbsMixin:
                 merges.argv_incoming(root, base_tip, merge_tip), root)
             if not ok:
                 return merges.GIT_FAILED_REFUSAL.format(why)
+            incoming_paths = merges.parse_paths_z(incoming)
             clash = merges.overlap(merges.parse_status_paths(listing),
-                                   merges.parse_paths_z(incoming))
+                                   incoming_paths)
+            stashed_before = None
             if clash:
-                return merges.OVERLAP_REFUSAL.format(merges.listed(clash))
+                # The person's unsaved edits meet the merge. They are carried
+                # across (git's autostash) only when provably safe: none is
+                # an untracked file (an autostash never holds those), and a
+                # three-way merge of them onto the merge commit, computed in
+                # the object store alone, is clean. Anything else refuses
+                # exactly as before, with nothing changed.
+                if merges.overlap(merges.parse_status_untracked(listing),
+                                  incoming_paths):
+                    return merges.OVERLAP_REFUSAL.format(merges.listed(clash))
+                ok, local, _why = await self._run_git(
+                    merges.argv_stash_create(root), root)
+                local = local.decode("utf-8", "replace").strip() if ok else ""
+                if not merges.is_sha(local):
+                    return merges.OVERLAP_REFUSAL.format(merges.listed(clash))
+                ok, _o, _why = await self._run_git(
+                    merges.argv_carry_check(root, base_tip, merge_tip, local),
+                    root, timeout=merges.MERGE_TIMEOUT_SECONDS)
+                if not ok:
+                    return merges.OVERLAP_REFUSAL.format(merges.listed(clash))
+                ok, out, why = await self._run_git(
+                    merges.argv_stash_count(root), root)
+                if not ok:
+                    return merges.GIT_FAILED_REFUSAL.format(why)
+                stashed_before = len(out.split())
             ok, _o, why = await self._run_git(
-                merges.argv_ff(root, merge_tip), root,
+                merges.argv_ff(root, merge_tip, autostash=bool(clash)), root,
                 timeout=merges.FF_TIMEOUT_SECONDS, env=merges.merge_env())
             if not ok:
                 return merges.FF_FAILED_REFUSAL.format(trunk, why)
+            if clash and carried is not None:
+                ok, out, _why = await self._run_git(
+                    merges.argv_stash_count(root), root)
+                kept = ok and len(out.split()) > (stashed_before or 0)
+                suffix = (merges.STASH_KEPT_SUFFIX if kept
+                          else merges.CARRIED_SUFFIX)
+                carried.append(suffix.format(merges.listed(clash)))
+                logger.info("merge carried unsaved %s across in %s (%s)",
+                            merges.listed(clash), root,
+                            "kept in stash" if kept else "applied")
             return ""
         ok, _o, why = await self._run_git(
             merges.argv_update_ref(root, trunk, merge_tip, base_tip), root)
@@ -13801,6 +13904,12 @@ class BoardVerbsMixin:
             out.pop("review_verdict", None)
         if self._review_running(cid):
             out["review_running"] = True
+            # The reviewing helper's session, once it has bound, so a Done
+            # card's line can jump to the terminal doing the review. Empty
+            # until the bind: there is nothing to jump to yet.
+            sid = str((self._consults.get(cid) or {}).get("session_id") or "")
+            if sid:
+                out["review_session_id"] = sid
         if self._review_merge_running(cid):
             out["review_merge_running"] = True
         # The one fact every surface draws MERGE, Fix and Run review from:

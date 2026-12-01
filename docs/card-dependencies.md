@@ -189,6 +189,13 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   `BoardStore.fill_dependencies_if_empty` into an empty list only, through
   `_update_locked`, so the three refusals apply and a person's links win. A
   reference that is missing or ambiguous seeds nothing and is logged.
+  A title matches a card's title **or the `# heading` of that card's plan**
+  (`board_workflow.read_plan_heading`): a planner names a prerequisite the way
+  its plan does, often unlike the card. And a person's Start on a card whose
+  list is still empty asks the header again (`_plan_dependency_ids_sync`, not
+  on a queued replay) and seeds through the same writer before the gate reads
+  `blocked_by`, so a plan that says it waits never starts unlinked
+  (model-trains gates card, 1 Dec 2026).
 - **`depends_on`** on `dark_army_add_card` (`channel_server.CARD_TOOL`: array,
   `maxItems` 8, items `maxLength` 200) is for a card filed **without** a plan.
   Each entry is a card id or an exact title (trimmed, case-insensitive, unique

@@ -157,3 +157,23 @@ final class TerminalWhereaboutsTests: XCTestCase {
         XCTAssertFalse(TerminalWhereabouts.window.hint.contains("editor"))
     }
 }
+
+/// Summary's card section and hosted terminal strip.
+final class CardBriefBandTests: XCTestCase {
+    private func card(_ json: String) throws -> BoardCard {
+        try JSONDecoder().decode(BoardCard.self, from: Data(json.utf8))
+    }
+
+    func testLinesInOrderSkippingEmptyFields() throws {
+        let full = try card(#"{"id":"a","summary":" Sum ","prompt":"Do it","plan_path":"/x/plans/2026-12-01-p.md"}"#)
+        let lines = CardBriefBand.lines(full)
+        XCTAssertEqual(lines.map(\.0), ["summary", "instructions", "plan"])
+        XCTAssertEqual(lines.map(\.1), ["Sum", "Do it", "2026-12-01-p.md"])
+        let bare = try card(#"{"id":"a","summary":"  "}"#)
+        XCTAssertTrue(CardBriefBand.lines(bare).isEmpty)
+    }
+
+    func testHostedStripNamesDarkArmysTerminal() {
+        XCTAssertEqual(HostedTerminalBand.label, "runs in Dark Army's terminal")
+    }
+}

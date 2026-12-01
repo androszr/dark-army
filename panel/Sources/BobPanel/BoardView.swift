@@ -895,6 +895,7 @@ struct BoardView: View {
                                       agent: agent(for: card),
                                       authorAgent: authorAgent(for: card),
                                       refinerAgent: refinerAgent(for: card),
+                                      reviewerAgent: reviewerAgent(for: card),
                                       face: item.face)
                             .equatable()
                             // A line takes the row's width, and so does
@@ -1531,6 +1532,13 @@ struct BoardView: View {
         guard card.refineState == "live", !card.refineSessionId.isEmpty
         else { return nil }
         return agent(session: card.refineSessionId)
+    }
+
+    /// The helper *reviewing* this Done card (Run review, Review & merge),
+    /// once its session has bound and while the fleet still lists it.
+    private func reviewerAgent(for card: BoardCard) -> FleetRow? {
+        guard card.reviewRunning || card.reviewMergeRunning else { return nil }
+        return agent(session: card.reviewSessionId)
     }
 
     /// One dictionary lookup in the feed's card-named rows, which are

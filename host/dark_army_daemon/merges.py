@@ -255,6 +255,14 @@ TRUNK_ELSEWHERE_REFUSAL = ("{0} is checked out in another folder ({1}), so "
 OVERLAP_REFUSAL = ("The merge would change files you have not saved in the "
                    "main checkout: {0}. Commit or stash them, then press "
                    "MERGE again. Nothing was changed.")
+#: `.format(files)` — the main checkout's unsaved edits the merge met, laid
+#: back on top of it because they did not touch the same lines.
+CARRIED_SUFFIX = (" Your unsaved changes in {0} were kept on top of the "
+                  "merge.")
+#: The lay-back failed after all: git kept the changes in its stash list.
+STASH_KEPT_SUFFIX = (" Your unsaved changes in {0} could not be put back on "
+                     "top — git kept them in its stash list (`git stash "
+                     "list`, the newest entry); apply it when you are ready.")
 FF_FAILED_REFUSAL = ("Git would not move {0} forward ({1}) — nothing was "
                      "changed. Press MERGE again.")
 MERGE_FAILED_REFUSAL = ("Git could not build the merge ({0}) — nothing was "
@@ -439,9 +447,40 @@ def argv_incoming(root: str, base: str, tip: str) -> list:
         "diff", "--name-only", "-z", "--no-renames", str(base), str(tip), "--"]
 
 
-def argv_ff(root: str, tip: str) -> list:
-    """Move the checked-out branch forward onto `tip` — and only forward."""
-    return work_record._git(root) + ["merge", "--ff-only", "--no-edit", str(tip)]
+def argv_ff(root: str, tip: str, *, autostash: bool = False) -> list:
+    """Move the checked-out branch forward onto `tip` — and only forward.
+    With `autostash`, git sets the work tree's uncommitted tracked changes
+    aside first and lays them back on top afterwards (`carry_ok` has already
+    proved they apply cleanly); a lay-back that fails anyway leaves them in
+    git's stash list, never lost."""
+    argv = work_record._git(root) + ["merge", "--ff-only"]
+    if autostash:
+        argv.append("--autostash")
+    return argv + ["--no-edit", str(tip)]
+
+
+def argv_stash_create(root: str) -> list:
+    """A commit holding the work tree's uncommitted tracked changes, printed
+    and stored nowhere: nothing in the work tree, the index or the stash
+    list changes. Empty output when there is nothing to hold."""
+    return work_record._git(root) + ["stash", "create"]
+
+
+def argv_stash_count(root: str) -> list:
+    """The stash list, one hash per line — counted before and after an
+    autostash to tell whether git had to keep the changes there."""
+    return work_record._git(root) + ["stash", "list", "--format=%H"]
+
+
+def argv_carry_check(root: str, base: str, tip: str, local: str) -> list:
+    """Would the main checkout's uncommitted changes (`local`, from
+    `argv_stash_create`) apply cleanly on top of the merge (`tip`)? A
+    three-way merge of the two over `base` computed in git's object store
+    alone — no work tree, no index, no ref is touched. Exit 0 is clean;
+    exit 1 is a conflict."""
+    return work_record._git(root) + [
+        "merge-tree", "--write-tree", "--no-messages", "--name-only",
+        f"--merge-base={base}", str(tip), str(local)]
 
 
 def argv_update_ref(root: str, trunk: str, new: str, old: str) -> list:
@@ -551,6 +590,21 @@ def parse_status_paths(data) -> list:
             out.append(entries[i])
             i += 1
     return out
+
+
+def parse_status_untracked(data) -> list:
+    """The untracked paths (`??`) `argv_status` lists. An autostash never
+    carries these, so one the merge would meet still refuses."""
+    out = []
+    for entry in _text(data).split("\0"):
+        if len(entry) >= 4 and entry[:3] == "?? ":
+            out.append(entry[3:])
+    return out
+
+
+def is_sha(value) -> bool:
+    """A whole object hash, as `argv_stash_create` prints one."""
+    return bool(_TIP.match(_text(value).strip()))
 
 
 def overlap(dirty, incoming) -> list:

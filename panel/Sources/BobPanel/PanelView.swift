@@ -1315,9 +1315,15 @@ struct PanelView: View {
                     prompt: prompt(for: row.agent),
                     actions: actions,
                     client: client,
-                    onJump: { actions.jump(row.agent, client: client) },
+                    onJump: {
+                        followProject(of: row.agent)
+                        actions.jump(row.agent, client: client)
+                    },
                     onShowCard: bound == nil ? nil
-                        : { showCard(session: row.agent.sessionId) },
+                        : {
+                            followProject(of: row.agent)
+                            showCard(session: row.agent.sessionId)
+                        },
                     boardCard: bound,
                     manualCheckCard: flaggedCard,
                     onOpenManualCheck: flaggedCard.map { flagged in
@@ -2164,6 +2170,21 @@ struct PanelView: View {
         Trace.log("show card \(live.id)")
     }
 
+    /// A press on an agent's own `⌗` or `↗` is the person choosing that
+    /// agent's project, so the board's project filter (the title row's
+    /// `~/board/<project>`) follows it: the project shown alone, the same
+    /// verb as the picker's row press. The bound card's project wins over
+    /// the session's own, and a name the board does not know changes nothing.
+    private func followProject(of agent: Agent) {
+        let card = client.snapshot.board.card(forSession: agent.sessionId)
+        let name = card?.project ?? agent.project
+        guard !name.isEmpty,
+              client.snapshot.board.projectNames.contains(name),
+              board.projectFilter != [name] else { return }
+        Trace.log("follow project \(name)")
+        board.soloProjectFilter(name)
+    }
+
     /// The detail header's `card ⌗` chip's path: resolve the session, then the card.
     private func showCard(session: String) {
         guard let card = client.snapshot.board.card(forSession: session) else {
@@ -2358,9 +2379,15 @@ struct PanelView: View {
             // reachable without opening the detail — `⌗` keeps the board
             // in view, which is the point of pressing it from the list.
             onShowCard: bound == nil ? nil
-                : { showCard(session: row.agent.sessionId) },
+                : {
+                    followProject(of: row.agent)
+                    showCard(session: row.agent.sessionId)
+                },
             onJump: row.agent.isJumpable
-                ? { actions.jump(row.agent, client: client) } : nil,
+                ? {
+                    followProject(of: row.agent)
+                    actions.jump(row.agent, client: client)
+                } : nil,
             // The detail header's own title line, so the row names what
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,
