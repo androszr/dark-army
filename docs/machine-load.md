@@ -70,6 +70,76 @@ Storage scan, VS Code, Chrome, Assistants, Dark Army and Other agent (anything
 else is `other`). `compare` prints the signed change of each. It reads
 `sysctl`, `vm_stat` and `ps` only, sends no signal and walks no folder.
 
+## Dark Army's own share
+
+*Measured 1 December 2026, 02:05-02:18, with `tools/daemon_churn_probe.py
+--threads`; the follow-up to `plans/2026-11-30-trim-dark-army-cpu-busy-fleet.md`.*
+
+**Standard conditions** (the same for the `after` row): at least five live
+sessions (`sessions live` in the probe's line), a 120 s window, no test suite
+or build running on the Mac (`machine_load_probe.py snapshot` at the start read
+`load: 2.66 2.21 2.02 on 8 cores`), the panel shown on its Inbox tab with no
+terminal pane. **What the before reading could not meet:** the panel process
+was not running at all (the app had been relaunched two hours earlier and the
+panel had not been opened), and opening it is a person's gesture, so the
+`before` row has no panel figure and the panel's own share is unmeasured here;
+the 30 Nov pre-reading in the plan (panel 25 / 24%, taken while a suite ran and
+a terminal pane showed) stands only as a hint. The per-thread readings below are
+therefore the daemon process's, with no SSE client attached.
+
+| reading | total % | daemon process % | panel % | winner thread s | sessions live |
+|---|---|---|---|---|---|
+| before | 19.6 | 19.6 | not running | 7.3 | 10 |
+| after | (fill in after installing - see the manual check in the plan) | | | | |
+
+Per-thread seconds over the 120 s window, daemon process (`ps -M`, threads
+named by position; positions follow thread creation, which matches
+`sample`'s thread order, so `t2` is the asyncio loop and `main` is AppKit):
+
+```
+  t2    7.3s     the asyncio loop thread
+  main  3.0s     the AppKit thread (strip, timers)
+  t4    2.5s     executor worker (the one doing the board's SQLite work)
+  t3    1.7s     executor worker
+  t15   1.5s     executor worker
+  (16 more threads, 1.3s down to 0.0s)
+```
+
+The pty broker over the same window: 0.4% (0.6 s on `main`, the rest 0.0 s).
+The hook handler (`ps` sampled ten times over a minute for short-lived
+`python3` interpreters): none seen, so it is nowhere near a tenth of Dark Army's
+own total and no follow-up is filed from this reading.
+
+- **Winner:** Dark Army daemon process / asyncio loop thread (`t2`) / the SSE frame build in `ApiServer._flush` (branch D1)
+
+Why that one. The loop thread used the most seconds (7.3 of 23.9 for the whole
+process; the AppKit thread, where the strip animates, used 3.0). A native
+`sample` of the loop shows it in `kevent` for 99% of its samples with no
+`_json` frames in this window (nobody was reading the stream, and `_flush`
+returns at `if not self._clients`), so on the loop the work with a figure to
+trim is what a connected panel adds. The differential that `curl -N
+/api/events` gives (a full read-only client, standing in for a panel
+because the real one could not be opened) shows it: over 60 s with the
+client attached the loop thread went from 0.5 s to 1.4 s and the process from
+6.7% to 7.5% (a quieter minute than the 120 s reading), at one 794 KB frame
+every two seconds, 88% of it the board's 324 cards. Timed alone on that
+state, building one frame costs 11.6 ms for the board (a `_news` walk and two
+`json.dumps` of 700 KB) before the agents section, and a busy fleet's frames
+come at the 0.2 s floor, so the build alone is a tenth of a core there. This
+is the one mechanism on the loop thread that scales with the fleet being busy,
+it is periodic (per flush) rather than event-driven, and the daemon replaces
+the board section whole rather than mutating it, so the trim is exact.
+
+The trim applied (D1): `_Frame` keeps the board's clock-stripped form and both
+serialisations from one flush to the next, keyed on the object's identity, and
+rebuilds them only when the daemon hands over a new board. The same 794 KB
+state builds a frame in 1.0 ms (board part) instead of 11.6 ms, with
+byte-identical output. Pinned by `host/tests/test_cpu_trim.py`. Not measured
+and not trimmed: the panel (its decode of the frames and its row and clock
+redraws, the 30 Nov hint's largest figure) and the executor workers
+(`t4`, `t3`, `t15`); the runner-up card should start there, with the panel
+reading taken under the standard conditions.
+
 ## Six steps, in order of measured CPU
 
 Each step is: why, the step, the check. Take `before.json` first, do one step,
@@ -101,7 +171,8 @@ take `after.json` after a minute, and `compare`.
    60-second `watch`.
 5. **Dark Army itself (9-10% CPU, about 240 MB).**
    *Why:* it is the daemon, the menu bar and the panel together; the figure is
-   known and measured by `tools/daemon_churn_probe.py`. *The step:* none here;
+   known and measured by `tools/daemon_churn_probe.py --threads` (the reading
+   is under *Dark Army's own share* above). *The step:* none here;
    a sustained figure above 10% is its own card. *The check:* the `Dark Army`
    family over a 60-second `watch`.
 6. **The editor (last, on purpose).**

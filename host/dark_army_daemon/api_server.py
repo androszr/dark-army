@@ -485,13 +485,36 @@ class _Frame:
     discarded after the flush."""
 
     __slots__ = ("state", "stripped", "key_news", "section_news",
-                 "scalar_news", "news", "_wires")
+                 "scalar_news", "news", "_wires", "_held")
 
-    def __init__(self, state: dict):
+    # The sections whose value the daemon replaces whole rather than mutates
+    # (`_build_board_state`), so the *same object* in two frames is the same
+    # bytes: their clock-stripped form and both serialisations are built once
+    # and reused until the object changes. The board is 88% of a busy frame's
+    # bytes (324 cards ~ 700 KB) and was walked and dumped on every flush
+    # though nearly every frame is an agents push that leaves it untouched.
+    # `held` is the owner's memo (`ApiServer._held_sections`); None = no memo.
+    HELD_KEYS = ("board",)
+
+    def __init__(self, state: dict, held: Optional[dict] = None):
         self.state = state
-        self.stripped = _news(state)
-        self.key_news = {k: json.dumps(v, sort_keys=True)
-                         for k, v in self.stripped.items()}
+        self._held = held
+        self.stripped = {}
+        self.key_news = {}
+        for k, v in state.items():
+            if k in _CLOCK_FIELDS:      # `_news(state)` drops a top-level clock
+                continue
+            memo = held.get(k) if held is not None and k in self.HELD_KEYS else None
+            if memo is not None and memo[0] is v:
+                self.stripped[k], self.key_news[k] = memo[1], memo[2]
+                continue
+            stripped = _news(v)
+            news = json.dumps(stripped, sort_keys=True)
+            self.stripped[k], self.key_news[k] = stripped, news
+            if held is not None and k in self.HELD_KEYS:
+                # `v` is held so its identity cannot be reused by another
+                # object while the memo stands.
+                held[k] = (v, stripped, news, None)
         self.section_news = {k: self.key_news.get(k, "null")
                              for k in _OMITTABLE_SECTIONS}
         self.scalar_news = self._assemble_sorted(
@@ -513,7 +536,15 @@ class _Frame:
     def wire(self, key: str) -> str:
         text = self._wires.get(key)
         if text is None:
-            text = json.dumps(self.state[key])
+            value = self.state[key]
+            memo = (self._held.get(key)
+                    if self._held is not None and key in self.HELD_KEYS else None)
+            if memo is not None and memo[0] is value and memo[3] is not None:
+                text = memo[3]
+            else:
+                text = json.dumps(value)
+                if memo is not None and memo[0] is value:
+                    self._held[key] = (memo[0], memo[1], memo[2], text)
             self._wires[key] = text
         return text
 
@@ -730,6 +761,9 @@ class ApiServer:
         # else here so `state()` never touches SQLite — it is called once per
         # SSE frame, and the board lives in a database.
         self._board: dict = {}
+        # `_Frame`'s identity memo of the sections the daemon replaces whole
+        # (`_Frame.HELD_KEYS`): key -> (object, stripped, sorted news, wire).
+        self._held_sections: dict = {}
 
         # The broadcast rate limiter. `_last_news` is the last frame *with its
         # clocks discounted*, which is what decides whether the next one is news.
@@ -1061,7 +1095,7 @@ class ApiServer:
         # assembled from those strings on demand (`_Frame`). The review-only
         # board is derived from this same picture, never a second `state()`,
         # so both variants of one frame share its `generated_at`.
-        frame = _Frame(self.state())
+        frame = _Frame(self.state(), self._held_sections)
         now = time.monotonic()
         # Nothing moved but the clocks, and the panel had that a moment ago.
         # Deferred to the quiet floor rather than sent at once — which turns
