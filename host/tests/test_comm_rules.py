@@ -408,6 +408,12 @@ out["draws"] = [CommTabRules.drawsPane(view: .terminal, selected: true, coverUp:
                 CommTabRules.drawsPane(view: .terminal, selected: false, coverUp: false),
                 CommTabRules.drawsPane(view: .column, selected: true, coverUp: false),
                 CommTabRules.drawsPane(view: .terminal, selected: true, coverUp: true)]
+out["immersive"] = [
+    CommTabRules.immersive(view: .terminal, keyboardUp: true, onHelper: false, selected: true),
+    CommTabRules.immersive(view: .terminal, keyboardUp: false, onHelper: false, selected: true),
+    CommTabRules.immersive(view: .column, keyboardUp: true, onHelper: false, selected: true),
+    CommTabRules.immersive(view: .terminal, keyboardUp: true, onHelper: true, selected: true),
+    CommTabRules.immersive(view: .terminal, keyboardUp: true, onHelper: false, selected: false)]
 func step(_ wants: Bool, _ held: String?, _ owned: String, _ cover: Bool) -> String {
     "\(CommTabRules.watchStep(wants: wants, held: held, mine: "mc", owned: owned, coverUp: cover))"
 }
@@ -453,6 +459,9 @@ def test_the_comm_tab_rules_run(tmp_path):
     assert got["watchColumn"] == [False] * 6
     # The pane is mounted only while the tab is in front on the terminal view.
     assert got["draws"] == [True, False, False, False]
+    # Immersive only on the front terminal with the keyboard up, never on
+    # the reply view or a helper's conversation.
+    assert got["immersive"] == [True, False, False, False, False]
     # One watch on the phone: take it free or when ours and never under an
     # agent's cover; release only what is ours.
     assert got["steps"] == ["take", "take", "leave", "leave", "take",

@@ -3,9 +3,12 @@ import SwiftUI
 /// The Comm tab: talk to Mission Control, Dark Army's one standing
 /// chief-of-staff session on the Mac — it answers and, when asked, acts — in plain words.
 ///
-/// **The terminal is the tab's main view**, with the question box pinned under
-/// it (the mic, the text and Send), and a small switch above flips to the
-/// column: the identity line, the status word, then — when that word is off or
+/// **The terminal is the tab's main view** and takes keys itself; with the
+/// keyboard up the tab goes immersive (`CommTabRules.immersive`) — the
+/// identity bar, the strips and the switch step aside so the grid fills the
+/// screen above the keys, and the terminal's header offers Hide keyboard. A
+/// small switch above flips to the column, whose foot is the question box
+/// (the mic, the text and Send): the identity line, the status word, then — when that word is off or
 /// ended — Open Mission Control on its own row, the latest reply as readable
 /// prose (the row's `lastSummary`, else `lastText`, drawn the way the agent
 /// sheet draws a hosted session's last message — wrapping fully, never
@@ -72,6 +75,10 @@ struct CommView: View {
     @State private var confirmClose = false
     @StateObject private var arm = Arm()
     @FocusState private var composerFocused: Bool
+    /// Whether the keyboard is up. On the terminal view that makes the tab
+    /// **immersive**: the strips, the switch and the identity bar step
+    /// aside so the grid takes the screen above the keys.
+    @State private var keyboardUp = false
 
     private var mission: MissionSection { client.snapshot.mission }
 
@@ -126,13 +133,19 @@ struct CommView: View {
         row?.0.subagentRows.first { $0.agentId == helper }
     }
 
+    /// The terminal showing with the keyboard up (`CommTabRules.immersive`).
+    private var immersive: Bool {
+        CommTabRules.immersive(view: shownView, keyboardUp: keyboardUp,
+                               onHelper: !helper.isEmpty, selected: selected)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if mission.available, mission.alive || !mission.tabs.isEmpty {
+            if !immersive, mission.available, mission.alive || !mission.tabs.isEmpty {
                 terminalTabStrip
             }
             let tabs = helperTabs
-            if !tabs.isEmpty {
+            if !immersive, !tabs.isEmpty {
                 tabStrip(tabs)
             }
             if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
@@ -149,6 +162,11 @@ struct CommView: View {
             }
         }
         .background(Theme.bg)
+        .preference(key: ImmersiveTerminalKey.self, value: immersive)
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onAppear {
             openedThisVisit = false
             openIfNeeded(force: false)
@@ -356,11 +374,12 @@ struct CommView: View {
         composerFocused = false
     }
 
-    /// The tab's body for Mission Control itself: the switch, the showing
-    /// view filling what is left, and the composer as the fixed foot.
+    /// The tab's body for Mission Control itself: the switch, then the
+    /// showing view filling what is left. The terminal takes keys itself,
+    /// so the question box is the reply view's foot only.
     private var missionContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if mission.available, CommRules.canAsk(status: status) {
+            if !immersive, mission.available, CommRules.canAsk(status: status) {
                 viewSwitch
             }
             if shownView == .terminal {
@@ -372,10 +391,11 @@ struct CommView: View {
                 if shownView == .terminal {
                     refusal
                         .padding(.horizontal, 14)
+                } else {
+                    composer
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                 }
-                composer
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
             }
         }
     }
@@ -941,6 +961,15 @@ struct HelperConversationPane: View {
     }
 }
 
+/// Raised by the Comm tab while it is immersive (`CommTabRules.immersive`);
+/// the tab root reads it to put the identity bar and its banners away.
+struct ImmersiveTerminalKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 /// Which of the Comm tab's two views shows, and when the phone asks for the
 /// terminal. **Phone only** and Foundation only, so a `swiftc` probe runs it
 /// (`test_comm_rules.py`); `CommRules`, which is byte-pinned to the Mac, is
@@ -972,6 +1001,14 @@ enum CommTabRules {
     /// back re-attaches.
     static func drawsPane(view: View, selected: Bool, coverUp: Bool) -> Bool {
         selected && view == .terminal && !coverUp
+    }
+
+    /// Whether the tab goes immersive: Mission Control's terminal in front
+    /// with the keyboard up, so the identity bar, the tab strips and the
+    /// view switch step aside and the grid fills the screen above the keys.
+    /// A helper's conversation is not the terminal and keeps its chrome.
+    static func immersive(view: View, keyboardUp: Bool, onHelper: Bool, selected: Bool) -> Bool {
+        selected && keyboardUp && view == .terminal && !onHelper
     }
 
     enum WatchStep: Equatable { case take, release, leave }

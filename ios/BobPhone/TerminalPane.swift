@@ -47,6 +47,9 @@ struct PhoneTerminalPane: View {
     /// Keys typed away and not yet on the Mac, as the coordinator reads
     /// them back (`showPending`). Empty at home and once they have gone.
     @State private var pending = ""
+    /// Whether the keyboard is up: the header then offers a button to put
+    /// it away (a tap on the grid brings it back — SwiftTerm's own tap).
+    @State private var keyboardUp = false
 
     static let olderMacSentence = "This Mac's Dark Army is too old to stream a terminal."
 
@@ -123,6 +126,10 @@ struct PhoneTerminalPane: View {
             }
         }
         .background(PhoneTerminalLook.background)
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: agent.sessionId) { _, _ in
             title = ""
             note = ""
@@ -171,6 +178,13 @@ struct PhoneTerminalPane: View {
                 .buttonStyle(AlarmOutline(color: Theme.phosphor))
                 .disabled(fontSize >= PhoneTerminalLook.maxFontSize)
                 .accessibilityLabel("Larger terminal text")
+            if keyboardUp {
+                DecryptButton(action: KeyboardHideButton.hide) {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                }
+                .buttonStyle(AlarmOutline(color: Theme.phosphor))
+                .accessibilityLabel("Hide keyboard")
+            }
         }
         .font(Theme.mono(10))
         .padding(.horizontal, 12)
