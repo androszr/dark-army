@@ -983,8 +983,13 @@ older Mac leaves the tile dim and the page that says so. Pinned by
 The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Mission
 Control**, the Mac's standing chief of staff, which answers and acts
 (`docs/context-host.md`). **The terminal is the tab's main view**:
-`PhoneTerminalPane` fills the space, and the **composer** is pinned under both
-views (`TextField(axis: .vertical)` at a `2...` minimum, `MicButton(id:
+`PhoneTerminalPane` fills the space and takes keys itself. With the keyboard
+up the tab is **immersive** (`CommTabRules.immersive`, 4 Dec 2026): the
+identity bar and its banners (`ImmersiveTerminalKey`, read by
+`PhoneTabRoot`), the terminal and helper strips and the view switch step
+aside, and the pane's header offers **Hide keyboard** while any keyboard is up
+(a tap on the grid brings it back). The **composer** is the column's foot only
+(`TextField(axis: .vertical)` at a `2...` minimum, `MicButton(id:
 "comm.ask")`, **Send** — `terminal_input`'s **text** route through
 `CommRules.line`; the Mac's refusals verbatim). A small switch above flips to
 the **column**: the identity line, the status word from `CommRules.status`
