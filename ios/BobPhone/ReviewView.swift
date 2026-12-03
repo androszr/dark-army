@@ -12,6 +12,10 @@ import SwiftUI
 /// the queue's mark until the run row appears.
 struct ReviewView: View {
     @ObservedObject var client: PhoneClient
+    /// The one shared project choice (`PhoneProjectChoice`): the picker
+    /// starts on it, and moves when it moves. A review needs one root, so the
+    /// picker stays even under ALL.
+    @EnvironmentObject private var choice: PhoneProjectChoice
     /// Watched for its `signal`: a Lock Screen link can land while this
     /// screen is already in front, with no fresh `onAppear` to take the run.
     @ObservedObject private var router = PhoneRouter.shared
@@ -39,6 +43,11 @@ struct ReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 PromptLine(path: "~/review")
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
                 if !board.reviewSupported || !review.available {
                     Text(ReviewRules.olderMacNote)
                         .font(Theme.mono(11))
@@ -53,13 +62,19 @@ struct ReviewView: View {
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .refreshable { await client.refreshNow() }
+        .tint(Theme.phosphor)
         .background(Theme.bg)
         .decryptSurface("ReviewView")
         .navigationDestination(item: $openRun) { id in
             ReviewRunView(client: client, runId: id)
                 .navigationTitle("review run")
         }
-        .onAppear { openHeldRun() }
+        .onAppear {
+            openHeldRun()
+            seedRoot(moved: false)
+        }
+        .onChange(of: choice.name) { _, _ in seedRoot(moved: true) }
         // A held run is pushed as soon as `snapshot.review` lists it; it is
         // dropped (the section stays as it is) only once a picture newer than
         // the hold has arrived and still does not list it. Until then the id
@@ -72,6 +87,17 @@ struct ReviewView: View {
         .onReceive(client.clock.$pictureAsOf.dropFirst()) { settleHeldRun(asOf: $0) }
         .onDisappear { heldRun = "" }
         .onChange(of: root) { _, _ in refreshOffer() }
+    }
+
+    /// Aim the picker at the shared choice's folder: on appear when nothing
+    /// is picked, and whenever the choice moves. ALL names no folder, so it
+    /// leaves the picker where it is.
+    private func seedRoot(moved: Bool) {
+        let active = choice.active(board: board)
+        guard !active.isEmpty,
+              let match = board.projects.first(where: { $0.name == active })?.root,
+              !match.isEmpty else { return }
+        if root.isEmpty || moved { root = match }
     }
 
     private func openHeldRun() {
@@ -204,14 +230,26 @@ struct ReviewView: View {
 
     // MARK: the runs
 
+    /// The `>` line's words over the runs (`ListSearch`).
+    @State private var runQuery = ""
+
     private var runs: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let shownRuns = ListSearch.filter(
+            review.runs.sorted { $0.startedAt > $1.startedAt }, query: runQuery
+        ) { [$0.project, $0.root, ReviewRules.stateWord($0.state), $0.state] }
+        return VStack(alignment: .leading, spacing: 6) {
             if !review.runs.isEmpty {
                 Text("Runs")
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
+                ListSearchLine(query: $runQuery, label: "Search the review runs",
+                               hint: "Narrows the runs to those whose project or state contain the words")
+                    .padding(.horizontal, -12)
+                if shownRuns.isEmpty {
+                    CommentLine(text: ListSearch.noMatchLine(query: runQuery))
+                }
             }
-            ForEach(review.runs.sorted { $0.startedAt > $1.startedAt }) { run in
+            ForEach(shownRuns) { run in
                 let name = run.project.isEmpty ? run.root : run.project
                 DecryptButton(action: { openRun = run.id }) {
                     HStack(spacing: 8) {

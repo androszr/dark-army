@@ -433,8 +433,10 @@ real columns and to what the prompt builders send.
   server-owned revision atomically; editing an accepted objective needs
   `confirm_outcome_scope_change`, which removes acceptance as a scope
   change, preserving historical criterion/evidence, without creating
-  rework. `board_accept_outcome` and `board_request_revision` are
-  loopback-only, behind the token/Host/Origin gates; both need the
+  rework. `board_accept_outcome` and `board_request_revision` reach the
+  panel behind the token/Host/Origin gates and, since 3 Dec 2026, a paired
+  phone on both sealed doors (`docs/phone-contract.md`, *The phone does what
+  the Mac does*); both need the
   displayed revision, a bounded idempotency key and nonempty
   evidence/reason (4000), and a replay returns its original result even
   after the card changes. Acceptance needs a benefit and criterion, no

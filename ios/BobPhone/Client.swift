@@ -81,6 +81,9 @@ final class PhoneClient: ObservableObject {
     /// True for the whole of `backgroundRefresh`: the diary is never fetched
     /// with nobody watching, and the widget reads nothing new.
     private var backgroundRun = false
+    /// The Needs you count the last live foreground poll showed; nil until
+    /// the first one, so the first load buzzes nothing.
+    private var liveNeedsYouCount: Int?
     @Published var attribution = UsageAttribution()
     @Published var status: Status = .idle
     @Published var lastError = ""
@@ -458,6 +461,7 @@ final class PhoneClient: ObservableObject {
     /// presence: see `answerHoldActions`.
     private static let settlingActions: Set<String> = [
         PhoneActions.stopSession, PhoneActions.closeTerminal,
+        PhoneActions.wrapUp,
         PhoneActions.deleteAgent, PhoneActions.hideSession,
     ]
     /// The verbs whose success means the row's *question* should shortly
@@ -558,6 +562,10 @@ final class PhoneClient: ObservableObject {
     /// from home is the worst relay case this app has — and never on the
     /// background check-in or in the widget.
     @Published private(set) var terminalWatching: String?
+    /// The faster away feed's loop and its one-at-a-time guard
+    /// (`restartTerminalFollow`).
+    private var terminalFollowTask: Task<Void, Never>?
+    private var terminalFetchInFlight = false
     /// The away feed's raw-byte cursor: the `bytes_read` the last frame
     /// quoted, `-1` asking the Mac for a whole paint. Reset by
     /// `watchTerminal` and `restartTerminalFeed`.
@@ -566,6 +574,10 @@ final class PhoneClient: ObservableObject {
     /// which owns the emulator. Set while a pane is on screen and away;
     /// nil otherwise, and the bytes are simply not asked for.
     var onTerminalBytes: ((TerminalBytesFrame) -> Void)?
+    /// Who installed `onTerminalBytes` and the phone-size claim. A pane
+    /// clears them only while the claim is still its own, so a pane torn down
+    /// late never wipes the sink another pane has since installed.
+    var terminalSink = TerminalSinkOwnership()
 
     /// The check-in loop is running. Read by the unlock path so a lock that
     /// left the poller alive is not followed by a restart.
@@ -822,6 +834,8 @@ final class PhoneClient: ObservableObject {
     }
 
     func stop() {
+        // A new foreground run starts a new baseline for the Needs you tap.
+        liveNeedsYouCount = nil
         catchUpRequests.cancel()
         historyGeneration += 1
         task?.cancel()
@@ -1105,6 +1119,10 @@ final class PhoneClient: ObservableObject {
         // watching. That is what decides whether a refusal is listed in
         // PENDING or is finished business, and it is known only here.
         let firstPress = token.isEmpty
+        // The success/error tap is a real first press's alone: not a replay
+        // or background resend (`token` set), not the away key stream, not
+        // a pace refusal (`AwayKeys.slowDown`).
+        let tap = firstPress && action != PhoneActions.terminalInput
         let mark = token.isEmpty
             ? receipts.open(action: action, scope: scopeKey, fields: fields,
                             effect: ReceiptLedger.effect(for: action,
@@ -1157,6 +1175,7 @@ final class PhoneClient: ObservableObject {
             let parsed = PhoneActionResult.parse(data: answer.body,
                                                  code: answer.status)
             if answer.status == 200 {
+                if tap { receipts.tapAccepted() }
                 receipts.accept(mark, revision: parsed.revision)
                 beginSettling(action: action,
                               sessionId: fields["session_id"] ?? scope)
@@ -1182,6 +1201,7 @@ final class PhoneClient: ObservableObject {
             // sheet per relay attempt, a PENDING line contradicting the
             // refusal already on screen, and the press finally executing
             // hours later when the lease was renewed at home.
+            if tap && refusal != AwayKeys.slowDown { receipts.tapRefusal(refusal) }
             receipts.refuse(mark, detail: refusal, surfaced: firstPress)
             // Away keys the Mac refused for pace alone are the terminal
             // pane's to retry (`AwayKeys`), in order and unasked: they are
@@ -1242,6 +1262,7 @@ final class PhoneClient: ObservableObject {
                     // A door that does not carry this verb is a final
                     // answer, `viaRelay`'s rule: re-sending it for ever
                     // would never turn into a different one.
+                    if tap { receipts.tapRefusal(PhoneActions.olderMac) }
                     receipts.refuse(mark, detail: PhoneActions.olderMac,
                                     surfaced: firstPress)
                     return PhoneActionResult(ok: false, detail: PhoneActions.olderMac)
@@ -1249,6 +1270,7 @@ final class PhoneClient: ObservableObject {
                 let parsed = PhoneActionResult.parse(data: answer.body,
                                                      code: answer.status)
                 if answer.status == 200 {
+                    if tap { receipts.tapAccepted() }
                     receipts.accept(mark, revision: parsed.revision)
                     beginSettling(action: action,
                                   sessionId: fields["session_id"] ?? scope)
@@ -1258,6 +1280,9 @@ final class PhoneClient: ObservableObject {
                     }
                 } else {
                     // `viaRelay`'s rule on this leg: any non-200 is final.
+                    if tap && parsed.detail != AwayKeys.slowDown {
+                        receipts.tapRefusal(parsed.detail)
+                    }
                     receipts.refuse(mark, detail: parsed.detail.isEmpty
                         ? "The Mac refused (HTTP \(answer.status))."
                         : parsed.detail, surfaced: firstPress)
@@ -2502,6 +2527,13 @@ final class PhoneClient: ObservableObject {
         // A banner about a row the desk has dealt with is a stale alert;
         // the Mac's own count is the reading that retires it.
         if !backgroundRun {
+            // A new Needs you arrival while the app is open: one warning
+            // tap, on a rise only. The first live reading is a baseline.
+            if NeedsYouHaptic.rises(previous: liveNeedsYouCount,
+                                    current: snapshot.needsYouCount) {
+                Haptics.warning()
+            }
+            liveNeedsYouCount = snapshot.needsYouCount
             PushRegistrar.shared.clearDeliveredIfQuiet(
                 needsYou: snapshot.needsYouCount)
             // The Lock Screen card follows the same list: started, updated
@@ -2690,7 +2722,9 @@ final class PhoneClient: ObservableObject {
         // the home-screen numbers are the ones being read.
         publishWidgetSummary()
         await fetchLog()
-        await fetchTerminalBytes()
+        // While the faster away loop runs it owns the terminal leg, so the
+        // two together stay inside the relay's frames-per-minute budget.
+        if terminalFollowTask == nil { await fetchTerminalBytes() }
         await fetchConversation()
         return true
     }
@@ -2793,6 +2827,37 @@ final class PhoneClient: ObservableObject {
         guard next != terminalWatching else { return }
         terminalWatching = next
         terminalCursor = -1
+        restartTerminalFollow()
+    }
+
+    /// Away, the open terminal is fed by the sealed `terminal` read. A
+    /// held-open stream cannot ride the relay (`docs/transport-contract.md`,
+    /// *Away, the same emulator is fed by the poll*: iOS suspends background
+    /// sockets, and the relay carries sealed request and answer pairs, not a
+    /// held-open route), so while the pane is up the phone asks on its own
+    /// faster loop (`PhoneLiveRefresh.awayTerminalSeconds`) instead of waiting
+    /// for the 8 s check-in. One hop per ask, never a `more` loop; the same
+    /// read, so no action tuple and no relay frame kind changes. Stops when
+    /// nothing is watched; asks only while the pane listens, the phone is
+    /// away and the app is in front.
+    private func restartTerminalFollow() {
+        terminalFollowTask?.cancel()
+        terminalFollowTask = nil
+        guard terminalWatching != nil else { return }
+        terminalFollowTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let nanos = UInt64(PhoneLiveRefresh.awayTerminalSeconds * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: nanos)
+                guard !Task.isCancelled, let self else { return }
+                guard PhoneLiveRefresh.awayTerminalAsks(
+                    watching: self.terminalWatching != nil,
+                    listening: self.onTerminalBytes != nil,
+                    away: self.knowsItIsAway,
+                    foreground: self.departedAt == nil && !self.backgroundRun)
+                else { continue }
+                await self.fetchTerminalBytes()
+            }
+        }
     }
 
     /// The conversation screen saying which session it is showing, or none.
@@ -2957,6 +3022,12 @@ final class PhoneClient: ObservableObject {
     /// older Mac that has never heard of the kind: latched, so it is asked
     /// once.
     func fetchTerminalBytes() async {
+        // One ask at a time: the check-in's, the pane's after a keystroke and
+        // the faster away loop's all quote the same cursor, and two in the
+        // air would feed the same bytes twice.
+        guard !terminalFetchInFlight else { return }
+        terminalFetchInFlight = true
+        defer { terminalFetchInFlight = false }
         guard let record, !backgroundRun, !terminalUnsupported, knowsItIsAway,
               let sessionId = terminalWatching, onTerminalBytes != nil,
               snapshot.board.terminalStreamSupported, let channel else { return }
@@ -3394,6 +3465,7 @@ final class PhoneClient: ObservableObject {
     /// or a re-pair against another Mac reads its cards and replays its
     /// presses. Public because `ContentView.forget()` is outside this class.
     func forgetPairedState() {
+        liveNeedsYouCount = nil
         forgetPairing()
     }
 
@@ -4097,4 +4169,24 @@ extension PhoneClient {
               answer.failure.isEmpty, answer.status == 200 else { return nil }
         return try? JSONDecoder().decode(LifecycleReport.self, from: answer.body)
     }
+}
+
+/// Who holds the away terminal feed's one sink (`PhoneClient.onTerminalBytes`
+/// and `terminalPhoneSize`). Pure and Foundation only. The last pane to open
+/// owns it; a release by anyone else is refused, so two panes (Comm's and an
+/// agent's cover) cannot wipe each other's sink as they mount and unmount.
+struct TerminalSinkOwnership: Equatable {
+    private(set) var owner: UUID?
+
+    /// `owner` now holds the sink, whoever held it before.
+    mutating func claim(_ owner: UUID) { self.owner = owner }
+
+    /// Whether `owner` still holds it. True and cleared only then.
+    mutating func release(_ owner: UUID) -> Bool {
+        guard self.owner == owner else { return false }
+        self.owner = nil
+        return true
+    }
+
+    func holds(_ owner: UUID) -> Bool { self.owner == owner }
 }

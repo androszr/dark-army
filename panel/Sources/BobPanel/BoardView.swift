@@ -569,11 +569,24 @@ struct BoardView: View {
             // changes (including search overrides), keeping the scroll view
             // itself and the board's state alive. A reveal forces the same
             // rebuild (`revealEpoch`), whatever the search held before it.
+            // So does a project choice (`projects`): one press on the project
+            // rail swaps a long board for a short one with no fold changing,
+            // and the retained heights and offset left the pane blank — not
+            // even a heading — until something else rebuilt it (1 Dec 2026).
             .id(RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) },
-                                 revealEpoch: revealEpoch))
+                                 revealEpoch: revealEpoch,
+                                 projects: state.projectFilter.sorted()))
             .background(ScrollViewFinder { scroller = $0 })
         }
         .coordinateSpace(name: Self.scrollSpace)
+        // Another project's board starts at its top: the old offset can lie
+        // past the end of the new, shorter document.
+        .onChange(of: state.projectFilter) { _, _ in
+            guard let scrollView = scroller else { return }
+            let clip = scrollView.contentView
+            clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
+            scrollView.reflectScrolledClipView(clip)
+        }
         .onPreferenceChange(RevealFrameKey.self) { frames in
             // One shot per reveal: the frame changes on every scroll step,
             // and re-aiming on each would restart the animation for ever.
@@ -1536,11 +1549,16 @@ struct BoardView: View {
         return agent(session: card.refineSessionId)
     }
 
-    /// The helper *reviewing* this Done card (Run review, Review & merge),
-    /// once its session has bound and while the fleet still lists it.
+    /// The helper at work on this Done card — reviewing it (Run review,
+    /// Review & merge) or fixing its stopped merge (Fix) — once its session
+    /// has bound and while the fleet still lists it.
     private func reviewerAgent(for card: BoardCard) -> FleetRow? {
-        guard card.reviewRunning || card.reviewMergeRunning else { return nil }
-        return agent(session: card.reviewSessionId)
+        if card.reviewRunning || card.reviewMergeRunning,
+           let row = agent(session: card.reviewSessionId) {
+            return row
+        }
+        guard card.mergeFixRunning else { return nil }
+        return agent(session: card.mergeFixSessionId)
     }
 
     /// One dictionary lookup in the feed's card-named rows, which are
@@ -1618,6 +1636,8 @@ private struct RowCardStack<Content: View>: View {
 private struct RowStackIdentity: Hashable {
     let folds: [Bool]
     let revealEpoch: Int
+    /// The project filter, sorted: a project choice lays the stack out afresh.
+    let projects: [String]
 }
 
 /// The revealed card's frame in `BoardView.scrollSpace`, keyed by card id.

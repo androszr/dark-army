@@ -272,7 +272,12 @@ def test_the_away_feed_resets_on_a_paint_and_the_stream_pauses_off_screen():
     assert "client.restartTerminalFeed()" in polled
     pause = _block(coordinator, "private func pause()")
     assert "stream?.cancel()" in pause
-    assert "client.onTerminalBytes = nil" in pause
+    # The sink is cleared only while it is still this coordinator's own.
+    assert "releaseSink()" in pause
+    release = _block(coordinator, "private func releaseSink()")
+    assert "client.terminalSink.release(sinkToken)" in release
+    assert "client.onTerminalBytes = nil" in release
+    assert "client.terminalSink.claim(sinkToken)" in polled
     pane = _read(PANE)
     assert "@Environment(\\.scenePhase)" in pane
     # `.inactive` is a Control Centre pull, a banner or the away Face ID
@@ -484,6 +489,33 @@ def test_watching_starts_on_appear_and_stops_on_disappear():
     assert "view?.resignFirstResponder()" in pane
     assert "if !terminalCover.wrappedValue { client.watchTerminal(nil) }" in detail
     assert ".onChange(of: hostedTab)" in detail
+
+
+def test_the_comm_tab_asks_for_the_terminal_only_while_it_shows_it():
+    """Mission Control's terminal is the Comm tab's main view (1 Dec 2026),
+    and the stream follows the tab: the same rule as the agent screen's
+    Terminal page, a second instance of it."""
+    comm = _code(_read(PHONE / "CommView.swift"))
+    assert "fullScreenCover" not in comm
+    assert comm.count("syncWatch()") >= 6
+    watch = _code(_block(comm, "private func syncWatch()"))
+    assert "CommTabRules.watches(status: status, view: shownView, selected: selected)" in watch
+    assert "client.watchTerminal(activeSessionId)" in watch
+    assert "CommTabRules.watchStep(" in watch
+    assert ".onDisappear {" in comm
+    disappear = comm[comm.index(".onDisappear {"):][:120]
+    assert "releaseWatch()" in disappear
+    release = _code(_block(comm, "private func releaseWatch()"))
+    assert "client.watchTerminal(nil)" in release
+    assert "held == ownedWatch || held == activeSessionId" in release
+    assert "sheets.terminalPresented" in watch
+    assert ("CommTabRules.drawsPane(view: shownView, selected: selected,\n"
+            "                                      coverUp: sheets.terminalPresented)") in comm
+    # A screen that released the watch (an agent's terminal cover) while this
+    # tab is in front hands it back: take it again, never fight for it.
+    assert ".onChange(of: client.terminalWatching)" in comm
+    retake = comm[comm.index(".onChange(of: client.terminalWatching)"):][:200]
+    assert "guard watching == nil else { return }" in retake
 
 
 def test_the_action_name_survives():

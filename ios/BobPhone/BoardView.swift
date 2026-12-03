@@ -62,10 +62,9 @@ struct BoardView: View {
     /// The assistant just picked under an opened card, by card id, held on
     /// the tile until the board names it (or the write is refused).
     @State private var pendingTool: [String: String] = [:]
-    /// The Board's own project choice, `""` for `ALL` — Fleet's semantics
-    /// (`@SceneStorage`, resolved through `FleetProjects.resolve`) under its
-    /// own key, so narrowing one tab never narrows the other.
-    @SceneStorage("board.project") private var project = ""
+    /// The one project choice every tab reads (`PhoneProjectChoice`), `""`
+    /// for `ALL`, resolved through `FleetProjects.resolve` on every read.
+    @EnvironmentObject private var choice: PhoneProjectChoice
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The card whose swipe buttons are showing, `nil` for none: one card is
     /// open at a time (`docs/phone-contract.md`, *A Prep or Backlog card is
@@ -251,10 +250,10 @@ struct BoardView: View {
         // button's count names every ticked card, drawn or not — and disarm
         // a waiting press, confirmed over a board no longer on screen.
         .onChange(of: query) { _, _ in disarmBatch() }
-        .onChange(of: project) { _, _ in disarmBatch() }
+        .onChange(of: choice.name) { _, _ in disarmBatch() }
         // A swiped-open card shuts when the list under it changes.
         .onChange(of: query) { _, _ in revealed = nil }
-        .onChange(of: project) { _, _ in revealed = nil }
+        .onChange(of: choice.name) { _, _ in revealed = nil }
         // A card in select mode does not swipe, and entering it shuts one.
         .onChange(of: selectingRow) { _, _ in revealed = nil }
     }
@@ -283,13 +282,8 @@ struct BoardView: View {
         .onChange(of: arm.clearDone) { _, id in
             if id == nil { armedClear = nil }
         }
-        // Fleet's write-back: forget a project that has gone. The offline
-        // keep is `heard`, answered by whether the Mac published a board.
-        .onChange(of: projects) { _, names in
-            let next = FleetProjects.resolve(selected: project, in: names,
-                                             heard: board.available)
-            if next != project { project = next }
-        }
+        // The write-back that forgets a project that has gone is
+        // `PhoneProjectChoice.sync(board:)`, run once from `ContentView`.
     }
 
     // MARK: - Project filter
@@ -302,7 +296,13 @@ struct BoardView: View {
                           total: openProjects.count,
                           counts: BoardProjects.counts(openProjects),
                           live: client.snapshot.projectChipFacts,
-                          noun: (one: "open card", many: "open cards")) { project = $0 }
+                          noun: (one: "open card", many: "open cards"),
+                          addable: PhoneProjectShow.addable(board: board, choice: choice),
+                          onShow: PhoneProjectShow.onShow(board: board, client: client,
+                                                          choice: choice,
+                                                          surface: PhoneTab.board.rawValue),
+                          surface: PhoneTab.board.rawValue,
+                          press: { choice.handle($0, on: .board) })
     }
 
     /// Every card the Mac listed, all four rows, before any filter.
@@ -318,7 +318,7 @@ struct BoardView: View {
     /// project whose session ended leaves the strip (its cards stay under
     /// ALL), and the write-back below forgets it as a choice.
     private var projects: [String] {
-        BoardProjects.names(open: board.projects.map(\.name))
+        choice.names(board: board)
     }
 
     /// The stored choice resolved against the names on screen, on read as
@@ -326,8 +326,8 @@ struct BoardView: View {
     private var activeProject: String {
         // `""` is `ALL` whatever the names are (`resolve`'s own first
         // line), so the walk over every card that builds them is skipped.
-        guard !project.isEmpty else { return project }
-        return FleetProjects.resolve(selected: project, in: projects, heard: board.available)
+        guard !choice.name.isEmpty else { return choice.name }
+        return choice.active(board: board)
     }
 
     /// Daemon tally when the Mac sent one; listed-card count only for an
@@ -368,7 +368,7 @@ struct BoardView: View {
             columns: Self.columns.map(\.id),
             cards: { board.cards(in: $0) },
             keepProject: { BoardProjects.matches(project: $0.project, active: activeProject) },
-            keepSearch: { BoardSearch.matches(query: query, title: $0.title, summary: $0.summary, project: $0.project) })
+            keepSearch: { BoardSearch.matches(query: query, title: $0.title, summary: $0.summary, project: $0.project, id: $0.id) })
     }
 
     /// The way through to the per-project pipeline. Drawn only where the Mac
@@ -390,7 +390,7 @@ struct BoardView: View {
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 12)
                 .contentShape(Rectangle())
             }
@@ -437,7 +437,7 @@ struct BoardView: View {
                                                       : "Clear the search")
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, 12)
         .fieldWell(focused: searchFocused, onTap: { searchFocused = true })
         .padding(.horizontal, 12)
@@ -896,6 +896,7 @@ struct BoardView: View {
                     }
                 }
             }
+            moveVerbs(for: card)
             DecryptButton(PhoneCardLine.moreLabel) {
                 swipeRefusal[card.id] = nil
                 sheets.show(.card(card))
@@ -904,6 +905,44 @@ struct BoardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.bottom, 6)
+    }
+
+    /// Move up and Move down on an opened line, within its column and among
+    /// the cards the person sees (`PhoneCardReorder`). Sent at once through
+    /// `post`, never banked: a move replayed later would land against an
+    /// order that has changed. Unarmed, because the undo is the other
+    /// button. Drawn only where the Mac says `parity_verbs_writable`.
+    @ViewBuilder
+    private func moveVerbs(for card: BoardCard) -> some View {
+        let column = visibleCards.projectCards(in: card.column)
+            .map { (id: $0.id, priority: $0.priority) }
+        let up = PhoneCardReorder.slot(moving: card.id, up: true,
+                                       column: card.column, in: column)
+        let down = PhoneCardReorder.slot(moving: card.id, up: false,
+                                         column: card.column, in: column)
+        if board.parityVerbsWritable, up != nil || down != nil {
+            HStack(spacing: 6) {
+                if let up {
+                    DecryptButton(PhoneCardReorder.upLabel) { moveCard(card, to: up) }
+                        .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
+                }
+                if let down {
+                    DecryptButton(PhoneCardReorder.downLabel) { moveCard(card, to: down) }
+                        .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
+                }
+            }
+        }
+    }
+
+    private func moveCard(_ card: BoardCard, to slot: PhoneCardReorder.Slot) {
+        swipeRefusal[card.id] = nil
+        Task { @MainActor in
+            let result = await client.post(
+                action: PhoneActions.boardReorder,
+                fields: PhoneCardReorder.fields(cardId: card.id, slot: slot),
+                scope: card.id)
+            if !result.ok { swipeRefusal[card.id] = result.detail }
+        }
     }
 
     /// The card screen's `setTool`: one field, sent at once, the tile

@@ -425,7 +425,8 @@ alive and opened-at, never a handle; Send goes to the chosen tab.
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,
 Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the
 name in the Mission Control record (`rename_mission_tab`, the
-`mission_tab_rename` action — **loopback only**, on no phone tuple;
+`mission_tab_rename` action — the panel's route, and a paired phone's on both
+sealed doors since 3 Dec 2026;
 `mission.clean_tab_name`, one line, at most 24 characters) and publishes it as
 `mission.tabs[].name` and `mission.main_name`, `""` for the default; a closed
 tab's name goes with it and a fresh main terminal keeps both. Both clients

@@ -361,13 +361,13 @@ assert(try decode("{}").spenderGroups.isEmpty)
     assert ran.returncode == 0, ran.stderr
 
 
-def test_phone_tab_is_four_named_cases():
+def test_phone_tab_is_five_named_cases():
     app = _read(APP)
     match = re.search(r"enum PhoneTab.*?\n\}", app, re.S)
     assert match, "no enum PhoneTab"
     chunk = match.group(0)
     assert chunk.count("case ") == 1
-    assert "case needs, fleet, board, menu" in chunk
+    assert "case needs, fleet, board, comm, menu" in chunk
 
 
 def test_usage_report_rows_are_navigation_links_not_inline_sections():

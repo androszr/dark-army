@@ -402,7 +402,7 @@ async def test_lan_unchosen_actions_are_404_with_a_valid_token(server):
     await srv.start_lan()
     paired = await _pair_plain(lan_port)
     for ctr, action in enumerate(("enroll_project", "reveal_session",
-                                  "wrap_up"), start=1):
+                                  "set_pairing_code"), start=1):
         status, _ = await _home_post(
             lan_port, paired["key"], "action",
             {"action": action, "session_id": "s1", "card_id": "c1",
@@ -521,9 +521,8 @@ def test_lan_actions_is_a_chosen_tuple_not_a_prefix():
     )
     for name in chosen:
         assert name in names
-    for name in ("wrap_up", "enroll_project",
+    for name in ("enroll_project",
                  "reveal_session",
-                 "board_reorder",
                  # The machine-wide dial and the launcher stay at the desk:
                  # one changes every project at once, the other is a
                  # capability grant.

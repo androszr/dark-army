@@ -8,76 +8,137 @@ import SwiftUI
 /// with the Mac's Terminals view.
 struct TerminalsView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
+    @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
-    @State private var project: String?
+
+    private var board: Board { client.snapshot.board }
 
     private var entries: [TerminalTabs.Entry] {
         TerminalSwitcher.entries(client.snapshot)
     }
 
-    private var shownProject: String? {
-        TerminalTabs.project(selected: project, in: entries)
+    /// The one shared choice, resolved against the board's open projects.
+    private var active: String { choice.active(board: board) }
+
+    /// Terminals per project, for the chips. Its list is of terminals, so it
+    /// offers no + (the board's list is not this screen's).
+    private var counts: [String: Int] {
+        TerminalTabs.projects(entries).reduce(into: [:]) { $0[$1.name] = $1.count }
+    }
+
+    /// The `>` line's words (`ListSearch`), over the rows already held.
+    @State private var query = ""
+    /// The + Terminal sheet (`NewTerminalSheet`).
+    @State private var startingTerminal = false
+
+    /// Whether + Terminal is drawn: absent, never inert (`PhoneAdhocTerminal`).
+    private var offersTerminal: Bool {
+        PhoneAdhocTerminal.shouldOffer(
+            parityWritable: board.parityVerbsWritable,
+            dispatchEnabled: board.dispatchEnabled,
+            enrollmentAvailable: client.snapshot.enrollment.available,
+            enrolled: client.snapshot.enrollment.enrolled,
+            tools: board.tools)
+    }
+
+    private var shown: [TerminalTabs.Entry] {
+        let inProject = entries.filter {
+            BoardProjects.matches(project: $0.project, active: active)
+        }
+        return ListSearch.filter(inProject, query: query) { entry in
+            [entry.title, entry.nickname, entry.project, entry.state.word]
+        }
+    }
+
+    /// The agent behind a terminal, for its verbs and its card.
+    private func agentRow(_ entry: TerminalTabs.Entry) -> (Agent, Category)? {
+        guard let (agent, bucket) = client.snapshot.agents.row(session: entry.sessionId)
+        else { return nil }
+        return (agent, Category(rawValue: bucket) ?? .running)
     }
 
     var body: some View {
         List {
+            if client.refreshing {
+                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                 spoken: "Checking with the Mac")
+                    .id("refresh")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
+            if offersTerminal {
+                HStack {
+                    DecryptButton("+ Terminal") { startingTerminal = true }
+                        .buttonStyle(AlarmOutline(size: 12))
+                        .accessibilityHint("Starts an assistant in one of your projects with no card behind it")
+                    Spacer(minLength: 0)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Theme.bg)
+            }
             if entries.isEmpty {
                 Text("No terminals Dark Army hosts are open. Start a card and it appears here.")
                     .font(Theme.mono(12))
                     .foregroundStyle(Theme.dim)
                     .listRowBackground(Theme.bg)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(TerminalTabs.projects(entries)) { item in
-                            projectChip(item)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-                ForEach(entries.filter { $0.project == shownProject }) { entry in
-                    DecryptButton(action: { TerminalSwitcher.open(entry.sessionId, client: client, sheets: sheets) }) {
-                        TerminalEntryRow(entry: entry)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(TerminalTabs.spoken(entry, selected: false))
-                    .accessibilityHint("Opens its terminal")
+                PhoneProjectStrip(names: choice.names(board: board), active: active,
+                                  total: entries.count, counts: counts,
+                                  live: client.snapshot.projectChipFacts,
+                                  noun: (one: "terminal", many: "terminals"),
+                                  press: { choice.handle($0, on: .menu) })
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
+                ListSearchLine(query: $query, label: "Search the terminals",
+                               hint: "Narrows the terminals to those whose card, name, project or state contain the words")
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+                if shown.isEmpty {
+                    CommentLine(text: ListSearch.isSearching(query)
+                                ? ListSearch.noMatchLine(query: query)
+                                : "No terminals in \(TerminalTabs.label(active)).")
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Theme.bg)
+                }
+                // Under ALL, one heading per project; one project, none.
+                ForEach(TerminalTabs.projects(shown)) { group in
+                    if active.isEmpty {
+                        PhoneSectionHeader(title: TerminalTabs.label(group.name))
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Theme.bg)
+                    }
+                    ForEach(shown.filter { $0.project == group.name }) { entry in
+                        DecryptButton(action: { TerminalSwitcher.open(entry.sessionId, client: client, sheets: sheets) }) {
+                            TerminalEntryRow(entry: entry)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(TerminalTabs.spoken(entry, selected: false))
+                        .accessibilityHint("Opens its terminal")
+                        .modifier(TerminalRowMenu(client: client, entry: entry,
+                                                  agent: agentRow(entry),
+                                                  onOpen: { TerminalSwitcher.open(entry.sessionId, client: client, sheets: sheets) }))
+                        .listRowBackground(Theme.bg)
+                    }
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .refreshable { await client.refreshNow() }
+        .tint(Theme.phosphor)
         .background(Theme.bg)
         .overlay(ScanlineOverlay())
-    }
-
-    private func projectChip(_ item: TerminalTabs.Project) -> some View {
-        let on = item.name == shownProject
-        return DecryptButton(action: { project = item.name }) {
-            HStack(spacing: 5) {
-                if item.waiting > 0 {
-                    Circle().fill(Color.red).frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                }
-                Text(TerminalTabs.label(item.name))
-                    .font(Theme.mono(12, weight: on ? .semibold : .regular))
-                Text("\(item.count)")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-            .overlay(Rectangle().stroke(on ? Theme.phosphor : Theme.hair, lineWidth: 1)
-                        .padding(.vertical, 6))
+        // A pushed screen, not a sheet: the phone keeps exactly one sheet
+        // (`BobPhoneApp`), and Back is the way out of this one.
+        .navigationDestination(isPresented: $startingTerminal) {
+            NewTerminalSheet(client: client, sheets: sheets, activeProject: active)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(TerminalTabs.label(item.name)), \(item.count) terminals"
-                            + (item.waiting > 0 ? ", \(item.waiting) need you" : ""))
     }
 }
 
@@ -171,7 +232,7 @@ struct TerminalSwitcherStrip: View {
                                     .frame(maxWidth: 160, alignment: .leading)
                             }
                             .padding(.horizontal, 8)
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
                             .overlay(Rectangle().stroke(on ? Theme.phosphor : Theme.hair, lineWidth: 1))
                         }
@@ -182,6 +243,29 @@ struct TerminalSwitcherStrip: View {
                 .padding(.horizontal, 14)
             }
             .accessibilityLabel("Other terminals")
+        }
+    }
+}
+
+/// Long press on a terminal's row: Open, Open card where the session works
+/// one, then the agent's own verbs — the same `AgentRowActions` menu Fleet
+/// draws, without its swipe.
+private struct TerminalRowMenu: ViewModifier {
+    @ObservedObject var client: PhoneClient
+    let entry: TerminalTabs.Entry
+    let agent: (Agent, Category)?
+    /// Long-press Open lands on the terminal, as a tap on the row does.
+    let onOpen: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let (agent, category) = agent {
+            content.modifier(AgentRowActions(
+                client: client, agent: agent, category: category,
+                card: client.snapshot.board.card(forSession: entry.sessionId),
+                swipe: false, onOpen: onOpen))
+        } else {
+            content
         }
     }
 }

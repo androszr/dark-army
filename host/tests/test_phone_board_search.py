@@ -183,11 +183,12 @@ def test_the_board_view_wiring_passes_searching():
     assert text.count("BoardRowFold.drawnFolded(item.id, flipped: rowFlips,") == 2
     assert text.count('@State private var query = ""') == 1
     assert ("BoardSearch.matches(query: query, title: $0.title, "
-            "summary: $0.summary, project: $0.project)") in text
+            "summary: $0.summary, project: $0.project, id: $0.id)") in text
     assert 'TextField("", text: $query' in text
     # Clear done's, the Backlog row's batch Start (25 Sep 2026) and Review &
     # merge all (28 Nov 2026) — the search adds none.
-    assert text.count("client.post(") == 3
+    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked.
+    assert text.count("client.post(") == 4
     assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
     assert "URLSession" not in text
     assert ".searchable" not in text
@@ -237,7 +238,8 @@ def test_no_new_mac_request_was_added():
     # Clear done's, the Backlog row's batch Start (25 Sep 2026) and Review &
     # merge all (28 Nov 2026), each a synchronous press of its own; the
     # search adds no request.
-    assert text.count("client.post(") == 3
+    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked.
+    assert text.count("client.post(") == 4
     assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
     assert re.search(r"URLSession|\.searchable", text) is None
 

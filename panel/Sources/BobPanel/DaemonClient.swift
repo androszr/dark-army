@@ -853,6 +853,7 @@ final class BoardFeed: ObservableObject {
                 named.insert(card.refineSessionId)
             }
             if !card.reviewSessionId.isEmpty { named.insert(card.reviewSessionId) }
+            if !card.mergeFixSessionId.isEmpty { named.insert(card.mergeFixSessionId) }
         }
         let rows = named.isEmpty
             ? [:] : snap.agents.index().filter { named.contains($0.key) }

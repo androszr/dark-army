@@ -766,13 +766,12 @@ def test_sheets_and_action_boundary():
         assert f'"{verb}"' in lan
         assert verb not in needs
         assert verb not in inbox
-    # Outcome accept / revise stay desktop-only: reading a result on the
-    # phone never accepts it.
+    # Reading a result on the phone never accepts it: the outcome verbs
+    # (3 Dec 2026) live on the card screen's outcome block alone, never on a
+    # Needs you row or in the inbox rules.
     for verb in ("board_accept_outcome", "board_request_revision"):
-        assert verb not in actions
         assert verb not in needs
         assert verb not in inbox
-        assert f'"{verb}"' not in lan
 
 
 def test_project_registers_inbox_and_preserves_concurrent_files():

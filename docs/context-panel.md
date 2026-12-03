@@ -192,7 +192,7 @@ beside it, never added; no price is a dash, never $0.00); fetched on open
 and on a range or project change, not on the SSE loop; `GET /api/lifecycle`
 stays, undrawn. The phone's History is the week and its limit pressure, folded by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). The card window fetches one
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). The card window fetches one
 session's record through `SessionRecord.swift`. Every rail section — Active, Recently
 finished, Abandoned — folds through the one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project
@@ -263,7 +263,9 @@ buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
 The phone restores the tab, Menu section, sheet trail and drafts after the
 lock and a cold launch (`docs/phone-contract.md`,
-*The phone comes back where you left it*).
+*The phone comes back where you left it*). The phone's Comm tab, its shared
+project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
+to Mission Control*, *One project choice across every tab*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
 
 **The rail uses Signal** (`Theme.swift`, `docs/design-system.md`). Generated

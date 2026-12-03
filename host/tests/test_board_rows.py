@@ -140,7 +140,7 @@ def test_a_reveal_over_a_standing_search_lays_the_rows_out_afresh():
     assert "searchFieldFocused = false" in reveal
     flat = " ".join(code.split())
     assert ("RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) }, "
-            "revealEpoch: revealEpoch)") in flat
+            "revealEpoch: revealEpoch, projects: state.projectFilter.sorted())") in flat
 
 
 def test_the_tiles_wrap_between_the_two_metrics_and_measure_no_window():

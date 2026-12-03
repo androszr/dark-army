@@ -430,6 +430,11 @@ struct PhoneCardDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
                 // The lead first — the portrait and the card's name, its
                 // summary, the meta line and the assistant row — then where
                 // it stands and the one next action, then its sections in
@@ -474,6 +479,13 @@ struct PhoneCardDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
+        // The poll's picture first, then this card's own full read; a
+        // draft the person has started is never overwritten (`loadFull`).
+        .refreshable {
+            await client.refreshNow()
+            await loadFull(force: true)
+        }
+        .tint(Theme.phosphor)
         .background(Theme.bg)
         .overlay(ScanlineOverlay())
         // An inline bar title ellipsises and cannot wrap, so the bar says
@@ -1373,7 +1385,7 @@ struct PhoneCardDetailView: View {
     private var mergeVerbs: some View {
         if showsMerge {
             DecryptButton(mergeLabel) { pressMerge() }
-                .buttonStyle(AlarmOutline())
+                .buttonStyle(AlarmOutline(color: Theme.dim))
                 .disabled(sending)
                 .accessibilityLabel(pressed == .merge
                     ? spokenMark
@@ -1386,7 +1398,7 @@ struct PhoneCardDetailView: View {
         }
         if showsMergeFix {
             DecryptButton(fixLabel) { pressMergeFix() }
-                .buttonStyle(AlarmOutline())
+                .buttonStyle(weighted(.fix))
                 .disabled(sending)
                 .accessibilityLabel(pressed == .mergeFix
                     ? spokenMark
@@ -1395,7 +1407,7 @@ struct PhoneCardDetailView: View {
         }
         if showsReviewMerge {
             DecryptButton(reviewMergeLabel) { pressReviewMerge() }
-                .buttonStyle(AlarmOutline())
+                .buttonStyle(weighted(.reviewMerge))
                 .disabled(sending)
                 .accessibilityLabel(pressed == .reviewMerge
                     ? spokenMark
@@ -1409,7 +1421,7 @@ struct PhoneCardDetailView: View {
         }
         if showsReviewRun {
             DecryptButton(pressed == .reviewRun ? mark : "RUN REVIEW") { pressReviewRun() }
-                .buttonStyle(AlarmOutline())
+                .buttonStyle(AlarmOutline(color: Theme.dim))
                 .disabled(sending)
                 .accessibilityLabel(pressed == .reviewRun ? spokenMark : "Run a review")
         }
@@ -2076,7 +2088,7 @@ struct PhoneCardDetailView: View {
         case .done:
             if !showsDoneClose {
                 DecryptButton(pressed == .move ? mark : "DONE") { move(to: "done") }
-                    .buttonStyle(AlarmOutline())
+                    .buttonStyle(weighted(.done))
                     .disabled(sending)
             }
         case .review:
@@ -2163,15 +2175,26 @@ struct PhoneCardDetailView: View {
         }
     }
 
+    /// The card's one outlined verb is its column's (`CardActionWeight`,
+    /// byte-equal with the Mac's): that verb draws the full outline and every
+    /// other verb on the screen draws dim. An absent primary promotes
+    /// nothing, and an armed press keeps its own alarm colour.
+    private func weighted(_ verb: CardActionWeight.Verb) -> AlarmOutline {
+        CardActionWeight.isPrimary(
+            verb, column: card.column, kind: card.kind,
+            reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix)
+            ? AlarmOutline() : AlarmOutline(color: Theme.dim)
+    }
+
     private var startButton: some View {
         DecryptButton(startLabel) { pressStart() }
-            .buttonStyle(AlarmOutline())
+            .buttonStyle(weighted(.start))
             .disabled(sending)
     }
 
     private var startHereButton: some View {
         DecryptButton(startHereLabel) { pressStartHere() }
-            .buttonStyle(AlarmOutline())
+            .buttonStyle(weighted(.startHere))
             .disabled(sending)
             .accessibilityLabel("Start on Dark Army's own terminal")
     }
@@ -2192,7 +2215,7 @@ struct PhoneCardDetailView: View {
                 arm.arm(.refine, id: card.id)
             }
         }
-        .buttonStyle(AlarmOutline())
+        .buttonStyle(weighted(.refine))
         .disabled(sending)
     }
 
@@ -2658,7 +2681,9 @@ struct PhoneCardDetailView: View {
         if cardFull != nil && !force { return }
         let answer = await client.fetchCard(id)
         guard card.id == id else { return }
-        cardFull = answer
+        // A forced re-read that fails keeps the read already held: nil would
+        // drop the full text and the revision a Save is judged against.
+        if answer != nil || !force { cardFull = answer }
         // The sweep may have filled or replaced the cached document while
         // this screen was open; re-read it once, here, not in the body.
         if cachedPlanText == nil { cachedPlanText = client.cardCache.planText(id) }

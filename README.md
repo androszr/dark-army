@@ -148,7 +148,7 @@ frees.
 
 Pair once: Settings → **Devices** → *Pair a device…*, and scan the QR code with
 the phone. The app asks for Face ID on every open and has five tabs: Needs you,
-Fleet, Board, Comm and Usage. A home-screen widget and a Lock Screen card show
+Fleet, Board, Comm and a Menu. A home-screen widget and a Lock Screen card show
 the agent at the top of Needs you. At home it talks to the Mac over your Wi-Fi
 (*Phone access*). Away from home it goes through a relay you deploy yourself
 (*Away access*; the mailbox in `relay/`, plus the optional live line in

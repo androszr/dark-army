@@ -37,6 +37,10 @@ enum Theme {
         UIColor(SignalTokens.canvas)
     }
 
+    /// Nothing is drawn below this base size: the 10pt captions read at 11.
+    /// A floor on the base, before Dynamic Type scales it — never a ceiling.
+    static let typeFloor: CGFloat = 11
+
     /// The one font seam, and the one place the phone honours Dynamic Type.
     ///
     /// The point size a call site asks for is what it gets at the system's
@@ -51,6 +55,7 @@ enum Theme {
     /// has no Dynamic Type, and `test_phone_theme_drift.py` compares the colour
     /// tokens and `corner`, never this body.
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        let size = max(size, typeFloor)
         let scaled = UIFontMetrics(forTextStyle: textStyle(for: size))
             .scaledValue(for: size)
         return .system(size: scaled, weight: weight, design: .monospaced)
@@ -58,6 +63,7 @@ enum Theme {
 
     /// Prose scales without a Dynamic Type ceiling, like machine text.
     static func prose(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        let size = max(size, typeFloor)
         let scaled = UIFontMetrics(forTextStyle: textStyle(for: size))
             .scaledValue(for: size)
         return .system(size: scaled, weight: weight, design: .default)

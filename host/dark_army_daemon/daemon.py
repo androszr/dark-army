@@ -4986,6 +4986,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         refused in `close_session_terminal`'s own words and never cleared.
         `_wrap_up_for_done` does not come through here; it has no
         wrap-up fallback.
+
+        The phone's Wrap up does **not** come through here: `_lan_run`
+        routes it to `close_session_terminal` with `by_person`, the stopped
+        gate on and no `/clear` fallback.
         """
         if (self._session_provider(session_id) == "grok"
                 or session_id in self._grok_records):

@@ -50,6 +50,14 @@ enum PhoneActions {
     /// apply, and it carries no `skip_plan_gate`. `root` verbatim from the
     /// snapshot; the reply's `detail` is a report meant to be read.
     static let boardStartProject = "board_start_project"
+    /// Route: `BobDaemon.set_board_project_shown` — put an enrolled project on
+    /// the board's list. `root` verbatim from `addable_projects`; the Mac
+    /// re-checks the enrolment at the write and refuses in words. Behind the
+    /// `project_show_writable` marker: an older Mac draws no +.
+    static let boardProjectShow = "board_project_show"
+    /// Route: the same, taking a project off the list. Starts, closes and
+    /// moves nothing; behind the same marker.
+    static let boardProjectHide = "board_project_hide"
     /// Route: `BobDaemon.move_queued_card` — place one queued card before
     /// another (`before_id`; empty appends). The store's own guard refuses a
     /// card that is not queued, which is what makes a stale screen safe.
@@ -190,7 +198,8 @@ enum PhoneActions {
     /// named verb. The press echoes `closed_by` and `close_note`
     /// (`PhoneCardAck.reviewFields`); a mismatch, half a pair or a second
     /// press is refused in the Mac's words. Reading a result never accepts
-    /// an outcome: accepting and asking for a revision stay Mac-only verbs.
+    /// an outcome: accepting and asking for a revision are their own verbs,
+    /// `boardAcceptOutcome` and `boardRequestRevision`, below.
     static let boardReview = "board_review"
     /// Route: `BobDaemon.promote_card` — turn a Done scout's report into a
     /// Prep build card whose instructions lead with the report's path. It
@@ -254,6 +263,33 @@ enum PhoneActions {
     /// nothing else, guarded by identity at the moment it fires. Armed then
     /// confirmed; a second End is refused in words.
     static let reviewEnd = "review_end"
+    /// Route: `BobDaemon.open_adhoc_terminal` — start an assistant in an
+    /// enrolled folder with no card behind it, the Mac's + TERMINAL. `root`
+    /// and `tool` only; the Mac re-runs the launcher switch, the cooldown,
+    /// the launch bounds and the enrolment ledger under its dispatch lock
+    /// and answers a refusal in its own words. Armed then confirmed, sent by
+    /// `post` and never banked: it opens a terminal on the Mac, so it
+    /// happens at the person's press or not at all. Drawn only where the
+    /// board says `parity_verbs_writable`.
+    static let spawnTerminal = "spawn_terminal"
+    /// Route: `BobDaemon.wrap_up_or_close_session` with `by_person` — close
+    /// the agent's terminal and finish its card, the Mac's Wrap up. Offered
+    /// where the row says `can_close`; armed then confirmed.
+    static let wrapUp = "wrap_up"
+    /// Route: `BobDaemon.reorder_card` — place a card before another in its
+    /// column (`column_name`, `before_id`; empty appends). Move up and Move
+    /// down on an opened card line; reversible, so unarmed.
+    static let boardReorder = "board_reorder"
+    /// Route: `BobDaemon.decide_card_outcome` — accept an outcome, with the
+    /// evidence and the outcome revision the screen drew. Armed then
+    /// confirmed on the card screen.
+    static let boardAcceptOutcome = "board_accept_outcome"
+    /// Route: the same, asking for a revision, with the reason as the note.
+    static let boardRequestRevision = "board_request_revision"
+    /// Route: `BobDaemon.rename_mission_tab` — name a Mission Control tab,
+    /// or clear the name with an empty one. `tab` is `""` for the main one.
+    /// The Mac cleans and caps it. A label, reversible, so unarmed.
+    static let missionTabRename = "mission_tab_rename"
 
     /// The sealed home route every read and action rides. Named here so no
     /// other file spells it.

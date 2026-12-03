@@ -18,9 +18,11 @@ def test_phone_reads_sealed_home_and_away_without_new_actions():
     assert text.count('kind: "outcomes"')==2
     assert 'knowsItIsAway' in text and 'home.request' in text and 'channel.request' in text
     assert 'record.token == self.record?.token' in text and '!backgroundRun' in text
-    assert 'board_accept_outcome' not in (PHONE/'OutcomeScreens.swift').read_text()
+    # Accept and Ask for revision joined the phone on 3 Dec 2026, in the
+    # card screen's outcome block, armed then confirmed.
+    assert 'PhoneActions.boardAcceptOutcome' in (PHONE/'OutcomeScreens.swift').read_text()
     for actions in [ApiServer.LAN_ACTIONS,ApiServer.REMOTE_ACTIONS]:
-        assert 'board_accept_outcome' not in actions and 'board_request_revision' not in actions
+        assert 'board_accept_outcome' in actions and 'board_request_revision' in actions
 
 
 def test_card_and_project_readers_and_build_membership():

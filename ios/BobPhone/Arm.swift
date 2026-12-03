@@ -75,6 +75,21 @@ final class Arm: ObservableObject {
         /// reverse; armed on the joined id list, so a card offered or
         /// withdrawn between the two presses re-arms rather than fires.
         case reviewMergeAll
+        /// Hide from the list on the project screen: takes a project off the
+        /// board's list. Its own slot, armed on the project's root, so
+        /// nothing else armed can confirm it.
+        case projectHide
+        /// + Terminal on the Terminals screen: starts an assistant with no
+        /// card behind it. Its own slot, armed on the folder and assistant.
+        case spawnTerminal
+        /// Wrap up on an agent: closes the terminal and finishes its card.
+        /// Its own slot, armed on the session, so Close terminal armed beside
+        /// it can never confirm it.
+        case wrapUp
+        /// Accept outcome and Ask for revision on the card screen. Each its
+        /// own slot, armed on the card id, so one can never confirm the other.
+        case acceptOutcome
+        case requestRevision
     }
 
     @Published private(set) var start: String?
@@ -103,6 +118,11 @@ final class Arm: ObservableObject {
     @Published private(set) var mergeBatch: String?
     @Published private(set) var worktreeRemove: String?
     @Published private(set) var reviewMergeAll: String?
+    @Published private(set) var projectHide: String?
+    @Published private(set) var spawnTerminal: String?
+    @Published private(set) var wrapUp: String?
+    @Published private(set) var acceptOutcome: String?
+    @Published private(set) var requestRevision: String?
 
     /// Card detail hangs plan-gate pending flags here so a timeout cannot
     /// leave `skip_plan_gate` armed for the next Menu tap.
@@ -111,6 +131,7 @@ final class Arm: ObservableObject {
     private var timeoutTask: Task<Void, Never>?
 
     func arm(_ slot: Slot, id: String = "") {
+        Haptics.light()
         timeoutTask?.cancel()
         start = nil
         startHere = nil
@@ -138,6 +159,11 @@ final class Arm: ObservableObject {
         mergeBatch = nil
         worktreeRemove = nil
         reviewMergeAll = nil
+        projectHide = nil
+        spawnTerminal = nil
+        wrapUp = nil
+        acceptOutcome = nil
+        requestRevision = nil
         switch slot {
         case .start: start = id
         case .startHere: startHere = id
@@ -165,6 +191,11 @@ final class Arm: ObservableObject {
         case .mergeBatch: mergeBatch = id
         case .worktreeRemove: worktreeRemove = id
         case .reviewMergeAll: reviewMergeAll = id
+        case .projectHide: projectHide = id
+        case .spawnTerminal: spawnTerminal = id
+        case .wrapUp: wrapUp = id
+        case .acceptOutcome: acceptOutcome = id
+        case .requestRevision: requestRevision = id
         }
         timeoutTask = Task { [weak self] in
             let nanos = UInt64(Self.timeoutSeconds * 1_000_000_000)
@@ -213,11 +244,17 @@ final class Arm: ObservableObject {
         case .mergeBatch: armed = mergeBatch
         case .worktreeRemove: armed = worktreeRemove
         case .reviewMergeAll: armed = reviewMergeAll
+        case .projectHide: armed = projectHide
+        case .spawnTerminal: armed = spawnTerminal
+        case .wrapUp: armed = wrapUp
+        case .acceptOutcome: armed = acceptOutcome
+        case .requestRevision: armed = requestRevision
         }
         guard let armedId = armed, id.isEmpty || armedId == id else {
             return false
         }
         disarm()
+        Haptics.medium()
         return true
     }
 
@@ -250,6 +287,11 @@ final class Arm: ObservableObject {
         mergeBatch = nil
         worktreeRemove = nil
         reviewMergeAll = nil
+        projectHide = nil
+        spawnTerminal = nil
+        wrapUp = nil
+        acceptOutcome = nil
+        requestRevision = nil
         onDisarm?()
     }
 }

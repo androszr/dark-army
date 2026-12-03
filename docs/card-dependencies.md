@@ -74,7 +74,12 @@ replay): for a `blocked_by` id with no card, or a plan `Depends on:` title
 matching none, it looks for that card's own branch (`card/<id8>-…` or the
 title's slug); a branch that exists and is not contained in the trunk refuses
 the Start with `STRAY_DEPENDENCY_REFUSAL`. A deleted card whose branch never
-landed is not a finished prerequisite.
+landed is not a finished prerequisite. Nor is one whose branch was cut and
+never worked on: contained in the trunk only because it never moved, it
+would read as landed, so a contained branch whose reflog holds a single entry
+(`_branch_never_moved_sync`) refuses with `UNDONE_DEPENDENCY_REFUSAL` (the
+model-trains fence card of 1 Dec 2026). An unreadable reflog keeps the old
+reading.
 
 **The word.** `board_queue.dependency_word` is the one place a row's word is
 chosen — `done`, `check pending`, `merge pending`, `not yet` — published as

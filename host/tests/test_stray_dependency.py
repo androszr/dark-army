@@ -110,6 +110,42 @@ def test_a_merged_branch_refuses_nothing(daemon, repo, tmp_path):
     assert _refusal(d, store, card, _plan(tmp_path, GONE_TITLE)) == ""
 
 
+def test_a_fast_forwarded_branch_refuses_nothing(daemon, repo, tmp_path):
+    # Contained like a never-worked branch, but it moved: its reflog has the
+    # commit, so it reads as landed.
+    d, store = daemon
+    _branch_with_work(repo, GONE_BRANCH)
+    _git(repo, "merge", "-q", "--ff-only", GONE_BRANCH)
+    card = _card(store, repo)
+    assert _refusal(d, store, card, _plan(tmp_path, GONE_TITLE)) == ""
+
+
+def test_a_branch_cut_but_never_worked_on_refuses(daemon, repo, tmp_path):
+    # The model-trains fence card of 1 Dec 2026: the fields card's branch sat
+    # untouched on an old main commit, contained only because it never moved.
+    d, store = daemon
+    _git(repo, "branch", GONE_BRANCH, "main")
+    with open(os.path.join(repo, "b.txt"), "w") as handle:
+        handle.write("later\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "main moves on")
+    card = _card(store, repo)
+    refusal = _refusal(d, store, card, _plan(tmp_path, GONE_TITLE))
+    assert refusal == daemon_board.UNDONE_DEPENDENCY_REFUSAL.format(
+        title=GONE_TITLE, branch=GONE_BRANCH)
+
+
+def test_a_linked_id_whose_never_worked_branch_remains_refuses(daemon, repo):
+    d, store = daemon
+    gone = _card(store, repo, title=GONE_TITLE)
+    _git(repo, "branch", f"card/{gone['id'][:8]}-run-the-station", "main")
+    card = _card(store, repo, blocked_by=gone["id"])
+    store.delete(gone["id"])
+    refusal = _refusal(d, store, card)
+    assert refusal.startswith("Not started")
+    assert "never done" in refusal
+
+
 def test_no_branch_refuses_nothing(daemon, repo, tmp_path):
     d, store = daemon
     card = _card(store, repo)

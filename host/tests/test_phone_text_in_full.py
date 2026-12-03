@@ -66,9 +66,10 @@ ALLOWED = {
         "`5...` is a minimum, not a cap: it reserves five lines and grows",
     ("AnswerBox.swift", ".lineLimit(5...)"):
         "the same minimum on the answer field",
-    ("CommView.swift", ".lineLimit(5...)"):
-        "the Comm composer's minimum — five lines of room that grow, "
-        "`ComposerView.swift`'s reason",
+    ("CommView.swift", ".lineLimit(2...)"):
+        "the Comm composer's minimum — two lines of room that grow, a "
+        "minimum and never a cap; pinned under the terminal, five would "
+        "take the terminal's height",
     ("AgentDetailView.swift", ".lineLimit(1)"):
         "the cast quote on Details, under the origin lines, is a "
         "one-line caption shrinking to 0.7 before it truncates; it is "
@@ -121,7 +122,7 @@ AT_MOST = ("Theme.swift", "FleetView.swift", "BrandBar.swift")
 #: Every `.navigationTitle` argument on the phone, as written. Three of them
 #: were a model field until this sweep; a new screen adds its title here.
 TITLES = {'"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
-          '"knowledge"', '"access log"', '"usage"', '"comm"',
+          '"knowledge"', '"access log"', '"usage"', '"project"',
           '"scouting"', '"manual checks"', '"scout reports"', '"report"',
           '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
           '"review"', '"review run"', '"worktrees"',

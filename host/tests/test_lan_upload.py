@@ -588,7 +588,7 @@ async def test_a_refused_prepare_reaches_the_phone_as_a_sentence(paired):
 async def test_an_unchosen_verb_still_404s_with_a_valid_device_token(paired):
     _srv, _daemon, lan_port, _loop, phone = paired
     status, _ = await _home_post(lan_port, phone,
-                                 {"action": "wrap_up", "session_id": "s"})
+                                 {"action": "reveal_session", "session_id": "s"})
     assert status == 404
 
 

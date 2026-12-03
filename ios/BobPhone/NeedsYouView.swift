@@ -35,10 +35,30 @@ struct NeedsYouView: View {
     @StateObject private var arm = Arm()
     /// request id -> the behavior whose verdict is on its way.
     @State private var verdictInPlay: [String: String] = [:]
+    /// The `>` line's words (`ListSearch`), over the rows already held.
+    @State private var query = ""
 
     private var snapshot: Snapshot { client.snapshot }
+    /// The groups drawn: the projected list, cut by the search line to the
+    /// rows whose title, detail, project, kind word or card title match.
     private var groups: [PhoneInboxGroup] {
-        PhoneInbox.groups(snapshot.decisionItems)
+        let all = PhoneInbox.groups(snapshot.decisionItems)
+        guard ListSearch.isSearching(query) else { return all }
+        return all.compactMap { group in
+            let kept = group.items.filter { item in
+                ListSearch.matches(query: query, fields: [
+                    item.title, item.detail, item.project, item.kind.word,
+                    item.card(in: snapshot)?.title ?? ""])
+            }
+            return kept.isEmpty ? nil
+                : PhoneInboxGroup(project: group.project, items: kept)
+        }
+    }
+
+    /// How many rows the search line removed from view.
+    private var hiddenBySearch: Int {
+        guard ListSearch.isSearching(query) else { return 0 }
+        return snapshot.decisionItems.count - groups.reduce(0) { $0 + $1.items.count }
     }
 
     var body: some View {
@@ -52,8 +72,26 @@ struct NeedsYouView: View {
                     .listRowBackground(Theme.bg)
             }
             dismissAllRow
+            if !snapshot.decisionItems.isEmpty {
+                ListSearchLine(query: $query, label: "Search Needs you",
+                               hint: "Narrows the list to rows whose title, detail, project, kind or card contain the words")
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
             if snapshot.decisionItems.isEmpty {
                 CommentLine(text: "nobody needs you")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            } else if groups.isEmpty {
+                CommentLine(text: ListSearch.noMatchLine(query: query))
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
+            if hiddenBySearch > 0 {
+                CommentLine(text: "\(hiddenBySearch) more hidden by the search")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
@@ -76,6 +114,8 @@ struct NeedsYouView: View {
         .background(Theme.bg)
         .tint(Theme.phosphor)
         .refreshable { await client.refreshNow() }
+        // Leaving the tab ends the search, so a return shows the whole list.
+        .onDisappear { query = "" }
         .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
             // A changed list disarms the verdict and forgets answered asks.
             if let armed = arm.permission,
@@ -119,7 +159,8 @@ struct NeedsYouView: View {
               let (agent, _) = PhoneInbox.uniqueAgent(
                   session: item.sessionId, agents: snapshot.agents)
         else { return [] }
-        return InboxAgentVerb.offered(for: agent)
+        return InboxAgentVerb.offered(
+            for: agent, wrapUpWritable: snapshot.board.parityVerbsWritable)
     }
 
     /// Queued under the agent, like the agent screen's own press, so the
@@ -141,7 +182,9 @@ struct NeedsYouView: View {
         let rows = snapshot.inbox.available
             ? PhoneInbox.dismissable(snapshot.decisionItems) : []
         let ids = Set(rows.map(\.id))
-        if !rows.isEmpty {
+        // Never while a search narrows the list: it would act on rows the
+        // person cannot see.
+        if !rows.isEmpty && !ListSearch.isSearching(query) {
             let armed = !dismissAllArmed.isEmpty && dismissAllArmed == ids
             DecryptButton(dismissingAll ? "HIDING…"
                           : armed ? "Dismiss \(rows.count)?" : "Dismiss all") {
@@ -175,12 +218,16 @@ struct NeedsYouView: View {
     private func dismissAll(_ rows: [PhoneInboxItem]) async {
         dismissingAll = true
         defer { dismissingAll = false }
+        var anyOk = false
         for row in rows {
             let result = await client.enqueue(
                 action: PhoneActions.inboxAck,
                 fields: ackFields(row), scope: scope(row))
             if !result.ok { notes[row.id] = result.detail }
+            anyOk = anyOk || result.ok
         }
+        // One tap for the whole batch, not one per row.
+        if anyOk { Haptics.success() }
     }
 
     /// A refusal under the row: the immediate one `enqueue` answered (a
@@ -247,6 +294,32 @@ struct NeedsYouView: View {
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
+        // Long press: Open, Open card and the row's own verbs. Close and
+        // More only open the same confirmation dialogs the swipe opens, so
+        // nothing destructive fires on one press.
+        .contextMenu {
+            if opens {
+                DecryptButton("Open") {
+                    PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets)
+                }
+            }
+            if let card = item.card(in: snapshot) {
+                DecryptButton("Open card") { sheets.show(.card(card)) }
+            }
+            if snapshot.inbox.available,
+               PhoneInboxAck.showsDismiss(wire: item.wire, available: true) {
+                DecryptButton(Verbs.dismiss.label) { dismiss(item) }
+            }
+            let verbs = agentVerbs(item)
+            if verbs.contains(.close) {
+                DecryptButton(InboxAgentVerb.close.label, role: .destructive) {
+                    closing = item
+                }
+            }
+            if verbs.contains(where: { $0 != .close }) {
+                DecryptButton("More…") { moreFor = item }
+            }
+        }
         .modifier(InboxSwipeModifier(
             item: item,
             available: snapshot.inbox.available,
@@ -496,13 +569,14 @@ private struct InboxSwipeModifier: ViewModifier {
 /// agent screen (a permission verdict is the row's own, below the ask:
 /// `verdictRow`), and an abandoned row's removal is never offered here.
 enum InboxAgentVerb: String, Identifiable, CaseIterable {
-    case close, hide, lowPriority, stop
+    case close, wrapUp, hide, lowPriority, stop
 
     var id: String { rawValue }
 
-    static func offered(for agent: Agent) -> [InboxAgentVerb] {
+    static func offered(for agent: Agent, wrapUpWritable: Bool = false) -> [InboxAgentVerb] {
         var verbs: [InboxAgentVerb] = []
         if agent.canClose { verbs.append(.close) }
+        if agent.canClose && wrapUpWritable { verbs.append(.wrapUp) }
         if agent.canHide { verbs.append(.hide) }
         if agent.canLowPriority { verbs.append(.lowPriority) }
         if agent.canStop { verbs.append(.stop) }
@@ -512,6 +586,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
     var action: String {
         switch self {
         case .close: return PhoneActions.closeTerminal
+        case .wrapUp: return PhoneActions.wrapUp
         case .hide: return PhoneActions.hideSession
         case .lowPriority: return PhoneActions.lowPriority
         case .stop: return PhoneActions.stopSession
@@ -522,7 +597,7 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
     /// human pressed it: only a person's close finishes the board card.
     func fields(session: String) -> [String: String] {
         switch self {
-        case .close: return ["session_id": session, "by_person": "1"]
+        case .close, .wrapUp: return ["session_id": session, "by_person": "1"]
         case .hide, .lowPriority, .stop: return ["session_id": session]
         }
     }
@@ -530,13 +605,14 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
     var label: String {
         switch self {
         case .close: return Verbs.closeTerminal.label
+        case .wrapUp: return PhoneWrapUp.label
         case .hide: return Verbs.hide.label
         case .lowPriority: return Verbs.lowPriority.label
         case .stop: return Verbs.stop.label
         }
     }
 
-    var destructive: Bool { self == .close || self == .stop }
+    var destructive: Bool { self == .close || self == .wrapUp || self == .stop }
 }
 
 /// Typed destination adapter onto the existing `PhoneSheet` factories.

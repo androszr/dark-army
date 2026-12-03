@@ -92,7 +92,8 @@ def test_the_screen_reads_only_when_looked_at_and_never_on_a_timer():
                 assert "fetchWorktrees(" not in body, caller
     users = [p.name for p in PHONE.glob("*.swift")
              if "fetchWorktrees(" in p.read_text()]
-    assert sorted(users) == ["Client.swift", "WorktreesView.swift"]
+    # The project screen's WORKTREES group asks on appear and on a pull too.
+    assert sorted(users) == ["Client.swift", "ProjectScreen.swift", "WorktreesView.swift"]
     client = _read("Client.swift")
     start = client.index("func fetchWorktrees() async -> WorktreesPage? {")
     body = client[start:client.index("\n    }\n", start)]
@@ -276,9 +277,11 @@ def test_the_press_reply_and_detail_line_are_conditional():
 
 def test_the_project_filter_is_the_boards_pattern_and_scopes_the_batch():
     view = _code(_read("WorktreesView.swift"))
-    assert '@SceneStorage("worktrees.project")' in view
+    # One shared choice since 1 Dec 2026 (`PhoneProjectChoice`).
+    assert "@SceneStorage" not in view
+    assert "@EnvironmentObject private var choice: PhoneProjectChoice" in view
     assert "PhoneProjectStrip(" in view
-    assert "FleetProjects.resolve(" in view
+    assert "choice.active(board: board)" in view
     # The batch ticks and sends the visible rows only.
     assert "listed: rows.map(\\.id)" in view
     assert "let count = orderedTicked.count" in view

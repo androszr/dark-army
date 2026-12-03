@@ -301,7 +301,7 @@ def test_an_agent_row_offers_its_own_verbs_beside_dismiss():
     source = _read(NEEDS)
     detail = _read(DETAIL)
     verbs = source.split("enum InboxAgentVerb", 1)[1].split("\n}\n", 1)[0]
-    offered = verbs.split("static func offered(for agent: Agent)", 1)[1].split("\n    }", 1)[0]
+    offered = verbs.split("static func offered(for agent: Agent, wrapUpWritable: Bool = false)", 1)[1].split("\n    }", 1)[0]
     gates = ["agent.canClose", "agent.canHide", "agent.canLowPriority", "agent.canStop"]
     assert [offered.index(g) for g in gates] == sorted(offered.index(g) for g in gates)
     for gate in gates:

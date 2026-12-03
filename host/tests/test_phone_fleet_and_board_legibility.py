@@ -260,14 +260,14 @@ def test_the_all_chip_shows_the_total():
 def test_fleet_chip_order_and_size_are_unchanged():
     text = _read(FLEET)
     _fleet_is_still_the_fleet(text)
-    # The order moved into `FleetProjects.names`, which `projects` delegates
-    # to — the chips are still sorted, and the pin follows the sort rather
-    # than being dropped.
-    assert "FleetProjects.names(" in _body(text, "private var projects")
+    # The chips are the board's open projects since 1 Dec 2026, through the
+    # shared choice (`BoardProjects.names` -> `FleetProjects.names`) — still
+    # sorted, and the pin follows the sort rather than being dropped.
+    assert "choice.names(board: snapshot.board)" in _body(text, "private var projects")
     names = text[text.index("static func names("):]
     names = names[:names.index("\n    static func ")]
     assert ".sorted()" in names
-    assert text.count("minHeight: 32") == 1
+    assert text.count("minHeight: 44") == 1
     assert text.count("padding(.vertical, 6)") == 2
     # The waiting mark is the Mac rail's red count, the working mark its
     # phosphor dot (1 Dec 2026).

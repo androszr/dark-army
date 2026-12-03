@@ -70,6 +70,7 @@ struct HistoryWeekView: View {
         .tint(Theme.phosphor)
         .refreshable { await load() }
         .task { await load() }
+        .rereadWhileShowing { await load() }
         .navigationTitle("history")
         .decryptSurface("HistoryWeekView")
     }

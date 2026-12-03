@@ -62,6 +62,8 @@ PHONE_CALL_SITES += 1  # ConversationScreen's "now doing" line while the agent w
 PHONE_CALL_SITES += 1  # the History screen's "Checking with the Mac" line (HistoryWeekView)
 PHONE_CALL_SITES += 1  # the Worktrees screen's "Checking with the Mac" line (WorktreesView)
 PHONE_CALL_SITES += 1  # the Files screen's pull-to-refresh line (ProjectGitView)
+PHONE_CALL_SITES += 1  # the project screen's pull-to-refresh line (ProjectScreen)
+PHONE_CALL_SITES += 12  # the usability pass's pull-to-refresh lines (3 Dec 2026): Comm, Terminals, Review, Review run, Rebuild, the card screen, both agent pages, Plans, Scout reports, Knowledge, Checks
 
 #: The panel's action waits; each must have a phone caller outside the shared
 #: file, or the phone's buttons fall silent again.

@@ -2,13 +2,13 @@ import SwiftUI
 import WebKit
 
 /// The menu's sections, in the order the grid draws them. Raw values are the
-/// words a deep link and an older draft use: `usage` and `comm` were tabs of
-/// their own until the menu gathered them, so `bobphone://usage` (the
-/// widget's meter) and a draft stamped `comm` still name them.
+/// words a deep link and an older draft use: `usage` was a tab of its own
+/// until the menu gathered it, so `bobphone://usage` (the widget's meter)
+/// still names it. Comm is a tab again (`PhoneTab.comm`) and has no tile.
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
-    case usage, history, comm, scouting, checks, plans, rebuild, designSystem, review, worktrees, terminals, files
+    case usage, history, scouting, checks, plans, rebuild, designSystem, review, worktrees, terminals, files
 
     var id: String { rawValue }
 
@@ -17,7 +17,6 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .usage: return "Usage"
         case .history: return "History"
-        case .comm: return "Comm"
         case .scouting: return "Scouting"
         case .checks: return "Manual checks"
         case .plans: return "Plans"
@@ -34,7 +33,6 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .usage: return "chart.bar"
         case .history: return "calendar"
-        case .comm: return "text.bubble"
         case .scouting: return "binoculars"
         case .checks: return "checklist"
         case .plans: return "doc.text"
@@ -54,7 +52,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// light through `lit(scoutReports:manualChecks:plans:historyWeek:)`.
     var built: Bool {
         switch self {
-        case .usage, .comm, .designSystem, .review, .terminals: return true
+        case .usage, .designSystem, .review, .terminals: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .worktrees, .files: return false
         }
@@ -216,9 +214,6 @@ struct MenuSectionScreen: View {
                            sentence: "History opens here once the Mac's Dark Army serves the week.")
                     .navigationTitle("history")
             }
-        case .comm:
-            CommView(client: client, selected: selected)
-                .navigationTitle("comm")
         case .scouting:
             // The list only against a Mac that serves it; an older Mac keeps
             // the page that says so rather than an empty list.

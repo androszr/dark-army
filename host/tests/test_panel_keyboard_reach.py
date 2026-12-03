@@ -491,14 +491,19 @@ def test_comm_is_the_mission_control_group_in_the_terminals_view():
     pane = _code(_read(PANEL / "TerminalsPane.swift"))
     assert "@Binding var missionShown: Bool" in pane
     strip = pane[pane.index("private var projectStrip: some View {"):]
-    assert strip.index("missionTab") < strip.index("ForEach(projectTabs)")
+    # 2 Dec 2026: Mission Control's tab left this strip for its own tile at
+    # the project rail's foot; the strip shows the projects only while
+    # Mission Control is not the group on screen.
+    assert "missionTab" not in strip
+    assert strip.index("if !missionShown {") < strip.index("ForEach(projectTabs)")
     assert "if missionShown {" in pane and "mission()" in pane
     view = _code(_read(PANEL_VIEW))
     # 30 Nov 2026, later: the composer rail left too — the group is the
     # Mission Control terminal alone, at full width.
     assert "CommRail(" not in view
     assert view.count("MissionTerminalColumn(") == 1
-    terminals = view[view.index("TerminalsPane(entries: terminalEntries"):]
+    # 2 Dec 2026: the pane is handed the rail-scoped entries.
+    terminals = view[view.index("TerminalsPane(entries: scopedTerminalEntries"):]
     terminals = terminals[:terminals.index("{ sid in")]
     assert "MissionTerminalColumn(" in terminals
     assert "missionShown: $terminalsMission" in terminals

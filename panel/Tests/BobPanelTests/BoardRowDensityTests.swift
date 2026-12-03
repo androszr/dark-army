@@ -102,6 +102,17 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertFalse(BoardCardView.lineJumpsToRefiner(refining: false))
     }
 
+    /// FIXING… jumps to a session *fixing* the card; a review in flight
+    /// keeps its own words, as the reviewer's session is the one reached.
+    func testAFixHelpersJumpSaysFixing() {
+        XCTAssertEqual(BoardCardView.helperJumpHelp(reviewing: false, fixing: true),
+                       "Jump to the session fixing this card")
+        XCTAssertEqual(BoardCardView.helperJumpHelp(reviewing: true, fixing: true),
+                       "Jump to the session reviewing this card")
+        XCTAssertEqual(BoardCardView.helperJumpHelp(reviewing: true, fixing: false),
+                       "Jump to the session reviewing this card")
+    }
+
     // MARK: - The state
 
     /// A fresh board draws every row compact with nothing opened, and the

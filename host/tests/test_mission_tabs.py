@@ -166,8 +166,9 @@ async def test_rename_names_a_tab_and_main_and_survives_a_fresh_main(
         await _close_all(d)
 
 
-def test_rename_is_loopback_only():
+def test_rename_is_on_the_panel_route_and_both_phone_tuples():
+    """Chosen for the phone on 3 Dec 2026 (`test_phone_parity_verbs.py`)."""
     from dark_army_daemon.api_server import ApiServer
     assert "mission_tab_rename" in ApiServer.MISSION_ACTIONS
-    assert "mission_tab_rename" not in ApiServer.LAN_ACTIONS
-    assert "mission_tab_rename" not in ApiServer.REMOTE_ACTIONS
+    assert "mission_tab_rename" in ApiServer.LAN_ACTIONS
+    assert "mission_tab_rename" in ApiServer.REMOTE_ACTIONS
