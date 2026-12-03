@@ -369,6 +369,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `624fde40351a` | The daemon acts on a session in exactly three places | `docs/context-host.md` (the phone leg is filtered, gated and held, 22 Sep 2026) | 83 → 134 |
 | `70a13ec1fd8e` | Close out afterwards — `bash .claude/skills/buildidea/close-out.sh` | `CLAUDE.md` (retained, edited in place: leaves the terminal open) | 178 → 138 |
 | `9ca0c1ed7e6a` | Any request for a change to this codebase goes through `/buildidea` | `CLAUDE.md` (retained, edited in place: leave the terminal for the person) | 61 → 64 |
+| `9a38cdce7bc4` | **Outcomes are explicit human decisions, | `docs/context-board.md` (the phone may accept or ask for a revision, 3 Dec 2026) | 229 → 250 |
 | `d2fdb422a543` | And a way to finish reading. `WrapUpBar` closes the terminal tab | `docs/context-panel.md` (close-out posts `close_terminal` only under `--close`) | 267 → 269 |
 | `6611c6b0b977` | ```bash # Python tests (host daemon) cd host && .venv/bin/pytest -v | `docs/context-development.md` (the parallel full-suite line, 21 Sep 2026) | 23 → 57 |
 | `6640b9eb9f83` | `board.py` — the Kanban store, and the writer rings | `docs/context-board.md` | 125 → 125 |

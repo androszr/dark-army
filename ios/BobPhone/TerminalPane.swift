@@ -327,6 +327,8 @@ struct PhoneTerminalHost: UIViewRepresentable {
         private var active = true
         /// Fed by the poll rather than a socket — the away feed.
         private var polled = false
+        /// This coordinator's claim on the client's one away sink.
+        private let sinkToken = UUID()
         private var refused = false
         /// Closes since the last head that opened. Nothing is drawn on the
         /// first — a reconnect inside a second is invisible and ordinary —
@@ -484,11 +486,17 @@ struct PhoneTerminalHost: UIViewRepresentable {
             stream = nil
             generation += 1
             if polled {
-                MainActor.assumeIsolated {
-                    client.onTerminalBytes = nil
-                    client.terminalPhoneSize = nil
-                }
+                MainActor.assumeIsolated { releaseSink() }
                 polled = false
+            }
+        }
+
+        /// Clear the away sink and size claim, only while they are still ours.
+        @MainActor
+        private func releaseSink() {
+            if client.terminalSink.release(sinkToken) {
+                client.onTerminalBytes = nil
+                client.terminalPhoneSize = nil
             }
         }
 
@@ -505,10 +513,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
             }
             let client = self.client
             if polled {
-                MainActor.assumeIsolated {
-                    client.onTerminalBytes = nil
-                    client.terminalPhoneSize = nil
-                }
+                MainActor.assumeIsolated { releaseSink() }
                 polled = false
             }
             guard let conn = MainActor.assumeIsolated({ client.terminalStream(session: session) }) else {
@@ -660,6 +665,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
             let cols = view.map { max($0.getTerminal().cols, 1) } ?? 0
             let rows = view.map { max($0.getTerminal().rows, 1) } ?? 0
             MainActor.assumeIsolated {
+                client.terminalSink.claim(sinkToken)
                 client.terminalPhoneSize = cols > 0 && rows > 0 ? (cols, rows) : nil
                 client.restartTerminalFeed()
                 client.onTerminalBytes = { [weak self] frame in
@@ -754,7 +760,9 @@ struct PhoneTerminalHost: UIViewRepresentable {
                     // check-in's query instead (`fetchTerminalBytes`),
                     // and the Mac answers a paint once it has taken.
                     MainActor.assumeIsolated {
-                        self.client.terminalPhoneSize = (size.0, size.1)
+                        if self.client.terminalSink.holds(self.sinkToken) {
+                            self.client.terminalPhoneSize = (size.0, size.1)
+                        }
                     }
                     return
                 }

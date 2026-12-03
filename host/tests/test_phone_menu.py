@@ -40,8 +40,8 @@ def _enum(text: str, name: str) -> str:
 
 def test_the_grid_holds_sections_in_order():
     menu = _enum(_read(MENU), "MenuSection")
-    assert "case usage, history, comm, scouting, checks, plans, rebuild, designSystem" in menu
-    for title in ('"Usage"', '"History"', '"Comm"', '"Scouting"', '"Manual checks"',
+    assert "case usage, history, scouting, checks, plans, rebuild, designSystem" in menu
+    for title in ('"Usage"', '"History"', '"Scouting"', '"Manual checks"',
                   '"Plans"', '"Rebuild & restart"', '"Design system"', '"Review"',
                   '"Worktrees"'):
         assert f"return {title}" in menu, title
@@ -112,7 +112,8 @@ def test_old_tab_names_land_on_the_menu(tmp_path):
         """
 func check(_ ok: Bool, _ what: String) { if !ok { print(what); exit(1) } }
 check(PhoneTab(stored: "usage") == .menu, "usage")
-check(PhoneTab(stored: "comm") == .menu, "comm")
+check(PhoneTab(stored: "comm") == .comm, "comm")
+check(MenuSection(rawValue: "comm") == nil, "no comm section")
 check(PhoneTab(stored: "scouting") == .menu, "scouting")
 check(PhoneTab(stored: "menu") == .menu, "menu")
 check(PhoneTab(stored: "board") == .board, "board")
@@ -128,7 +129,7 @@ check(PhoneTab(stored: "plans") == .menu, "plans")
 check(MenuSection(rawValue: "worktrees") == .worktrees, "section worktrees")
 check(PhoneTab(stored: "worktrees") == .menu, "worktrees")
 check(MenuSection(rawValue: "board") == nil, "section board")
-check(PhoneTab.allCases.count == 4, "four tabs")
+check(PhoneTab.allCases.count == 5, "five tabs")
 """,
     ])
     path = tmp_path / "main.swift"

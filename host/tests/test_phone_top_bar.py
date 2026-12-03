@@ -128,14 +128,14 @@ def test_the_booleans_are_per_tab_not_shared():
 
 def test_every_tab_gets_the_same_chrome():
     content_view = _content_view_segment()
-    for path in ("~/needs", "~/fleet", "~/board", "~/menu"):
+    for path in ("~/needs", "~/fleet", "~/board", "~/comm", "~/menu"):
         assert f'PhoneTabRoot(path: "{path}"' in content_view, path
     app = _read(APP)
     match = re.search(r"enum PhoneTab.*?\n\}", app, re.S)
     assert match, "no enum PhoneTab"
     chunk = match.group(0)
     assert chunk.count("case ") == 1
-    assert "case needs, fleet, board, menu" in chunk
+    assert "case needs, fleet, board, comm, menu" in chunk
 
 
 def test_forget_stops_the_poller_before_clearing_the_record():
@@ -217,9 +217,15 @@ def test_no_manual_poll_button_appeared():
     # mentions plus the one in that helper's own doc comment. None of them is
     # a button, and `refreshNow` itself is unchanged.
     # Ten since 5 Sep 2026: the pipeline screen's own pull-to-refresh.
+    # Nineteen since 3 Dec 2026: the phone usability pass put pull-to-refresh
+    # (`.refreshable { await client.refreshNow() }`) on Comm, Terminals,
+    # Review, Review run, Rebuild, the project screen, the card screen and
+    # the agent screen's two pages; still no button.
+    # Twenty since 3 Dec 2026: the new-terminal screen looks for the agent it
+    # just started with `client.refreshNow()`; still no button.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 10, f"refreshNow appears {count} times; the frozen count is 10"
+    assert count == 20, f"refreshNow appears {count} times; the frozen count is 20"

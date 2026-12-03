@@ -400,16 +400,18 @@ struct LockedView: View {
     }
 }
 
-/// The four tabs, named so a banked draft can say which one it was written
+/// The five tabs, named so a banked draft can say which one it was written
 /// on. Raw values are persisted in `draft.json`; a value an older build does
-/// not know reads back as `.needs`.
+/// not know reads back as `.needs`. Five is the tab bar's ceiling: a sixth
+/// would fold into More.
 enum PhoneTab: String, CaseIterable, Hashable {
-    case needs, fleet, board, menu
+    case needs, fleet, board, comm, menu
 
-    /// A tab as a draft or a deep link spells it. Comm and Usage were tabs
-    /// of their own until the Menu gathered them, so a draft stamped `comm`
-    /// and the widget's `bobphone://usage` still land — on the Menu — and
-    /// any other menu section's name does too. Anything else is `nil`.
+    /// A tab as a draft or a deep link spells it. `PhoneTab(rawValue:)` is
+    /// tried first, so `comm` lands on the Comm tab and never the Menu. Usage
+    /// was a tab of its own until the Menu gathered it, so the widget's
+    /// `bobphone://usage` still lands — on the Menu — and any other menu
+    /// section's name does too. Anything else is `nil`.
     init?(stored raw: String) {
         if let tab = PhoneTab(rawValue: raw) {
             self = tab
@@ -438,6 +440,8 @@ struct ContentView: View {
     /// here so a deep link can open one after bringing the tab forward.
     @State private var menuOpen: MenuSection?
     @StateObject private var sheets = PhoneSheetRouter()
+    /// The one project choice every tab reads (`ProjectChoice.swift`).
+    @StateObject private var projectChoice = PhoneProjectChoice()
     /// A restored sheet trail waiting for a picture to match it against —
     /// the held one or the first live one. Resolving against an empty
     /// snapshot would call every subject gone.
@@ -486,8 +490,19 @@ struct ContentView: View {
             .tag(PhoneTab.board)
             .environment(\.decryptActive, selectedTab == .board && sheets.top == nil)
 
-            // Usage, Comm (Mission Control, `CommView.swift`), Scouting and
-            // Manual checks, as a grid; a tile pushes its section onto this
+            // Mission Control's terminal, one tap from anywhere
+            // (`CommView.swift`): the terminal is this tab's main view.
+            NavigationStack {
+                PhoneTabRoot(path: "~/comm", tab: .comm, client: client, pairing: pairing,
+                             outbox: outbox, onForget: forget) {
+                    CommView(client: client, selected: selectedTab == .comm)
+                }
+            }
+            .tabItem { Label("Comm", systemImage: "text.bubble") }
+            .tag(PhoneTab.comm)
+            .environment(\.decryptActive, selectedTab == .comm && sheets.top == nil)
+
+            // Usage, Scouting and Manual checks, as a grid; a tile pushes its section onto this
             // tab's own stack and the back button returns to the grid.
             NavigationStack {
                 PhoneTabRoot(path: "~/menu", tab: .menu, client: client, pairing: pairing,
@@ -500,6 +515,7 @@ struct ContentView: View {
             .tag(PhoneTab.menu)
             .environment(\.decryptActive, selectedTab == .menu && sheets.top == nil)
         }
+        .environmentObject(projectChoice)
         .tint(Theme.phosphor)
         .toolbarBackground(Theme.bar, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
@@ -510,23 +526,32 @@ struct ContentView: View {
         // by the tap itself.
         .onAppear {
             place.compose = { currentPlace() }
+            projectChoice.sync(board: client.snapshot.board)
             applyPlace()
             applyResumeTab()
             applyPendingTab()
         }
         .onDisappear { place.compose = nil }
         .onChange(of: place.armSignal) { applyPlace() }
+        // The one write-back of the shared project choice: a project the Mac
+        // no longer lists is forgotten, and a pressed show or hide the board
+        // now reports is no longer pending.
+        .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
+        .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
         .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
         .onChange(of: outbox.resumeSignal) { applyResumeTab() }
         .onChange(of: router.signal) { applyPendingTab() }
         // The place moves: kept in memory at once, on disk after a pause,
         // and flushed whole at the lock.
         .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
+        // A tab change retires the Mac's last refusal of a project show or hide.
+        .onChange(of: selectedTab) { projectChoice.clearRefusal() }
         .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
         .onChange(of: sheets.stack) { stashPlace() }
         .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
             PhoneSheetFrame(client: client, outbox: outbox)
                 .environmentObject(sheets)
+                .environmentObject(projectChoice)
         }
         .environmentObject(sheets)
     }
@@ -650,6 +675,7 @@ struct ContentView: View {
         client.forgetPairedState()
         client.stop()
         router.forget()
+        projectChoice.forget()
         pairing.clear()
         // The write grace dies with the pairing it was granted under.
         RemoteAuth.shared.reset()
@@ -692,6 +718,9 @@ struct PhoneTabRoot<Content: View>: View {
     @State private var showingProfile = false
     /// The saved place's profile push is reapplied through here.
     @ObservedObject private var place = PhonePlaceStore.shared
+    /// The second press on the chosen project chip lands here as a push of
+    /// the project screen, on the tab the press was made on only.
+    @EnvironmentObject private var projectChoice: PhoneProjectChoice
 
     var body: some View {
         Group {
@@ -723,6 +752,9 @@ struct PhoneTabRoot<Content: View>: View {
         .navigationDestination(isPresented: $showingProfile) {
             ProfileView(client: client, pairing: pairing,
                         receipts: client.receipts, onForget: onForget)
+        }
+        .navigationDestination(item: projectChoice.binding(for: tab)) { name in
+            ProjectScreen(client: client, name: name)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {

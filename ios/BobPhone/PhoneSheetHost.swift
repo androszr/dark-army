@@ -434,18 +434,14 @@ struct PhoneSheetFrame: View {
         return name + ", " + AgentSheetSwipe.spokenMark(position)
     }
 
-    /// The Board tab's own stored project choice, read here so the sheet sees
-    /// the row it was drawn under; the frame is presented from the same scene.
-    @SceneStorage("board.project") private var boardProjectChoice = ""
+    /// The one shared project choice, read here so the sheet sees the row it
+    /// was drawn under; the frame is presented with the same object.
+    @EnvironmentObject private var choice: PhoneProjectChoice
 
     /// The choice resolved as `BoardView.activeProject` resolves it, on the
     /// same inputs: a name the board no longer lists is ALL, never an empty row.
     private var boardProject: String {
-        guard !boardProjectChoice.isEmpty else { return "" }
-        let board = client.snapshot.board
-        return FleetProjects.resolve(selected: boardProjectChoice,
-                                     in: BoardProjects.names(open: board.projects.map(\.name)),
-                                     heard: board.available)
+        choice.active(board: client.snapshot.board)
     }
 
     /// The card ids the Board tab draws in the answering row, in drawn order,

@@ -34,13 +34,15 @@ struct WorktreesView: View {
     /// The finished group (merged, gone, no card) is folded by default: it
     /// holds nothing to do.
     @State private var showFinished = false
-    /// The project choice, `""` for ALL — the Board tab's pattern
-    /// (`@SceneStorage`, resolved through `FleetProjects.resolve`) under its
-    /// own key, so narrowing one tab never narrows the other.
-    @SceneStorage("worktrees.project") private var project = ""
+    /// The one project choice every tab reads (`PhoneProjectChoice`), `""`
+    /// for ALL, resolved through `FleetProjects.resolve` on every read.
+    @EnvironmentObject private var choice: PhoneProjectChoice
     /// DELETE's refusals, drawn under the row they came from.
     @State private var rowNotes: [String: String] = [:]
     @State private var removing: Set<String> = []
+    /// The `>` line's words (`ListSearch`) over the rows drawn; ticks, the
+    /// MERGE bar and its batch always read the whole filtered list.
+    @State private var query = ""
 
     private var board: Board { client.snapshot.board }
 
@@ -90,18 +92,16 @@ struct WorktreesView: View {
 
     // MARK: project filter
 
-    /// The chips: the projects the page lists, not the board's open windows
-    /// — a folder left behind belongs to a project whatever is open.
+    /// The chips: the board's open projects, the same on every tab. A
+    /// folder left behind for a project that is not on that list is drawn
+    /// under ALL only.
     private var projects: [String] {
-        WorktreeRows.projectNames(allRows.map(\.project))
+        choice.names(board: board)
     }
 
-    /// The stored choice resolved against the names on screen, on read as
-    /// well as on write-back (the Board tab's `activeProject`).
+    /// The shared choice resolved against the board's names, on every read.
     private var activeProject: String {
-        guard !project.isEmpty else { return project }
-        return FleetProjects.resolve(selected: project, in: projects,
-                                     heard: loaded && page.available)
+        choice.active(board: board)
     }
 
     private var projectStrip: some View {
@@ -109,11 +109,13 @@ struct WorktreesView: View {
                           total: allRows.count,
                           counts: WorktreeRows.counts(allRows.map(\.project)),
                           live: client.snapshot.projectChipFacts,
-                          noun: (one: "worktree", many: "worktrees")) {
-            project = $0
-            ticked = []
-            arm.disarm()
-        }
+                          noun: (one: "worktree", many: "worktrees"),
+                          addable: PhoneProjectShow.addable(board: board, choice: choice),
+                          onShow: PhoneProjectShow.onShow(board: board, client: client,
+                                                          choice: choice,
+                                                          surface: PhoneTab.menu.rawValue),
+                          surface: PhoneTab.menu.rawValue,
+                          press: { choice.handle($0, on: .menu) })
     }
 
     private func bucket(_ row: WorktreeRow) -> WorktreeRows.Group {
@@ -121,7 +123,15 @@ struct WorktreesView: View {
     }
 
     private func rows(in bucket: WorktreeRows.Group) -> [WorktreeRow] {
-        rows.filter { self.bucket($0) == bucket }
+        ListSearch.filter(rows.filter { self.bucket($0) == bucket }, query: query) {
+            [$0.title, $0.project, $0.branch, $0.folder, $0.word, $0.status]
+        }
+    }
+
+    /// Nothing drawn though the Mac listed rows: the search ate them all.
+    private var searchLeftNothing: Bool {
+        ListSearch.isSearching(query) && !rows.isEmpty
+            && WorktreeRows.Group.allCases.allSatisfy { rows(in: $0).isEmpty }
     }
 
     private func canRemove(_ row: WorktreeRow) -> Bool {
@@ -206,6 +216,14 @@ struct WorktreesView: View {
                 if !activeProject.isEmpty && rows.isEmpty && loaded {
                     CommentLine(text: WorktreeRows.filterLine(project: activeProject))
                 }
+                if loaded && !rows.isEmpty {
+                    ListSearchLine(query: $query, label: "Search the worktrees",
+                                   hint: "Narrows the worktrees to those whose card, project, branch or state contain the words")
+                        .padding(.horizontal, -12)
+                    if searchLeftNothing {
+                        CommentLine(text: ListSearch.noMatchLine(query: query))
+                    }
+                }
                 if showsMerge { mergeBar }
                 pressReply
                 ForEach(WorktreeRows.Group.allCases, id: \.self) { bucket in
@@ -224,12 +242,13 @@ struct WorktreesView: View {
         .decryptSurface("WorktreesView")
         .refreshable { await load() }
         .task(id: fetchKey) { request() }
+        .rereadWhileShowing { await load() }
         .onChange(of: client.snapshot.board.cards) { _, _ in prune() }
-        // Fleet's write-back: forget a project that has gone from the page.
-        .onChange(of: projects) { _, names in
-            let next = FleetProjects.resolve(selected: project, in: names,
-                                             heard: loaded && page.available)
-            if next != project { project = next }
+        // A choice made here or on another tab drops the ticks and disarms:
+        // the batch is a different press over a different list.
+        .onChange(of: choice.name) { _, _ in
+            ticked = []
+            arm.disarm()
         }
         .onDisappear {
             arm.disarm()
@@ -394,6 +413,30 @@ struct WorktreesView: View {
             }
         }
         .padding(.vertical, 4)
+        // Long press: Open, Open card, Open agent and the row's own verbs.
+        // Fix and Delete only *arm* here — the row's own button then reads
+        // "Really…?" and the second press is the one that sends.
+        .contextMenu {
+            if let (agent, category) = worker {
+                DecryptButton("Open") { sheets.show(.agent(agent, category)) }
+            } else if canTick {
+                DecryptButton(isTicked ? "Untick" : "Tick for merge") {
+                    toggle(row, canTick: canTick)
+                }
+            }
+            if let live = card(for: row) {
+                DecryptButton("Open card") { sheets.show(.card(live)) }
+                if showsFix(live) && client.queueMark(for: live.id) == nil {
+                    DecryptButton(CardMerge.fixLabel(armed: arm.mergeFix == live.id)) {
+                        pressFix(live)
+                    }
+                }
+            }
+            if canRemove(row) {
+                DecryptButton(WorktreeRows.removeVerb(armed: arm.worktreeRemove == row.id),
+                              role: .destructive) { pressRemove(row) }
+            }
+        }
     }
 
     // MARK: DELETE (a leftover folder)

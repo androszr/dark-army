@@ -472,6 +472,13 @@ STRAY_DEPENDENCY_REFUSAL = (
     'Not started — it waits on "{title}", whose work is still only on '
     "{branch} and not merged into main. Merge that branch into main (or "
     "delete the branch if its work is not wanted), then press Start.")
+#: `_stray_dependency_refusal_sync`: the prerequisite left the board and its
+#: branch was cut but never worked on — contained in main only because it
+#: never moved. `.format(title, branch)`.
+UNDONE_DEPENDENCY_REFUSAL = (
+    'Not started — it waits on "{title}", which was never done: its branch '
+    "{branch} holds no work. Do that card first (or delete the branch if it "
+    "is not wanted), then press Start.")
 
 
 def _batch_dependency_refusal(unmet) -> str:
@@ -999,6 +1006,17 @@ class BoardVerbsMixin:
             # drawn *absent* rather than present and 404ing inside the sealed
             # reply.
             "start_project_writable": True,
+            # And a project-list marker: this daemon carries
+            # `board_project_show` and `board_project_hide` on both phone
+            # tuples, and an older one simply sends no key, which decodes
+            # false, so the + and Hide are drawn absent.
+            "project_show_writable": True,
+            # And one for the 3 Dec 2026 parity verbs together: this daemon
+            # carries `spawn_terminal`, `wrap_up`, `board_reorder`,
+            # `board_accept_outcome`, `board_request_revision` and
+            # `mission_tab_rename` on both phone tuples. An older one sends
+            # no key, which decodes false, and the phone draws none of them.
+            "parity_verbs_writable": True,
             # And a fifth, on `queue_writable`'s argument once more: this
             # daemon carries `board_message` on both phone tuples, and an
             # older one simply sends no key — which decodes false, so SEND A
@@ -1702,18 +1720,47 @@ class BoardVerbsMixin:
         project. A person's gesture on the board's own list: it starts
         nothing, closes nothing and moves no card — the cards stay under ALL
         exactly as before. Only an enrolled project can be added."""
-        root = dispatch.normalise_root(str(root or ""))
-        if not root:
+        raw = str(root or "").strip()
+        if not raw:
             return False, "no project named"
         loop = asyncio.get_running_loop()
+
+        def _published() -> set:
+            # Blocking (it resolves paths): executor only.
+            projects = self._board_projects()
+            return ({p.get("root") for p in projects}
+                    | {p.get("root") for p in self._addable_projects(projects)})
+
+        # A phone-chosen root is checked as the raw string against the roots
+        # this board publishes, **before** any path resolution on the loop:
+        # an unlisted one (a stale mount, an unbounded stream of made-up
+        # folders) is refused in words and never written. A spelling that is
+        # not the published one (a symlinked folder the Mac sent un-normalised)
+        # is resolved in the executor only, and stored as the published root.
         try:
-            enrolled = await loop.run_in_executor(
-                None, enrollment.enrolled_roots)
+            published = await loop.run_in_executor(None, _published)
         except Exception:
-            enrolled = set()
-        enrolled = {dispatch.normalise_root(r) for r in enrolled}
-        if shown and root not in enrolled:
-            return False, "that project is not enrolled with Dark Army"
+            # Fail closed, in its own words: the list could not be read.
+            return False, "Dark Army could not read its project list just now"
+        root = raw
+        if raw not in published:
+            try:
+                resolved = await loop.run_in_executor(
+                    None, dispatch.normalise_root, raw)
+            except Exception:
+                resolved = ""
+            if resolved not in published:
+                return False, "that project is not enrolled with Dark Army"
+            root = resolved
+        if shown:
+            try:
+                enrolled = await loop.run_in_executor(
+                    None, enrollment.enrolled_roots)
+            except Exception:
+                enrolled = set()
+            enrolled = {dispatch.normalise_root(r) for r in enrolled}
+            if root not in enrolled:
+                return False, "that project is not enrolled with Dark Army"
         current = self._board_project_marks()
         shown_list = [r for r in current["shown"] if r != root]
         hidden_list = [r for r in current["hidden"] if r != root]
@@ -4909,9 +4956,12 @@ class BoardVerbsMixin:
         the trunk and starts without it (the model-trains lane card, 30 Nov
         2026). So, for each such reference only, look for that branch in the
         card's own project and refuse while it is not part of the trunk:
-        an id by its `card/<id8>-` prefix, a title by its slug. No branch, or
-        one already merged, refuses nothing; a git failure refuses nothing
-        either, because no branch could be read to name.
+        an id by its `card/<id8>-` prefix, a title by its slug. A branch that
+        is contained but has never moved since it was cut
+        (`_branch_never_moved_sync`) is a prerequisite never done, and refuses
+        too (`UNDONE_DEPENDENCY_REFUSAL`). No branch, or one merged after
+        work, refuses nothing; a git failure refuses nothing either, because
+        no branch could be read to name.
         """
         root = str(card.get("root") or "")
         if not root or not os.path.isdir(root):
@@ -4962,7 +5012,29 @@ class BoardVerbsMixin:
             if not self._branch_contained_sync(root, branch):
                 return STRAY_DEPENDENCY_REFUSAL.format(
                     title=label, branch=branch)
+            if self._branch_never_moved_sync(root, branch):
+                return UNDONE_DEPENDENCY_REFUSAL.format(
+                    title=label, branch=branch)
         return ""
+
+    def _branch_never_moved_sync(self, root: str, branch: str) -> bool:
+        """Whether the branch has not moved since it was created: its reflog
+        holds exactly one entry. **Executor.** A contained branch is either
+        merged or never worked on, and only the reflog tells them apart — a
+        fast-forward merge leaves no other trace (the model-trains fence card
+        of 1 Dec 2026, started while its fields prerequisite's branch sat
+        untouched on an old main commit). False when the reflog cannot be
+        read or is empty: the fail-safe answer keeps the old reading,
+        "contained means landed"."""
+        ok, out, _why = self._git_blocking(
+            work_record._git(root) + [
+                "reflog", "show", "--format=%H", f"refs/heads/{branch}", "--"],
+            root)
+        if not ok:
+            return False
+        entries = [line for line in out.decode("utf-8", "replace").splitlines()
+                   if line.strip()]
+        return len(entries) == 1
 
     # --- the per-project work queue -----------------------------------
 
@@ -11266,9 +11338,15 @@ class BoardVerbsMixin:
         own reading of "nothing runs here" — `link_state` alone misses a
         card whose bind window ran out or that was dragged out of In
         progress with its terminal still open in the folder."""
+        return bool(self._session_id_inside(path))
+
+    def _session_id_inside(self, path: str) -> str:
+        """The first live session working in `path` or below it, or `""`.
+        `_session_inside`'s walk, naming the session so a Done card under
+        Fix can jump to the helper's terminal. Blocking; executor."""
         snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
         if not path or not isinstance(snapshot, dict):
-            return False
+            return ""
         live = self._board_live_ids(snapshot)
         base = os.path.realpath(str(path)).rstrip(os.sep)
         for group in snapshot.values():
@@ -11282,8 +11360,8 @@ class BoardVerbsMixin:
                     continue
                 where = os.path.realpath(cwd)
                 if where == base or where.startswith(base + os.sep):
-                    return True
-        return False
+                    return str(row.get("session_id") or "") or "?"
+        return ""
 
     @staticmethod
     def _worktree_shared(card: dict, cards) -> tuple:
@@ -12934,6 +13012,14 @@ class BoardVerbsMixin:
         tool = str(card.get("tool") or "claude")
         loop = asyncio.get_running_loop()
         self._hold_folder(cid, root, str(card.get("project") or ""), "fix")
+        # The branch's tip as Fix is pressed: the failed-checks settle look
+        # asks whether the branch has moved since. Noted here, before the
+        # helper commits — a first look taken after it would note the fixed
+        # tip and the stop would never settle.
+        before = await self._merge_tip(root, f"refs/heads/{branch}")
+        if before:
+            self._fix_stop_tips = {
+                **(getattr(self, "_fix_stop_tips", None) or {}), cid: before}
         spawned = False
         try:
             path, error = await self._merge_folder(card, root)
@@ -13961,6 +14047,11 @@ class BoardVerbsMixin:
             path = str(out.get("worktree_path") or "")
             if self._merge_hold(cid) or bool(path and self._session_inside(path)):
                 out["merge_fix_running"] = True
+                # The helper's terminal, so the card's line can jump to
+                # it; absent until its session is seen in the folder.
+                fixer = self._session_id_inside(path) if path else ""
+                if fixer and fixer != "?":
+                    out["merge_fix_session_id"] = fixer
                 out["merge_offered"] = False
                 out["review_merge_offered"] = False
 
@@ -14040,6 +14131,16 @@ class BoardVerbsMixin:
         if self._branch_backfill_queue:
             await self._flush_branch_backfill()
 
+    @staticmethod
+    def _pending_look_key(item: dict) -> str:
+        """The once-a-minute slot one queued look holds: its kind and its
+        card. Every look kind keeps its own slot — the queue's dedupe and
+        `_merge_pending_looked` both read this — so two looks at one card
+        never starve each other. 1 Dec: the dependents' containment look
+        took a stopped card's id slot every minute and its Fix settle look
+        never ran, leaving Fix on a card that was already fixed."""
+        return f"{item.get('kind') or 'contained'}:{item.get('id') or ''}"
+
     def _consider_pending_merges(self, cards: list,
                                  active: Optional[set] = None,
                                  snapshot: Optional[dict] = None) -> None:
@@ -14060,7 +14161,8 @@ class BoardVerbsMixin:
             by_id = {c["id"]: c for c in cards or () if c.get("id")}
             now = time.monotonic()
             looked = self._merge_pending_looked
-            queued_ids = {str(i.get("id")) for i in self._merge_pending_queue}
+            queued = {self._pending_look_key(i)
+                      for i in self._merge_pending_queue}
             fresh: list = []
             for card in cards or ():
                 if str(card.get("queue_state") or "") != "queued":
@@ -14073,16 +14175,17 @@ class BoardVerbsMixin:
                         continue
                     dep = by_id.get(entry["id"]) or {}
                     did = str(dep.get("id") or "")
-                    if (not did or did in queued_ids
+                    key = self._pending_look_key({"id": did})
+                    if (not did or key in queued
                             or str(dep.get("column_name") or "") != "done"):
                         continue
-                    if now - looked.get(did, -MERGE_PENDING_RECHECK_SECONDS
+                    if now - looked.get(key, -MERGE_PENDING_RECHECK_SECONDS
                                         - 1.0) < MERGE_PENDING_RECHECK_SECONDS:
                         continue
                     root = dispatch.normalise_root(str(dep.get("root") or ""))
                     if not root:
                         continue
-                    queued_ids.add(did)
+                    queued.add(key)
                     fresh.append({
                         "id": did, "root": root,
                         "branch": str(dep.get("worktree_branch") or "")})
@@ -14099,17 +14202,20 @@ class BoardVerbsMixin:
         and committed — the stop is settled and the card goes back to
         offering Review & merge / MERGE instead of Fix again. **Executor, no
         git**: it fills `_merge_pending_queue` for the loop's flush, as
-        `_consider_pending_merges` does."""
+        `_consider_pending_merges` does — on its own key, so a card whose
+        branch other cards are queued behind still gets this look."""
         try:
             now = time.monotonic()
             looked = self._merge_pending_looked
-            queued_ids = {str(i.get("id")) for i in self._merge_pending_queue}
+            queued = {self._pending_look_key(i)
+                      for i in self._merge_pending_queue}
             fresh: list = []
             for card in cards or ():
                 cid = str(card.get("id") or "")
+                key = self._pending_look_key({"id": cid, "kind": "fix"})
                 state = merges.fix_state(card.get("merge_state"),
                                          card.get("merge_note"))
-                if (not cid or cid in queued_ids
+                if (not cid or key in queued
                         or str(card.get("column_name") or "") != "done"
                         or state not in merges.FIXABLE_STATES):
                     continue
@@ -14118,13 +14224,13 @@ class BoardVerbsMixin:
                 if not branch or self._merge_hold(cid) or (
                         path and self._session_inside(path)):
                     continue
-                if now - looked.get(cid, -MERGE_PENDING_RECHECK_SECONDS
+                if now - looked.get(key, -MERGE_PENDING_RECHECK_SECONDS
                                     - 1.0) < MERGE_PENDING_RECHECK_SECONDS:
                     continue
                 root = dispatch.normalise_root(str(card.get("root") or ""))
                 if not root:
                     continue
-                queued_ids.add(cid)
+                queued.add(key)
                 fresh.append({"id": cid, "root": root, "branch": branch,
                               "kind": "fix", "state": state})
             if fresh:
@@ -14145,6 +14251,48 @@ class BoardVerbsMixin:
             worktrees.argv_is_ancestor(root, f"refs/heads/{trunk}",
                                        f"refs/heads/{branch}"), root)
         return bool(ok)
+
+    def _conflict_settled_sync(self, root: str, branch: str) -> bool:
+        """A conflict stop no longer stands: main is inside the branch, or
+        main and the branch merge cleanly now (`argv_trial_merge`). False
+        on any unreadable answer. **Executor**."""
+        if self._trunk_inside_branch_sync(root, branch):
+            return True
+        trunk = self._merge_trunk_sync(root)
+        if not trunk or not branch:
+            return False
+        ok, _o, _w = self._git_blocking(
+            merges.argv_trial_merge(root, f"refs/heads/{trunk}",
+                                    f"refs/heads/{branch}"), root)
+        return bool(ok)
+
+    def _unsaved_settled_sync(self, root: str, branch: str) -> bool:
+        """An unsaved-edits stop no longer stands: the main checkout's
+        uncommitted paths meet none of the files the branch changes since it
+        left main (`merges.overlap`, the merge's own test). False on any
+        unreadable answer, which keeps the stop. **Executor**."""
+        if not branch or not self._git_checkout(root):
+            return False
+        ok, listing, _w = self._git_blocking(merges.argv_status(root), root)
+        if not ok:
+            return False
+        dirty = merges.parse_status_paths(listing)
+        if not dirty:
+            return True
+        trunk = self._merge_trunk_sync(root)
+        if not trunk:
+            return False
+        ok, base, _w = self._git_blocking(
+            merges.argv_merge_base(root, f"refs/heads/{trunk}",
+                                   f"refs/heads/{branch}"), root)
+        base = base.decode("utf-8", "replace").strip() if ok else ""
+        if not merges.is_sha(base):
+            return False
+        ok, incoming, _w = self._git_blocking(
+            merges.argv_incoming(root, base, f"refs/heads/{branch}"), root)
+        if not ok:
+            return False
+        return not merges.overlap(dirty, merges.parse_paths_z(incoming))
 
     async def _flush_pending_merge_checks(self) -> None:
         """Run the queued containment looks as one detached task, one in
@@ -14193,19 +14341,30 @@ class BoardVerbsMixin:
             try:
                 cid = str(item["id"])
                 self._merge_pending_looked = {
-                    **self._merge_pending_looked, cid: time.monotonic()}
+                    **self._merge_pending_looked,
+                    self._pending_look_key(item): time.monotonic()}
                 root = dispatch.normalise_root(str(item.get("root") or ""))
                 if not root:
                     continue
                 if item.get("kind") == "fix":
                     branch = str(item.get("branch") or "")
-                    if item.get("state") in ("checks_failed",
-                                             merges.SNAPSHOT_UNSAVED):
+                    if item.get("state") == merges.SNAPSHOT_UNSAVED:
+                        # The stop's own cause, read again: the main
+                        # checkout's unsaved edits no longer meet the files
+                        # the branch brings. Not the tip rule — a Fix helper
+                        # commits on main, and main moving on afterwards
+                        # (another card landing) must not keep it stopped.
+                        settled = await loop.run_in_executor(
+                            None, self._unsaved_settled_sync, root, branch)
+                    elif item.get("state") == "checks_failed":
                         # Failed checks leave the branch untouched, so the
                         # main line is usually inside it already: settled
-                        # only once the branch gains a commit after the
-                        # stop. The first look notes the tip (in memory; a
-                        # restart re-notes it, which keeps the stop).
+                        # once the branch gains a commit after the stop —
+                        # the repair. The tip is noted as Fix is pressed
+                        # (`_spawn_merge_fix_locked`), else by the first
+                        # look (in memory; a restart re-notes it, which
+                        # keeps the stop). Main moving on since is the
+                        # merge's own business, never a reason to stop.
                         tip = await self._merge_tip(
                             root, f"refs/heads/{branch}")
                         tips = getattr(self, "_fix_stop_tips", None) or {}
@@ -14213,8 +14372,15 @@ class BoardVerbsMixin:
                             if tip and cid not in tips:
                                 self._fix_stop_tips = {**tips, cid: tip}
                             continue
-                    settled = await loop.run_in_executor(
-                        None, self._trunk_inside_branch_sync, root, branch)
+                        settled = True
+                    else:
+                        # A conflict: settled once main is inside the
+                        # branch, or — main having moved on since the
+                        # helper brought it in — once main and the branch
+                        # merge cleanly again (computed in git's object
+                        # store; nothing is touched).
+                        settled = await loop.run_in_executor(
+                            None, self._conflict_settled_sync, root, branch)
                     if not settled:
                         continue
                     card = await self._board_call("get", cid)

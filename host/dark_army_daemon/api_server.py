@@ -708,6 +708,10 @@ class _Request:
         return data if isinstance(data, dict) else {}
 
 
+BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
+                     "with no card — that is a person's press")
+
+
 class _PayloadOnly:
     """A stand-in request whose `json()` is an already-parsed payload, so a
     phone door's handler can share the panel route's `_mission`."""
@@ -2404,11 +2408,9 @@ class ApiServer:
         `_prepare_request`'s shape verbatim, and on the same door for the same
         reason: a verb, not a board write. It is deliberately **not** in
         `BOARD_ACTIONS` (that list is writes to `board.db`, and this writes
-        none) and deliberately not on `LAN_ACTIONS` or `REMOTE_ACTIONS` — a
-        phone-reachable "start an assistant in a folder, no card, no prompt"
-        is strictly more capability than `board_dispatch`, which at least
-        names a card a person wrote, and the phone has no gesture asking for
-        it. Behind the existing `_authorised` — `X-Bob-Token` **and** the
+        none). Since 3 Dec 2026 it is on both phone tuples — the phone's
+        Terminals screen has a + Terminal, armed then confirmed — and
+        `_lan_run` hands it the same `open_adhoc_terminal`. Behind the existing `_authorised` — `X-Bob-Token` **and** the
         Origin allowlist, neither re-implemented here. Returning None sends
         the request back down `_route`, which is what answers 403/405/400.
         """
@@ -2476,8 +2478,8 @@ class ApiServer:
                     {"ok": False, "detail": "say which tab"}).encode()
             ok, detail = await self._daemon.close_mission_tab(tab)
         elif action == "mission_tab_rename":
-            # Loopback only (the Mac's right-click Rename): on no phone
-            # tuple. Reads `tab` (`""` or `main` is the main terminal) and
+            # The Mac's right-click Rename, and the phone's long-press since
+            # 3 Dec 2026. Reads `tab` (`""` or `main` is the main terminal) and
             # `name` (`""` clears it); the daemon cleans and caps the name.
             payload = request.json() if request is not None else {}
             payload = payload if isinstance(payload, dict) else {}
@@ -3601,7 +3603,8 @@ class ApiServer:
                      # The project strip's + and confirmed × above the Mac's
                      # board: which enrolled projects the strip shows. Keyed
                      # on `root`, handled before the card_id check.
-                     # Loopback only — not on LAN_ACTIONS / REMOTE_ACTIONS.
+                     # Also on both phone tuples since 1 Dec 2026, behind
+                     # the `project_show_writable` marker, see `LAN_ACTIONS`.
                      "board_project_show", "board_project_hide")
 
     #: The phone writes, and the whole set of them. Named here rather than
@@ -3630,6 +3633,14 @@ class ApiServer:
         # carries no `skip_plan_gate`, it spawns at most one process per
         # press, and it is refused outright when `board_dispatch` is off.
         "board_start_project",
+        # Showing a project on the board's list from the phone. Keyed on
+        # `root`, handled above the card_id check, and the enrolment is
+        # re-read at the write. It starts and moves nothing.
+        "board_project_show",
+        # Hiding one again. The same shape: either verb refuses a root the
+        # board does not publish, in the daemon's words, before any path
+        # resolution on the event loop.
+        "board_project_hide",
         # And the two pipeline dials. Neither is applied here: both are
         # handed to the menu-bar app through `on_preference_request`, which
         # is the one process that owns `preferences.json`.
@@ -3807,6 +3818,24 @@ class ApiServer:
         # or on folder and project, handled above the card_id check. No
         # parenthesis in this block.
         "board_worktree_remove",
+        # Parity verbs of 3 Dec 2026, each one the Mac's panel already
+        # drives and each keeping its own daemon guards. spawn_terminal:
+        # open_adhoc_terminal re-runs board_dispatch_enabled and
+        # dispatch.adhoc_guard, the cooldown, the launch bounds, one per
+        # project and the enrolment ledger, under _dispatch_lock; the caller
+        # names a folder and an assistant and nothing else reaches the argv,
+        # and the terminal handle never crosses the door. wrap_up closes the
+        # session's terminal by identity through close_terminal with by_person.
+        # board_reorder is the store's own slot rule. The two outcome verbs
+        # ride decide_card_outcome and its revision echo. mission_tab_rename
+        # is a label the daemon cleans and caps. The paired bot inherits the
+        # tuple, so _lan_run refuses it the two outcome verbs and
+        # spawn_terminal by its verified identity: an agent never decides an
+        # outcome and never starts card-less work. No parenthesis in this
+        # block.
+        "spawn_terminal", "wrap_up", "board_reorder",
+        "board_accept_outcome", "board_request_revision",
+        "mission_tab_rename",
     )
 
     #: The phone writes **from away**, and the whole set of them. It starts
@@ -3846,6 +3875,12 @@ class ApiServer:
         # not have started one card at a time. Away it rides the lease like
         # every other write.
         "board_start_project",
+        # Away as well as at home, on `board_start_project`'s argument: a
+        # list of names on a screen changes nothing a person could not
+        # undo with the opposite press.
+        "board_project_show",
+        # And its opposite, its own decision rather than a copy.
+        "board_project_hide",
         # Same again for the two dials. Away this rides the 24-hour lease like
         # every other write, so a phone that has not been home in a day can
         # read the pipeline and change nothing on it.
@@ -4001,7 +4036,24 @@ class ApiServer:
         # and names no path. A replay after the restart is refused by the
         # press token the stamp keeps. No parenthesis in this block.
         "rebuild_app",
+        # Away as well as at home, each its own decision. spawn_terminal and
+        # wrap_up start and stop real work from away, so they ride the lease,
+        # the app's Face ID unlock and the receipt token, and keep every
+        # daemon guard: the launcher switch, the cooldown, the launch bounds
+        # and the enrolment ledger for the one, identity at the moment it
+        # fires for the other. The rest are the Mac panel's own verbs.
+        "spawn_terminal", "wrap_up", "board_reorder",
+        "board_accept_outcome", "board_request_revision",
+        "mission_tab_rename",
     )
+
+    #: Verbs the paired bot never reaches, whatever its Write grant says. It
+    #: inherits `REMOTE_ACTIONS` and `LAN_ACTIONS` for the rest, but accepting
+    #: an outcome or asking for a revision is a person's decision, and an
+    #: agent never starts a terminal with no card behind it. Judged in
+    #: `_lan_run` by the verified sender.
+    BOT_NEVER_ACTIONS = frozenset({
+        "board_accept_outcome", "board_request_revision", "spawn_terminal"})
 
     #: The board names inside `LAN_ACTIONS`. Membership, not a prefix.
     _LAN_BOARD = frozenset({
@@ -4009,6 +4061,8 @@ class ApiServer:
         "board_dispatch", "board_refine", "board_clear_done",
         "board_approve_plan",
         "board_unqueue", "board_queue_move", "board_start_project",
+        # The two project-list verbs reach `_board_action` with `root` intact.
+        "board_project_show", "board_project_hide",
         # `_lan_run` hands these straight to `_board_action` with the payload
         # intact, and `text` is not filtered by `_door_payload`.
         "board_message",
@@ -4035,6 +4089,11 @@ class ApiServer:
         # Keyed on `card_id`, or on `folder` and `project`, handled above
         # the `card_id` check.
         "board_worktree_remove",
+        # Parity verbs of 3 Dec 2026. `card_id` plus the slot (`column_name`,
+        # `before_id`) for the first; `card_id`, the echoed
+        # `expected_outcome_revision` and `request_key` / `evidence` for the
+        # outcome pair, which read no field this gate filters.
+        "board_reorder", "board_accept_outcome", "board_request_revision",
     })
 
     async def _lan_run(self, action: str, payload: dict,
@@ -4052,6 +4111,15 @@ class ApiServer:
         phone that *sent* it, never one the payload names, and the bot must
         be refused by who it is when it aims at its own grants.
         """
+        if device_id and action in self.BOT_NEVER_ACTIONS \
+                and devices.is_bot(device_id):
+            # Judged by the verified sender, never a payload name, the way
+            # `set_bot_access` refuses the bot itself: a Write grant lets the
+            # bot move the board and talk to sessions, never decide an
+            # outcome and never start card-less work.
+            return 403, "application/json", json.dumps(
+                {"error": BOT_NEVER_REFUSAL, "detail": BOT_NEVER_REFUSAL}
+            ).encode()
         if action in self._LAN_BOARD:
             return await self._board_action(action, payload)
         if action == "hide_session":
@@ -4236,9 +4304,35 @@ class ApiServer:
             ok, detail = await self._daemon.end_mission()
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail or ""}).encode()
-        if action in ("mission_tab_open", "mission_tab_close"):
-            # The panel route's own handler: `tab` is the one field read.
+        if action in ("mission_tab_open", "mission_tab_close",
+                      "mission_tab_rename"):
+            # The panel route's own handler: `tab` is the field read, and
+            # `name` for a rename.
             return await self._mission(action, _PayloadOnly(payload))
+        if action == "spawn_terminal":
+            root = payload.get("root")
+            tool = payload.get("tool")
+            if not isinstance(root, str) or not isinstance(tool, str):
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}).encode()
+            status, ctype, body = await self._spawn_terminal(root, tool)
+            if status == 200:
+                # The detail is the launcher's own words and may carry a
+                # terminal handle; neither sealed door ever sees one.
+                body = json.dumps({"ok": True, "detail": "started"}).encode()
+            return status, ctype, body
+        if action == "wrap_up":
+            session_id = payload.get("session_id", "")
+            if not isinstance(session_id, str) or not session_id:
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}).encode()
+            # The phone's Wrap up is a person's press: `close_terminal`'s
+            # handler with `by_person`, so the stopped gate runs at the press,
+            # a running session is refused in words, nothing is ever typed
+            # as `/clear`, and the close finishes the session's card.
+            # `_wrap_up` and its `/clear` fallback stay for the loopback
+            # close-out script alone.
+            return await self._close_terminal(session_id, True)
         if action == "rebuild_app":
             # `command_token` is the one payload field read (the press's
             # one-time mark, handed to `request_rebuild` so the stamp can

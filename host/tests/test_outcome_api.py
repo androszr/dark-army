@@ -89,7 +89,9 @@ async def test_sealed_read_both_doors_and_no_outcome_writes(setup,door):
         return await api._sealed_run(kind,p,'device',actions=api.LAN_ACTIONS if door=='home' else api.REMOTE_ACTIONS,check_lease=door=='away',record=False)
     status,_,body=await run('outcomes',dict(query='card='+c['id']))
     assert status==200 and json.loads(body)['card']['accepted']
-    assert (await run('action',payload(c)))[0]==404
+    # Chosen for the phone on 3 Dec 2026: the verb is no longer unknown to
+    # either door (the lease and the daemon's own checks still answer it).
+    assert (await run('action',payload(c)))[0]!=404
     assert (await run('action',dict(action='board_update',card_id=c['id'],success_criterion='forged')))[0]==403
 
 
@@ -119,8 +121,10 @@ def test_agent_and_generic_field_ownership(setup):
         tools=json.dumps(channel_server.tools_for_host(host))
         for name in ('beneficiary','intended_benefit','success_criterion','board_accept_outcome'):
             assert name not in tools, (host, name)
+    # The two decisions are a paired phone's too since 3 Dec 2026
+    # (`test_phone_parity_verbs.py`); an agent's tools still never name them.
     for actions in [api.LAN_ACTIONS,api.REMOTE_ACTIONS]:
-        assert 'board_accept_outcome' not in actions and 'board_request_revision' not in actions
+        assert 'board_accept_outcome' in actions and 'board_request_revision' in actions
 
 
 def test_observer_only_actionable_waits(setup,monkeypatch):

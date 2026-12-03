@@ -458,7 +458,7 @@ def test_ticks_outlive_leaving_the_tab_a_filter_and_a_fold():
     assert "leaveSelectMode()" not in gone
     assert "arm.disarm()" in gone
     assert ".onChange(of: query) { _, _ in disarmBatch() }" in board
-    assert ".onChange(of: project) { _, _ in disarmBatch() }" in board
+    assert ".onChange(of: choice.name) { _, _ in disarmBatch() }" in board
     # The ticks survive a fold: the bar is a bottom inset, always on screen,
     # so the folded heading no longer carries a copy of the controls.
     assert ".safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }" in board

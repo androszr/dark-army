@@ -199,17 +199,18 @@ def test_the_manual_outcome_verb_is_on_both_tuples_and_the_lan_board():
     assert "card.manualCheckPath.isEmpty" in clear
 
 
-def test_outcome_accept_and_revision_stay_off_both_phone_tuples():
-    """Acknowledgment never implies outcome acceptance: the two decision
-    verbs are loopback-only and reachable from no phone door."""
+def test_outcome_accept_and_revision_are_their_own_verbs_on_the_phone():
+    """Acknowledgment never implies outcome acceptance: Mark reviewed
+    (`board_review`) is its own verb, and the two decision verbs, chosen for
+    the phone on 3 Dec 2026, are their own lines on each tuple."""
     for verb in OUTCOME:
         assert verb in ApiServer.BOARD_ACTIONS, verb
-        assert verb not in ApiServer.LAN_ACTIONS, verb
-        assert verb not in ApiServer.REMOTE_ACTIONS, verb
-        assert verb not in ApiServer._LAN_BOARD, verb
-    actions = _read(PHONE / "Actions.swift")
+        assert ApiServer.LAN_ACTIONS.count(verb) == 1, verb
+        assert ApiServer.REMOTE_ACTIONS.count(verb) == 1, verb
+        assert verb in ApiServer._LAN_BOARD, verb
+    review = _read(PHONE / "CardDetailView.swift")
     for verb in OUTCOME:
-        assert verb not in actions, verb
+        assert verb not in review, verb
 
 
 def test_the_lan_actions_comment_block_holds_no_parenthesis():

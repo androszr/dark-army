@@ -198,7 +198,7 @@ def test_the_phone_screen_bar_is_its_own_file_scope_struct():
     assert ".accessibilityElement(children: .combine)" in bar
     assert ".accessibilityElement(children: .ignore)" not in bar
     # A floor, never a cap — and none of the three banned seams.
-    assert ".frame(minHeight: 32)" in bar
+    assert ".frame(minHeight: 44)" in bar
     assert ".lineLimit(" not in bar
     assert ".system(size:" not in bar
     assert ".dynamicTypeSize(" not in bar

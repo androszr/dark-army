@@ -123,3 +123,99 @@ def test_a_damaged_strip_file_reads_as_no_choice(tmp_path, monkeypatch):
     store.write_text("{not json")
     d._agents_snapshot_cache = {"running": [{"cwd": jar}]}
     assert [p["root"] for p in d._board_projects()] == [jar]
+
+
+# --- the two verbs on the phone's doors (1 Dec 2026) ---------------------------
+
+def _door(daemon=None):
+    from dark_army_daemon import api_server
+
+    return api_server.ApiServer(daemon if daemon is not None else object())
+
+
+def test_the_project_verbs_ride_both_phone_tuples_once_and_the_lan_board_set():
+    from dark_army_daemon import api_server
+
+    srv = api_server.ApiServer
+    for verb in ("board_project_show", "board_project_hide"):
+        assert srv.LAN_ACTIONS.count(verb) == 1
+        assert srv.REMOTE_ACTIONS.count(verb) == 1
+        assert verb in srv._LAN_BOARD
+        assert verb in srv.BOARD_ACTIONS
+    assert set(srv.REMOTE_ACTIONS) <= set(srv.LAN_ACTIONS)
+
+
+def test_the_project_marker_rides_the_pipeline_writable_block(tmp_path, monkeypatch):
+    d = _daemon(tmp_path, monkeypatch)
+    assert d._pipeline_writable()["project_show_writable"] is True
+
+
+def test_a_phone_show_reaches_the_daemon_and_a_refusal_is_a_409_in_its_words():
+    from unittest.mock import AsyncMock, MagicMock
+
+    daemon = MagicMock()
+    daemon.set_board_project_shown = AsyncMock(return_value=(True, "shown"))
+    srv = _door(daemon)
+    status, _ctype, out = asyncio.run(
+        srv._lan_run("board_project_show", {"root": "/tmp/x"}, ""))
+    assert status == 200
+    daemon.set_board_project_shown.assert_awaited_once_with("/tmp/x", True)
+    assert json.loads(out)["detail"] == "shown"
+
+    daemon.set_board_project_shown = AsyncMock(
+        return_value=(False, "That folder is not enrolled."))
+    status, _ctype, out = asyncio.run(
+        srv._lan_run("board_project_show", {"root": "/tmp/y"}, ""))
+    assert status == 409
+    assert "not enrolled" in json.loads(out)["detail"]
+
+
+def test_a_phone_hide_reaches_the_daemon_and_no_root_is_a_400():
+    from unittest.mock import AsyncMock, MagicMock
+
+    daemon = MagicMock()
+    daemon.set_board_project_shown = AsyncMock(return_value=(True, "hidden"))
+    srv = _door(daemon)
+    status, _ctype, _out = asyncio.run(
+        srv._lan_run("board_project_hide", {"root": "/tmp/x"}, ""))
+    assert status == 200
+    daemon.set_board_project_shown.assert_awaited_once_with("/tmp/x", False)
+    status, _ctype, _out = asyncio.run(
+        srv._lan_run("board_project_hide", {}, ""))
+    assert status == 400
+
+
+def test_an_unlisted_root_is_refused_and_never_written(tmp_path, monkeypatch):
+    """A phone-chosen root the board does not publish is refused in words for
+    show and hide alike. It is never resolved on the event loop (any
+    resolution runs in the executor, a worker thread) and nothing is written."""
+    import threading
+
+    from dark_army_daemon import dispatch
+
+    d, _, store, _published = _strip(tmp_path, monkeypatch, "jar")
+    main = threading.get_ident()
+    seen = []
+    real = dispatch.normalise_root
+
+    def spy(value):
+        seen.append((value, threading.get_ident()))
+        return real(value)
+
+    monkeypatch.setattr(dispatch, "normalise_root", spy)
+    stray = "/Volumes/not-a-listed-project"
+    for shown in (True, False):
+        ok, detail = asyncio.run(d.set_board_project_shown(stray, shown))
+        assert not ok and "not enrolled" in detail
+    assert all(thread != main for value, thread in seen if value == stray)
+    assert not store.exists()
+
+
+def test_a_symlinked_spelling_of_a_published_root_is_stored_as_the_published_root(
+        tmp_path, monkeypatch):
+    d, (jar,), store, _published = _strip(tmp_path, monkeypatch, "jar")
+    link = tmp_path / "jar-link"
+    link.symlink_to(jar)
+    ok, _detail = asyncio.run(d.set_board_project_shown(str(link), False))
+    assert ok
+    assert json.loads(store.read_text())["hidden"] == [jar]

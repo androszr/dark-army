@@ -61,6 +61,16 @@ def test_the_phone_project_compiles_both_new_files():
     assert "CommView.swift in Sources" in project
 
 
+def test_the_phone_project_compiles_the_three_new_files():
+    """The pbxproj has no synchronised group: a file not listed four times
+    (build file, reference, group child, Sources phase) parses under the
+    floor and never ships."""
+    project = PROJECT.read_text()
+    for name in ("ProjectChoice.swift", "ProjectScreen.swift", "ProjectChoiceTests.swift"):
+        assert project.count(name) >= 4, name
+        assert f"{name} in Sources" in project, name
+
+
 # --- the rules, run ------------------------------------------------------------
 
 
@@ -303,14 +313,16 @@ def test_the_closed_tab_leads_with_one_open_button():
     label = body.index('Text("Open Mission Control")')
     reply_at = body.index("\n                    reply\n")
     assert gate < label < reply_at
-    controls = code[code.index("private var controls"):code.index("private var terminalScreen")]
+    controls = code[code.index("private var controls"):code.index("private func openIfNeeded")]
     assert 'Text("Open Mission Control")' not in controls
 
 
 def test_the_comm_view_clips_nothing_and_caps_no_text_size():
     code = _code(COMM_VIEW.read_text())
     caps = [m for m in re.findall(r"\.lineLimit\([^)]*\)", code)]
-    assert caps == [".lineLimit(5...)"], caps
+    # A minimum that grows, never a cap: pinned under the terminal it is two
+    # lines, not the Board composer's five.
+    assert caps == [".lineLimit(2...)"], caps
     assert ".dynamicTypeSize(" not in code
     assert "ProgressView" not in code
     assert ".fixedSize(horizontal: false, vertical: true)" in code
@@ -333,7 +345,7 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     assert "PhoneActions.missionEnd" in code
     assert "PhoneActions.terminalInput" in code
     assert '"text": line' in code and '"bytes"' not in code
-    # The cover watches the tab showing: main, or an extra terminal tab.
+    # The tab watches the terminal showing: main, or an extra terminal tab.
     assert "client.watchTerminal(activeSessionId)" in code
     assert "extraTab?.sessionId ?? mission.sessionId" in code
     assert "client.watchTerminal(nil)" in code
@@ -358,13 +370,90 @@ def test_the_mac_rail_says_starting_only_while_opening():
     assert 'if opening { return "starting" }' in phone
 
 
-def test_comm_is_a_menu_section_not_a_tab():
-    """Comm moved into the Menu grid: four tab roots, no Comm tab, and the
-    Menu's Comm screen still hands `CommView` whether it is in front."""
+def test_comm_is_the_fifth_tab():
+    """Comm is a tab again (1 Dec 2026): five tab roots, the Comm one at
+    `~/comm`, no Comm tile in the Menu grid and no `CommView` in `MenuView`."""
     app = APP.read_text()
-    assert app.count("PhoneTabRoot(path:") == 4
-    assert 'Label("Comm"' not in app
-    assert 'PhoneTabRoot(path: "~/comm"' not in app
+    assert app.count("PhoneTabRoot(path:") == 5
+    assert 'Label("Comm"' in app
+    assert 'PhoneTabRoot(path: "~/comm", tab: .comm' in app
+    assert "CommView(client: client, selected: selectedTab == .comm)" in app
     menu = (APP.parent / "MenuView.swift").read_text()
-    assert "CommView(client: client, selected: selected)" in menu
-    assert "selected: selected && open == section" in menu
+    assert "CommView" not in menu
+    assert "case comm" not in menu
+
+
+def test_the_comm_tab_sheds_the_cover_and_asks_through_sync_watch():
+    code = _code(COMM_VIEW.read_text())
+    assert "fullScreenCover" not in code
+    assert "terminalShown" not in code and "dismissTerminal" not in code
+    assert code.count("syncWatch()") >= 6
+    assert "enum CommTabRules {" in code
+
+
+COMM_TAB_HARNESS = r'''
+import Foundation
+var out: [String: Any] = [:]
+let statuses = ["older Mac", "off", "ended", "starting", "thinking", "ready"]
+out["view"] = statuses.map { "\(CommTabRules.view(status: $0, chosen: nil))" }
+out["viewColumn"] = statuses.map { "\(CommTabRules.view(status: $0, chosen: .column))" }
+out["viewTerminal"] = statuses.map { "\(CommTabRules.view(status: $0, chosen: .terminal))" }
+out["watchTerminalSelected"] = statuses.map {
+    CommTabRules.watches(status: $0, view: .terminal, selected: true) }
+out["watchTerminalAway"] = statuses.map {
+    CommTabRules.watches(status: $0, view: .terminal, selected: false) }
+out["watchColumn"] = statuses.map {
+    CommTabRules.watches(status: $0, view: .column, selected: true) }
+out["draws"] = [CommTabRules.drawsPane(view: .terminal, selected: true, coverUp: false),
+                CommTabRules.drawsPane(view: .terminal, selected: false, coverUp: false),
+                CommTabRules.drawsPane(view: .column, selected: true, coverUp: false),
+                CommTabRules.drawsPane(view: .terminal, selected: true, coverUp: true)]
+func step(_ wants: Bool, _ held: String?, _ owned: String, _ cover: Bool) -> String {
+    "\(CommTabRules.watchStep(wants: wants, held: held, mine: "mc", owned: owned, coverUp: cover))"
+}
+out["steps"] = [
+    step(true, nil, "", false),        // free: take
+    step(true, "mc", "", false),       // already ours: take (idempotent)
+    step(true, "agent", "", false),    // another screen holds it: leave
+    step(true, nil, "", true),         // an agent cover is up: leave
+    step(true, "old-tab", "old-tab", false),  // our previous tab id: take
+    step(false, "mc", "", false),      // ours: release
+    step(false, "agent", "", false),   // not ours: leave (case B)
+    step(false, nil, "", false),       // nothing held: leave
+    step(false, "mc", "", true),       // a cover may be on this session: leave
+]
+print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
+'''
+
+
+def test_the_comm_tab_rules_run(tmp_path):
+    """`CommTabRules` is phone-only and Foundation-only, so it is run under
+    `swiftc` beside the shared `CommRules` (the `probe` fixture's idiom)."""
+    swiftc = shutil.which("swiftc")
+    if not swiftc:
+        pytest.skip("Swift toolchain unavailable")
+    text = COMM_VIEW.read_text()
+    rules = text[text.index("enum CommTabRules {"):]
+    source = tmp_path / "main.swift"
+    source.write_text(_shared(PHONE_FILE).replace("enum CommRules {", "enum CommRules {", 1)
+                      + "\n" + rules + "\n" + COMM_TAB_HARNESS)
+    exe = tmp_path / "probe"
+    built = subprocess.run([swiftc, str(source), "-o", str(exe)],
+                           capture_output=True, text=True, timeout=180)
+    assert built.returncode == 0, built.stderr
+    ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+    assert ran.returncode == 0, ran.stderr
+    got = json.loads(ran.stdout)
+    # Terminal only for `thinking` and `ready` with no chosen column.
+    assert got["view"] == ["column", "column", "column", "column", "terminal", "terminal"]
+    assert got["viewColumn"] == ["column"] * 6
+    assert got["viewTerminal"] == got["view"]
+    assert got["watchTerminalSelected"] == [False, False, False, False, True, True]
+    assert got["watchTerminalAway"] == [False] * 6
+    assert got["watchColumn"] == [False] * 6
+    # The pane is mounted only while the tab is in front on the terminal view.
+    assert got["draws"] == [True, False, False, False]
+    # One watch on the phone: take it free or when ours and never under an
+    # agent's cover; release only what is ours.
+    assert got["steps"] == ["take", "take", "leave", "leave", "take",
+                            "release", "leave", "leave", "leave"]

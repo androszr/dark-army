@@ -1665,6 +1665,21 @@ struct Board: Decodable {
     /// older Mac 404s `board_start_project` inside the sealed reply, so
     /// START PROJECT is drawn absent rather than present and inert.
     var startProjectWritable = false
+    /// The enrolled projects the board's list does not show, each as the Mac
+    /// publishes it. Absent decodes empty: the + at the end of the project
+    /// strip is drawn only while this is non-empty and `projectShowWritable`.
+    var addableProjects: [BoardProject] = []
+    /// Whether this Mac accepts `board_project_show` and `board_project_hide`
+    /// from a paired phone. A version marker on `startProjectWritable`'s
+    /// argument, and absent means **false**: an older Mac 404s the pair inside
+    /// the sealed reply, so the + and Hide from the list are drawn absent.
+    var projectShowWritable = false
+    /// Whether this Mac accepts the 3 Dec 2026 parity verbs from a paired
+    /// phone: `spawn_terminal`, `wrap_up`, `board_reorder`,
+    /// `board_accept_outcome`, `board_request_revision` and
+    /// `mission_tab_rename`. Absent means **false**: an older Mac 404s them
+    /// inside the sealed reply, so the phone draws none.
+    var parityVerbsWritable = false
     /// Whether this Mac carries `board_message` at all. A version marker on
     /// `startProjectWritable`'s argument, and absent means **false**: an older
     /// Mac 404s the verb inside the sealed reply, so SEND A MESSAGE is drawn
@@ -1874,6 +1889,9 @@ struct Board: Decodable {
         case preferencesWritable = "preferences_writable"
         case planApprovalSupported = "plan_approval_supported"
         case startProjectWritable = "start_project_writable"
+        case addableProjects = "addable_projects"
+        case projectShowWritable = "project_show_writable"
+        case parityVerbsWritable = "parity_verbs_writable"
         case cardMessageWritable = "card_message_writable"
         case startWhenPlannedSupported = "start_when_planned_supported"
         case prioritySupported = "priority_supported"
@@ -1948,6 +1966,9 @@ struct Board: Decodable {
         preferencesWritable = c.value(.preferencesWritable, false)
         planApprovalSupported = c.value(.planApprovalSupported, false)
         startProjectWritable = c.value(.startProjectWritable, false)
+        addableProjects = c.value(.addableProjects, [])
+        projectShowWritable = c.value(.projectShowWritable, false)
+        parityVerbsWritable = c.value(.parityVerbsWritable, false)
         cardMessageWritable = c.value(.cardMessageWritable, false)
         startWhenPlannedSupported = c.value(.startWhenPlannedSupported, false)
         prioritySupported = c.value(.prioritySupported, false)

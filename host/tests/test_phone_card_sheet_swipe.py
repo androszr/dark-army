@@ -135,14 +135,14 @@ def test_the_board_row_draws_from_the_shared_groups():
 
 def test_the_lane_reads_the_boards_order_under_its_project_choice():
     text = HOST.read_text()
-    assert text.count('@SceneStorage("board.project")') == 1
+    # One shared choice since 1 Dec 2026: the sheet reads the object the
+    # Board tab reads, resolved through the same `active(board:)`.
+    assert text.count('@SceneStorage("board.project")') == 0
+    assert text.count("choice.active(board:") == 1
     assert text.count("CardSheetSwipe.order(") == 1
     assert text.count("PhoneSheetKind.answeringColumn") == 1
     assert text.count("BoardProjects.matches(") == 1
-    resolve = [l for l in text.splitlines() if "FleetProjects.resolve(" in l]
-    assert len(resolve) == 1
-    boundary = text.split("FleetProjects.resolve(", 1)[1][:260]
-    assert "heard: board.available" in boundary
+    assert "FleetProjects.resolve(" not in text
     assert text.count("AgentSheetSwipe.neighbour(") == 1
     lane = _block(text, "private var swipeLane", 600).split("\n    }\n", 1)[0]
     assert lane.count("PhoneSheetKind.answers(.card, column:") == 1

@@ -16,7 +16,6 @@ PHONE = ROOT / "ios" / "BobPhone"
 API_SERVER = ROOT / "host" / "dark_army_daemon" / "api_server.py"
 
 ABSENT = (
-    "wrap_up",
     "enroll_project",
     "reveal_session",
 )
@@ -68,6 +67,14 @@ ARM_SLOTS = (
     # The Done page's Review & merge all (28 Nov 2026): its own slot, armed
     # on the joined id list, never a card screen's Review & merge.
     "reviewMergeAll",
+    # Hide from the list on the project screen (1 Dec 2026): its own slot,
+    # armed on the project's root.
+    "projectHide",
+    # The 3 Dec 2026 parity verbs: each its own slot.
+    "spawnTerminal",
+    "wrapUp",
+    "acceptOutcome",
+    "requestRevision",
 )
 
 OLDER_MAC = "this Mac cannot take commands from the phone yet"

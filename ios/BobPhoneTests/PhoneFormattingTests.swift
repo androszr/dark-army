@@ -420,11 +420,13 @@ final class ProjectChipFactsTests: XCTestCase {
         XCTAssertEqual(live.working, ["jar"])
     }
 
-    func testTheShownProjectPressedAgainIsAll() {
-        XCTAssertEqual(ProjectChipFacts.pressed("jar", active: ""), "jar")
-        XCTAssertEqual(ProjectChipFacts.pressed("jar", active: "fit-app"), "jar")
-        XCTAssertEqual(ProjectChipFacts.pressed("jar", active: "jar"), "")
-        XCTAssertEqual(ProjectChipFacts.pressed("", active: ""), "")
+    func testTheShownProjectPressedAgainOpensItsScreen() {
+        XCTAssertEqual(ProjectChipFacts.press("jar", active: ""), .choose("jar"))
+        XCTAssertEqual(ProjectChipFacts.press("jar", active: "fit-app"), .choose("jar"))
+        XCTAssertEqual(ProjectChipFacts.press("jar", active: "jar"), .open("jar"))
+        // ALL is its own pinned chip: pressed, it is always the choice.
+        XCTAssertEqual(ProjectChipFacts.press("", active: ""), .choose(""))
+        XCTAssertEqual(ProjectChipFacts.press("", active: "jar"), .choose(""))
     }
 
     func testSpokenSaysTheCountsAndWork() {

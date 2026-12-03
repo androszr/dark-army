@@ -9,6 +9,10 @@ struct KnowledgeView: View {
     @State private var report = KnowledgeReport()
     @State private var loading = false
     @State private var detail = ""
+    /// True while a pull-to-refresh is out.
+    @State private var pulling = false
+    /// The project whose entries are on screen.
+    @State private var loadedRoot = ""
 
     private var enrolled: [EnrolledProject] {
         client.snapshot.enrollment.enrolled
@@ -16,6 +20,14 @@ struct KnowledgeView: View {
 
     var body: some View {
         List {
+            if pulling {
+                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                 spoken: "Checking with the Mac")
+                    .id("refresh")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
             if enrolled.isEmpty {
                 Text("No project is enrolled")
                     .font(Theme.mono(12))
@@ -46,6 +58,10 @@ struct KnowledgeView: View {
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.amber)
                         .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Theme.bg)
+                    RetryButton { Task { await load() } }
+                        .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 6, trailing: 14))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Theme.bg)
                 }
@@ -103,6 +119,12 @@ struct KnowledgeView: View {
         .onChange(of: root) { _, _ in
             Task { await load() }
         }
+        .refreshable {
+            pulling = true
+            await load()
+            pulling = false
+        }
+        .tint(Theme.phosphor)
     }
 
     private func confirmedLine(_ stamp: Double) -> String {
@@ -120,14 +142,16 @@ struct KnowledgeView: View {
             return
         }
         let requested = root
-        report = KnowledgeReport()
+        // Only a changed project blanks the list; a pull or RETRY keeps it.
+        if loadedRoot != requested { report = KnowledgeReport() }
         loading = true
         let fetched = await client.knowledgeReport(root: requested)
         guard let outcome = KnowledgeLoad.apply(
             requested: requested, current: root, fetched: fetched)
         else { return }
         loading = false
-        report = outcome.report
+        if fetched != nil || loadedRoot != requested { report = outcome.report }
+        if fetched != nil { loadedRoot = requested }
         detail = outcome.detail
     }
 }

@@ -441,7 +441,8 @@ final class ReceiptLedger: ObservableObject {
     /// clock rather than the person's (the Mac's receipt ledger is memory-only
     /// and empty after the restart). Closed `.stuck` on `notReplayedLine`
     /// instead; a person's own RETRY is a new press.
-    nonisolated static let neverReplayed: Set<String> = [PhoneActions.rebuildApp]
+    nonisolated static let neverReplayed: Set<String> = [
+        PhoneActions.rebuildApp, PhoneActions.spawnTerminal]
     /// Whether the sender must close this receipt instead of re-sending it: a
     /// never-replayed verb that was **already transmitted** (`attempts > 0`:
     /// `open` writes 1 for a direct press and `markSending` counts each send).
@@ -451,7 +452,7 @@ final class ReceiptLedger: ObservableObject {
         neverReplayed.contains(receipt.action) && receipt.attempts > 0
     }
     nonisolated static let notReplayedLine =
-        "Not sent again, so the Mac is not rebuilt twice. Look at the Mac, then RETRY if it did not start."
+        "Not sent again, so the Mac does not do it twice. Look at the Mac, then RETRY if it did not start."
     /// The sender's clock stop, as one rule: the sentence a press past
     /// `replayWindow` closes on, or nil when it may go. The Mac's own ledger
     /// is memory-only and TTL'd, so a `.none` press past that window would
@@ -634,6 +635,19 @@ final class ReceiptLedger: ObservableObject {
                 : OutboxStore.backoffStart
             $0.heldUntil = Date().timeIntervalSince1970 + $0.retryDelay
         }
+    }
+
+    /// The success tap for a person's first press the Mac accepted — called
+    /// beside `accept` by the one caller that knows it was a first press,
+    /// never by a replay, a flush or the key stream.
+    func tapAccepted() { Haptics.success() }
+
+    /// The error tap for a refusal a person's first press just met. Separate
+    /// from `refuse` so a resend, a flush and the key stream (which never
+    /// call it) stay silent; a refusal saying the goal is already met is no
+    /// failure and taps nothing.
+    func tapRefusal(_ detail: String) {
+        if !Self.goalAlreadyMet(detail) { Haptics.error() }
     }
 
     /// A transport failure leaves the receipt in `sent` — the press may have
@@ -958,7 +972,7 @@ final class ReceiptLedger: ObservableObject {
         let card = fields["card_id"] ?? ""
         switch action {
         case PhoneActions.stopSession, PhoneActions.closeTerminal,
-             PhoneActions.hideSession:
+             PhoneActions.wrapUp, PhoneActions.hideSession:
             return session.isEmpty ? .none : .rowGone(sessionId: session)
         case PhoneActions.deleteAgent:
             // Offered on an abandoned row only, which is out of the live

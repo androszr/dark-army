@@ -39,7 +39,7 @@ PHONE = ROOT / "ios" / "BobPhone"
 SOURCES = [
     "Receipts.swift", "Models.swift", "AreaWire.swift", "Collaboration.swift",
     "Actions.swift", "Inbox.swift", "RunFigures.swift", "RunHealth.swift",
-    "HostAddress.swift", "WorkReport.swift", "ReviewRules.swift",
+    "HostAddress.swift", "WorkReport.swift", "ReviewRules.swift", "Haptics.swift",
 ]
 
 HARNESS = r'''

@@ -385,12 +385,13 @@ async def test_a_spawn_makes_no_board_write_and_moves_no_revision(
 # --- the door --------------------------------------------------------------
 
 
-def test_the_verb_is_on_no_phone_tuple_and_is_not_a_board_write():
-    """More capability than `board_dispatch` — it names no card a person
-    wrote — so it stays on loopback, where a press is somebody at the Mac."""
+def test_the_verb_is_on_both_phone_tuples_and_is_not_a_board_write():
+    """Chosen for the phone on 3 Dec 2026 (`test_phone_parity_verbs.py`):
+    on each phone tuple, still not a board write and not in `_LAN_BOARD`,
+    because `_lan_run` hands it the same `open_adhoc_terminal` and its guards."""
     assert "spawn_terminal" not in ApiServer.BOARD_ACTIONS
-    assert "spawn_terminal" not in ApiServer.LAN_ACTIONS
-    assert "spawn_terminal" not in ApiServer.REMOTE_ACTIONS
+    assert "spawn_terminal" in ApiServer.LAN_ACTIONS
+    assert "spawn_terminal" in ApiServer.REMOTE_ACTIONS
     assert "spawn_terminal" not in ApiServer._LAN_BOARD
     # And `REMOTE_ACTIONS ⊆ LAN_ACTIONS` still holds either way.
     assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)

@@ -52,7 +52,7 @@ async def test_outcome_actual_home_away_and_loopback_pagination(server, tmp_path
         assert ids == [event['id'] for event in expected]
         assert counter > 1
         status, _ = await inner(port, phone['key'], 'action',
-                                {'action': 'board_accept_outcome', 'card_id': card['id']}, counter + 1)
+                                {'action': 'knowledge_confirm', 'card_id': card['id']}, counter + 1)
         assert status == 404
         status, _ = await inner(port, phone['key'], 'action',
                                 {'action': 'board_update', 'card_id': card['id'],

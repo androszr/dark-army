@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 FLEET = ROOT / "ios" / "BobPhone" / "FleetView.swift"
+CHOICE = ROOT / "ios" / "BobPhone" / "ProjectChoice.swift"
 PANEL_VIEW = ROOT / "panel" / "Sources" / "BobPanel" / "PanelView.swift"
 PROJECT_TABS = ROOT / "panel" / "Sources" / "BobPanel" / "ProjectTabs.swift"
 
@@ -61,9 +62,13 @@ def test_the_offline_keep_is_written_as_a_guard() -> None:
     assert "names.isEmpty" not in body, (
         "an empty name list is not the same question as having heard nothing"
     )
-    # And the caller answers it from evidence that means what it says.
-    heard = _swift_body(text, "private var heardSomething:", "    ")
-    assert "allRows.isEmpty" in heard
+    # And the caller answers it from evidence that means what it says: since
+    # 1 Dec 2026 the one shared choice (`PhoneProjectChoice.active(board:)`)
+    # asks whether the Mac published a board, never whether a list is empty.
+    choice = _read(CHOICE)
+    active = _swift_body(choice, "func active(board: Board)", "    ")
+    assert "heard: board.available" in active
+    assert "isEmpty" not in active.replace("name.isEmpty", "")
 
 
 def test_the_phone_reads_the_resolved_project_not_the_stored_one() -> None:
@@ -81,11 +86,15 @@ def test_all_stays_reachable_while_a_project_is_selected() -> None:
 
 
 def test_the_phone_forgets_a_project_that_has_gone() -> None:
-    text = _read(FLEET)
-    assert ".onChange(of: projects)" in text
-    change = _swift_body(text, ".onChange(of: projects)", "        ")
-    assert "FleetProjects.resolve" in change
-    assert "project = next" in change
+    # The write-back is the shared choice's one `sync(board:)`, run from
+    # `ContentView` whenever the board's projects move: it resolves the stored
+    # name and forgets one the Mac no longer lists.
+    sync = _swift_body(_read(CHOICE), "func sync(board: Board)", "    ")
+    assert "active(board: board)" in sync
+    assert "if next != name { name = next }" in sync
+    app = _read(ROOT / "ios" / "BobPhone" / "BobPhoneApp.swift")
+    assert ".onChange(of: client.snapshot.board.projects)" in app
+    assert "projectChoice.sync(board:" in app
 
 
 def test_a_tab_press_on_the_mac_is_not_a_prune() -> None:

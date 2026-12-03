@@ -37,6 +37,11 @@ struct RebuildView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 PromptLine(path: "~/rebuild")
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
                 Text(status)
                     .font(Theme.mono(13))
                     .foregroundStyle(failed ? Theme.alarm : Theme.phosphor)
@@ -73,6 +78,8 @@ struct RebuildView: View {
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .refreshable { await client.refreshNow() }
+        .tint(Theme.phosphor)
         .onDisappear { arm.disarm() }
     }
 

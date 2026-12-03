@@ -512,6 +512,15 @@ def argv_carry_check(root: str, base: str, tip: str, local: str) -> list:
         f"--merge-base={base}", str(tip), str(local)]
 
 
+def argv_trial_merge(root: str, trunk: str, branch: str) -> list:
+    """Would `trunk` and `branch` merge cleanly now? Computed in git's
+    object store alone — no work tree, no index, no ref is touched. Exit 0
+    is clean; exit 1 is a conflict."""
+    return work_record._git(root) + [
+        "merge-tree", "--write-tree", "--no-messages", "--name-only",
+        str(trunk), str(branch)]
+
+
 def argv_update_ref(root: str, trunk: str, new: str, old: str) -> list:
     """Move the branch pointer, only if it still holds `old`."""
     return work_record._git(root) + [

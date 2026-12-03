@@ -61,7 +61,7 @@ async def test_loopback_home_away_identical_summaries(server, tmp_path, monkeypa
         # Expired lease still reads; no writer-list expansion.
         status, _ = await inner(
             port, phone["key"], "action",
-            {"action": "board_accept_outcome", "card_id": "x"}, 2)
+            {"action": "knowledge_confirm", "card_id": "x"}, 2)
         assert status == 404
     finally:
         store.close()

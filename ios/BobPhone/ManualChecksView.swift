@@ -14,6 +14,8 @@ struct ManualChecksView: View {
     @State private var report = ManualChecksReport()
     @State private var loading = false
     @State private var detail = ""
+    /// True while a pull-to-refresh is out.
+    @State private var pulling = false
     /// The check being read, by path; the reader is pushed off the list.
     @State private var openedPath: String?
     /// The entry the reader was opened on, kept so a reload that no longer
@@ -23,6 +25,14 @@ struct ManualChecksView: View {
 
     var body: some View {
         List {
+            if pulling {
+                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                 spoken: "Checking with the Mac")
+                    .id("refresh")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
             TextField("search title, steps, outcome", text: $query)
                 .font(Theme.mono(13))
                 .foregroundStyle(Theme.phosphor)
@@ -48,6 +58,10 @@ struct ManualChecksView: View {
             .listRowBackground(Theme.bg)
             if !detail.isEmpty {
                 row(text: detail, colour: Theme.amber)
+                RetryButton { Task { await load() } }
+                    .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 6, trailing: 14))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
             } else if loading && report.checks.isEmpty {
                 row(text: "loading…", colour: Theme.dim)
             } else if !loading && report.checks.isEmpty {
@@ -112,6 +126,12 @@ struct ManualChecksView: View {
             guard !Task.isCancelled else { return }
             await load()
         }
+        .refreshable {
+            pulling = true
+            await load()
+            pulling = false
+        }
+        .tint(Theme.phosphor)
     }
 
     private func row(text: String, colour: Color) -> some View {

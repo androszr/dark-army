@@ -8,11 +8,11 @@ reader would delete or duplicate:
 
 * one strip, `PhoneProjectStrip`, declared once and drawn by both tabs —
   the Board never grows a second chip view of its own;
-* the Board resolves its choice through Fleet's `FleetProjects.resolve`,
-  on read and on write-back, with the offline keep answered by whether the
-  Mac published a board;
-* the Board keeps its **own** stored choice (`board.project`), with Fleet's
-  storage kind, so narrowing one tab never narrows the other;
+* the choice is **one** shared object, `PhoneProjectChoice`, read by Fleet,
+  Board, Worktrees, Terminals, Review and the card sheet (1 Dec 2026), and
+  resolved through `FleetProjects.resolve` on read, with the offline keep
+  answered by whether the Mac published a board;
+* the chosen chip pressed again opens the project screen; ALL is its own chip;
 * a filter that hides cards says so in words, per row and for the board.
 """
 
@@ -68,7 +68,7 @@ def test_the_strip_is_declared_once_and_drawn_by_both_tabs():
     assert "PhoneProjectStrip(" in _block(board, "private var projectStrip")
     # The Board draws no chip of its own: the chip view, its count text and
     # its cap live in the shared strip alone.
-    for copied in ("private func chip(", 'Text("\\(count)")', "minHeight: 32",
+    for copied in ("private func chip(", 'Text("\\(count)")', "the chip's own text grows past it",
                    "Circle().fill(Color.red)", ".lineLimit("):
         assert copied not in board, copied
 
@@ -77,34 +77,48 @@ def test_the_strip_owns_no_selection():
     strip = _block(_code(_read(FLEET)), "struct PhoneProjectStrip")
     assert "Storage" not in strip, "the strip must not store a choice"
     assert "let active: String" in strip
-    assert "let select: (String) -> Void" in strip
+    assert "let press: (ProjectChipFacts.Press) -> Void" in strip
     assert "let on = active == name" in strip
-    # The shown project pressed again is ALL (the Mac rail's rule).
-    assert "select(ProjectChipFacts.pressed(name, active: active))" in strip
+    # The shown project pressed again opens its screen; ALL is its own chip.
+    assert "press(ProjectChipFacts.press(name, active: active))" in strip
     assert 'chip(title: "ALL", name: "", waiting: 0, working: false, count: total)' in strip
 
 
-def test_the_board_keeps_its_own_choice_with_fleet_s_storage():
-    fleet, board = _code(_read(FLEET)), _code(_read(BOARD))
-    assert fleet.count('@SceneStorage("fleet.project") private var project = ""') == 1
-    assert board.count('@SceneStorage("board.project") private var project = ""') == 1
-    assert '"fleet.project"' not in board
+def test_every_tab_reads_the_one_shared_choice():
+    """No tab stores a project of its own; each reads the one
+    `PhoneProjectChoice` from the environment."""
+    for path in PHONE.glob("*.swift"):
+        text = _code(_read(path))
+        assert not re.search(r'@SceneStorage\("[a-z.]*project"\)', text), path.name
+    for name in ("FleetView.swift", "BoardView.swift", "WorktreesView.swift",
+                 "TerminalsView.swift", "ReviewView.swift", "PhoneSheetHost.swift"):
+        text = _code(_read(PHONE / name))
+        assert "@EnvironmentObject private var choice: PhoneProjectChoice" in text \
+            or "@EnvironmentObject var choice: PhoneProjectChoice" in text, name
+    app = _code(_read(PHONE / "BobPhoneApp.swift"))
+    assert app.count("@StateObject private var projectChoice = PhoneProjectChoice()") == 1
+    assert ".environmentObject(projectChoice)" in app
+    assert "projectChoice.sync(board:" in app and "projectChoice.forget()" in app
 
 
-def test_the_board_resolves_through_fleet_s_step():
+def test_the_board_resolves_through_the_shared_choice():
     board = _code(_read(BOARD))
     active = _block(board, "private var activeProject")
-    assert "FleetProjects.resolve(selected: project, in: projects, heard: board.available)" in active
-    change = _block(board, ".onChange(of: projects)")
-    assert "FleetProjects.resolve(" in change
-    assert "heard: board.available" in change
-    assert "project = next" in change
+    assert "choice.active(board: board)" in active
+    names = _block(board, "private var projects")
+    assert "choice.names(board: board)" in names
+    choice = _code(_read(PHONE / "ProjectChoice.swift"))
+    resolve = _block(choice, "func active(board: Board)")
+    assert "Rules.resolve(selected: name, names: names(board: board)" in resolve
+    assert "heard: board.available" in resolve
+    sync = _block(choice, "func sync(board: Board)")
+    assert "if next != name { name = next }" in sync
+    names_fn = _block(choice, "func names(board: Board)")
+    assert "board.projects.map(\\.name)" in names_fn
     # ALL stays reachable while a stale choice is up — Fleet's condition.
     assert "if !projects.isEmpty || !activeProject.isEmpty {" in board
-    names = _block(board, "private var projects")
-    assert "board.projects.map(\\.name)" in names
     # Only open windows name a chip — a card's project alone never does.
-    assert "allCards" not in names
+    assert "allCards" not in _block(board, "private var projects")
 
 
 def test_the_filter_narrows_every_row_before_the_search():
@@ -139,8 +153,8 @@ def test_a_draw_reads_the_choice_once_per_row_not_once_per_card():
     columns_body = _block(board, "private var columnsBody")
     assert columns_body.count("visibleCards") == 1
     active = _block(board, "private var activeProject")
-    assert active.index("guard !project.isEmpty") \
-        < active.index("FleetProjects.resolve(")
+    assert active.index("guard !choice.name.isEmpty") \
+        < active.index("choice.active(")
     assert "extension PhoneBoardCard: Equatable {}" in board
     link = _block(board, "private func cardLink(_ card: BoardCard,")
     assert ".equatable()" in link
@@ -182,6 +196,16 @@ out["boardLine"] = BoardProjects.boardLine(project: "dark-army")
 out["keptOffline"] = FleetProjects.resolve(selected: "gone", in: [], heard: false)
 out["forgotten"] = FleetProjects.resolve(selected: "gone", in: ["a"], heard: true)
 out["kept"] = FleetProjects.resolve(selected: "a", in: ["a"], heard: true)
+out["pressChoose"] = "\(ProjectChipFacts.press("a", active: "b"))"
+out["pressOpen"] = "\(ProjectChipFacts.press("a", active: "a"))"
+out["pressAll"] = "\(ProjectChipFacts.press("", active: "a"))"
+out["ruleKeptOffline"] = PhoneProjectChoice.Rules.resolve(selected: "gone", names: [], heard: false)
+out["ruleForgotten"] = PhoneProjectChoice.Rules.resolve(selected: "gone", names: ["a"], heard: true)
+out["ruleKept"] = PhoneProjectChoice.Rules.resolve(selected: "a", names: ["a"], heard: true)
+out["settledShow"] = PhoneProjectChoice.Rules.settled(wantShown: true, listed: true)
+out["pendingShow"] = PhoneProjectChoice.Rules.settled(wantShown: true, listed: false)
+out["settledHide"] = PhoneProjectChoice.Rules.settled(wantShown: false, listed: false)
+out["pendingHide"] = PhoneProjectChoice.Rules.settled(wantShown: false, listed: true)
 print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
 '''
 
@@ -193,10 +217,19 @@ def probe(tmp_path_factory):
         pytest.skip("Swift toolchain unavailable")
     tmp = tmp_path_factory.mktemp("board-projects-probe")
     source = tmp / "main.swift"
+    # `ProjectChipFacts.press` is run beside the real `FleetProjects`, and
+    # the shared choice's pure core (`Rules`) is cut out of its class.
+    fleet_text = _read(FLEET)
+    chips = _enum(fleet_text, "ProjectChipFacts")
+    chips = chips[:chips.index("    struct Live")] + chips[chips.index("    /// What a press on a chip means."):]
+    chips = chips[:chips.index("    /// \"dark-army, 3 agents")] + "}\n"
+    rules = _enum(_read(PHONE / "ProjectChoice.swift"), "Rules")
     source.write_text("\n".join([
         HARNESS.split("var out", 1)[0],
         _enum(_read(FLEET), "FleetProjects"),
         _enum(_read(BOARD), "BoardProjects"),
+        chips,
+        "enum PhoneProjectChoice {\n" + rules + "\n}",
         "var out" + HARNESS.split("var out", 1)[1],
     ]))
     exe = tmp / "probe"
@@ -232,6 +265,20 @@ def test_the_shared_resolution_step_keeps_and_forgets(probe):
     assert probe["keptOffline"] == "gone"
     assert probe["forgotten"] == ""
     assert probe["kept"] == "a"
+    assert probe["ruleKeptOffline"] == "gone"
+    assert probe["ruleForgotten"] == ""
+    assert probe["ruleKept"] == "a"
+
+
+def test_a_press_chooses_unless_the_chosen_chip_is_pressed_again(probe):
+    assert probe["pressChoose"] == 'choose("a")'
+    assert probe["pressOpen"] == 'open("a")'
+    assert probe["pressAll"] == 'choose("")'
+
+
+def test_a_pressed_show_or_hide_settles_when_the_board_agrees(probe):
+    assert probe["settledShow"] is True and probe["pendingShow"] is False
+    assert probe["settledHide"] is True and probe["pendingHide"] is False
 
 
 def test_the_one_pass_partition_runs(tmp_path):

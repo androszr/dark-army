@@ -35,8 +35,8 @@ enum FleetProjects {
 /// the Mac's project rail (1 Dec 2026): a **red count** of sessions waiting
 /// on a person and a **phosphor dot** while a session works — on Fleet,
 /// Board and Worktrees alike, so the strip reads the same on every tab —
-/// and the rail's second press: the project already shown, pressed again,
-/// is ALL.
+/// and the rail's second press, which on the phone opens the project's own
+/// screen (`ProjectScreen`); ALL is its own pinned chip.
 ///
 /// Pure, and kept in this file for `FleetProjects`' reason. Mission
 /// Control's sessions are nobody's project work (`CommRules.isMissionRow`),
@@ -69,10 +69,20 @@ enum ProjectChipFacts {
         return out
     }
 
-    /// What a press on a chip chooses: the name, or ALL (`""`) when that
-    /// project is the one already shown.
-    static func pressed(_ name: String, active: String) -> String {
-        !name.isEmpty && name == active ? "" : name
+    /// What a press on a chip means.
+    enum Press: Equatable {
+        /// Make this the one choice on every tab (`""` is ALL).
+        case choose(String)
+        /// The chosen project pressed again: open its screen.
+        case open(String)
+    }
+
+    /// A press on a chip: ALL always chooses; a name that is already the one
+    /// shown opens its screen (the Mac rail's second press, which there goes
+    /// back to all); any other name is chosen.
+    static func press(_ name: String, active: String) -> Press {
+        if name.isEmpty { return .choose("") }
+        return name == active ? .open(name) : .choose(name)
     }
 
     /// "dark-army, 3 agents, 2 need you, working" — the chip's own facts.
@@ -136,11 +146,14 @@ enum MacPower {
 /// row that starts waiting goes red in its own slot and stays there.
 struct FleetView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
+    @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
     private var snapshot: Snapshot { client.snapshot }
-    @SceneStorage("fleet.project") private var project = ""
+    /// The `>` line's words (`ListSearch`): a filter over the rows already
+    /// held, no request.
+    @State private var query = ""
 
-    private struct Row: Identifiable {
+    struct Row: Identifiable {
         let agent: Agent
         let category: Category
         var id: String { "\(category.rawValue)/\(agent.sessionId)" }
@@ -198,12 +211,17 @@ struct FleetView: View {
                     .listRowBackground(Theme.bg)
                     .accessibilityLabel("On branch \(branch)")
             }
+            ListSearchLine(query: $query, label: "Search the fleet",
+                           hint: "Narrows the agents to those whose name, project, card or state contain the words")
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Theme.bg)
             PhoneProcessHeader()
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
-            if liveRows.isEmpty {
-                CommentLine(text: "no agents here")
+            if liveRows.isEmpty && noRowsLine != nil {
+                CommentLine(text: noRowsLine ?? "")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
@@ -214,6 +232,8 @@ struct FleetView: View {
                                     cardLine: cardLine(for: row.agent))
                 }
                 .buttonStyle(.plain)
+                .agentRowActions(client: client, agent: row.agent, category: row.category,
+                                 card: snapshot.board.card(forSession: row.agent.sessionId))
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
@@ -227,14 +247,8 @@ struct FleetView: View {
         .background(Theme.bg)
         .tint(Theme.phosphor)
         .refreshable { await client.refreshNow() }
-        // Forget a project that has gone, rather than carrying it across a
-        // relaunch. The offline keep lives inside `resolve`: an empty list
-        // says nothing, so losing signal never rewrites the choice.
-        .onChange(of: projects) { _, names in
-            let next = FleetProjects.resolve(selected: project, in: names,
-                                             heard: heardSomething)
-            if next != project { project = next }
-        }
+        // The one write-back that forgets a project that has gone lives on
+        // `PhoneProjectChoice.sync(board:)`, run once from `ContentView`.
         // The diary is asked for the moment the tab is on screen, not on the
         // next 30 s tick — this is the tab a person opens to catch up.
         .task { await client.fetchLog(force: true) }
@@ -259,6 +273,8 @@ struct FleetView: View {
                                     cardLine: cardLine(for: row.agent))
                 }
                 .buttonStyle(.plain)
+                .agentRowActions(client: client, agent: row.agent, category: row.category,
+                                 card: snapshot.board.card(forSession: row.agent.sessionId))
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
@@ -273,7 +289,19 @@ struct FleetView: View {
         PhoneProjectStrip(names: projects, active: activeProject,
                           total: allLive.count, counts: liveCounts,
                           live: snapshot.projectChipFacts,
-                          noun: (one: "agent", many: "agents")) { project = $0 }
+                          noun: (one: "agent", many: "agents"),
+                          addable: addable, onShow: onShow, surface: PhoneTab.fleet.rawValue,
+                          press: { choice.handle($0, on: .fleet) })
+    }
+
+    /// The + at the end of the strip: only where the Mac honours it.
+    private var addable: [BoardProject] {
+        PhoneProjectShow.addable(board: snapshot.board, choice: choice)
+    }
+
+    private var onShow: ((BoardProject) -> Void)? {
+        PhoneProjectShow.onShow(board: snapshot.board, client: client, choice: choice,
+                                surface: PhoneTab.fleet.rawValue)
     }
 
     // MARK: - Rows
@@ -281,7 +309,10 @@ struct FleetView: View {
     /// Every bucket's rows, **less Mission Control's**: its session lives
     /// in Dark Army's own checkout and would otherwise be listed as work on
     /// that project; its home is the Comm tab (`CommRules.isMissionRow`).
-    private var allRows: [Row] {
+    private var allRows: [Row] { Self.rows(snapshot: snapshot) }
+
+    /// The same rows for the project screen's SESSIONS group.
+    static func rows(snapshot: Snapshot) -> [Row] {
         let a = snapshot.agents
         let mission = snapshot.mission.sessionId
         let tabs = snapshot.mission.tabs.map(\.sessionId)
@@ -307,7 +338,7 @@ struct FleetView: View {
     }
 
     private var liveRows: [Row] {
-        sorted(filtered(allLive))
+        sorted(searched(filtered(allLive)))
     }
 
     /// Live rows per project, from `allLive` — never a second walk over the
@@ -317,11 +348,43 @@ struct FleetView: View {
     }
 
     private var finishedRows: [Row] {
-        sorted(filtered(allRows.filter { $0.category == .finished }))
+        sorted(searched(filtered(allRows.filter { $0.category == .finished })))
     }
 
     private var abandonedRows: [Row] {
-        sorted(filtered(allRows.filter { $0.category == .abandoned }))
+        sorted(searched(filtered(allRows.filter { $0.category == .abandoned })))
+    }
+
+    /// The sentence for an empty live list: the no-match line only when the
+    /// search left nothing in live, finished and dead together; nothing when
+    /// the match sits in a lower group.
+    private var noRowsLine: String? {
+        guard ListSearch.isSearching(query), !allRows.isEmpty else {
+            return "no agents here"
+        }
+        return finishedRows.isEmpty && abandonedRows.isEmpty
+            ? ListSearch.noMatchLine(query: query) : nil
+    }
+
+    /// The search line, over what the row shows: its name, project, card and
+    /// the state word (`wait` / `run` / … and the spoken one).
+    private func searched(_ rows: [Row]) -> [Row] {
+        ListSearch.filter(rows, query: query) { row in
+            [row.agent.nickname, String(row.agent.sessionId.prefix(6)), row.agent.name,
+             row.agent.cardTitle, row.agent.project, cardLine(for: row.agent),
+             Self.stateWords(row.category)]
+        }
+    }
+
+    /// The row's STATE column word and the sentence word, both findable.
+    private static func stateWords(_ category: Category) -> String {
+        switch category {
+        case .waiting: return "wait waiting needs you"
+        case .running: return "run running working"
+        case .sleeping: return "slp sleeping"
+        case .finished: return "done finished"
+        case .abandoned: return "dead stopped"
+        }
     }
 
     private func filtered(_ rows: [Row]) -> [Row] {
@@ -343,30 +406,27 @@ struct FleetView: View {
         }
     }
 
+    /// The chips are the board's open projects, the same on every tab. A
+    /// session in a folder not on that list is drawn under ALL only, as on
+    /// the Mac.
     private var projects: [String] {
-        FleetProjects.names(allRows.map(\.agent.project))
+        choice.names(board: snapshot.board)
     }
 
-    /// What is actually being shown — the stored choice, resolved against the
-    /// projects on screen. Resolved on *read* as well as on the write-back
-    /// below, because `@SceneStorage` survives a relaunch and the very first
-    /// body evaluation happens before any change is delivered.
+    /// What is actually being shown — the one shared choice, resolved on
+    /// *read* because the first body evaluation after a relaunch happens
+    /// before any change is delivered.
     private var activeProject: String {
-        FleetProjects.resolve(selected: project, in: projects, heard: heardSomething)
+        choice.active(board: snapshot.board)
     }
-
-    /// The evidence that actually means "the phone has heard from the Mac":
-    /// any row at all. `projects` being empty does not answer it — every row
-    /// may carry an empty `project`.
-    private var heardSomething: Bool { !allRows.isEmpty }
-
 }
 
 /// The project chip strip, shared by Fleet and Board so the two tabs filter
 /// the same way: `ALL` pinned outside the sideways scroll, one chip per name,
 /// the highlighted chip always the one resolved by `FleetProjects.resolve`.
-/// It owns no selection — each tab stores its own and passes the resolved
-/// name in as `active`; a press hands the chosen name back (`""` is `ALL`).
+/// It owns no selection — the one shared `PhoneProjectChoice` holds it and
+/// passes the resolved name in as `active`; a press hands the facts back
+/// (`ProjectChipFacts.Press`), and `ALL` is its own pinned chip.
 struct PhoneProjectStrip: View {
     let names: [String]
     /// What is actually shown, never the stored name.
@@ -379,13 +439,36 @@ struct PhoneProjectStrip: View {
     var live = ProjectChipFacts.Live()
     /// What a count counts, for the spoken label ("3 agents", "1 open card").
     let noun: (one: String, many: String)
-    let select: (String) -> Void
+    /// The enrolled projects the board's list does not show, and what a
+    /// choice from the + does. Both are given only where the Mac honours
+    /// `board_project_show`; absent otherwise, never inert.
+    var addable: [BoardProject] = []
+    var onShow: ((BoardProject) -> Void)?
+    /// Which surface this strip is (`PhoneTab.rawValue`): the Mac's refusal of
+    /// a + is drawn only on the surface whose press raised it.
+    var surface = ""
+    let press: (ProjectChipFacts.Press) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EnvironmentObject private var choice: PhoneProjectChoice
 
     /// `ALL` pinned outside the scroll, so the way back from a selection that
     /// hides everything is never off screen.
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            strip
+            if onShow != nil, !choice.refusal(on: surface).isEmpty {
+                Text(choice.refusal(on: surface))
+                    .font(Theme.mono(12))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .accessibilityLabel("Dark Army says: \(choice.refusal(on: surface))")
+            }
+        }
+    }
+
+    private var strip: some View {
         HStack(spacing: 8) {
             chip(title: "ALL", name: "", waiting: 0, working: false, count: total)
             Rectangle().fill(Theme.rule).frame(width: 1, height: 18)
@@ -397,6 +480,7 @@ struct PhoneProjectStrip: View {
                              working: live.working.contains(name),
                              count: counts[name, default: 0])
                     }
+                    PhoneProjectPlus(addable: addable, onShow: onShow)
                 }
             }
         }
@@ -410,8 +494,9 @@ struct PhoneProjectStrip: View {
         // would otherwise leave every chip unlit, `ALL` included.
         let on = active == name
         return DecryptButton {
-            // The shown project pressed again is ALL — the Mac rail's rule.
-            select(ProjectChipFacts.pressed(name, active: active))
+            // The shown project pressed again opens its screen; ALL is its
+            // own chip.
+            press(ProjectChipFacts.press(name, active: active))
         } label: {
             HStack(spacing: 5) {
                 Text(title)
@@ -442,7 +527,7 @@ struct PhoneProjectStrip: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             // A floor, never a cap: the chip's own text grows past it.
-            .frame(minHeight: 32)
+            .frame(minHeight: 44)
             .background(Rectangle().fill(on ? Theme.card : Color.clear))
             .overlay(Rectangle().stroke(on ? Theme.hair : Theme.rule))
             .foregroundStyle(on ? Theme.phosphor : Theme.faint)
@@ -453,7 +538,7 @@ struct PhoneProjectStrip: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(ProjectChipFacts.spoken(title: title, count: count, noun: noun,
                                                     waiting: waiting, working: working))
-        .accessibilityHint(on && !name.isEmpty ? "Tap again to show every project" : "")
+        .accessibilityHint(on && !name.isEmpty ? "Tap again to open this project's screen" : "")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }

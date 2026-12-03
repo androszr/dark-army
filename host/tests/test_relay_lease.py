@@ -151,7 +151,7 @@ async def test_unchosen_action_is_404_even_with_a_lease(server, monkeypatch):
 
     monkeypatch.setattr(srv, "_lan_run", fake_lan_run)
     status, _ctype, _body = await srv._remote_run(
-        "action", {"action": "wrap_up", "session_id": "s"}, "dev-1")
+        "action", {"action": "reveal_session", "session_id": "s"}, "dev-1")
     assert status == 404
 
 

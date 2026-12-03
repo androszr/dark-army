@@ -538,7 +538,7 @@ async def test_home_actions_are_gated_by_lan_actions_alone(server, monkeypatch):
         assert status == 200
         assert ran == [("stop_session", paired["device_id"])]
         status, _ = await inner(lan_port, paired["key"], "action",
-                                {"action": "wrap_up"}, 2)
+                                {"action": "reveal_session"}, 2)
         assert status == 404
     finally:
         ApiServer.REMOTE_ACTIONS = saved

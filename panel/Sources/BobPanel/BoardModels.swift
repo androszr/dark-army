@@ -628,6 +628,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// A Fix helper is at work on this card's stopped merge
     /// (`merge_fix_running`): the card reads FIXING… and offers no Fix.
     var mergeFixRunning = false
+    /// The Fix helper's session once it is seen in the card's folder
+    /// (`merge_fix_session_id`), so FIXING… can jump to its terminal.
+    /// Absent — not seen yet, or an older daemon — is `""`.
+    var mergeFixSessionId = ""
     var isScout: Bool { kind == "scout" }
     /// The number `cardOrder` sorts on. `""` and `"0"` fold together here
     /// exactly as `CAST(priority AS INTEGER)` folds them in
@@ -1005,6 +1009,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reviewMergeRunning = "review_merge_running"
         case reviewSessionId = "review_session_id"
         case mergeFixRunning = "merge_fix_running"
+        case mergeFixSessionId = "merge_fix_session_id"
         case revision
         case refineState = "refine_state"
         case refineSessionId = "refine_session_id"
@@ -1106,6 +1111,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         reviewMergeRunning = c.value(.reviewMergeRunning, false)
         reviewSessionId = c.value(.reviewSessionId, "")
         mergeFixRunning = c.value(.mergeFixRunning, false)
+        mergeFixSessionId = c.value(.mergeFixSessionId, "")
         revision = c.value(.revision, 0)
         refineState = c.value(.refineState, "")
         refineSessionId = c.value(.refineSessionId, "")

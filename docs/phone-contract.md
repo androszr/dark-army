@@ -285,7 +285,7 @@ A `>` line (`BoardView.searchField`) sits above the four rows and below
 `pipelineLink`, pinned, never `.searchable` — the tab root hides the
 navigation bar, so a searchable field would draw into nothing. The rule is
 `BoardSearch.matches`: title, summary and project, `localizedStandardContains`,
-trimmed, an empty field matches everything; `#card` is out of scope. Every
+trimmed, an empty field matches everything; a query that starts with `#` instead finds a card by the prefix of its id (`#4c78`, case-insensitive; a bare `#` matches every card) and its no-match line says no card's id starts with it. Every
 row draws open while a search is up through `BoardRowFold.drawnFolded(searching:)`
 and the stored fold habit is never written by a search. The heading chip
 counts the drawn list while searching. A column with no match says
@@ -297,8 +297,9 @@ the snapshot the phone already holds and sends no request. Pinned by
 **The project strip names only open projects** (17 Oct 2026), on the
 phone and the Mac alike: a chip is one of the board's `projects` — every enrolled project the
 person brought onto the list on the Mac or a live session works in, minus the ones hidden
-(`_board_projects`, saved in `board-projects.json`; loopback-only
-`board_project_show` / `board_project_hide`, keyed on `root`) — never a project known only
+(`_board_projects`, saved in `board-projects.json`; `board_project_show` /
+`board_project_hide`, keyed on `root`, on the Mac's loopback and, since 1 Dec 2026, on
+both phone tuples behind `project_show_writable`) — never a project known only
 from its cards. **On the Mac the chip row is gone** (30 Nov 2026): the top bar's prompt
 reads `~/board/<scope>` and the scope is the project picker (`ProjectPicker.swift`, ⌘P;
 `ProjectPickerTests`); ⌘1…⌘9 and the always-visible tiles are the left-edge project rail
@@ -317,9 +318,50 @@ Fleet, Board and Worktrees alike (`ProjectChipFacts`, `FleetView.swift`): a
 **red count** of sessions waiting on a person and a **phosphor dot** while one
 works, both from `Snapshot.projectChipFacts` with Mission Control's rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
-whatever that tab counts. The chip already shown, tapped again, is ALL — the
-rail's second press. Each tab still keeps its own stored choice
-(`test_phone_board_project_filter.py`, `ProjectChipFactsTests`).
+whatever that tab counts. The chip already shown, tapped again, **opens the
+project's screen** (1 Dec 2026, below); ALL is its own pinned chip, so the way
+back to everything is still one tap. The choice is **one** for every tab, not
+one each (*One project choice across every tab*, below). At the end of the
+strip a **+** lists the hidden projects (`addable_projects`) and shows the one
+chosen, and the project screen carries **Hide from the list** — both drawn
+only where the Mac sets `project_show_writable`, absent against an older Mac
+(`test_phone_board_project_filter.py`, `ProjectChipFactsTests`,
+`ProjectChoiceTests`).
+
+## One project choice across every tab
+
+`PhoneProjectChoice` (`ProjectChoice.swift`, 1 Dec 2026) is the one stored
+choice, `""` for ALL, kept under one `UserDefaults` key across a relaunch and
+injected from `ContentView` into every tab and the sheet frame. Fleet, Board,
+Worktrees, Terminals, Review and the card sheet's swipe lane read it; none keeps
+a `@SceneStorage("…project")` of its own. **Names are the board's open
+projects** (`Board.projects`, the Mac rail's own list) on every tab. A live
+session in a folder not on that list is drawn under ALL only, as on the Mac
+(`ProjectRailRules.fleetTab`). A stored name the Mac no longer lists resolves
+to ALL **on read** (`active(board:)`, `FleetProjects.resolve`, whose offline
+keep is `board.available`); `sync(board:)` is the one write-back, run from
+`ContentView`, and only forgets. Review's picker starts on the choice's folder
+and follows it; it stays, because a review needs one root even under ALL.
+Terminals offers no **+**: its list is of terminals, not of the board's
+projects. A pressed show or hide is held in `settlingProjects` until the board
+lists the root as asked, the way `PipelineView` holds a pressed preference, and
+the Mac's refusal is drawn under the **+** and under Hide in its own words.
+
+## A project has a screen of its own
+
+The chosen chip pressed again (`ProjectChipFacts.press` answers `.open`)
+pushes `ProjectScreen` (`ProjectScreen.swift`) on the tab in front only — the
+push is keyed `(tab, name)` on the shared object, so one press never pushes on
+five stacks. It is a navigation push, not a sheet kind. It gathers, from what
+the other tabs already read: **SESSIONS** (Fleet's rows, Mission Control
+dropped), **CARDS** by column with priority, the title in full and the merge
+word on Done, **TERMINALS** (the Terminals screen's entries) and **WORKTREES**
+(the sealed `worktrees` read, asked for on appear and on a pull only, never by
+the poll). Each row opens what it names. At the foot, where `project_show_writable`
+is set and the project is on the board's list, **Hide from the list** is armed
+then confirmed in its own `Arm` slot and sends `board_project_hide` with the
+project's `root` through `post`; the screen steps back once the board stops
+listing it.
 
 ## The Board tab draws one line per card
 
@@ -810,16 +852,22 @@ next size may be ignored for up to `FRONTMOST_TRUST_SECONDS` (15 s).
 Pinned by `host/tests/test_phone_terminal.py` and
 `test_phone_terminal_stream_drift.py`.
 
-## The Menu tab gathers Usage, Comm, Scouting and Manual checks
+## The Menu tab gathers Usage, Scouting and Manual checks
 
 A **Review** tile (`MenuSection.review`; `ReviewView`, `ReviewRunView`) is lit by `review_supported`; a `review_picks` Needs you entry opens it and posts nothing: `docs/review-runs.md`, `test_phone_review.py`.
 
-Four tabs: Needs you, Fleet, Board, **Menu** (`MenuView.swift`), a grid four
+Five tabs (1 Dec 2026): Needs you, Fleet, Board, **Comm** (`CommView.swift`,
+below), **Menu** (`MenuView.swift`), a grid four
 across (two at accessibility sizes) of `MenuSection` tiles — Usage, History,
-Comm, Scouting, Manual checks, Plans — beside the bundled Design system,
+Scouting, Manual checks, Plans — beside the bundled Design system, with no Comm
+tile,
 each pushed on the Menu's own stack with a back button. History, Manual checks, Scouting and Plans each say "not built yet"
-against a Mac that does not serve their read (below). `PhoneTab(stored:)` reads a section name as `.menu`, so an old `comm`
-draft and `bobphone://usage` still land. Pinned by
+against a Mac that does not serve their read (below). `PhoneTab(stored:)` tries `PhoneTab(rawValue:)` first, so an old `comm`
+draft, `bobphone://comm` and a saved place with `tab: "comm"` land on the Comm
+tab, and a section name still reads as `.menu`, so `bobphone://usage` lands. A
+saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
+the section being gone. Five is the tab bar's ceiling; a sixth would fold into
+More (`PhoneTab.allCases.count == 5` is pinned). Pinned by
 `host/tests/test_phone_menu.py`.
 
 **Rebuild & restart opens from the Menu's Rebuild tile.** `MenuSection.rebuild`
@@ -928,28 +976,43 @@ starts or deletes a plan. The list and the body are the sealed `plans` /
 older Mac leaves the tile dim and the page that says so. Pinned by
 `host/tests/test_phone_plans.py`.
 
-**Worktrees** (`MenuSection.worktrees`, appended after Review; `ios/BobPhone/WorktreesView.swift`, `WorktreeRows.swift`) lists every card's side folder with the daemon's own status word and line, drawn verbatim. The sealed `worktrees` read is made when the screen appears, on pull and when a listed card's merge state moves, never on the poll, the background refresh or the widget. A row ticks only where the daemon calls it `mergeable` and `CardMerge.offered` holds over the live card; up to `WorktreeRows.maximum` (8). MERGE is armed on `Arm.Slot.mergeBatch` (the joined ordered ids), then sent by `client.post` as `board_merge_batch` with `card_ids` and `expected_tips`, never `enqueue`: it happens at the press or not at all. The Mac's report is drawn under the button (amber, ticks kept, on a refusal). Fix per row is the card screen's own `board_merge_fix` route. A project strip (the Board's, own `worktrees.project` key) hides other projects' rows and the batch sends visible ticks only; a branch with nothing ahead of main is never ticked and sits in the folded Already merged group; DELETE (`board_worktree_remove`, own `Arm.Slot.worktreeRemove`, `worktree_remove_writable`) shows on rows the Mac marks `removable`. Two markers, `worktrees_supported` and `merge_batch_writable`, dim the tile and hide MERGE against an older Mac (`docs/card-worktrees.md`, *Several finished cards merge one after another*).
+**Worktrees** (`MenuSection.worktrees`, appended after Review; `ios/BobPhone/WorktreesView.swift`, `WorktreeRows.swift`) lists every card's side folder with the daemon's own status word and line, drawn verbatim. The sealed `worktrees` read is made when the screen appears, on pull and when a listed card's merge state moves, never on the poll, the background refresh or the widget. A row ticks only where the daemon calls it `mergeable` and `CardMerge.offered` holds over the live card; up to `WorktreeRows.maximum` (8). MERGE is armed on `Arm.Slot.mergeBatch` (the joined ordered ids), then sent by `client.post` as `board_merge_batch` with `card_ids` and `expected_tips`, never `enqueue`: it happens at the press or not at all. The Mac's report is drawn under the button (amber, ticks kept, on a refusal). Fix per row is the card screen's own `board_merge_fix` route. The shared strip (the one project choice, *One project choice across every tab*) hides other projects' rows and the batch sends visible ticks only; a branch with nothing ahead of main is never ticked and sits in the folded Already merged group; DELETE (`board_worktree_remove`, own `Arm.Slot.worktreeRemove`, `worktree_remove_writable`) shows on rows the Mac marks `removable`. Two markers, `worktrees_supported` and `merge_batch_writable`, dim the tile and hide MERGE against an older Mac (`docs/card-worktrees.md`, *Several finished cards merge one after another*).
 
-## The Comm section talks to Mission Control
+## The Comm tab talks to Mission Control
 
-The Menu's Comm section (`MenuSection.comm`, `CommView.swift`) talks to **Mission
+The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Mission
 Control**, the Mac's standing chief of staff, which answers and acts
-(`docs/context-host.md`). One scrolling column: the identity line, the
-status word from `CommRules.status` (`older Mac` / `off` / `starting` /
-`thinking` / `ready` / `ended`), the **reply** — the row
-`snapshot.row(session: mission.sessionId)` drawn as the agent sheet draws
-a hosted session's last message (`lastSummary` else `lastText` through
-`MarkdownText`, `.fixedSize`, `.textSelection`, no `.lineLimit(`), a
-chatter line while it is `running`, "— nothing yet —" with no row — the
-four **chips** (`CommRules.chips`, touch measure, spoken as the question;
-a chip is Send with that question), the **composer** (`TextField(axis:
-.vertical)` at the `5...` minimum, `MicButton(id: "comm.ask")`), **Send**
-(`terminal_input`'s **text** route through `CommRules.line`; the Mac's
-refusals verbatim), **Terminal** (`PhoneTerminalPane` in a
-`.fullScreenCover` under one Done row, watched on appear, released on
-disappear; Done resigns first responder first) and **End** (armed then
-confirmed on the `Arm` slot `missionEnd`). `mission_open` / `mission_end`
-ride `post` like every write and are in no `settlingActions` set.
+(`docs/context-host.md`). **The terminal is the tab's main view**:
+`PhoneTerminalPane` fills the space, and the **composer** is pinned under both
+views (`TextField(axis: .vertical)` at a `2...` minimum, `MicButton(id:
+"comm.ask")`, **Send** — `terminal_input`'s **text** route through
+`CommRules.line`; the Mac's refusals verbatim). A small switch above flips to
+the **column**: the identity line, the status word from `CommRules.status`
+(`older Mac` / `off` / `starting` / `thinking` / `ready` / `ended`), the
+**reply** — the row `snapshot.row(session: mission.sessionId)` drawn as the
+agent sheet draws a hosted session's last message (`lastSummary` else
+`lastText` through `MarkdownText`, `.fixedSize`, `.textSelection`, no
+`.lineLimit(`), a chatter line while it is `running`, "— nothing yet —" with
+no row — the four **chips** (`CommRules.chips`, touch measure, spoken as the
+question; a chip is Send with that question) and **End** (armed then confirmed
+on the `Arm` slot `missionEnd`). `CommTabRules` (phone only, Foundation only,
+at the foot of `CommView.swift`; `CommRules` stays byte-pinned and is not
+touched) decides the view: the terminal only while `CommRules.canAsk`, and
+the column otherwise — where Open lives — or when the person chose it.
+`mission_open` / `mission_end` ride `post` like every write and are in no
+`settlingActions` set. There is no full-screen cover and no Terminal button.
+
+**The stream follows the tab** — the second instance of the rule the agent
+screen already keeps (*the stream follows the tab*, above): `syncWatch()`
+asks for the terminal (`client.watchTerminal(activeSessionId)`) only when
+`CommTabRules.watches` says the Comm tab is in front **and** showing the
+terminal view, and otherwise releases it (`watchTerminal(nil)`), called when
+the tab appears, when the tab comes to or leaves the front, when the view, the
+session or the status moves, and when `client.terminalWatching` goes nil while
+the tab is in front (an agent's terminal cover let go: take it again, never
+fight for it). Leaving the tab lets the Mac take the pty's width back; coming
+back repaints. A tap on the pane lets go of the composer's keyboard, and the
+pane fills what the keyboard leaves.
 
 Open Mission Control leads the column when status is `off` or `ended`,
 one press of the same `mission_open`, and a refusal is drawn under that
@@ -963,7 +1026,7 @@ stamp — and the needs-you chip reads the same filtered rows; the Comm
 tab still draws it by id. `test_comm_rules.py` runs the rule and pins
 the fleet's use of it.
 
-**Open-on-appear, once per visit** (a visit: Comm pushed from the Menu). Where
+**Open-on-appear, once per visit** (a visit: the tab coming to the front). Where
 `mission.available && !mission.alive`, the screen posts `mission_open` once per appearance
 (`openedThisVisit`), never on a timer; `starting` while in flight, Send
 disabled; a refusal is drawn under that button rather than under a second
@@ -975,6 +1038,82 @@ sentence. `CommRules` is byte-pinned to the panel's copy
 (`test_comm_rules.py`).
 
 **Mission Control's helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
+
+## The phone does what the Mac does: six verbs, one marker
+
+On 3 Dec 2026 six verbs the panel already drove joined both phone tuples,
+each its own line on `LAN_ACTIONS` and on `REMOTE_ACTIONS`
+(`set(REMOTE_ACTIONS) <= set(LAN_ACTIONS)` holds), each drawn **absent, never
+inert** against a Mac that does not send `parity_verbs_writable` (a bare bool
+on `_pipeline_writable()`; absent decodes false). `ParityVerbs.swift` holds
+the pure rules and `ParityVerbsTests.swift` and `test_phone_parity_verbs.py`
+pin them.
+
+- **`spawn_terminal`** — **+ Terminal** on the Terminals screen
+  (`NewTerminalSheet`): a project (the shared choice is the default), an
+  assistant (the Mac's `board.tools`, as the panel offers them), an optional
+  first prompt. Offered only where the launcher switch is on, enrolment is
+  stated and a folder and a tool exist (`PhoneAdhocTerminal.shouldOffer`).
+  Armed then confirmed in its own slot (`Arm.Slot.spawnTerminal`), sent by
+  `post`, never banked and never replayed after a restart
+  (`ReceiptLedger.neverReplayed`). The paired bot is refused it by identity.
+  The daemon's `open_adhoc_terminal` is the only guard
+  and its refusals are drawn verbatim; the terminal handle never crosses the
+  door (the reply's detail is the word `started`). On success the phone asks
+  for the new agent a few times, matching only an agent absent from every
+  bucket before the press, in that project and started since the press, types
+  the first prompt through `terminal_input` and opens that agent's terminal. A
+  prompt it could not type is said so in words, with the Mac's refusal.
+- **`board_accept_outcome` / `board_request_revision`** — **Accept outcome**
+  and **Ask for revision** under the card screen's outcome block, with one note
+  (the evidence, or the reason), the outcome revision the screen drew echoed
+  as `expected_outcome_revision` and a fresh `request_key` per press. Each is
+  armed then confirmed in its own slot; a changed note or verb gets a new
+  `request_key`. The paired bot is refused both by identity. `board_review`
+  ("I have read this close") still accepts nothing.
+- **`wrap_up`** — **Wrap up** beside Close terminal on the agent screen and
+  on a row's swipe, long-press and More, where the row says `can_close`. It
+  is `close_terminal` with `by_person`: the daemon's close finishes the
+  session's card as the panel's does, refuses a running session at the press
+  and never types `/clear`. Armed then confirmed (`Arm.Slot.wrapUp`), in
+  `settlingActions` and judged by the row leaving.
+- **`board_reorder`** — **Move up** / **Move down** among the opened card
+  line's verbs (`PhoneCardReorder`): a card trades places with a neighbour of
+  the same priority, because the store orders by priority first. Sent by
+  `post`, unarmed: a move is undone by the other button, and a banked move
+  replayed later would land against an order that has changed.
+- **`mission_tab_rename`** — long-press a Mission Control tab on the Comm tab:
+  **Rename…** (an alert with a field, at most 24 characters, the Mac cleans
+  and caps again) and **Reset name**. A label, unarmed, by `post`.
+
+**The two one-press exceptions.** Every other acting verb here is armed then
+confirmed. **Move up / Move down** and **Rename… / Reset name** are one press,
+by decision: each is reversible by the opposite press, destroys nothing and
+starts nothing.
+
+**The card screen leads with its column's verb.** `CardActionWeight` is
+copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
+equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
+`weighted(_:)` outlines the one verb the rule names (Refine in Prep, START in
+Backlog, Done in In progress, Review & merge or Fix in Done) and every other
+verb draws dim.
+
+**Comm keeps history.** The Comm tab's reply view draws the last 20 of
+Mission Control's replies from the conversation the Mac already serves
+(`PhoneCommHistory`, the `conversation` read), oldest first with the newest
+at the bottom and the latest reply under them; nothing new is exposed by the
+daemon.
+
+**Live when away.** The relay carries sealed request and answer pairs and
+iOS suspends background sockets, so a held-open terminal stream cannot ride
+it without a new relay frame kind and a held-open sealed route; the away door
+stays poll-fed. While a terminal is on screen the phone instead asks the
+same sealed `terminal` read on its own loop every 4 s
+(`PhoneLiveRefresh.awayTerminalSeconds`, `restartTerminalFollow`), one hop
+per ask with a single ask in flight, only while the pane listens, the phone is
+away and the app is in front. Worktrees, History, Plans and Scouting re-read
+every 30 s while showing and the app is active (`rereadWhileShowing`); a
+hidden screen never polls.
 
 The Mac composes a Bearings digest (`docs/context-host.md`) the phone
 may read as sealed `bearings` (`bearings_supported`); **no screen draws
@@ -2005,3 +2144,51 @@ or missing sections show unavailable coverage; malformed rows mark partial
 coverage. No map controls post actions, create a new client, or add a timer.
 Long addresses are inert text and wrap at accessibility sizes. The synthetic
 native screen-check entry points are in `docs/card-crew.md`.
+
+## The usability pass: tap targets, haptics, refresh, row actions, search, type floor
+
+Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
+`ios/BobPhoneTests/ListSearchTests.swift` (3 Dec 2026):
+
+- **44pt floor.** Every tappable control declares at least 44pt: the project
+  chips and the strip's `+`, the Details/Terminal switch, the Pipeline link,
+  the terminal switcher tabs and the search lines. A declared minimum between
+  30 and 43pt on a control is a test failure; non-interactive frames are not
+  counted.
+- **Haptics from the central places** (`Haptics.swift`, never per screen):
+  `Arm.arm` is a light tap, `Arm.confirm` returning true a medium one,
+  `ReceiptLedger.accept` a success and `ReceiptLedger.refuse` an error (a
+  refusal that says the goal is already met gives none), and a **rise** in the
+  Needs you count on a live foreground poll a warning (`NeedsYouHaptic`) — the
+  first live reading is a baseline and taps nothing, a poll tick taps nothing.
+  The Board's one `.sensoryFeedback(.selection, …)` stays its only SwiftUI one.
+  `Haptics` is a no-op where UIKit is absent, because the host suite compiles
+  `Arm.swift` and `Receipts.swift` alone with `swiftc`.
+- **Pull to refresh and RETRY.** Comm, Terminals, Review, a Review run,
+  Checks, Plans, Scout reports, Knowledge, Rebuild, the card screen, both
+  agent pages and the project screen pull. A screen whose content is the poll's
+  state asks the client to poll now; Plans, Scouting and Knowledge re-ask
+  their read; the project screen reloads the poll *and* its worktrees; the card
+  screen also re-reads the full card without overwriting a started draft. The
+  failure sentence of Plans, Scouting, Knowledge, Checks and the project
+  screen's worktrees carries a **RETRY** (`RetryButton`), 44pt, that asks the
+  same read again; it is not an acting verb, so it does not arm.
+- **Row actions without opening the row.** A Fleet row swipes (trailing,
+  `allowsFullSwipe: false`) to Close terminal and More, and long-presses to
+  Open, Open card and the agent's own verbs (`AgentRowActions`); Needs you
+  rows, Terminals rows and Worktrees rows long-press to their own verbs. The
+  verbs are `InboxAgentVerb.offered(for:)` — the same `can_*`-gated set Needs
+  you swipes — queued through `client.enqueue` under the agent. Every
+  destructive item **arms**: a menu or swipe item only opens the confirmation
+  dialog (or, on Worktrees, arms the row's own two-press button), and the
+  second press sends. Board card lines have no context menu: a long hold there
+  is select mode (`CardHold.swift`).
+- **Search on the long lists.** Fleet, Needs you, Terminals, Worktrees and
+  Review runs carry the Board's `>` line (`ListSearchLine`), filtering live
+  over what the row shows through `ListSearch` — trimmed, case- and
+  diacritic-insensitive, an empty line matches everything — and saying
+  `“…” matches nothing in this list.` when the filter leaves nothing. The
+  filter runs over the rows already held and sends no request; on Worktrees it
+  narrows only what is drawn, never the ticks or the MERGE batch.
+- **Type floor.** `Theme.mono` and `Theme.prose` take `max(size, 11)` before
+  Dynamic Type scales it, so the 10pt captions read at 11; still no ceiling.

@@ -621,6 +621,11 @@ struct AgentDetailView: View {
     private var mainScreen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
                 HStack(alignment: .top, spacing: 12) {
                     if !photoTucked {
                         PixelMark(character: Cast.character(for: agent),
@@ -652,6 +657,8 @@ struct AgentDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
+        .refreshable { await client.refreshNow() }
+        .tint(Theme.phosphor)
     }
 
     /// What waits to be typed into this agent and what Dark Army could not
@@ -781,6 +788,11 @@ struct AgentDetailView: View {
     private var detailsScreen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
                 questionLead
                 actions
                 rest
@@ -791,6 +803,8 @@ struct AgentDetailView: View {
             .clipped()
         }
         .scrollDismissesKeyboard(.interactively)
+        .refreshable { await client.refreshNow() }
+        .tint(Theme.phosphor)
     }
 
     @ViewBuilder private var rest: some View {
@@ -1336,6 +1350,21 @@ struct AgentDetailView: View {
                         .disabled(busy)
                         .accessibilityHint("Closes the terminal tab and ends the session")
                     }
+                    if agent.canClose && client.snapshot.board.parityVerbsWritable {
+                        DecryptButton(wrapUpLabel) {
+                            // Wrap up is Close's sibling: the same person's
+                            // press, and `by_person` is again what lets it
+                            // finish the session's board card. Its own arm
+                            // slot, so an armed Close never confirms it.
+                            press(.wrapUp, action: PhoneActions.wrapUp,
+                                  fields: ["session_id": agent.sessionId,
+                                           "by_person": "1"])
+                        }
+                        .buttonStyle(AlarmOutline(color: arm.wrapUp != nil ? Theme.alarm : Theme.phosphor,
+                                                  size: 12))
+                        .disabled(busy)
+                        .accessibilityHint(PhoneWrapUp.hint)
+                    }
                     if agent.canHide {
                         DecryptButton(outAction == PhoneActions.hideSession || hideAccepted
                                ? "HIDING…" : Verbs.hide.label) {
@@ -1399,6 +1428,11 @@ struct AgentDetailView: View {
         return arm.lowPriority != nil
             ? Verbs.lowPriority.armedLabel
             : Verbs.lowPriority.label
+    }
+
+    private var wrapUpLabel: String {
+        if outAction == PhoneActions.wrapUp { return mark }
+        return arm.wrapUp != nil ? PhoneWrapUp.armedLabel : PhoneWrapUp.label
     }
 
     private var closeLabel: String {
@@ -1689,7 +1723,7 @@ struct PhoneAgentScreenBar: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 // A floor, never a cap: the label's own text grows past it.
-                .frame(minHeight: 32)
+                .frame(minHeight: 44)
                 .background(Rectangle().fill(on ? Theme.card : Color.clear))
                 .overlay(Rectangle().stroke(on ? Theme.hair : Theme.rule))
                 .foregroundStyle(on ? Theme.phosphor : Theme.faint)

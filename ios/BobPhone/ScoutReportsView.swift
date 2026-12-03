@@ -18,6 +18,8 @@ struct ScoutReportsView: View {
     @State private var detail = ""
     @State private var loading = false
     @State private var loaded = false
+    /// True while a pull-to-refresh is out.
+    @State private var pulling = false
     @State private var query = ""
     /// The text search's reply, and whether one is in flight.
     @State private var hits = ScoutReportIndex()
@@ -47,6 +49,14 @@ struct ScoutReportsView: View {
 
     var body: some View {
         List {
+            if pulling {
+                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                 spoken: "Checking with the Mac")
+                    .id("refresh")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
             searchField
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
                 .listRowSeparator(.hidden)
@@ -57,6 +67,10 @@ struct ScoutReportsView: View {
                     .foregroundStyle(Theme.amber)
                     .fixedSize(horizontal: false, vertical: true)
                     .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+                RetryButton { Task { await reload() } }
+                    .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 6, trailing: 14))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
@@ -97,6 +111,19 @@ struct ScoutReportsView: View {
         }
         .task { await load() }
         .task(id: bodyKey) { await searchText() }
+        .rereadWhileShowing { await reload() }
+        .refreshable {
+            pulling = true
+            await reload()
+            pulling = false
+        }
+        .tint(Theme.phosphor)
+    }
+
+    /// Pull-to-refresh and RETRY: ask for the list again.
+    private func reload() async {
+        loaded = false
+        await load()
     }
 
     private var emptyLine: String? {
@@ -155,7 +182,7 @@ struct ScoutReportsView: View {
                                                       : "Clear the search")
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, 12)
         .fieldWell(focused: searchFocused, onTap: { searchFocused = true })
         .padding(.horizontal, 12)
@@ -165,7 +192,6 @@ struct ScoutReportsView: View {
     private func load() async {
         guard !loaded else { return }
         let requested = "index"
-        index = ScoutReportIndex()
         detail = ""
         loading = true
         let fetched = await client.scoutReportsIndex()
@@ -174,7 +200,8 @@ struct ScoutReportsView: View {
                                               current: "index",
                                               fetched: fetched)
         else { return }
-        index = outcome.value
+        // A failed pull or RETRY keeps the list already on screen.
+        if fetched != nil || index.rows.isEmpty { index = outcome.value }
         detail = outcome.detail
         // A failed fetch stays retryable: the next visit asks again.
         loaded = fetched != nil
