@@ -349,7 +349,8 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     assert "client.watchTerminal(activeSessionId)" in code
     assert "extraTab?.sessionId ?? mission.sessionId" in code
     assert "client.watchTerminal(nil)" in code
-    assert "PhoneTerminalPane(agent: missionAgent, client: client)" in code
+    assert ("PhoneTerminalPane(agent: missionAgent, client: client, "
+            "keyboardOnOpen: false)") in code
     assert 'MicButton(id: "comm.ask", text: $draft)' in code
     assert "arm.confirm(.missionEnd)" in code
     assert "openedThisVisit" in code, "one open per appearance"

@@ -106,7 +106,10 @@ def test_import_swiftterm_appears_in_exactly_one_phone_file():
         for path in sorted(folder.glob("*.swift")):
             if "import SwiftTerm" in path.read_text():
                 importers.append(path.relative_to(ROOT).as_posix())
-    assert importers == ["ios/BobPhone/TerminalPane.swift"], importers
+    # One app file; the framing tests drive a real SwiftTerm view through
+    # the host app's own link (the test target names no package).
+    assert importers == ["ios/BobPhone/TerminalPane.swift",
+                         "ios/BobPhoneTests/TerminalFramingTests.swift"], importers
 
 
 def test_nothing_on_the_phone_spins():
