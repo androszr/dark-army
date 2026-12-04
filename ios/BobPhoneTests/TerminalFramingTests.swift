@@ -284,3 +284,30 @@ final class KeyboardHideTests: XCTestCase {
         XCTAssertFalse(terminal.isFirstResponder)
     }
 }
+
+/// The finger scroll on the alternate screen (`TerminalSwipeScroll`).
+final class TerminalSwipeScrollTests: XCTestCase {
+    func testOnlyAVerticalPanOnATrackingAlternateScreenIsOurs() {
+        XCTAssertTrue(TerminalSwipeScroll.applies(alternate: true, tracking: true, dx: 1, dy: 5))
+        XCTAssertFalse(TerminalSwipeScroll.applies(alternate: false, tracking: true, dx: 1, dy: 5))
+        XCTAssertFalse(TerminalSwipeScroll.applies(alternate: true, tracking: false, dx: 1, dy: 5))
+        XCTAssertFalse(TerminalSwipeScroll.applies(alternate: true, tracking: true, dx: 5, dy: 1))
+    }
+
+    func testFingerDownIsWheelUpAndTheRemainderCarries() {
+        let (up, carry) = TerminalSwipeScroll.notches(travel: 50, step: 20)
+        XCTAssertEqual(up, -2)
+        XCTAssertEqual(carry, 10, accuracy: 0.001)
+        XCTAssertEqual(TerminalSwipeScroll.button(up), 4)
+        let (down, _) = TerminalSwipeScroll.notches(travel: -45, step: 20)
+        XCTAssertEqual(down, 2)
+        XCTAssertEqual(TerminalSwipeScroll.button(down), 5)
+        XCTAssertEqual(TerminalSwipeScroll.notches(travel: 5, step: 20).0, 0)
+    }
+
+    func testAFlickIsCappedAndDropsItsExcess() {
+        let (notches, carry) = TerminalSwipeScroll.notches(travel: 1000, step: 20)
+        XCTAssertEqual(notches, -TerminalSwipeScroll.maxNotchesPerMove)
+        XCTAssertEqual(carry, 0)
+    }
+}

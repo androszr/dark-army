@@ -194,6 +194,37 @@ struct PhoneTerminalPane: View {
     }
 }
 
+/// The finger scroll's arithmetic, kept apart from UIKit so it is tested
+/// alone (`KeyboardHideTests`' neighbour, `TerminalSwipeScrollTests`).
+enum TerminalSwipeScroll {
+    /// Finger travel per wheel notch: two terminal lines, so a slow drag
+    /// is fine-grained and a long one does not flood the agent.
+    static func step(lineHeight: CGFloat) -> CGFloat { max(8, lineHeight * 2) }
+
+    /// At most this many notches from one move event, however fast.
+    static let maxNotchesPerMove = 6
+
+    /// Whether the pan is ours: the application's alternate screen with
+    /// mouse tracking on, and a mostly vertical start.
+    static func applies(alternate: Bool, tracking: Bool, dx: CGFloat, dy: CGFloat) -> Bool {
+        alternate && tracking && abs(dy) > abs(dx)
+    }
+
+    /// Whole notches in `travel` and what is left over. Positive travel is
+    /// the finger moving down — older content, so wheel **up** — and comes
+    /// back as negative notches.
+    static func notches(travel: CGFloat, step: CGFloat) -> (Int, CGFloat) {
+        guard step > 0 else { return (0, 0) }
+        let whole = Int(travel / step)
+        let carry = travel - CGFloat(whole) * step
+        let capped = max(-maxNotchesPerMove, min(maxNotchesPerMove, whole))
+        return (-capped, capped == whole ? carry : 0)
+    }
+
+    /// SwiftTerm's wheel buttons: 4 is up, 5 is down.
+    static func button(_ notches: Int) -> Int { notches < 0 ? 4 : 5 }
+}
+
 /// The colours and the face of the pane: the panel's `TerminalLook` — VS
 /// Code's Dark Modern — in `UIColor`, so the same agent looks the same
 /// thing on both screens.
@@ -281,6 +312,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
         view.terminalDelegate = context.coordinator
         PhoneTerminalLook.apply(to: view, fontSize: fontSize)
         context.coordinator.view = view
+        context.coordinator.installSwipeScroll(on: view)
         context.coordinator.fontSize = fontSize
         context.coordinator.away = away
         context.coordinator.attach(session: session)
@@ -321,7 +353,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
         coordinator.shutdown()
     }
 
-    final class Coordinator: NSObject, TerminalViewDelegate {
+    final class Coordinator: NSObject, TerminalViewDelegate, UIGestureRecognizerDelegate {
         var onSize: (Int, Int) -> Void
         var onTitle: (String) -> Void
         var onNote: (String) -> Void
@@ -356,6 +388,10 @@ struct PhoneTerminalHost: UIViewRepresentable {
         private var resize: DispatchWorkItem?
         private var spokenWork: DispatchWorkItem?
         private var keyboardClaim: DispatchWorkItem?
+        /// The finger scroll (`TerminalSwipeScroll`): its recognizer and the
+        /// travel not yet turned into a wheel notch.
+        private var swipePan: UIPanGestureRecognizer?
+        private var swipeCarry: CGFloat = 0
         private var lastSize: (Int, Int) = (0, 0)
         /// Keys typed away while a `terminal_input` is in flight, sent as
         /// one press behind it — in order, one receipt each.
@@ -476,6 +512,67 @@ struct PhoneTerminalHost: UIViewRepresentable {
             pause()
             spokenWork?.cancel()
             resize?.cancel()
+        }
+
+        /// **A finger scrolls the agent's own screen.** Claude Code draws on
+        /// the alternate screen with mouse tracking on, which has no
+        /// scrollback here to move, and the phone keeps mouse reporting off
+        /// (`PhoneTerminalLook.apply`), so a swipe moved nothing. This pan
+        /// turns vertical travel into wheel notches sent to the application —
+        /// what the Mac's wheel does (`allowMouseReporting = true` there).
+        /// On the normal screen it never begins, and SwiftTerm's own
+        /// scrollback scrolling stays as it was.
+        func installSwipeScroll(on view: TerminalView) {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(swipeScroll(_:)))
+            pan.delegate = self
+            pan.maximumNumberOfTouches = 1
+            view.addGestureRecognizer(pan)
+            swipePan = pan
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard recognizer === swipePan, let view,
+                  let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let terminal = view.getTerminal()
+            let velocity = pan.velocity(in: view)
+            return TerminalSwipeScroll.applies(
+                alternate: terminal.isCurrentBufferAlternate,
+                tracking: terminal.mouseMode != .off,
+                dx: velocity.x, dy: velocity.y)
+        }
+
+        /// Ours wins over the scroll view's own pan and SwiftTerm's
+        /// selection pan while it runs: the alternate screen has nothing
+        /// for either to move.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            recognizer === swipePan && other is UIPanGestureRecognizer
+        }
+
+        @objc private func swipeScroll(_ pan: UIPanGestureRecognizer) {
+            guard let view else { return }
+            switch pan.state {
+            case .began:
+                swipeCarry = 0
+            case .changed:
+                let travel = pan.translation(in: view).y
+                pan.setTranslation(.zero, in: view)
+                let step = TerminalSwipeScroll.step(lineHeight: PhoneTerminalLook.font(fontSize).lineHeight)
+                let (notches, carry) = TerminalSwipeScroll.notches(travel: swipeCarry + travel, step: step)
+                swipeCarry = carry
+                guard notches != 0 else { return }
+                let terminal = view.getTerminal()
+                let point = pan.location(in: view)
+                let col = max(0, min(terminal.cols - 1, Int(point.x / max(1, view.bounds.width) * CGFloat(terminal.cols))))
+                let row = max(0, min(terminal.rows - 1, Int(point.y / max(1, view.bounds.height) * CGFloat(terminal.rows))))
+                let flags = terminal.encodeButton(button: TerminalSwipeScroll.button(notches),
+                                                  release: false, shift: false, meta: false, control: false)
+                for _ in 0..<abs(notches) {
+                    terminal.sendEvent(buttonFlags: flags, x: col, y: row)
+                }
+            default:
+                swipeCarry = 0
+            }
         }
 
         /// Take the keyboard once the cover is on screen, not from
