@@ -449,7 +449,10 @@ struct CommView: View {
         Group {
             if CommTabRules.drawsPane(view: shownView, selected: selected,
                                       coverUp: sheets.terminalPresented) {
-                PhoneTerminalPane(agent: missionAgent, client: client)
+                // The keyboard waits for a tap on the terminal: entering
+                // Comm is reading first, and an unasked keyboard took half
+                // the screen (and made the tab immersive) on every visit.
+                PhoneTerminalPane(agent: missionAgent, client: client, keyboardOnOpen: false)
                     .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             } else {
                 Theme.bg

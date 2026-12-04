@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import SwiftTerm
 @testable import BobPhone
 
 /// The live terminal screen's plumbing: `TerminalFrameCodec`,
@@ -309,5 +310,80 @@ final class TerminalSwipeScrollTests: XCTestCase {
         let (notches, carry) = TerminalSwipeScroll.notches(travel: 1000, step: 20)
         XCTAssertEqual(notches, -TerminalSwipeScroll.maxNotchesPerMove)
         XCTAssertEqual(carry, 0)
+    }
+}
+
+/// The finger scroll end to end on a real SwiftTerm view: the screen Claude
+/// Code leaves (alternate screen, SGR mouse tracking, as the Mac's paint
+/// replays it) makes the pan ours, and a notch reaches the view's `send` as
+/// an SGR wheel report.
+@MainActor
+final class TerminalSwipeScrollWireTests: XCTestCase {
+    private final class Capture: NSObject, TerminalViewDelegate {
+        var sent = Data()
+        func send(source: TerminalView, data: ArraySlice<UInt8>) { sent.append(contentsOf: data) }
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
+        func setTerminalTitle(source: TerminalView, title: String) {}
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+        func scrolled(source: TerminalView, position: Double) {}
+        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {}
+        func bell(source: TerminalView) {}
+        func clipboardCopy(source: TerminalView, content: Data) {}
+        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+
+    func testClaudeCodesScreenTakesTheSwipeAndSendsWheelReports() {
+        let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+        let capture = Capture()
+        view.terminalDelegate = capture
+        let terminal = view.getTerminal()
+        XCTAssertFalse(TerminalSwipeScroll.applies(
+            alternate: terminal.isCurrentBufferAlternate,
+            tracking: terminal.mouseMode != .off, dx: 0, dy: 10))
+        view.feed(text: "\u{1b}[?1049h\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1003h\u{1b}[?1006h")
+        XCTAssertTrue(TerminalSwipeScroll.applies(
+            alternate: terminal.isCurrentBufferAlternate,
+            tracking: terminal.mouseMode != .off, dx: 0, dy: 10))
+        TerminalSwipeScroll.send(-2, to: terminal, col: 4, row: 9)
+        TerminalSwipeScroll.send(1, to: terminal, col: 4, row: 9)
+        XCTAssertEqual(String(decoding: capture.sent, as: UTF8.self),
+                       "\u{1b}[<64;5;10M\u{1b}[<64;5;10M\u{1b}[<65;5;10M")
+    }
+}
+
+/// The Comm tab's terminal keeps the keyboard down until a tap
+/// (`PhoneTerminalPane.keyboardOnOpen`); the full-screen covers still raise
+/// it by themselves once the cover has settled.
+@MainActor
+final class TerminalKeyboardOnOpenTests: XCTestCase {
+    private func claimed(keyboardOnOpen: Bool) async throws -> Bool {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.addSubview(view)
+        let coordinator = PhoneTerminalHost.Coordinator(
+            client: PhoneClient(), onSize: { _, _ in }, onTitle: { _ in },
+            onNote: { _ in }, onExit: {}, onLink: { _ in }, onSpoken: { _ in })
+        coordinator.view = view
+        coordinator.keyboardOnOpen = keyboardOnOpen
+        coordinator.claimKeyboard()
+        try await Task.sleep(nanoseconds: UInt64((PhoneTerminalHost.Coordinator.keyboardDelay + 0.3) * 1_000_000_000))
+        let up = view.isFirstResponder
+        view.resignFirstResponder()
+        return up
+    }
+
+    func testTheCommTabLeavesTheKeyboardDown() async throws {
+        let up = try await claimed(keyboardOnOpen: false)
+        XCTAssertFalse(up)
+    }
+
+    func testACoverStillRaisesItByItself() async throws {
+        let up = try await claimed(keyboardOnOpen: true)
+        XCTAssertTrue(up)
     }
 }
