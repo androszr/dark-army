@@ -4134,6 +4134,21 @@ class ApiServer:
         if action == "reply":
             session_id = payload.get("session_id", "")
             text = payload.get("text", "")
+            if "option" in payload and session_id:
+                # The banner's "Option N": the phone names an index and the
+                # count the buzz carried, never the words. Resolved here,
+                # against the session's current offer, at the moment it fires.
+                try:
+                    index = int(str(payload.get("option")))
+                    count = int(str(payload.get("choices") or 0))
+                except (TypeError, ValueError):
+                    index = count = 0
+                text, refusal = self._daemon.reply_option_text(
+                    str(session_id), index, count,
+                    str(payload.get("offer") or ""))
+                if refusal:
+                    return 409, "application/json", json.dumps(
+                        {"ok": False, "detail": refusal}).encode()
             if not session_id or not isinstance(text, str) or not text.strip():
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}

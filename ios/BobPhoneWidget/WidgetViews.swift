@@ -266,6 +266,10 @@ struct MediumFleetView: View {
                               alarmed: false)
                     CountLine(label: "TO-DO", value: summary.todo, alarmed: false)
                     Spacer(minLength: 0)
+                    // Allow / Deny for the top ask, Dismiss for a waiting
+                    // agent (`Button(intent:)`, run in the app after the
+                    // unlock); only while the note is fresh.
+                    if let row = summary.buttonRow(stale: stale) { row }
                     AgeLine(summary: summary, stale: stale)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

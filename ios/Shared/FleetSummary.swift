@@ -61,6 +61,45 @@ struct FleetSummary: Codable, Equatable {
         }
     }
 
+    /// The one item at the top of Needs you, as much of it as the tile's
+    /// buttons need: what kind of ask it is and the opaque ids a verdict or
+    /// a dismissal aims at — never the ask's words. Composed by the app from
+    /// the same rule the Live Activity uses (`NeedsYouActivityRule.subject`);
+    /// the widget decides nothing and offers `NeedsYouButtons.offered(...)`
+    /// for it. Absent from an older app's note, and the tile then draws no
+    /// buttons.
+    struct Top: Codable, Equatable {
+        /// `permission`, `question` or `attention` — the card's kind word.
+        var kind = ""
+        var sessionId = ""
+        /// The open permission ask's id; empty for every other kind.
+        var requestId = ""
+
+        init(kind: String = "", sessionId: String = "", requestId: String = "") {
+            self.kind = kind
+            self.sessionId = sessionId
+            self.requestId = requestId
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case kind
+            case sessionId = "session_id"
+            case requestId = "request_id"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? ""
+            sessionId = (try? c.decodeIfPresent(String.self, forKey: .sessionId)) ?? ""
+            requestId = (try? c.decodeIfPresent(String.self, forKey: .requestId)) ?? ""
+        }
+
+        /// The buttons the tile draws for this item.
+        var buttons: [NeedsYouButtons.Button] {
+            NeedsYouButtons.offered(kind: kind, sessionId: sessionId, requestId: requestId)
+        }
+    }
+
     /// The Mac's own `counts.attention` — the same reading the menu-bar
     /// strip draws. The widget derives nothing.
     var needsYou = 0
@@ -81,6 +120,9 @@ struct FleetSummary: Codable, Equatable {
     /// from an older app, and the widget draws no column at all rather than
     /// a blank one.
     var faces: [Face] = []
+    /// The top Needs-you item, for the tile's Allow / Deny / Dismiss
+    /// buttons; nil when nobody waits or from an older app.
+    var top: Top?
     /// At most half a day of hourly rotation is worth carrying.
     static let maxFaces = 8
     /// A nickname longer than this does not fit the 84pt column.
@@ -88,7 +130,7 @@ struct FleetSummary: Codable, Equatable {
 
     init(needsYou: Int = 0, working: Int = 0, todo: Int = 0,
          generatedAt: Double = 0, dimAfter: Double = 600, bars: [Bar] = [],
-         faces: [Face] = []) {
+         faces: [Face] = [], top: Top? = nil) {
         self.needsYou = needsYou
         self.working = working
         self.todo = todo
@@ -96,6 +138,7 @@ struct FleetSummary: Codable, Equatable {
         self.dimAfter = dimAfter
         self.bars = bars
         self.faces = faces
+        self.top = top
     }
 
     /// Tolerant on every key: a synthesized decoder throws on a missing one
@@ -110,6 +153,7 @@ struct FleetSummary: Codable, Equatable {
         dimAfter = try c.decodeIfPresent(Double.self, forKey: .dimAfter) ?? 600
         bars = try c.decodeIfPresent([Bar].self, forKey: .bars) ?? []
         faces = try c.decodeIfPresent([Face].self, forKey: .faces) ?? []
+        top = (try? c.decodeIfPresent(Top.self, forKey: .top)) ?? nil
     }
 
     /// The App Group the app and the widget share. Read from the
@@ -139,6 +183,15 @@ struct FleetSummary: Codable, Equatable {
     /// written on every check-in regardless, so a changed roster rides the
     /// next reload the counts earn, or the freshness rung at the latest.
     var figures: (Int, Int, Int, [Bar]) { (needsYou, working, todo, bars) }
+
+    /// The top item **only while it carries a button**: what the tile's
+    /// reload throttle also watches, because a tile that still offers Allow
+    /// for an ask that is gone is worse than one a minute behind. An item
+    /// with no button (a review run, an unknown kind) is not a term.
+    var actionTop: Top? {
+        guard let top, !top.buttons.isEmpty else { return nil }
+        return top
+    }
 
     static func fileURL() -> URL? {
         FileManager.default
@@ -181,6 +234,16 @@ struct FleetSummary: Codable, Equatable {
 /// `PhoneRouter.open` reads the same shape.
 enum FleetLinks {
     static let scheme = "bobphone"
+
+    /// The Control Center "Needs you" button's kind, shared so the app can
+    /// reload it when the count moves.
+    static let needsYouControlKind = "BobNeedsYouControl"
+
+    /// `bobphone://needs`: the Needs you tab. The control's open.
+    static let needsYouURL = URL(string: "bobphone://needs")!
+
+    /// `bobphone://compose`: the new-card composer. The control's open.
+    static let newCardURL = URL(string: "bobphone://compose")!
 
     /// `bobphone://fleet?session=<id>`, or nil for an empty id.
     static func agent(_ sessionId: String) -> URL? {

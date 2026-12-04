@@ -639,7 +639,21 @@ publishes it). **A third act, `review`:** a `picks` kind with a non-empty
 fields only in `PUSH_ACTS` / `PUSH_ID_SHAPE`'s shapes (`run_id` only with
 `review`) and `push.js` re-checks (`ACTS`, `ID_SHAPE`, pinned equal), setting
 `aps.category` (`bob.review`; a bad `run_id` is `400 "bad act"`). Identifiers
-only, never the ask's words; `request_id` is stamped by `_permission`. Pinned by `test_lock_screen_actions.py`.
+only, never the ask's words; `request_id` is stamped by `_permission`.
+**A fourth act, `question`:** a `question` kind whose published row sits in a
+stopped bucket, has a `channel` and no blocked dialog (`_row_takes_typed_reply`,
+the answer box's gate) gives `{"act": "question", "session_id"}` instead of
+`acknowledge`, plus `choices` (an integer 1..3, the count of a current
+`reply_options` offer, `alerts.offered_reply`; never the words) with `offer`,
+an opaque 12-hex stamp of that offer (`alerts.offer_stamp`: option words and
+marker clocks), the two always together. `push.js` names `bob.question` /
+`bob.question.c1`..`c3` and refuses a `choices` or `offer` out of shape,
+alone or beside another act with `400 "bad act"`; the fallback drops both.
+A phone built before `question` with a relay that knows it draws no buttons
+on a question buzz (deploy the relay after the TestFlight build). **A relay deployed before
+`question` answers that 400:** `push_alert` resends the same buzz once as
+`acknowledge`, and remembers the refusal for `PUSH_QUESTION_REFUSED_SECONDS`
+(an hour) so the next buzz posts once. Pinned by `test_lock_screen_actions.py`.
 
 **A buzz names its subject.** Beside the receipt, a single-alert buzz carries
 `session_id` and, where the last published board binds that session to a
@@ -801,7 +815,7 @@ BadDeviceToken. `relay/api/push.js` keys the leg on
 `{aps: {timestamp, event, "stale-date": timestamp + ACTIVITY_STALE_SECONDS
 (1800), "content-state": {nickname, slug, kind, work, since, session_id,
 [run_id,] updated_at}}}` (`end` adds `"dismissal-date": timestamp`) in the file, so
-nothing a caller sends beyond those six (seven with `run_id`, only when present) reaches Apple — `updated_at` is the
+nothing a caller sends beyond those six (seven with `run_id`, eight with a `permission` card's `request_id`, each only when present and in `ID_SHAPE`; an out-of-shape or unknown-to-an-old-relay `request_id` is dropped, never a refusal — `docs/phone-contract.md`, *Buttons without opening the app*) reaches Apple — `updated_at` is the
 relay's own `timestamp`, never a caller field, and is what the card's
 "N min ago" counts from (the app stamps its own local refreshes the same
 way; an unstamped state draws a dash); `apnsSend` wears

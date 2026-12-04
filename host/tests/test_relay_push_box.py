@@ -45,8 +45,10 @@ def test_small_enough_to_audit_in_one_read():
     # are unchanged. 460 after the alert leg learned a face (2026-09-22):
     # a closed slug list and one block that copies a member onto the
     # payload and sets `mutable-content`. The activity leg is untouched.
-    # Still one read.
-    assert len(_read(PUSH).splitlines()) <= 460
+    # 480 after the live card learned a permission ask's `request_id`
+    # (Allow / Deny on the Lock Screen: one block and its comment) and the
+    # alert leg's `question` act. Still one read.
+    assert len(_read(PUSH).splitlines()) <= 480
 
 
 def test_a_hung_apple_connection_is_bounded_and_torn_down():

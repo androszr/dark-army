@@ -95,6 +95,12 @@ final class PhoneRouter: ObservableObject {
     /// memory only and consumed with the tab, behind the face check like
     /// everything else a link can aim.
     func open(_ url: URL) {
+        // `bobphone://compose` (`FleetLinks.newCardURL`, the "New card"
+        // control): the Board tab comes forward and its composer opens.
+        if url.scheme == FleetLinks.scheme, url.host == "compose" {
+            openComposer()
+            return
+        }
         guard url.scheme == FleetLinks.scheme,
               let tab = PhoneTab(stored: url.host ?? "") else { return }
         // `bobphone://usage` names a Menu section: the tab comes forward
@@ -130,6 +136,28 @@ final class PhoneRouter: ObservableObject {
         pendingSection = .review
         pendingReviewRun = runId
         go(.menu)
+    }
+
+    /// The tab whose composer a `bobphone://compose` link opens.
+    static let composeTab = PhoneTab.board
+
+    /// Bumped by `openComposer`; the tab root listens and opens its composer.
+    @Published private(set) var composeSignal = 0
+    private var pendingCompose = false
+
+    /// The new-card composer, from a control: the Board tab comes forward
+    /// and its root opens the composer once it is in front.
+    func openComposer() {
+        pendingCompose = true
+        composeSignal += 1
+        go(Self.composeTab)
+    }
+
+    /// Whether `tab`'s root should open its composer now; consumed on read.
+    func takeCompose(for tab: PhoneTab) -> Bool {
+        guard pendingCompose, tab == Self.composeTab else { return false }
+        pendingCompose = false
+        return true
     }
 
     /// Consume the run a press named, if any.

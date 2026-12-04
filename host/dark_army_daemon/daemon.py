@@ -12622,7 +12622,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # its prompt's id and session, a question or attention alert its
         # session alone. Added per device below, and only where that
         # phone's switch is on — off, the body is byte-identical.
-        act = self._compose_push_act(pending)
+        act = self._compose_push_act(
+            pending, row=self._push_reply_row(pending))
         sent = 0
         for device_id in relay.channel_ids():
             if relay.push_token(device_id) is None:
@@ -12930,15 +12931,63 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             self._live_activity_attempt[device_id] = (
                 dict(body), outcome, time.monotonic())
 
+    #: The buckets whose rows are stopped turns - the phone's `stopped`, the
+    #: answer box's first gate.
+    _REPLY_BUCKETS = ("waiting", "sleeping")
+
+    def _reply_row(self, sid: str) -> Optional[dict]:
+        """The published row of a stopped session, or None: where a typed
+        reply could land. Reads the snapshot; re-derives nothing."""
+        snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
+        for bucket in self._REPLY_BUCKETS:
+            for row in snapshot.get(bucket) or []:
+                if isinstance(row, dict) and str(row.get("session_id") or "") == sid:
+                    return row
+        return None
+
+    def _push_reply_row(self, pending: list) -> Optional[dict]:
+        """The row a single pending alert's session publishes, for
+        `_compose_push_act`; None for a collapsed buzz."""
+        if len(pending) != 1 or not isinstance(pending[0], dict):
+            return None
+        sid = str(pending[0].get("session_id") or "")
+        return self._reply_row(sid) if sid else None
+
+    def reply_option_text(self, session_id: str, index: int,
+                          choices: int, offer: str = "") -> tuple[str, str]:
+        """`(text, "")` - the named choice `index` (1-based) of the session's
+        *current* offer - or `("", refusal in words)`. Re-checked at the moment
+        the reply fires: the row must still be a stopped turn offering named
+        choices (`alerts.offered_reply`, marker current), the count must still
+        be what the buzz said, and the index must fall inside it. The phone
+        never names the words."""
+        moved = "That question has moved on - open the agent to answer."
+        row = self._reply_row(str(session_id or ""))
+        # Fails closed: the press must carry the count and the stamp of the
+        # offer its banner showed, and both must still be today's.
+        if not row or not alerting.offered_reply(row) or not offer or not choices:
+            return "", moved
+        if offer != alerting.offer_stamp(row):
+            return "", moved
+        options = [str(o) for o in row.get("reply_options") if str(o).strip()]
+        if len(options) != choices:
+            return "", "The choices changed - open the agent to answer."
+        if not 1 <= index <= min(len(options), relay_client.PUSH_CHOICES_MAX):
+            return "", "That choice is no longer offered - open the agent to answer."
+        return options[index - 1], ""
+
     @staticmethod
-    def _compose_push_act(pending: list) -> dict:
+    def _compose_push_act(pending: list, row: Optional[dict] = None) -> dict:
         """What a phone may press on this buzz, or `{}`.
 
         Exactly one pending alert, or nothing: the buttons act on one
         subject. A `permission` rule carries `act: "permission"` with
         `request_id` and `session_id` (Allow / Deny → `permission_verdict`);
         a question or attention kind carries `act: "acknowledge"` with the
-        session (→ `dismiss`); a machine alert (no session) and a finish
+        session (→ `dismiss`), except a question whose published `row` can
+        take a typed reply, which carries `act: "question"` (→ `reply`) and,
+        when named choices are offered, `choices` - a count 1..3, never the
+        words; a machine alert (no session) and a finish
         carry nothing; a picks kind carries `act: "review"` with `run_id` —
         a foreground button, no write — on every phone. Identifiers only —
         the question's words never ride.
@@ -12960,9 +13009,27 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 return {}
             return {"act": "permission", "request_id": rid, "session_id": sid}
         kind = str(alert.get("kind") or "")
+        if kind == "question" and row and BobDaemon._row_takes_typed_reply(row):
+            act = {"act": "question", "session_id": sid}
+            options = row.get("reply_options")
+            if alerting.offered_reply(row):
+                count = min(len([o for o in options if str(o).strip()]),
+                            relay_client.PUSH_CHOICES_MAX)
+                if count:
+                    act["choices"] = count
+                    act["offer"] = alerting.offer_stamp(row)
+            return act
         if kind in ("question", alerting.KIND_ATTENTION):
             return {"act": "acknowledge", "session_id": sid}
         return {}
+
+    @staticmethod
+    def _row_takes_typed_reply(row: dict) -> bool:
+        """The answer box's free-text gate, as published: a stopped turn
+        (the caller found the row in a stopped bucket) with a route in
+        (`channel`) and no blocked dialog, which a typed line cannot answer."""
+        return (bool(row.get("channel"))
+                and not row.get("questions") and not row.get("question"))
 
     def _compose_push_subject(self, pending: list) -> dict:
         """Which agent, and which card, this buzz is about — or `{}`.

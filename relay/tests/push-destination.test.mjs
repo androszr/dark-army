@@ -192,10 +192,20 @@ test('an update is a liveactivity push on the activity topic with exactly the se
   assert.equal(body.aps.alert,undefined); assert.equal(body.aps.sound,undefined);
 });
 test('extra caller fields never reach Apple on the activity leg',async()=>{
-  const h=harness(); assert.equal((await activity(h,{question:'private', root:'/secret', sound:'malicious', title:'Dark Army needs you', act:'permission', request_id:'r1'})).statusCode,200);
+  const h=harness(); assert.equal((await activity(h,{question:'private', root:'/secret', sound:'malicious', title:'Dark Army needs you', act:'permission', rid:'r1'})).statusCode,200);
   const wire=JSON.stringify(h.sent[0]);
-  for (const word of ['private','/secret','malicious','Dark Army needs you','request_id','category']) assert(!wire.includes(word), word);
+  for (const word of ['private','/secret','malicious','Dark Army needs you','rid','category']) assert(!wire.includes(word), word);
   assert.deepEqual(Object.keys(h.sent[0].body),['aps']);
+});
+test('a permission card carries the ask id, in shape, and no other card does',async()=>{
+  const h=harness(); assert.equal((await activity(h,{request_id:'req-1'})).statusCode,200);
+  assert.equal(h.sent[0].body.aps['content-state'].request_id,'req-1');
+  const bad=harness(); assert.equal((await activity(bad,{request_id:'a b'})).statusCode,200);
+  assert.equal(bad.sent[0].body.aps['content-state'].request_id,undefined);
+  const other=harness(); assert.equal((await activity(other,{kind:'attention',request_id:'req-1'})).statusCode,200);
+  assert.equal(other.sent[0].body.aps['content-state'].request_id,undefined);
+  const none=harness(); assert.equal((await activity(none)).statusCode,200);
+  assert.equal('request_id' in none.sent[0].body.aps['content-state'],false);
 });
 test('an end carries a dismissal date and the last state, kind optional',async()=>{
   const h=harness(); assert.equal((await activity(h,{event:'end'})).statusCode,200);
@@ -362,4 +372,24 @@ test('the live card keeps a non-ASCII cast face and still refuses a stranger',as
   assert.equal(h.sent[0].body.aps['content-state'].slug,'ptys');
   const bad=harness(); assert.equal((await activity(bad,{slug:'stranger'})).statusCode,400);
   assert.equal(bad.sent.length,0);
+});
+
+// --- the banner's reply: act question, and a count of named choices ------------------
+
+test('act question names bob.question; choices 1..3 name bob.question.cN and ride as a number',async()=>{
+  const h=harness(); assert.equal((await h.run({act:'question', session_id:'s-1'})).statusCode,200);
+  assert.equal(h.sent[0].body.aps.category,'bob.question');
+  assert.equal(h.sent[0].body.act,'question'); assert.equal(h.sent[0].body.choices,undefined);
+  for (const n of [1,2,3]) {
+    const c=harness(); assert.equal((await c.run({act:'question', session_id:'s-1', choices:n, offer:'ab12cd34ef56'})).statusCode,200);
+    assert.equal(c.sent[0].body.aps.category,'bob.question.c'+n);
+    assert.equal(c.sent[0].body.choices,n); assert.equal(c.sent[0].body.offer,'ab12cd34ef56');
+  }
+});
+test('choices out of shape, or beside another act, is 400 bad act and nothing is sent',async()=>{
+  for (const extra of [{act:'question',choices:0,offer:'ab12'},{act:'question',choices:4,offer:'ab12'},{act:'question',choices:'2',offer:'ab12'},{act:'question',choices:1.5,offer:'ab12'},{act:'acknowledge',choices:1,offer:'ab12'},{act:'question',choices:2},{act:'question',offer:'ab12'},{act:'question',choices:2,offer:'bad id!'},{act:'acknowledge',offer:'ab12'}]) {
+    const h=harness(); const res=await h.run({session_id:'s-1', ...extra});
+    assert.equal(res.statusCode,400); assert.equal(res.text,'bad act'); assert.equal(h.sent.length,0);
+  }
+  const h=harness(); assert.equal((await h.run({act:'question'})).statusCode,400);
 });

@@ -49,7 +49,8 @@ enum NeedsYouActivityRule {
                 kind: kindWord(item.wire),
                 work: work(for: agent, in: snapshot),
                 since: item.since,
-                sessionId: id)
+                sessionId: id,
+                requestId: PhoneInboxVerdict.offered(item) ? item.requestId : "")
         }
         return nil
     }
@@ -209,6 +210,7 @@ enum NeedsYouActivityRule {
                      _ b: NeedsYouAttributes.ContentState) -> Bool {
         a.nickname == b.nickname && a.slug == b.slug && a.kind == b.kind
             && a.work == b.work && a.sessionId == b.sessionId && a.runId == b.runId
+            && a.requestId == b.requestId
             && a.working == b.working && a.needsYou == b.needsYou
             && a.standingBy == b.standingBy && a.costUsd == b.costUsd
             && a.tokensK == b.tokensK

@@ -75,8 +75,9 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
         // A button on the banner: one write, then done — the app is not
         // opened and the gate is not passed. An unknown button falls
         // through to nothing.
-        if let press = LockScreenActions.press(actionIdentifier: response.actionIdentifier,
-                                               userInfo: info) {
+        if let press = LockScreenActions.press(
+            actionIdentifier: response.actionIdentifier, userInfo: info,
+            text: (response as? UNTextInputNotificationResponse)?.userText ?? "") {
             await LockScreenActions.perform(press)
             return
         }

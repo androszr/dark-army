@@ -18,6 +18,10 @@ struct BobPhoneWidgetBundle: WidgetBundle {
     var body: some Widget {
         BobFleetWidget()
         NeedsYouActivityWidget()
+        if #available(iOS 18.0, *) {
+            NeedsYouControl()
+            NewCardControl()
+        }
     }
 }
 
