@@ -50,6 +50,11 @@ struct PhoneTerminalPane: View {
     /// Whether the keyboard is up: the header then offers a button to put
     /// it away (a tap on the grid brings it back — SwiftTerm's own tap).
     @State private var keyboardUp = false
+    /// Whether the keyboard comes up by itself when the pane opens (and on
+    /// a re-attach or a return to the app). The full-screen covers say yes:
+    /// opening one is a decision to type. The Comm tab says no — the
+    /// keyboard waits for a tap on the grid, SwiftTerm's own tap.
+    var keyboardOnOpen = true
 
     static let olderMacSentence = "This Mac's Dark Army is too old to stream a terminal."
 
@@ -72,6 +77,7 @@ struct PhoneTerminalPane: View {
                     fontSize: CGFloat(fontSize),
                     active: scenePhase != .background,
                     away: client.knowsItIsAway,
+                    keyboardOnOpen: keyboardOnOpen,
                     onSize: { c, r in
                         cols = c
                         rows = r
@@ -223,6 +229,18 @@ enum TerminalSwipeScroll {
 
     /// SwiftTerm's wheel buttons: 4 is up, 5 is down.
     static func button(_ notches: Int) -> Int { notches < 0 ? 4 : 5 }
+
+    /// The notches as wheel events, encoded in the application's own mouse
+    /// protocol; SwiftTerm hands the bytes to the view's `send`, the same
+    /// road a typed key takes.
+    static func send(_ notches: Int, to terminal: Terminal, col: Int, row: Int) {
+        guard notches != 0 else { return }
+        let flags = terminal.encodeButton(button: button(notches), release: false,
+                                          shift: false, meta: false, control: false)
+        for _ in 0..<abs(notches) {
+            terminal.sendEvent(buttonFlags: flags, x: col, y: row)
+        }
+    }
 }
 
 /// The colours and the face of the pane: the panel's `TerminalLook` — VS
@@ -290,6 +308,8 @@ struct PhoneTerminalHost: UIViewRepresentable {
     /// Whether the phone knows it is away (`PhoneClient.knowsItIsAway`): a
     /// change re-attaches on the other feed.
     var away: Bool
+    /// `PhoneTerminalPane.keyboardOnOpen`.
+    var keyboardOnOpen = true
     var onSize: (Int, Int) -> Void
     var onTitle: (String) -> Void
     var onNote: (String) -> Void
@@ -315,6 +335,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
         context.coordinator.installSwipeScroll(on: view)
         context.coordinator.fontSize = fontSize
         context.coordinator.away = away
+        context.coordinator.keyboardOnOpen = keyboardOnOpen
         context.coordinator.attach(session: session)
         context.coordinator.setActive(active)
         // After the cover has settled — claiming the keyboard during the
@@ -332,6 +353,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
         coordinator.onLink = onLink
         coordinator.onSpoken = onSpoken
         coordinator.onPending = onPending
+        coordinator.keyboardOnOpen = keyboardOnOpen
         if coordinator.fontSize != fontSize {
             coordinator.fontSize = fontSize
             view.font = PhoneTerminalLook.font(fontSize)
@@ -364,6 +386,9 @@ struct PhoneTerminalHost: UIViewRepresentable {
         private(set) var session = ""
         var fontSize: CGFloat = 0
         var away = false
+        /// When false, `claimKeyboard` does nothing: the keyboard comes up
+        /// only from a tap on the grid.
+        var keyboardOnOpen = true
 
         private let client: PhoneClient
         private var stream: SealedTerminalStream?
@@ -565,11 +590,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
                 let point = pan.location(in: view)
                 let col = max(0, min(terminal.cols - 1, Int(point.x / max(1, view.bounds.width) * CGFloat(terminal.cols))))
                 let row = max(0, min(terminal.rows - 1, Int(point.y / max(1, view.bounds.height) * CGFloat(terminal.rows))))
-                let flags = terminal.encodeButton(button: TerminalSwipeScroll.button(notches),
-                                                  release: false, shift: false, meta: false, control: false)
-                for _ in 0..<abs(notches) {
-                    terminal.sendEvent(buttonFlags: flags, x: col, y: row)
-                }
+                TerminalSwipeScroll.send(notches, to: terminal, col: col, row: row)
             default:
                 swipeCarry = 0
             }
@@ -579,6 +600,8 @@ struct PhoneTerminalHost: UIViewRepresentable {
         /// `makeUIView`. Cancelled by `shutdown` if Done beat the delay.
         func claimKeyboard() {
             keyboardClaim?.cancel()
+            keyboardClaim = nil
+            guard keyboardOnOpen else { return }
             let item = DispatchWorkItem { [weak self] in
                 guard let self, !self.closed, self.active, let view = self.view else { return }
                 _ = view.becomeFirstResponder()
