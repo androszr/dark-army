@@ -398,9 +398,19 @@ struct KeyboardHideButton: View {
         .accessibilityLabel("Hide keyboard")
     }
 
+    /// `endEditing(true)` on every window, not only a nil-targeted
+    /// `sendAction(resignFirstResponder)`: the nil target finds its
+    /// receiver through `canPerformAction`, and SwiftTerm's `TerminalView`
+    /// answers false to every selector but its edit menu's, so the message
+    /// walked past the terminal and the terminal's keyboard never went down.
+    /// `endEditing` asks the first responder itself to resign.
     static func hide() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
                                         to: nil, from: nil, for: nil)
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windows = (scene as? UIWindowScene)?.windows else { continue }
+            for window in windows { window.endEditing(true) }
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import BobPhone
 
 /// The live terminal screen's plumbing: `TerminalFrameCodec`,
@@ -255,5 +256,31 @@ final class AwayKeysTests: XCTestCase {
         XCTAssertEqual(budget.wait(start.addingTimeInterval(wait + 0.01)), 0)
         budget.drain(start.addingTimeInterval(wait + 0.01))
         XCTAssertGreaterThan(budget.wait(start.addingTimeInterval(wait + 0.02)), 0)
+    }
+}
+
+/// The terminal header's Hide keyboard (`KeyboardHideButton.hide`). SwiftTerm's
+/// `TerminalView` answers false from `canPerformAction` to every selector but
+/// its edit menu's, so a nil-targeted `sendAction(resignFirstResponder)` alone
+/// walked past it and the keyboard never went down (4 Dec 2026). The stand-in
+/// refuses actions the same way.
+@MainActor
+final class KeyboardHideTests: XCTestCase {
+    private final class RefusingResponder: UIView {
+        override var canBecomeFirstResponder: Bool { true }
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+    }
+
+    func testHideResignsAResponderThatRefusesEveryAction() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let terminal = RefusingResponder(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.addSubview(terminal)
+        XCTAssertTrue(terminal.becomeFirstResponder())
+        KeyboardHideButton.hide()
+        XCTAssertFalse(terminal.isFirstResponder)
     }
 }

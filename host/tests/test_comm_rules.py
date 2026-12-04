@@ -466,3 +466,16 @@ def test_the_comm_tab_rules_run(tmp_path):
     # agent's cover; release only what is ours.
     assert got["steps"] == ["take", "take", "leave", "leave", "take",
                             "release", "leave", "leave", "leave"]
+
+
+def test_the_hide_keyboard_button_reaches_the_terminal():
+    """SwiftTerm's `TerminalView.canPerformAction` answers false to
+    `resignFirstResponder`, so a nil-targeted `sendAction` alone walks past
+    the terminal and its keyboard never goes down (4 Dec 2026). The shared
+    hide must end editing on the windows, which resigns the responder itself."""
+    theme = (COMM_VIEW.parent / "Theme.swift").read_text()
+    start = theme.index("static func hide()")
+    body = theme[start:theme.index("\n    }\n", start)]
+    assert "endEditing(true)" in body
+    pane = (COMM_VIEW.parent / "TerminalPane.swift").read_text()
+    assert "KeyboardHideButton.hide" in pane
