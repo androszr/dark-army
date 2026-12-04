@@ -458,7 +458,8 @@ def test_the_summary_carries_faces_tolerantly():
     assert "static let maxFaces" in text
     assert "static let maxNameChars" in text
     # `Face` decodes tolerantly too — a fifth key added later must not throw.
-    assert text.count("init(from decoder: Decoder) throws") == 2
+    # The summary, `Face` and `Top` (the top item's ids for the tile's buttons).
+    assert text.count("init(from decoder: Decoder) throws") == 3
 
 
 def test_the_roster_is_not_in_the_reload_throttle():

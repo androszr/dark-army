@@ -129,6 +129,40 @@ final class NotificationRoutingTests: XCTestCase {
                                              userInfo: ["act": "review", "run_id": "r-1"]))
     }
 
+    func testQuestionBannerPressesAreOneReplyWrite() throws {
+        let info: [AnyHashable: Any] = ["act": "question", "session_id": "s-1", "choices": 2, "offer": "ab12cd34ef56"]
+        let typed = try XCTUnwrap(LockScreenActions.press(
+            actionIdentifier: "bob.question.reply", userInfo: info, text: "  go ahead \n"))
+        XCTAssertEqual(typed.action, PhoneActions.reply)
+        XCTAssertEqual(typed.fields, ["session_id": "s-1", "text": "go ahead"])
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.reply",
+                                             userInfo: info, text: "  \n"))
+        let long = String(repeating: "x", count: 5000)
+        XCTAssertEqual(LockScreenActions.press(actionIdentifier: "bob.question.reply",
+                                               userInfo: info, text: long)?.fields["text"]?.count, 2000)
+        let second = try XCTUnwrap(LockScreenActions.press(
+            actionIdentifier: "bob.question.option.2", userInfo: info))
+        XCTAssertEqual(second.action, PhoneActions.reply)
+        XCTAssertEqual(second.fields, ["session_id": "s-1", "option": "2", "choices": "2", "offer": "ab12cd34ef56"])
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.option.3", userInfo: info))
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.option.1",
+                                             userInfo: ["act": "question", "session_id": "s-1"]))
+        // No offer stamp, no Option press: the Mac could not tell which offer it answered.
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.option.1",
+                                             userInfo: ["act": "question", "session_id": "s-1", "choices": 2]))
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.option.1",
+                                             userInfo: ["act": "question", "session_id": "s-1", "choices": 2, "offer": "bad id!"]))
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.option.1",
+                                             userInfo: ["act": "acknowledge", "session_id": "s-1", "choices": 1, "offer": "ab12"]))
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.reply",
+                                             userInfo: ["act": "acknowledge", "session_id": "s-1"], text: "hi"))
+        XCTAssertNil(LockScreenActions.press(actionIdentifier: "bob.question.reply",
+                                             userInfo: ["act": "question", "session_id": "bad id!"], text: "hi"))
+        // Acknowledge rides the question category too, and is still a dismiss.
+        XCTAssertEqual(LockScreenActions.press(actionIdentifier: "bob.acknowledge.press", userInfo: info)?.action,
+                       PhoneActions.dismiss)
+    }
+
     func testHeldReviewRunWaitsForAPictureNewerThanTheHold() {
         let held = Date(timeIntervalSince1970: 100)
         XCTAssertEqual(HeldReviewRun.decide(listed: true, pictureAsOf: nil, heldAt: held), .open)

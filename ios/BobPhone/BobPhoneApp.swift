@@ -715,6 +715,7 @@ struct PhoneTabRoot<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @State private var composing = false
+    @ObservedObject private var router = PhoneRouter.shared
     @State private var showingProfile = false
     /// The Comm tab's terminal is up with the keyboard (`ImmersiveTerminalKey`).
     @State private var immersive = false
@@ -786,6 +787,7 @@ struct PhoneTabRoot<Content: View>: View {
         .onAppear { applyResume() }
         .onChange(of: outbox.resumeSignal) { applyResume() }
         .onChange(of: place.pushSignal) { applyResume() }
+        .onChange(of: router.composeSignal) { applyResume() }
         .onChange(of: showingProfile) { _, showing in
             place.noteProfile(showing, on: tab.rawValue)
             if let now = place.compose?() { place.stash(now) }
@@ -794,6 +796,7 @@ struct PhoneTabRoot<Content: View>: View {
 
     private func applyResume() {
         if outbox.takeResume(for: tab) { composing = true }
+        if router.takeCompose(for: tab) { composing = true }
         if place.takePush(for: tab.rawValue) == "profile" { showingProfile = true }
     }
 

@@ -75,7 +75,7 @@ const SOUNDS = {
 Object.setPrototypeOf(SOUNDS, null); // `SOUNDS["constructor"]` must be undefined
 const CH_SHAPE = /^[0-9a-f]{32}$/;
 const TOK_SHAPE = /^[0-9a-f]{32,200}$/;
-const ACTS = ["permission", "acknowledge", "review"];  // pinned to relay_client.PUSH_ACTS
+const ACTS = ["permission", "acknowledge", "review", "question"];  // pinned to relay_client.PUSH_ACTS
 const ID_SHAPE = /^[A-Za-z0-9._:-]{1,120}$/;
 // The live card's leg, pinned to relay_client.ACTIVITY_* / live_activity.KINDS.
 const ACTIVITY_EVENTS = ["update", "end"];
@@ -344,6 +344,13 @@ module.exports = async (req, res) => {
       },
     };
     if (runId) payload.aps["content-state"].run_id = runId;
+    // The open permission ask's id (`permission` cards only), for Allow / Deny
+    // on the Lock Screen; pinned to relay_client.ACTIVITY_ACTION_KEYS. An
+    // out-of-shape id is dropped, never a reason to refuse the card.
+    const requestId = body.request_id === undefined ? "" : String(body.request_id);
+    if (kind === "permission" && requestId && ID_SHAPE.test(requestId)) {
+      payload.aps["content-state"].request_id = requestId;
+    }
     if (event === "end") payload.aps["dismissal-date"] = timestamp;
     for (const key of FLEET_INT_KEYS) {
       if (body[key] === undefined) continue;
@@ -419,6 +426,24 @@ module.exports = async (req, res) => {
       payload.act = act;
       payload.session_id = sid;
       if (act === "permission") payload.request_id = rid;
+      if (act === "question") {
+        // Reply with a typed line, and "Option 1".."Option N" where the agent
+        // offered named choices: a count, never the words.
+        payload.aps.category = "bob.question";
+        if (body.choices !== undefined || body.offer !== undefined) {
+          // The count and the offer's opaque stamp come together: the Mac
+          // refuses an Option press that cannot name the offer it answered.
+          if (!Number.isInteger(body.choices) || body.choices < 1 || body.choices > 3
+              || typeof body.offer !== "string" || !ID_SHAPE.test(body.offer)) {
+            return answer(res, 400, "bad act");
+          }
+          payload.aps.category = "bob.question.c" + body.choices;
+          payload.choices = body.choices;
+          payload.offer = body.offer;
+        }
+      } else if (body.choices !== undefined || body.offer !== undefined) {
+        return answer(res, 400, "bad act");  // choices ride only with question
+      }
     }
   }
   }

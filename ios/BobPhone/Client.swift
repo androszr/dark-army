@@ -3580,6 +3580,15 @@ final class PhoneClient: ObservableObject {
     /// bars follow. Identity is `Cast.character(for:)` — the app's one table
     /// — because the widget target compiles no cast list and must not grow a
     /// fourth copy of the roster.
+    /// The top Needs-you item for the tile's buttons: the Live Activity's own
+    /// subject rule, so the card and the tile always offer the same thing.
+    /// Ids only; nil when nobody waits.
+    private func widgetTop() -> FleetSummary.Top? {
+        guard let subject = NeedsYouActivityRule.subject(from: snapshot) else { return nil }
+        return FleetSummary.Top(kind: subject.kind, sessionId: subject.sessionId,
+                                requestId: subject.requestId)
+    }
+
     private func widgetFaces() -> [FleetSummary.Face] {
         func faces(_ agents: [Agent], doing: String,
                    bucket: String) -> [FleetSummary.Face] {
@@ -3675,14 +3684,16 @@ final class PhoneClient: ObservableObject {
             generatedAt: Date().timeIntervalSince1970,
             dimAfter: BackgroundRefresh.dimAfterSeconds,
             bars: bars,
-            faces: widgetFaces())
+            faces: widgetFaces(),
+            top: widgetTop())
         let writeError = summary.store()
         let report = writeError.isEmpty
             ? "ok \(Int(summary.generatedAt))" : writeError
         if clock.widgetWriteReport != report { clock.widgetWriteReport = report }
         loadReloadSlots()
-        let changed = lastReloadFigures.map { $0.figures != summary.figures }
-            ?? true
+        let changed = lastReloadFigures.map {
+            $0.figures != summary.figures || $0.actionTop != summary.actionTop
+        } ?? true
         let since = Date().timeIntervalSince(lastWidgetReload)
         let due = changed ? Self.reloadMinSeconds
                           : Self.reloadFreshnessSeconds
@@ -3703,6 +3714,10 @@ final class PhoneClient: ObservableObject {
         }
         recordReload(of: summary)
         WidgetCenter.shared.reloadTimelines(ofKind: "BobFleetTile")
+        // The Control Center "Needs you" button shows the same count.
+        if #available(iOS 18.0, *) {
+            ControlCenter.shared.reloadControls(ofKind: FleetLinks.needsYouControlKind)
+        }
     }
 
     /// The last reload's note and time, read once per process from

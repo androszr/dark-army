@@ -93,6 +93,16 @@ FIGURE_KEYS = ("cost_usd", "tokens_k", "cost_usd_hour", "tokens_k_hour")
 #: then the figures.
 STATE_KEYS = FACE_KEYS + COUNT_KEYS + FIGURE_KEYS
 
+#: The one optional extra a card may carry beyond `STATE_KEYS`: the open
+#: permission ask's `request_id`, so Allow / Deny on the Lock Screen aims at
+#: the ask the card drew (`docs/phone-contract.md`, *Buttons without opening
+#: the app*). Present only on a `permission` card whose ask the phone can
+#: answer; absent otherwise, never empty. An opaque id, never the ask's
+#: words. A relay that does not know the key drops it and the card simply
+#: draws no Allow / Deny. `relay_client.ACTIVITY_ACTION_KEYS` and `push.js`
+#: restate it.
+ACTION_KEYS = ("request_id",)
+
 #: Which card a phone draws. 1 is the face-only card (an older phone, and
 #: the default for an entry that never said); 2 is the fleet card.
 SHAPES = (1, 2)
@@ -169,6 +179,9 @@ def fleet_state(counts, figures, face) -> dict:
         "needs_you": _as_int(counts.get("attention")),
         "standing_by": _as_int(counts.get("idle")),
     }
+    request_id = str(base.get("request_id") or "")
+    if request_id and state["kind"] == "permission":
+        state["request_id"] = request_id
     # `FIGURE_KEYS` order, so the wire order is the contract's.
     for key in FIGURE_KEYS:
         value = figures.get(key)
@@ -182,6 +195,15 @@ def fleet_state(counts, figures, face) -> dict:
         elif isinstance(value, int):
             state[key] = value
     return state
+
+
+def _answerable_request_id(prompt) -> str:
+    """The open prompt's request id, or ``""`` where the phone cannot
+    answer it (the alert policy's `answerable`) or it names none."""
+    if not isinstance(prompt, dict) or not prompt.get("answerable", True):
+        return ""
+    request_id = str(prompt.get("request_id") or "")
+    return request_id if _ID_SHAPE.match(request_id) else ""
 
 
 def _has_question(row: dict) -> bool:
@@ -370,14 +392,19 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
                 idle = 0.0
             nickname = str(row.get("nickname") or "")
             name = str(row.get("name") or "")
-            candidates.append((KINDS.index(kind), title_key(nickname or name or sid), sid, {
+            item = {
                 "session_id": sid,
                 "nickname": nickname,
                 "name": name,
                 "kind": kind,
                 "idle_seconds": idle,
                 "quiet_since": _finite_stamp(row.get("quiet_since")),
-            }))
+            }
+            if kind == "permission":
+                request_id = _answerable_request_id(prompts.get(sid))
+                if request_id:
+                    item["request_id"] = request_id
+            candidates.append((KINDS.index(kind), title_key(nickname or name or sid), sid, item))
     for run in picks_runs:
         bound = str(run.get("session_id") or "")
         if bound in held:
@@ -490,6 +517,8 @@ def _finite_stamp(value) -> float:
 
 
 _DIGITS = re.compile(r"(\d+)")
+#: `relay_client.PUSH_ID_SHAPE`.
+_ID_SHAPE = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
 
 
 def title_key(title: str) -> tuple:
@@ -535,7 +564,7 @@ def content_state(subject: dict, work: str, now: float) -> dict:
         since = int(round(stamp))
     else:
         since = int(round(max(0.0, float(now) - max(0.0, idle))))
-    return {
+    state = {
         "nickname": nickname,
         # An unbound run has no session: `cast.character_for("", "")`
         # answers a stranger's face, so it draws an initial instead.
@@ -546,6 +575,10 @@ def content_state(subject: dict, work: str, now: float) -> dict:
         "session_id": sid,
         "run_id": str(subject.get("run_id") or ""),
     }
+    request_id = str(subject.get("request_id") or "")
+    if kind == "permission" and request_id:
+        state["request_id"] = request_id
+    return state
 
 
 def same(a: dict | None, b: dict | None) -> bool:
@@ -560,7 +593,7 @@ def same(a: dict | None, b: dict | None) -> bool:
     """
     if not a or not b:
         return (not a) and (not b)
-    for key in STATE_KEYS:
+    for key in STATE_KEYS + ACTION_KEYS:
         if key == "since":
             continue
         if a.get(key) != b.get(key):
@@ -584,7 +617,7 @@ def figures_only_change(a: dict | None, b: dict | None) -> bool:
     if same(a, b):
         return False
     figures = set(FIGURE_KEYS)
-    for key in STATE_KEYS:
+    for key in STATE_KEYS + ACTION_KEYS:
         if key == "since" or key in figures:
             continue
         if a.get(key) != b.get(key):
@@ -593,7 +626,7 @@ def figures_only_change(a: dict | None, b: dict | None) -> bool:
 
 
 __all__ = ["KINDS", "LIVE_BUCKETS", "FACE_KEYS", "COUNT_KEYS", "FIGURE_KEYS",
-           "STATE_KEYS", "SHAPES", "SINCE_TOLERANCE_SECONDS",
+           "STATE_KEYS", "ACTION_KEYS", "SHAPES", "SINCE_TOLERANCE_SECONDS",
            "listed_sessions", "shown_sessions", "waiters", "subject", "carded_sessions", "content_state", "same",
            "title_key", "is_up", "empty_face", "fleet_state",
            "figures_only_change"]

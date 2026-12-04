@@ -78,6 +78,7 @@ from `Contents/MacOS`. The menu bar *is* the bundle.
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
@@ -288,6 +289,19 @@ def offered_reply(entry: dict) -> bool:
     """
     options = entry.get("reply_options")
     return isinstance(options, list) and bool(options) and marker_current(entry)
+
+
+def offer_stamp(entry: dict) -> str:
+    """An opaque 12-hex stamp of the offer a row shows now: its option words
+    and the marker's clock. A banner's "Option N" carries it back, and the Mac
+    refuses the press when the stamp it computes today differs, so an old
+    banner never picks from a newer offer. `""` when nothing is offered. Pure."""
+    options = entry.get("reply_options")
+    if not offered_reply(entry):
+        return ""
+    words = "\x1f".join(str(o) for o in options if str(o).strip())
+    seed = f"{words}\x1e{entry.get('marker_at') or ''}\x1e{entry.get('prompt_at') or ''}"
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
 
 
 def _kind(entry: dict, card: Optional[dict], rule: str) -> str:

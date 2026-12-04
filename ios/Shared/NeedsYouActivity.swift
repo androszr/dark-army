@@ -6,9 +6,11 @@ import Foundation
 /// Compiled into the app, the widget extension and the widget tests.
 ///
 /// Foundation + ActivityKit only. The content state is the closed set of
-/// at most fifteen keys `push.js` writes into `aps.content-state` — the
+/// at most sixteen keys `push.js` writes into `aps.content-state` — the
 /// six face keys `nickname`, `slug`, `kind`, `work`, `since`, `session_id`,
-/// the optional `run_id` (a review run waiting on picks), the relay's own
+/// the optional `run_id` (a review run waiting on picks), the optional
+/// `request_id` (a permission card's open ask, for the Allow / Deny buttons
+/// — an opaque id, never the ask's words), the relay's own
 /// send time `updated_at`, plus the seven optional fleet fields — spelled as the Mac spells them,
 /// and decoded tolerantly: a missing key takes its default, so a Mac one
 /// field ahead or behind never leaves the Lock Screen blank. A missing
@@ -43,6 +45,11 @@ struct NeedsYouAttributes: ActivityAttributes {
         /// no bound agent has no `sessionId`; this id alone then gives the
         /// card a face row (the project's initial).
         var runId: String = ""
+        /// The open permission ask the card drew (`permission` only), the id
+        /// Allow / Deny on the card aims its verdict at. Empty on every
+        /// other card, and on a card from a relay that predates the key —
+        /// which then draws no Allow / Deny. Opaque; never the ask's words.
+        var requestId: String = ""
         /// The strip's three counts. Nil when the mailbox dropped them —
         /// drawn as a dash, never as zero.
         var working: Int?
@@ -66,6 +73,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             case nickname, slug, kind, work, since
             case sessionId = "session_id"
             case runId = "run_id"
+            case requestId = "request_id"
             case working = "working"
             case needsYou = "needs_you"
             case standingBy = "standing_by"
@@ -78,7 +86,7 @@ struct NeedsYouAttributes: ActivityAttributes {
 
         init(nickname: String = "", slug: String = "", kind: String = "attention",
              work: String = "", since: Double = 0, sessionId: String = "",
-             runId: String = "",
+             runId: String = "", requestId: String = "",
              working: Int? = nil, needsYou: Int? = nil, standingBy: Int? = nil,
              costUsd: Double? = nil, tokensK: Int? = nil,
              costUsdHour: Double? = nil, tokensKHour: Int? = nil,
@@ -90,6 +98,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             self.since = since
             self.sessionId = sessionId
             self.runId = runId
+            self.requestId = requestId
             self.working = working
             self.needsYou = needsYou
             self.standingBy = standingBy
@@ -116,6 +125,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             }
             sessionId = (try? c.decodeIfPresent(String.self, forKey: .sessionId)) ?? ""
             runId = (try? c.decodeIfPresent(String.self, forKey: .runId)) ?? ""
+            requestId = (try? c.decodeIfPresent(String.self, forKey: .requestId)) ?? ""
             working = (try? c.decodeIfPresent(Int.self, forKey: .working)) ?? nil
             needsYou = (try? c.decodeIfPresent(Int.self, forKey: .needsYou)) ?? nil
             standingBy = (try? c.decodeIfPresent(Int.self, forKey: .standingBy)) ?? nil
@@ -153,6 +163,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             try c.encode(since, forKey: .since)
             try c.encode(sessionId, forKey: .sessionId)
             if !runId.isEmpty { try c.encode(runId, forKey: .runId) }
+            if !requestId.isEmpty { try c.encode(requestId, forKey: .requestId) }
             try c.encodeIfPresent(working, forKey: .working)
             try c.encodeIfPresent(needsYou, forKey: .needsYou)
             try c.encodeIfPresent(standingBy, forKey: .standingBy)

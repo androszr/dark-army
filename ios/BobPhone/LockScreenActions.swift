@@ -11,6 +11,10 @@ import UserNotifications
 /// `PhoneClient.lockScreenWrite` — `permission_verdict` for Allow / Deny,
 /// `dismiss` for Acknowledge, the verbs the app posts — and the Mac
 /// re-checks the pairing, the lease and the verb as it does for any press.
+/// A question buzz (`act: "question"`) carries **Reply** (a text field)
+/// and, when the agent offered named choices, a `choices` count that draws
+/// **Option 1..3**: each is one `reply` write, the Reply's typed line or the
+/// option's number, which the Mac resolves against the agent's current offer.
 /// A picks buzz also carries **Open review**, a `.foreground` button that
 /// writes nothing: it asks for the unlock, opens the app and hands the run's
 /// short id to `PhoneRouter.openReview` (`opens`), on every paired phone.
@@ -22,6 +26,13 @@ enum LockScreenActions {
     static let allow = "bob.allow"
     static let deny = "bob.deny"
     static let acknowledge = "bob.acknowledge.press"
+    static let questionCategory = "bob.question"
+    static let replyText = "bob.question.reply"
+    static let optionPrefix = "bob.question.option."
+    /// The longest line a banner reply writes: `BobDaemon.MAX_REPLY_CHARS`.
+    static let replyMaxChars = 2000
+    /// `relay_client.PUSH_CHOICES_MAX`.
+    static let choicesMax = 3
     static let reviewCategory = "bob.review"
     static let openReview = "bob.review.open"
 
@@ -45,18 +56,42 @@ enum LockScreenActions {
         let ack = UNNotificationCategory(
             identifier: acknowledgeCategory, actions: [ackAction],
             intentIdentifiers: [], options: [])
+        // A question the agent asked: type a reply or tap a numbered choice
+        // (the words never ride the buzz; the Mac resolves the number against
+        // the agent's current offer when the press lands), or acknowledge.
+        let replyAction = UNTextInputNotificationAction(
+            identifier: replyText, title: "Reply",
+            options: [.authenticationRequired],
+            textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
+        var questions = [UNNotificationCategory(
+            identifier: questionCategory, actions: [replyAction, ackAction],
+            intentIdentifiers: [], options: [])]
+        for count in 1...choicesMax {
+            let options = (1...count).map {
+                UNNotificationAction(identifier: optionPrefix + String($0),
+                                     title: "Option \($0)",
+                                     options: [.authenticationRequired])
+            }
+            questions.append(UNNotificationCategory(
+                identifier: "\(questionCategory).c\(count)",
+                actions: options + [replyAction, ackAction],
+                intentIdentifiers: [], options: []))
+        }
         let openAction = UNNotificationAction(
             identifier: openReview, title: "Open review",
             options: [.foreground, .authenticationRequired])
         let review = UNNotificationCategory(
             identifier: reviewCategory, actions: [openAction],
             intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([permission, ack, review])
+        UNUserNotificationCenter.current().setNotificationCategories(Set([permission, ack, review] + questions))
     }
 
     /// The one write a button means, or nil for a tap on the banner body
     /// or a payload that does not carry what the button needs. Pure.
-    static func press(actionIdentifier: String, userInfo: [AnyHashable: Any]) -> Press? {
+    /// `text` is what the person typed into a Reply button (empty for the
+    /// others); it is passed in so this stays pure.
+    static func press(actionIdentifier: String, userInfo: [AnyHashable: Any],
+                      text: String = "") -> Press? {
         let act = userInfo["act"] as? String ?? ""
         let session = userInfo["session_id"] as? String ?? ""
         let request = userInfo["request_id"] as? String ?? ""
@@ -68,8 +103,25 @@ enum LockScreenActions {
                          fields: ["request_id": request,
                                   "behavior": actionIdentifier == allow ? "allow" : "deny"])
         case acknowledge:
-            guard act == "acknowledge" else { return nil }
+            guard act == "acknowledge" || act == "question" else { return nil }
             return Press(action: PhoneActions.dismiss, fields: ["session_id": session])
+        case replyText:
+            guard act == "question" else { return nil }
+            let line = String(text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(replyMaxChars))
+            guard !line.isEmpty else { return nil }
+            return Press(action: PhoneActions.reply,
+                         fields: ["session_id": session, "text": line])
+        case _ where actionIdentifier.hasPrefix(optionPrefix):
+            guard act == "question",
+                  let n = Int(actionIdentifier.dropFirst(optionPrefix.count)),
+                  let count = (userInfo["choices"] as? NSNumber)?.intValue,
+                  (1...choicesMax).contains(count), (1...count).contains(n),
+                  let offer = userInfo["offer"] as? String, idOK(offer)
+            else { return nil }
+            return Press(action: PhoneActions.reply,
+                         fields: ["session_id": session, "option": String(n),
+                                  "choices": String(count), "offer": offer])
         default:
             return nil
         }
@@ -93,11 +145,15 @@ enum LockScreenActions {
         }
     }
 
-    @MainActor
-    static func perform(_ press: Press) async {
+    /// True when the Mac took the write. A `reply` carries a one-time
+    /// `command_token` minted here, so a walk that retries another host or
+    /// the relay after a timeout the Mac had already answered is the same
+    /// press to the Mac's receipt ledger, never a second line typed.
+    @MainActor @discardableResult
+    static func perform(_ press: Press) async -> Bool {
         let pairing = PairingStore()
         pairing.load()
-        guard let record = pairing.record else { return }
+        guard let record = pairing.record else { return false }
         let client = PhoneClient()
         client.onPromote = { host in pairing.promote(host: host) }
         client.onCounters = { token, send, recv in
@@ -108,7 +164,11 @@ enum LockScreenActions {
             pairing.persistHomeCounters(token: token, send: send, recv: recv)
         }
         client.storedHomeCounters = { pairing.storedHomeCounters() }
-        _ = await client.lockScreenWrite(record: record, action: press.action,
-                                         fields: press.fields)
+        var fields = press.fields
+        if press.action == PhoneActions.reply, fields["command_token"] == nil {
+            fields["command_token"] = UUID().uuidString
+        }
+        return await client.lockScreenWrite(record: record, action: press.action,
+                                            fields: fields)
     }
 }

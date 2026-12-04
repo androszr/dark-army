@@ -53,6 +53,7 @@ struct NeedsYouActivityWidget: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 2) {
+                        if let row = context.state.buttonRow(stale: context.isStale) { row }
                         FleetFiguresLine(state: context.state, stale: context.isStale)
                         if !context.state.work.isEmpty {
                             Text(context.state.work)
@@ -117,8 +118,14 @@ struct NeedsYouLockScreenView: View {
                 }
             }
             FleetCountsRow(state: state, stale: stale, inline: true)
-            FleetRule()
-            FleetFiguresLine(state: state, stale: stale)
+            if let row = state.buttonRow(stale: stale) {
+                // Allow / Deny or Acknowledge, in the figures' place: the
+                // card stays under the system's height.
+                row
+            } else {
+                FleetRule()
+                FleetFiguresLine(state: state, stale: stale)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18)

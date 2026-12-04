@@ -37,6 +37,8 @@ struct NeedsYouView: View {
     @State private var verdictInPlay: [String: String] = [:]
     /// The `>` line's words (`ListSearch`), over the rows already held.
     @State private var query = ""
+    /// Quick decisions is pushed on this tab's stack.
+    @State private var quickOpen = false
 
     private var snapshot: Snapshot { client.snapshot }
     /// The groups drawn: the projected list, cut by the search line to the
@@ -71,6 +73,7 @@ struct NeedsYouView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
+            quickDecisionsRow
             dismissAllRow
             if !snapshot.decisionItems.isEmpty {
                 ListSearchLine(query: $query, label: "Search Needs you",
@@ -113,6 +116,9 @@ struct NeedsYouView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
         .tint(Theme.phosphor)
+        .navigationDestination(isPresented: $quickOpen) {
+            QuickDecisionsView(client: client)
+        }
         .refreshable { await client.refreshNow() }
         // Leaving the tab ends the search, so a return shows the whole list.
         .onDisappear { query = "" }
@@ -171,6 +177,42 @@ struct NeedsYouView: View {
                 action: verb.action, fields: verb.fields(session: item.sessionId),
                 scope: scope(item))
             notes[item.id] = result.ok ? "" : result.detail
+        }
+    }
+
+    /// The way into Quick decisions: one 44pt line, drawn only while there is
+    /// something to walk (`QuickDecisions.items`). It opens a screen pushed on
+    /// this tab's own stack.
+    @ViewBuilder
+    private var quickDecisionsRow: some View {
+        let count = QuickDecisions.items(
+            board: snapshot.board,
+            needsYouIds: Set(snapshot.decisionItems.compactMap {
+                $0.cardId.isEmpty ? nil : $0.cardId })).count
+        if count > 0 {
+            DecryptButton { quickOpen = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "rectangle.stack")
+                        .accessibilityHidden(true)
+                    Text(QuickDecisions.entryLine(count: count))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .accessibilityHidden(true)
+                }
+                .font(Theme.mono(13, weight: .medium))
+                .foregroundStyle(Theme.phosphor)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+            .accessibilityLabel("Quick decisions, \(count) waiting")
+            .accessibilityHint("Walks finished and planned cards one at a time")
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Theme.bg)
         }
     }
 

@@ -132,7 +132,14 @@ PUSH_NEED_CHARS = 120
 #: `card_id` a single-alert buzz carries on every device so the phone can
 #: open the card or agent from the picture it holds; a value out of shape
 #: is dropped silently (`work`'s rule), never a refusal.
-PUSH_ACTS = ("permission", "acknowledge", "review")
+PUSH_ACTS = ("permission", "acknowledge", "review", "question")
+#: A `question` buzz may name how many named choices the agent offered, so
+#: the banner draws "Option 1".."Option N" - a count, never the words.
+PUSH_CHOICES_MAX = 3
+#: How long a relay's "bad act" answer to `question` is remembered: an old
+#: relay is redeployed rarely, so the buzz goes out as `acknowledge` first
+#: for this long rather than posting twice every time.
+PUSH_QUESTION_REFUSED_SECONDS = 3600.0
 PUSH_ID_SHAPE = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
 #: The live card's leg (`push_activity`): the kind words a card may wear —
 #: `live_activity.KINDS`, restated here because this file writes the wire and
@@ -148,6 +155,12 @@ ACTIVITY_OUTCOMES = ("landed", "refused", "dead", "unreachable", "skipped")
 #: `live_activity.COUNT_KEYS + FIGURE_KEYS` by `test_phone_buzz_kinds.py`.
 ACTIVITY_FLEET_KEYS = ("working", "needs_you", "standing_by", "cost_usd", "tokens_k",
                        "cost_usd_hour", "tokens_k_hour")
+#: The live card's one action key: the open permission ask's id, for Allow /
+#: Deny on the Lock Screen. Pinned equal to `live_activity.ACTION_KEYS` by
+#: `test_phone_buzz_kinds.py`. A relay that predates it ignores the key (it
+#: builds the state from the keys it knows), so the card updates and draws
+#: no Allow / Deny.
+ACTIVITY_ACTION_KEYS = ("request_id",)
 #: A count or a token figure above this is clamped, not sent raw.
 _FLEET_INT_MAX = 999999
 #: The mailbox's own word for "this route is not wired up yet" — answered
@@ -321,6 +334,9 @@ class RelayConnector:
         #: One informational line per connector run about a mailbox whose
         #: push route is not deployed yet. Not an outage, so not a failure.
         self._push_route_missing_said = False
+        #: Monotonic moment until which a relay that answered "bad act" to
+        #: `question` is believed to still be old (`push_alert`).
+        self._push_question_until = 0.0
         #: One line per run when a landed fleet update's reply lacks
         #: `shape=2` — the mailbox dropped the five fields. Not an outage.
         self._activity_shape_said = False
@@ -371,6 +387,7 @@ class RelayConnector:
         self._push_health = {}
         self._activity_health = {}
         self._push_route_missing_said = False
+        self._push_question_until = 0.0
         self._activity_shape_said = False
         logger.info("relay connector stopped")
 
@@ -738,6 +755,16 @@ class RelayConnector:
                 fields["act"] = act
                 if act == "permission":
                     fields["request_id"] = rid
+                if act == "question":
+                    choices = (body or {}).get("choices")
+                    stamp = str((body or {}).get("offer") or "")
+                    if (type(choices) is int and 1 <= choices <= PUSH_CHOICES_MAX
+                            and PUSH_ID_SHAPE.match(stamp)):
+                        fields["choices"] = choices
+                        fields["offer"] = stamp
+        if (fields.get("act") == "question"
+                and time.monotonic() < getattr(self, "_push_question_until", 0.0)):
+            self._downgrade_question(fields)
         from .decision_store import uuid_ok
         if type((body or {}).get("destination_version")) is int and body["destination_version"] == 1 and uuid_ok(body.get("receipt_id")):
             fields.update(destination_version=1, receipt_id=body["receipt_id"])
@@ -754,6 +781,17 @@ class RelayConnector:
         try:
             status, reply = await self._http("POST", post, payload,
                                              headers=headers)
+            if (status == 400 and fields.get("act") == "question"
+                    and b"bad act" in (reply or b"").lower()):
+                # A relay deployed before `question` existed: remember it,
+                # and send the same buzz as a plain Acknowledge so it is
+                # never lost.
+                self._push_question_until = (
+                    time.monotonic() + PUSH_QUESTION_REFUSED_SECONDS)
+                self._downgrade_question(fields)
+                payload = json.dumps(fields).encode("utf-8")
+                status, reply = await self._http("POST", post, payload,
+                                                 headers=headers)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -878,6 +916,11 @@ class RelayConnector:
         run_id = str(body.get("run_id") or "")
         if PUSH_ID_SHAPE.match(run_id):
             fields["run_id"] = run_id
+        # A permission card's open ask (`ACTIVITY_ACTION_KEYS`): same shape,
+        # only on a `permission` card, so no other card's wire changes.
+        request_id = str(body.get("request_id") or "")
+        if kind == "permission" and PUSH_ID_SHAPE.match(request_id):
+            fields["request_id"] = request_id
         for field in ("working", "needs_you", "standing_by", "tokens_k",
                       "tokens_k_hour"):
             if field not in body:
@@ -947,6 +990,13 @@ class RelayConnector:
         if 400 <= status < 500:
             return "refused"
         return "unreachable"
+
+    @staticmethod
+    def _downgrade_question(fields: dict) -> None:
+        """A `question` buzz the relay cannot name, as the old Acknowledge."""
+        fields["act"] = "acknowledge"
+        fields.pop("choices", None)
+        fields.pop("offer", None)
 
     @staticmethod
     def _push_route_missing(status: int, body: bytes) -> bool:

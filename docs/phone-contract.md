@@ -1509,7 +1509,26 @@ every paired phone, switch or not: it is `.foreground` +
 `.authenticationRequired`, writes nothing, and `LockScreenActions.opens`
 hands the run id (`run_id`, `idOK`) to `PhoneRouter.openReview`; the body tap
 is unchanged. The app's Needs you row offers the same two verbs, with the arm
-in place of the unlock. Pinned by `test_lock_screen_actions.py`.
+in place of the unlock. **A question the agent asked rides `act: "question"`**
+(category `bob.question`) when its session can take a typed line: **Reply**, a
+text field (`UNTextInputNotificationAction`, `.authenticationRequired`), and
+Acknowledge. When the agent offered named choices the buzz also carries
+`choices` 1..3 (`bob.question.c1`..`c3`) and the banner draws **Option 1..N**
+beside Reply. Each press is one `reply` write through `lockScreenWrite`: the
+typed text (trimmed, clamped to 2000, empty writes nothing), or `option` +
+`choices` + `offer` (the buzz's stamp; a press without it builds no write) —
+the number, never the words, and the Option buttons say only "Option N" (the
+body is the question). The Mac resolves the number when the press lands
+(`BobDaemon.reply_option_text`, in `api_server`'s `reply`) and **fails closed**:
+it refuses in words unless `offer` equals the stamp it computes from the
+session's current offer and the offer's length equals `choices`, so an old
+banner never picks from a newer offer. A banner `reply` carries a one-time
+`command_token` (`LockScreenActions.perform`), so a walk that retries another
+host or the relay is deduped by the Mac's receipt ledger and typed once; `reply` is on `LAN_ACTIONS` and
+`REMOTE_ACTIONS` already and no list widened. A relay that predates the act
+is handled on the Mac (`docs/transport-contract.md`). `LockScreenActions
+.press` takes the typed text as a parameter. Pinned by
+`test_lock_screen_actions.py` and `NotificationRoutingTests`.
 
 **The banner's three lines are iOS's own rendering of the `aps` dict the
 mailbox built, and the phone reads none of them.** Top to bottom: who and
@@ -2050,6 +2069,70 @@ draws a dash, a missing cost draws "cost unknown". The cost text is
 `.privacySensitive()`, so the person's Lock Screen privacy setting can
 hide it; the counts are not.
 
+## Buttons without opening the app: Live Activity, widget, controls
+
+The banner's Allow, Deny and Acknowledge (*Allow, Deny and Acknowledge on
+the banner*) are also drawn on three more surfaces, so a person answers
+from the Lock Screen without opening Dark Army. Which button a subject
+offers is one pure rule, `NeedsYouButtons.offered(kind:sessionId:requestId:)`
+(`ios/Shared/WriteIntents.swift`), the Mac's `_compose_push_act` restated:
+a `permission` card with its ask's id offers **Allow** and **Deny**
+(`permission_verdict`; a permission ask is never acknowledged); a `question`
+or `attention` card with a session offers **Acknowledge** (`dismiss`);
+a review run, a card with no session, an unknown kind word and a permission
+card with no ask id offer nothing.
+
+- **The live card carries the ask's id.** One optional key joins the closed
+  set: `request_id`, on a `permission` card whose ask the phone can answer
+  (the alert policy's `answerable`), in the relay's id shape, and never the
+  ask's words (`live_activity.ACTION_KEYS`, `relay_client.ACTIVITY_ACTION_KEYS`,
+  `push.js`, `NeedsYouAttributes.ContentState.requestId`; the card is now at
+  most sixteen keys). A relay deployed before the key builds its state from
+  the keys it knows and drops it: the card still updates, and draws no Allow
+  or Deny. `live_activity.same` compares it, so a new ask on the same agent
+  is a new card. The phone's own card (`NeedsYouActivityRule.subject`) sets it
+  from the decision item under `PhoneInboxVerdict.offered`.
+- **The Lock Screen card and the expanded island** draw the row
+  (`NeedsYouButtonRow`) in the figures' place, so the card stays under the
+  160pt ceiling; a stale card draws none. **The Needs you tile** (the
+  medium size, `BobFleetTile`) draws the same row for `FleetSummary.top`,
+  the top item's kind and ids (`Top`, composed by `widgetTop()` from the
+  same `NeedsYouActivityRule.subject`, decoded tolerantly: an older note has
+  none and the tile draws no button); a dimmed tile draws none. The tile's
+  reload throttle watches `actionTop`, so a new ask is not held a minute
+  behind the counts.
+- **Every write is a `LiveActivityIntent`** (`AllowAskIntent`,
+  `DenyAskIntent`, `AcknowledgeAgentIntent`), which iOS runs **in the app's
+  process**, where the pairing lives: there is no shared Keychain group and
+  none is added. Each sets `authenticationPolicy = .requiresAuthentication`,
+  so the device unlock replaces the arm / confirm step — the trade the banner
+  made — and each makes exactly **one** write through
+  `IntentWrite.send` → `LockScreenActions.perform` →
+  `PhoneClient.lockScreenWrite`, after the banner's id-shape check. The write is also **fail-closed**: the
+  pairing's Keychain item opens after the first unlock even on a locked phone,
+  so `IntentWrite.send` sends nothing while
+  `UIApplication.isProtectedDataAvailable` is false, and the tile's top item
+  is dropped only when the write landed. The card's own `staleDate`
+  (`NeedsYouAttributes.staleAfter`, the Mac's `stale-date`) dims it, and the
+  row is not drawn on a stale card. The Mac
+  re-checks the pairing, the lease and the verb. The widget extension
+  compiles the intents but holds only an inert `IntentWrite` stand-in. After
+  a press the app drops the tile's top item and reloads the tile.
+- **Controls (iOS 18, `@available(iOS 18.0, *)`):** "Needs you" shows the
+  App Group note's count and "New card" opens the composer. Both only open
+  the app with `OpenURLIntent` (the system opens the URL, so the route holds
+  in whichever process runs the control) through the router — `bobphone://needs` and `bobphone://compose`
+  (`FleetLinks.needsYouURL`, `newCardURL`; `PhoneRouter.openComposer` brings
+  the Board tab forward and its root opens the composer once, behind the
+  Face-ID gate). The app reloads the count control with the tile. No
+  "pause everything" control: the phone has no such verb in `PhoneActions`.
+
+Pinned by `test_phone_buttons_without_opening.py` (the key at every end,
+every write intent demanding the unlock, the openers writing nothing),
+`WriteButtonsTests` and `IntentWriteTests`. What no test sees: the system
+running an intent from a locked phone, the unlock prompt and the Lock Screen
+rendering — checked on a device.
+
 ## The phone honours the text size you chose, with no ceiling
 
 **The phone honours the text size you chose, with no ceiling, and every
@@ -2201,3 +2284,49 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   narrows only what is drawn, never the ticks or the MERGE batch.
 - **Type floor.** `Theme.mono` and `Theme.prose` take `max(size, 11)` before
   Dynamic Type scales it, so the 10pt captions read at 11; still no ceiling.
+
+## Quick decisions walks Done and planned cards one at a time
+
+On 4 Dec 2026 the Needs you tab gained one 44pt line above its list,
+**Quick decisions · n**, drawn only while `n > 0`; it pushes
+`QuickDecisionsView` on that tab's own stack. `QuickDecisions.swift`
+(Foundation only, no request) holds the rules and
+`QuickDecisionsTests.swift` and `test_phone_quick_decisions.py` pin them.
+
+- **Which cards.** Done cards the Mac offers Review & merge on (or Fix where a
+  merge stopped), then planned Backlog cards waiting for START, each group in
+  the order the snapshot lists the board. Done reads `PhoneCardSwipe.primary`
+  with `CardMerge.reviewMergeOffered` / `fixOffered` and `merge_writable`;
+  Backlog needs a plan, is not a scout and passes `PhoneCardSwipe.canStart`,
+  the card screen's own Start gate. **Never a card that is already a Needs you
+  row** (`decisionItems`' card ids, or `needs_you`, `manual_check_due`, a start
+  ask), so nothing is asked twice.
+- **One at a time.** A page pager (swipe) with a counter, `3 of 7`, a **Skip**
+  that only moves to the next page and sends nothing (disabled on the last),
+  and **Open card**, which opens the card screen's sheet. An empty list says in
+  words that nothing is waiting. The list is live: a card that leaves it
+  (a press landed, the Mac moved it) keeps the person's place, clamped.
+- **The verb is the Board's own.** The page's one button wears the card's
+  primary verb and is **armed, then sent** in the card screen's `Arm` slots
+  (`.start`, `.reviewMerge`, `.mergeFix`) through `client.enqueue` under the
+  card's scope — the Board line button's action and fields exactly
+  (`board_dispatch` with `skip_plan_gate` on a planless non-scout,
+  `board_review_merge`, `board_merge_fix`), so receipts, marks, refusals and
+  the replay rules are the Board's. Backlog also offers **Approve this plan**
+  (`board_approve_plan`, one press as on the card screen) where
+  `plan_approval_supported`, the plan's digest is read and the card is not
+  approved at it. No new action, no new daemon endpoint.
+- **The digest** (`QuickDecisions.digest`) is built from what the card
+  already carries, every piece optional and tolerantly decoded: the finished
+  agent's labelled work report (`Agent.workReport` found by the card's
+  `session_id`: Asked, Changed, Verified, Unchecked with its reason), the files
+  line from `work_record`, the plan's own Risks section (`card` read), the
+  hand-check, the merge and review lines in the Mac's words, `run_figures`
+  and `run_health` through `RunFigures.line` and `RunHealthLine.text`. A
+  missing piece leaves its section out and blanks nothing. Unchecked, Risks,
+  Manual check and Merge and review are open by default; Changed and Verified
+  open when three lines or fewer; Asked, Cost and time fold, and the run's
+  health opens when the Mac marks it as needing a look. Every line wraps in
+  full; each fold header is 44pt.
+- The plan and the work record are read once when a page appears, by the two
+  existing sealed reads, never on the poll.
