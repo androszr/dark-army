@@ -988,7 +988,11 @@ up the tab is **immersive** (`CommTabRules.immersive`, 4 Dec 2026): the
 identity bar and its banners (`ImmersiveTerminalKey`, read by
 `PhoneTabRoot`), the terminal and helper strips and the view switch step
 aside, and the pane's header offers **Hide keyboard** while any keyboard is up
-(a tap on the grid brings it back). The **composer** is the column's foot only
+(a tap on the grid brings it back). A vertical swipe on the grid scrolls the agent's own
+screen: on the alternate screen with mouse tracking on, `TerminalSwipeScroll`
+turns finger travel (two lines per notch, at most six per move) into wheel
+notches sent like keys; on the normal screen SwiftTerm's scrollback scrolls as
+before. The **composer** is the column's foot only
 (`TextField(axis: .vertical)` at a `2...` minimum, `MicButton(id:
 "comm.ask")`, **Send** — `terminal_input`'s **text** route through
 `CommRules.line`; the Mac's refusals verbatim). A small switch above flips to
