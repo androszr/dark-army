@@ -828,3 +828,40 @@ def test_the_review_and_merge_fix_kinds_stamp_parse_and_read_as_sentences():
         == "Dark Army started this to fix the merge of Add the thing"
     # A kind nobody listed is still no stamp.
     assert origin.stamp("card-merge", "c1") == ""
+
+
+# --- an unstamped Mission Control terminal is still Mission Control ------
+#
+# The stamp rides the hook's environment; a Mission Control tab whose state
+# was rebuilt without it arrived bare and sat in Dark Army's project list
+# (and the phone's Fleet) as an ordinary agent named Mission Control.
+
+from dark_army_daemon import mission  # noqa: E402
+from dark_army_daemon.daemon import _origin_raw  # noqa: E402
+
+_ROOT = "/Users/someone/dark-army"
+
+
+def _bare(**kw):
+    row = {"provider": "claude", "cli_name": mission.NAME, "cwd": _ROOT}
+    row.update(kw)
+    return row
+
+
+def test_a_bare_mission_control_row_in_the_checkout_reads_as_mission():
+    assert origin.parse(_origin_raw("", _bare(), _ROOT))["by"] == "mission"
+
+
+def test_a_recorded_stamp_always_wins():
+    card = origin.stamp("card-start", "abc", "")
+    assert _origin_raw(card, _bare(), _ROOT) == card
+
+
+@pytest.mark.parametrize("row,root", [
+    (_bare(cli_name="dark-army-3f"), _ROOT),        # another name
+    (_bare(cwd="/Users/someone/other"), _ROOT),     # another folder
+    (_bare(provider="codex"), _ROOT),               # another harness
+    (_bare(), ""),                                  # no checkout known
+])
+def test_nothing_else_is_promoted_to_mission(row, root):
+    assert _origin_raw("", row, root) == ""

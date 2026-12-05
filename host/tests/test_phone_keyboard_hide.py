@@ -114,7 +114,7 @@ def test_typing_scrolls_the_answer_box_above_the_keyboard():
         "keyboardWillHideNotification", 1)[0]
     assert "guard !sheets.terminalPresented else { return }" in show, (
         "the terminal cover's keyboard must not move the sheet under it")
-    assert "typing: keyboardUp)" in text, (
+    assert "typing: keyboardUp," in text, (
         "the conversation is not told the keyboard is up")
     conv = _read(CONVERSATION)
     typing = conv.split(".onChange(of: typing) { _, up in", 1)[1].split(".onChange", 1)[0]

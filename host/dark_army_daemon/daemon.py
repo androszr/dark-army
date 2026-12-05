@@ -1433,6 +1433,28 @@ TRANSCRIPT_SCAN_INTERVAL = 900.0
 # utilisation is skipped and retried on the next tick.
 THEME_LIMIT_SKIP_PCT = 90.0
 
+def _origin_raw(raw, stub: dict, own_root: str) -> str:
+    """The row's origin stamp: the recorded one, else `mission` for an
+    unstamped Claude session Dark Army launched as Mission Control.
+
+    The stamp rides the hook's environment, so a Mission Control terminal
+    whose state was rebuilt without it (a restart, a resumed or re-bound
+    extra tab) arrives bare and would sit in Dark Army's project list as an
+    ordinary agent. Every Mission Control launch passes
+    `--name mission.NAME`, which `claude agents` reports back as
+    `cli_name`; that name, on a Claude row whose cwd is exactly Dark Army's
+    own checkout, is the launch's signature. A recorded stamp always wins,
+    and an empty `own_root` recovers nothing."""
+    text = str(raw or "")
+    if text:
+        return text
+    if (own_root and stub.get("provider", "claude") == "claude"
+            and str(stub.get("cli_name") or "").strip() == mission.NAME
+            and str(stub.get("cwd") or "").rstrip("/") == own_root.rstrip("/")):
+        return origin.stamp("mission")
+    return ""
+
+
 # Claude Code's default display name is the project directory plus two hex
 # characters — "shop-front-00", "demo-app-63", "t-f3". `claude agents --json`
 # reports it as `name`, indistinguishable by type from a real one.
@@ -9455,9 +9477,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # state first, then the tombstone's copy — is the same test the
             # origin line below uses, and it also spares the title helper a
             # call it would only have thrown away.
-            if origin.parse(
-                    (self._session_states.get(sid) or {}).get("origin")
-                    or stub.get("origin") or "").get("by") == "mission":
+            origin_raw = _origin_raw(
+                (self._session_states.get(sid) or {}).get("origin")
+                or stub.get("origin") or "", stub, own_root)
+            if origin.parse(origin_raw).get("by") == "mission":
                 name = mission.NAME
             else:
                 name = self._session_name(sid, stub, transcript, reg)
@@ -9500,9 +9523,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # tombstone's own copy (`_record_finished`). `_forget_session`
             # pops `_session_states`, so the second is what keeps a *Recently
             # finished* row answering the question its live row answered.
-            stamped = origin.parse(
-                (self._session_states.get(sid) or {}).get("origin")
-                or stub.get("origin") or "")
+            stamped = origin.parse(origin_raw)
             origin_title = ""
             if stamped:
                 origin_title = card_title_by_id.get(stamped["card_id"], "")

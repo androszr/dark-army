@@ -102,6 +102,8 @@
 		ABCDEF0A5E0000000000022 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCDEF0A5E0000000000021 /* ReviewView.swift */; };
 		ABCDEF0A5E0000000000032 /* ReviewRunView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCDEF0A5E0000000000031 /* ReviewRunView.swift */; };
 		C0FFEE0C0000000000000002 /* CommRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000001 /* CommRules.swift */; };
+		C0FFEE0C0000000000000006 /* CommChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000005 /* CommChat.swift */; };
+		C0FFEE0C0000000000000008 /* CommChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000007 /* CommChatView.swift */; };
 		C0FFEE5B0000000000000002 /* RebuildRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE5B0000000000000001 /* RebuildRules.swift */; };
 		C0FFEE5B0000000000000004 /* RebuildView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE5B0000000000000003 /* RebuildView.swift */; };
 		C0FFEE5B0000000000000008 /* RebuildRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE5B0000000000000007 /* RebuildRulesTests.swift */; };
@@ -343,6 +345,8 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		ABCDEF0A5E0000000000021 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
 		ABCDEF0A5E0000000000031 /* ReviewRunView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewRunView.swift; sourceTree = "<group>"; };
 		C0FFEE0C0000000000000001 /* CommRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommRules.swift; sourceTree = "<group>"; };
+		C0FFEE0C0000000000000005 /* CommChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommChat.swift; sourceTree = "<group>"; };
+		C0FFEE0C0000000000000007 /* CommChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommChatView.swift; sourceTree = "<group>"; };
 		C0FFEE5B0000000000000001 /* RebuildRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RebuildRules.swift; sourceTree = "<group>"; };
 		C0FFEE5B0000000000000003 /* RebuildView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RebuildView.swift; sourceTree = "<group>"; };
 		C0FFEE5B0000000000000007 /* RebuildRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/RebuildRulesTests.swift; sourceTree = SOURCE_ROOT; };
@@ -575,6 +579,8 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				ABCDEF0A5E0000000000021 /* ReviewView.swift */,
 				ABCDEF0A5E0000000000031 /* ReviewRunView.swift */,
 				C0FFEE0C0000000000000001 /* CommRules.swift */,
+				C0FFEE0C0000000000000005 /* CommChat.swift */,
+				C0FFEE0C0000000000000007 /* CommChatView.swift */,
 				C0FFEE5B0000000000000001 /* RebuildRules.swift */,
 				C0FFEE5B0000000000000003 /* RebuildView.swift */,
 				A11E09250000000000000001 /* Motion.swift */,
@@ -950,6 +956,8 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				ABCDEF0A5E0000000000022 /* ReviewView.swift in Sources */,
 				ABCDEF0A5E0000000000032 /* ReviewRunView.swift in Sources */,
 				C0FFEE0C0000000000000002 /* CommRules.swift in Sources */,
+				C0FFEE0C0000000000000006 /* CommChat.swift in Sources */,
+				C0FFEE0C0000000000000008 /* CommChatView.swift in Sources */,
 				C0FFEE5B0000000000000002 /* RebuildRules.swift in Sources */,
 				C0FFEE5B0000000000000004 /* RebuildView.swift in Sources */,
 				A11E09250000000000000002 /* Motion.swift in Sources */,

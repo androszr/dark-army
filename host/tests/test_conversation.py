@@ -947,9 +947,12 @@ FileHandle.standardOutput.write(data)
         capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     out = json.loads(ran.stdout)
+    # The chat is the Terminal tab (its stored word stays `Conversation`);
+    # the raw screen is no chip, and without a hosted terminal it falls back
+    # to the chat.
     assert out["chipsUnhosted"] == ["Main", "Conversation", "Details"]
-    assert out["chipsHosted"][-1] == "Terminal"
-    assert out["pane"] == "Details"
+    assert out["chipsHosted"] == ["Main", "Conversation", "Details"]
+    assert out["pane"] == "Conversation"
     tab_term = subprocess.run(
         [str(executable)],
         input=json.dumps({"hosted": True, "screen": "Terminal",

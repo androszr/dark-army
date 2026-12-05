@@ -302,17 +302,19 @@ def _code(text: str) -> str:
 
 
 def test_the_closed_tab_leads_with_one_open_button():
-    """Off or ended, one Open leads the column, before the reply, and the
-    old second press is gone."""
+    """Off or ended, one Open leads the tab in place of the chat, and the old
+    second press is gone."""
     raw = COMM_VIEW.read_text()
     assert "Try again" not in raw
     code = _code(raw)
     assert code.count('Text("Open Mission Control")') == 1
-    body = code[code.index("var body: some View"):code.index("static let olderMacSentence")]
-    gate = body.index("CommRules.showsOpen")
-    label = body.index('Text("Open Mission Control")')
-    reply_at = body.index("\n                    reply\n")
-    assert gate < label < reply_at
+    content = code[code.index("private var missionContent"):code.index("private var header")]
+    gate = content.index("CommRules.showsOpen(status: status)")
+    closed = content.index("closed")
+    chat = content.index("CommChatView(")
+    assert gate < closed < chat
+    view = code[code.index("private var closed"):code.index("static let olderMacSentence")]
+    assert 'Text("Open Mission Control")' in view
     controls = code[code.index("private var controls"):code.index("private func openIfNeeded")]
     assert 'Text("Open Mission Control")' not in controls
 
@@ -320,23 +322,25 @@ def test_the_closed_tab_leads_with_one_open_button():
 def test_the_comm_view_clips_nothing_and_caps_no_text_size():
     code = _code(COMM_VIEW.read_text())
     caps = [m for m in re.findall(r"\.lineLimit\([^)]*\)", code)]
-    # A minimum that grows, never a cap: pinned under the terminal it is two
-    # lines, not the Board composer's five.
-    assert caps == [".lineLimit(2...)"], caps
-    assert ".dynamicTypeSize(" not in code
-    assert "ProgressView" not in code
-    assert ".fixedSize(horizontal: false, vertical: true)" in code
-    assert ".textSelection(.enabled)" in code
-    assert "MarkdownText(source: text, base: 13, mono: true)" in code
+    # A minimum that grows, never a cap: a messaging field starts one line high.
+    assert caps == [".lineLimit(1...)"], caps
+    chat = _code((COMM_VIEW.parent / "CommChatView.swift").read_text())
+    for text in (code, chat):
+        assert ".dynamicTypeSize(" not in text
+        assert "ProgressView" not in text
+        assert ".fixedSize(horizontal: false, vertical: true)" in text
+    assert ".textSelection(.enabled)" in chat
+    assert "MarkdownText(source: bubble.text, base: 13, mono: true)" in chat
 
 
 def test_every_glyph_in_the_comm_view_is_a_labelled_button():
-    lines = COMM_VIEW.read_text().splitlines()
-    for i, line in enumerate(lines):
-        if "Image(systemName:" not in line:
-            continue
-        window = "\n".join(lines[i:i + 15])
-        assert ".accessibilityLabel(" in window or ".accessibilityHidden(true)" in window, i + 1
+    for path in (COMM_VIEW, COMM_VIEW.parent / "CommChatView.swift"):
+        lines = path.read_text().splitlines()
+        for i, line in enumerate(lines):
+            if "Image(systemName:" not in line:
+                continue
+            window = "\n".join(lines[i:i + 15])
+            assert ".accessibilityLabel(" in window or ".accessibilityHidden(true)" in window, i + 1
 
 
 def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
@@ -345,12 +349,9 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     assert "PhoneActions.missionEnd" in code
     assert "PhoneActions.terminalInput" in code
     assert '"text": line' in code and '"bytes"' not in code
-    # The tab watches the terminal showing: main, or an extra terminal tab.
-    assert "client.watchTerminal(activeSessionId)" in code
+    # The chat talks to the tab showing: main, or an extra terminal tab.
     assert "extraTab?.sessionId ?? mission.sessionId" in code
-    assert "client.watchTerminal(nil)" in code
-    assert ("PhoneTerminalPane(agent: missionAgent, client: client, "
-            "keyboardOnOpen: false)") in code
+    assert "CommChatView(client: client, session: activeSessionId" in code
     assert 'MicButton(id: "comm.ask", text: $draft)' in code
     assert "arm.confirm(.missionEnd)" in code
     assert "openedThisVisit" in code, "one open per appearance"
@@ -384,89 +385,14 @@ def test_comm_is_the_fifth_tab():
     assert "case comm" not in menu
 
 
-def test_the_comm_tab_sheds_the_cover_and_asks_through_sync_watch():
+def test_the_comm_tab_is_the_chat_alone():
+    """The phone always draws Mission Control as a chat (5 Dec 2026): no
+    terminal view, no view switch, no immersive mode and no terminal watch."""
     code = _code(COMM_VIEW.read_text())
     assert "fullScreenCover" not in code
-    assert "terminalShown" not in code and "dismissTerminal" not in code
-    assert code.count("syncWatch()") >= 6
-    assert "enum CommTabRules {" in code
-
-
-COMM_TAB_HARNESS = r'''
-import Foundation
-var out: [String: Any] = [:]
-let statuses = ["older Mac", "off", "ended", "starting", "thinking", "ready"]
-out["view"] = statuses.map { "\(CommTabRules.view(status: $0, chosen: nil))" }
-out["viewColumn"] = statuses.map { "\(CommTabRules.view(status: $0, chosen: .column))" }
-out["viewTerminal"] = statuses.map { "\(CommTabRules.view(status: $0, chosen: .terminal))" }
-out["watchTerminalSelected"] = statuses.map {
-    CommTabRules.watches(status: $0, view: .terminal, selected: true) }
-out["watchTerminalAway"] = statuses.map {
-    CommTabRules.watches(status: $0, view: .terminal, selected: false) }
-out["watchColumn"] = statuses.map {
-    CommTabRules.watches(status: $0, view: .column, selected: true) }
-out["draws"] = [CommTabRules.drawsPane(view: .terminal, selected: true, coverUp: false),
-                CommTabRules.drawsPane(view: .terminal, selected: false, coverUp: false),
-                CommTabRules.drawsPane(view: .column, selected: true, coverUp: false),
-                CommTabRules.drawsPane(view: .terminal, selected: true, coverUp: true)]
-out["immersive"] = [
-    CommTabRules.immersive(view: .terminal, keyboardUp: true, onHelper: false, selected: true),
-    CommTabRules.immersive(view: .terminal, keyboardUp: false, onHelper: false, selected: true),
-    CommTabRules.immersive(view: .column, keyboardUp: true, onHelper: false, selected: true),
-    CommTabRules.immersive(view: .terminal, keyboardUp: true, onHelper: true, selected: true),
-    CommTabRules.immersive(view: .terminal, keyboardUp: true, onHelper: false, selected: false)]
-func step(_ wants: Bool, _ held: String?, _ owned: String, _ cover: Bool) -> String {
-    "\(CommTabRules.watchStep(wants: wants, held: held, mine: "mc", owned: owned, coverUp: cover))"
-}
-out["steps"] = [
-    step(true, nil, "", false),        // free: take
-    step(true, "mc", "", false),       // already ours: take (idempotent)
-    step(true, "agent", "", false),    // another screen holds it: leave
-    step(true, nil, "", true),         // an agent cover is up: leave
-    step(true, "old-tab", "old-tab", false),  // our previous tab id: take
-    step(false, "mc", "", false),      // ours: release
-    step(false, "agent", "", false),   // not ours: leave (case B)
-    step(false, nil, "", false),       // nothing held: leave
-    step(false, "mc", "", true),       // a cover may be on this session: leave
-]
-print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
-'''
-
-
-def test_the_comm_tab_rules_run(tmp_path):
-    """`CommTabRules` is phone-only and Foundation-only, so it is run under
-    `swiftc` beside the shared `CommRules` (the `probe` fixture's idiom)."""
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
-    text = COMM_VIEW.read_text()
-    rules = text[text.index("enum CommTabRules {"):]
-    source = tmp_path / "main.swift"
-    source.write_text(_shared(PHONE_FILE).replace("enum CommRules {", "enum CommRules {", 1)
-                      + "\n" + rules + "\n" + COMM_TAB_HARNESS)
-    exe = tmp_path / "probe"
-    built = subprocess.run([swiftc, str(source), "-o", str(exe)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
-    ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
-    assert ran.returncode == 0, ran.stderr
-    got = json.loads(ran.stdout)
-    # Terminal only for `thinking` and `ready` with no chosen column.
-    assert got["view"] == ["column", "column", "column", "column", "terminal", "terminal"]
-    assert got["viewColumn"] == ["column"] * 6
-    assert got["viewTerminal"] == got["view"]
-    assert got["watchTerminalSelected"] == [False, False, False, False, True, True]
-    assert got["watchTerminalAway"] == [False] * 6
-    assert got["watchColumn"] == [False] * 6
-    # The pane is mounted only while the tab is in front on the terminal view.
-    assert got["draws"] == [True, False, False, False]
-    # Immersive only on the front terminal with the keyboard up, never on
-    # the reply view or a helper's conversation.
-    assert got["immersive"] == [True, False, False, False, False]
-    # One watch on the phone: take it free or when ours and never under an
-    # agent's cover; release only what is ours.
-    assert got["steps"] == ["take", "take", "leave", "leave", "take",
-                            "release", "leave", "leave", "leave"]
+    assert "CommTabRules" not in code and "syncWatch" not in code
+    assert "ImmersiveTerminalKey" not in code
+    assert "ImmersiveTerminalKey" not in APP.read_text()
 
 
 def test_the_hide_keyboard_button_reaches_the_terminal():

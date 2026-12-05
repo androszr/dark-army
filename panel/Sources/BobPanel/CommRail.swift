@@ -21,6 +21,9 @@ import SwiftUI
 final class MissionTabChoice: ObservableObject {
     static let shared = MissionTabChoice()
     @Published var selected = ""
+    /// The person flipped Comm to the other view than the setting's
+    /// (`CommChat.showsChat`), for this window's life; never written.
+    @Published var flipped = false
 
     /// The session the tab showing runs, the main one's when none.
     func session(in mission: MissionSection) -> String {
@@ -221,6 +224,9 @@ struct MissionTerminalColumn: View {
     @ObservedObject var client: DaemonClient
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
+    /// The answer bars for a session (permission, questions, reply), built
+    /// by the panel that owns `RowActions`; nil draws the chat's own card.
+    var answers: (String) -> AnyView? = { _ in nil }
 
     /// Open is the column's only verb, so in flight it *is* opening and
     /// the header may say "starting".
@@ -295,6 +301,21 @@ struct MissionTerminalColumn: View {
 
     /// The extra tab showing, nil on main.
     private var extra: MissionTab? { tabChoice.extra(in: mission) }
+
+    /// Chat or terminal: the setting, unless flipped for this window's life.
+    private var showsChat: Bool {
+        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
+                           flipped: tabChoice.flipped)
+    }
+
+    /// The one-press flip beside +: the other view, for this window's life.
+    private var viewFlip: some View {
+        Button(showsChat ? "terminal" : "chat") { tabChoice.flipped.toggle() }
+            .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+            .clickable()
+            .accessibilityLabel(showsChat ? "Show Mission Control's raw terminal"
+                                          : "Show Mission Control as a chat")
+    }
 
     /// The session the column draws: main's, or the extra tab's.
     private var activeSession: String { tabChoice.session(in: mission) }
@@ -400,6 +421,7 @@ struct MissionTerminalColumn: View {
                 }
             }
             Spacer(minLength: 4)
+            viewFlip
             // + sits on the right beside close, in close's outline; both stay
             // dimmed while either verb is in flight, until the snapshot shows
             // the tab arrived (or left).
@@ -516,11 +538,21 @@ struct MissionTerminalColumn: View {
                     }
                 }
                 if activeAlive, !activeSession.isEmpty {
-                    TerminalPane(agent: missionAgent, client: client,
-                                 onInputFocus: onInputFocus,
-                                 onTerminalFocus: onTerminalFocus)
-                        .id(activeSession)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if showsChat {
+                        MissionChatPane(session: activeSession, client: client,
+                                        status: status,
+                                        onInputFocus: onInputFocus,
+                                        onShowTerminal: { tabChoice.flipped.toggle() },
+                                        answers: answers(activeSession))
+                            .id(activeSession)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        TerminalPane(agent: missionAgent, client: client,
+                                     onInputFocus: onInputFocus,
+                                     onTerminalFocus: onTerminalFocus)
+                            .id(activeSession)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(mission.available

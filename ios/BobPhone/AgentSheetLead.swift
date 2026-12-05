@@ -108,6 +108,31 @@ enum ConversationFold {
         openRuns.contains(id) || tools.contains { expanded.contains($0.seq) }
     }
 
+    /// The rows that open a run of the agent's own turns — its words, a
+    /// tool call or a folded run right after the person's words, a note or
+    /// the top of the page. The chat draws the agent's name once above each
+    /// (the Claude app's way), never beside every reply.
+    static func openers(_ rows: [Row]) -> Set<Int> {
+        var out: Set<Int> = []
+        var afterAgent = false
+        for row in rows {
+            switch row {
+            case .run:
+                if !afterAgent { out.insert(row.id) }
+                afterAgent = true
+            case .turn(let turn):
+                switch turn.kind {
+                case "agent", "tool":
+                    if !afterAgent { out.insert(row.id) }
+                    afterAgent = true
+                default:
+                    afterAgent = false
+                }
+            }
+        }
+        return out
+    }
+
     /// The fewest consecutive tool calls that fold into one line.
     static let minRun = 2
 

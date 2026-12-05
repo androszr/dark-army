@@ -479,6 +479,15 @@ UNDONE_DEPENDENCY_REFUSAL = (
     'Not started — it waits on "{title}", which was never done: its branch '
     "{branch} holds no work. Do that card first (or delete the branch if it "
     "is not wanted), then press Start.")
+#: `_stray_dependency_refusal_sync`: the plan's `Depends on:` names a card
+#: that is not on the board and no card branch for it has landed, so nothing
+#: shows its work was ever done (the model-trains back-gate card of 4 Dec
+#: 2026, whose gate-gap prerequisite was deleted unbuilt). `.format(title)`.
+MISSING_DEPENDENCY_REFUSAL = (
+    'Not started — its plan waits on "{title}", and no card in this project '
+    "is called that, so nothing shows that work was ever done. File that card "
+    "and finish it first (or, if it is already built, take it off the plan's "
+    "Depends on line), then press Start.")
 
 
 def _batch_dependency_refusal(unmet) -> str:
@@ -4854,6 +4863,31 @@ class BoardVerbsMixin:
         Bounded at `board.MAX_BLOCKERS` references, each clamped at
         `MAX_DEPENDENCY_REF_CHARS`.
         """
+        match = self._match_dependency_refs(refs, root, exclude_id)
+        if match["refusal"]:
+            return [], match["refusal"]
+        for kind, ref in match["problems"]:
+            if kind == "missing":
+                return [], f'no card in this project is called "{ref}"'
+            return [], (f'"{ref}" names more than one card in this '
+                        "project — use its id")
+        return match["ids"], ""
+
+    def _match_dependency_refs(self, refs, root: str,
+                               exclude_id: str = "") -> dict:
+        """Each reference matched on its own: `{"ids", "missing",
+        "ambiguous", "problems", "refusal"}`. Blocking (it reads the whole
+        board and plan headings), executor only.
+
+        `ids` are the references that named exactly one card; `missing` the
+        ones naming none, `ambiguous` the ones naming several, and
+        `problems` both in reference order as `(kind, ref)`. `refusal` is
+        set only when nothing could be matched at all (no project folder, the
+        board not open). `_resolve_dependency_refs` turns any problem into
+        a refusal of the whole list; a Start links the matched part and lets
+        `_stray_dependency_refusal_sync` judge the missing part."""
+        out: dict = {"ids": [], "missing": [], "ambiguous": [],
+                     "problems": [], "refusal": ""}
         wanted: list = []
         for ref in refs or ():
             text = str(ref or "").strip()[:MAX_DEPENDENCY_REF_CHARS]
@@ -4862,13 +4896,15 @@ class BoardVerbsMixin:
             if len(wanted) >= board.MAX_BLOCKERS:
                 break
         if not wanted:
-            return [], ""
+            return out
         mine = dispatch.normalise_root(str(root or ""))
         if not mine:
-            return [], ("this card names no project folder, so it cannot "
-                        "wait on another card")
+            out["refusal"] = ("this card names no project folder, so it "
+                              "cannot wait on another card")
+            return out
         if self._board is None:
-            return [], "the board is not open"
+            out["refusal"] = "the board is not open"
+            return out
         roots: dict = {}
 
         def same_project(card: dict) -> bool:
@@ -4897,12 +4933,15 @@ class BoardVerbsMixin:
                 named = [c for c in pool
                          if self._plan_heading_cached(headings, c) == ref.lower()]
             if not named:
-                return [], f'no card in this project is called "{ref}"'
-            if len(named) > 1:
-                return [], (f'"{ref}" names more than one card in this '
-                            "project — use its id")
-            ids.append(str(named[0]["id"]))
-        return board.parse_ids(ids), ""
+                out["missing"].append(ref)
+                out["problems"].append(("missing", ref))
+            elif len(named) > 1:
+                out["ambiguous"].append(ref)
+                out["problems"].append(("ambiguous", ref))
+            else:
+                ids.append(str(named[0]["id"]))
+        out["ids"] = board.parse_ids(ids)
+        return out
 
     @staticmethod
     def _plan_heading_cached(cache: dict, card: dict) -> str:
@@ -4935,13 +4974,18 @@ class BoardVerbsMixin:
             return []
         if not refs:
             return []
-        ids, refusal = self._resolve_dependency_refs(
+        # The matched part is linked even when another reference names no
+        # card: dropping the whole list let a card start past a prerequisite
+        # that *was* on the board (the model-trains back-gate card of 4 Dec
+        # 2026). The unmatched part is `_stray_dependency_refusal_sync`'s.
+        match = self._match_dependency_refs(
             refs, str(card.get("root") or ""), str(card.get("id") or ""))
-        if refusal:
-            logger.info("card %s: plan dependencies not linked at start: %s",
-                        str(card.get("id") or "")[:8], refusal)
-            return []
-        return ids
+        if match["refusal"] or match["problems"]:
+            logger.info("card %s: plan dependencies partly unlinked at start: "
+                        "%s", str(card.get("id") or "")[:8],
+                        match["refusal"] or "; ".join(
+                            f"{kind} {ref!r}" for kind, ref in match["problems"]))
+        return match["ids"]
 
     def _stray_dependency_refusal_sync(self, card: dict, by_id: dict) -> str:
         """The refusal for a card whose prerequisite **left the board with its
@@ -4959,62 +5003,87 @@ class BoardVerbsMixin:
         an id by its `card/<id8>-` prefix, a title by its slug. A branch that
         is contained but has never moved since it was cut
         (`_branch_never_moved_sync`) is a prerequisite never done, and refuses
-        too (`UNDONE_DEPENDENCY_REFUSAL`). No branch, or one merged after
-        work, refuses nothing; a git failure refuses nothing either, because
-        no branch could be read to name.
+        too (`UNDONE_DEPENDENCY_REFUSAL`). A branch merged after work refuses
+        nothing. A plan title that names no card **and** has no branch
+        refuses with `MISSING_DEPENDENCY_REFUSAL` — nothing shows that work
+        was done — unless a linked id whose card has gone accounts for it; a
+        git failure refuses nothing, because no branch could be read.
         """
         root = str(card.get("root") or "")
         if not root or not os.path.isdir(root):
             return ""
         linked = board.parse_ids(card.get("blocked_by"))
         missing_ids = [dep for dep in linked if dep not in by_id]
+        if missing_ids and self._board is not None:
+            # `by_id` is the snapshot's frame; a Done card older than the
+            # preview is still a card, not a stray.
+            present = self._board.cards_by_id(missing_ids)
+            missing_ids = [dep for dep in missing_ids if dep not in present]
         missing_titles: list = []
         plan_path = str(card.get("plan_path") or "")
-        if not linked and plan_path:
+        if plan_path:
+            # Asked whether or not the card has links: a list seeded from
+            # only the matched part of the header (`_plan_dependency_ids_sync`)
+            # must not hide the part that names no card. Matched against the
+            # whole board, plan headings included — the resolver's reading.
             try:
                 refs = board_workflow.read_plan_depends_on(plan_path)
             except Exception:  # noqa: BLE001 — an unreadable plan holds nothing
                 refs = []
-            mine = dispatch.normalise_root(root)
-            pool = [c for c in by_id.values()
-                    if str(c.get("id") or "") != str(card.get("id") or "")
-                    and dispatch.normalise_root(str(c.get("root") or "")) == mine]
-            for ref in refs[:board.MAX_BLOCKERS]:
-                text = str(ref or "").strip()[:MAX_DEPENDENCY_REF_CHARS]
-                if not text:
-                    continue
-                if any(str(c.get("id") or "") == text
-                       or str(c.get("title") or "").strip().lower() == text.lower()
-                       for c in pool):
-                    continue
-                missing_titles.append(text)
+            if refs:
+                match = self._match_dependency_refs(
+                    refs, root, str(card.get("id") or ""))
+                if not match["refusal"]:
+                    missing_titles = list(match["missing"])
         if not missing_ids and not missing_titles:
             return ""
         ok, out, _why = self._git_blocking(
             work_record._git(root) + [
                 "for-each-ref", "--format=%(refname:short)",
                 "refs/heads/" + worktrees.BRANCH_PREFIX], root)
-        if not ok:
-            return ""
-        branches = [line.strip() for line in
-                    out.decode("utf-8", "replace").splitlines() if line.strip()]
+        branches = ([line.strip() for line in
+                     out.decode("utf-8", "replace").splitlines() if line.strip()]
+                    if ok else [])
         prefix_len = len(worktrees.BRANCH_PREFIX) + worktrees.ID_CHARS + 1
-        wanted: list = []   # (label, branch)
         for dep in missing_ids:
             head = f"{worktrees.BRANCH_PREFIX}{worktrees.short_id(dep)}-"
-            wanted.extend((dep[:8], b) for b in branches if b.startswith(head))
+            for branch in (b for b in branches if b.startswith(head)):
+                refusal = self._dependency_branch_refusal(root, dep[:8], branch)
+                if refusal:
+                    return refusal
+        unproven: list = []
         for title in missing_titles:
             tail = worktrees.slug(title)
-            wanted.extend((title, b) for b in branches
-                          if b.startswith(worktrees.BRANCH_PREFIX)
-                          and b[prefix_len:] == tail)
-        for label, branch in wanted:
-            if not self._branch_contained_sync(root, branch):
-                return STRAY_DEPENDENCY_REFUSAL.format(
-                    title=label, branch=branch)
-            if self._branch_never_moved_sync(root, branch):
-                return UNDONE_DEPENDENCY_REFUSAL.format(
-                    title=label, branch=branch)
+            found = [b for b in branches
+                     if b.startswith(worktrees.BRANCH_PREFIX)
+                     and b[prefix_len:] == tail]
+            for branch in found:
+                refusal = self._dependency_branch_refusal(root, title, branch)
+                if refusal:
+                    return refusal
+            if not found:
+                unproven.append(title)
+        # A header title naming no card and no branch of its own: nothing
+        # shows its work was ever done, and the dependent's worktree is cut
+        # from main without it (the model-trains back-gate card of 4 Dec
+        # 2026, whose gate-gap prerequisite was deleted unbuilt). A linked id
+        # whose card has gone accounts for one such title — it named a card
+        # once, and its own branch was judged above — so a prerequisite that
+        # was linked, finished and cleared from Done does not refuse. When
+        # git could not list branches nothing is refused, as before: no
+        # branch could be read to judge by.
+        if ok and len(unproven) > len(missing_ids):
+            return MISSING_DEPENDENCY_REFUSAL.format(title=unproven[0])
+        return ""
+
+    def _dependency_branch_refusal(self, root: str, label: str,
+                                   branch: str) -> str:
+        """The refusal a prerequisite's own branch earns, or `""` when it
+        landed after work. Executor (bounded git)."""
+        if not self._branch_contained_sync(root, branch):
+            return STRAY_DEPENDENCY_REFUSAL.format(title=label, branch=branch)
+        if self._branch_never_moved_sync(root, branch):
+            return UNDONE_DEPENDENCY_REFUSAL.format(title=label, branch=branch)
         return ""
 
     def _branch_never_moved_sync(self, root: str, branch: str) -> bool:

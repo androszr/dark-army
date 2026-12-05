@@ -88,6 +88,8 @@ ends in the state it began in, or a review that answers between two polls,
 still settles. These two effects are never judged "already landed" before sending (`evidenceBeforeSending` says no): a line or verdict that moved for another reason must not drop a queued MERGE or Run review; the Mac dedupes the token and refuses in words.
 **Review & merge** (`board_review_merge`, 15 Nov 2026): where `review_merge_offered`, a Done card's line verb (armed, then sent), the opened card's list and the card screen, also with a manual check open; judged like Run review; `review_merge_running` draws "Reviewing…" (`docs/card-worktrees.md`).
 
+**Clear** (5 Dec 2026): a Done card whose `merge_state` is `merged`, with neither Fix nor Review & merge left, wears an `xmark.bin` line verb (armed in Delete's slot, then sent; the opened card lists CLEAR). The send closes the card's terminal first when its link is still `live` — `close_terminal` with `by_person`, posted and awaited, so a refused close deletes nothing — then deletes the card with `board_delete`, whose own live-run refusal still applies (`PhoneCardSwipe.finishOffered`, `BoardView.pressSwipeFinish`).
+
 | Subject | Ordinary text | Accessibility text |
 |---|---|---|
 | Agent | Medium, draggable to large | Large only |
@@ -767,7 +769,10 @@ and never on a mere return to Main; an overtaken read is dropped, and an
 older Mac gets the rail untimed. `CardJourneyTests`.
 
 **The tabs lead the agent sheet, and Main is the first.**
-Fleet opens `AgentScreen` (Main, Conversation, Details, Terminal when hosted)
+Fleet opens `AgentScreen` (Main, Terminal, Details; 5 Dec 2026 the
+Conversation tab became the chat the Terminal chip opens — the case keeps
+its stored word — with the raw emulator one *raw terminal* press inside it,
+permission asks answered in the chat, the Claude app's shapes)
 with `PhoneAgentScreenBar` at the top of the sheet. Main is the lead (still,
 name and status, card, every verb) as one scrolling page, drawing the row's `message_queue` between the journey rail and the verbs, verbatim and wrapped in full; every other tab
 keeps only the card's title under the bar (`AgentScreen.titleOnly`,
@@ -780,8 +785,9 @@ always write to it; where `channel` is false one dim line says the message
 may be turned down, and the Mac's refusal is the note. The whole box on
 Main and Needs you keeps its stopped-and-channel gate. `DetailTab` still
 decides the stream. Turns are
-oldest-first, newest at the bottom: `>` for the person, `MarkdownText` for
-the agent, one dim `⚙` line per tool (tap for brief and a one-line result,
+oldest-first, newest at the bottom: a right-hand bubble for the person,
+`MarkdownText` for the agent under its name once per run (a new reply types
+itself in, `CommPhoneTyping`), one dim `⚙` line per tool (tap for brief and a one-line result,
 never the bytes). Follows new turns only at the bottom; scrolled up, a
 `↓ n new` row above the composer goes to the foot, and never paints over
 the page. **The tab is live while it is watched (26 Sep 2026,
@@ -982,50 +988,33 @@ older Mac leaves the tile dim and the page that says so. Pinned by
 
 The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Mission
 Control**, the Mac's standing chief of staff, which answers and acts
-(`docs/context-host.md`). **The terminal is the tab's main view**:
-`PhoneTerminalPane` fills the space and takes keys itself. With the keyboard
-up the tab is **immersive** (`CommTabRules.immersive`, 4 Dec 2026): the
-identity bar and its banners (`ImmersiveTerminalKey`, read by
-`PhoneTabRoot`), the terminal and helper strips and the view switch step
-aside, and the pane's header offers **Hide keyboard** while any keyboard is up
-(a tap on the grid brings it back). A vertical swipe on the grid scrolls the agent's own
-screen: on the alternate screen with mouse tracking on, `TerminalSwipeScroll`
-turns finger travel (two lines per notch, at most six per move) into wheel
-notches sent like keys; on the normal screen SwiftTerm's scrollback scrolls as
-before. The **composer** is the column's foot only
-(`TextField(axis: .vertical)` at a `2...` minimum, `MicButton(id:
-"comm.ask")`, **Send** — `terminal_input`'s **text** route through
-`CommRules.line`; the Mac's refusals verbatim). A small switch above flips to
-the **column**: the identity line, the status word from `CommRules.status`
-(`older Mac` / `off` / `starting` / `thinking` / `ready` / `ended`), the
-**reply** — the row `snapshot.row(session: mission.sessionId)` drawn as the
-agent sheet draws a hosted session's last message (`lastSummary` else
-`lastText` through `MarkdownText`, `.fixedSize`, `.textSelection`, no
-`.lineLimit(`), a chatter line while it is `running`, "— nothing yet —" with
-no row — the four **chips** (`CommRules.chips`, touch measure, spoken as the
-question; a chip is Send with that question) and **End** (armed then confirmed
-on the `Arm` slot `missionEnd`). `CommTabRules` (phone only, Foundation only,
-at the foot of `CommView.swift`; `CommRules` stays byte-pinned and is not
-touched) decides the view: the terminal only while `CommRules.canAsk`, and
-the column otherwise — where Open lives — or when the person chose it.
-`mission_open` / `mission_end` ride `post` like every write and are in no
-`settlingActions` set. There is no full-screen cover and no Terminal button.
+(`docs/context-host.md`). **The phone always draws it as a chat** (5 Dec
+2026, `CommChatView.swift`; rules in `CommChat.swift`, byte-equal with the
+Mac's, run under `swiftc` by `test_comm_chat.py`): the person on the right,
+Mission Control on the left, tool runs folded into one `⚙ n steps` line, from
+the session's **journal** on the one watched conversation, followed about
+every second while it is `running` or a send waits (at home
+`followConversationOnce`, away `tookPush`) and released off the front. A
+**new** answer types itself in with the cyber cursor's green decrypt tail and
+caret (`CommChat.frame`, pure in time, ≤ 2.4 s, still under Reduce Motion);
+history is simply there. A question or permission ask gets `AnswerBox`'s
+buttons under the turns. The phone **never mounts the emulator on Comm or
+takes the terminal watch**.
 
-**The stream follows the tab** — the second instance of the rule the agent
-screen already keeps (*the stream follows the tab*, above): `syncWatch()`
-asks for the terminal (`client.watchTerminal(activeSessionId)`) only when
-`CommTabRules.watches` says the Comm tab is in front **and** showing the
-terminal view, and otherwise releases it (`watchTerminal(nil)`), called when
-the tab appears, when the tab comes to or leaves the front, when the view, the
-session or the status moves, and when `client.terminalWatching` goes nil while
-the tab is in front (an agent's terminal cover let go: take it again, never
-fight for it). Leaving the tab lets the Mac take the pty's width back; coming
-back repaints. A tap on the pane lets go of the composer's keyboard, and the
-pane fills what the keyboard leaves.
+The **composer** is the foot (`.lineLimit(1...)`, `MicButton(id:
+"comm.ask")`, a send arrow): `terminal_input`'s **text** route through
+`CommRules.line`. The sent words show at once, `sending…` then `sent` —
+**never "delivered"** — until the journal's person turn replaces them
+(`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
+offers the four **chips**; the header carries the status
+(`CommChat.headline`) and **End** (the `Arm` slot `missionEnd`) or Close.
+Mission Control's terminals (main, #2…, +, long-press Rename…) lead the tab
+with the Mac's state dots. `mission_open` / `mission_end` ride `post` and
+are in no `settlingActions` set.
 
-Open Mission Control leads the column when status is `off` or `ended`,
-one press of the same `mission_open`, and a refusal is drawn under that
-button rather than under a second Try again.
+Open Mission Control takes the chat's place when status is `off` or
+`ended`, one press of the same `mission_open`, and a refusal is drawn under
+that button rather than under a second Try again.
 
 **Mission Control is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule the Fleet tab listed it under that
@@ -1107,11 +1096,10 @@ equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
 Backlog, Done in In progress, Review & merge or Fix in Done) and every other
 verb draws dim.
 
-**Comm keeps history.** The Comm tab's reply view draws the last 20 of
-Mission Control's replies from the conversation the Mac already serves
-(`PhoneCommHistory`, the `conversation` read), oldest first with the newest
-at the bottom and the latest reply under them; nothing new is exposed by the
-daemon.
+**Comm keeps history.** The Comm tab's chat is the conversation the Mac
+already serves (the `conversation` read), oldest first with the newest at
+the bottom; nothing new is exposed by the daemon (*The Comm tab talks to
+Mission Control*, above).
 
 **Live when away.** The relay carries sealed request and answer pairs and
 iOS suspends background sockets, so a held-open terminal stream cannot ride

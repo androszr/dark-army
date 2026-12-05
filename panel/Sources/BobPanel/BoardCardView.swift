@@ -417,6 +417,20 @@ struct BoardCardView: View {
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
+            } else if card.column == BoardColumn.done.rawValue
+                        && !isMerging && !card.reviewRunning {
+                // A Done card with nothing left to land (merged, reviewed):
+                // the line's one verb is clearing it off the board —
+                // the tile's own Delete, armed then confirmed.
+                lineBox(isDeleteArmed ? "Really delete?" : "DELETE",
+                        armed: isDeleteArmed) {
+                    if isDeleteArmed {
+                        state.disarm()
+                        delete()
+                    } else {
+                        state.armDelete(card.id)
+                    }
+                }
             } else {
                 EmptyView()
             }
@@ -755,6 +769,14 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.faint)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            // The phone's journey rail — Idea, Plan, Build, Check, Done,
+            // where the card stands and how long each passed stage took —
+            // on the one card a person opened from its line. Never on every
+            // tile: it reads the card's timeline, and one open card is one
+            // read (`CardJourneyRail`).
+            if face == .opened {
+                CardJourneyRail(client: client, card: card)
             }
             // What a finished scout found — the verdict and the scout's
             // recommendation as the daemon stored them at the attach,

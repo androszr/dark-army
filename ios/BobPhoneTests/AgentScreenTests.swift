@@ -8,11 +8,16 @@ final class AgentScreenTests: XCTestCase {
         XCTAssertEqual(AgentScreen.defaultScreen, .main)
     }
 
-    func testChipsHostedAndUnhosted() {
+    func testTheChatIsTheTerminalTabAndTheRawScreenIsNoChip() {
         XCTAssertEqual(AgentScreen.chips(hosted: false),
                        [.main, .conversation, .details])
         XCTAssertEqual(AgentScreen.chips(hosted: true),
-                       [.main, .conversation, .details, .terminal])
+                       [.main, .conversation, .details])
+        XCTAssertEqual(AgentScreen.conversation.label, "Terminal")
+        XCTAssertEqual(AgentScreen.details.label, "Details")
+        XCTAssertTrue(AgentScreen.offersRaw(hosted: true))
+        XCTAssertFalse(AgentScreen.offersRaw(hosted: false))
+        XCTAssertEqual(AgentScreen.afterRaw, .conversation)
     }
 
     func testOnlyMainDrawsTheWholeLead() {
@@ -22,9 +27,9 @@ final class AgentScreenTests: XCTestCase {
         XCTAssertTrue(AgentScreen.titleOnly(.terminal))
     }
 
-    func testPaneWithoutAHostedTerminalFallsToDetails() {
+    func testTheRawScreenWithoutAHostedTerminalFallsToTheChat() {
         XCTAssertEqual(AgentScreen.pane(hosted: false, screen: .terminal),
-                       .details)
+                       .conversation)
         XCTAssertEqual(AgentScreen.pane(hosted: true, screen: .terminal),
                        .terminal)
     }
@@ -34,6 +39,15 @@ final class AgentScreenTests: XCTestCase {
         XCTAssertEqual(AgentScreen.detailTab(.conversation), .details)
         XCTAssertEqual(AgentScreen.detailTab(.details), .details)
         XCTAssertEqual(AgentScreen.detailTab(.main), .details)
+    }
+
+    func testTheAgentIsNamedOncePerRunOfItsTurns() {
+        let t = { (seq: Int, kind: String) in ConversationTurn(seq: seq, kind: kind) }
+        let rows = ConversationFold.rows([t(0, "agent"), t(1, "tool"), t(2, "result"),
+                                          t(3, "agent"), t(4, "user"), t(5, "tool"),
+                                          t(6, "tool"), t(7, "agent"), t(8, "note"),
+                                          t(9, "agent")])
+        XCTAssertEqual(ConversationFold.openers(rows), [0, 5, 9])
     }
 
     func testClockHidesZeroAndFormatsTheRest() {

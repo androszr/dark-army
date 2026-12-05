@@ -142,6 +142,7 @@ enum SettingsMenuModel {
         "set_board_close_terminal",
         "set_board_compact",
         "set_cyber_cursor",
+        "set_comm_chat",
         "set_lan_access",
         "set_remote_access",
         "set_relay_ws",
@@ -320,6 +321,8 @@ enum SettingsMenuModel {
                        tooltip: "The Matrix-style cursor in Dark Army's own terminal: "
                            + "glyph rain on Enter, a sweep when the answer lands. "
                            + "Off is the plain cursor."),
+                toggle(CommChat.preferenceTitle, action: CommChat.preferenceAction,
+                       isOn: s.commChat, tooltip: CommChat.preferenceTooltip),
             ]))
 
         out.append(submenu("Dictation", id: "submenu:dictation",

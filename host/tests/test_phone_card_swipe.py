@@ -319,9 +319,14 @@ def test_the_swipe_is_wired_to_the_card_screens_presses():
     assert board.count("client.enqueue(action: PhoneActions.boardDispatch") == 1
     assert board.count("client.enqueue(action: PhoneActions.boardRefine,") == 1
     assert board.count("client.enqueue(action: PhoneActions.boardDelete") == 1
-    # Clear done, batch Start, Review & merge all, and Move up / Move down
-    # (`moveCard`, 3 Dec 2026: never banked).
-    assert board.count("client.post(") == 4
+    # Clear done, batch Start, Review & merge all, Move up / Move down
+    # (`moveCard`, 3 Dec 2026: never banked), and Clear's close-terminal leg
+    # (5 Dec 2026: awaited, so a refused close deletes nothing).
+    assert board.count("client.post(") == 5
+    finish = board.split("    private func pressSwipeFinish(", 1)[1].split("\n    }\n", 1)[0]
+    assert finish.index("PhoneActions.closeTerminal") < finish.index("guard closed.ok")
+    assert finish.index("guard closed.ok") < finish.rindex("sendSwipeDelete(card)")
+    assert '"by_person": "1"' in finish
     # One press sends (4 Oct 2026): no arm, no dialog. An unplanned card
     # skips the plan gate on that press, since there is no second one.
     assert board.count("skip_plan_gate") == 1

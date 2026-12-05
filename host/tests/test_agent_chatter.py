@@ -43,6 +43,7 @@ PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum AgentChatter {"
 
 PANEL_CALL_SITES = 9  # + the card window's refining caret (3 Oct 2026), + the Worktrees tab's first read (29 Nov 2026)
+PANEL_CALL_SITES += 1  # Comm's chat: Mission Control thinking (MissionChatPane, 5 Dec 2026)
 #: 4 non-action waits (BoardView `.clearingDone`, BrandBar `.connecting`,
 #: CatchUpView `.readingHistory` — the same call speaks `.refreshing` during
 #: a pull — and `.opening`), 6 pull-to-refresh lines (BoardView `unavailable`
@@ -54,7 +55,8 @@ PANEL_CALL_SITES = 9  # + the card window's refining caret (3 Oct 2026), + the W
 #: (`TerminalPane.swift`) and a keystroke into it waits on nothing drawn.
 PHONE_CALL_SITES = 4  # BoardView `.clearingDone` plus the three waits this plan inherited
 PHONE_CALL_SITES += 16  # concurrent action chatter + pull-to-refresh sites in this tree
-PHONE_CALL_SITES += 1  # the Comm tab's "thinking" line under Mission Control's reply (CommView)
+PHONE_CALL_SITES += 1  # the Comm tab's "thinking" bubble under Mission Control's turns (CommChatView)
+PHONE_CALL_SITES += 1  # Comm's chat pull-to-refresh line (CommChatView, 5 Dec 2026)
                           # (Usage report screens gained .refreshable chatter)
 PHONE_CALL_SITES += 1  # ConversationScreen catching-up caret
 PHONE_CALL_SITES += 1  # Comm's helper tab: the caret beside a helper's activity (CommView)

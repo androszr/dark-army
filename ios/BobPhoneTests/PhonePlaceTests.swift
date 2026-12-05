@@ -193,9 +193,9 @@ final class PhonePlaceTests: XCTestCase {
         }
     }
 
-    func testTerminalComesBackAsDetails() {
+    func testTheRawTerminalComesBackAsTheChat() {
         XCTAssertEqual(PhonePlaceRules.restoredScreen(AgentScreen.terminal.rawValue),
-                       AgentScreen.details.rawValue)
+                       AgentScreen.conversation.rawValue)
         for screen in [AgentScreen.main, .conversation, .details] {
             XCTAssertEqual(PhonePlaceRules.restoredScreen(screen.rawValue), screen.rawValue)
         }
@@ -252,7 +252,7 @@ final class PhonePlaceTests: XCTestCase {
 
         let agent = PhoneSheetEntryState(restoring: PhonePlace.Entry(
             kind: "agent", key: "s1", agentScreen: "Terminal", replyText: "hi"))
-        XCTAssertEqual(agent.agentScreen, .details)
+        XCTAssertEqual(agent.agentScreen, .conversation)
         XCTAssertEqual(agent.replyDraft(for: "s1").text, "hi")
 
         XCTAssertEqual(PhoneSheetEntryState().agentScreen, AgentScreen.defaultScreen)

@@ -3,46 +3,34 @@ import SwiftUI
 /// The Comm tab: talk to Mission Control, Dark Army's one standing
 /// chief-of-staff session on the Mac — it answers and, when asked, acts — in plain words.
 ///
-/// **The terminal is the tab's main view** and takes keys itself; with the
-/// keyboard up the tab goes immersive (`CommTabRules.immersive`) — the
-/// identity bar, the strips and the switch step aside so the grid fills the
-/// screen above the keys, and the terminal's header offers Hide keyboard. A
-/// small switch above flips to the column, whose foot is the question box
-/// (the mic, the text and Send): the identity line, the status word, then — when that word is off or
-/// ended — Open Mission Control on its own row, the latest reply as readable
-/// prose (the row's `lastSummary`, else `lastText`, drawn the way the agent
-/// sheet draws a hosted session's last message — wrapping fully, never
-/// clipped), the four quick-question chips and an armed-then-confirmed End.
-/// `CommTabRules` (phone only, at the foot of this file) decides which view
-/// shows. The Mac's one-session rule still holds: the phone asks for the
-/// terminal only while this tab is in front and showing the terminal view
-/// (`syncWatch`), so leaving the tab lets the Mac take the width back.
+/// **The chat is the tab's only view** (5 Dec 2026, `CommChatView`,
+/// `CommChat`): Mission Control's conversation as bubbles, read from its
+/// journal, with a composer pinned at the foot (the mic, the words and the
+/// send arrow). The phone never mounts the emulator here and never takes the
+/// terminal watch; the Mac's terminal keeps its own width. What the person
+/// sends shows at once as their bubble marked *sending*, then *sent*, until
+/// the journal's own turn replaces it; a refusal turns it orange with the
+/// Mac's words.
 ///
 /// **Open-on-appear.** Mission Control is started the first time the tab comes
 /// to the front and thereafter merely found alive: where the Mac says
 /// `mission.available && !mission.alive`, one `mission_open` is posted per
 /// appearance (`openedThisVisit`), never on a timer. A refusal is drawn in
-/// the Mac's own words under Open Mission Control, which leads the column
-/// when the status is off or ended. Nothing here remembers a session id —
-/// the row is re-read from the snapshot by `mission.sessionId` on every
-/// body pass, so a `/clear` successor follows.
+/// the Mac's own words under Open Mission Control, which leads the tab when
+/// the status is off or ended. Nothing here remembers a session id — the row
+/// is re-read from the snapshot by `mission.sessionId` on every body pass,
+/// so a `/clear` successor follows.
 ///
-/// **Helpers.** While Mission Control has helpers running, a tab strip sits
-/// under the identity line — Mission Control, then one tab per helper
-/// (`CommHelperTabs`). A helper's tab is its own conversation, read-only
-/// and paged from the helper's journal (`ConversationSubject`'s
-/// `<session>#<agent>` key on the one watched conversation); the chips, the
-/// composer and End stay on Mission Control's tab, because a helper takes
-/// no typed line. A helper that finishes while its tab is open keeps it.
+/// **Tabs.** Mission Control's terminals (main, #2…, +) lead the tab, each
+/// with its state dot, as on the Mac; while Mission Control has helpers
+/// running, a second strip names them (`CommHelperTabs`). A helper's tab is
+/// its own conversation, read-only (`HelperConversationPane`).
 ///
 /// Every word of state is `CommRules`' (byte-pinned to the Mac); every write
 /// rides `client.post` — the receipt token, home-sealed or relay-first —
 /// and `terminal_input` here is the **text** route: one line, then Enter.
 struct CommView: View {
     @ObservedObject var client: PhoneClient
-    /// Read for `terminalPresented`: an agent's terminal cover over this tab
-    /// owns the phone's one terminal watch while it is up.
-    @EnvironmentObject private var sheets: PhoneSheetRouter
     /// Whether this tab is the one showing. Open-on-appear also fires when
     /// the person switches back to it, so the check runs per visit.
     let selected: Bool
@@ -51,14 +39,10 @@ struct CommView: View {
     @State private var draft = ""
     @State private var note = ""
     @State private var opening = false
-    @State private var sending = false
     @State private var openedThisVisit = false
-    /// The view the person flipped to, `nil` for the rule's own choice
-    /// (`CommTabRules.view`): the terminal while Mission Control can be asked.
-    @State private var chosenView: CommTabRules.View?
-    /// The session id this tab last took the terminal watch for, `""` for
-    /// none: what it may give back.
-    @State private var ownedWatch = ""
+    /// What the person sent that the journal has not recorded yet, per
+    /// session (`CommChat.pending` prunes it on every pass).
+    @State private var echoes: [String: [CommChat.Echo]] = [:]
     /// The helper tab showing, by agent id; `""` is Mission Control.
     @State private var helper = ""
     /// The label the selected helper had while live, so its tab keeps a
@@ -75,10 +59,6 @@ struct CommView: View {
     @State private var confirmClose = false
     @StateObject private var arm = Arm()
     @FocusState private var composerFocused: Bool
-    /// Whether the keyboard is up. On the terminal view that makes the tab
-    /// **immersive**: the strips, the switch and the identity bar step
-    /// aside so the grid takes the screen above the keys.
-    @State private var keyboardUp = false
 
     private var mission: MissionSection { client.snapshot.mission }
 
@@ -87,7 +67,7 @@ struct CommView: View {
         terminalTab.isEmpty ? nil : mission.tabs.first { $0.id == terminalTab }
     }
 
-    /// The session the column talks to: the main one, or the extra tab's.
+    /// The session the chat talks to: the main one, or the extra tab's.
     private var activeSessionId: String {
         extraTab?.sessionId ?? mission.sessionId
     }
@@ -110,17 +90,6 @@ struct CommView: View {
             rowState: row?.1 ?? "")
     }
 
-    /// The snapshot's row, or a stub carrying only the id — the cover is
-    /// drawn before the row's first hook lands.
-    private var missionAgent: Agent {
-        row?.0 ?? Agent.stub(sessionId: activeSessionId)
-    }
-
-    /// Which of the tab's two views shows right now.
-    private var shownView: CommTabRules.View {
-        CommTabRules.view(status: status, chosen: chosenView)
-    }
-
     private var helperTabs: [CommHelperTabs.Tab] {
         let live = (row?.0.subagentRows ?? []).map { (id: $0.agentId, label: $0.label) }
         return CommHelperTabs.tabs(
@@ -133,19 +102,22 @@ struct CommView: View {
         row?.0.subagentRows.first { $0.agentId == helper }
     }
 
-    /// The terminal showing with the keyboard up (`CommTabRules.immersive`).
-    private var immersive: Bool {
-        CommTabRules.immersive(view: shownView, keyboardUp: keyboardUp,
-                               onHelper: !helper.isEmpty, selected: selected)
+    /// The echoes still to draw for the session showing.
+    private var shownEchoes: [CommChat.Echo] {
+        let turns = client.conversationCache.turns(activeSessionId).map {
+            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+        }
+        return CommChat.pending(echoes[activeSessionId] ?? [], turns: turns,
+                                now: Date().timeIntervalSince1970)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !immersive, mission.available, mission.alive || !mission.tabs.isEmpty {
+            if mission.available, mission.alive || !mission.tabs.isEmpty {
                 terminalTabStrip
             }
             let tabs = helperTabs
-            if !immersive, !tabs.isEmpty {
+            if !tabs.isEmpty {
                 tabStrip(tabs)
             }
             if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
@@ -162,15 +134,9 @@ struct CommView: View {
             }
         }
         .background(Theme.bg)
-        .preference(key: ImmersiveTerminalKey.self, value: immersive)
-        .onReceive(NotificationCenter.default.publisher(
-            for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(
-            for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onAppear {
             openedThisVisit = false
             openIfNeeded(force: false)
-            syncWatch()
         }
         .onChange(of: selected) { _, isSelected in
             if isSelected {
@@ -178,23 +144,10 @@ struct CommView: View {
                 openIfNeeded(force: false)
             } else {
                 arm.disarm()
+                composerFocused = false
             }
-            syncWatch()
         }
-        .onChange(of: shownView) { _, _ in syncWatch() }
-        .onChange(of: activeSessionId) { _, _ in syncWatch() }
-        .onChange(of: status) { _, _ in syncWatch() }
-        // Another screen (an agent's terminal cover) gave the watch back
-        // while this tab is in front: take it again, guarded on `selected`
-        // and the terminal view inside `syncWatch`.
-        .onChange(of: client.terminalWatching) { _, watching in
-            guard watching == nil else { return }
-            syncWatch()
-        }
-        .onDisappear {
-            arm.disarm()
-            releaseWatch()
-        }
+        .onDisappear { arm.disarm() }
         .onChange(of: mission.tabs.map(\.id)) { _, _ in
             let next = MissionTabRules.selection(terminalTab, tabs: mission.tabs)
             if next != terminalTab { terminalTab = next }
@@ -254,8 +207,24 @@ struct CommView: View {
         }
     }
 
+    /// One terminal tab's session: main's, or that extra tab's.
+    private func tabSession(_ id: String) -> String {
+        id.isEmpty ? mission.sessionId : (mission.tabs.first { $0.id == id }?.sessionId ?? "")
+    }
+
+    /// The tab's state dot, the Mac's colours: needs you, working, idle.
+    private func tabDot(_ id: String) -> Color {
+        switch client.snapshot.agents.row(session: tabSession(id))?.1 ?? "" {
+        case "running": return CommPhoneLook.cyber
+        case "waiting": return Theme.attention
+        case "": return Theme.faint
+        default: return Theme.dim
+        }
+    }
+
     /// Mission Control's terminals: main, each extra tab, then +. The
-    /// showing one is bright and underlined; the strip scrolls sideways.
+    /// showing one is bright and underlined; each carries its state dot;
+    /// the strip scrolls sideways.
     private var terminalTabStrip: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -264,9 +233,14 @@ struct CommView: View {
                         let on = id == terminalTab
                         DecryptButton(action: { chooseTerminal(id) }) {
                             VStack(spacing: 3) {
-                                Text(MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName))
-                                    .font(Theme.mono(12, weight: on ? .semibold : .regular))
-                                    .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                                HStack(spacing: 6) {
+                                    Circle().fill(tabDot(id))
+                                        .frame(width: 7, height: 7)
+                                        .accessibilityHidden(true)
+                                    Text(MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName))
+                                        .font(Theme.mono(12, weight: on ? .semibold : .regular))
+                                        .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                                }
                                 Rectangle()
                                     .fill(on ? Theme.phosphorBright : Color.clear)
                                     .frame(height: 2)
@@ -333,7 +307,6 @@ struct CommView: View {
         terminalTab = id
         helper = ""
         helperLabel = ""
-        composerFocused = false
         arm.disarm()
     }
 
@@ -374,130 +347,62 @@ struct CommView: View {
         composerFocused = false
     }
 
-    /// The tab's body for Mission Control itself: the switch, then the
-    /// showing view filling what is left. The terminal takes keys itself,
-    /// so the question box is the reply view's foot only.
+    /// The tab's body for Mission Control itself: the header, the chat (or,
+    /// off or ended, Open Mission Control), then the composer.
     private var missionContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !immersive, mission.available, CommRules.canAsk(status: status) {
-                viewSwitch
-            }
-            if shownView == .terminal {
-                terminalPane
+            header
+            Rectangle().fill(Theme.hair).frame(height: 1)
+            if CommRules.showsOpen(status: status) || !mission.available {
+                closed
             } else {
-                missionColumn
+                CommChatView(client: client, session: activeSessionId,
+                             selected: selected, status: status,
+                             echoes: shownEchoes, onChip: { send($0) })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             }
-            if mission.available {
-                if shownView == .terminal {
-                    refusal
-                        .padding(.horizontal, 14)
-                } else {
-                    composer
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                }
+            if mission.available, !CommRules.showsOpen(status: status) {
+                refusal
+                    .padding(.horizontal, 14)
+                composer
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
             }
         }
     }
 
-    /// The small switch above the terminal: the live screen, or the last
-    /// reply with the quick questions and End.
-    @ViewBuilder
-    private var viewSwitch: some View {
-        HStack(spacing: 8) {
-            ForEach([CommTabRules.View.terminal, .column], id: \.self) { which in
-                let on = shownView == which
-                DecryptButton(action: {
-                    chosenView = which
-                    composerFocused = false
-                }) {
-                    Text(which == .terminal ? "terminal" : "reply")
-                        .font(Theme.mono(12, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .overlay(Rectangle().stroke(on ? Theme.phosphor : Theme.hair, lineWidth: 1)
-                                    .padding(.vertical, 6))
-                        .contentShape(Rectangle())
+    /// Who the chat is with and how it is: the mark, the name, the status
+    /// with its dot, and End (or Close on an extra terminal).
+    private var header: some View {
+        HStack(spacing: 10) {
+            CommPhoneBadge(size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(CommChat.title)
+                    .font(Theme.mono(14, weight: .semibold))
+                    .foregroundStyle(Theme.phosphorBright)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Circle().fill(status == "thinking" ? CommPhoneLook.cyber
+                                  : CommRules.canAsk(status: status) ? Theme.accent : Theme.faint)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(CommChat.headline(status: status))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(which == .terminal
-                                    ? "Show Mission Control's live terminal"
-                                    : "Show the last reply and the quick questions")
-                .accessibilityAddTraits(on ? .isSelected : [])
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Mission Control status: \(status)")
             Spacer(minLength: 0)
+            controls
         }
         .padding(.horizontal, 14)
-        Rectangle().fill(Theme.hair).frame(height: 1)
+        .padding(.vertical, 6)
     }
 
-    /// Mission Control's live terminal, filling the space the composer
-    /// leaves. A tap on it lets go of the composer's keyboard, as choosing a
-    /// terminal tab does.
-    private var terminalPane: some View {
-        // Drawn only while this tab is in front and no agent terminal cover
-        // is up over it (`CommTabRules.drawsPane`; the cover's watch change
-        // redraws this view): a covered pane would keep its socket and the
-        // phone's size at home, and away the cover's pause would leave it
-        // frozen. Unmounting under the cover and mounting fresh after it
-        // re-attaches and repaints. A
-        // `TabView` keeps an unselected tab mounted, and a mounted pane would
-        // keep its stream (and at home the phone's size on the pty) after the
-        // tab left. Leaving unmounts it; coming back mounts it fresh, which
-        // re-attaches and repaints.
-        Group {
-            if CommTabRules.drawsPane(view: shownView, selected: selected,
-                                      coverUp: sheets.terminalPresented) {
-                // The keyboard waits for a tap on the terminal: entering
-                // Comm is reading first, and an unasked keyboard took half
-                // the screen (and made the tab immersive) on every visit.
-                PhoneTerminalPane(agent: missionAgent, client: client, keyboardOnOpen: false)
-                    .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
-            } else {
-                Theme.bg
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// Ask for the terminal only while this tab is in front and showing it.
-    /// The stream follows the tab, the agent screen's rule
-    /// (`AgentDetailView.syncWatch`): on the reply view, or on another tab,
-    /// the phone stops asking and the Mac may take the pty's width back.
-    ///
-    /// The phone has **one** terminal watch, so this tab takes and gives back
-    /// only what it holds (`CommTabRules.watchStep`): it never takes it while
-    /// an agent's terminal cover is up or another session holds it, and never
-    /// releases a watch another screen took.
-    private func syncWatch() {
-        let wants = CommTabRules.watches(status: status, view: shownView, selected: selected)
-            && !activeSessionId.isEmpty
-        switch CommTabRules.watchStep(
-            wants: wants, held: client.terminalWatching, mine: activeSessionId,
-            owned: ownedWatch, coverUp: sheets.terminalPresented) {
-        case .take:
-            client.watchTerminal(activeSessionId)
-            ownedWatch = activeSessionId
-        case .release:
-            releaseWatch()
-        case .leave:
-            break
-        }
-    }
-
-    /// Give back the watch only if it is this tab's own.
-    private func releaseWatch() {
-        // A cover may be showing Mission Control's own session: not ours to end.
-        guard !sheets.terminalPresented else { return }
-        let held = client.terminalWatching
-        if held != nil, held == ownedWatch || held == activeSessionId {
-            client.watchTerminal(nil)
-        }
-        ownedWatch = ""
-    }
-
-    private var missionColumn: some View {
+    /// Off or ended: one Open leads the tab, the Mac's refusal under it.
+    private var closed: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if client.refreshing {
@@ -509,31 +414,22 @@ struct CommView: View {
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
                     .accessibilityAddTraits(.isHeader)
-                Text("Mission Control · \(status)")
-                    .font(Theme.mono(13, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Mission Control status: \(status)")
-                if CommRules.showsOpen(status: status) {
-                    DecryptButton(action: { openIfNeeded(force: true) }) {
-                        Text("Open Mission Control")
-                            .font(Theme.mono(13))
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(opening)
-                    refusal
-                }
                 if !mission.available {
                     Text(Self.olderMacSentence)
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    reply
-                    chips
-                    controls
-                }
-                if !CommRules.showsOpen(status: status) {
+                    Text("Mission Control is \(status). Open it to ask what the agents are doing.")
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    DecryptButton(action: { openIfNeeded(force: true) }) {
+                        Text("Open Mission Control")
+                            .font(Theme.mono(13))
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(opening)
                     refusal
                 }
             }
@@ -552,8 +448,8 @@ struct CommView: View {
     static let olderMacSentence = "This Mac's Dark Army is too old for Mission Control."
 
     /// The Mac's refusal, in its own words. Under Open Mission Control when
-    /// that button is leading; otherwise at the foot, where Send and End
-    /// report. The leading button is the retry — there is no second one.
+    /// that button is leading; otherwise above the composer, where Send and
+    /// End report. The leading button is the retry — there is no second one.
     @ViewBuilder
     private var refusal: some View {
         if !note.isEmpty {
@@ -565,151 +461,50 @@ struct CommView: View {
         }
     }
 
-    // MARK: the reply
-
-    /// Earlier replies above the latest one, newest at the bottom, from the
-    /// conversation the Mac already serves (`PhoneCommHistory`: the last 20
-    /// agent turns). The watch is taken while this view shows and given back
-    /// only if it is still this tab's.
-    private var reply: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            replyHistory
-            replyLatest
-        }
-        .onAppear { watchHistory() }
-        .onChange(of: activeSessionId) { _, _ in watchHistory() }
-        .onDisappear {
-            client.watchConversation(nil, ifWatching: activeSessionId)
-        }
-    }
-
-    private func watchHistory() {
-        let sid = activeSessionId
-        guard !sid.isEmpty else { return }
-        client.watchConversation(sid)
-        Task { await client.catchUpConversation(sid) }
-    }
-
-    @ViewBuilder
-    private var replyHistory: some View {
-        // The last turn is the reply `replyLatest` already draws, so it is
-        // left out here rather than drawn twice.
-        let earlier = Array(PhoneCommHistory.replies(
-            from: client.conversationCache.turns(activeSessionId)).dropLast())
-        if !earlier.isEmpty {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(earlier) { item in
-                            Text(item.text)
-                                .font(Theme.mono(12))
-                                .foregroundStyle(Theme.faint)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .id(item.id)
-                            Rectangle().fill(Theme.hair).frame(height: 1)
-                        }
-                    }
-                }
-                .frame(maxHeight: 220)
-                .onAppear {
-                    if let last = earlier.last { proxy.scrollTo(last.id, anchor: .bottom) }
-                }
-                .onChange(of: earlier.last?.id) { _, id in
-                    if let id { proxy.scrollTo(id, anchor: .bottom) }
-                }
-            }
-            .accessibilityLabel("Earlier replies from Mission Control")
-        }
-    }
-
-    @ViewBuilder
-    private var replyLatest: some View {
-        if let (agent, bucket) = row {
-            let summary = agent.lastSummary.trimmingCharacters(in: .whitespacesAndNewlines)
-            let text = agent.lastText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !summary.isEmpty {
-                Text(summary)
-                    .font(Theme.mono(13))
-                    .foregroundStyle(Theme.dim)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if !text.isEmpty {
-                MarkdownText(source: text, base: 13, mono: true)
-                    .equatable()
-                    .foregroundStyle(Theme.dim)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("— nothing yet —")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if bucket == "running" {
-                AgentChatterView(.line, wait: .sending, seed: agent.sessionId,
-                                 spoken: "Mission Control is thinking")
-                    .id(agent.sessionId)
-            }
-        } else {
-            Text("— nothing yet —")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    // MARK: the chips
-
-    private var chips: some View {
-        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
-            ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
-                DecryptButton(action: { send(chip.question) }) {
-                    Text(chip.label.uppercased())
-                        .font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(Theme.phosphor)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 44)
-                        .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!CommRules.canAsk(status: status) || sending)
-                .accessibilityLabel(chip.question)
-            }
-        }
-    }
-
     // MARK: the composer
 
+    private var sendable: Bool {
+        !CommRules.line(from: draft).isEmpty && CommRules.canAsk(status: status)
+    }
+
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text("Ask")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                Spacer(minLength: 0)
-                MicButton(id: "comm.ask", text: $draft)
-            }
+        HStack(alignment: .bottom, spacing: 8) {
             TextField("", text: $draft,
-                      prompt: Text("What do you want to know?").foregroundStyle(Theme.faint),
+                      prompt: Text(CommRules.canAsk(status: status) ? CommChat.placeholder
+                                   : "Mission Control is \(status)")
+                        .foregroundStyle(Theme.faint),
                       axis: .vertical)
                 .font(Theme.mono(13))
-                .foregroundStyle(Theme.phosphor)
+                .foregroundStyle(Theme.text)
                 .textInputAutocapitalization(.sentences)
                 .focused($composerFocused)
-                .lineLimit(2...)
-                .fieldWell(focused: composerFocused, multiline: true,
-                           onTap: { composerFocused = true })
-                .accessibilityLabel("Question for Mission Control")
+                .hidesKeyboard(when: composerFocused)
+                .lineLimit(1...)
+                .submitLabel(.send)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(composerFocused ? CommPhoneLook.cyber.opacity(0.7) : Theme.hair,
+                            lineWidth: 1))
+                .shadow(color: composerFocused ? CommPhoneLook.cyber.opacity(0.25) : .clear,
+                        radius: 6)
+                .contentShape(Rectangle())
+                .onTapGesture { composerFocused = true }
+                .accessibilityLabel("Message for Mission Control")
+            MicButton(id: "comm.ask", text: $draft)
             DecryptButton(action: { send(draft) }) {
-                Text(sending ? "SENDING…" : "Send")
-                    .font(Theme.mono(13))
-                    .frame(minHeight: 44)
+                Image(systemName: "arrow.up")
+                    .font(Theme.mono(15, weight: .bold))
+                    .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(sendable ? Theme.accent : Theme.control))
+                    .contentShape(Circle())
             }
-            .disabled(CommRules.line(from: draft).isEmpty
-                      || !CommRules.canAsk(status: status) || sending)
-            .accessibilityLabel("Send the question to Mission Control")
+            .buttonStyle(.plain)
+            .disabled(!sendable)
+            .accessibilityLabel("Send to Mission Control")
         }
     }
 
@@ -717,11 +512,10 @@ struct CommView: View {
 
     private var controls: some View {
         AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
-            Spacer(minLength: 0)
             if extraTab != nil {
                 DecryptButton(role: .destructive, action: { confirmClose = true }) {
                     Text(MissionTabRules.closeVerb)
-                        .font(Theme.mono(13))
+                        .font(Theme.mono(12))
                         .foregroundStyle(Theme.dim)
                         .frame(minHeight: 44)
                 }
@@ -730,7 +524,7 @@ struct CommView: View {
                 let armed = arm.missionEnd != nil
                 DecryptButton(role: armed ? .destructive : nil, action: { end() }) {
                     Text(armed ? "Really end?" : "End")
-                        .font(Theme.mono(13))
+                        .font(Theme.mono(12))
                         .foregroundStyle(armed ? Theme.alarm : Theme.dim)
                         .frame(minHeight: 44)
                 }
@@ -761,23 +555,30 @@ struct CommView: View {
         }
     }
 
-    /// A chip is Send with the chip's question as the line.
+    /// One line through the text route. The words show at once as the
+    /// person's bubble (`CommChat.Echo`), marked sent once the Mac took
+    /// them, orange with the Mac's words if it refused; a chip is Send with
+    /// the chip's question as the line.
     private func send(_ text: String) {
         let line = CommRules.line(from: text)
         let sid = activeSessionId
-        guard !line.isEmpty, !sid.isEmpty, !sending else { return }
-        sending = true
+        guard !line.isEmpty, !sid.isEmpty, CommRules.canAsk(status: status) else { return }
         note = ""
+        let echo = CommChat.Echo(id: UUID().uuidString, text: line,
+                                 sentAt: Date().timeIntervalSince1970)
+        var list = (echoes[sid] ?? []).filter { $0.refusal.isEmpty }
+        list.append(echo)
+        echoes[sid] = list
+        if text == draft { draft = "" }
+        Haptics.light()
         Task { @MainActor in
             let result = await client.post(
                 action: PhoneActions.terminalInput,
                 fields: ["session_id": sid, "text": line])
-            sending = false
-            if result.ok {
-                if text == draft { draft = "" }
-            } else {
-                note = result.detail
-            }
+            guard var held = echoes[sid],
+                  let at = held.firstIndex(where: { $0.id == echo.id }) else { return }
+            if result.ok { held[at].taken = true } else { held[at].refusal = result.detail }
+            echoes[sid] = held
         }
     }
 
@@ -961,74 +762,5 @@ struct HelperConversationPane: View {
 
     private func toggle(_ seq: Int) {
         if expanded.contains(seq) { expanded.remove(seq) } else { expanded.insert(seq) }
-    }
-}
-
-/// Raised by the Comm tab while it is immersive (`CommTabRules.immersive`);
-/// the tab root reads it to put the identity bar and its banners away.
-struct ImmersiveTerminalKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
-    }
-}
-
-/// Which of the Comm tab's two views shows, and when the phone asks for the
-/// terminal. **Phone only** and Foundation only, so a `swiftc` probe runs it
-/// (`test_comm_rules.py`); `CommRules`, which is byte-pinned to the Mac, is
-/// not touched.
-enum CommTabRules {
-    enum View: Hashable {
-        /// Mission Control's live terminal, the tab's main view.
-        case terminal
-        /// The last reply, the quick questions and End.
-        case column
-    }
-
-    /// The view to draw: the terminal only while Mission Control can be
-    /// asked (`CommRules.canAsk`) and the person has not flipped to the
-    /// column; the column otherwise, which is where Open lives.
-    static func view(status: String, chosen: View?) -> View {
-        guard CommRules.canAsk(status: status) else { return .column }
-        return chosen ?? .terminal
-    }
-
-    /// Whether the phone asks the Mac for the terminal: this tab in front
-    /// and showing the terminal view of a Mission Control that can be asked.
-    static func watches(status: String, view: View, selected: Bool) -> Bool {
-        selected && view == .terminal && CommRules.canAsk(status: status)
-    }
-
-    /// Whether the terminal pane is mounted: only while the tab is in front
-    /// and showing the terminal view, so leaving closes the stream and coming
-    /// back re-attaches.
-    static func drawsPane(view: View, selected: Bool, coverUp: Bool) -> Bool {
-        selected && view == .terminal && !coverUp
-    }
-
-    /// Whether the tab goes immersive: Mission Control's terminal in front
-    /// with the keyboard up, so the identity bar, the tab strips and the
-    /// view switch step aside and the grid fills the screen above the keys.
-    /// A helper's conversation is not the terminal and keeps its chrome.
-    static func immersive(view: View, keyboardUp: Bool, onHelper: Bool, selected: Bool) -> Bool {
-        selected && keyboardUp && view == .terminal && !onHelper
-    }
-
-    enum WatchStep: Equatable { case take, release, leave }
-
-    /// The phone has one terminal watch. Take it only when it is free or
-    /// already this tab's (`mine`, or the id the tab last `owned`) and no
-    /// agent terminal cover is up; release only what is this tab's; otherwise
-    /// leave it alone.
-    static func watchStep(wants: Bool, held: String?, mine: String, owned: String,
-                          coverUp: Bool) -> WatchStep {
-        // Under an agent's terminal cover (which may be on this very session)
-        // the tab neither takes nor gives back.
-        if coverUp { return .leave }
-        let ours = held != nil && (held == mine || held == owned)
-        if wants {
-            return held == nil || ours ? .take : .leave
-        }
-        return ours ? .release : .leave
     }
 }

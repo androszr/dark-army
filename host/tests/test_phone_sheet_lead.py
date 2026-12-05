@@ -234,7 +234,7 @@ def test_the_question_rides_the_conversation_as_ask():
     detail = _code(_block(DETAIL.read_text(), "var body: some View"))
     assert "ask: AgentSheetLead.questionText(" in detail
     assert "header:" not in detail
-    assert detail.index("ask: AgentSheetLead.questionText(") < detail.index("typing: keyboardUp)")
+    assert detail.index("ask: AgentSheetLead.questionText(") < detail.index("typing: keyboardUp")
 
 
 def test_the_sheet_frame_tells_its_content_the_detent_and_hosts_the_caption():

@@ -104,21 +104,6 @@ final class ParityVerbsTests: XCTestCase {
         XCTAssertEqual(PhoneTabRename.fields(tab: "", name: " main2 "), ["tab": "", "name": "main2"])
     }
 
-    func testTheCommHistoryIsTheLastTwentyAgentRepliesOldestFirst() {
-        var turns: [ConversationTurn] = []
-        for i in 1...30 {
-            turns.append(ConversationTurn(seq: i * 2, kind: "user", text: "q\(i)"))
-            turns.append(ConversationTurn(seq: i * 2 + 1, kind: "agent", text: "a\(i)"))
-        }
-        turns.append(ConversationTurn(seq: 99, kind: "agent", text: "   "))
-        turns.append(ConversationTurn(seq: 100, kind: "tool", text: "ls"))
-        let replies = PhoneCommHistory.replies(from: turns)
-        XCTAssertEqual(replies.count, PhoneCommHistory.limit)
-        XCTAssertEqual(replies.first?.text, "a11")
-        XCTAssertEqual(replies.last?.text, "a30")
-        XCTAssertTrue(PhoneCommHistory.replies(from: []).isEmpty)
-    }
-
     func testARereadIsDueOnlyWhileShowingAndInFront() {
         let now = Date()
         let old = now.addingTimeInterval(-31)

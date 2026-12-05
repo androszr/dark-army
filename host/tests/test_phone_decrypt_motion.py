@@ -92,7 +92,7 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "ProjectGitView.swift": 1, "ProjectScreen.swift": 1,
                 # 3 Dec 2026, the phone usability pass: every screen that
                 # reads a list or a page pulls to refresh.
-                "CommView.swift": 1, "TerminalsView.swift": 1, "ReviewView.swift": 1,
+                "CommView.swift": 1, "CommChatView.swift": 1, "TerminalsView.swift": 1, "ReviewView.swift": 1,
                 "ReviewRunView.swift": 1, "ManualChecksView.swift": 1,
                 "PlansView.swift": 1, "ScoutReportsView.swift": 1,
                 "KnowledgeView.swift": 1, "RebuildView.swift": 1,

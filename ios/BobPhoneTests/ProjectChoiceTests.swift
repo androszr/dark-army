@@ -27,22 +27,32 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertTrue(Rules.settled(wantShown: false, listed: false))
     }
 
-    func testTheTerminalShowsOnlyWhileMissionControlCanBeAsked() {
-        XCTAssertEqual(CommTabRules.view(status: "ready", chosen: nil), .terminal)
-        XCTAssertEqual(CommTabRules.view(status: "thinking", chosen: nil), .terminal)
-        XCTAssertEqual(CommTabRules.view(status: "ready", chosen: .column), .column)
-        XCTAssertEqual(CommTabRules.view(status: "ready", chosen: .terminal), .terminal)
-        for status in ["off", "ended", "starting", "older Mac"] {
-            XCTAssertEqual(CommTabRules.view(status: status, chosen: nil), .column, status)
-            XCTAssertEqual(CommTabRules.view(status: status, chosen: .terminal), .column, status)
-        }
+    func testThePhoneAlwaysDrawsMissionControlAsAChat() {
+        XCTAssertTrue(CommChat.showsChat(preference: false, phone: true))
+        XCTAssertTrue(CommChat.showsChat(preference: false, phone: true, flipped: true))
+        XCTAssertTrue(CommChat.showsChat(preference: true, phone: true, flipped: true))
     }
 
-    func testThePhoneAsksForTheTerminalOnlyWhileTheTabShowsIt() {
-        XCTAssertTrue(CommTabRules.watches(status: "ready", view: .terminal, selected: true))
-        XCTAssertFalse(CommTabRules.watches(status: "ready", view: .terminal, selected: false))
-        XCTAssertFalse(CommTabRules.watches(status: "ready", view: .column, selected: true))
-        XCTAssertFalse(CommTabRules.watches(status: "off", view: .terminal, selected: true))
+    func testTheChatFoldsToolRunsAndDropsResults() {
+        let turns = [
+            CommChat.Turn(seq: 0, kind: "user", ts: 1, text: "hi"),
+            CommChat.Turn(seq: 1, kind: "tool", ts: 2, text: "", tool: "Read"),
+            CommChat.Turn(seq: 2, kind: "result", ts: 2, text: "out"),
+            CommChat.Turn(seq: 3, kind: "tool", ts: 3, text: "", tool: "Bash"),
+            CommChat.Turn(seq: 4, kind: "agent", ts: 4, text: "done"),
+        ]
+        let bubbles = CommChat.bubbles(turns)
+        XCTAssertEqual(bubbles.map(\.role), [.person, .steps, .agent])
+        XCTAssertEqual(bubbles[1].tools, ["Read", "Bash"])
+        XCTAssertEqual(CommChat.stepsLine(bubbles[1].tools), "⚙ 2 steps · Read, Bash")
+    }
+
+    func testAnAnswerTypesItselfInAndSettles() {
+        let text = String(repeating: "word ", count: 40)
+        XCTAssertEqual(CommChat.frame(text, elapsed: 0, seed: 1).shown, "")
+        XCTAssertFalse(CommChat.frame(text, elapsed: 0.2, seed: 1).done)
+        XCTAssertTrue(CommChat.frame(text, elapsed: CommChat.maxReveal, seed: 1).done)
+        XCTAssertTrue(CommChat.frame(text, elapsed: 0, seed: 1, reduced: true).done)
     }
 
     func testALatePanePauseNeverWipesTheSinkAnotherPaneInstalled() {
@@ -61,24 +71,6 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertEqual(PhoneTab(stored: "comm"), .comm)
         XCTAssertEqual(PhoneTab.allCases.count, 5)
         XCTAssertNil(MenuSection(rawValue: "comm"))
-    }
-
-    func testOneWatchIsTakenFreeAndGivenBackOnlyIfOurs() {
-        typealias R = CommTabRules
-        XCTAssertEqual(R.watchStep(wants: true, held: nil, mine: "mc", owned: "", coverUp: false), .take)
-        XCTAssertEqual(R.watchStep(wants: true, held: "agent", mine: "mc", owned: "", coverUp: false), .leave)
-        XCTAssertEqual(R.watchStep(wants: true, held: nil, mine: "mc", owned: "", coverUp: true), .leave)
-        XCTAssertEqual(R.watchStep(wants: false, held: "mc", mine: "mc", owned: "", coverUp: false), .release)
-        XCTAssertEqual(R.watchStep(wants: false, held: "agent", mine: "mc", owned: "", coverUp: false), .leave)
-    }
-
-    func testThePaneIsMountedOnlyWhileTheTabShowsIt() {
-        XCTAssertTrue(CommTabRules.drawsPane(view: .terminal, selected: true, coverUp: false))
-        XCTAssertFalse(CommTabRules.drawsPane(view: .terminal, selected: false, coverUp: false))
-        XCTAssertFalse(CommTabRules.drawsPane(view: .column, selected: true, coverUp: false))
-        // Under an agent's terminal cover the pane unmounts, then mounts fresh.
-        XCTAssertFalse(CommTabRules.drawsPane(view: .terminal, selected: true, coverUp: true))
-        XCTAssertEqual(CommTabRules.watchStep(wants: false, held: "mc", mine: "mc", owned: "", coverUp: true), .leave)
     }
 
     @MainActor

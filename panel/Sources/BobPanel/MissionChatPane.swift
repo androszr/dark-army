@@ -1,0 +1,765 @@
+import SwiftUI
+
+/// The chat over a hosted terminal (5 Dec 2026, `CommChat`): Mission
+/// Control's conversation in Comm, and every agent's Terminal tab, drawn in
+/// the Claude app's shape instead of the raw terminal, on Settings ▸ General
+/// ▸ Hosted terminal ▸ *Terminals as a chat* (on by default). The terminal
+/// keeps running underneath; the chat reads its journal and types into it. The words are the
+/// session's journal (`GET /api/conversation`, either token), read about
+/// every second while Mission Control works or a sent message waits and
+/// every four seconds otherwise, and only while this pane is on screen. A
+/// message goes out on `terminal_input`'s text route, exactly as the old
+/// rail's Send did. A new answer types itself in with the desktop's green
+/// decrypt tail and block caret; history a person opens onto is simply
+/// there. A permission dialog or a picker cannot be drawn from the journal,
+/// so the chat names the ask and offers the terminal (`onShowTerminal`).
+
+// MARK: the feed
+
+/// One session's journal as the chat holds it.
+struct CommChatLog: Equatable {
+    var turns: [CommChat.Turn] = []
+    var nextSeq = 0
+    var key = ""
+    var total = 0
+    /// The highest `seq` held when the chat first drew; -1 until then.
+    var baseline = -1
+    /// When each animating bubble arrived (by `seq`), for the reveal.
+    var arrived: [Int: Date] = [:]
+    /// The Mac's sentence when it has no journal for the session yet.
+    var reason = ""
+    var loaded = false
+}
+
+/// The chat's memory, per session, for the life of the panel: switching
+/// Mission Control's tabs back and forth shows what was held at once.
+/// Memory only, never written to disk.
+@MainActor
+final class CommChatFeed: ObservableObject {
+    static let shared = CommChatFeed()
+    @Published private(set) var logs: [String: CommChatLog] = [:]
+    @Published var echoes: [String: [CommChat.Echo]] = [:]
+    private var inFlight: Set<String> = []
+
+    /// A present further than this from the cursor is jumped to: the chat
+    /// shows the newest turns, never minutes of paging from turn 0.
+    static let tailTurns = 400
+
+    func log(_ session: String) -> CommChatLog { logs[session] ?? CommChatLog() }
+
+    /// Read every page the Mac has past the cursor, up to a few hops.
+    func pull(_ session: String, client: DaemonClient) async {
+        guard !session.isEmpty, !inFlight.contains(session) else { return }
+        inFlight.insert(session)
+        defer { inFlight.remove(session) }
+        for _ in 0..<6 {
+            var log = self.log(session)
+            guard let page = await client.conversationPage(
+                session: session, since: log.nextSeq, key: log.key) else { return }
+            if !page.available {
+                log.reason = page.reason
+                log.loaded = true
+                if log.baseline < 0 { log.baseline = 0 }
+                logs[session] = log
+                return
+            }
+            log.reason = ""
+            if page.reset || (!log.key.isEmpty && page.key != log.key) {
+                log.turns = []
+                log.arrived = [:]
+            }
+            log.key = page.key
+            log.total = page.total
+            let known = Set(log.turns.map(\.seq))
+            let fresh = page.turns.filter { !known.contains($0.seq) }
+            let now = Date()
+            if log.loaded {
+                for turn in fresh where turn.kind == "agent" { log.arrived[turn.seq] = now }
+            }
+            log.turns.append(contentsOf: fresh)
+            log.nextSeq = max(log.nextSeq, page.nextSeq)
+            // First read: jump to the tail of a long history.
+            if !log.loaded, page.total - log.nextSeq > Self.tailTurns {
+                log.nextSeq = page.total - Self.tailTurns
+                log.turns = []
+                logs[session] = log
+                continue
+            }
+            if !page.more {
+                if !log.loaded {
+                    log.loaded = true
+                    log.baseline = log.turns.map(\.seq).max() ?? 0
+                }
+                logs[session] = log
+                return
+            }
+            logs[session] = log
+        }
+        var log = self.log(session)
+        if !log.loaded {
+            log.loaded = true
+            log.baseline = log.turns.map(\.seq).max() ?? 0
+            logs[session] = log
+        }
+    }
+
+    func pending(_ session: String) -> [CommChat.Echo] {
+        CommChat.pending(echoes[session] ?? [], turns: log(session).turns,
+                         now: Date().timeIntervalSince1970)
+    }
+
+    func addEcho(_ echo: CommChat.Echo, session: String) {
+        // A refusal stays until the next send, then goes.
+        var list = (echoes[session] ?? []).filter { $0.refusal.isEmpty }
+        list.append(echo)
+        echoes[session] = list
+    }
+
+    func settleEcho(_ id: String, session: String, refusal: String) {
+        guard var list = echoes[session],
+              let at = list.firstIndex(where: { $0.id == id }) else { return }
+        if refusal.isEmpty { list[at].taken = true } else { list[at].refusal = refusal }
+        echoes[session] = list
+    }
+
+    /// Drop the echoes the journal recorded or that aged out.
+    func prune(_ session: String) {
+        guard let list = echoes[session] else { return }
+        let kept = CommChat.pending(list, turns: log(session).turns,
+                                    now: Date().timeIntervalSince1970)
+        if kept != list { echoes[session] = kept }
+    }
+}
+
+/// One page of `GET /api/conversation`, decoded leniently: one absent key
+/// must never blank the chat.
+struct CommChatPage {
+    var available = false
+    var key = ""
+    var reset = false
+    var turns: [CommChat.Turn] = []
+    var nextSeq = 0
+    var total = 0
+    var more = false
+    var reason = ""
+
+    init(json: [String: Any]) {
+        available = json["available"] as? Bool ?? false
+        key = json["key"] as? String ?? ""
+        reset = json["reset"] as? Bool ?? false
+        nextSeq = (json["next_seq"] as? NSNumber)?.intValue ?? 0
+        total = (json["total"] as? NSNumber)?.intValue ?? 0
+        more = json["more"] as? Bool ?? false
+        reason = json["reason"] as? String ?? ""
+        let raw = json["turns"] as? [[String: Any]] ?? []
+        turns = raw.map { t in
+            CommChat.Turn(seq: (t["seq"] as? NSNumber)?.intValue ?? 0,
+                          kind: t["kind"] as? String ?? "",
+                          ts: (t["ts"] as? NSNumber)?.doubleValue ?? 0,
+                          text: t["text"] as? String ?? "",
+                          tool: t["tool"] as? String ?? "",
+                          brief: t["brief"] as? String ?? "")
+        }
+    }
+}
+
+extension DaemonClient {
+    /// One page of a session's journal, on loopback. The token rides
+    /// `request(_:)`; a 403 is noted; anything else is nil.
+    func conversationPage(session: String, since: Int, key: String) async -> CommChatPage? {
+        guard let s = session.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+              let k = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        else { return nil }
+        var path = "/api/conversation?session=\(s)&since=\(max(0, since))"
+        if !k.isEmpty { path += "&key=\(k)" }
+        var req = request(path)
+        req.timeoutInterval = 8
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        if code == 404 {
+            var page = CommChatPage(json: [:])
+            page.reason = "Dark Army is not watching that session yet."
+            return page
+        }
+        guard code == 200,
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return nil }
+        return CommChatPage(json: json)
+    }
+}
+
+// MARK: the look
+
+/// The cyber cursor's green (`CyberLook.cursorHex`), for the caret, the
+/// decrypt tail and the thinking pulse.
+enum CommChatLook {
+    static let cyber = Color(red: 0x50 / 255, green: 0xe0 / 255, blue: 0x80 / 255)
+    static let personFill = Theme.accent.opacity(0.14)
+    static let personStroke = Theme.accent.opacity(0.38)
+    static let agentFill = Theme.raised
+    static let radius: CGFloat = 14
+}
+
+/// A green block caret that breathes; still under Reduce Motion.
+struct CommCaret: View {
+    var size: CGFloat = 13
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let pulse = reduceMotion ? 1 : 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * .pi / 1.1))
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(CommChatLook.cyber.opacity(pulse))
+                .frame(width: size * 0.55, height: size * 1.05)
+                .shadow(color: CommChatLook.cyber.opacity(0.7 * pulse), radius: 4)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Mission Control's mark beside its bubbles.
+struct CommBadge: View {
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.accent.opacity(0.16))
+            Circle().stroke(Theme.accent.opacity(0.55), lineWidth: 1)
+            Text("MC")
+                .font(Theme.mono(9, weight: .bold))
+                .foregroundStyle(Theme.accent)
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
+    }
+}
+
+/// An answer typing itself in: settled words, the green decrypt tail and
+/// the caret, redrawn from the time since it arrived; the finished message
+/// is drawn as markdown and the timeline stops — `done` flips when the
+/// reveal's own duration has passed, so nothing ticks afterwards.
+struct CommTypingText: View {
+    let text: String
+    let arrived: Date
+    let seed: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var done = false
+
+    private var settled: Bool {
+        done || reduceMotion
+            || Date().timeIntervalSince(arrived) >= CommChat.revealDuration(chars: text.count)
+    }
+
+    var body: some View {
+        if settled {
+            MarkdownText(source: text, base: 13).equatable()
+                .textSelection(.enabled)
+        } else {
+            TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 60)) { context in
+                let frame = CommChat.frame(text, elapsed: context.date.timeIntervalSince(arrived),
+                                           seed: seed)
+                (Text(frame.shown).foregroundStyle(Theme.text)
+                    + Text(frame.tail).foregroundStyle(CommChatLook.cyber)
+                    + Text("▍").foregroundStyle(CommChatLook.cyber))
+                    .font(Theme.prose(13))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityLabel(text)
+            .task {
+                let left = CommChat.revealDuration(chars: text.count)
+                    - Date().timeIntervalSince(arrived)
+                if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
+                done = true
+            }
+        }
+    }
+}
+
+// MARK: the pane
+
+struct MissionChatPane: View {
+    let session: String
+    @ObservedObject var client: DaemonClient
+    /// What `CommRules.status` says for this tab.
+    let status: String
+    /// The key monitor stands aside while the composer holds the caret.
+    var onInputFocus: (Bool) -> Void = { _ in }
+    /// Flip this tab to the raw terminal.
+    var onShowTerminal: () -> Void = {}
+    /// Who speaks: Mission Control, or an agent's name and provider.
+    var name: String = CommChat.title
+    /// Whether the composer may send; nil reads Mission Control's status.
+    var canSend: Bool? = nil
+    /// Mission Control's suggested questions under the composer.
+    var chips: Bool = true
+    /// The answer bars the agent's detail already draws (permission,
+    /// questions, reply, wrap-up): drawn above the composer in place of the
+    /// plain ask card, so a dialog is answered from the chat itself.
+    var answers: AnyView? = nil
+
+    @ObservedObject private var feed = CommChatFeed.shared
+    @State private var draft = ""
+    @State private var openSteps: Set<Int> = []
+    @State private var atBottom = true
+    @State private var unseen = 0
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let foot = "commchat.foot"
+
+    private var row: (Agent, String)? { client.snapshot.agents.row(session: session) }
+    private var running: Bool { row?.1 == "running" }
+    private var log: CommChatLog { feed.log(session) }
+    private var bubbles: [CommChat.Bubble] { CommChat.bubbles(log.turns) }
+    private var echoes: [CommChat.Echo] { feed.pending(session) }
+    private var canAsk: Bool { canSend ?? CommRules.canAsk(status: status) }
+
+    private var permissions: [PermissionPrompt] {
+        client.snapshot.permissions.filter { $0.sessionId == session }
+    }
+    private var questions: [AgentQuestion] { row?.0.questionList ?? [] }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            messages
+            if !atBottom, unseen > 0 { newPill }
+            if let answers {
+                answers
+            } else if !permissions.isEmpty || !questions.isEmpty {
+                askCard
+            }
+            composer
+        }
+        .background(Theme.bg)
+        .task(id: "\(session)|\(running)|\(echoes.filter { $0.refusal.isEmpty }.count)") {
+            await follow()
+        }
+        .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
+        .onDisappear { onInputFocus(false) }
+    }
+
+    private func follow() async {
+        while !Task.isCancelled {
+            await feed.pull(session, client: client)
+            feed.prune(session)
+            let waiting = echoes.filter { $0.refusal.isEmpty }.count
+            let pause = CommChat.followPause(running: running, waiting: waiting)
+            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+        }
+    }
+
+    // MARK: messages
+
+    private var messages: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if log.loaded, bubbles.isEmpty, echoes.isEmpty {
+                        empty
+                    } else if !log.loaded {
+                        HStack(spacing: 8) {
+                            CommCaret(size: 11)
+                            Text("decrypting the conversation…")
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.dim)
+                        }
+                        .padding(.top, 20)
+                        .frame(maxWidth: .infinity)
+                    }
+                    if let first = log.turns.first, first.seq > 0 {
+                        Text("— earlier messages are in the terminal —")
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.faint)
+                            .frame(maxWidth: .infinity)
+                    }
+                    ForEach(Array(bubbles.enumerated()), id: \.element.id) { index, bubble in
+                        bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: index))
+                            .id(bubble.id)
+                    }
+                    ForEach(echoes) { echo in echoView(echo) }
+                    if running { thinking }
+                    Color.clear.frame(height: 1).id(Self.foot)
+                        .onAppear { atBottom = true; unseen = 0 }
+                        .onDisappear { atBottom = false }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: 860)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.bottom)
+            .onAppear { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            .onChange(of: bubbles.last?.lastSeq) { old, new in
+                guard new != old else { return }
+                if atBottom {
+                    Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
+                        proxy.scrollTo(Self.foot, anchor: .bottom)
+                    }
+                } else {
+                    unseen += 1
+                }
+            }
+            .onChange(of: echoes.count) { old, new in
+                guard new > old else { return }
+                Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
+                    proxy.scrollTo(Self.foot, anchor: .bottom)
+                }
+            }
+            .onChange(of: running) { _, _ in
+                if atBottom { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            }
+            .onChange(of: unseen) { _, value in
+                if value < 0 {
+                    unseen = 0
+                    Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
+                        proxy.scrollTo(Self.foot, anchor: .bottom)
+                    }
+                }
+            }
+        }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            if isMission {
+                CommBadge().scaleEffect(1.6).padding(.bottom, 6)
+            } else {
+                Text("✻")
+                    .font(Theme.mono(30, weight: .bold))
+                    .foregroundStyle(CommChatLook.cyber)
+                    .accessibilityHidden(true)
+            }
+            Text(isMission ? CommChat.emptyTitle : name)
+                .font(Theme.prose(16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text(!log.reason.isEmpty ? log.reason
+                 : isMission ? CommChat.emptyHint : "Nothing said here yet.")
+                .font(Theme.prose(12))
+                .foregroundStyle(Theme.dim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if chips { chipRow(wrap: true) }
+        }
+        .frame(maxWidth: 460)
+        .padding(.top, 40)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The Claude app's shape: the person's words in a soft bubble on the
+    /// right; the agent's as plain text across the column under its name,
+    /// drawn once per run of its turns (`CommChat.opensRun`).
+    @ViewBuilder
+    private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool) -> some View {
+        switch bubble.role {
+        case .person:
+            HStack {
+                Spacer(minLength: 80)
+                Text(bubble.text)
+                    .font(Theme.prose(13))
+                    .foregroundStyle(Theme.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(personShape.fill(CommChatLook.personFill))
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("You: \(bubble.text)")
+        case .agent:
+            VStack(alignment: .leading, spacing: 6) {
+                if opens { speaker }
+                Group {
+                    if CommChat.animates(bubble, baseline: log.baseline),
+                       let arrived = log.arrived[bubble.id] {
+                        CommTypingText(text: bubble.text, arrived: arrived, seed: bubble.id)
+                    } else {
+                        MarkdownText(source: bubble.text, base: 13).equatable()
+                            .textSelection(.enabled)
+                    }
+                }
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.top, opens ? 8 : 0)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(name): \(bubble.text)")
+        case .steps:
+            VStack(alignment: .leading, spacing: 6) {
+                if opens { speaker }
+                stepsView(bubble)
+            }
+            .padding(.top, opens ? 8 : 0)
+        case .note:
+            Text(bubble.text)
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.faint)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The speaker above a run: a small green mark and the name.
+    private var speaker: some View {
+        HStack(spacing: 6) {
+            Text("✻")
+                .font(Theme.mono(13, weight: .bold))
+                .foregroundStyle(CommChatLook.cyber)
+                .accessibilityHidden(true)
+            Text(name)
+                .font(Theme.prose(12, weight: .semibold))
+                .foregroundStyle(Theme.dim)
+        }
+    }
+
+    private var personShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+    }
+
+    private func stepsView(_ bubble: CommChat.Bubble) -> some View {
+        let open = openSteps.contains(bubble.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if open { openSteps.remove(bubble.id) } else { openSteps.insert(bubble.id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(CommChat.stepsLine(bubble.tools))
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                    Text(open ? "▾" : "▸")
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Theme.faint)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Theme.raised))
+                .overlay(Capsule().stroke(Theme.hair, lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .accessibilityLabel("\(bubble.tools.count) tool steps. \(open ? "Hide" : "Show") them.")
+            if open {
+                ForEach(Array(zip(bubble.tools, bubble.briefs).enumerated()), id: \.offset) { _, pair in
+                    Text(pair.1.isEmpty ? pair.0 : "\(pair.0) · \(pair.1)")
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 12)
+                }
+            }
+        }
+    }
+
+    private func echoView(_ echo: CommChat.Echo) -> some View {
+        HStack {
+            Spacer(minLength: 80)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(echo.text)
+                    .font(Theme.prose(13))
+                    .foregroundStyle(Theme.text.opacity(echo.refusal.isEmpty ? 0.7 : 0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(personShape.fill(CommChatLook.personFill.opacity(0.6)))
+                    .overlay(personShape.stroke(echo.refusal.isEmpty ? Color.clear : Theme.attention,
+                                                style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                Text(echo.refusal.isEmpty
+                     ? (echo.taken ? CommChat.takenMark : CommChat.sendingMark)
+                     : echo.refusal)
+                    .font(Theme.mono(9))
+                    .foregroundStyle(echo.refusal.isEmpty ? Theme.faint : Theme.attention)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var thinking: some View {
+        HStack(spacing: 8) {
+            CommCaret(size: 12)
+            let doing = (row?.0.currentTool ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if doing.isEmpty {
+                AgentChatterView(.line, wait: .sending, seed: session,
+                                 spoken: "\(name) is thinking")
+                    .id(session)
+            } else {
+                Text(doing)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(CommChatLook.cyber.opacity(0.9))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) is working")
+    }
+
+    private var newPill: some View {
+        Button { unseen = -1 } label: {
+            Text("↓ \(unseen) new")
+                .font(Theme.mono(10, weight: .semibold))
+                .foregroundStyle(Theme.accentInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Theme.accent))
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .padding(.vertical, 4)
+        .accessibilityLabel("Go to the newest messages")
+    }
+
+    // MARK: the ask
+
+    private var askCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(CommChat.askLead.uppercased())
+                .font(Theme.mono(10, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.attention)
+            ForEach(permissions) { prompt in
+                Text("Wants to run \(prompt.toolName)\(prompt.detail.isEmpty ? "" : ": \(prompt.detail)")")
+                    .font(Theme.prose(12))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
+                Text(question.text)
+                    .font(Theme.prose(12))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !question.options.isEmpty {
+                    Text(question.options.map { "· \($0)" }.joined(separator: "   "))
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button("Answer in the terminal") { onShowTerminal() }
+                .buttonStyle(AlarmOutline(color: Theme.attention, size: 10))
+                .clickable()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.attention.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.attention.opacity(0.5), lineWidth: 1))
+        .padding(.horizontal, 18)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: the composer
+
+    private func chipRow(wrap: Bool) -> some View {
+        let chips = ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
+            Button { send(chip.question) } label: {
+                Text(chip.label)
+                    .font(Theme.prose(11, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Theme.accent.opacity(0.08)))
+                    .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canAsk)
+            .opacity(canAsk ? 1 : 0.45)
+            .clickable(canAsk)
+            .accessibilityLabel(chip.question)
+        }
+        return Group {
+            if wrap {
+                VStack(spacing: 8) { chips }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) { chips }
+                }
+            }
+        }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 8) {
+            if chips, !bubbles.isEmpty { chipRow(wrap: false) }
+            HStack(alignment: .bottom, spacing: 8) {
+                HStack(alignment: .bottom, spacing: 6) {
+                    Text("›")
+                        .font(Theme.mono(14, weight: .bold))
+                        .foregroundStyle(focused ? CommChatLook.cyber : Theme.faint)
+                        .padding(.bottom, 1)
+                        .accessibilityHidden(true)
+                    TextField(canAsk ? placeholder : unavailable,
+                              text: $draft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(Theme.prose(13))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1...8)
+                        .focused($focused)
+                        .onSubmit { send(draft) }
+                        .accessibilityLabel("Message for \(name)")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(focused ? CommChatLook.cyber.opacity(0.7) : Theme.hair, lineWidth: 1))
+                .shadow(color: focused ? CommChatLook.cyber.opacity(0.25) : .clear, radius: 6)
+                if DictateButton.available(client.context.settings) {
+                    DictateButton(focus: { focused = true })
+                }
+                Button { send(draft) } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(sendable ? Theme.accent : Theme.control))
+                }
+                .buttonStyle(.plain)
+                .disabled(!sendable)
+                .clickable(sendable)
+                .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityLabel("Send to \(name)")
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 860)
+        .frame(maxWidth: .infinity)
+        .background(Theme.bg)
+    }
+
+    private var isMission: Bool { name == CommChat.title }
+    private var placeholder: String { isMission ? CommChat.placeholder : "Message \(name)" }
+    private var unavailable: String {
+        isMission ? "Mission Control is \(status)" : "\(name) cannot be typed into right now"
+    }
+
+    private var sendable: Bool {
+        canAsk && !CommRules.line(from: draft).isEmpty
+    }
+
+    /// One line through the text route; the words show at once as a bubble
+    /// marked *sending*, then *sent*, until the journal records them.
+    private func send(_ text: String) {
+        let line = CommRules.line(from: text)
+        guard !line.isEmpty, canAsk, !session.isEmpty else { return }
+        let echo = CommChat.Echo(id: UUID().uuidString, text: line,
+                                 sentAt: Date().timeIntervalSince1970)
+        feed.addEcho(echo, session: session)
+        if text == draft { draft = "" }
+        let sid = session
+        Task { @MainActor in
+            let result = await client.terminalInput(session: sid, text: line)
+            feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
+            await feed.pull(sid, client: client)
+        }
+    }
+}

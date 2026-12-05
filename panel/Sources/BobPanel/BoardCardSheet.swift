@@ -374,6 +374,7 @@ struct BoardCardSheet: View {
         case .verbs: return nextAction != .none
         case .otherVerbs:
             return canRefine(live) || (reach.canStart && nextAction != .start)
+                || (reach.canMarkDone && nextAction != .done)
                 || canPromote(live) || mergeControls(live)
         case .collaboration: return client.snapshot.collaboration != nil
         case .more: return CardSections.hidden(for: stage).contains { hasContent($0) }
@@ -881,21 +882,7 @@ struct BoardCardSheet: View {
                     Spacer()
                 }
             case .done:
-                // `doneClears` arms (the press also types `/clear` into a
-                // live session); otherwise one press moves the card.
-                let doneArmed = state.doneArmed == live.id
-                Button(doneClears && doneArmed ? "Done & clear?" : "Done") {
-                    if doneClears && !doneArmed {
-                        state.armDone(live.id)
-                    } else {
-                        state.disarm()
-                        state.moveCard(live, to: .done, client: client)
-                    }
-                }
-                .buttonStyle(.plain)
-                .controlSize(.small)
-                .foregroundStyle(doneArmed ? Color.orange : Theme.phosphor)
-                .clickable()
+                doneButton(live)
             case .review:
                 Button("Reviewed") { review(live) }
                     .buttonStyle(.link)
@@ -2014,6 +2001,9 @@ struct BoardCardSheet: View {
         if let live, reach.canStart, nextAction != .start {
             startButton(live, ownTerminal: false)
         }
+        if let live, reach.canMarkDone, nextAction != .done {
+            doneButton(live)
+        }
         if let live, canPromote(live) {
             Button("Promote") { promote(live) }
                 .buttonStyle(.plain)
@@ -2042,6 +2032,28 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.faint)
             }
         }
+    }
+
+    /// Done, on the card screen. `doneClears` arms (the press also types
+    /// `/clear` into a live session); otherwise one press moves the card.
+    /// It leads only on an ended run (`CardSections.nextAction`); while the
+    /// run is still working it sits under the other actions, so a card a
+    /// person judges finished can be closed from its own screen without
+    /// waiting for the session to stop.
+    private func doneButton(_ live: BoardCard) -> some View {
+        let doneArmed = state.doneArmed == live.id
+        return Button(doneClears && doneArmed ? "Done & clear?" : "Done") {
+            if doneClears && !doneArmed {
+                state.armDone(live.id)
+            } else {
+                state.disarm()
+                state.moveCard(live, to: .done, client: client)
+            }
+        }
+        .buttonStyle(.plain)
+        .controlSize(.small)
+        .foregroundStyle(doneArmed ? Color.orange : Theme.phosphor)
+        .clickable()
     }
 
     /// `BoardCardView.canRefine`'s terms, against the sheet's own live copy.
