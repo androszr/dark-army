@@ -375,7 +375,7 @@ struct CommView: View {
             } else {
                 CommChatView(client: client, session: activeSessionId,
                              selected: selected, status: status,
-                             echoes: shownEchoes, onChip: { press($0) })
+                             echoes: shownEchoes)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             }
@@ -384,6 +384,8 @@ struct CommView: View {
                     .padding(.horizontal, 14)
                 stagedStrip
                     .padding(.horizontal, 14)
+                chipRow
+                    .padding(.top, 6)
                 composer
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -529,6 +531,31 @@ struct CommView: View {
         .buttonStyle(.plain)
         .disabled(uploading || staged.count >= CommAttach.maxPhotos)
         .accessibilityLabel("Attach a photo or screenshot")
+    }
+
+    /// The suggested questions, one scrolling row above the composer.
+    private var chipRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
+                    DecryptButton(action: { press(chip.question) }) {
+                        Text(chip.label)
+                            .font(Theme.mono(12, weight: .medium))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(Theme.accent.opacity(0.08)))
+                            .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!CommRules.canAsk(status: status))
+                    .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
+                    .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
+                }
+            }
+            .padding(.horizontal, 12)
+        }
     }
 
     private var composer: some View {
