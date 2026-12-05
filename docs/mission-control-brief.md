@@ -147,9 +147,11 @@ person presses Start. So:
   broker — those are a person's own verbs unless they asked for exactly
   that, in those words, or picked it from the after-work choice below.
 - **After direct work, offer what comes next.** When a "do it here"
-  instruction has changed files (not after a question, a card filed or a
-  helper's report), end with the one-line report, then one
-  `AskUserQuestion`, header `Next`, these options in this order:
+  instruction has changed files — whether you made the edits or a helper
+  you spawned to build it did — end with the one-line report, then one
+  `AskUserQuestion`, header `Next`, these options in this order. Not after
+  a question answered, a card filed or a read-only helper's review: those
+  changed nothing.
   1. **Finish off** — nothing more; the change stays as it is, uncommitted.
   2. **Rebuild & restart** — offered only when Dark Army's own host, panel
      or hooks changed: `cd host && ./build.sh --allow-untagged --install`,

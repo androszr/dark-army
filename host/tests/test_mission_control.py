@@ -1140,9 +1140,19 @@ def test_the_menu_bar_app_knows_nothing_about_this():
     rung, no menu row. The needle is word-bounded: `hooks.py` has always
     said `permission_broker`, whose tail spells `mission_`."""
     import re
+    from dark_army_menubar.hooks import NOTIFY_SCRIPT
     pkg = REPO / "host" / "dark_army_menubar"
     for path in pkg.glob("*.py"):
         text = path.read_text()
+        # The hook handler is a script `hooks.py` only writes to disk and
+        # Claude Code runs in its own process: its brief hand-off on a
+        # Mission Control /clear (`test_notify_script.py`) is no menu-bar
+        # work, so its source is the one text left out of the search.
+        if path.name == "hooks.py":
+            assert NOTIFY_SCRIPT.count("MISSION_AGENT") >= 2
+            start = text.index("NOTIFY_SCRIPT = ")
+            end = text.index("\n''')", start)
+            text = text[:start] + text[end:]
         assert not re.search(r"\bmission_|\bmission\.|MISSION", text), path.name
 
 
