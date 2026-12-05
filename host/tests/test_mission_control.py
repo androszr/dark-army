@@ -1413,3 +1413,22 @@ def test_a_live_bound_session_is_never_repointed(daemon, monkeypatch):
                                       "origin": origin.stamp("mission")}
     assert d.mission_snapshot()["session_id"] == "s-evicted"
     assert d._pty.get("h-m").session_id == "s-evicted"
+
+
+def test_direct_work_ends_on_the_next_step_choice():
+    """After a "do it here" change Mission Control offers the four next
+    steps on one `AskUserQuestion` (it lands on Needs you and buzzes the
+    phone), and a pick is the person's word for commit, push or install —
+    never a force."""
+    text = (REPO / "docs" / "mission-control-brief.md").read_text()
+    at = text.index("**After direct work, offer what comes next.**")
+    block = text[at:text.index("## The shape of an answer")]
+    order = [block.index(f"**{o}**") for o in (
+        "Finish off", "Rebuild & restart", "Commit & push this",
+        "Commit & push everything")]
+    assert order == sorted(order)
+    assert "AskUserQuestion" in block and "header `Next`" in block
+    assert "./build.sh --allow-untagged --install" in block
+    assert "never the pty broker" in block
+    assert "never `-A`" in block and "--force" in block
+    assert "picked it from the after-work choice below" in text

@@ -153,6 +153,12 @@ class _PackOwner:
 async def test_mission_control_makes_an_enrolled_git_project(
         tmp_path, monkeypatch, ledger):
     daemon, store, base = _daemon(tmp_path, monkeypatch)
+    # CI's runner has no git identity, and enrolment checks `git config`
+    # for one before its first commit; this Mac has one. Give the run its own.
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text("[user]\n\tname = Dark Army Test\n"
+                         "\temail = test@example.invalid\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
     owner = _PackOwner()
     daemon.add_observer(owner)
     try:
@@ -167,7 +173,7 @@ async def test_mission_control_makes_an_enrolled_git_project(
         assert root in enrollment.enrolled_roots()
         head = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "HEAD"],
                               capture_output=True)
-        assert head.returncode == 0, "enrolment makes the first commit"
+        assert head.returncode == 0, ("enrolment makes the first commit", reply["detail"])
         notes = store.knowledge_for(root)
         assert [n["key"] for n in notes] == ["purpose"]
         assert "model-trains" in notes[0]["answer"]
