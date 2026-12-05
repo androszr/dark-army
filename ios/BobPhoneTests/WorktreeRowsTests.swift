@@ -3,7 +3,8 @@ import XCTest
 
 /// The Worktrees screen's pure rule: which rows tick, the list's order and
 /// the button's words. The same table `host/tests/test_phone_worktrees.py`
-/// runs under `swiftc`.
+/// runs under `swiftc`. It also holds the row decoder's and the detail line's
+/// phone checks.
 final class WorktreeRowsTests: XCTestCase {
     private func facts(column: String = "done", branch: String = "card/abc",
                        state: String = "", manualDue: Bool = false,
@@ -117,5 +118,44 @@ final class WorktreeRowsTests: XCTestCase {
         let bare = try JSONDecoder().decode(WorktreeRow.self,
                                             from: Data(#"{"card_id":"c"}"#.utf8))
         XCTAssertFalse(bare.removable)
+    }
+
+    func testTheRowDecodesBehindTolerantly() throws {
+        let dec = JSONDecoder()
+        let some = try dec.decode(WorktreeRow.self, from:
+            Data(#"{"card_id":"c","status":"done","ahead":3,"behind":2}"#.utf8))
+        XCTAssertEqual(some.behind, 2)
+        let older = try dec.decode(WorktreeRow.self, from:
+            Data(#"{"card_id":"c","status":"done","ahead":3}"#.utf8))
+        XCTAssertEqual(older.behind, -1)
+        let odd = try dec.decode(WorktreeRow.self, from:
+            Data(#"{"card_id":"c","behind":"many"}"#.utf8))
+        XCTAssertEqual(odd.behind, -1)
+        let page = try dec.decode(WorktreesPage.self, from: Data(
+            #"{"available":true,"rows":[{"card_id":"a","ahead":1},{"card_id":"b","ahead":1,"behind":4}]}"#.utf8))
+        XCTAssertEqual(page.rows.map(\.behind), [-1, 4])
+    }
+
+    func testTheDetailLineSaysHowFarBehindMainInTheMacsWords() {
+        func row(branch: String = "card/x", ahead: Int = 0, behind: Int = 0,
+                 uncommitted: Int = 0, status: String = "done",
+                 folder: String = "", project: String = "") -> WorktreeRow {
+            var r = WorktreeRow()
+            r.branch = branch; r.ahead = ahead; r.behind = behind
+            r.uncommitted = uncommitted; r.status = status
+            r.folder = folder; r.project = project
+            return r
+        }
+        func line(_ r: WorktreeRow, _ several: Bool = false) -> String {
+            WorktreesView.detailLine(row: r, severalProjects: several)
+        }
+        XCTAssertEqual(line(row(ahead: 3, behind: 1, uncommitted: 2)),
+                       "card/x · 3 commits · 1 behind main · 2 not committed")
+        XCTAssertEqual(line(row(ahead: 1, behind: 0)), "card/x · 1 commit")
+        XCTAssertEqual(line(row(ahead: 1, behind: -1)), "card/x · 1 commit")
+        XCTAssertEqual(line(row(ahead: 0, behind: 5)), "card/x · 5 behind main")
+        XCTAssertEqual(line(row(branch: "", status: "no_card", folder: ".worktrees/stray")),
+                       ".worktrees/stray")
+        XCTAssertTrue(line(row(ahead: 1, project: "proj"), true).hasPrefix("proj · "))
     }
 }
