@@ -21,7 +21,7 @@ AREAS: tuple[Area, ...] = (
     Area('ledger', 'Ledger', 'numbers that must be right', ('audit', 'ledger')),
     Area('play', 'Play', 'worlds, art & feel', ('franio', 'quiet')),
     Area('conductor', 'Conductor', 'agents, prompts & LLM features', ('velvet', 'canon')),
-    Area('gate', 'Gate', 'security, release & operations', ('nyx', 'watch', 'captcha', 'sawa')),
+    Area('gate', 'Gate', 'security, release & operations', ('nyx', 'watch', 'sawa')),
     Area('universal', 'Universal', 'the fixer', ('proxy', 'androll')),
  )
 AREA_REFUSAL = "area must be one of: " + ", ".join(a.slug for a in AREAS) + ", or empty"

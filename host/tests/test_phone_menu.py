@@ -100,6 +100,8 @@ def test_old_names_are_read_through_the_stored_initialiser():
     assert "PhoneTab(rawValue:" not in router
     # The widget's meter still links by the old word.
     assert 'URL(string: "bobphone://usage")' in _read(WIDGET)
+    # ...and it opens the top bar's usage sheet, never a pushed section.
+    assert "pendingUsage = true" in router
 
 
 @pytest.mark.skipif(shutil.which("swiftc") is None, reason="needs swiftc")

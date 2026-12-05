@@ -60,7 +60,7 @@ final class CommChatFeed: ObservableObject {
                 log.reason = page.reason
                 log.loaded = true
                 if log.baseline < 0 { log.baseline = 0 }
-                logs[session] = log
+                store(log, session)
                 return
             }
             log.reason = ""
@@ -82,7 +82,7 @@ final class CommChatFeed: ObservableObject {
             if !log.loaded, page.total - log.nextSeq > Self.tailTurns {
                 log.nextSeq = page.total - Self.tailTurns
                 log.turns = []
-                logs[session] = log
+                store(log, session)
                 continue
             }
             if !page.more {
@@ -90,17 +90,24 @@ final class CommChatFeed: ObservableObject {
                     log.loaded = true
                     log.baseline = log.turns.map(\.seq).max() ?? 0
                 }
-                logs[session] = log
+                store(log, session)
                 return
             }
-            logs[session] = log
+            store(log, session)
         }
         var log = self.log(session)
         if !log.loaded {
             log.loaded = true
             log.baseline = log.turns.map(\.seq).max() ?? 0
-            logs[session] = log
+            store(log, session)
         }
+    }
+
+    /// A poll that brought nothing new publishes nothing: an unchanged
+    /// write would still fire `objectWillChange` and redraw every chat on
+    /// screen once a second, the composer included.
+    private func store(_ log: CommChatLog, _ session: String) {
+        if logs[session] != log { logs[session] = log }
     }
 
     func pending(_ session: String) -> [CommChat.Echo] {
@@ -221,15 +228,24 @@ struct CommCaret: View {
     }
 }
 
-/// Mission Control's mark beside its bubbles.
+/// Mission Control's mark beside its bubbles: its own portrait
+/// (`Cast.missionFace`), the monogram only where the art is missing.
 struct CommBadge: View {
     var body: some View {
         ZStack {
             Circle().fill(Theme.accent.opacity(0.16))
+            if let face = Cast.portrait(Cast.missionFace) {
+                Image(nsImage: face)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .clipShape(Circle())
+            } else {
+                Text("MC")
+                    .font(Theme.mono(9, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+            }
             Circle().stroke(Theme.accent.opacity(0.55), lineWidth: 1)
-            Text("MC")
-                .font(Theme.mono(9, weight: .bold))
-                .foregroundStyle(Theme.accent)
         }
         .frame(width: 26, height: 26)
         .accessibilityHidden(true)
@@ -300,16 +316,9 @@ struct MissionChatPane: View {
     var answers: AnyView? = nil
 
     @ObservedObject private var feed = CommChatFeed.shared
-    @State private var draft = ""
     @State private var openSteps: Set<Int> = []
     @State private var atBottom = true
     @State private var unseen = 0
-    /// The cyber composer holds the caret (`CyberTextFieldMac`, AppKit, so a
-    /// plain flag rather than `@FocusState`).
-    @State private var focused = false
-    /// When the last message went out: the dock plays the terminal's Enter
-    /// episode from then (`CyberField`), nil at rest.
-    @State private var sentAt: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -326,22 +335,31 @@ struct MissionChatPane: View {
     }
     private var questions: [AgentQuestion] { row?.0.questionList ?? [] }
 
+    /// The draft lives in `CommComposerMac`, not here: a keystroke redraws
+    /// the composer alone, never the conversation above it. The bubbles and
+    /// echoes are built once per body and handed down, never recomputed per
+    /// row.
     var body: some View {
+        let bubbles = self.bubbles
+        let echoes = self.echoes
         VStack(spacing: 0) {
-            messages
+            messages(bubbles, echoes)
             if !atBottom, unseen > 0 { newPill }
             if let answers {
                 answers
             } else if !permissions.isEmpty || !questions.isEmpty {
                 askCard
             }
-            composer
+            CommComposerMac(client: client, name: name, canAsk: canAsk, busy: running,
+                            chips: chips && !bubbles.isEmpty,
+                            placeholder: canAsk ? placeholder : unavailable,
+                            onInputFocus: onInputFocus,
+                            press: press, send: send)
         }
         .background(Theme.bg)
         .task(id: "\(session)|\(running)|\(echoes.filter { $0.refusal.isEmpty }.count)") {
             await follow()
         }
-        .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
         .onDisappear { onInputFocus(false) }
     }
 
@@ -357,7 +375,7 @@ struct MissionChatPane: View {
 
     // MARK: messages
 
-    private var messages: some View {
+    private func messages(_ bubbles: [CommChat.Bubble], _ echoes: [CommChat.Echo]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
@@ -444,7 +462,7 @@ struct MissionChatPane: View {
                 .foregroundStyle(Theme.dim)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if chips { chipRow(wrap: true) }
+            if chips { chipStack }
         }
         .frame(maxWidth: 460)
         .padding(.top, 40)
@@ -639,37 +657,80 @@ struct MissionChatPane: View {
 
     // MARK: the composer
 
-    private func chipRow(wrap: Bool) -> some View {
-        let chips = ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
-            Button { press(chip.question) } label: {
-                Text(chip.label)
-                    .font(Theme.prose(11, weight: .medium))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Theme.accent.opacity(0.08)))
-                    .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .disabled(!canAsk)
-            .opacity(canAsk ? 1 : 0.45)
-            .clickable(canAsk)
-            .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
-        }
-        return Group {
-            if wrap {
-                VStack(spacing: 8) { chips }
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) { chips }
-                }
+    /// The suggested questions, stacked, in the empty chat.
+    private var chipStack: some View {
+        VStack(spacing: 8) {
+            ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
+                CommChipButton(chip: chip, canAsk: canAsk) { press(chip.question) }
             }
         }
     }
 
-    private var composer: some View {
+    private var isMission: Bool { name == CommChat.title }
+    private var placeholder: String { isMission ? CommChat.placeholder : "Message \(name)" }
+    private var unavailable: String {
+        isMission ? "Mission Control is \(status)" : "\(name) cannot be typed into right now"
+    }
+
+    /// A chip: Stop is the Escape key, every other chip a line.
+    private func press(_ question: String) {
+        guard CommRules.isKey(question) else { _ = send(question); return }
+        guard canAsk, !session.isEmpty else { return }
+        let sid = session
+        Task { @MainActor in
+            _ = await client.terminalBytes(session: sid, data: Data(question.utf8))
+        }
+    }
+
+    /// One line through the text route; the words show at once as a bubble
+    /// marked *sending*, then *sent*, until the journal records them.
+    /// Answers whether the line went out, so the composer clears its draft.
+    @discardableResult
+    private func send(_ text: String) -> Bool {
+        let line = CommRules.line(from: text)
+        guard !line.isEmpty, canAsk, !session.isEmpty else { return false }
+        let echo = CommChat.Echo(id: UUID().uuidString, text: line,
+                                 sentAt: Date().timeIntervalSince1970)
+        feed.addEcho(echo, session: session)
+        let sid = session
+        Task { @MainActor in
+            let result = await client.terminalInput(session: sid, text: line)
+            feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
+            await feed.pull(sid, client: client)
+        }
+        return true
+    }
+}
+
+// MARK: the composer
+
+/// The chat's composer, its own view so the draft is its own state: a
+/// keystroke (or a Shift-Return) redraws this dock and nothing above it.
+/// Held in the pane, every letter re-ran the whole conversation — every
+/// bubble rebuilt from the journal, every row's markdown re-laid — which is
+/// what made fast typing lag.
+private struct CommComposerMac: View {
+    let client: DaemonClient
+    let name: String
+    let canAsk: Bool
+    let busy: Bool
+    let chips: Bool
+    let placeholder: String
+    let onInputFocus: (Bool) -> Void
+    let press: (String) -> Void
+    let send: (String) -> Bool
+
+    @State private var draft = ""
+    /// The cyber composer holds the caret (`CyberTextFieldMac`, AppKit, so a
+    /// plain flag rather than `@FocusState`).
+    @State private var focused = false
+    /// When the last message went out: the dock plays the terminal's Enter
+    /// episode from then (`CyberField`), nil at rest.
+    @State private var sentAt: Double?
+
+    var body: some View {
         VStack(spacing: 8) {
-            if chips, !bubbles.isEmpty { chipRow(wrap: false) }
+            if chips { chipRow }
             HStack(alignment: .bottom, spacing: 8) {
                 HStack(alignment: .bottom, spacing: 6) {
                     Text("›")
@@ -678,16 +739,16 @@ struct MissionChatPane: View {
                         .padding(.bottom, 1)
                         .accessibilityHidden(true)
                     CyberTextFieldMac(text: $draft,
-                                      placeholder: canAsk ? placeholder : unavailable,
+                                      placeholder: placeholder,
                                       focused: $focused,
-                                      busy: running,
+                                      busy: busy,
                                       sentAt: sentAt,
                                       font: .systemFont(ofSize: 13),
                                       textColor: NSColor(Theme.text),
                                       placeholderColor: NSColor(Theme.faint),
                                       fill: NSColor(Theme.well),
                                       accessibilityLabel: "Message for \(name)",
-                                      onSubmit: { send(draft) })
+                                      onSubmit: { submit() })
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -701,7 +762,7 @@ struct MissionChatPane: View {
                 if DictateButton.available(client.context.settings) {
                     DictateButton(focus: { focused = true })
                 }
-                Button { send(draft) } label: {
+                Button { submit() } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
@@ -723,51 +784,56 @@ struct MissionChatPane: View {
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
-    }
-
-    private var isMission: Bool { name == CommChat.title }
-    private var placeholder: String { isMission ? CommChat.placeholder : "Message \(name)" }
-    private var unavailable: String {
-        isMission ? "Mission Control is \(status)" : "\(name) cannot be typed into right now"
+        .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
     }
 
     private var sendable: Bool {
         canAsk && !CommRules.line(from: draft).isEmpty
     }
 
-    /// A chip: Stop is the Escape key, every other chip a line.
-    private func press(_ question: String) {
-        guard CommRules.isKey(question) else { send(question); return }
-        guard canAsk, !session.isEmpty else { return }
-        let sid = session
-        Task { @MainActor in
-            _ = await client.terminalBytes(session: sid, data: Data(question.utf8))
+    private var chipRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
+                    CommChipButton(chip: chip, canAsk: canAsk) { press(chip.question) }
+                }
+            }
         }
     }
 
-    /// One line through the text route; the words show at once as a bubble
-    /// marked *sending*, then *sent*, until the journal records them.
-    private func send(_ text: String) {
-        let line = CommRules.line(from: text)
-        guard !line.isEmpty, canAsk, !session.isEmpty else { return }
-        let echo = CommChat.Echo(id: UUID().uuidString, text: line,
-                                 sentAt: Date().timeIntervalSince1970)
-        feed.addEcho(echo, session: session)
-        if text == draft {
-            // The words scramble away and the dock plays the Enter episode.
-            let stamp = CyberClockMac.now
-            sentAt = stamp
-            draft = ""
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(CyberField.enterTime + 0.1))
-                if sentAt == stamp { sentAt = nil }
-            }
-        }
-        let sid = session
+    /// The words scramble away and the dock plays the Enter episode.
+    private func submit() {
+        guard send(draft) else { return }
+        let stamp = CyberClockMac.now
+        sentAt = stamp
+        draft = ""
         Task { @MainActor in
-            let result = await client.terminalInput(session: sid, text: line)
-            feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
-            await feed.pull(sid, client: client)
+            try? await Task.sleep(for: .seconds(CyberField.enterTime + 0.1))
+            if sentAt == stamp { sentAt = nil }
         }
+    }
+}
+
+/// One suggested question, in the empty chat and above the composer.
+private struct CommChipButton: View {
+    let chip: (label: String, question: String)
+    let canAsk: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(chip.label)
+                .font(Theme.prose(11, weight: .medium))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Theme.accent.opacity(0.08)))
+                .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(!canAsk)
+        .opacity(canAsk ? 1 : 0.45)
+        .clickable(canAsk)
+        .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
     }
 }

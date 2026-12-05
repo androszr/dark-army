@@ -4226,9 +4226,23 @@ class ApiServer:
                         {"error": "bytes must be base64"}).encode()
                 return await self._terminal_input(
                     str(session_id), "", from_phone=True, raw=True, data=blob)
+            text = str(payload.get("text") or "")
+            attached = str(payload.get("attachments") or "")
+            if attached:
+                # Photos the phone already put under the attachments folder
+                # (`/api/upload`): the stored relative paths, checked for
+                # shape and then on disk, typed as absolute paths on the
+                # same line. Nothing outside that folder can be named.
+                refusal = attachments.field_refusal(attached)
+                if refusal is None:
+                    found, refusal = attachments.read_refusal(
+                        attachments.split_field(attached))
+                if refusal is not None:
+                    return 409, "application/json", json.dumps(
+                        {"ok": False, "detail": refusal}).encode()
+                text = attachments.inline_line(text, found)
             return await self._terminal_input(
-                str(session_id), str(payload.get("text") or ""),
-                from_phone=True)
+                str(session_id), text, from_phone=True)
         if action == "answer_question":
             # `_answer_question_request`'s parse, minus the loopback token —
             # the chosen-list membership above is this socket's gate. The

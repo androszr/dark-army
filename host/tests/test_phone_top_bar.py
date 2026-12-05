@@ -81,10 +81,18 @@ def test_plus_sits_left_of_person():
 
 
 def test_both_buttons_are_finger_sized():
-    # Two full 44×44 targets — the fixed frames never compress; the
+    # Full 44×44 targets — the fixed frames never compress; the
     # `PromptLine`'s own `.lineLimit(1)` is what gives on a crowded bar.
+    # Three on the bar (plus, usage ring, person) and the usage sheet's close.
     text = _read(BRAND_BAR)
-    assert len(re.findall(r"width: 44, height: 44", text)) == 2
+    assert len(re.findall(r"width: 44, height: 44", text)) == 4
+
+
+def test_the_usage_ring_sits_between_plus_and_person():
+    text = _read(BRAND_BAR)
+    assert (text.index('systemName: "plus"') < text.index("UsageRing(percent:")
+            < text.index('systemName: "person"'))
+    assert "var onUsage: () -> Void" in text
 
 
 def test_the_bar_navigates_nothing_itself():

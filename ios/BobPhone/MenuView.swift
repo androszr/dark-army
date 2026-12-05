@@ -4,13 +4,19 @@ import WebKit
 /// The menu's sections, in the order the grid draws them. Raw values are the
 /// words a deep link and an older draft use: `usage` was a tab of its own
 /// until the menu gathered it, so `bobphone://usage` (the widget's meter)
-/// still names it. Comm is a tab again (`PhoneTab.comm`) and has no tile.
+/// still names it. Usage has since left the grid for the top bar's ring
+/// (`UsageSheet`): the case stays only so the old word still parses, and a
+/// link naming it opens the sheet. Comm is a tab again and has no tile.
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
     case usage, history, scouting, checks, plans, rebuild, designSystem, review, worktrees, terminals, files
 
     var id: String { rawValue }
+
+    /// The tiles the grid draws: every section but Usage, which the top
+    /// bar's ring opens as a sheet on every tab.
+    static var onGrid: [MenuSection] { allCases.filter { $0 != .usage } }
 
     /// The tile's name, and the pushed screen's title.
     var title: String {
@@ -114,7 +120,7 @@ struct MenuView: View {
             VStack(alignment: .leading, spacing: 14) {
                 PromptLine(path: "~/menu")
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(MenuSection.allCases) { section in
+                    ForEach(MenuSection.onGrid) { section in
                         tile(section)
                     }
                 }
@@ -196,13 +202,11 @@ struct MenuSectionScreen: View {
     private var content: some View {
         switch section {
         case .usage:
-            UsageView(usage: client.usage,
-                      attribution: client.attribution,
-                      client: client,
-                      refreshing: client.refreshing) {
-                await client.refreshNow()
-            }
-            .navigationTitle("usage")
+            // Unreachable from the grid and from a link; kept only because
+            // the case still parses the old word. It points at the ring.
+            MenuNotYet(path: "~/usage",
+                       sentence: "Usage lives behind the ring at the top right of every tab.")
+                .navigationTitle("usage")
         case .history:
             // The week only against a Mac that serves it; an older Mac keeps
             // the page that says so rather than an empty screen.

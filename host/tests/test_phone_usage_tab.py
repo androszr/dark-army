@@ -101,11 +101,50 @@ def test_the_sources_are_there():
 
 
 def test_usage_lives_in_the_menu_once():
+    # Usage left the grid for the top bar's ring: the sheet builds the one
+    # live UsageView, the grid draws no Usage tile, and the `usage` case
+    # (kept so the old word parses) points at the ring.
     app = _read(APP)
     assert 'Label("Usage"' not in app
     assert '"~/usage"' not in app
     menu = _read(PHONE / "MenuView.swift")
-    assert menu.count("UsageView(usage: client.usage,") == 1
+    assert "UsageView(" not in menu
+    assert "ForEach(MenuSection.onGrid)" in menu
+    assert "allCases.filter { $0 != .usage }" in menu
+    bar = _read(PHONE / "BrandBar.swift")
+    sheet = bar[bar.index("struct UsageSheet"):]
+    assert "UsageView(usage: client.usage," in sheet
+    assert ".presentationDetents([.medium, .large])" in sheet
+    assert "UsageSheet(client: client)" in app
+    assert "onUsage: { showingUsage = true }" in app
+    assert "onProfile: { showingProfile = true }" in app
+    # Pull to refresh only: Claude's refresh button is the one part not copied.
+    assert "arrow.clockwise" not in sheet
+
+
+def test_the_sheet_reads_like_claudes():
+    view = _read(USAGE_VIEW)
+    for words in ('"Current session"', '"All models"', '"Weekly limits"',
+                  '"On track. You should reach', '"Resets at "'):
+        assert words in view, words
+    assert "UsageWords.pace(usage)" in view
+    assert "UsageCard(bars: split.weekly)" in view
+
+
+def test_the_bar_ring_shows_the_most_pressing_window():
+    view = _read(USAGE_VIEW)
+    words = view[view.index("enum UsageWords"):]
+    assert "filter { $0.percent != nil && !$0.stale }" in words
+    assert "UsageWords.headline(usage)" in _read(PHONE / "BrandBar.swift")
+
+
+def test_a_usage_link_opens_the_sheet_not_a_pushed_screen():
+    router = _read(PHONE / "Router.swift")
+    assert "if pendingSection == .usage {" in router
+    assert "func takeUsage(for tab: PhoneTab) -> Bool" in router
+    app = _read(APP)
+    assert "if router.takeUsage(for: tab) { showingUsage = true }" in app
+    assert "$0 == .usage ? nil : $0" in app
     assert 'Label("Menu"' in app
     assert 'Label("Fleet"' in app
     assert 'Label("Board"' in app

@@ -367,7 +367,7 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     # The chat talks to the tab showing: main, or an extra terminal tab.
     assert "extraTab?.sessionId ?? mission.sessionId" in code
     assert "CommChatView(client: client, session: activeSessionId" in code
-    assert 'MicButton(id: "comm.ask", text: $draft)' in code
+    assert 'MicButton(id: "comm.ask", text: $draft, compact: true)' in code
     assert "arm.confirm(.missionEnd)" in code
     assert "openedThisVisit" in code, "one open per appearance"
     assert "Timer" not in code and ".task(" not in code, "never retry on a timer"
@@ -421,3 +421,37 @@ def test_the_hide_keyboard_button_reaches_the_terminal():
     assert "endEditing(true)" in body
     pane = (COMM_VIEW.parent / "TerminalPane.swift").read_text()
     assert "KeyboardHideButton.hide" in pane
+
+
+# ── photos on a Comm message, and the send that no longer drops a line ──────
+
+def test_inline_line_puts_the_photos_on_the_same_line():
+    from dark_army_daemon import attachments
+    assert attachments.inline_line("look", []) == "look"
+    line = attachments.inline_line("what is this", ["/a/x.png", "/a/y.png"])
+    assert line == "what is this (attached: /a/x.png, /a/y.png)"
+    assert "\n" not in line
+    assert attachments.inline_line("", ["/a/x.png"]).startswith("Look at the attached file")
+
+
+def test_mission_control_may_read_the_attachments_folder_only():
+    from dark_army_daemon import mission, paths
+    rules = mission.allowed_tools("/x/dark-army")
+    assert f"Read(//{str(paths.ATTACHMENTS_DIR).lstrip('/')}/**)" in rules
+    assert f"Read(//{str(paths.STATE_DIR).lstrip('/')}/**)" not in rules
+
+
+def test_the_phone_send_is_queued_and_keeps_a_refused_bubble():
+    code = COMM_VIEW.read_text()
+    send = code[code.index("private func send("):code.index("private func end(")]
+    assert "filter { $0.refusal.isEmpty }" not in send
+    assert "await previous?.value" in send
+    assert "refreshAfter: false" in send
+    assert "PhoneClient.stillSendingRefusal" in send
+    assert 'fields["attachments"]' in send
+
+
+def test_the_dock_stacks_a_small_mic_over_the_photo_button():
+    code = COMM_VIEW.read_text()
+    assert 'MicButton(id: "comm.ask", text: $draft, compact: true)' in code
+    assert "photosPicker(" in code and "client.upload(" in code

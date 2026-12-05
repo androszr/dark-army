@@ -138,3 +138,52 @@ final class ComposerUsageRuleTests: XCTestCase {
                        "Grok, 7 day no reading")
     }
 }
+
+/// The usage sheet's words (`UsageWords`): the pace sentence, the split into
+/// the session card and Weekly limits, and the ring's headline window.
+final class UsageSheetWordsTests: XCTestCase {
+    private func bars(_ json: String) throws -> [UsageBar] {
+        try JSONDecoder().decode([UsageBar].self, from: Data(json.utf8))
+    }
+
+    private let now = 1_800_000_000.0
+    private let week = 7 * 86400.0
+
+    func testOnTrackWhenUseTrailsTheWeek() throws {
+        // Half the week gone, 28% used: projected 56%.
+        let b = try bars("""
+        [{"kind":"weekly_all","provider":"claude","percent":28,"stale":false,"resets_at":\(now + week / 2)}]
+        """)
+        XCTAssertTrue(UsageWords.pace(b, now: now)?.hasPrefix("On track.") == true)
+    }
+
+    func testAheadOfPaceWhenUseOutrunsTheWeek() throws {
+        // A quarter of the week gone, 40% used: projected 160%.
+        let b = try bars("""
+        [{"kind":"weekly_all","provider":"claude","percent":40,"stale":false,"resets_at":\(now + week * 0.75)}]
+        """)
+        XCTAssertTrue(UsageWords.pace(b, now: now)?.hasPrefix("Ahead of pace.") == true)
+    }
+
+    func testNoPaceWithoutALiveReading() throws {
+        let b = try bars("""
+        [{"kind":"weekly_all","provider":"claude","percent":28,"stale":true,"resets_at":\(now + 3600)}]
+        """)
+        XCTAssertNil(UsageWords.pace(b, now: now))
+    }
+
+    func testSessionCardAndWeeklyLimitsSplit() throws {
+        let b = try bars("""
+        [
+          {"kind":"session","provider":"claude","percent":2,"stale":false},
+          {"kind":"weekly_all","provider":"claude","percent":28,"stale":false},
+          {"kind":"weekly_scoped","provider":"claude","title":"Current week (Fable)","percent":32,"stale":false}
+        ]
+        """)
+        let split = UsageWords.split(b)
+        XCTAssertEqual(split.session.map(\.kind), ["session"])
+        XCTAssertEqual(split.weekly.map { UsageWords.title($0) }, ["All models", "Fable only"])
+        XCTAssertEqual(UsageWords.headline(b)?.percent, 32)
+        XCTAssertEqual(UsageWords.used(b[0]), "2% used")
+    }
+}

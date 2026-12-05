@@ -355,16 +355,26 @@ enum CommPhoneLook {
     static let personStroke = Theme.accent.opacity(0.38)
 }
 
-/// Mission Control's mark beside its bubbles. Decorative.
+/// Mission Control's mark beside its bubbles: its own portrait
+/// (`Cast.missionFace`), the monogram only where the art is missing.
+/// Decorative.
 struct CommPhoneBadge: View {
     var size: CGFloat = 26
     var body: some View {
         ZStack {
             Circle().fill(Theme.accent.opacity(0.16))
+            if let face = Cast.portrait(Cast.missionFace) {
+                Image(uiImage: face)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .clipShape(Circle())
+            } else {
+                Text("MC")
+                    .font(Theme.mono(size * 0.34, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+            }
             Circle().stroke(Theme.accent.opacity(0.55), lineWidth: 1)
-            Text("MC")
-                .font(Theme.mono(size * 0.34, weight: .bold))
-                .foregroundStyle(Theme.accent)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

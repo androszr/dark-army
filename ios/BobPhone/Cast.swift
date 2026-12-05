@@ -27,6 +27,10 @@ enum Cast {
     /// it is never a nickname a session wears. Mirrors `identity.ART_ONLY`.
     static let artOnly = ["overwatch"]
 
+    /// Mission Control's face, worn by no other agent — the daemon hands it
+    /// only to Mission Control's sessions. Mirrors `identity.MISSION_FACE`.
+    static let missionFace = "captcha"
+
     enum State: String {
         case work, sleep, alert
     }

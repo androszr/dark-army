@@ -403,6 +403,9 @@ final class DictationEngine: ObservableObject {
 struct MicButton: View {
     let id: String
     @Binding var text: String
+    /// The Comm dock's small square, stacked over the photo button; every
+    /// other field keeps the full one.
+    var compact: Bool = false
     @ObservedObject private var engine = DictationEngine.shared
 
     private var listening: Bool { engine.isListening(id) }
@@ -424,8 +427,9 @@ struct MicButton: View {
                         .foregroundStyle(Theme.alarm)
                 }
             }
-            .frame(minWidth: 44, minHeight: 44)
-            .padding(.horizontal, 6)
+            .frame(minWidth: compact ? nil : 44, minHeight: compact ? nil : 44)
+            .frame(width: compact ? 34 : nil, height: compact ? 26 : nil)
+            .padding(.horizontal, compact ? 0 : 6)
             .overlay(Rectangle().stroke(listening ? Theme.alarm : Theme.hair, lineWidth: 1))
             .contentShape(Rectangle())
         }
