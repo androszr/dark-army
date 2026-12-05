@@ -421,7 +421,9 @@ def test_the_phone_draws_a_typed_turn_through_the_markdown_renderer():
     view = CONV_VIEW.read_text()
     user = view[view.index('case "user":', view.index("private var rowBody")):
                 view.index('case "agent":', view.index("private var rowBody"))]
-    assert "MarkdownText(source: turn.text" in user
+    # The attached-picture tail is drawn as thumbnails beneath the bubble,
+    # so the bubble renders the words without it.
+    assert "MarkdownText(source: ImageLinks.withoutAttachedTail(turn.text)" in user
     assert 'Text("> \\(turn.text)")' not in user
 
 
