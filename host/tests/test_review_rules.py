@@ -69,6 +69,7 @@ struct In: Decodable {
     let sessionId: String?
     let runSessions: [String]?
     let picks: [Int]?
+    let grades: [String]?
 }
 let input = try! JSONDecoder().decode(In.self, from: FileHandle.standardInput.readDataToEndOfFile())
 var out: [String: Any] = [:]
@@ -93,6 +94,17 @@ case "entry":
 case "row":
     out["isReviewRow"] = ReviewRules.isReviewRow(sessionId: input.sessionId!,
         runSessions: input.runSessions!)
+case "pages":
+    out["reason"] = ReviewRules.startDisabledReason(root: input.root!, tool: input.tool!,
+        supported: input.supported!, dispatchEnabled: input.dispatchEnabled!)
+    out["label"] = ReviewRules.continueLabel(fixCount: input.count!)
+    out["confirm"] = ReviewRules.continueConfirmLabel(fixCount: input.count!)
+    let rows = zip(input.picks!, input.grades!).map { (index: $0, grade: $1) }
+    out["block"] = ReviewRules.gradePicks(rows, grade: "BLOCK").sorted()
+    out["none"] = ReviewRules.gradePicks(rows, grade: "").sorted()
+    out["choices"] = ReviewRules.gradeChoices(input.grades!)
+    out["summary"] = ReviewRules.runSummary(startedAt: 1000, now: 1000 + Double(input.count! * 60),
+        verdict: input.state!, findingCount: input.count!)
 default:
     out["fix"] = ReviewRules.fixList(Set(input.picks!))
 }
@@ -189,3 +201,26 @@ def test_only_picks_and_done_cover_a_plain_wait():
     """While a run is fixing, a wait on its terminal is real news."""
     for path in (PANEL_FILE, PHONE_FILE):
         assert 'coveredStates: Set<String> = ["picks", "done"]' in path.read_text()
+
+
+def test_the_pages_usability_rules(probe):
+    base = {"mode": "pages", "root": "", "tool": "claude", "supported": True,
+            "dispatchEnabled": True, "state": "", "count": 0,
+            "picks": [1, 2, 3], "grades": ["FIX", "BLOCK", "block"]}
+    out = probe(base)
+    assert out["reason"] == "Pick a project first"
+    assert out["label"] == "Finish without fixes"
+    assert out["block"] == [2, 3] and out["none"] == []
+    assert out["choices"] == ["BLOCK", "FIX"]
+    assert out["summary"] == "just now"
+    out = probe({**base, "root": "/p", "tool": "", "count": 1, "state": "GO"})
+    assert out["reason"] == "Pick an assistant first"
+    assert out["label"] == "Continue with 1 fix"
+    assert out["confirm"] == "Really? Continue with 1 fix"
+    assert out["summary"] == "1 min ago · GO · 1 finding"
+    out = probe({**base, "root": "/p", "count": 3})
+    assert out["reason"] == ""
+    assert out["label"] == "Continue with 3 fixes"
+    assert probe({**base, "root": "/p", "dispatchEnabled": False})["reason"].startswith(
+        "Dark Army is not allowed")
+    assert probe({**base, "supported": False})["reason"] == ""

@@ -88,8 +88,15 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
         await PushRegistrar.shared.bank(response.notification, tapped: true)
         let receipt = info["receipt_id"] as? String
         let version = info["destination_version"] as? Int
+        let route = info["route"] as? String
         await MainActor.run {
-            if version == 1, let receipt, UUID(uuidString: receipt) != nil {
+            // A report or a merge stop: a route word from a closed pair, mapped
+            // to the deep link the widgets already use. Anything else falls
+            // through to the receipt, then Needs you.
+            if let route, PushRoute.words.contains(route),
+               let url = URL(string: "\(FleetLinks.scheme)://\(route)") {
+                PhoneRouter.shared.open(url)
+            } else if version == 1, let receipt, UUID(uuidString: receipt) != nil {
                 PhoneRouter.shared.tap(receipt: receipt)
             } else { PhoneRouter.shared.go(.needs) }
         }
@@ -305,4 +312,10 @@ final class PushRegistrar {
         defaults.removeObject(forKey: Self.sentTokenKey)
         defaults.removeObject(forKey: Self.sentAtKey)
     }
+}
+
+/// The route words a buzz may carry (`relay_client.PUSH_ROUTES`): each is a
+/// `PhoneTab(stored:)` host, so the tap goes through `PhoneRouter.open`.
+enum PushRoute {
+    static let words: Set<String> = ["scouting", "worktrees"]
 }

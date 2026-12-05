@@ -258,7 +258,7 @@ def test_the_focus_fact_rides_board_state_to_the_router():
     assert "func noteSwitcherFocus(card id: String, focused: Bool)" in board_state
     assert "return current == id ? nil : current" in board_state
     panel_view = _read(PANEL_VIEW)
-    assert ".onChange(of: board.switcherFocused)" in panel_view
+    assert ".onChange(of: boardMirror.switcherFocused)" in panel_view
     assert "keys.controlFocused = holder != nil" in panel_view
     assert panel_view.count("keys.controlFocused = false") >= 1
     assert "board.switcherFocused = false" not in panel_view

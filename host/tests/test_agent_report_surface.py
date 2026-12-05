@@ -306,11 +306,17 @@ def test_the_chart_has_an_axis_an_average_a_hover_and_a_waiting_strip():
     chart = views.split("struct DeskChartView: View {", 1)[1].split("\n}\n", 1)[0]
     assert "HistoryDesk.axisLabel(tick, lens: lens)" in chart  # the value axis
     assert "DeskDash()" in chart and "/active day" in chart  # the average
-    assert ".onHover" in chart and "private var readout" in chart
-    assert "private func strip(" in chart and "Theme.amber" in chart  # waiting
+    assert "private var readout" in chart
     assert ".onKeyPress(.leftArrow)" in chart and ".onKeyPress(.rightArrow)" in chart
     assert "onPick(day.day)" in chart  # click selects
-    assert ".accessibilityLabel(spoken(day))" in chart
+    # 5 Dec 2026 (`plans/2026-12-05-history-speed.md`, B): each day is its own
+    # Equatable column, so a click or a hover redraws two columns, not all.
+    assert "DeskChartColumn(" in chart and ".equatable()" in chart
+    column = views.split("private struct DeskChartColumn: View, Equatable {", 1)[1]
+    column = column.split("\n}\n", 1)[0]
+    assert ".onHover(perform: hovering)" in column
+    assert "private var strip" in column and "Theme.amber" in column  # waiting
+    assert ".accessibilityLabel(spoken(day))" in column
 
 
 def test_only_the_waiting_tile_is_amber_and_money_never_is():
@@ -340,3 +346,33 @@ def test_the_helper_list_is_the_projects_own_under_a_project():
     assert "report.effectiveness.root.isEmpty ? report.byAgent : report.effectiveness.agents" in desk
     assert 'desk.helperScope = scoped ? "every project on this Mac"' in desk
     assert '"this project\'s sessions"' in desk
+
+
+def test_history_redraws_only_for_what_it_draws():
+    """5 Dec 2026 (`plans/2026-12-05-history-speed.md`, A–E): the page folds
+    once per report and filter, never per day; observes `HistoryFeed`, never
+    the whole client; keeps its view state off `PanelView`; and shows a held
+    report at once while it is read again."""
+    view = (REPO / "panel/Sources/BobPanel/HistoryView.swift").read_text()
+    pane = view.split("struct LedgerPane: View {", 1)[1]
+    assert "@ObservedObject var client" not in pane.split("var body", 1)[0]
+    assert "@ObservedObject var feed: HistoryFeed" in pane
+    assert "@ObservedObject var page: HistoryPageState" in pane
+    key = view.split("struct Key: Equatable {", 1)[1].split("}", 1)[0]
+    assert "day" not in key and "run" not in key and "query" not in key
+    assert "HistoryDesk.select(folded.base, lens: page.lens," in pane
+    for part in ("DeskTilesRow(", "DeskBreakdowns(", "DeskInsightsPanel(", "DeskLeaderboard("):
+        after = pane.split(part, 1)[1][:600]
+        assert ".equatable()" in after, part
+    panel = (REPO / "panel/Sources/BobPanel/PanelView.swift").read_text()
+    assert "@State private var history = HistoryPageState()" in panel
+    for gone in ("@State private var historyDay", "@State private var historyRun",
+                 "@State private var historyLens", "@State private var historyPerson"):
+        assert gone not in panel
+    fetchers = (REPO / "panel/Sources/BobPanel/Fetchers.swift").read_text()
+    assert "historyHeld.last { $0.key == key }" in fetchers
+    assert "historyRefreshing = true" in fetchers
+    assert "if case .failed = state, held != nil {" in fetchers
+    assert "HistoryHold.flags(after:" in fetchers
+    history = (REPO / "panel/Sources/BobPanel/HistoryView.swift").read_text()
+    assert "HistoryHold.needsFetch(" in history and "stale: client.historyStale" in history

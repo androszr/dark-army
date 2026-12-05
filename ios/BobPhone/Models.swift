@@ -3452,9 +3452,9 @@ struct UsageAttribution: Decodable, Equatable {
         var period: String? {
             guard let start = windowStart, let end = windowEnd,
                   start.isFinite, end.isFinite else { return nil }
-            let formatter = DateFormatter()
-            formatter.dateFormat = "d MMM HH:mm"
-            return "\(formatter.string(from: Date(timeIntervalSince1970: start))) – \(formatter.string(from: Date(timeIntervalSince1970: end)))"
+            let from = FormatterMemo.string(Date(timeIntervalSince1970: start), pattern: "d MMM HH:mm")
+            let to = FormatterMemo.string(Date(timeIntervalSince1970: end), pattern: "d MMM HH:mm")
+            return "\(from) – \(to)"
         }
 
         enum CodingKeys: String, CodingKey {
@@ -4085,5 +4085,52 @@ struct ImageMemo {
 
     mutating func prune(now: Date = Date()) {
         entries.removeAll(where: { now.timeIntervalSince($0.at) >= Self.lifetime })
+    }
+}
+
+/// Date formatters, built once per (format, calendar, zone, locale) and
+/// reused: a `DateFormatter` costs far more to allocate than to run, and
+/// rows were building one per read. The key names everything the formatter
+/// reads, and the zone and locale are the *current* ones at the moment of
+/// use, so a changed time zone is a different entry, never a stale format.
+enum FormatterMemo {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var held: [String: DateFormatter] = [:]
+    nonisolated(unsafe) private(set) static var built = 0
+
+    /// `dateFormat` pattern, in the current zone and locale.
+    static func string(_ date: Date, pattern: String,
+                       calendar: Calendar = .current) -> String {
+        format(date, tag: "p:" + pattern, calendar: calendar) { $0.dateFormat = pattern }
+    }
+
+    /// `dateStyle` / `timeStyle`, in the current zone and locale.
+    static func string(_ date: Date, dateStyle: DateFormatter.Style,
+                       timeStyle: DateFormatter.Style,
+                       calendar: Calendar = .current) -> String {
+        format(date, tag: "s:\(dateStyle.rawValue):\(timeStyle.rawValue)",
+               calendar: calendar) {
+            $0.dateStyle = dateStyle
+            $0.timeStyle = timeStyle
+        }
+    }
+
+    private static func format(_ date: Date, tag: String, calendar: Calendar,
+                               configure: (DateFormatter) -> Void) -> String {
+        let zone = TimeZone.current
+        let locale = Locale.current
+        let key = [tag, calendar.identifier.debugDescription, calendar.timeZone.identifier,
+                   zone.identifier, locale.identifier].joined(separator: "|")
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = held[key] { return hit.string(from: date) }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = zone
+        formatter.locale = locale
+        configure(formatter)
+        held[key] = formatter
+        built += 1
+        return formatter.string(from: date)
     }
 }

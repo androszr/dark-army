@@ -68,6 +68,7 @@ PHONE_CALL_SITES += 1  # the Worktrees screen's "Checking with the Mac" line (Wo
 PHONE_CALL_SITES += 1  # the Files screen's pull-to-refresh line (ProjectGitView)
 PHONE_CALL_SITES += 1  # the project screen's pull-to-refresh line (ProjectScreen)
 PHONE_CALL_SITES += 12  # the usability pass's pull-to-refresh lines (3 Dec 2026): Comm, Terminals, Review, Review run, Rebuild, the card screen, both agent pages, Plans, Scout reports, Knowledge, Checks
+PHONE_CALL_SITES += 1  # the scout report reader's pull-to-refresh line (ScoutReportReaderView, 5 Dec 2026)
 
 #: The panel's action waits; each must have a phone caller outside the shared
 #: file, or the phone's buttons fall silent again.
@@ -267,8 +268,9 @@ def test_every_call_site_speaks():
             calls = text.count("AgentChatterView(")
             spoken = len(re.findall(r'spoken: "[^"]+"', text))
             # A rail button's own `spoken:` is its accessibility label, not a
-            # chatter sentence (`ScoutReportsRail.swift`, 25 Sep 2026).
-            spoken -= len(re.findall(r'railButton\(label: "[^"]*", spoken: "', text))
+            # chatter sentence (`ScoutReportsRail.swift`, 25 Sep 2026); its label
+            # may be a value (the sort row's, 5 Dec 2026).
+            spoken -= len(re.findall(r'railButton\(label: [^,\n]+, spoken: "', text))
             assert calls == spoken, f"{path.name}: {calls} chatter calls, {spoken} spoken sentences"
 
 

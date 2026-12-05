@@ -124,3 +124,29 @@ def test_the_macs_refusal_of_start_continue_and_end_is_drawn_and_read():
     for scope in ("continueScope", "endScope"):
         assert f"client.queueNote(for: {scope})" in run, scope
         assert f"client.readQueueNote(for: {scope})" in run, scope
+
+
+def test_pages_usability_review_phone_items():
+    view = _read("ReviewView.swift")
+    run = _read("ReviewRunView.swift")
+    # V1: finished runs clear as view state, with a summary line per row.
+    assert "clearedRuns" in view and "Clear finished" in view
+    assert "ReviewRules.runSummary(" in view
+    # V2: tick by grade, tickable findings only.
+    assert "gradeButtons" in run and "ReviewRules.gradePicks(" in run
+    assert "if editable { gradeButtons(run) }" in run
+    # A grade adds to the ticks (All BLOCK then All FIX keeps both), on
+    # both clients; only None clears.
+    assert "picks.formUnion(ReviewRules.gradePicks(rows, grade: grade))" in run
+    # V5: finding text at body size (16 maps to .body) in the primary colour.
+    assert ".font(Theme.mono(16, weight: .medium))\n                                .foregroundStyle(.primary)" in run
+    mac = (REPO / "panel" / "Sources" / "BobPanel" / "ReviewPane.swift").read_text()
+    assert "state.picks.formUnion(ReviewRules.gradePicks(rows, grade: grade))" in mac
+    # V3: the reason line in words.
+    assert "ReviewRules.startDisabledReason(" in view
+    # V4: neutral confirm, honest label.
+    assert "ReviewRules.continueLabel(fixCount: picks.count)" in run
+    assert "Really continue?" not in run
+    # V5: runs above the form, form behind New review.
+    assert "newReviewFold" in view and '"New review"' in view
+    assert view.index("runs\n                        newReviewFold") > 0

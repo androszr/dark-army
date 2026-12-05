@@ -124,7 +124,7 @@ def test_the_budget_rule_adds_no_clip_and_the_kept_pins_hold():
     assert text.count(".id(router.topState?.id)") == 1
     assert text.count("static let MAX_DEPTH = 3") == 1
     assert "DetailTab" not in text
-    assert text.count("PhoneInbox.groups(client.snapshot.decisionItems)") == 1
+    assert text.count("PhoneInbox.groups(client.decisionItems)") == 1
 
 
 def test_the_contract_and_the_reflow_list_name_the_header():

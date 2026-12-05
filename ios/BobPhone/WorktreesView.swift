@@ -43,6 +43,13 @@ struct WorktreesView: View {
     /// The `>` line's words (`ListSearch`) over the rows drawn; ticks, the
     /// MERGE bar and its batch always read the whole filtered list.
     @State private var query = ""
+    /// When the last read landed, for "read Ns ago" beside Refresh.
+    @State private var readAt: Date?
+    /// DELETE ALL's loop is running (serial, one folder at a time).
+    @State private var deletingAll = false
+    /// The card whose Review & merge was sent from this screen and the Mac
+    /// has not yet reported running: shows the running words, blocks a re-send.
+    @State private var reviewMergeSentFor: String?
 
     private var board: Board { client.snapshot.board }
 
@@ -57,7 +64,7 @@ struct WorktreesView: View {
 
     private func card(for row: WorktreeRow) -> BoardCard? {
         guard !row.cardId.isEmpty else { return nil }
-        return board.cards.first(where: { $0.id == row.cardId })
+        return client.boardCard(id: row.cardId)
     }
 
     private func isTickable(_ row: WorktreeRow) -> Bool {
@@ -139,6 +146,48 @@ struct WorktreesView: View {
                                writable: board.worktreeRemoveWritable)
     }
 
+    /// The leftover folders in view (the rows drawn, search included) that
+    /// DELETE would take: the same `canRemove` rule as each row's own button.
+    private var leftovers: [WorktreeRow] {
+        WorktreeRows.Group.allCases.flatMap { rows(in: $0) }.filter(canRemove)
+    }
+
+    /// "read Ns ago" / "reading…", the Mac column's words
+    /// (`PageFreshness.words`), counted on the phone's own clock.
+    static func readWords(readAt: Date?, loading: Bool, now: Date) -> String {
+        if loading { return "reading…" }
+        guard let readAt else { return "" }
+        let seconds = max(0, Int(now.timeIntervalSince(readAt)))
+        if seconds < 5 { return "read just now" }
+        if seconds < 60 { return "read \(seconds)s ago" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "read \(minutes) min ago" }
+        return "read \(minutes / 60) h ago"
+    }
+
+    private var freshnessLine: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if readAt != nil || loading {
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    Text(Self.readWords(readAt: readAt, loading: loading,
+                                        now: context.date))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            DecryptButton("Refresh") { Task { await load() } }
+                .font(Theme.mono(11, weight: .medium))
+                .foregroundStyle(Theme.phosphor)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .disabled(loading)
+                .accessibilityLabel("Read the worktrees again")
+        }
+    }
+
     /// The one sentence under the prompt that says what this screen is for
     /// right now.
     private var guide: String {
@@ -187,6 +236,7 @@ struct WorktreesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 PromptLine(path: "~/worktrees")
+                freshnessLine
                 if loading && rows.isEmpty {
                     AgentChatterView(.line, wait: .refreshing, seed: "worktrees",
                                      spoken: "Checking with the Mac")
@@ -225,6 +275,7 @@ struct WorktreesView: View {
                     }
                 }
                 if showsMerge { mergeBar }
+                if leftovers.count > 1 { deleteAllBar }
                 pressReply
                 ForEach(WorktreeRows.Group.allCases, id: \.self) { bucket in
                     bucketSection(bucket)
@@ -241,9 +292,17 @@ struct WorktreesView: View {
         .tint(Theme.phosphor)
         .decryptSurface("WorktreesView")
         .refreshable { await load() }
+        // The Mac reports the run: the sent flag has done its work.
+        .onChange(of: reviewMergeSentFor.flatMap { id in
+            board.cards.first { $0.id == id }?.reviewMergeRunning
+        }) { _, running in
+            if running == true { reviewMergeSentFor = nil }
+        }
         .task(id: fetchKey) { request() }
         .rereadWhileShowing { await load() }
-        .onChange(of: client.snapshot.board.cards) { _, _ in prune() }
+        // `prune` reads one thing of the board: whether each listed row is
+        // still tickable. Key on that, not on the whole card array.
+        .onChange(of: rows.map { isTickable($0) }) { _, _ in prune() }
         // A choice made here or on another tab drops the ticks and disarms:
         // the batch is a different press over a different list.
         .onChange(of: choice.name) { _, _ in
@@ -323,17 +382,16 @@ struct WorktreesView: View {
     private func rowView(_ row: WorktreeRow) -> some View {
         let canTick = isTickable(row)
         let worker = canTick ? nil : agent(for: row)
+        let reviewMerge = card(for: row).flatMap { showsReviewMerge($0) ? $0 : nil }
         let isTicked = ticked.contains(row.id)
         let box = canTick ? (isTicked ? "[x]" : "[ ]") : "[-]"
         let spoken = spokenRow(row, canTick: canTick, isTicked: isTicked)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
+                // One press, one meaning: the row only ticks. An untickable row
+                // does nothing here; its agent has its own OPEN AGENT button.
                 DecryptButton(action: {
-                    if let (agent, category) = worker {
-                        sheets.show(.agent(agent, category))
-                    } else {
-                        toggle(row, canTick: canTick)
-                    }
+                    toggle(row, canTick: canTick)
                 }) {
                     HStack(alignment: .top, spacing: 8) {
                         Text(box)
@@ -377,8 +435,7 @@ struct WorktreesView: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)
-                .accessibilityHint(canTick ? "Ticks this card for the merge"
-                                   : (worker != nil ? "Opens its agent" : ""))
+                .accessibilityHint(canTick ? "Ticks this card for the merge" : "")
             }
             HStack(spacing: 14) {
                 if let live = card(for: row) {
@@ -401,6 +458,7 @@ struct WorktreesView: View {
                             .accessibilityLabel("Open the agent working \(live.title)")
                     }
                     if showsFix(live) { fixButton(live) }
+                    if let reviewMerge { reviewMergeButton(reviewMerge) }
                 }
                 if canRemove(row) { removeButton(row) }
             }
@@ -436,8 +494,76 @@ struct WorktreesView: View {
                 DecryptButton(WorktreeRows.removeVerb(armed: arm.worktreeRemove == row.id),
                               role: .destructive) { pressRemove(row) }
             }
+            if let live = card(for: row), showsReviewMerge(live) {
+                DecryptButton(reviewMergeWords(live)) { pressReviewMerge(live) }
+            }
         }
     }
+
+    // MARK: Review & merge (the board's own route)
+
+    /// The Mac takes the verb and says this card offers it
+    /// (`BoardView.showsReviewMerge`'s rule, `CardMerge.reviewMergeOffered`).
+    private func showsReviewMerge(_ live: BoardCard) -> Bool {
+        board.mergeWritable
+            && CardMerge.reviewMergeOffered(
+                column: live.column, branch: live.worktreeBranch,
+                running: live.reviewMergeRunning || live.reviewRunning,
+                daemonOffers: live.reviewMergeOffered)
+    }
+
+    private func reviewMergeButton(_ live: BoardCard) -> some View {
+        let armed = arm.reviewMerge == live.id
+        let words = reviewMergeWords(live)
+        return DecryptButton(words) { pressReviewMerge(live) }
+            .font(Theme.mono(11, weight: .semibold))
+            .foregroundStyle(armed ? Theme.alarm : Theme.phosphor)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(armed ? "Really review and merge \(live.title) into main?"
+                                      : "Review and merge \(live.title)")
+    }
+
+    /// Armed on the first press, sent on the second: it ends in a merge onto
+    /// main. The Mac re-checks at the press and answers in its own words.
+    private func pressReviewMerge(_ live: BoardCard) {
+        if ReviewMergePress.blocksPress(sentFor: reviewMergeSentFor, cardId: live.id,
+                                        running: live.reviewMergeRunning) { return }
+        if arm.confirm(.reviewMerge, id: live.id) {
+            rowNotes[row(of: live)] = nil
+            reviewMergeSentFor = live.id
+            Task { @MainActor in
+                let result = await client.enqueue(
+                    action: PhoneActions.boardReviewMerge,
+                    fields: ["card_id": live.id], scope: live.id)
+                if !result.ok {
+                    rowNotes[row(of: live)] = result.detail
+                    reviewMergeSentFor = nil
+                }
+            }
+        } else {
+            arm.arm(.reviewMerge, id: live.id)
+        }
+    }
+
+    /// The button's words: the queued press's own mark while it waits, the
+    /// running words once sent, else the armed / resting words.
+    private func reviewMergeWords(_ live: BoardCard) -> String {
+        let queued = client.queuedAction(for: live.id) == PhoneActions.boardReviewMerge
+        return ReviewMergePress.words(
+            armed: arm.reviewMerge == live.id,
+            sent: ReviewMergePress.blocksPress(
+                sentFor: reviewMergeSentFor, cardId: live.id,
+                running: live.reviewMergeRunning),
+            queueMark: queued ? client.queueMark(for: live.id) : nil)
+    }
+
+    /// The row id a card's notes are kept under (its own id: a row with a
+    /// card is keyed by it).
+    private func row(of live: BoardCard) -> String { live.id }
 
     // MARK: DELETE (a leftover folder)
 
@@ -541,7 +667,7 @@ struct WorktreesView: View {
     /// loses its tick.
     private func prune() {
         let keep = ticked.filter { id in
-            rows.first(where: { $0.id == id }).map(isTickable) ?? false
+            rows.first(where: { $0.id == id }).map { isTickable($0) } ?? false
         }
         if keep != ticked {
             ticked = keep
@@ -592,6 +718,77 @@ struct WorktreesView: View {
         } else {
             arm.arm(.mergeFix, id: live.id)
         }
+    }
+
+    // MARK: DELETE ALL (leftover folders in view)
+
+    /// The ids the loop would take, joined: the arm's key, so a list that
+    /// changed between the two presses re-arms rather than fires.
+    private var deleteAllKey: String {
+        "all:" + leftovers.map(\.id).joined(separator: ",")
+    }
+
+    private var deleteAllBar: some View {
+        let count = leftovers.count
+        let armed = arm.worktreeRemove == deleteAllKey
+        let words = deletingAll ? "DELETING…"
+                                : WorktreeRows.deleteAllVerb(count: count, armed: armed)
+        return DecryptButton(words) { pressDeleteAll() }
+            .font(Theme.mono(12, weight: .semibold))
+            .foregroundStyle(armed ? Theme.alarm : Theme.phosphor)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .disabled(deletingAll || sending)
+            .accessibilityLabel(armed ? "Really delete \(count) leftover folders?"
+                                      : "Delete all \(count) leftover folders")
+    }
+
+    /// One two-press confirm, then the existing one-folder remove over each
+    /// leftover row in order. No batch verb: each is its own `post`.
+    private func pressDeleteAll() {
+        guard !deletingAll else { return }
+        if arm.confirm(.worktreeRemove, id: deleteAllKey) {
+            let batch = leftovers
+            Task { @MainActor in await sendDeleteAll(batch) }
+        } else {
+            report = ""
+            refusal = ""
+            arm.arm(.worktreeRemove, id: deleteAllKey)
+        }
+    }
+
+    /// Serial, stopping at the first refusal and saying so in the Mac's words.
+    private func sendDeleteAll(_ batch: [WorktreeRow]) async {
+        deletingAll = true
+        report = ""
+        refusal = ""
+        var deleted = 0
+        var stoppedWith: String?
+        for row in batch {
+            removing.insert(row.id)
+            rowNotes[row.id] = nil
+            let result = await client.post(
+                action: PhoneActions.boardWorktreeRemove,
+                fields: ["card_id": row.cardId, "folder": row.folder,
+                         "project": row.project],
+                scope: "worktree:" + row.id)
+            removing.remove(row.id)
+            if result.ok {
+                deleted += 1
+            } else {
+                rowNotes[row.id] = result.detail
+                stoppedWith = result.detail
+                break
+            }
+        }
+        deletingAll = false
+        let words = WorktreeRows.deleteAllReport(deleted: deleted, total: batch.count,
+                                                 refusal: stoppedWith)
+        if stoppedWith == nil { report = words } else { refusal = words }
+        await load()
     }
 
     // MARK: MERGE
@@ -698,6 +895,7 @@ struct WorktreesView: View {
             if let fetched {
                 page = fetched
                 failed = false
+                readAt = Date()
             } else {
                 failed = true
             }
@@ -736,5 +934,21 @@ private extension WorktreeRows.Group {
         case .notReady: return "Still being worked on, or waiting on something."
         case .finished: return "Nothing to merge here. Delete a folder left behind once you are sure."
         }
+    }
+}
+
+
+/// Review & merge from a worktree row: what the button says and when a press
+/// is refused, pure so the rule is tested without a screen.
+enum ReviewMergePress {
+    /// A press already sent for this card, not yet reported running by the
+    /// Mac: the second press is refused.
+    static func blocksPress(sentFor: String?, cardId: String, running: Bool) -> Bool {
+        sentFor == cardId && !running
+    }
+
+    static func words(armed: Bool, sent: Bool, queueMark: String?) -> String {
+        if let queueMark { return queueMark }
+        return CardMerge.reviewMergeLabel(running: sent, armed: armed && !sent)
     }
 }

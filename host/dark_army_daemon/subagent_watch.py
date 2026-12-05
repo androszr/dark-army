@@ -256,3 +256,153 @@ def running_ids(transcript_path: str,
         if mtime is not None:
             out[agent_id] = mtime
     return out
+
+
+# ---------------------------------------------------------------------------
+# Background helpers on screen
+#
+# The live set a session carries is fed by `SubagentStart` / `SubagentStop`,
+# and for a background `Agent(...)` both lie: the stop fires when the
+# spawning turn ends, and the next prompt clears whatever survived. So a
+# chat that delegated three builders and was then asked "how is it going"
+# drew no helper rows at all while all three were writing (5 Dec 2026).
+#
+# The parent's own transcript says both halves plainly, and this reads them:
+# the harness's `tool_result` for an async spawn carries
+# `toolUseResult.status == "async_launched"` with the child's `agentId`, and
+# the child's return arrives as a `<task-notification>` whose `<task-id>` is
+# that same id. Launched minus notified is what is still out; the child's own
+# transcript must then still be moving (inside `STALE_SECONDS`, no terminal
+# marker) for it to be drawn. Failure means "not shown" — this feeds a
+# display, never a card decision.
+#
+# Read incrementally: the enrich pass runs on every snapshot, and a working
+# parent's transcript grows every second, so each look reads only the bytes
+# appended since the last one, from a starting window of `SPAWN_WINDOW_BYTES`.
+
+ASYNC_LAUNCHED = b"async_launched"
+NOTIFIED_ID = re.compile(rb"<task-id>([A-Za-z0-9_-]+)</task-id>")
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+SPAWN_WINDOW_BYTES = 4 * 1024 * 1024
+# A launch is forgotten after this long whatever the files say.
+SPAWN_MAX_SECONDS = 6 * 60 * 60
+# Bound on how many unanswered launches one session keeps.
+MAX_PENDING_SPAWNS = 64
+
+
+def _async_launch_id(line: bytes) -> Optional[str]:
+    """The `agentId` of an async spawn the harness itself reported on this
+    record, else None. A record that will not parse reports nothing."""
+    import json
+
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(record, dict) or record.get("type") != "user":
+        return None
+    result = record.get("toolUseResult")
+    if not isinstance(result, dict) or result.get("status") != "async_launched":
+        return None
+    aid = result.get("agentId")
+    if isinstance(aid, str) and SAFE_ID.match(aid):
+        return aid
+    return None
+
+
+class BackgroundSpawns:
+    """Per-transcript reader of a parent's unanswered async spawns.
+
+    `{transcript path: [offset read to, {agent_id: first seen}]}`. One
+    instance lives on the daemon and is touched only by the enrich pass,
+    which runs one at a time.
+    """
+
+    def __init__(self) -> None:
+        self._seen: "dict[str, list]" = {}
+
+    def _advance(self, transcript_path: str, now: float) -> "dict[str, float]":
+        fd = None
+        try:
+            fd = os.open(transcript_path, os.O_RDONLY | os.O_NONBLOCK)
+            st = os.fstat(fd)
+            if not stat_mod.S_ISREG(st.st_mode):
+                self._seen.pop(transcript_path, None)
+                return {}
+            got = self._seen.get(transcript_path)
+            if got is None or st.st_size < got[0]:
+                got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}]
+                self._seen[transcript_path] = got
+            offset, pending = got
+            if st.st_size > offset:
+                os.lseek(fd, offset, os.SEEK_SET)
+                want = min(st.st_size - offset, SPAWN_WINDOW_BYTES)
+                chunks = []
+                while want > 0:
+                    block = os.read(fd, want)
+                    if not block:
+                        break
+                    chunks.append(block)
+                    want -= len(block)
+                data = b"".join(chunks)
+                # Only whole lines are consumed; a half-written record is
+                # read again, complete, on the next look.
+                cut = data.rfind(b"\n")
+                if cut >= 0:
+                    for line in data[:cut].split(b"\n"):
+                        if ASYNC_LAUNCHED in line:
+                            aid = _async_launch_id(line)
+                            if aid and (aid in pending
+                                        or len(pending) < MAX_PENDING_SPAWNS):
+                                pending.setdefault(aid, now)
+                        if b"task-id>" in line:
+                            for m in NOTIFIED_ID.finditer(line):
+                                pending.pop(m.group(1).decode("ascii", "replace"), None)
+                    got[0] = offset + cut + 1
+                elif len(data) == SPAWN_WINDOW_BYTES:
+                    # One record longer than the whole window (a pasted
+                    # screenshot, a huge tool result): step past it, or every
+                    # look re-reads the same window and nothing after it is
+                    # ever seen. The record's tail is read as a partial line
+                    # next time, as the first window's head already is.
+                    got[0] = offset + len(data)
+            for aid, at in list(pending.items()):
+                if now - at > SPAWN_MAX_SECONDS:
+                    pending.pop(aid, None)
+            return pending
+        except (OSError, ValueError):
+            return {}
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    def running(self, transcript_path: str,
+                now: Optional[float] = None) -> "list[str]":
+        """The async children of this transcript still out and still writing,
+        in launch order. Empty for anything but a Claude Code transcript."""
+        if not transcript_path or "\x00" in transcript_path:
+            return []
+        now = time.time() if now is None else now
+        out: "list[str]" = []
+        for aid in self._advance(transcript_path, now):
+            got = _tail(transcript_for(transcript_path, aid) or Path("/nonexistent"))
+            if got is None:
+                continue
+            st, last = got
+            if now - st.st_mtime > STALE_SECONDS:
+                continue
+            if (END_MARKER.search(last) is not None
+                    or INTERRUPT_MARKER.search(last) is not None):
+                continue
+            out.append(aid)
+        return out
+
+    def keep_only(self, transcript_paths: Iterable[str]) -> None:
+        """Forget every transcript not in `transcript_paths`."""
+        keep = set(transcript_paths)
+        for path in list(self._seen):
+            if path not in keep:
+                del self._seen[path]

@@ -169,3 +169,202 @@ final class HistoryWeekTests: XCTestCase {
         XCTAssertEqual(HistoryWeekCards.short("0123456789abcdef"), "01234567…")
     }
 }
+
+/// The phone's redraw-speed folds: each is the rule it replaced, once.
+@MainActor
+final class PhoneRedrawSpeedTests: XCTestCase {
+    private func snapshot(_ json: String) throws -> Snapshot {
+        try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+    }
+
+    private let fleetJSON = """
+    {
+      "agents": {
+        "waiting": [{"session_id":"w1","nickname":"Wait","project":"P"}],
+        "running": [{"session_id":"r1","nickname":"Run","project":"P"},
+                    {"session_id":"w1","nickname":"Dup","project":"P"}],
+        "finished": [{"session_id":"f1","nickname":"Done","project":"P"}],
+        "abandoned": [{"session_id":"a1","nickname":"Dead","project":"P"}]
+      },
+      "board": {"cards": [
+        {"id":"c1","title":"Bound","project":"P","session_id":"r1"},
+        {"id":"c1","title":"Second same id","project":"P"},
+        {"id":"c2","title":"Refining","project":"P","refine_state":"live",
+         "refine_session_id":"w1"},
+        {"id":"c3","title":"Stale refine","project":"P",
+         "refine_session_id":"f1"}
+      ]}
+    }
+    """
+
+    func testTheStoredNeedsYouListEqualsTheComputedOne() throws {
+        let client = PhoneClient()
+        XCTAssertTrue(client.decisionItems.isEmpty)
+        let snap = try snapshot("""
+        {"agents": {"waiting": [{"session_id":"q1","nickname":"Ask","project":"P",
+           "questions":[{"text":"ok?"}]}]},
+         "board": {"cards": [{"id":"e1","title":"Ended","project":"P","needs_you":true}]}}
+        """)
+        client.snapshot = snap
+        XCTAssertFalse(snap.decisionItems.isEmpty)
+        XCTAssertEqual(client.decisionItems.map(\.id), snap.decisionItems.map(\.id))
+        XCTAssertEqual(client.needsYouCount, snap.needsYouCount)
+        // An in-place change (the hide list, a card) moves it too.
+        client.snapshot.board.cards = []
+        XCTAssertEqual(client.decisionItems.map(\.id),
+                       client.snapshot.decisionItems.map(\.id))
+        XCTAssertEqual(client.needsYouCount, client.snapshot.needsYouCount)
+        client.snapshot = Snapshot()
+        XCTAssertEqual(client.needsYouCount, 0)
+    }
+
+    func testTheLookupsAnswerLikeTheScansTheyReplaced() throws {
+        let snap = try snapshot(fleetJSON)
+        let index = SnapshotIndex(snap)
+        for sid in ["w1", "r1", "f1", "a1", "none", ""] {
+            let scan = snap.agents.all.first { $0.sessionId == sid }
+            XCTAssertEqual(index.agentBySession[sid]?.nickname, scan?.nickname, sid)
+            let row = snap.agents.row(session: sid)
+            XCTAssertEqual(index.rowBySession[sid]?.0.nickname, row?.0.nickname, sid)
+            XCTAssertEqual(index.rowBySession[sid]?.1, row?.1, sid)
+            XCTAssertEqual(index.card(forSession: sid)?.id,
+                           snap.board.card(forSession: sid)?.id, sid)
+        }
+        for id in ["c1", "c2", "c3", "zz"] {
+            XCTAssertEqual(index.card(id: id)?.title,
+                           snap.board.cards.first { $0.id == id }?.title, id)
+        }
+        // The first card of a repeated id wins, as `first` did.
+        XCTAssertEqual(index.card(id: "c1")?.title, "Bound")
+        // `f1` is an audit trail on c3, not a live refinement.
+        XCTAssertNil(index.card(forSession: "f1"))
+    }
+
+    func testTheClientsLookupsFollowTheSnapshot() throws {
+        let client = PhoneClient()
+        client.snapshot = try snapshot(fleetJSON)
+        XCTAssertEqual(client.fleetRow(session: "r1")?.1, "running")
+        XCTAssertEqual(client.boardCard(id: "c2")?.title, "Refining")
+        client.snapshot.board.cards = []
+        XCTAssertNil(client.boardCard(id: "c2"))
+        XCTAssertNil(client.boardCard(forSession: "r1"))
+    }
+
+    func testTheReadMemoHitsMissesAndKeepsTheHeldCopy() {
+        let memo = ReadMemo(capacity: 2)
+        let a = ReadMemo.key("scout_reports", ["q": "a"])
+        let b = ReadMemo.key("scout_reports", ["q": "b"])
+        XCTAssertNotEqual(a, b)
+        XCTAssertNil(memo.held(a, as: String.self))
+        memo.hold("first", for: a)
+        XCTAssertEqual(memo.held(a, as: String.self), "first")
+        XCTAssertNil(memo.held(b, as: String.self), "another argument is another entry")
+        // A failed refresh never writes, so the held copy stays.
+        XCTAssertEqual(memo.held(a, as: String.self), "first")
+        memo.hold("second", for: a)
+        XCTAssertEqual(memo.held(a, as: String.self), "second")
+        // Capped, least recently used out.
+        memo.hold("b", for: b)
+        _ = memo.held(a, as: String.self)
+        memo.hold("c", for: ReadMemo.key("plans"))
+        XCTAssertEqual(memo.count, 2)
+        XCTAssertNil(memo.held(b, as: String.self))
+        XCTAssertEqual(memo.held(a, as: String.self), "second")
+    }
+
+    func testTheReadMemoIsPairingScoped() {
+        let memo = ReadMemo()
+        memo.adopt("one")
+        memo.hold(1, for: "k")
+        memo.adopt("one")
+        XCTAssertEqual(memo.held("k", as: Int.self), 1)
+        memo.adopt("two")
+        XCTAssertNil(memo.held("k", as: Int.self))
+    }
+
+    func testTheWeekIsFoldedOnceAndMatchesTheDirectFold() throws {
+        let report = try JSONDecoder().decode(HistoryWeekReport.self, from: Data(#"""
+        {"available": true, "cards": [{"card_id": "c", "sessions": [
+          {"session_id": "s", "provider": "claude", "phase": "implementation",
+           "bound_at": 1758000000, "known": true, "token_cost_usd": 1.5}]}]}
+        """#.utf8))
+        let fold = HistoryWeekFold(report)
+        let input = report.asLedgerInput()
+        let direct = LedgerWeek.picture(cards: input.cards, others: input.others)
+        XCTAssertEqual(fold.picture?.total, direct.total)
+        XCTAssertEqual(fold.picture?.days.count, direct.days.count)
+        XCTAssertEqual(fold.lines.count, HistoryWeekCards.lines(report.cards).count)
+        XCTAssertNil(HistoryWeekFold(nil).picture)
+        XCTAssertNil(HistoryWeekFold(HistoryWeekReport()).picture)
+    }
+
+    func testThePlanIsSplitOncePerText() {
+        let text = "plain\n## Technical detail\nfine\n"
+        let before = PlanSplitMemo.folds
+        let first = PlanSplitMemo.split(text)
+        let second = PlanSplitMemo.split(text)
+        XCTAssertEqual(PlanSplitMemo.folds, before + 1)
+        XCTAssertEqual(first.summary, second.summary)
+        XCTAssertEqual(first.summary, PlanSplit.split(text).summary)
+        XCTAssertEqual(first.detail, PlanSplit.split(text).detail)
+        _ = PlanSplitMemo.split(text + "more")
+        XCTAssertEqual(PlanSplitMemo.folds, before + 2, "a changed plan re-folds")
+    }
+
+    func testACachedFormatterStillFormatsInTheCurrentZone() {
+        let date = Date(timeIntervalSince1970: 1_758_000_000)
+        let built = FormatterMemo.built
+        let a = FormatterMemo.string(date, pattern: "HH:mm")
+        let b = FormatterMemo.string(date, pattern: "HH:mm")
+        XCTAssertEqual(a, b)
+        XCTAssertLessThanOrEqual(FormatterMemo.built, built + 1)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone.current
+        let direct = DateFormatter()
+        direct.calendar = calendar
+        direct.dateFormat = "HH:mm"
+        XCTAssertEqual(a, direct.string(from: date))
+        // Another zone is another entry, never the first one's text.
+        var tokyo = Calendar(identifier: .gregorian)
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let key = FormatterMemo.string(date, pattern: "d MMM HH:mm", calendar: tokyo)
+        XCTAssertFalse(key.isEmpty)
+    }
+
+    func testTheScoutDateLineIsMemoisedAndEqualsTheRow() throws {
+        let row = try JSONDecoder().decode(ScoutReportRow.self, from: Data(
+            #"{"path":"p","day":"","written_at":1758000000}"#.utf8))
+        let before = ScoutDateLines.computed
+        let first = ScoutDateLines.line(row)
+        let second = ScoutDateLines.line(row)
+        XCTAssertEqual(first, row.dateLine)
+        XCTAssertEqual(first, second)
+        XCTAssertLessThanOrEqual(ScoutDateLines.computed, before + 1)
+    }
+}
+
+
+/// A failed ask over a held week says so above the week; with nothing held
+/// the line stands alone; an ask in flight or a landed one shows no line.
+final class HistoryWeekFailurePlaceTests: XCTestCase {
+    func testAFailedAskOverAHeldWeekSitsAboveIt() {
+        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: true, asked: true,
+                                                askFailed: true, loading: false), .aboveHeldWeek)
+    }
+
+    func testNothingHeldAndAskedShowsTheLineAlone() {
+        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: false, asked: true,
+                                                askFailed: true, loading: false), .alone)
+    }
+
+    func testNoLineWhileAskingOrAfterALandedAsk() {
+        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: true, asked: true,
+                                                askFailed: true, loading: true), .none)
+        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: false, asked: true,
+                                                askFailed: true, loading: true), .none)
+        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: true, asked: true,
+                                                askFailed: false, loading: false), .none)
+        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: false, asked: false,
+                                                askFailed: false, loading: false), .none)
+    }
+}

@@ -104,6 +104,10 @@ PUSH_MAX_PER_MINUTE = 10
 # is not sent: the mailbox then plays its default sound, exactly as before.
 PUSH_KINDS = ("security", "battery", "permission", "question", "picks",
               "attention", "finished")
+#: The page a tap opens (`route_push.ROUTES`), a closed set of words and
+#: nothing else; the phone maps it to `bobphone://<route>`. Pinned equal to
+#: `relay/api/push.js`'s `ROUTES`.
+PUSH_ROUTES = ("scouting", "worktrees")
 #: Cast slugs a buzz may name as its portrait. `identity.NAMES` lowercased,
 #: every one ASCII (`test_identity.py` pins that). The live card's slug is
 #: checked against the same tuple (`push_activity`).
@@ -765,6 +769,9 @@ class RelayConnector:
         if (fields.get("act") == "question"
                 and time.monotonic() < getattr(self, "_push_question_until", 0.0)):
             self._downgrade_question(fields)
+        route = str((body or {}).get("route") or "")
+        if route in PUSH_ROUTES:
+            fields["route"] = route
         from .decision_store import uuid_ok
         if type((body or {}).get("destination_version")) is int and body["destination_version"] == 1 and uuid_ok(body.get("receipt_id")):
             fields.update(destination_version=1, receipt_id=body["receipt_id"])

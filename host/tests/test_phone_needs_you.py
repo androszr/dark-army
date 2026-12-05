@@ -46,7 +46,7 @@ def test_the_tab_draws_the_projected_decision_list():
     row nor the board's tile, and offers no answer of its own."""
     source = _read(NEEDS)
     assert "PhoneInbox.groups" in source
-    assert "snapshot.decisionItems" in source
+    assert "client.decisionItems" in source
     assert "ForEach(groups)" in source
     assert "ForEach(group.items)" in source
     assert "struct InboxRow" in source
@@ -66,7 +66,7 @@ def test_the_tab_draws_the_projected_decision_list():
 def test_the_tab_is_first_in_the_bar_and_badged():
     source = _read(APP)
     assert 'Label("Needs you"' in source
-    assert ".badge(client.snapshot.needsYouCount)" in source
+    assert ".badge(client.needsYouCount)" in source
     assert "NeedsYouView(client: client)" in source
     # First: it must appear before the fleet tab in the same TabView. Matched
     # on the bare type name — the view took a `selection:` binding when a
@@ -247,7 +247,7 @@ def test_classification_lives_in_the_reducer_not_the_view():
 
 def test_cards_read_the_published_flag_and_keep_the_empty_state_honest():
     source = _read(NEEDS)
-    assert "snapshot.decisionItems.isEmpty" in source
+    assert "client.decisionItems.isEmpty" in source
     assert 'CommentLine(text: "nobody needs you")' in source
     assert "PhoneInboxRoute.open" in source
     # The list draws no tile and no note of the tile's: a card entry is the
@@ -277,8 +277,8 @@ def test_the_list_moves_no_card_and_arms_only_the_permission_verdict():
 
 def test_both_counts_include_cards_and_decode_is_tolerant():
     source = _read(APP)
-    assert ".badge(client.snapshot.needsYouCount)" in source
-    assert "needsYouCount: client.snapshot.needsYouCount" in source
+    assert ".badge(client.needsYouCount)" in source
+    assert "needsYouCount: client.needsYouCount" in source
     assert "client.snapshot.agents.waiting.count" not in source
     models = _read(MODELS)
     assert 'case needsYou = "needs_you"' in models

@@ -1554,6 +1554,23 @@ struct Board: Decodable, Equatable {
             ?? cards.first { $0.isRefining && $0.refineSessionId == id }
     }
 
+    /// Every session's card in one pass — what `card(forSession:)` answers
+    /// one id at a time, with the same rule: the card whose own `sessionId`
+    /// it is, else a card being refined by that session. Built once per
+    /// pass over the process table (`SessionCardCache`) instead of two
+    /// linear scans per row.
+    func cardsBySession() -> [String: BoardCard] {
+        var out: [String: BoardCard] = [:]
+        for card in cards where !card.sessionId.isEmpty && out[card.sessionId] == nil {
+            out[card.sessionId] = card
+        }
+        for card in cards where card.isRefining && !card.refineSessionId.isEmpty
+            && out[card.refineSessionId] == nil {
+            out[card.refineSessionId] = card
+        }
+        return out
+    }
+
     /// The session's own card with a manual check due, for the Unchecked
     /// caption: its own `sessionId` (never the refinement rung), steps written,
     /// `manualCheckDue`. One rule, `WorkReport.flagged`, on both clients.

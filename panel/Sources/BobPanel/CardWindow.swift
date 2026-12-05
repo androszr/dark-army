@@ -18,8 +18,20 @@ enum CardWindowMetrics {
 /// another card, and every live update inside it, is SwiftUI's job. The
 /// controller only ever orders the window around; it never re-hosts a view.
 struct CardWindowRoot: View {
-    @ObservedObject var client: DaemonClient
+    /// The board through its own feed and the sheet's few other client fields
+    /// through `feed`: this root never observes the client, so an idle frame
+    /// redraws neither it nor the ~4,200-line sheet.
+    let client: DaemonClient
+    @ObservedObject var boardFeed: BoardFeed
     @ObservedObject var state: BoardState
+    @StateObject private var feed: CardSheetFeed
+
+    init(client: DaemonClient, state: BoardState) {
+        self.client = client
+        _boardFeed = ObservedObject(wrappedValue: client.boardFeed)
+        _state = ObservedObject(wrappedValue: state)
+        _feed = StateObject(wrappedValue: CardSheetFeed(client: client, state: state))
+    }
 
     var body: some View {
         Group {
@@ -28,8 +40,9 @@ struct CardWindowRoot: View {
                     client: client, state: state,
                     card: target == BoardState.newCard
                         ? nil
-                        : client.snapshot.board.cards.first { $0.id == target },
-                    isComposer: target == BoardState.newCard)
+                        : boardFeed.board.cards.first { $0.id == target },
+                    isComposer: target == BoardState.newCard,
+                    feed: feed)
             } else {
                 // Only ever seen for the frame between `editing` going nil and
                 // the controller ordering the window out.

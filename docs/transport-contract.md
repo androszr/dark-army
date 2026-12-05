@@ -826,6 +826,16 @@ way; an unstamped state draws a dash); `apnsSend` wears
 alert leg is byte-identical to before. The card's title on a locked screen stands on the buzz subtitle's footing (`work`, 2026-09-06, no preference key), confirmed by `bc-security-reviewer` on 20 Sep 2026 (the *live activity needs you* plan): the same field at the same clamp as the buzz subtitle, bounded by the 1800 s stale date, the dismissal date on end and iOS's own "Allow Access When Locked → Live Activities" switch; `work` stays on the wire. The verdict was graded WARN: the `work` line still lacks `.privacySensitive()` (a Prep card is filed).
 Pinned by `test_live_activity.py`, `test_relay_push_box.py`, `test_phone_buzz_kinds.py` and `relay/tests/push-destination.test.mjs`.
 
+**A route buzz opens a page** (`route_push.py`, 2026-12-05): a scout report
+attaching to a card sends `route: "scouting"`, a merge that stops on a conflict
+`route: "worktrees"`. The body is `{title, badge, kind, route}` — fixed title
+words (`Scout report ready`, `A merge needs you`), the waiting badge, a kind
+word for the sound and one word from `relay_client.PUSH_ROUTES`, which
+`push.js` re-checks (`ROUTES`; off the list is omitted, never a 400). No report
+text, path, card id or title rides; the leg is gated like every buzz
+(`phone_push`, `remote_access`, a built connector) and adds nothing to
+`LAN_ACTIONS` / `REMOTE_ACTIONS`. Pinned by `test_route_push.py`.
+
 **The fleet card is the same leg with seven more short fields**, a closed
 set: `working`, `needs_you`, `standing_by`, `cost_usd` / `tokens_k` when
 measured and the last hour's burn `cost_usd_hour` / `tokens_k_hour`

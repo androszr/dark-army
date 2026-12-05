@@ -129,10 +129,7 @@ struct KnowledgeView: View {
 
     private func confirmedLine(_ stamp: Double) -> String {
         let date = Date(timeIntervalSince1970: stamp)
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return "confirmed \(formatter.string(from: date))"
+        return "confirmed \(FormatterMemo.string(date, dateStyle: .medium, timeStyle: .short))"
     }
 
     private func load() async {
@@ -143,14 +140,18 @@ struct KnowledgeView: View {
         }
         let requested = root
         // Only a changed project blanks the list; a pull or RETRY keeps it.
-        if loadedRoot != requested { report = KnowledgeReport() }
+        // A project last seen draws its held notes at once and revalidates.
+        let held = client.heldKnowledgeReport(root: requested)
+        if loadedRoot != requested { report = held ?? KnowledgeReport() }
         loading = true
         let fetched = await client.knowledgeReport(root: requested)
         guard let outcome = KnowledgeLoad.apply(
             requested: requested, current: root, fetched: fetched)
         else { return }
         loading = false
-        if fetched != nil || loadedRoot != requested { report = outcome.report }
+        if fetched != nil || (loadedRoot != requested && held == nil) {
+            report = outcome.report
+        }
         if fetched != nil { loadedRoot = requested }
         detail = outcome.detail
     }

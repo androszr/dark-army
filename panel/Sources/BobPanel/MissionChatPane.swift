@@ -349,8 +349,12 @@ struct MissionChatPane: View {
 
     @ObservedObject private var feed = CommChatFeed.shared
     @State private var openSteps: Set<Int> = []
+    @State private var openHelpers: Set<String> = []
     @State private var atBottom = true
     @State private var unseen = 0
+    /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
+    /// *Show earlier* adds `CommChat.shownPerPress`.
+    @State private var shown = CommChat.shownAtFirst
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -363,6 +367,14 @@ struct MissionChatPane: View {
     private var bubbles: [CommChat.Bubble] { feed.bubbles(session) }
     private var echoes: [CommChat.Echo] { feed.pending(session) }
     private var canAsk: Bool { canSend ?? CommRules.canAsk(status: status) }
+    /// The speaker's live subagents, each drawn as its own working line.
+    private var helpers: [CommChat.Helper] {
+        (row?.0.subagentRows ?? []).map {
+            CommChat.Helper(id: $0.agentId, kind: $0.subagentType, work: $0.description,
+                            model: $0.model, activity: $0.activity, depth: $0.depth,
+                            card: $0.cardTitle)
+        }
+    }
 
     private var permissions: [PermissionPrompt] {
         client.snapshot.permissions.filter { $0.sessionId == session }
@@ -430,18 +442,39 @@ struct MissionChatPane: View {
                         .padding(.top, 20)
                         .frame(maxWidth: .infinity)
                     }
-                    if let first = log.turns.first, first.seq > 0 {
+                    // Only the newest bubbles are drawn, and none until the
+                    // first read has landed: the chat opens on its newest
+                    // message instead of scrolling down through each page.
+                    let start = CommChat.firstShown(count: bubbles.count, shown: shown)
+                    if log.loaded, start > 0 {
+                        earlierButton(hidden: start) {
+                            let keep = bubbles[start].id
+                            shown = bubbles.count - start + CommChat.shownPerPress
+                            // Hold the reader's place: the bubble that was on
+                            // top stays on top, the earlier ones above it.
+                            DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+                        }
+                    } else if log.loaded, let first = log.turns.first, first.seq > 0 {
                         Text("— earlier messages are in the terminal —")
                             .font(Theme.mono(10))
                             .foregroundStyle(Theme.faint)
                             .frame(maxWidth: .infinity)
                     }
-                    ForEach(Array(bubbles.enumerated()), id: \.element.id) { index, bubble in
-                        bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: index))
-                            .id(bubble.id)
+                    if log.loaded {
+                        ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
+                            bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: start + offset,
+                                                                        firstShown: start))
+                                .id(bubble.id)
+                        }
                     }
                     ForEach(echoes) { echo in echoView(echo) }
-                    if running { CommWorkingRow(name: name) }
+                    if running { CommWorkingRow(name: name, ticking: client.visible) }
+                    ForEach(helpers) { helper in
+                        CommHelperRow(helper: helper, open: Binding(
+                            get: { openHelpers.contains(helper.id) },
+                            set: { if $0 { openHelpers.insert(helper.id) } else { openHelpers.remove(helper.id) } }),
+                            ticking: client.visible)
+                    }
                     Color.clear.frame(height: 1).id(Self.foot)
                         .onAppear { atBottom = true; unseen = 0 }
                         .onDisappear {
@@ -463,9 +496,20 @@ struct MissionChatPane: View {
                 }
             })
             .onAppear { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            // The first read landing jumps straight to the newest message,
+            // never an animated scroll down the history.
+            .onChange(of: log.loaded) { _, loaded in
+                if loaded { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            }
+            .onChange(of: session) { _, _ in
+                shown = CommChat.shownAtFirst
+                proxy.scrollTo(Self.foot, anchor: .bottom)
+            }
             .onChange(of: bubbles.last?.lastSeq) { old, new in
-                guard new != old else { return }
-                if atBottom {
+                guard new != old, log.loaded else { return }
+                if old == nil {
+                    proxy.scrollTo(Self.foot, anchor: .bottom)
+                } else if atBottom {
                     Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
                         proxy.scrollTo(Self.foot, anchor: .bottom)
                     }
@@ -650,6 +694,23 @@ struct MissionChatPane: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// *Show earlier*: draws `CommChat.shownPerPress` more of the history.
+    private func earlierButton(hidden: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(CommChat.earlierLabel(hidden: hidden))
+                .font(Theme.mono(10, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Capsule().stroke(Theme.accent.opacity(0.4), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 4)
+        .accessibilityHint("\(hidden) earlier messages are hidden")
     }
 
     private var newPill: some View {

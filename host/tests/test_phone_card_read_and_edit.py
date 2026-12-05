@@ -89,7 +89,7 @@ def test_the_screen_draws_the_plan_with_the_shared_renderer():
     # The plan is split at the template's `## Technical detail` heading
     # (`PlanSplit`, pinned by `test_phone_plan_fold.py`); both halves still
     # go through the shared renderer.
-    assert "PlanSplit.split(plan.text)" in src
+    assert "PlanSplitMemo.split(plan.text)" in src
     assert "MarkdownText(source: split.summary" in src
     assert "MarkdownText(source: detail" in src
     # An unavailable plan says why, in the Mac's own words.
@@ -106,7 +106,7 @@ def test_the_plan_is_drawn_by_the_shared_renderer_not_a_new_one():
     # The plan is split at the template's `## Technical detail` heading
     # (`PlanSplit`, pinned by `test_phone_plan_fold.py`); both halves still
     # go through the shared renderer.
-    assert "PlanSplit.split(plan.text)" in src
+    assert "PlanSplitMemo.split(plan.text)" in src
     assert "MarkdownText(source: split.summary" in src
     assert "MarkdownText(source: detail" in src
     assert "struct " not in src.split("planSection")[1].split("private func loadFull")[0]

@@ -68,9 +68,13 @@ def test_panel_caller_looks_the_card_up_once():
     # each for its own row: the detail pane's and the process row's (the
     # `card ⌗` chip on the table), never two for one row.
     assert ".card(forSession: row.agent.sessionId) == nil" not in src
-    assert src.count(".card(forSession: row.agent.sessionId)") == 2
-    assert _code(_block(src, "private func processRow")).count(
-        ".card(forSession: row.agent.sessionId)") == 1
+    # Now one: the detail pane's. The process row reads one session->card
+    # map built once per change of the cards (`SessionCardCache`), never a
+    # scan per row (5 Dec 2026, panel-redraw-speed, item 6).
+    assert src.count(".card(forSession: row.agent.sessionId)") == 1
+    row = _code(_block(src, "private func processRow"))
+    assert row.count("sessionCards[row.agent.sessionId]") == 1
+    assert ".card(forSession:" not in row
 
 
 def test_phone_board_lookup_gates_the_refine_rung():
@@ -87,7 +91,7 @@ def test_phone_board_lookup_gates_the_refine_rung():
 def test_phone_detail_draws_and_opens_the_card():
     src = _read(PHONE_DETAIL)
     view = _code(_block(src, "struct AgentDetailView"))
-    assert "board.card(forSession: agent.sessionId)" in view
+    assert "boardCard(forSession: agent.sessionId)" in view
     assert SIGNATURE in view
     assert '"Planning: "' in view
     assert "sheets.show(.card(card))" in view

@@ -298,6 +298,84 @@ final class HistoryDeskTests: XCTestCase {
         return project
     }
 
+    /// The cached base answers every day, lens and search exactly as the old
+    /// one-shot fold did — with the pictures folded *for* that day and run,
+    /// the way the page used to fold them on every click
+    /// (`plans/2026-12-05-history-speed.md`, A).
+    func testTheCachedBaseAnswersEveryDayLensAndSearchLikeTheFullFold() {
+        let people = ["Ada", "Grace", "Linus"]
+        let cards = (0..<10).map {
+            card("c\($0)", token: Double($0 + 1), daysAgo: $0 % 7, who: people[$0 % 3])
+        }
+        var report = HistoryReport()
+        report.available = true
+        report.range = "7d"
+        report.effectiveness.available = true
+        report.effectiveness.cards = cards
+        let projects = [project]
+        let board: [BoardCard] = ["c1": "done", "c4": "in_progress"].map { id, column in
+            var card = BoardCard()
+            card.id = id
+            card.column = column
+            return card
+        }
+        // The person narrows the pictures before the base is built, so the
+        // cached base has to answer like the full fold for every person too:
+        // everyone, and each real name in the fixture.
+        for person in [""] + people {
+            func picture(_ lens: LedgerLens, day: String, run: String) -> LedgerPicture {
+                LedgerFold.picture(report: report, projects: projects, range: "7d", lens: lens,
+                                   claude: true, grok: true, person: person, selectedDay: day,
+                                   openCard: run, now: now)
+            }
+            let base = HistoryDesk.prepare(
+                report: report, spent: picture(.spent, day: "", run: ""),
+                tokens: picture(.tokens, day: "", run: ""), projects: projects,
+                columns: HistoryDesk.boardColumns(board), claude: true, grok: true)
+            let days = base.desk.days.map(\.day)
+            XCTAssertEqual(days.count, 7, "person \(person)")
+            for day in days + ["", "not-a-day"] {
+                for lens in [LedgerLens.spent, .tokens, .time, .waiting] {
+                    for query in ["", "c3", "nothing"] {
+                        let full = HistoryDesk.fold(
+                            report: report, spent: picture(.spent, day: day, run: "c1"),
+                            tokens: picture(.tokens, day: day, run: "c1"), projects: projects,
+                            boardCards: board, lens: lens, claude: true, grok: true,
+                            selectedDay: day, query: query)
+                        XCTAssertEqual(HistoryDesk.select(base, lens: lens, selectedDay: day,
+                                                          query: query), full,
+                                       "person \(person) day \(day) lens \(lens) query \(query)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The fold cache folds once for a report and its filters, whatever the
+    /// day; a new report stamp or a moved card column folds again.
+    @MainActor
+    func testTheFoldCacheIgnoresTheDayAndFoldsAgainForANewReport() {
+        let cache = HistoryFoldCache()
+        var runs = 0
+        let key = HistoryFoldCache.Key(stamp: 1, range: "7d", person: "", claude: true,
+                                       grok: true, projects: [project], columns: ["a": "done"])
+        func ask(_ key: HistoryFoldCache.Key) {
+            _ = cache.folds(key) {
+                runs += 1
+                return .init(spent: LedgerPicture(), base: HistoryDesk.Base())
+            }
+        }
+        for _ in 0..<5 { ask(key) }
+        XCTAssertEqual(runs, 1)
+        var next = key
+        next.stamp = 2
+        ask(next)
+        XCTAssertEqual(runs, 2)
+        next.columns = ["a": "in_progress"]
+        ask(next)
+        XCTAssertEqual(runs, 3)
+    }
+
     // swiftlint:disable:next function_parameter_count
     private func fold(cards: [HistoryOutcomeCard],
                       other: Double = 0,
@@ -372,12 +450,13 @@ final class HistoryDeskTests: XCTestCase {
     }
 
     private func card(_ id: String, token: Double?, reported: Double? = nil,
-                      tokens: Int? = nil, daysAgo: Int = 0) -> HistoryOutcomeCard {
+                      tokens: Int? = nil, daysAgo: Int = 0,
+                      who: String = "Ada") -> HistoryOutcomeCard {
         var card = HistoryOutcomeCard()
         card.cardId = id
         card.title = id
         card.root = "/proj"
-        card.who = "Ada"
+        card.who = who
         var session = HistoryOutcomeSession()
         session.sessionId = "s-\(id)"
         session.provider = "claude"

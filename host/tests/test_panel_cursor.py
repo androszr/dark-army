@@ -160,8 +160,12 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # took a tree at 155 to 163, and the Files view's file rows, git switch
     # and refresh to 166: 170. 2026-12-05 Comm's chat (its send, ask,
     # chips, steps, new-messages pill and the terminal/chat flip) took a
-    # tree at 168 to 174: 180.
-    assert 80 <= count <= 180, (
+    # tree at 168 to 174: 180. 2026-12-05 the pages pass
+    # (`plans/2026-12-05-pages-usability.md`): the shared page column header
+    # (Refresh, ‹ Board), Review's grade ticks, terminal fold and ‹ Board,
+    # Reports' Open card and Worktrees' project menu took a tree at 177 to
+    # 183: 190.
+    assert 80 <= count <= 190, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

@@ -9465,6 +9465,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # working directory (the transcript is the most reliable source of it)
         # and needs to know which names are already spoken for, so it cannot
         # happen inside the same loop that is still discovering both.
+        spawns = self.__dict__.setdefault(
+            "_background_spawns", subagent_watch.BackgroundSpawns())
+        seen_paths: list[str] = []
         parsed = []
         for stub in stubs:
             sid = stub["session_id"]
@@ -9498,7 +9501,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             else:
                 transcript = ss.resolve_transcript(sid)
                 stats = cache.get(transcript)
+                # Background helpers drop out of the hook-fed live set when
+                # the spawning turn ends and again at the next prompt, while
+                # they work on; the parent's transcript still names them
+                # (`subagent_watch.BackgroundSpawns`). They reach the row's
+                # display and two `signals` rules (a parent waiting on them is
+                # not stalled; they count toward the swarm note); the session
+                # state, its bucket, the strip and the park test are untouched.
+                if transcript:
+                    seen_paths.append(str(transcript))
+                    extra = [aid for aid in spawns.running(str(transcript))
+                             if aid not in (stub.get("subagent_ids") or [])]
+                    if extra:
+                        ids = list(stub.get("subagent_ids") or []) + extra
+                        stub = {**stub, "subagents": len(ids), "subagent_ids": ids}
                 parsed.append((stub, transcript, stats))
+        spawns.keep_only(seen_paths)
 
         # Once per pass: Dark Army's own checkout and the rebuild stamp.
         own_root = enrollment.self_root()

@@ -116,10 +116,7 @@ struct RecentlySection: View {
     static func dayLabel(_ day: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(day) { return "TODAY" }
         if calendar.isDateInYesterday(day) { return "YESTERDAY" }
-        let f = DateFormatter()
-        f.calendar = calendar
-        f.dateFormat = "d MMM"
-        return f.string(from: day).uppercased()
+        return FormatterMemo.string(day, pattern: "d MMM", calendar: calendar).uppercased()
     }
 
     // MARK: - Routing
@@ -260,14 +257,12 @@ struct RecentlyRow: View {
         let age = now.timeIntervalSince(date)
         if age < 60 { return "now" }
         if age < 3600 { return "\(Int(age / 60))m ago" }
-        let time = DateFormatter()
-        time.calendar = calendar
-        time.dateFormat = "HH:mm"
-        if calendar.isDate(date, inSameDayAs: now) { return time.string(from: date) }
-        if calendar.isDateInYesterday(date) { return "yesterday \(time.string(from: date))" }
-        let day = DateFormatter()
-        day.calendar = calendar
-        day.dateFormat = "d MMM HH:mm"
-        return day.string(from: date)
+        if calendar.isDate(date, inSameDayAs: now) {
+            return FormatterMemo.string(date, pattern: "HH:mm", calendar: calendar)
+        }
+        if calendar.isDateInYesterday(date) {
+            return "yesterday \(FormatterMemo.string(date, pattern: "HH:mm", calendar: calendar))"
+        }
+        return FormatterMemo.string(date, pattern: "d MMM HH:mm", calendar: calendar)
     }
 }

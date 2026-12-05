@@ -396,7 +396,7 @@ struct PhoneSheetFrame: View {
     /// The session ids Needs you draws, in drawn order, keeping the ones that
     /// open an agent sheet. Read at the moment of use, never cached.
     private var waitingOrder: [String] {
-        AgentSheetSwipe.order(PhoneInbox.groups(client.snapshot.decisionItems).map(\.items)) { item in
+        AgentSheetSwipe.order(PhoneInbox.groups(client.decisionItems).map(\.items)) { item in
             guard case .session(let id) = item.target,
                   PhoneInbox.uniqueAgent(session: id, agents: client.snapshot.agents) != nil
             else { return nil }

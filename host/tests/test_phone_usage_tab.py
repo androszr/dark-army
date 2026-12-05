@@ -369,7 +369,9 @@ def test_real_swift_spenders_decoder_handles_legacy_empty_malformed_and_groups(t
     models = _read(MODELS)
     helper = _brace_chunk(models, models.index("extension KeyedDecodingContainer"))
     types = _struct_chunk(models, "UsageAttribution")
-    program = 'import Foundation\n' + helper + '\n' + types + r'''
+    # `period` formats through the shared formatter memo.
+    memo = _brace_chunk(models, models.index("enum FormatterMemo"))
+    program = 'import Foundation\n' + helper + '\n' + memo + '\n' + types + r'''
 func decode(_ text: String) throws -> UsageAttribution {
     try JSONDecoder().decode(UsageAttribution.self, from: Data(text.utf8))
 }

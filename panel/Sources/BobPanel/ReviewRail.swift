@@ -12,6 +12,8 @@ import SwiftUI
 struct ReviewRail: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var state: ReviewState
+    /// ‹ Board's press (`PanelView.leaveReview`).
+    var onBoard: (() -> Void)? = nil
 
     private var review: ReviewSection { client.snapshot.review }
     private var board: Board { client.snapshot.board }
@@ -19,9 +21,8 @@ struct ReviewRail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("# darkarmy · review")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
+                // Review is live from the snapshot: no age, no Refresh.
+                PageColumnHeader(page: "review", onBoard: onBoard)
                 if !review.available {
                     Text(ReviewRules.olderMacNote)
                         .font(Theme.mono(11))
@@ -81,8 +82,8 @@ struct ReviewRail: View {
                         supported: review.available,
                         dispatchEnabled: board.dispatchEnabled))
                     .accessibilityLabel("Start the review")
-                if !board.dispatchEnabled {
-                    Text("Dark Army is not allowed to start sessions (see the ⋯ menu)")
+                if !startReason.isEmpty {
+                    Text(startReason)
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -96,6 +97,12 @@ struct ReviewRail: View {
                     .accessibilityLabel("Dark Army says: \(state.startRefusal)")
             }
         }
+    }
+
+    private var startReason: String {
+        ReviewRules.startDisabledReason(
+            root: state.root, tool: state.tool, supported: review.available,
+            dispatchEnabled: board.dispatchEnabled)
     }
 
     @ViewBuilder private var scopeLine: some View {
@@ -139,28 +146,58 @@ struct ReviewRail: View {
     }
 
     private var runs: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !review.runs.isEmpty {
-                Text("Runs")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
+        let ordered = review.runs.sorted { $0.startedAt > $1.startedAt }
+        let kept = Set(ReviewRules.visibleRunIds(
+            ordered.map { (id: $0.id, state: $0.state) }, cleared: state.clearedRunIds))
+        let listed = ordered.filter { kept.contains($0.id) }
+        let anyFinished = listed.contains { ReviewRules.isFinished(state: $0.state) }
+        return VStack(alignment: .leading, spacing: 4) {
+            if !listed.isEmpty {
+                HStack {
+                    Text("Runs")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                    Spacer(minLength: 0)
+                    if anyFinished {
+                        Button { state.clearFinished(runs: review.runs) } label: {
+                            Text("Clear finished")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.dim)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .clickable()
+                        .accessibilityHint("Hides finished runs from this list; nothing is deleted")
+                    }
+                }
             }
-            ForEach(review.runs.sorted { $0.startedAt > $1.startedAt }) { run in
+            ForEach(listed) { run in
+                let summary = ReviewRules.runSummary(
+                    startedAt: run.startedAt, now: Date().timeIntervalSince1970,
+                    verdict: run.verdict, findingCount: run.findings.count)
                 Button { state.open(runId: run.id) } label: {
-                    HStack(spacing: 6) {
-                        Text(run.project.isEmpty ? run.root : run.project)
-                            .font(Theme.mono(11, weight: state.openRunId == run.id ? .semibold : .regular))
-                            .foregroundStyle(state.openRunId == run.id ? Theme.phosphorBright : Theme.phosphor)
-                        Text(ReviewRules.stateWord(run.state))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(run.state == "picks" ? Theme.amber : Theme.faint)
-                        Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(run.project.isEmpty ? run.root : run.project)
+                                .font(Theme.mono(11, weight: state.openRunId == run.id ? .semibold : .regular))
+                                .foregroundStyle(state.openRunId == run.id ? Theme.phosphorBright : Theme.phosphor)
+                            Text(ReviewRules.stateWord(run.state))
+                                .font(Theme.mono(10))
+                                .foregroundStyle(run.state == "picks" ? Theme.amber : Theme.faint)
+                            Spacer(minLength: 0)
+                        }
+                        if !summary.isEmpty {
+                            Text(summary)
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.faint)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .accessibilityLabel("\(run.project), \(ReviewRules.stateWord(run.state))")
+                .accessibilityLabel("\(run.project), \(ReviewRules.stateWord(run.state))"
+                                    + (summary.isEmpty ? "" : ", \(summary)"))
             }
         }
     }

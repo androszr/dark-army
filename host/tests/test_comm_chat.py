@@ -171,6 +171,26 @@ out["headline"] = ["ready", "thinking", "off", "ended", "starting", "older Mac"]
     CommChat.headline(status: $0) }
 out["age"] = [CommChat.age(0, now: 100), CommChat.age(70, now: 100), CommChat.age(100, now: 400),
               CommChat.age(100, now: 100 + 7200), CommChat.age(100, now: 100 + 3 * 86_400)]
+let explore = CommChat.Helper(id: "a1b2c3d4e5f6a7b8", kind: "Explore",
+                              work: "  Find the   chat view  ", model: "haiku")
+let bare = CommChat.Helper(id: "ff", kind: "", work: "", depth: 2, card: "Comm helpers")
+let wordy = CommChat.Helper(id: "x", kind: "bc-verifier",
+                            work: String(repeating: "check ", count: 30))
+out["helperLines"] = [CommChat.helperLine(explore), CommChat.helperLine(bare)]
+out["helperLong"] = CommChat.helperLine(wordy)
+out["helperFacts"] = [CommChat.helperFacts(explore), CommChat.helperFacts(bare)]
+out["firstShown"] = [CommChat.firstShown(count: 100, shown: 30),
+                     CommChat.firstShown(count: 10, shown: 30),
+                     CommChat.firstShown(count: 100, shown: 0),
+                     CommChat.firstShown(count: 0, shown: 30)]
+out["earlier"] = [CommChat.earlierLabel(hidden: 0), CommChat.earlierLabel(hidden: 1),
+                  CommChat.earlierLabel(hidden: 12), CommChat.earlierLabel(hidden: 500)]
+// person, steps, agent, note, steps: a window opening on the agent bubble
+// (index 2, after hidden steps) still names the speaker.
+out["opensWindow"] = [CommChat.opensRun(bubbles, at: 2, firstShown: 2),
+                      CommChat.opensRun(bubbles, at: 2, firstShown: 0),
+                      CommChat.opensRun(bubbles, at: 0, firstShown: 0),
+                      CommChat.opensRun(bubbles, at: 4, firstShown: 4)]
 print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
              encoding: .utf8)!)
 '''
@@ -245,3 +265,59 @@ def test_the_pace_and_the_words(ran):
     assert ran["chat"] == [True, False, False, True, True]
     assert ran["headline"] == ["online", "thinking", "offline", "ended", "starting", "older Mac"]
     assert ran["age"] == ["", "now", "5m", "2h", "3d"]
+
+
+def test_a_helper_reads_as_its_own_line(ran):
+    assert ran["helperLines"] == ["Explore · Find the chat view", "helper"]
+    long = ran["helperLong"]
+    assert long.startswith("bc-verifier · check check")
+    assert long.endswith("…")
+    assert len(long) <= len("bc-verifier · ") + 64
+
+
+def test_a_helper_opens_onto_its_facts(ran):
+    explore, bare = ran["helperFacts"]
+    assert explore == [["Role", "Explore"], ["Task", "Find the chat view"],
+                       ["Model", "haiku"], ["State", "working"],
+                       ["Started by", "this session"], ["Id", "a1b2c3d4e5f6"]]
+    assert bare == [["Role", "helper"], ["State", "working"],
+                    ["Started by", "another helper"], ["Card", "Comm helpers"],
+                    ["Id", "ff"]]
+
+
+def test_both_chats_draw_a_line_per_live_helper():
+    mac = (PANEL / "MissionChatPane.swift").read_text()
+    assert "row?.0.subagentRows" in mac and "CommHelperRow(helper: helper" in mac
+    support = (PANEL / "CommComposerSupport.swift").read_text()
+    assert "CommChat.helperFacts(helper)" in support
+    assert "CommWorkingRow.rain(t, reduced: reduceMotion, scale: 0.7)" in support
+    phone = (PHONE / "CommChatView.swift").read_text()
+    assert "row?.0.subagentRows" in phone and "ChatHelperLine(helper: helper" in phone
+    assert "CommChat.helperFacts(helper)" in phone
+
+
+def test_a_long_chat_draws_only_its_newest_bubbles(ran):
+    assert ran["firstShown"] == [70, 0, 99, 0]
+    assert ran["earlier"] == ["", "Show 1 earlier message",
+                              "Show 12 earlier messages", "Show 30 earlier messages"]
+    # At the window's top an agent or steps bubble carries the name; a
+    # person's bubble never does.
+    assert ran["opensWindow"] == [True, False, False, True]
+
+
+def test_both_chats_window_and_open_on_the_newest():
+    mac = (PANEL / "MissionChatPane.swift").read_text()
+    phone = (PHONE / "CommChatView.swift").read_text()
+    for source in (mac, phone):
+        assert "CommChat.firstShown(count:" in source
+        assert "CommChat.earlierLabel(hidden:" in source
+        assert "shown = CommChat.shownAtFirst" in source
+        assert "firstShown: start" in source
+        # Drawing every bubble is what made a long chat slow.
+        assert "ForEach(Array(bubbles.enumerated())" not in source
+    # The Mac draws nothing until the first read lands, then jumps.
+    assert "if log.loaded {" in mac
+    assert ".onChange(of: log.loaded)" in mac
+    # The phone jumps, unanimated, while it is still catching up.
+    assert "if baseline < 0 || old == nil {" in phone
+    assert ".onChange(of: baseline)" in phone

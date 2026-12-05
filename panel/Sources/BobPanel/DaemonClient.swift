@@ -23,6 +23,9 @@ final class DaemonClient: ObservableObject {
     /// The board's own feed (`BoardFeed`): the board and its cards observe
     /// this, never the client, so an agents-only frame does not redraw them.
     let boardFeed = BoardFeed()
+    /// The card window's last answers per card (`CardFetchHold`): a reopened
+    /// card shows them at once while they are read again.
+    let cardHold = CardFetchHold()
     @Published var connected = false
     @Published var usage: [UsageBar] = []
     @Published var historyLoad: HistoryLoad = .idle
@@ -50,6 +53,26 @@ final class DaemonClient: ObservableObject {
     /// multi-second scan. The last remaining mark cannot be turned off.
     @Published var historyClaude = true
     @Published var historyGrok = true
+    /// A held report is on screen while its range is read again
+    /// (`loadHistory`'s cache): the filter bar says "refreshing…".
+    @Published var historyRefreshing = false
+    /// Reports already read, by `"range\u{1}root"`, newest last: a range seen
+    /// before shows at once while it is read again
+    /// (`plans/2026-12-05-history-speed.md`, E). A handful at most — a report
+    /// is a few hundred KB decoded.
+    var historyHeld: [(key: String, report: HistoryReport, at: Date)] = []
+    /// The report on screen is older than the daemon's answer may be: a
+    /// refresh over it failed or was cancelled. `HistoryView`'s `.task` guard
+    /// reads it, so the next visit asks again (`HistoryHold`).
+    var historyStale = false
+    /// When the report on screen was read; `today` is dropped on a new day.
+    var historyLoadedAt: Date?
+    /// A refresh over a held report failed (not merely cancelled): the
+    /// subtitle says "could not refresh" instead of dropping "refreshing…".
+    @Published var historyRefreshFailed = false
+    /// The History page's narrow feed (`HistoryFeed`): the page observes
+    /// this, never the client.
+    lazy var historyFeed = HistoryFeed(client: self)
     /// Set by the menu bar over stdin — things only it knows: whether the build
     /// is stale, and the Grok window, which it fetches itself.
     @Published var context = PanelContext()

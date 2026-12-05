@@ -18,11 +18,50 @@ import SwiftUI
 /// so a card is named by its id and the screen draws no figure the payload
 /// does not carry. Read-only: nothing here writes. Held for the life of the
 /// screen only; nothing goes to disk.
+/// What the screen draws from a report, folded once when the report
+/// arrives - never once per read in a body. The week's picture is
+/// `LedgerWeek`'s fold; the lines are the day cards.
+/// Where the week's failure line goes. It is above a held week when the
+/// last ask over it failed, alone when there is nothing to show, and nowhere
+/// while an ask is out or after one landed.
+enum HistoryWeekFailure: Equatable {
+    case none, aboveHeldWeek, alone
+
+    static func place(hasPicture: Bool, asked: Bool, askFailed: Bool,
+                      loading: Bool) -> HistoryWeekFailure {
+        if loading { return .none }
+        if hasPicture { return askFailed ? .aboveHeldWeek : .none }
+        return asked ? .alone : .none
+    }
+}
+
+struct HistoryWeekFold {
+    let picture: LedgerWeek.Picture?
+    let lines: [HistoryWeekCardLine]
+
+    init(_ report: HistoryWeekReport?) {
+        if let report, report.available {
+            let input = report.asLedgerInput()
+            picture = LedgerWeek.picture(cards: input.cards, others: input.others)
+        } else {
+            picture = nil
+        }
+        lines = HistoryWeekCards.lines(report?.cards ?? [])
+    }
+}
+
 struct HistoryWeekView: View {
-    @ObservedObject var client: PhoneClient
+    /// Only fetched from: nothing this screen reads moves with the client's
+    /// own publisher, so it is not observed (a poll redraws nothing here).
+    let client: PhoneClient
     @State private var report: HistoryWeekReport?
+    @State private var fold = HistoryWeekFold(nil)
     @State private var loading = false
+    /// A pull is out: the chatter line says so even over a held week.
+    @State private var pulling = false
     @State private var asked = false
+    /// The last ask got no answer; a held week may still be on screen.
+    @State private var askFailed = false
     /// The day whose cards the bottom panel shows; nil is closed.
     @State private var openDay: String?
     /// The card opened inside the panel.
@@ -41,14 +80,14 @@ struct HistoryWeekView: View {
     /// The bottom panel's share of the screen's height.
     private static let panelShare: CGFloat = 0.78
 
-    private var picture: LedgerWeek.Picture? {
-        guard let report, report.available else { return nil }
-        let input = report.asLedgerInput()
-        return LedgerWeek.picture(cards: input.cards, others: input.others)
-    }
+    private var picture: LedgerWeek.Picture? { fold.picture }
 
-    private var lines: [HistoryWeekCardLine] {
-        HistoryWeekCards.lines(report?.cards ?? [])
+    private var lines: [HistoryWeekCardLine] { fold.lines }
+
+    /// The one place a report lands: held and folded together.
+    private func adopt(_ next: HistoryWeekReport?) {
+        report = next
+        fold = HistoryWeekFold(next)
     }
 
     var body: some View {
@@ -57,10 +96,18 @@ struct HistoryWeekView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         PromptLine(path: "~/history")
-                        if loading {
+                        // A held week is already drawn: the line is for a screen
+                        // with nothing to show yet, and for a pull over one
+                        // (every pull talks).
+                        if (loading && picture == nil) || pulling {
                             AgentChatterView(.line, wait: .refreshing, seed: "history",
                                              spoken: "Checking with the Mac")
                                 .id("history")
+                        }
+                        // A failed ask over a held week says so above the
+                        // held picture, which stays.
+                        if failurePlace == .aboveHeldWeek {
+                            failureBlock
                         }
                         if let picture {
                             title(picture)
@@ -71,15 +118,8 @@ struct HistoryWeekView: View {
                             if let limits = report?.limits.pressure() {
                                 pressure(limits)
                             }
-                        } else if asked && !loading {
-                            CommentLine(text: failure)
-                            DecryptButton("Retry") { Task { await load() } }
-                                .font(Theme.mono(12))
-                                .foregroundStyle(Theme.phosphor)
-                                .frame(minHeight: 44)
-                                .padding(.horizontal, 14)
-                                .accessibilityLabel("Retry")
-                                .accessibilityHint("Asks the Mac for the week again")
+                        } else if failurePlace == .alone {
+                            failureBlock
                         }
                     }
                     .padding(.vertical, 12)
@@ -95,12 +135,34 @@ struct HistoryWeekView: View {
                    value: openDay)
         .background(Theme.bg)
         .tint(Theme.phosphor)
-        .refreshable { await load() }
+        .refreshable {
+            pulling = true
+            await load()
+            pulling = false
+        }
         .task { await load() }
         .rereadWhileShowing { await load() }
         .navigationTitle("history")
         .navigationBarTitleDisplayMode(.large)
         .decryptSurface("HistoryWeekView")
+    }
+
+    /// The failure line and its Retry: the whole screen's answer when there
+    /// is no week, and a line above the held week when only the ask failed.
+    private var failurePlace: HistoryWeekFailure {
+        HistoryWeekFailure.place(hasPicture: picture != nil, asked: asked,
+                                 askFailed: askFailed, loading: loading)
+    }
+
+    @ViewBuilder private var failureBlock: some View {
+        CommentLine(text: failure)
+        DecryptButton("Retry") { Task { await load() } }
+            .font(Theme.mono(12))
+            .foregroundStyle(Theme.phosphor)
+            .frame(minHeight: 44)
+            .padding(.horizontal, 14)
+            .accessibilityLabel("Retry")
+            .accessibilityHint("Asks the Mac for the week again")
     }
 
     /// The Mac's own sentence where it sent one; otherwise the Mac did not
@@ -113,12 +175,15 @@ struct HistoryWeekView: View {
     }
 
     private func load() async {
+        // The last week read draws at once; the ask below revalidates it.
+        if report == nil, let held = client.heldHistoryWeek() { adopt(held) }
         loading = true
         let fetched = await client.historyWeek()
         loading = false
         asked = true
-        // A failed ask keeps the week already on screen.
-        if let fetched { report = fetched } else if report?.available != true { report = nil }
+        // A failed ask keeps the week already on screen, and says so.
+        askFailed = fetched == nil
+        if let fetched { adopt(fetched) } else if report?.available != true { adopt(nil) }
     }
 
     private func show(_ day: String?) {

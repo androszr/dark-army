@@ -628,10 +628,10 @@ def test_one_projected_list_and_shared_count_consumers():
     assert "ForEach(groups)" in needs
     assert "ForEach(group.items)" in needs
     assert "CARDS WITHOUT A SESSION" not in needs
-    assert "snapshot.decisionItems.isEmpty" in needs
+    assert "client.decisionItems.isEmpty" in needs
     app = APP.read_text()
-    assert ".badge(client.snapshot.needsYouCount)" in app
-    assert "needsYouCount: client.snapshot.needsYouCount" in app
+    assert ".badge(client.needsYouCount)" in app
+    assert "needsYouCount: client.needsYouCount" in app
     models = PHONE_MODELS.read_text()
     assert "var needsYouCount: Int { decisionItems.count }" in models
     assert "agents.waiting.count + board.needsYouCards.count" not in models

@@ -959,3 +959,16 @@ verbs answer their report there. MERGE and DELETE arm on the pane's own slots
 arms; the daemon decides again as DELETE fires and never forces. CARD opens the
 card window; REVIEW & MERGE and Fix are the tile's own routes. Escape leaves
 the tab after a text box and before the detail.
+
+Since 5 Dec 2026 (`plans/2026-12-05-pages-usability.md`, W1 to W6) the Mac's
+column, not the pane, holds MERGE and the rest of the desk: the shared
+`PageColumnHeader` (read time, Refresh, ‹ Board), the tally words as status
+filters, the column's own project choice (default: the board's picker, never
+written back), Tick all mergeable (capped at 8 with a visible line) and
+**DELETE ALL N**. DELETE ALL is two presses (`deleteAllArmed`, keyed on the
+joined leftover ids), then the existing one-folder `board_worktree_remove`
+once per leftover row in view, serially, stopping at the first refusal and
+saying how far it got; no batch verb exists or is added. A row click only
+ticks, and the phone mirrors DELETE ALL, freshness and Review & merge
+(`board_review_merge`, armed then sent) with the same words
+(`WorktreeRows.deleteAllVerb` / `deleteAllReport`, byte-pinned).

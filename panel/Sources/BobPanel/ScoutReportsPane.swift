@@ -22,17 +22,42 @@ struct ScoutReportsPane: View {
     /// Not observed: the pane reads nothing off the snapshot. The load key
     /// arrives from `PanelView`, which already watches the client.
     let client: DaemonClient
-    @Binding var index: ScoutReportIndex
-    @Binding var detail: String
-    @Binding var search: String
-    @Binding var project: String
+    /// The page's own state (search, project, list, hits, highlight), held
+    /// by `PanelView` unobserved and observed here and in the rail alone.
+    @ObservedObject var page: ReportsPageState
     @Binding var openPath: String
-    /// The text search's reply, hoisted beside `index` so the rail's count
-    /// reads the same merged list.
-    @Binding var hits: ScoutReportIndex
-    @Binding var searching: Bool
     let loadKey: String
+    /// Opens a card's window (X: `PanelView` wires it to
+    /// `BoardState.openEditor`); the reader's Card line presses it with the
+    /// report's `cardId`. Does nothing until wired.
+    var onOpenCard: (String) -> Void = { _ in }
+    private var index: ScoutReportIndex {
+        get { page.index }
+        nonmutating set { if page.index != newValue { page.index = newValue } }
+    }
+    private var hits: ScoutReportIndex {
+        get { page.hits }
+        nonmutating set { if page.hits != newValue { page.hits = newValue } }
+    }
+    private var search: String { page.search }
+    private var project: String { page.project }
+    private var detail: String {
+        get { page.detail }
+        nonmutating set { if page.detail != newValue { page.detail = newValue } }
+    }
+    private var searching: Bool {
+        get { page.searching }
+        nonmutating set { if page.searching != newValue { page.searching = newValue } }
+    }
+    /// The list's keyboard highlight (R4): an index into the shown rows,
+    /// drawn as a bar; moved by `PanelView` through `ScoutReportListNav`.
+    private var highlight: Int? { page.highlight }
 
+    @AppStorage(ScoutReportsPane.sortKey) private var sortRaw = ScoutReportSort.newest.rawValue
+    @State private var armedFollowUp: String?
+    @State private var filedFollowUps: Set<String> = []
+    @State private var followUpTokens: [String: String] = [:]
+    @State private var followUpNote = ""
     @State private var report: ScoutReportBody?
     @State private var bodyDetail = ""
     @State private var hitsDetail = ""
@@ -49,6 +74,9 @@ struct ScoutReportsPane: View {
             .filter { project.isEmpty || $0.project == project }
     }
 
+    /// The sort choice's `UserDefaults` key; the rail's switch writes it.
+    static let sortKey = "scoutReportsSort"
+
     /// The text search's key: the needle once it is long enough, else
     /// empty (no search, and any held hits are cleared).
     private var bodySearchKey: String {
@@ -63,19 +91,25 @@ struct ScoutReportsPane: View {
         .background(Theme.bg)
         .task(id: loadKey) { await loadIndex() }
         .task(id: openPath) { await loadBody() }
+        // A press armed in one report never confirms in the next, and its
+        // refusal note does not follow the reader there.
+        .onChange(of: openPath) { _, _ in
+            armedFollowUp = nil
+            followUpNote = ""
+        }
         // Keyed on the list's load key too (`ManualChecksView`'s query +
         // filter shape), so Refresh or a newly attached report re-asks a
         // held text search rather than keeping hits from before it.
         .task(id: bodySearchKey + "\u{1}" + loadKey) { await loadHits() }
-    }
-
-    private var rows: [ReportListRow] {
-        Self.visible(index, search: search, project: project, hits: hits).map { row in
-            ReportListRow(id: row.path, title: row.displayTitle,
-                          subtitle: row.verdict, dateLine: row.dateLine,
-                          projectLabel: row.project, snippet: row.snippet)
+        // A new search, project or order is a new list: the highlight would
+        // point at a different row.
+        .onChange(of: "\(search)\u{1}\(project)\u{1}\(sortRaw)") { _, _ in
+            page.highlight = nil
         }
     }
+
+    /// The list's lines, folded once per input change (`ReportsPageState`).
+    private var rows: [ReportListRow] { page.lines(sortRaw: sortRaw) }
 
     /// Whether the text search has answered for what is typed now.
     private var bodySearchAnswered: Bool {
@@ -100,18 +134,13 @@ struct ScoutReportsPane: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("# darkarmy · scout reports")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
             if !detail.isEmpty {
                 Text(detail)
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.amber)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 18)
+                    .padding(.top, 14)
                     .padding(.bottom, 6)
             }
             if !searchDetail.isEmpty {
@@ -122,7 +151,7 @@ struct ScoutReportsPane: View {
                     .padding(.horizontal, 18)
                     .padding(.bottom, 6)
             }
-            ReportListView(rows: rows, emptyLine: emptyLine) { path in
+            ReportListView(rows: rows, emptyLine: emptyLine, highlight: highlight) { path in
                 openPath = path
             }
         }
@@ -136,12 +165,16 @@ struct ScoutReportsPane: View {
             ReportReaderView(
                 title: report.title.isEmpty
                     ? (row?.displayTitle ?? "") : report.title,
-                subtitle: [report.project, row?.dateLine ?? ""]
+                subtitle: [report.project, row.map { ScoutDateLines.line($0) } ?? ""]
                     .filter { !$0.isEmpty }.joined(separator: " · "),
                 headerRows: ScoutReportHeader.rows(report.header)
                     .map { ($0.label, $0.value) },
                 text: report.body, path: report.path,
                 backLabel: "‹ Reports",
+                headerAction: { label, value in
+                    headerAction(label: label, value: value, report: report, row: row)
+                },
+                note: followUpNote,
                 onBack: { openPath = "" })
         } else {
             ReportReaderView(
@@ -154,15 +187,72 @@ struct ScoutReportsPane: View {
         }
     }
 
+    /// The reader's two presses: the Card line opens its card window; each
+    /// Follow-up line files a Prep card (R6), the second press confirms.
+    private func headerAction(label: String, value: String, report: ScoutReportBody,
+                              row: ScoutReportRow?) -> ReportHeaderAction? {
+        if label == "Card" {
+            let id = row?.cardId ?? ""
+            guard !id.isEmpty else { return nil }
+            return ReportHeaderAction(label: "Open card", says: "Open the card window",
+                                      run: { onOpenCard(id) })
+        }
+        guard label == "Follow-up" else { return nil }
+        // Keyed by the report as well as the line: two reports can list the
+        // same follow-up, and each files its own card.
+        let key = report.path + "\u{1}" + value
+        if filedFollowUps.contains(key) {
+            return ReportHeaderAction(label: "Filed in Prep", says: "Filed in Prep",
+                                      enabled: false, run: {})
+        }
+        let armed = armedFollowUp == key
+        return ReportHeaderAction(
+            label: armed ? "Press again to file" : "File as card",
+            says: armed ? "Press again to file this follow-up as a Prep card"
+                        : "File this follow-up as a Prep card",
+            run: { pressFollowUp(value, report: report, row: row) })
+    }
+
+    private func pressFollowUp(_ line: String, report: ScoutReportBody, row: ScoutReportRow?) {
+        let key = report.path + "\u{1}" + line
+        let step = ScoutFollowUp.press(armed: armedFollowUp, line: key)
+        armedFollowUp = step.armed
+        guard step.confirmed else { return }
+        let token = followUpTokens[key]
+            ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        followUpTokens[key] = token
+        let project = report.project.isEmpty ? (row?.project ?? "") : report.project
+        let root = report.root.isEmpty ? (row?.root ?? "") : report.root
+        let notes = ScoutFollowUp.notes(line: line, path: report.path)
+        Task {
+            let result = await client.boardCreate(
+                title: ScoutFollowUp.title(line), summary: notes, prompt: notes,
+                project: project, root: root, tool: "", column: "prep",
+                createToken: token)
+            if result.ok { filedFollowUps.insert(key) }
+            followUpNote = result.ok ? "" : result.detail
+        }
+    }
+
+    /// The list's last read time and whether a read is out, for the column's
+    /// `PageColumnHeader` (the rail draws them from the same page state).
+    private func reportRead(_ at: Date?, _ busy: Bool) {
+        if page.listLoading != busy { page.listLoading = busy }
+        if !busy, let at { page.readAt = at }
+    }
+
     private func loadIndex() async {
         let requested = loadKey
         loading = true
+        reportRead(nil, true)
         let fetched = await client.scoutReportsIndex()
-        loading = false
         // `.task(id:)` cancels this load when the key moves on; a
-        // cancelled load's reply is the stale one.
-        guard !Task.isCancelled,
-              let outcome = ReportsLoad.apply(requested: requested,
+        // cancelled load's reply is the stale one, and it reports nothing —
+        // the load that replaced it owns the loading mark and the age.
+        guard !Task.isCancelled else { return }
+        loading = false
+        reportRead(fetched == nil ? nil : Date(), false)
+        guard let outcome = ReportsLoad.apply(requested: requested,
                                               current: requested,
                                               fetched: fetched)
         else { return }
@@ -220,6 +310,9 @@ struct ReportListRow: Identifiable, Equatable {
     let projectLabel: String
     /// A line quoting where a text search found its term; `""` for none.
     var snippet = ""
+    /// The confidence / checked badges (`ScoutReportBadges`); empty for none.
+    var badges: [String] = []
+    var badgesSpoken = ""
 }
 
 /// A dated list of documents, one press per row. Generic: it draws what it
@@ -227,9 +320,12 @@ struct ReportListRow: Identifiable, Equatable {
 struct ReportListView: View {
     let rows: [ReportListRow]
     var emptyLine = ""
+    /// The keyboard highlight's row index; nil draws none.
+    var highlight: Int? = nil
     let onOpen: (String) -> Void
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if rows.isEmpty, !emptyLine.isEmpty {
@@ -240,9 +336,11 @@ struct ReportListView: View {
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
                 }
-                ForEach(rows) { row in
+                ForEach(Array(rows.enumerated()), id: \.element.id) { at, row in
                     Button { onOpen(row.id) } label: { line(row) }
                         .buttonStyle(.plain)
+                        .background(highlight == at ? Theme.well : Color.clear)
+                        .id(row.id)
                         .clickable()
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(spoken(row))
@@ -252,6 +350,10 @@ struct ReportListView: View {
                 }
             }
             .padding(.bottom, 12)
+        }
+        .onChange(of: highlight) { _, at in
+            if let at, rows.indices.contains(at) { proxy.scrollTo(rows[at].id) }
+        }
         }
     }
 
@@ -279,10 +381,22 @@ struct ReportListView: View {
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !row.projectLabel.isEmpty {
-                Text(row.projectLabel)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
+            if !row.projectLabel.isEmpty || !row.badges.isEmpty {
+                HStack(spacing: 8) {
+                    if !row.projectLabel.isEmpty {
+                        Text(row.projectLabel)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.faint)
+                    }
+                    ForEach(row.badges, id: \.self) { badge in
+                        Text(badge)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.dim)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -294,7 +408,7 @@ struct ReportListView: View {
     private func spoken(_ row: ReportListRow) -> String {
         [row.title, row.subtitle,
          row.snippet.isEmpty ? "" : "found: " + row.snippet,
-         row.projectLabel, row.dateLine]
+         row.projectLabel, row.badgesSpoken, row.dateLine]
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
@@ -315,6 +429,11 @@ struct ReportReaderView: View {
     /// The label drawn in the reader's brightest ink.
     var highlight = "Verdict"
     var backLabel = "‹ Back"
+    /// A button beside a header line, asked per `(label, value)`; nil for
+    /// none. Generic: the caller decides which lines carry one.
+    var headerAction: ((String, String) -> ReportHeaderAction?)? = nil
+    /// A line under the header for what a press there answered (a refusal).
+    var note = ""
     let onBack: () -> Void
 
     var body: some View {
@@ -355,6 +474,12 @@ struct ReportReaderView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !headerRows.isEmpty { header }
+                    if !note.isEmpty {
+                        Text(note)
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.amber)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if !text.isEmpty {
                         MarkdownText(source: text)
                             .equatable()
@@ -384,17 +509,45 @@ struct ReportReaderView: View {
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.faint)
                         .gridColumnAlignment(.trailing)
-                    Text(pair.1)
-                        .font(Theme.mono(12, weight: pair.0 == highlight ? .semibold : .regular))
-                        .foregroundStyle(pair.0 == highlight
-                                         ? Theme.phosphorBright : Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(pair.1)
+                            .font(Theme.mono(12, weight: pair.0 == highlight ? .semibold : .regular))
+                            .foregroundStyle(pair.0 == highlight
+                                             ? Theme.phosphorBright : Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                        if let action = headerAction?(pair.0, pair.1) {
+                            Spacer(minLength: 4)
+                            Button(action: action.run) {
+                                Text(action.label)
+                                    .font(Theme.mono(10, weight: .semibold))
+                                    .foregroundStyle(action.enabled ? Theme.phosphor : Theme.faint)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .clickable()
+                            .disabled(!action.enabled)
+                            .accessibilityLabel(action.says)
+                        }
+                    }
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             }
         }
         .padding(10)
         .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
     }
+}
+
+/// One press beside a reader's header line (`ReportReaderView.headerAction`).
+struct ReportHeaderAction {
+    let label: String
+    /// Its accessibility label. Not `spoken:`, which names a chatter line
+    /// (`test_agent_chatter.py::test_every_call_site_speaks`).
+    let says: String
+    var enabled = true
+    let run: () -> Void
 }

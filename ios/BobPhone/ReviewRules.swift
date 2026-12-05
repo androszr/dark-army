@@ -105,4 +105,86 @@ enum ReviewRules {
     static func fixList(_ picks: Set<Int>) -> [Int] {
         picks.sorted()
     }
+
+    // MARK: Pages usability (V1–V4)
+
+    /// The words under a disabled Start, or "" when Start may be pressed.
+    /// A project is asked for first, then an assistant; an older Mac is the
+    /// section's own note, so it says nothing here.
+    static func startDisabledReason(root: String, tool: String, supported: Bool,
+                                    dispatchEnabled: Bool) -> String {
+        guard supported else { return "" }
+        if root.isEmpty { return "Pick a project first" }
+        if tool.isEmpty { return "Pick an assistant first" }
+        if !dispatchEnabled {
+            return "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+        }
+        return ""
+    }
+
+    /// Continue's label: the fix count it will send, or the plain finish at
+    /// zero. Its confirm is neutral, never End's red.
+    static func continueLabel(fixCount: Int) -> String {
+        if fixCount <= 0 { return "Finish without fixes" }
+        return fixCount == 1 ? "Continue with 1 fix" : "Continue with \(fixCount) fixes"
+    }
+
+    /// The confirming press of the same button.
+    static func continueConfirmLabel(fixCount: Int) -> String {
+        "Really? " + continueLabel(fixCount: fixCount)
+    }
+
+    /// The finding numbers whose grade is `grade` (BLOCK, FIX), ascending;
+    /// an empty grade is "None" and ticks nothing. Case-insensitive.
+    static func gradePicks(_ findings: [(index: Int, grade: String)],
+                           grade: String) -> Set<Int> {
+        let wanted = grade.uppercased()
+        guard !wanted.isEmpty else { return [] }
+        return Set(findings.filter { $0.grade.uppercased() == wanted }.map(\.index))
+    }
+
+    /// The grades the tick-by-grade buttons offer: only those the findings
+    /// hold, BLOCK before FIX.
+    static func gradeChoices(_ grades: [String]) -> [String] {
+        let held = Set(grades.map { $0.uppercased() })
+        return ["BLOCK", "FIX"].filter { held.contains($0) }
+    }
+
+    /// Whether a run is over (nothing left for the person to do on it).
+    static func isFinished(state: String) -> Bool {
+        state == "done" || state == "exited" || state == "ended"
+    }
+
+    /// The runs a list draws once the finished ones are cleared (view state
+    /// only: `cleared` is the ids hidden, never sent anywhere).
+    static func visibleRunIds(_ runs: [(id: String, state: String)],
+                              cleared: Set<String>) -> [String] {
+        runs.filter { !cleared.contains($0.id) }.map(\.id)
+    }
+
+    /// How long ago a run began, in short words.
+    static func runAge(startedAt: Double, now: Double) -> String {
+        guard startedAt > 0 else { return "" }
+        let seconds = max(0, Int(now - startedAt))
+        if seconds < 60 { return "just now" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "\(minutes) min ago" }
+        let hours = minutes / 60
+        if hours < 48 { return "\(hours) h ago" }
+        return "\(hours / 24) d ago"
+    }
+
+    /// One run row's second line: when, the verdict and the findings count,
+    /// each only when there is something to say.
+    static func runSummary(startedAt: Double, now: Double, verdict: String,
+                           findingCount: Int) -> String {
+        var parts: [String] = []
+        let age = runAge(startedAt: startedAt, now: now)
+        if !age.isEmpty { parts.append(age) }
+        if !verdict.isEmpty { parts.append(verdict) }
+        if findingCount > 0 {
+            parts.append(findingCount == 1 ? "1 finding" : "\(findingCount) findings")
+        }
+        return parts.joined(separator: " · ")
+    }
 }

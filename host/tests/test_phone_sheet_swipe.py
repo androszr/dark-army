@@ -131,7 +131,7 @@ def test_the_header_swipes_and_offers_voiceover_actions():
     assert ".highPriorityGesture(" not in text and ".gesture(" not in text
     assert text.count("AgentSheetSwipe.direction(") == 1
     assert text.count("AgentSheetSwipe.neighbour(") == 1
-    assert text.count("PhoneInbox.groups(client.snapshot.decisionItems)") == 1
+    assert text.count("PhoneInbox.groups(client.decisionItems)") == 1
     move = _block(text, "private func move(", 300)
     assert "guard !router.terminalPresented" in move
     header = text.split("private var header: some View", 1)[1].split("private func content", 1)[0]

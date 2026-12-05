@@ -124,6 +124,71 @@ enum CommChat {
         return names.isEmpty ? "⚙ \(count)" : "⚙ \(count) · \(shown)\(more)"
     }
 
+    // MARK: helpers at work
+
+    /// One live subagent under the speaker, as either client decoded it from
+    /// the row's `subagent_rows` (`BobDaemon._subagent_rows`). Each is drawn
+    /// as a working line of its own under the chat and opens onto its facts.
+    struct Helper: Equatable, Identifiable {
+        var id: String
+        var kind: String
+        var work: String
+        var model: String = ""
+        var activity: String = ""
+        var depth: Int = 0
+        var card: String = ""
+
+        init(id: String, kind: String, work: String, model: String = "",
+             activity: String = "", depth: Int = 0, card: String = "") {
+            self.id = id
+            self.kind = kind
+            self.work = work
+            self.model = model
+            self.activity = activity
+            self.depth = depth
+            self.card = card
+        }
+    }
+
+    /// The longest piece of work a helper line shows before it is cut.
+    static let helperWorkLimit = 64
+
+    /// What to call a helper: its trade ("Explore", "bc-verifier"), else
+    /// "helper" — never the bare hex id.
+    static func helperName(_ helper: Helper) -> String {
+        let kind = normalised(helper.kind)
+        return kind.isEmpty ? "helper" : kind
+    }
+
+    /// The helper's working line: "Explore · Find the chat view", the work
+    /// on one line and cut at `helperWorkLimit` with an ellipsis.
+    static func helperLine(_ helper: Helper) -> String {
+        let name = helperName(helper)
+        let work = normalised(helper.work)
+        guard !work.isEmpty else { return name }
+        let chars = Array(work)
+        let cut = chars.count > helperWorkLimit
+            ? String(chars[0..<(helperWorkLimit - 1)]).trimmingCharacters(in: .whitespaces) + "…"
+            : work
+        return "\(name) · \(cut)"
+    }
+
+    /// The facts a click opens, label then value, empty ones left out.
+    static func helperFacts(_ helper: Helper) -> [[String]] {
+        var facts: [[String]] = [["Role", helperName(helper)]]
+        let work = normalised(helper.work)
+        if !work.isEmpty { facts.append(["Task", work]) }
+        let model = normalised(helper.model)
+        if !model.isEmpty { facts.append(["Model", model]) }
+        let state = normalised(helper.activity)
+        facts.append(["State", state.isEmpty ? "working" : state])
+        facts.append(["Started by", helper.depth > 0 ? "another helper" : "this session"])
+        let card = normalised(helper.card)
+        if !card.isEmpty { facts.append(["Card", card]) }
+        if !helper.id.isEmpty { facts.append(["Id", String(helper.id.prefix(12))]) }
+        return facts
+    }
+
     // MARK: the typing reveal
 
     /// How long a message takes to type itself in: a short line in a third
@@ -206,6 +271,39 @@ enum CommChat {
         guard index > 0 else { return true }
         let before = bubbles[index - 1].role
         return before == .person || before == .note
+    }
+
+    // MARK: how much of a long chat is drawn
+
+    /// A long chat draws only its newest bubbles: every drawn row costs
+    /// memory and layout, and a chat hundreds of turns long made both
+    /// clients slow. The person asks for more with *Show earlier*.
+    static let shownAtFirst = 30
+    /// How many more bubbles each *Show earlier* press draws.
+    static let shownPerPress = 30
+
+    /// The index of the first bubble drawn, out of `count`, when `shown`
+    /// of the newest are asked for.
+    static func firstShown(count: Int, shown: Int) -> Int {
+        max(0, count - max(1, shown))
+    }
+
+    /// The *Show earlier* button's words, empty while nothing is hidden.
+    static func earlierLabel(hidden: Int) -> String {
+        guard hidden > 0 else { return "" }
+        let next = min(hidden, shownPerPress)
+        return next == 1 ? "Show 1 earlier message" : "Show \(next) earlier messages"
+    }
+
+    /// `opensRun` within the drawn window: the first drawn agent bubble
+    /// always carries the speaker's name, whatever is hidden above it.
+    static func opensRun(_ bubbles: [Bubble], at index: Int, firstShown: Int) -> Bool {
+        guard bubbles.indices.contains(index) else { return false }
+        if index == firstShown {
+            let role = bubbles[index].role
+            return role == .agent || role == .steps
+        }
+        return opensRun(bubbles, at: index)
     }
 
     // MARK: what the person sent
