@@ -33,6 +33,8 @@ struct CommChatView: View {
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
     @State private var shown = CommChat.shownAtFirst
+    /// A thumbnail's picture, full screen over the chat (`PicturePopup`).
+    @State private var picture: PicturePick?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -72,6 +74,10 @@ struct CommChatView: View {
     }
 
     var body: some View {
+        page.picturePopup($picture, client: client)
+    }
+
+    private var page: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
@@ -270,17 +276,25 @@ struct CommChatView: View {
     private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool) -> some View {
         switch bubble.role {
         case .person:
-            ChatPersonBubble(text: bubble.text)
+            VStack(alignment: .trailing, spacing: 6) {
+                ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text))
+                thumbnails(bubble.text, trailing: true)
+            }
         case .agent:
+            // The thumbnails sit outside the message's combined element, so
+            // each is its own button.
             VStack(alignment: .leading, spacing: 6) {
-                if opens { ChatAgentHeader(name: CommChat.title) }
-                agentText(bubble)
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    if opens { ChatAgentHeader(name: CommChat.title) }
+                    agentText(bubble)
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Mission Control: \(bubble.text)")
+                thumbnails(bubble.text, trailing: false)
             }
             .padding(.top, opens ? 6 : 0)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Mission Control: \(bubble.text)")
         case .steps:
             VStack(alignment: .leading, spacing: 6) {
                 if opens { ChatAgentHeader(name: CommChat.title) }
@@ -294,6 +308,18 @@ struct CommChatView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The pictures a message names — the photos the person sent, and any
+    /// the agent points at — small under it; a tap opens one full screen.
+    @ViewBuilder
+    private func thumbnails(_ text: String, trailing: Bool) -> some View {
+        let paths = ImageLinks.paths(in: text)
+        if !paths.isEmpty {
+            ChatThumbnails(client: client, sessionId: session, paths: paths,
+                           trailing: trailing,
+                           onOpen: { picture = PicturePick(sessionId: session, path: $0) })
         }
     }
 

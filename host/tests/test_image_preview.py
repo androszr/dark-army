@@ -684,4 +684,82 @@ def test_closing_a_picture_returns_to_the_same_conversation():
     assert ".picturePopup($picture, client: client)" in pane
     popup = view[view.index("struct PicturePopup"):
                  view.index("struct PhoneImageSheetView")]
-    assert "sheet(item: pick)" in popup and "dismiss()" in popup
+    assert "fullScreenCover(item: pick)" in view and "dismiss()" in popup
+    assert 'Image(systemName: "xmark")' in popup
+    assert 'accessibilityLabel("Close picture")' in popup
+
+
+def test_the_chats_show_pictures_as_thumbnails_both_sides():
+    """Comm's chat and every agent's Terminal chat draw the pictures a
+    message names — the person's sent photos and the agent's — as tiles
+    under it, and a tap opens the picture full screen."""
+    view = _phone("ConversationView.swift")
+    chat = _phone("CommChatView.swift")
+    comm = _phone("CommView.swift")
+    row = view[view.index("struct ConversationTurnRow"):]
+    row = row[:row.index("private var message")]
+    assert '(turn.kind == "agent" || turn.kind == "user")' in row
+    assert "ChatThumbnails(client: client, sessionId: sessionId" in row
+    assert "client: client, sessionId: agent.sessionId" in view
+    assert "client: client, sessionId: session)" in comm
+    assert ".picturePopup($picture, client: client)" in chat
+    assert "ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text))" in chat
+    assert chat.count("thumbnails(bubble.text, trailing:") == 2
+    tile = view[view.index("struct ChatThumbnail: View"):]
+    assert "client.cachedImage(session: sessionId, path: path)" in tile
+    assert "client.imagePreview(session: sessionId, path: path)" in tile
+    models = _phone("ConversationModels.swift")
+    assert r"/\.dark-army/attachments/" in models
+
+
+# ---------------------------------------------------------------------------
+# The person's own attachments: Comm photos and pasted pictures show in the
+# chat whatever project the session is in, and nothing else of the state
+# folder beside them does.
+
+def _attached(tmp_path):
+    state = tmp_path / "state"
+    folder = state / "attachments"
+    (folder / "0275100b-6305-4ec1-98f8").mkdir(parents=True)
+    Image.new("RGB", (8, 6), (1, 2, 3)).save(folder / "0275100b-6305-4ec1-98f8" / "photo.jpg")
+    Image.new("RGB", (8, 6), (1, 2, 3)).save(folder / "pasted.png")
+    Image.new("RGB", (8, 6), (1, 2, 3)).save(state / "beside.png")
+    return state, folder
+
+
+def test_an_attached_photo_opens_at_either_level(tmp_path):
+    _, folder = _attached(tmp_path)
+    for rel in ("0275100b-6305-4ec1-98f8/photo.jpg", "pasted.png"):
+        file, root = ip.attachment(str(folder / rel), folder=folder)
+        assert file == (folder / rel).resolve() and root == folder.resolve()
+
+
+def test_nothing_else_of_the_state_folder_opens(tmp_path):
+    state, folder = _attached(tmp_path)
+    deep = folder / "0275100b-6305-4ec1-98f8" / "inner"
+    deep.mkdir()
+    Image.new("RGB", (2, 2)).save(deep / "deep.png")
+    bad = folder / "NOT_A_FOLDER"
+    bad.mkdir()
+    Image.new("RGB", (2, 2)).save(bad / "x.png")
+    link = folder / "link.png"
+    link.symlink_to(state / "beside.png")
+    (folder / "drawing.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    for given in (str(state / "beside.png"),
+                  str(folder / ".." / "beside.png"),
+                  "pasted.png",
+                  str(deep / "deep.png"),
+                  str(bad / "x.png"),
+                  str(link),
+                  str(folder / "drawing.svg"),
+                  str(folder / "missing.png")):
+        assert ip.attachment(given, folder=folder) == (None, None), given
+
+
+def test_preview_tries_the_attachments_folder_first(monkeypatch, tmp_path):
+    _, folder = _attached(tmp_path)
+    monkeypatch.setattr("dark_army_daemon.paths.ATTACHMENTS_DIR", folder)
+    out = ip.preview("", str(folder / "pasted.png"), projects=[])
+    assert out["available"] is True and out["name"] == "pasted.png"
+    refused = ip.preview("", str(tmp_path / "state" / "beside.png"), projects=[])
+    assert refused["available"] is False

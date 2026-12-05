@@ -297,7 +297,8 @@ struct ConversationScreen<Header: View>: View {
                 expanded: expanded.contains(turn.seq),
                 result: result(for: turn),
                 onToggle: { toggle(turn.seq) },
-                onImage: { path in picture = PicturePick(sessionId: agent.sessionId, path: path) }
+                onImage: { path in picture = PicturePick(sessionId: agent.sessionId, path: path) },
+                client: client, sessionId: agent.sessionId
             )
         case .run(let tools):
             ConversationRunRow(
@@ -571,14 +572,24 @@ struct ConversationTurnRow: View {
     /// Opens the picture sheet on one picture; nil where no sheet can
     /// open, and then no chips are drawn.
     var onImage: ((String) -> Void)? = nil
+    /// Where the pictures are asked for: with both, the pictures a message
+    /// names (the agent's, and the photos the person sent) show as
+    /// thumbnails under it (`ChatThumbnails`); without, as name chips.
+    var client: PhoneClient? = nil
+    var sessionId = ""
 
     var body: some View {
-        let images = turn.kind == "agent" && onImage != nil
+        let images = (turn.kind == "agent" || turn.kind == "user") && onImage != nil
             ? ImageLinks.paths(in: turn.text) : []
         VStack(alignment: .leading, spacing: 6) {
             message
             if !images.isEmpty, let onImage {
-                ConversationImageChips(paths: images, onOpen: { onImage(images[$0]) })
+                if let client, !sessionId.isEmpty {
+                    ChatThumbnails(client: client, sessionId: sessionId, paths: images,
+                                   trailing: turn.kind == "user", onOpen: onImage)
+                } else {
+                    ConversationImageChips(paths: images, onOpen: { onImage(images[$0]) })
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -624,7 +635,7 @@ struct ConversationTurnRow: View {
             // asterisks and fences.
             HStack {
                 Spacer(minLength: 44)
-                MarkdownText(source: turn.text, base: 13, mono: true)
+                MarkdownText(source: ImageLinks.withoutAttachedTail(turn.text), base: 13, mono: true)
                     .equatable()
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -829,49 +840,148 @@ struct PicturePick: Identifiable, Equatable {
     var id: String { sessionId + "/" + path }
 }
 
-/// The picture's own sheet, presented by the conversation that opened it
+/// The picture full screen, presented by the conversation that opened it
 /// rather than pushed onto the phone's one sheet trail: a rung on that
 /// trail replaces the agent screen, which comes back rebuilt on Main at
-/// the top. Close or a drag down returns to the conversation untouched.
+/// the top. The X returns to the conversation untouched; pinch to zoom.
 struct PicturePopup: View {
     @ObservedObject var client: PhoneClient
     let pick: PicturePick
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
-                Text(ImageLinks.name(pick.path))
-                    .font(Theme.mono(14, weight: .medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                DecryptButton(action: { dismiss() }) {
-                    Text("Close").font(Theme.mono(12))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.phosphor)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            Rectangle().fill(Theme.hair).frame(height: 1)
-                .padding(.horizontal, 14)
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
             PhoneImageSheetView(client: client, sessionId: pick.sessionId, path: pick.path)
+                .padding(.top, 52)
+            DecryptButton(action: { dismiss() }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color.white.opacity(0.16)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close picture")
+            .padding(.trailing, 14)
+            .padding(.top, 6)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Theme.bg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.bg)
     }
 }
 
 extension View {
-    /// Presents a chip's picture over this view, leaving this view mounted.
+    /// Presents a picture full screen over this view, leaving this view mounted.
     func picturePopup(_ pick: Binding<PicturePick?>, client: PhoneClient) -> some View {
-        sheet(item: pick) { PicturePopup(client: client, pick: $0) }
+        fullScreenCover(item: pick) { PicturePopup(client: client, pick: $0) }
+    }
+}
+
+/// The pictures a message names, small, in a row under it: each asks the
+/// Mac for its picture once it shows (`PhoneClient.imagePreview`, held a
+/// day in memory on this phone and never saved), and a tap opens it full
+/// screen. A picture the Mac will not show keeps its name on a plain tile,
+/// and the tap says why. The person's own sit on the right, under their
+/// bubble.
+struct ChatThumbnails: View {
+    @ObservedObject var client: PhoneClient
+    let sessionId: String
+    let paths: [String]
+    var trailing = false
+    let onOpen: (String) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row
+            ScrollView(.horizontal, showsIndicators: false) { row }
+        }
+        .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
+    }
+
+    private var row: some View {
+        HStack(spacing: 8) {
+            ForEach(paths, id: \.self) { path in
+                ChatThumbnail(client: client, sessionId: sessionId, path: path, onOpen: onOpen)
+            }
+        }
+    }
+}
+
+struct ChatThumbnail: View {
+    @ObservedObject var client: PhoneClient
+    let sessionId: String
+    let path: String
+    let onOpen: (String) -> Void
+    @State private var picture: UIImage?
+    @State private var refused = false
+
+    static let side: CGFloat = 104
+
+    var body: some View {
+        DecryptButton(action: {
+            // Put the reply keyboard away first, as the chips do.
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil)
+            onOpen(path)
+        }) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Theme.well)
+                if let picture {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: Self.side, height: Self.side)
+                        .accessibilityHidden(true)
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: refused ? "photo.badge.exclamationmark" : "photo")
+                            .font(.system(size: 18))
+                            .accessibilityHidden(true)
+                        Text(ImageLinks.name(path))
+                            .font(Theme.mono(9))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                    }
+                    .foregroundStyle(Theme.dim)
+                    .padding(6)
+                }
+            }
+            .frame(width: Self.side, height: Self.side)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Theme.hair, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open picture \(ImageLinks.name(path))")
+        .task(id: sessionId + "|" + path) { await load() }
+    }
+
+    private func load() async {
+        let preview: ImagePreview?
+        if let held = client.cachedImage(session: sessionId, path: path) {
+            preview = held
+        } else {
+            preview = await client.imagePreview(session: sessionId, path: path)
+        }
+        guard let preview, !Task.isCancelled else { return }
+        guard preview.available else { refused = true; return }
+        picture = await Task.detached(priority: .utility) {
+            ChatThumbnail.small(preview)
+        }.value
+    }
+
+    /// The first frame, at most 312 pixels long: a tile needs no more.
+    nonisolated static func small(_ preview: ImagePreview) -> UIImage? {
+        guard let data = preview.pictureData,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 312] as CFDictionary
+        guard let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+        return UIImage(cgImage: frame)
     }
 }
 
