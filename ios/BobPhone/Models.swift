@@ -2542,6 +2542,9 @@ struct WorktreeRow: Decodable, Equatable, Identifiable {
     var word = ""
     var line = ""
     var ahead = 0
+    /// Commits the trunk has that the branch lacks; -1 where the Mac could not
+    /// read it or is older than the key. The Mac tab's reading, drawn only above zero.
+    var behind = -1
     var uncommitted = 0
     var mergeable = false
     var branchTip = ""
@@ -2558,7 +2561,7 @@ struct WorktreeRow: Decodable, Equatable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case title, project, column, branch, folder, status, word, line
-        case ahead, uncommitted, mergeable, removable
+        case ahead, behind, uncommitted, mergeable, removable
         case cardId = "card_id"
         case branchTip = "branch_tip"
     }
@@ -2577,6 +2580,7 @@ struct WorktreeRow: Decodable, Equatable, Identifiable {
         word = c.value(.word, "")
         line = c.value(.line, "")
         ahead = c.value(.ahead, 0)
+        behind = c.value(.behind, -1)
         uncommitted = c.value(.uncommitted, 0)
         mergeable = c.value(.mergeable, false)
         branchTip = c.value(.branchTip, "")

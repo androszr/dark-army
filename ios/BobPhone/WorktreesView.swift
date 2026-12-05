@@ -486,17 +486,24 @@ struct WorktreesView: View {
         }
     }
 
-    private func detailLine(_ row: WorktreeRow) -> String {
+    /// The Mac tab's `WorktreesPane.detailLine`, byte for byte from the signature
+    /// to the closing brace (`host/tests/test_phone_worktrees.py`); edit both copies together.
+    static func detailLine(row: WorktreeRow, severalProjects: Bool) -> String {
         var parts: [String] = []
-        if projects.count > 1 && !row.project.isEmpty { parts.append(row.project) }
+        if severalProjects && !row.project.isEmpty { parts.append(row.project) }
         if !row.branch.isEmpty { parts.append(row.branch) }
         if !row.branch.isEmpty && row.ahead >= 0
             && (row.ahead > 0 || row.status == "nothing") {
             parts.append(row.ahead == 1 ? "1 commit" : "\(row.ahead) commits")
         }
+        if row.behind > 0 { parts.append("\(row.behind) behind main") }
         if row.uncommitted > 0 { parts.append("\(row.uncommitted) not committed") }
         if row.branch.isEmpty && !row.folder.isEmpty { parts.append(row.folder) }
         return parts.joined(separator: " · ")
+    }
+
+    private func detailLine(_ row: WorktreeRow) -> String {
+        Self.detailLine(row: row, severalProjects: projects.count > 1)
     }
 
     private func spokenRow(_ row: WorktreeRow, canTick: Bool, isTicked: Bool) -> String {

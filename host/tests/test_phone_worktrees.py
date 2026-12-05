@@ -303,10 +303,32 @@ def test_delete_is_posted_never_banked_armed_then_confirmed():
     assert "board_worktree_remove" in api_server.ApiServer.REMOTE_ACTIONS
     models = _read("Models.swift")
     assert 'case worktreeRemoveWritable = "worktree_remove_writable"' in models
-    assert 'case ahead, uncommitted, mergeable, removable' in models
+    assert 'case ahead, behind, uncommitted, mergeable, removable' in models
 
 
 def test_the_grouping_is_the_pure_rule_not_the_views():
     view = _code(_read("WorktreesView.swift"))
     assert "WorktreeRows.group(status:" in view
     assert "private enum Bucket" not in view
+
+
+def test_behind_decodes_tolerantly_and_the_detail_line_is_the_macs():
+    models = _read("Models.swift")
+    row = models[models.index("struct WorktreeRow"):models.index("struct WorktreesPage")]
+    assert row.count("var behind = -1") == 1
+    assert row.count("case ahead, behind, uncommitted, mergeable, removable") == 1
+    assert row.count("behind = c.value(.behind, -1)") == 1
+    view = _code(_read("WorktreesView.swift"))
+    assert view.count("behind main") == 1
+    assert view.count("Self.detailLine(row: row, severalProjects: projects.count > 1)") == 1
+    sig = "    static func detailLine(row: WorktreeRow, severalProjects: Bool) -> String {"
+
+    def region(path: Path) -> str:
+        text = path.read_text()
+        start = text.index(sig)
+        return text[start:text.index("\n    }\n", start)]
+
+    phone = region(PHONE / "WorktreesView.swift")
+    mac = region(REPO / "panel" / "Sources" / "BobPanel" / "WorktreesPane.swift")
+    assert phone == mac
+    assert "row.behind > 0" in phone
