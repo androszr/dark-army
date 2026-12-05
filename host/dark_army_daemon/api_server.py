@@ -2603,7 +2603,18 @@ class ApiServer:
         elif action == "deploy_all":
             if not hasattr(self._daemon, "deploy_all"):
                 return 404, "application/json", b'{"error":"not found"}'
-            ok, detail = await self._daemon.deploy_all()
+            roots = payload.get("roots")
+            if roots is None:
+                ok, detail = await self._daemon.deploy_all()
+            else:
+                if isinstance(roots, str):
+                    roots = [r for r in roots.split("\n") if r]
+                if not isinstance(roots, list):
+                    return 400, "application/json", json.dumps(
+                        {"ok": False, "detail": "roots must be a list"}
+                    ).encode()
+                ok, detail = await self._daemon.deploy_all(
+                    roots=[str(r) for r in roots])
         else:
             return 404, "application/json", b'{"error":"not found"}'
         return (200 if ok else 409), "application/json", json.dumps(

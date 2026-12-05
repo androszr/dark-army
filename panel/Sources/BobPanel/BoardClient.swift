@@ -287,8 +287,12 @@ extension DaemonClient {
 
     /// Deploy every project the group offers, one after another. The
     /// reply's detail says which, in words.
-    func deployAll() async -> ActionResult {
-        await post(["action": "deploy_all"])
+    /// `roots`, when given, narrows the press to the projects the rail is
+    /// showing (newline-joined: a folder path may hold a comma).
+    func deployAll(roots: [String]? = nil) async -> ActionResult {
+        var body = ["action": "deploy_all"]
+        if let roots { body["roots"] = roots.joined(separator: "\n") }
+        return await post(body)
     }
 
     func reviewStart(root: String, tool: String, steps: [String]) async -> ActionResult {
