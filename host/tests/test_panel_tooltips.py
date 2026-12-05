@@ -131,7 +131,7 @@ def test_icon_only_controls_keep_a_spoken_label():
         assert label in desk, label
     assert '"On the cards"' not in desk + views + history
     assert r'.accessibilityLabel("\(tile.label), \(tile.value), \(tile.sub)")' in views
-    assert 'accessibilityLabel("Back to the board")' in history
+    assert 'accessibilityLabel("Person")' in history
     assert r'accessibilityLabel("Copy `\(command)`")' in views
     assert HELP not in history
     assert HELP not in views

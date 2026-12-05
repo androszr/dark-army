@@ -194,6 +194,7 @@ extension DaemonClient {
         // a question nobody is asking any more is dropped, never published.
         func publish(_ state: HistoryLoad) {
             guard historyRange == range, historyRoot == root else { return }
+            historyStamp &+= 1
             historyLoad = state
         }
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {

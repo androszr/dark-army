@@ -40,6 +40,11 @@ final class DaemonClient: ObservableObject {
     /// write themselves compares a fetch against the answer to "what did you
     /// just pick", which is always yes. See `loadHistory`.
     var historyFetching: String?
+    /// Steps every time `historyLoad` is published: the History page's fold
+    /// cache keys on it, because `HistoryReport` is not `Equatable` and
+    /// re-folding it on every SSE frame or scroll frame is what made the
+    /// page lag. Not `@Published` — `historyLoad` already is.
+    var historyStamp = 0
     /// Which harnesses the History tab is adding up. Both on by default; the
     /// report is fetched once and sliced here so a toggle is free, not another
     /// multi-second scan. The last remaining mark cannot be turned off.

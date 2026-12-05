@@ -1220,15 +1220,13 @@ struct PanelView: View {
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
             if case .history = workspacePane {
-                pageWithColumn {
-                    HistoryView(client: client, lens: $historyLens,
-                                person: $historyPerson, day: $historyDay,
-                                run: $historyRun, onBoard: leaveHistory)
-                } pane: {
-                    LedgerPane(client: client, lens: $historyLens,
-                               person: $historyPerson, day: $historyDay,
-                               run: $historyRun, onEditing: setStripEditing)
-                }
+                // The whole width: the person is a switch in the page's own
+                // filter bar, not a column (5 Dec 2026).
+                HistoryView(client: client, lens: $historyLens,
+                            person: $historyPerson, day: $historyDay,
+                            run: $historyRun, onEditing: setStripEditing)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.bg)
             }
             if case .reports = workspacePane {
                 pageWithColumn {
