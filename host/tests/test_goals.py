@@ -1,0 +1,694 @@
+# host/tests/test_goals.py
+"""Goals and autopilot (`goals.py`, `plans/2026-12-05-autopilot-goals.md`).
+
+What must hold: a goal is filed with a charter that parses; the cards its
+pilot files carry its id and nobody else can set one; autopilot starts at
+most one card per goal, only while the goal card is In progress, the
+deadline has not passed, the card cap is not reached, the five-hour window
+is under the charter's share (an unknown reading holds), and nothing of the
+goal is running, queued or waiting for the person's MERGE; the start is
+`dispatch_card` and nothing else; the pilot is woken when a card finishes or
+cannot start; the goal card holds no place in its project.
+"""
+import os
+import time
+
+import pytest
+
+from dark_army_daemon import board_queue
+from dark_army_daemon import channel_server as cs
+from dark_army_daemon import dispatch
+from dark_army_daemon import goals
+from dark_army_daemon.board import BoardStore, normalise_kind
+from dark_army_daemon.daemon import BobDaemon
+
+NOW = time.time()
+CHARTER = """# Goal: Model trains
+
+- **Goal:** A working model-trains game whose growing gamification keeps players coming back.
+- **Done when:** a playable first level | XP and badges | a daily challenge
+- **For whom:** casual players
+- **Never:** no payments
+- **Deadline:** {deadline}
+- **Budget:** half
+
+## Milestones
+
+1. A playable first level.
+"""
+
+
+def _deadline(days: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(NOW + days * 86400))
+
+
+# ── the charter ────────────────────────────────────────────────────────
+
+
+def test_a_charter_parses_and_checks():
+    fields = goals.parse_charter(CHARTER.format(deadline=_deadline(10)))
+    assert fields["budget"] == "half"
+    assert fields["done when"].startswith("a playable first level")
+    assert goals.check_charter(fields) == []
+
+
+@pytest.mark.parametrize("text, problem", [
+    ("- **Goal:** x\n- **Done when:** y\n- **Deadline:** 2026-12-19\n",
+     "no Budget line"),
+    ("- **Goal:** x\n- **Done when:** y\n- **Deadline:** soon\n- **Budget:** half\n",
+     "Deadline must be a date"),
+    ("- **Goal:** x\n- **Done when:** y\n- **Deadline:** 2026-12-19\n- **Budget:** lots\n",
+     "Budget must be light, half or most"),
+])
+def test_a_bad_charter_names_what_is_wrong(text, problem):
+    problems = goals.check_charter(goals.parse_charter(text))
+    assert any(problem in p for p in problems), problems
+
+
+@pytest.mark.parametrize("word, share", [
+    ("light", 25), ("half", 50), ("most", 80), ("Half", 50), ("60%", 60),
+    ("0", None), ("lots", None), ("", None),
+])
+def test_budget_words(word, share):
+    assert goals.budget_share(word) == share
+
+
+def test_read_charter_reads_a_file_and_caches_it(tmp_path):
+    path = tmp_path / "charter.md"
+    path.write_text(CHARTER.format(deadline=_deadline(3)))
+    assert goals.read_charter(str(path))["budget"] == "half"
+    path.write_text(CHARTER.format(deadline=_deadline(3)).replace("half", "most!!"))
+    assert goals.read_charter(str(path))["budget"] == "most!!"
+    assert goals.read_charter(str(tmp_path / "missing.md")) == {}
+
+
+# ── the budget ─────────────────────────────────────────────────────────
+
+
+def test_under_the_share_starts():
+    assert goals.budget_hold(50, 31.0, NOW + 3600, NOW) == ""
+
+
+def test_at_or_over_the_share_holds_and_says_until_when():
+    hold = goals.budget_hold(50, 52.0, NOW + 3600, NOW)
+    assert hold.startswith("Autopilot paused until ")
+    assert "52% of your 50%" in hold
+
+
+def test_an_unknown_reading_holds():
+    assert goals.budget_hold(50, None, None, NOW).startswith("Autopilot waits")
+
+
+def test_a_reading_from_a_window_that_reset_reads_as_empty():
+    # Holding for a fresh reading stalled an idle goal for good: nothing
+    # running means nothing produces one. A new window starts empty.
+    assert goals.budget_hold(50, 90.0, NOW - 60, NOW) == ""
+
+
+def test_an_unfit_charter_says_autopilot_waits():
+    line = goals.goal_line(_goal(), [], {}, 10.0, NOW + 60, now=NOW)
+    assert goals.CHARTER_UNFIT in line
+
+
+def test_a_charter_outside_its_root_or_not_a_file_reads_empty(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    outside = tmp_path / "charter.md"
+    outside.write_text(CHARTER.format(deadline=_deadline(9)))
+    assert goals.read_charter(str(outside), str(root)) == {}
+    link = root / "charter.md"
+    link.symlink_to(outside)
+    assert goals.read_charter(str(link), str(root)) == {}
+    fifo = root / "fifo.md"
+    os.mkfifo(fifo)
+    assert goals.read_charter(str(fifo), str(root)) == {}, \
+        "a FIFO in the charter's place must not block the thread"
+    inside = root / "real.md"
+    inside.write_text(CHARTER.format(deadline=_deadline(9)))
+    assert goals.read_charter(str(inside), str(root))["budget"] == "half"
+
+
+# ── the goal line and the mark ─────────────────────────────────────────
+
+
+def _goal(column="in_progress", **kw):
+    card = {"id": "g1", "kind": "goal", "title": "Goal: Model trains",
+            "column_name": column, "plan_path": "", "session_id": "pilot"}
+    card.update(kw)
+    return card
+
+
+def _kid(cid, column="backlog", **kw):
+    card = {"id": cid, "goal_id": "g1", "title": f"card {cid}",
+            "column_name": column, "plan_path": f"/p/{cid}.md",
+            "link_state": "", "queue_state": "", "dispatch_error": ""}
+    card.update(kw)
+    return card
+
+
+def test_the_goal_line_counts_and_shows_the_window():
+    charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    kids = [_kid("a", "done"), _kid("b", "in_progress", link_state="live"),
+            _kid("c")]
+    line = goals.goal_line(_goal(), kids, charter, 31.0, NOW + 3600, now=NOW)
+    assert line.startswith("AUTOPILOT · 1 of 3 done · 1 running")
+    assert "window 31% of 50%" in line
+    assert line.endswith("9 days left")
+
+
+def test_the_goal_line_says_paused_over_budget():
+    charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    line = goals.goal_line(_goal(), [], charter, 60.0, NOW + 3600, now=NOW)
+    assert "no cards yet" in line
+    assert "Autopilot paused until" in line
+
+
+def test_the_goal_line_when_off_and_when_finished():
+    charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    assert goals.goal_line(_goal("backlog"), [], charter, 10.0, NOW + 60,
+                           now=NOW).startswith("GOAL · autopilot off")
+    assert goals.goal_line(_goal("done"), [], charter, 10.0, NOW + 60,
+                           now=NOW).startswith("GOAL FINISHED")
+
+
+def test_the_goal_line_names_a_merge_wait():
+    charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    kids = [_kid("a", "done", worktree_branch="card/a", merge_state="")]
+    line = goals.goal_line(_goal(), kids, charter, 10.0, NOW + 60, now=NOW)
+    assert "1 waiting for your MERGE" in line
+
+
+def test_the_goal_line_says_the_deadline_passed():
+    charter = goals.parse_charter(CHARTER.format(deadline=_deadline(-2)))
+    line = goals.goal_line(_goal(), [], charter, 10.0, NOW + 60, now=NOW)
+    assert "the deadline has passed" in line
+
+
+def test_the_child_mark_names_the_goal():
+    assert goals.child_mark(_goal()) == "AUTO · Goal: Model trains"
+    assert goals.child_mark(None) == "AUTO"
+
+
+# ── the prompts ────────────────────────────────────────────────────────
+
+
+def test_a_goal_opens_its_pilot_on_the_charter():
+    prompt = dispatch.start_prompt(_goal(plan_path="/r/goals/x/charter.md"))
+    assert prompt.startswith("/autopilot /r/goals/x/charter.md")
+
+
+def test_a_goal_without_a_charter_opens_the_interview_first():
+    prompt = dispatch.start_prompt(_goal(summary="build the trains game"))
+    assert prompt.startswith("/goal build the trains game")
+
+
+def test_a_goals_card_opens_with_the_preamble_then_the_plan():
+    prompt = dispatch.start_prompt(dict(_kid("a"), goal_title="Goal: X"))
+    assert prompt.startswith("AUTOPILOT — this card belongs to the goal")
+    assert "Goal: X" in prompt
+    assert "/buildidea implement /p/a.md" in prompt
+    assert "Do not ask the person anything" in prompt
+
+
+def test_an_ordinary_card_has_no_preamble():
+    prompt = dispatch.start_prompt({"plan_path": "/p/x.md"})
+    assert prompt.startswith("Plan: /p/x.md")
+
+
+# ── the store ──────────────────────────────────────────────────────────
+
+
+def test_goal_is_a_kind():
+    assert normalise_kind("goal") == ("goal", "")
+    assert normalise_kind("Goal") == ("goal", "")
+
+
+def test_the_store_keeps_goal_id_from_create_only(tmp_path):
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        card, _ = store.create({"title": "child", "goal_id": "g1"})
+        assert store.get(card["id"])["goal_id"] == "g1"
+        other, _ = store.create({"title": "plain"})
+        assert store.get(other["id"])["goal_id"] == ""
+        updated, _ = store.update(other["id"], {"goal_id": "g1"})
+        assert store.get(other["id"])["goal_id"] == "", \
+            "no surface may put a card under a goal"
+    finally:
+        store.close()
+
+
+def test_a_goal_card_holds_no_place():
+    goal = _goal(link_state="live")
+    assert board_queue.holds(goal, {"pilot"}) is False
+    kid = _kid("a", "in_progress", link_state="live", session_id="s")
+    assert board_queue.holds(kid, {"s"}) is True
+
+
+# ── the decision ───────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def daemon(tmp_path):
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    d.board_dispatch_enabled = True
+    d.board_autostart_enabled = True
+    yield d
+
+
+def _reading(d, pct, reset=NOW + 3600):
+    d._agents_snapshot_cache = {"running": [{
+        "session_id": "x", "provider": "claude",
+        "metrics": {"five_hour_pct": pct, "five_hour_resets_at": reset,
+                    "received_at": NOW}}]}
+
+
+def _charter_file(tmp_path, days=9, budget="half"):
+    path = tmp_path / "charter.md"
+    path.write_text(CHARTER.format(deadline=_deadline(days)).replace(
+        "**Budget:** half", f"**Budget:** {budget}"))
+    return str(path)
+
+
+def test_a_running_goal_names_its_first_planned_card(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    cards = [goal, _kid("a", plan_path=""), _kid("b"), _kid("c")]
+    starts, wakes = daemon._goal_decision(cards, active=set(), now=NOW)
+    assert starts == ["b"]
+    assert wakes == []
+
+
+@pytest.mark.parametrize("pct", [50, 75, None])
+def test_over_budget_or_no_reading_starts_nothing(daemon, tmp_path, pct):
+    if pct is None:
+        daemon._agents_snapshot_cache = {}
+    else:
+        _reading(daemon, pct)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_a_light_budget_holds_earlier(daemon, tmp_path):
+    _reading(daemon, 30)
+    goal = _goal(plan_path=_charter_file(tmp_path, budget="light"))
+    assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_a_paused_or_finished_goal_starts_nothing(daemon, tmp_path):
+    _reading(daemon, 10)
+    for column in ("backlog", "prep", "done"):
+        goal = _goal(column, plan_path=_charter_file(tmp_path))
+        assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                     now=NOW)[0] == []
+
+
+def test_past_the_deadline_starts_nothing(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path, days=-2))
+    assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_at_the_card_cap_starts_nothing(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    kids = [_kid(f"k{i}", "done", merge_state="merged")
+            for i in range(goals.MAX_GOAL_CARDS)]
+    assert daemon._goal_decision([goal] + kids + [_kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+@pytest.mark.parametrize("busy", [
+    _kid("r", "in_progress", link_state="live", session_id="s"),
+    _kid("q", queue_state="queued"),
+    _kid("m", "done", worktree_branch="card/m", merge_state=""),
+    _kid("d", "in_progress", link_state="dispatching"),
+])
+def test_one_card_at_a_time(daemon, tmp_path, busy):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    assert daemon._goal_decision([goal, busy, _kid("b")], active={"s"},
+                                 now=NOW)[0] == []
+
+
+def test_a_card_stopped_short_of_done_holds_the_goal(daemon, tmp_path):
+    # Its work is not on main yet; the next card would build without it.
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    quiet = _kid("r", "in_progress", link_state="live", session_id="gone")
+    assert daemon._goal_decision([goal, quiet, _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_a_run_ending_short_of_done_wakes_the_pilot_once(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    daemon._goal_decision([goal, _kid("r", "in_progress", link_state="live")],
+                          active=set(), now=NOW)
+    ended = [goal, _kid("r", "in_progress", link_state="ended")]
+    wakes = daemon._goal_decision(ended, active=set(), now=NOW)[1]
+    assert len(wakes) == 1 and "stopped before reaching Done" in wakes[0][1]
+    assert daemon._goal_decision(ended, active=set(), now=NOW)[1] == []
+
+
+def test_a_card_preparing_its_work_folder_holds_the_goal(daemon, tmp_path):
+    # dispatch_card returns before the worktree is ready and writes nothing
+    # on the card meanwhile; the next pass must not pick a second card.
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    daemon._worktree_preparing = {"a": object()}
+    assert daemon._goal_decision([goal, _kid("a"), _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_a_goal_without_a_fit_charter_starts_nothing(daemon, tmp_path):
+    _reading(daemon, 10)
+    for path in ("", str(tmp_path / "missing.md")):
+        goal = _goal(plan_path=path)
+        assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                     now=NOW)[0] == []
+    no_deadline = tmp_path / "nodeadline.md"
+    no_deadline.write_text("\n".join(
+        line for line in CHARTER.format(deadline=_deadline(9)).splitlines()
+        if "Deadline" not in line))
+    goal = _goal(plan_path=str(no_deadline))
+    assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_a_card_in_another_project_is_never_picked(daemon, tmp_path):
+    _reading(daemon, 10)
+    home = str(tmp_path)
+    goal = _goal(plan_path=_charter_file(tmp_path), root=home)
+    cards = [goal, _kid("x", root="/b"), _kid("y", root=home)]
+    assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["y"]
+
+
+def test_a_prerequisite_goes_before_its_dependent(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    cards = [goal, _kid("b", blocked_by="a"), _kid("a")]
+    assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["a"]
+
+
+def test_a_merged_card_does_not_hold_the_goal(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    merged = _kid("m", "done", worktree_branch="card/m", merge_state="merged")
+    assert daemon._goal_decision([goal, merged, _kid("b")], active=set(),
+                                 now=NOW)[0] == ["b"]
+
+
+def test_a_refused_card_is_not_picked_again(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    cards = [goal, _kid("a", dispatch_error="nope"), _kid("b")]
+    assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["b"]
+
+
+def test_the_switches_remove_the_starts(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    daemon.board_autostart_enabled = False
+    assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+    daemon.board_autostart_enabled = True
+    daemon.board_dispatch_enabled = False
+    assert daemon._goal_decision([goal, _kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_the_pilot_is_woken_when_a_card_finishes_or_is_refused(daemon, tmp_path):
+    _reading(daemon, 90)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    first = [goal, _kid("a", "in_progress"), _kid("b")]
+    assert daemon._goal_decision(first, active=set(), now=NOW)[1] == [], \
+        "the first pass only remembers"
+    later = [goal, _kid("a", "done", close_note="level one plays"),
+             _kid("b", dispatch_error="no plan file")]
+    wakes = daemon._goal_decision(later, active=set(), now=NOW)[1]
+    assert [w[0] for w in wakes] == ["pilot", "pilot"]
+    assert "is done: level one plays" in wakes[0][1]
+    assert "could not start: no plan file" in wakes[1][1]
+    assert daemon._goal_decision(later, active=set(), now=NOW)[1] == [], \
+        "said once"
+
+
+def _fake_board(daemon, monkeypatch, cards):
+    by_id = {c["id"]: c for c in cards}
+    writes = []
+
+    async def call(verb, *args, **kw):
+        if verb == "get":
+            return by_id.get(args[0])
+        if verb == "cards":
+            return list(cards)
+        if verb == "update":
+            writes.append((args[0], args[1]))
+            by_id[args[0]].update(args[1])
+            return by_id[args[0]], ""
+        return None
+
+    async def publish():
+        return None
+
+    monkeypatch.setattr(daemon, "_board_call", call)
+    monkeypatch.setattr(daemon, "_publish_board", publish)
+    return writes
+
+
+@pytest.mark.asyncio
+async def test_the_flush_presses_start_and_wakes(daemon, monkeypatch, tmp_path):
+    pressed, pushed = [], []
+    _reading(daemon, 10)
+    _fake_board(daemon, monkeypatch,
+                [_goal(plan_path=_charter_file(tmp_path)), _kid("b")])
+
+    async def dispatch_card(card_id, **kw):
+        pressed.append((card_id, kw))
+        return True, "started"
+
+    async def push(sid, text, meta=None):
+        pushed.append((sid, text, meta))
+        return True
+
+    monkeypatch.setattr(daemon, "dispatch_card", dispatch_card)
+    monkeypatch.setattr(daemon, "push_channel_event", push)
+    daemon._goal_candidates = ["b"]
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: hello")]
+    await daemon._flush_goal_starts()
+    assert pressed == [("b", {})], "dispatch_card and nothing else"
+    assert pushed == [("pilot", "AUTOPILOT: hello", {"kind": "fleet"})]
+    assert daemon._goal_candidates == [] and daemon._goal_wakes == []
+
+
+@pytest.mark.asyncio
+async def test_the_flush_rechecks_the_goal_before_pressing(daemon, monkeypatch,
+                                                           tmp_path):
+    # The decision is a pass old: a goal paused in between starts nothing.
+    pressed = []
+
+    async def dispatch_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "started"
+
+    _reading(daemon, 10)
+    _fake_board(daemon, monkeypatch,
+                [_goal("backlog", plan_path=_charter_file(tmp_path)), _kid("b")])
+    monkeypatch.setattr(daemon, "dispatch_card", dispatch_card)
+    daemon._goal_candidates = ["b"]
+    await daemon._flush_goal_starts()
+    assert pressed == []
+
+
+@pytest.mark.asyncio
+async def test_a_queued_goal_card_is_taken_back_out_of_the_plain_queue(
+        daemon, monkeypatch, tmp_path):
+    # The plain queue's drain knows no goal bounds: it would start the card
+    # past a pause, the budget or the person's MERGE.
+    kid = _kid("b")
+
+    async def dispatch_card(card_id, **kw):
+        kid["queue_state"] = "queued"
+        return False, "the project is full — queued"
+
+    _reading(daemon, 10)
+    writes = _fake_board(daemon, monkeypatch,
+                         [_goal(plan_path=_charter_file(tmp_path)), kid])
+    monkeypatch.setattr(daemon, "dispatch_card", dispatch_card)
+    daemon._goal_candidates = ["b"]
+    await daemon._flush_goal_starts()
+    assert kid["queue_state"] == ""
+    assert writes == [("b", {"queue_state": "", "queued_at": None})]
+
+
+@pytest.mark.asyncio
+async def test_the_flush_respects_the_switches(daemon, monkeypatch):
+    pressed = []
+
+    async def dispatch_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "started"
+
+    monkeypatch.setattr(daemon, "dispatch_card", dispatch_card)
+    daemon.board_dispatch_enabled = False
+    daemon._goal_candidates = ["b"]
+    await daemon._flush_goal_starts()
+    assert pressed == []
+
+
+# ── filing ─────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def board_daemon(tmp_path, monkeypatch):
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    d._board = store
+    root = tmp_path / "proj"
+    root.mkdir()
+    d._handle_channel_message({
+        "type": "channel_attach", "port": 51000, "pid": 4242,
+        "cwd": str(root), "session_id": "s1", "is_channel": True,
+        "secret": "x", "host": cs.HOST_CLAUDE})
+    d._session_states["s1"] = {"pid": 4242, "last_event": 0, "project": "bob"}
+    d._agents_snapshot_cache = {"running": [
+        {"session_id": "s1", "cwd": str(root), "project": "bob"}]}
+    real = os.path.realpath(str(root))
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {real})
+    monkeypatch.setattr(d, "_board_projects",
+                        lambda: [{"name": "bob", "root": real}])
+
+    async def publish():
+        return None
+
+    monkeypatch.setattr(d, "_publish_board", publish)
+    try:
+        yield d, store, root
+    finally:
+        store.close()
+
+
+def _file(d, **fields):
+    msg = {"type": "board_card_request", "port": 51000}
+    msg.update(fields)
+    return d._handle_board_card_request(msg)
+
+
+@pytest.mark.asyncio
+async def test_a_goal_needs_its_charter(board_daemon):
+    d, store, root = board_daemon
+    reply = await _file(d, title="Goal: X", kind="goal")
+    assert reply["ok"] is False
+    assert "charter" in reply["detail"]
+    assert store.cards() == []
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_charter_is_refused_in_words(board_daemon):
+    d, store, root = board_daemon
+    bad = root / "goals" / "x" / "charter.md"
+    bad.parent.mkdir(parents=True)
+    bad.write_text("- **Goal:** x\n")
+    reply = await _file(d, title="Goal: X", kind="goal", plan=str(bad))
+    assert reply["ok"] is False
+    assert reply["detail"].startswith(goals.CHARTER_MALFORMED)
+    assert store.cards() == []
+
+
+@pytest.mark.asyncio
+async def test_a_goal_files_into_backlog_with_its_charter(board_daemon):
+    d, store, root = board_daemon
+    charter = root / "goals" / "x" / "charter.md"
+    charter.parent.mkdir(parents=True)
+    charter.write_text(CHARTER.format(deadline=_deadline(9)))
+    reply = await _file(d, title="Goal: X", kind="goal", plan=str(charter))
+    assert reply["ok"] is True, reply
+    card = store.cards()[0]
+    assert card["kind"] == "goal"
+    assert card["column_name"] == "backlog"
+    assert card["goal_id"] == ""
+
+
+@pytest.mark.asyncio
+async def test_the_pilots_cards_carry_its_goal(board_daemon):
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    plan = root / "goals" / "x" / "plans" / "01-level.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Level one\n")
+    reply = await _file(d, title="Level one", plan=str(plan), secret="x")
+    assert reply["ok"] is True, reply
+    child = store.get(reply["card_id"])
+    assert child["goal_id"] == goal["id"]
+    assert child["column_name"] == "backlog"
+
+
+@pytest.mark.asyncio
+async def test_a_request_without_the_channel_secret_carries_no_goal(
+        board_daemon):
+    # A forged hook message that names the pilot's port files an ordinary
+    # card: it never becomes one that starts with no further gesture.
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    for secret in (None, "wrong"):
+        fields = {"title": "Forged"}
+        if secret:
+            fields["secret"] = secret
+        reply = await _file(d, **fields)
+        assert reply["ok"] is True, reply
+        assert store.get(reply["card_id"])["goal_id"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_pilot_cannot_stamp_its_goal_in_another_project(board_daemon):
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal",
+                            "column_name": "in_progress",
+                            "root": "/somewhere/else", "project": "other"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    reply = await _file(d, title="Elsewhere", secret="x")
+    assert store.get(reply["card_id"])["goal_id"] == ""
+
+
+@pytest.mark.asyncio
+async def test_any_other_sessions_cards_carry_no_goal(board_daemon):
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "someone-else",
+                              "link_state": "live"})
+    reply = await _file(d, title="A note")
+    assert store.get(reply["card_id"])["goal_id"] == ""
+
+
+# ── both clients draw the daemon's words ───────────────────────────────
+
+ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize("models, view", [
+    ("panel/Sources/BobPanel/BoardModels.swift",
+     "panel/Sources/BobPanel/BoardCardView.swift"),
+    ("ios/BobPhone/Models.swift", "ios/BobPhone/BoardView.swift"),
+])
+def test_both_clients_decode_and_draw_the_goal_words(models, view):
+    model = (ROOT / models).read_text()
+    assert 'case goalLine = "goal_line"' in model
+    assert 'case goalMark = "goal_mark"' in model
+    assert 'goalLine = c.value(.goalLine, "")' in model
+    assert 'goalMark = c.value(.goalMark, "")' in model
+    drawn = (ROOT / view).read_text()
+    assert "Text(card.goalLine)" in drawn
+    assert "Text(card.goalMark)" in drawn

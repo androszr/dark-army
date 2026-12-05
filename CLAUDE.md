@@ -170,6 +170,10 @@ stated in full, with its reasons, in the subject document named.
 - **Only a deliberate human gesture puts work in front of the launcher**, and
   every start verb re-runs `dispatch.guard` under `_dispatch_lock`; a card is
   never moved to Done by the daemon (`docs/context-board.md`, *dispatch.py*).
+  A goal card's START is a standing gesture for the cards its pilot files,
+  bounded by its charter's deadline and five-hour budget and by its card cap;
+  autopilot never merges, pushes or answers a permission prompt
+  (`docs/context-board.md`, *Goals and autopilot*).
 - **Who may write what is the design of `board.py`**: three rings, the
   single-writer verbs guarded in their own `WHERE`, `revision` stepping on a
   person's change only, forward-compatible reads and writes

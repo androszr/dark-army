@@ -116,7 +116,12 @@ logger = logging.getLogger("dark-army.board")
 #: no `cards` column.
 #: v34: the steering queue's one table, `docs/steering-queue.md`; additive,
 #: no `cards` column.
-SCHEMA_VERSION = 34
+#: v35 adds one `cards` column, `goal_id`, through the ADD COLUMN list: the
+#: goal card a card was filed for by that goal's pilot
+#: (`plans/2026-12-05-autopilot-goals.md`), `''` on every other card. Written
+#: by `create` alone, from the filing session's own binding — never by a
+#: surface. A v34 build INSERTs without it and simply never auto-starts.
+SCHEMA_VERSION = 35
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -547,6 +552,11 @@ CREATE TABLE IF NOT EXISTS cards (
     -- and these win for the face. `''` where the report had no block.
     report_verdict TEXT NOT NULL DEFAULT '',
     report_recommendation TEXT NOT NULL DEFAULT '',
+    -- The goal this card was filed for, at v35: the goal card's id, written
+    -- by `create` alone from the filing pilot's own binding; `''` otherwise.
+    -- Never `_WRITABLE`, never an API field. Deliberately single-spaced so
+    -- the CREATE and ALTER spellings can be pinned by a grep.
+    goal_id TEXT NOT NULL DEFAULT '',
     -- The card's own worktree, at v30: the folder under
     -- `<root>/.worktrees/` its terminal opens in and the branch checked out
     -- there (`docs/card-worktrees.md`). Daemon bookkeeping, written by
@@ -847,8 +857,11 @@ PRIORITY_REFUSAL = "priority must be a whole number from 0 to 100, or empty"
 #: before 28 Nov 2026) are accepted on write and stored as `''` so neither client ever has to compare against it. `"scout"` is an
 #: investigation ending in a report.
 KIND_SCOUT = "scout"
-KINDS = ("", "scout")
-KIND_REFUSAL = "kind must be build or scout"
+#: A goal (v35): its plan is a charter, START opens its pilot, and the cards
+#: the pilot files carry its id in `goal_id` (`goals.py`).
+KIND_GOAL = "goal"
+KINDS = ("", "scout", "goal")
+KIND_REFUSAL = "kind must be build, scout or goal"
 KIND_LOCKED_REFUSAL = ("a card's kind is chosen in Prep — move it back to "
                        "change it")
 SCOUT_PLAN_REFUSAL = "a scout takes a report, not a plan"
@@ -869,6 +882,8 @@ def normalise_kind(value) -> tuple:
         return "", ""
     if text == KIND_SCOUT:
         return KIND_SCOUT, ""
+    if text == KIND_GOAL:
+        return KIND_GOAL, ""
     return "", KIND_REFUSAL
 
 
@@ -1336,6 +1351,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ("merge_note", "TEXT NOT NULL DEFAULT ''"),
         ("review_verdict", "TEXT NOT NULL DEFAULT ''"),
         ("review_tip", "TEXT NOT NULL DEFAULT ''"),
+        # The goal a pilot filed this card for, at v35. Same DEFAULT rule: a
+        # schema-34 build goes on INSERTing without it and never reads it.
+        # Spelled identically to the CREATE path above, reading
+        # goal_id TEXT NOT NULL DEFAULT ''.
+        ("goal_id", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -2450,6 +2470,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "report_path": "",
             "report_verdict": "",
             "report_recommendation": "",
+            # The goal a pilot filed this card for (v35). Only the daemon's
+            # channel handler names it, from the filing session's binding;
+            # the API's field filter never carries it.
+            "goal_id": _clamp(fields.get("goal_id"), 64),
             "create_token": token,
             "created_at": now,
             "updated_at": now,

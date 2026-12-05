@@ -20,6 +20,7 @@ import asyncio
 import ctypes
 import functools
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -45,12 +46,15 @@ from . import card_prepare
 from . import channel_server
 from . import dispatch
 from . import enrollment
+from . import goals
 from . import grok_roster
 from . import identity
 from . import inbox_ack
+from . import limits
 from . import manual_check
 from . import merges
 from . import mission
+from . import new_project
 from . import origin
 from . import paths
 from . import plan_index
@@ -875,6 +879,13 @@ class BoardVerbsMixin:
             for card in cards:
                 card["thread_count"] = int(
                     thread_counts.get(card.get("id") or "", 0))
+            # Goals (`goals.py`): one five-hour reading for the frame, and
+            # only when the board holds a goal at all.
+            if any(str(c.get("kind") or "") == goals.KIND_GOAL
+                   or str(c.get("goal_id") or "") for c in cards):
+                reading = self._goal_window_reading()
+                for card in cards:
+                    self._decorate_goal(card, by_id, cards, reading)
             # Compatibility alias: `ready` is a copy of `backlog`, not a
             # fourth column. Surfaces shipped against schema 1 still index it.
             counts = board.with_ready_alias(self._board.counts())
@@ -4096,6 +4107,95 @@ class BoardVerbsMixin:
                 "column": card.get("column_name"), "title": card.get("title"),
                 "project": card.get("project")}
 
+    def projects_folder(self) -> str:
+        """Where a new project goes: the person's choice, else the parent
+        folder holding the most enrolled projects. Reads the enrolment
+        ledger, so call it on the executor."""
+        return new_project.resolve_projects_folder(
+            getattr(self, "projects_folder_override", ""),
+            enrollment.enrolled_roots())
+
+    async def create_project(self, session_id: str, name: str,
+                             profile: str = "", purpose: str = "") -> tuple:
+        """Mission Control makes a new project. `(root, detail)`; root is
+        ``""`` on a refusal and `detail` is then the reason.
+
+        A folder directly inside `projects_folder()`, enrolled (which starts
+        git and makes the first commit), a one-sentence purpose in its
+        knowledge notes, and the agent pack asked of the menu-bar app. Only
+        Mission Control may call it: an agent working a card in some project
+        must not be able to make folders elsewhere on the Mac. It starts no
+        session and files no card.
+        """
+        mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
+        if not session_id or not mission_sid or session_id != mission_sid:
+            return "", "only Mission Control can create a project"
+        slug, refusal = new_project.check_name(name)
+        if refusal:
+            return "", refusal
+        profile_id, refusal = new_project.check_profile(profile)
+        if refusal:
+            return "", refusal
+
+        def work():
+            folder = self.projects_folder()
+            root, why = new_project.make_folder(folder, slug)
+            if not root:
+                return "", why
+            ok, detail = enrollment.enroll(root)
+            if not ok:
+                # The folder was made a moment ago; an empty one goes again,
+                # so the same name can be retried once the cause is fixed.
+                try:
+                    os.rmdir(root)
+                    return "", f"could not enrol the new folder: {detail}"
+                except OSError:
+                    return "", (f"made {root} but could not enrol it: {detail} "
+                                "— delete that folder before trying the same "
+                                "name again")
+            return root, detail
+
+        loop = asyncio.get_running_loop()
+        root, detail = await loop.run_in_executor(None, work)
+        if not root:
+            return "", detail
+        parts = [f"Created {root}", detail]
+        purpose = str(purpose or "").strip()
+        if purpose:
+            written = await self._board_call(
+                "knowledge_put", root, "purpose",
+                "What is this project for?", purpose, session_id)
+            if not written or not written[0]:
+                parts.append("the purpose was not saved to its notes")
+        if profile_id:
+            if self._observers_implementing("on_pack_request"):
+                self._notify_observers("on_pack_request", root, profile_id)
+                # Asked, not done: the install runs in the menu-bar app,
+                # and a profile this Mac does not have fails there.
+                parts.append(f"asked for the {profile_id} agent pack — "
+                             "Settings ▸ Projects shows whether it landed")
+            else:
+                parts.append("the agent pack could not be installed from here "
+                             "— install it from Settings ▸ Projects")
+        logger.info("Mission Control created project %s", os.path.basename(root))
+        return root, " — ".join(p for p in parts if p)
+
+    async def _handle_project_create_request(self, msg: dict) -> dict:
+        """`dark_army_create_project`, through Dark Army's channel. The caller
+        is resolved from the port, never taken from the message, and must be
+        Mission Control (`create_project`)."""
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        root, detail = await self.create_project(
+            session_id, str(msg.get("name") or "")[:80],
+            str(msg.get("profile") or "")[:40],
+            str(msg.get("purpose") or "")[:400])
+        if not root:
+            return {"ok": False, "detail": detail}
+        return {"ok": True, "detail": detail, "root": root}
+
     #: How many Backlog cards one `start_project` press will walk. Above
     #: `board.MAX_QUEUED_PER_PROJECT` (8) plus the parallel clamp's ceiling
     #: (4), so the bound can never truncate a batch that would otherwise have
@@ -4533,7 +4633,15 @@ class BoardVerbsMixin:
             if refusal:
                 return False, refusal
         else:
-            prompt = dispatch.start_prompt(card)
+            prompt_card = card
+            if str(card.get("goal_id") or ""):
+                # The goal's title for the autopilot preamble, off the frame's
+                # own read of the board — never the store again mid-press.
+                goal = next((c for c in all_cards
+                             if c.get("id") == card.get("goal_id")), None)
+                prompt_card = dict(card, goal_title=str(
+                    (goal or {}).get("title") or ""))
+            prompt = dispatch.start_prompt(prompt_card)
             rels = attachments.split_field(card.get("attachments"))
             if rels:
                 abs_paths = await loop.run_in_executor(
@@ -7824,6 +7932,10 @@ class BoardVerbsMixin:
         # inside one reconcile, and the walk is not free.
         active = self._claiming_session_ids()
         self._decide_queue_dispatches(cards, active=active, snapshot=snapshot)
+        # Autopilot, after the queue: it names a goal's next card for
+        # `_flush_goal_starts`, which presses Start on it through
+        # `dispatch_card` like any press (`goals.py`).
+        self._decide_goal_starts(cards, snapshot=snapshot, active=active)
         self._consider_pending_merges(cards, active=active, snapshot=snapshot)
         self._bind_merge_helpers(cards)
         self._consider_settled_fixes(cards)
@@ -8931,11 +9043,13 @@ class BoardVerbsMixin:
           **refused outright** if it does not resolve. An unattributable card is
           the forgery case, and a card with no author is exactly what somebody
           forging one would want to leave.
-        * The card lands in `prep`, always, and **can start nothing**. There
-          is no dispatch tool, the tool's schema has no column at all any more,
-          and `dispatch_card` has one caller. That is what makes an
-          unauthenticated create tolerable: the worst a forged message achieves
-          is a card a human has to read and then drag across the board.
+        * The card lands in `prep`, always, and **can start nothing** by
+          itself. That is what makes an unauthenticated create tolerable: the
+          worst a forged message achieves is a card a human has to read and
+          then drag across the board. The one card that can start without a
+          further gesture is a goal's child, and that is granted only to a
+          request carrying the channel's own inbound secret (below), from
+          the pilot of a goal In progress, in that goal's own project.
         * A `project` the caller names must resolve to a known root; otherwise
           the card takes the *calling session's own* project, which is the only
           project the caller has any standing to speak for.
@@ -9031,6 +9145,33 @@ class BoardVerbsMixin:
                 None, self._plan_path_refusal, card_root, plan_text)
             if refusal:
                 return {"ok": False, "detail": refusal}
+        # A goal is filed with its charter, and the charter must parse:
+        # its budget and deadline are what the autopilot obeys.
+        kind_word = str(msg.get("kind") or "").strip().lower()
+        if kind_word == goals.KIND_GOAL:
+            if not resolved_plan:
+                return {"ok": False, "detail": (
+                    "a goal card is filed with its charter — pass the "
+                    "charter file as plan")}
+            charter = await loop.run_in_executor(
+                None, goals.read_charter, resolved_plan, root)
+            problems = goals.check_charter(charter)
+            if problems:
+                return {"ok": False,
+                        "detail": goals.charter_problems_sentence(problems)}
+        # A card filed by a goal's pilot belongs to that goal: the calling
+        # session's own bound goal card, never a field the caller sends, and
+        # only in the goal's own project. A goal child starts with no further
+        # gesture, so the port alone is not enough here: the request must
+        # also carry the channel's own inbound secret, which only the process
+        # that announced that port holds. A request without it still files
+        # its card — in Prep, an ordinary card that starts nothing.
+        goal_id = ""
+        held = self._channels.get(port) or {}
+        if (held.get("secret") and hmac.compare_digest(
+                str(msg.get("secret") or ""), str(held["secret"]))):
+            goal_id = await self._pilot_goal_id(
+                session_id, root if root in known else "")
 
         card, detail = await self.create_card({
             "title": str(msg.get("title") or ""),
@@ -9054,6 +9195,8 @@ class BoardVerbsMixin:
             "kind": str(msg.get("kind") or ""),
             # Attribution, and the reason the refusal above is outright.
             "author": session_id,
+            # The goal this pilot is flying, `''` for every other caller.
+            "goal_id": goal_id if kind_word != goals.KIND_GOAL else "",
             # What the caller expects to run. Annotation only: it decides which
             # markers the card draws as still-to-come and grants nothing. The
             # store normalises and bounds it, and the roster filter above has
@@ -9930,6 +10073,275 @@ class BoardVerbsMixin:
     # name does not appear in this file, and that is a grep criterion: a
     # second writer is how a record a person is asked to trust stops being
     # one.
+
+    # --- Goals and autopilot (`goals.py`) -----------------------------------
+
+    #: How long a goal card's own start is not retried after an attempt that
+    #: neither started nor queued it — the refusal is on the card by then.
+    GOAL_RETRY_SECONDS = 120.0
+
+    async def _pilot_goal_id(self, session_id: str, root: str = "") -> str:
+        """The goal card this session is the pilot of, `""` when none: a card
+        of kind goal, bound to this very session, still In progress, in the
+        project `root` the new card is filed in. A pilot cannot reach into
+        another project: its card there is an ordinary one."""
+        if not session_id or not root:
+            return ""
+        cards = await self._board_call("cards") or []
+        for card in cards:
+            if (str(card.get("kind") or "") == goals.KIND_GOAL
+                    and str(card.get("session_id") or "") == session_id
+                    and str(card.get("column_name") or "") == "in_progress"
+                    and str(card.get("root") or "") == root):
+                return str(card.get("id") or "")
+        return ""
+
+    def _goal_window_reading(self, snapshot: Optional[dict] = None) -> tuple:
+        """`(pct, resets_at)` of the account's five-hour window, from the
+        live Claude rows (`limits.claude_payloads` filters Grok out)."""
+        snapshot = snapshot if snapshot is not None else (
+            self._agents_snapshot_cache or {})
+        rows = [agent for group in snapshot.values() if isinstance(group, list)
+                for agent in group]
+        return goals.window_reading(limits.pick_live(
+            limits.claude_payloads(rows)))
+
+    @staticmethod
+    def _goal_allows(goal: dict, kid_count: int, pct: Optional[float],
+                     resets_at: Optional[float], now: float) -> bool:
+        """Whether the goal's own bounds let one more card start: the goal
+        card In progress, its charter readable and fit (fails closed — no
+        charter, no deadline or budget to bound the standing START with), the
+        deadline not passed, the card cap not reached, and the five-hour
+        window under the charter's share. Blocking (reads the charter)."""
+        if not goals.goal_running(goal):
+            return False
+        charter = goals.read_charter(str(goal.get("plan_path") or ""),
+                                     str(goal.get("root") or ""))
+        if goals.check_charter(charter):
+            return False
+        if goals.stop_reason(charter, kid_count, now):
+            return False
+        share = goals.budget_share(str(charter.get("budget") or ""))
+        return not goals.budget_hold(share, pct, resets_at, now)
+
+    def _decide_goal_starts(self, cards: list,
+                            snapshot: Optional[dict] = None,
+                            active: Optional[set] = None) -> None:
+        """The reconcile's autopilot decision, stored for
+        `_flush_goal_starts`. Blocking (reads charters); executor only."""
+        starts, wakes = self._goal_decision(cards, snapshot=snapshot,
+                                            active=active)
+        self._goal_candidates = starts
+        self._goal_wakes = list(getattr(self, "_goal_wakes", [])) + wakes
+
+    def _goal_decision(self, cards: list,
+                       snapshot: Optional[dict] = None,
+                       now: Optional[float] = None,
+                       active: Optional[set] = None) -> tuple:
+        """`(card ids to start, pilot wakes)`. Names; starts nothing.
+
+        **At most one card per goal at a time, and only while everything
+        allows it**: the goal card In progress, `board_dispatch` and
+        `board_autostart` on, the deadline not passed, fewer than
+        `goals.MAX_GOAL_CARDS` cards, the five-hour window under the
+        charter's share (an unknown reading holds), and no other card of the
+        goal starting, running or queued. The card picked is the first of
+        the goal's Backlog cards with a plan, in the board's own order.
+        `dispatch_card` re-runs every gate when it fires.
+
+        The wakes are `(pilot session, line)` pairs: a card of the goal that
+        reached Done, or that was refused a start, since the last pass. The
+        first pass after a restart only remembers.
+        """
+        now = time.time() if now is None else now
+        starts: list = []
+        wakes: list = []
+        seen = dict(getattr(self, "_goal_seen", None) or {})
+        try:
+            running_goals = [c for c in cards if goals.goal_running(c)]
+            pct = resets_at = None
+            if running_goals:
+                pct, resets_at = self._goal_window_reading(snapshot)
+            attempts = getattr(self, "_goal_attempts", {})
+            preparing = set(getattr(self, "_worktree_preparing", None) or {})
+            for goal in running_goals:
+                gid = str(goal.get("id") or "")
+                kids = goals.goal_children(gid, cards)
+                pilot = str(goal.get("session_id") or "")
+                # What changed since the last pass, for the pilot.
+                done_now = {str(k["id"]) for k in kids
+                            if str(k.get("column_name") or "") == "done"}
+                failed_now = {str(k["id"]) for k in kids
+                              if str(k.get("dispatch_error") or "")}
+                # A run that ended without reaching Done (a crash, a failed
+                # check, a closed terminal): it holds the goal below, and the
+                # pilot hears about it once.
+                ended_now = {str(k["id"]) for k in kids
+                             if str(k.get("column_name") or "") == "in_progress"
+                             and str(k.get("link_state") or "") == "ended"}
+                before = seen.get(gid)
+                seen[gid] = (done_now, failed_now, ended_now)
+                if before is not None and pilot:
+                    for kid in kids:
+                        kid_id = str(kid["id"])
+                        if kid_id in done_now - before[0]:
+                            note = str(kid.get("close_note") or "").strip()
+                            wakes.append((pilot, (
+                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
+                                f"is done{': ' + note if note else '.'} "
+                                "Update progress.md, then file the next cards "
+                                "or finish the goal.")))
+                        elif kid_id in failed_now - before[1]:
+                            wakes.append((pilot, (
+                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
+                                "could not start: "
+                                f"{kid.get('dispatch_error')}. Decide what to "
+                                "do about it and note it in progress.md.")))
+                        elif kid_id in ended_now - before[2]:
+                            wakes.append((pilot, (
+                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
+                                "stopped before reaching Done. It waits for "
+                                "the person; note it in progress.md and plan "
+                                "around it.")))
+                if not (self.board_dispatch_enabled
+                        and self.board_autostart_enabled):
+                    continue
+                goal_root = str(goal.get("root") or "")
+                if not self._goal_allows(goal, len(kids), pct, resets_at, now):
+                    continue
+                # Any card of the goal In progress (starting, its work folder
+                # still being prepared, working, or stopped short of Done),
+                # waiting in the queue, or waiting for the person's MERGE
+                # keeps the next one back: one at a time, each on top of the
+                # last.
+                busy = any(
+                    str(k.get("column_name") or "") == "in_progress"
+                    or str(k.get("queue_state") or "") == "queued"
+                    or str(k.get("id") or "") in preparing
+                    or board_queue.run_active(k, active)
+                    or goals.awaiting_merge(k)
+                    for k in kids)
+                if busy:
+                    continue
+                by_id = {str(c.get("id") or ""): c for c in cards}
+                ready = [k for k in kids
+                         if str(k.get("column_name") or "") == "backlog"
+                         and str(k.get("root") or "") == goal_root
+                         and str(k.get("plan_path") or "")
+                         and not str(k.get("dispatch_error") or "")
+                         and not str(k.get("batch_id") or "")
+                         and now - float(attempts.get(str(k["id"]), 0.0))
+                         > self.GOAL_RETRY_SECONDS
+                         # A card whose prerequisite is not met would only
+                         # queue behind it; its prerequisite goes first.
+                         and not (board.parse_ids(k.get("blocked_by"))
+                                  and self._unmet_dependencies(
+                                      k, by_id, None, active or set(),
+                                      fetch=False))]
+                if ready:
+                    starts.append(str(ready[0]["id"]))
+        except Exception:
+            logger.warning("autopilot decision failed", exc_info=True)
+            return [], []
+        self._goal_seen = seen
+        return starts, wakes
+
+    async def _flush_goal_starts(self) -> None:
+        """Start what `_goal_decision` named and wake the pilots it named.
+        Runs on the loop, after the queue's own drain.
+
+        Each start is `dispatch_card` and nothing else — the call
+        `_auto_start_after_refine` makes for `start_when_planned`: the plan
+        gate, the enrolment refusal, `dispatch.guard` and the slot gate all
+        run, a full project queues, and a refusal that will still refuse
+        later is written on the card as its `dispatch_error`, which also
+        takes it out of the goal's next picks and wakes the pilot.
+        """
+        starts, self._goal_candidates = (
+            list(getattr(self, "_goal_candidates", []) or []), [])
+        wakes, self._goal_wakes = (
+            list(getattr(self, "_goal_wakes", []) or []), [])
+        for session_id, line in wakes:
+            try:
+                delivered = await self.push_channel_event(session_id, line,
+                                                          {"kind": "fleet"})
+                if delivered is False:
+                    logger.info("autopilot: a goal's pilot could not be "
+                                "woken (session %s)", session_id[:8])
+            except Exception:
+                logger.info("could not wake a goal's pilot", exc_info=True)
+        if not starts:
+            return
+        if not (self.board_dispatch_enabled and self.board_autostart_enabled):
+            return
+        attempts = dict(getattr(self, "_goal_attempts", {}))
+        now = time.time()
+        loop = asyncio.get_running_loop()
+        for card_id in starts:
+            attempts[card_id] = now
+            self._goal_attempts = attempts
+            try:
+                # The decision is up to a pass old: re-check the goal itself
+                # now — the person may have paused it, or the deadline or
+                # the budget line passed in between.
+                card = await self._board_call("get", card_id)
+                goal = (await self._board_call(
+                    "get", str(card.get("goal_id") or ""))
+                    if card and card.get("goal_id") else None)
+                if not goal:
+                    continue
+                kids = goals.goal_children(
+                    str(goal.get("id") or ""),
+                    await self._board_call("cards") or [])
+                pct, resets_at = self._goal_window_reading()
+                if not await loop.run_in_executor(
+                        None, self._goal_allows, goal, len(kids), pct,
+                        resets_at, time.time()):
+                    continue
+                ok, detail = await self.dispatch_card(card_id)
+                if ok:
+                    logger.info("autopilot started card %s", card_id[:8])
+                    continue
+                card = await self._board_call("get", card_id)
+                if card is None:
+                    continue
+                if str(card.get("queue_state") or "") == "queued":
+                    # Never left in the project's plain queue: that drain
+                    # knows nothing of the goal's bounds and would start it
+                    # past a pause, the budget or the person's MERGE. The
+                    # goal tries again after its cooldown.
+                    await self._board_call("update", card_id, {
+                        "queue_state": "", "queued_at": None}, bump=False)
+                    await self._publish_board()
+                    continue
+                if detail and not dispatch.is_transient(detail):
+                    await self._board_call("update", card_id,
+                                           {"dispatch_error": detail},
+                                           bump=False)
+                    await self._publish_board()
+                    self._log_card_event(card, "card_dispatch_failed",
+                                         error=detail)
+            except Exception:
+                logger.warning("autopilot start failed for card %s",
+                               card_id[:8], exc_info=True)
+
+    def _decorate_goal(self, out: dict, by_id: dict, cards: list,
+                       reading: Optional[tuple] = None) -> None:
+        """The goal line on a goal card and the AUTO mark on its cards,
+        composed here and drawn verbatim by both clients. Absent where
+        empty. Blocking (reads the charter on a goal); executor only."""
+        if str(out.get("kind") or "") == goals.KIND_GOAL:
+            kids = goals.goal_children(str(out.get("id") or ""), cards)
+            charter = goals.read_charter(str(out.get("plan_path") or ""),
+                                         str(out.get("root") or ""))
+            pct, resets_at = reading if reading is not None else (None, None)
+            out["goal_line"] = goals.goal_line(out, kids, charter, pct,
+                                               resets_at)
+            return
+        gid = str(out.get("goal_id") or "")
+        if gid:
+            out["goal_mark"] = goals.child_mark(by_id.get(gid))
 
     # --- Starting the work by itself once the plan lands ------------------
 

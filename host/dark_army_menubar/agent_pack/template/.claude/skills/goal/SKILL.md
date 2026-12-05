@@ -1,0 +1,94 @@
+---
+name: goal
+description: Turn a goal for a project ("a working model-trains game that keeps
+  players coming back, in two weeks") into a goal card on Dark Army's board —
+  a short interview of at most two question screens (what done means, the
+  deadline, the budget), a charter file, and a goal card whose START turns
+  autopilot on. Use when the user says /goal, or asks to set a goal, a target
+  or an autopilot for a new or existing project.
+---
+
+# Goal
+
+`/goal <the goal, in the person's words>` — interview, write the charter,
+file the goal card, stop. **Nothing starts here**: autopilot begins only when
+the person presses START on the goal card.
+
+## 1. Which project
+
+The project this session works in, unless the person named another one
+(Mission Control usually will). Find its folder on the board
+(`curl -s http://127.0.0.1:19874/api/bearings/text`, or the project's cards)
+— never guess a path. A project that does not exist yet is made first with
+`dark_army_create_project` (Mission Control only).
+
+## 2. The interview — at most two screens
+
+Read what is already known first: the project's knowledge notes
+(`dark_army_knowledge_read`, when this session is in that project) and its
+`README` / `CLAUDE.md`. Never ask what the tree already answers.
+
+Ask with `AskUserQuestion`, every question in one call per screen, each
+option short, the recommended one first and marked `(Recommended)`:
+
+**Screen 1 — the goal itself** (skip a question the sentence already
+answers):
+
+- *What does done look like?* — 2–4 concrete, checkable outcomes you
+  propose from the goal (multiSelect), e.g. "a playable first level in the
+  browser", "an XP and badge system that grows with play", "a daily
+  challenge that brings players back".
+- *Who is it for?* — two or three likely audiences.
+- *What must it never do?* — e.g. "no payments", "no accounts or personal
+  data", "nothing posted publicly", "no new paid services".
+
+**Screen 2 — time and budget:**
+
+- *Deadline?* — 1 week / 2 weeks (Recommended) / 1 month.
+- *Budget per five-hour usage window?* — **Light**: autopilot starts work
+  only while the window is under 25% · **Half** (Recommended): under 50% ·
+  **Most**: under 80%.
+
+The person's own words always win over the options.
+
+## 3. The charter
+
+Write `goals/<YYYY-MM-DD>-<slug>/charter.md` inside the project (the folder
+is git-ignored, like `plans/`). The answer block comes first and is read by
+Dark Army — keep every line exactly this shape:
+
+```
+# Goal: <short title>
+
+- **Goal:** <one sentence, the person's words>
+- **Done when:** <outcome> | <outcome> | <outcome>
+- **For whom:** <one line>
+- **Never:** <what must not happen, or none>
+- **Deadline:** <YYYY-MM-DD>
+- **Budget:** light | half | most
+
+## Milestones
+
+1. <the first slice that is worth having on its own>
+2. <…>
+
+## Decisions
+
+- <what the interview settled, one line each>
+```
+
+Milestones: three to six, each small enough for two or three cards,
+ordered so the first one is already something a person can try.
+
+## 4. File the goal card
+
+`dark_army_add_card` with `kind: "goal"`, `plan:` the charter's absolute
+path, a title `Goal: <short title>`, a summary a non-developer can read,
+and — only when the goal is for another project than this session's —
+`project:` that project's name. Dark Army refuses a charter that does not
+parse and says why; fix the file and file again.
+
+Then one line to the person: the goal card is on the board; **START on it
+turns autopilot on, moving it back to Backlog pauses it.** Finished cards
+wait on the Worktrees screen for the person's MERGE — autopilot never merges
+or pushes. Stop there.

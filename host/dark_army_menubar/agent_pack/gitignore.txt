@@ -41,6 +41,7 @@ plans/
 docs/research/
 /scout/
 /manual-check/
+/goals/
 /security-audit/
 user-data/
 /.worktrees/

@@ -29,8 +29,8 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import time
-import math
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
 
@@ -78,6 +78,11 @@ def deadline_epoch(value: str) -> Optional[float]:
     return day.replace(hour=23, minute=59, second=59).timestamp()
 
 
+#: What a running goal card says when its charter cannot be read or no
+#: longer parses: autopilot starts nothing until it can (fails closed).
+CHARTER_UNFIT = "Autopilot waits — the charter cannot be read"
+
+
 def check_charter(fields: Mapping) -> list:
     """What is wrong with a parsed charter, as short phrases; `[]` when fit."""
     problems = []
@@ -109,13 +114,28 @@ def budget_share(word: str) -> Optional[int]:
 _cache: dict = {}
 
 
-def read_charter(path: str) -> dict:
+def read_charter(path: str, root: str = "") -> dict:
     """The parsed answer block of the charter at `path`, `{}` when it cannot
     be read. Cached on `(mtime_ns, size)`, so the reconcile's per-frame calls
-    cost a stat. Blocking: call it on the executor."""
+    cost a stat. Blocking: call it on the executor.
+
+    The path is stored on a card and the file sits in a folder agents write
+    to, so the read trusts neither: with `root`, a path whose real location
+    is outside it reads as `{}`; the open is non-blocking and only a regular
+    file is read, so a FIFO planted in the charter's place cannot wedge the
+    thread. `{}` fails closed — `check_charter` refuses it, and a goal with
+    no fit charter starts nothing."""
     path = str(path or "")
     if not path:
         return {}
+    if root:
+        try:
+            real = os.path.realpath(path)
+            base = os.path.realpath(root)
+        except (OSError, ValueError):
+            return {}
+        if not real.startswith(base.rstrip(os.sep) + os.sep):
+            return {}
     try:
         st = os.stat(path)
     except OSError:
@@ -126,10 +146,20 @@ def read_charter(path: str) -> dict:
     if hit and hit[0] == stamp:
         return dict(hit[1])
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read(64 * 1024)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     except OSError:
         return {}
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return {}
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            text = handle.read(64 * 1024).decode("utf-8", errors="replace")
+    except OSError:
+        return {}
+    finally:
+        if fd >= 0:
+            os.close(fd)
     fields = parse_charter(text)
     if len(_cache) > 64:
         _cache.clear()
@@ -161,10 +191,10 @@ def budget_hold(share: Optional[int], pct: Optional[float],
                 resets_at: Optional[float], now: float) -> str:
     """`""` when a goal card may start now, else the sentence saying why not.
 
-    A reset instant already in the past means the reading is from a window
-    that has since ended; judging it as empty would be a guess, so it holds
-    until a fresh reading arrives with any live session's next statusline
-    tick.
+    A reset instant already in the past means the window the reading came
+    from has ended, and a new one starts empty: it reads as 0%. Holding for
+    a fresh reading instead stalled an idle goal for good — nothing running
+    means nothing produces one.
     """
     if share is None:
         share = BUDGET_SHARES[DEFAULT_BUDGET]
@@ -172,8 +202,7 @@ def budget_hold(share: Optional[int], pct: Optional[float],
         return ("Autopilot waits — Dark Army has no five-hour usage reading "
                 "yet; it comes with any running Claude session")
     if resets_at is not None and resets_at <= now:
-        return ("Autopilot waits for a fresh five-hour usage reading — the "
-                "last one is from a window that has reset")
+        return ""
     if pct >= share:
         until = _clock(resets_at)
         when = f" until {until}" if until else ""
@@ -190,6 +219,16 @@ def goal_children(goal_id: str, cards: Iterable[Mapping]) -> list:
     if not gid:
         return []
     return [c for c in cards or () if str(c.get("goal_id") or "") == gid]
+
+
+def awaiting_merge(card: Optional[Mapping]) -> bool:
+    """A finished card whose branch is not on main yet. The goal's next card
+    waits for it — it would otherwise start from a main without this work —
+    and the person's MERGE is what moves it (autopilot never merges)."""
+    card = card or {}
+    return (str(card.get("column_name") or "") == "done"
+            and bool(str(card.get("worktree_branch") or ""))
+            and str(card.get("merge_state") or "") != "merged")
 
 
 def goal_running(goal: Optional[Mapping]) -> bool:
@@ -211,10 +250,12 @@ def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
 
 
 def days_left(charter: Mapping, now: float) -> Optional[int]:
+    """Calendar days from today to the deadline day; 0 on the day itself."""
     deadline = deadline_epoch(str((charter or {}).get("deadline") or ""))
     if deadline is None:
         return None
-    return max(0, math.ceil((deadline - now) / 86400))
+    today = datetime.fromtimestamp(now).date()
+    return max(0, (datetime.fromtimestamp(deadline).date() - today).days)
 
 
 def goal_line(goal: Mapping, children: list, charter: Mapping,
@@ -242,18 +283,24 @@ def goal_line(goal: Mapping, children: list, charter: Mapping,
     parts.append(f"{done} of {len(children)} done" if children else "no cards yet")
     if running:
         parts.append(f"{running} running")
+    merging = sum(1 for c in children if awaiting_merge(c))
+    if merging:
+        parts.append(f"{merging} waiting for your MERGE")
     if on:
         share = budget_share(str(charter.get("budget") or "")) or \
             BUDGET_SHARES[DEFAULT_BUDGET]
-        stop = stop_reason(charter, len(children), now)
-        hold = stop or budget_hold(share, pct, resets_at, now)
+        stop = (CHARTER_UNFIT if check_charter(charter)
+                else stop_reason(charter, len(children), now))
+        hold = stop or ("" if merging else
+                        budget_hold(share, pct, resets_at, now))
         if hold:
             parts.append(hold)
         elif pct is not None:
             parts.append(f"window {pct:.0f}% of {share}%")
         left = days_left(charter, now)
         if left is not None and not stop:
-            parts.append("last day" if left <= 1 else f"{left} days left")
+            parts.append("last day" if left == 0 else
+                         "1 day left" if left == 1 else f"{left} days left")
     return " · ".join(parts)
 
 

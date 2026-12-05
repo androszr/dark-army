@@ -2746,6 +2746,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// The Mac's two sentences, drawn verbatim and only where non-empty.
     var dependencyLine = ""
     var dependentsLine = ""
+    /// Autopilot: a goal card's progress line and the `AUTO · <goal>` mark
+    /// on a card its pilot filed — the Mac's words, verbatim, `""` from an
+    /// older Mac and on every other card.
+    var goalLine = ""
+    var goalMark = ""
     /// `blockedBy` as a list of ids, the store's own split.
     var dependencyIds: [String] {
         blockedBy.split(separator: "\n")
@@ -3044,6 +3049,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependencies, dependents
         case dependencyLine = "dependency_line"
         case dependentsLine = "dependents_line"
+        case goalLine = "goal_line"
+        case goalMark = "goal_mark"
     }
 
     init(from decoder: Decoder) throws {
@@ -3134,6 +3141,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependents = c.value(.dependents, [])
         dependencyLine = c.value(.dependencyLine, "")
         dependentsLine = c.value(.dependentsLine, "")
+        goalLine = c.value(.goalLine, "")
+        goalMark = c.value(.goalMark, "")
     }
 
     init() {}

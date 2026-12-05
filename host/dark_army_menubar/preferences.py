@@ -119,6 +119,10 @@ DEFAULTS = {
     # an action Dark Army will not take. `board_dispatch` above still removes the
     # whole capability, this switch included.
     "board_autostart": True,
+    # Where Mission Control makes a new project (`dark_army_create_project`).
+    # Empty means "the parent folder holding the most enrolled projects",
+    # worked out by the daemon each time (`new_project.resolve_projects_folder`).
+    "projects_folder": "",
     # How many agents may be working at once in any one project — the whole
     # waiting rule, as of 24 Aug 2026. A *slot* is a card of that project an
     # assistant is actually working (`board_queue.holds`: Done holds nothing,

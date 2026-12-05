@@ -96,10 +96,10 @@ NAMES = (CURRENT_NAME, LEGACY_NAME)
 #: `bob_add_card` under `bob`. A process offers only its own prefix.
 TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 
-#: The ten verbs, in the order `tools/list` offers them to Claude.
+#: The eleven verbs, in the order `tools/list` offers them to Claude.
 VERBS = ("add_card", "close_card", "attach_plan", "attach_report",
          "needs_manual_check", "answer_card", "knowledge_read",
-         "knowledge_write", "request_start", "next_card")
+         "knowledge_write", "request_start", "next_card", "create_project")
 
 
 def _known_name(name) -> str:
@@ -384,10 +384,14 @@ CARD_TOOL = {
             # Pure annotation, like `stages`: the card still lands in Prep
             # and starts nothing. `scout` is an investigation ending in a
             # report, never code; `buildidea` (or the older `ship`) stores as
-            # the empty kind.
-            "kind": {"type": "string", "enum": ["buildidea", "ship", "scout"],
+            # the empty kind. `goal` is a goal card, filed by `/goal` with
+            # its charter as `plan`; it starts nothing either — its START is
+            # the person's (`goals.py`).
+            "kind": {"type": "string",
+                     "enum": ["buildidea", "ship", "scout", "goal"],
                      "description": ("scout: an investigation ending in a "
-                                     "report, never code")},
+                                     "report, never code; goal: a goal card "
+                                     "filed by /goal with its charter as plan")},
             # `dark_army_attach_plan`'s argument, aimed at the card this very
             # call creates — so no card id crosses the socket and no ladder
             # has to guess. The worst a forged value achieves is what add +
@@ -792,6 +796,44 @@ NEXT_TOOL = {
 }
 
 
+#: The eleventh tool: Mission Control making a new project.
+CREATE_PROJECT_TOOL_NAME = tool_name("create_project")
+
+#: **Mission Control only, and bounded to one folder.** The daemon refuses
+#: every caller but the Mission Control session, makes the project only
+#: directly inside the projects folder under a slug name, never over an
+#: existing path, and never in the home folder itself
+#: (`new_project.make_folder`). It starts no session and files no card. No
+#: path crosses the wire — a name does, and the daemon chooses where.
+CREATE_PROJECT_TOOL = {
+    "name": CREATE_PROJECT_TOOL_NAME,
+    "description": (
+        "Create a new project for the person: a folder beside their other "
+        "projects, with git started and a first commit, enrolled with Dark "
+        "Army, its purpose saved to its knowledge notes, and the agent pack "
+        "for its kind installed. Only Mission Control may call it, and only "
+        "when the person asked for a new project. Give a short folder name "
+        "(lower-case letters, digits and dashes), the pack profile that fits "
+        "(web for a website, web app or browser game; ios for an iPhone app; "
+        "both for web and iPhone) and the purpose in one sentence in the "
+        "person's words."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "maxLength": 40,
+                     "description": "The folder name, e.g. model-trains-2."},
+            "profile": {"type": "string", "maxLength": 40,
+                        "description": ("The agent pack profile: web, ios, "
+                                        "both, or one of the person's own.")},
+            "purpose": {"type": "string", "maxLength": 400,
+                        "description": "What the project is for, one sentence."},
+        },
+        "required": ["name"],
+    },
+}
+
+
 #: What one `dark_army_knowledge_read` may put into the calling session's context.
 #: The store's own bounds allow 80 entries × 4000 characters — ~320 KB, order
 #: 80k tokens — and the skill's method calls this **first**, every run, so an
@@ -949,7 +991,7 @@ def _tools_for_host(host: str) -> list[dict]:
                 NEXT_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
             ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
-            START_ASK_TOOL, NEXT_TOOL]
+            START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1590,7 +1632,31 @@ class ChannelServer:
             return self._call_request_start(args)
         if verb == "next_card":
             return self._call_next_card(args)
+        if verb == "create_project":
+            return self._call_create_project(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
+
+    def _call_create_project(self, args: dict) -> dict:
+        """`dark_army_create_project`. See `CREATE_PROJECT_TOOL`: the daemon
+        decides who may ask and where the folder goes; this only clamps."""
+        name = str(args.get("name") or "").strip()[:80]
+        if not name:
+            return self._tool_result("name the new project", is_error=True)
+        reply = self.call_daemon({
+            "type": "project_create_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "name": name,
+            "profile": str(args.get("profile") or "").strip()[:40],
+            "purpose": str(args.get("purpose") or "").strip()[:400],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — no project was made.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused."), is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Created."))
 
     def _call_next_card(self, args: dict) -> dict:
         """`dark_army_next_card`. See `NEXT_TOOL`: no card id crosses this
@@ -1896,6 +1962,11 @@ class ChannelServer:
             # refuses a request it cannot attribute to a live session rather
             # than filing an anonymous card.
             "port": self.port,
+            # This process's inbound password, the one `attach_message` gave
+            # the daemon. It proves the request came from the process that
+            # announced `port`; the daemon asks for it only before letting a
+            # goal's pilot file a card that will start by itself.
+            "secret": self.secret,
             "pid": os.getppid(),
             "title": title,
             "summary": str(args.get("summary") or "").strip()[:400],

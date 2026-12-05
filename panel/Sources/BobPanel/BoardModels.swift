@@ -836,6 +836,13 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// daemon's sentences, drawn verbatim and only where non-empty.
     var dependencyLine = ""
     var dependentsLine = ""
+    /// Autopilot (`goals.py`): the one line a goal card wears
+    /// (`AUTOPILOT · 6 of 11 done · …`) and the `AUTO · <goal>` mark on a
+    /// card a goal's pilot filed — the daemon's words, drawn verbatim, `""`
+    /// from an older daemon and on every other card.
+    var goalLine = ""
+    var goalMark = ""
+    var isGoal: Bool { kind == "goal" }
 
     /// `blockedBy` as a list of ids, the store's own split.
     var dependencyIds: [String] { BoardCard.stages(blockedBy) }
@@ -1041,6 +1048,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependencies, dependents
         case dependencyLine = "dependency_line"
         case dependentsLine = "dependents_line"
+        case goalLine = "goal_line"
+        case goalMark = "goal_mark"
     }
 
     init(from decoder: Decoder) throws {
@@ -1187,6 +1196,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependents = c.value(.dependents, [])
         dependencyLine = c.value(.dependencyLine, "")
         dependentsLine = c.value(.dependentsLine, "")
+        goalLine = c.value(.goalLine, "")
+        goalMark = c.value(.goalMark, "")
     }
 
     init() {}

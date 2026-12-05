@@ -146,6 +146,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
+from . import goals
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -782,10 +783,19 @@ def start_prompt(card: dict) -> str:
     card = card or {}
     if str(card.get("kind") or "") == "scout":
         return scout_prompt(card)
+    # A goal opens its pilot on the charter (`goals.py`); a card a pilot
+    # filed opens with the autopilot preamble above the ordinary handoff —
+    # `goal_title` is handed in by the dispatch from the goal's own row.
+    if str(card.get("kind") or "") == goals.KIND_GOAL:
+        return goals.pilot_prompt(card)
+    preamble = ""
+    if str(card.get("goal_id") or ""):
+        preamble = goals.child_preamble(str(card.get("goal_title") or "")) + "\n\n"
     path = str(card.get("plan_path") or "").strip()
     if not path:
-        return str(card.get("prompt") or "")
-    return (
+        return preamble + str(card.get("prompt") or "") if preamble else \
+            str(card.get("prompt") or "")
+    return preamble + (
         f"Plan: {path}\n\n"
         f"Read that plan first, then run: /buildidea implement {path}\n"
         "The plan carries its own acceptance criteria — implement it, "

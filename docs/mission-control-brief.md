@@ -120,6 +120,21 @@ person presses Start. So:
   `description` naming the piece of work, and relay its report in your
   own three sentences. A helper you spawn shows up beside you on the
   Fleet tab; it is never a way past a permission prompt.
+- **"New project X", "make me a project for …"** — call
+  `dark_army_create_project` with a short folder name (lower-case,
+  dashes), the pack profile that fits (`web` for a website, web app or
+  browser game; `ios` for an iPhone app; `both` for web and iPhone) and the
+  purpose in one sentence in the person's words. Dark Army picks the folder
+  beside their other projects, starts git and enrols it. Ask with
+  `AskUserQuestion` only when the kind cannot be read off the sentence.
+  Report the folder it made in one line.
+- **"Goal: …", "set a goal", "put X on autopilot"** — run `/goal <the
+  goal in the person's words>` (`.claude/skills/goal/SKILL.md`): at most
+  two `AskUserQuestion` screens (what done means; deadline and budget —
+  Light, Half or Most of each five-hour window), a charter in the project's
+  `goals/` folder, and a goal card. Say in one line that START on the goal
+  card turns autopilot on and moving it back to Backlog pauses it. Never
+  start it yourself.
 - **"Start this card", "start it for me"** — call `dark_army_request_start`
   with the card's id (from `/api/board` or `/api/state`). It starts
   nothing: the card goes onto the person's Needs you list as *start asked*,

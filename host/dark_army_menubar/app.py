@@ -777,6 +777,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # same capability: that switch removes launching entirely, this
             # one leaves the gate and the order and removes only the press.
             "board_autostart": bool(prefs.get("board_autostart", True)),
+            # Where Mission Control makes a new project; "" = inferred.
+            "projects_folder": (prefs.get("projects_folder")
+                                if isinstance(prefs.get("projects_folder"), str)
+                                else ""),
             # How many agents may work at once in one project — the waiting
             # rule itself. Read as an int and left unclamped here: the daemon's
             # own setter is where an out-of-range value is refused, so there is
@@ -969,6 +973,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("board_launcher", "") or "")
         self._daemon.board_autostart_enabled = bool(
             self._settings.get("board_autostart", True))
+        # Where a new project goes; a non-string is read as "not set".
+        folder = self._settings.get("projects_folder", "")
+        self._daemon.projects_folder_override = (
+            folder.strip() if isinstance(folder, str) else "")
         # Through the clamping setter, not a plain attribute write: a
         # hand-edited preferences.json is exactly the case the clamp exists
         # for, and startup is where such a file first arrives.
@@ -3099,12 +3107,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             logger.debug("could not list agent pack profiles", exc_info=True)
             return []
 
-    def _install_agent_pack(self, value) -> None:
+    def _install_agent_pack(self, value, respawn: bool = True) -> None:
         """Install the shared agent pack into one enrolled project.
 
         Cheap on this thread: mark the root in-flight, push so the row greys,
         hand the render and writes to a worker. The ledger is this process's
         file, so the verb rides the panel channel and is not on loopback.
+        `respawn=False` is Mission Control's request (`on_pack_request`): it
+        may come from the phone, so it opens no window — no panel respawn and
+        no alert, a failure is a log line.
         """
         if not isinstance(value, dict):
             logger.info("ignoring an agent pack install that is not a "
@@ -3119,7 +3130,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if root in self._pack_installing:
             return
         self._pack_installing.add(root)
-        self._push_panel_context()
+        self._push_panel_context(respawn)
 
         existing = pack_ledger.entry(root) or {}
         project = str(existing.get("project") or Path(root).name or "project")
@@ -3151,6 +3162,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 "ok": ok,
                 "detail": detail,
                 "owned": owned,
+                "respawn": respawn,
             })
 
         threading.Thread(target=worker, name="agent-pack-install",
@@ -3162,13 +3174,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._pack_installing.discard(root)
             ok = bool(payload and payload.get("ok"))
             detail = str((payload or {}).get("detail") or "")
+            respawn = (payload or {}).get("respawn", True) is not False
             if not ok:
                 logger.info("agent pack install into %s: %s", root, detail)
-                rumps.alert(
-                    title="Could not install the agent pack",
-                    message=detail or "the install did not finish",
-                )
-            self._push_panel_context()
+                if respawn:
+                    rumps.alert(
+                        title="Could not install the agent pack",
+                        message=detail or "the install did not finish",
+                    )
+            self._push_panel_context(respawn)
         except Exception:
             logger.exception("Could not finish the agent pack install")
             try:
@@ -3668,6 +3682,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._push_panel_context(respawn=False)
 
         callAfter(run)
+
+    def on_pack_request(self, root, profile) -> None:
+        """Mission Control made a project and asked for its agent pack.
+
+        Loop thread → main thread (`on_preference_request`'s hop), then the
+        ordinary install verb, which re-checks the profile against the ones
+        this Mac has and the root against the enrolment ledger.
+        """
+        value = {"root": str(root or ""), "profile": str(profile or "")}
+        callAfter(self._install_agent_pack, value, False)
 
     def on_desk_token_ready(self) -> None:
         """The daemon's desk token now exists. The panel's launch push

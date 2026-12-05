@@ -620,6 +620,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "limit_resume",
     "board_dispatch",
     "board_autostart",
+    "projects_folder",
     "board_parallel",
     "board_parallel_by_root",
     "board_isolation_by_root",
