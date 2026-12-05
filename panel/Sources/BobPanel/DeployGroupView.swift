@@ -10,7 +10,14 @@ struct DeployGroupView: View {
     /// Observed here, not handed a value: the board's lazy stack keeps a
     /// row it already built, and this group must follow every frame.
     @ObservedObject var feed: BoardFeed
-    private var group: DeployGroup { feed.board.deploy }
+    /// The project rail's choice: the group shows the chosen projects only,
+    /// as every column does, and DEPLOY ALL reaches only what is shown.
+    @ObservedObject var state: BoardState
+    private var group: DeployGroup {
+        var shown = feed.board.deploy
+        shown.projects = shown.projects.filter { state.showsProject($0.project) }
+        return shown
+    }
     /// A card row's press: reveal that card on the board, when it is there.
     var onCard: (String) -> Void = { _ in }
 
@@ -229,7 +236,8 @@ struct DeployGroupView: View {
         sending = true
         report = ""
         Task { @MainActor in
-            let result = await client.deployAll()
+            let result = await client.deployAll(
+                roots: state.projectFilter.isEmpty ? nil : DeployRules.offeredRoots(group))
             sending = false
             report = result.detail
             await client.refresh()

@@ -573,7 +573,7 @@ struct BoardView: View {
                 // merged but not yet on each project's remote. Not a
                 // column — no card moves into it; it draws the daemon's
                 // `board.deploy` and is absent when nothing is unpushed.
-                DeployGroupView(client: client, feed: feed,
+                DeployGroupView(client: client, feed: feed, state: state,
                                 onCard: { id in
                                     if let card = board.cards.first(where: { $0.id == id }) {
                                         reveal(card)

@@ -368,10 +368,12 @@ class DeployVerbsMixin:
                 logger.debug("deploy republish failed", exc_info=True)
         return ok, detail
 
-    async def deploy_all(self) -> tuple:
+    async def deploy_all(self, roots=None) -> tuple:
         """Deploy every project the group offers, one after another, the
         launch cooldown apart. Answers at once with what will be deployed;
-        the rest is a detached task. `(ok, detail)`."""
+        the rest is a detached task. `(ok, detail)`. `roots`, when given,
+        narrows the press to those projects — the ones the panel's project
+        rail is showing; None (an older client) means every offered one."""
         loop = asyncio.get_running_loop()
         self._deploy_note_terminals()
         # Every project with no reading yet is read now: a project the
@@ -380,6 +382,10 @@ class DeployVerbsMixin:
             None, functools.partial(self._reconcile_deploy, True))
         offered = [p for p in self.deploy_snapshot().get("projects") or []
                    if p.get("offered")]
+        if roots is not None:
+            chosen = {dispatch.normalise_root(str(r)) for r in roots if r}
+            offered = [p for p in offered
+                       if dispatch.normalise_root(p["root"]) in chosen]
         if not offered:
             return False, DEPLOY_ALL_NOTHING
         roots = [p["root"] for p in offered]

@@ -303,6 +303,18 @@ async def test_deploy_all_starts_the_offered_project(daemon, project):
 
 
 @pytest.mark.asyncio
+async def test_deploy_all_reaches_only_the_projects_shown(daemon, project, tmp_path):
+    # The panel's project rail narrows the press: a project not shown is
+    # never deployed, and the one shown is.
+    ok, detail = await daemon.deploy_all(roots=[str(tmp_path / "elsewhere")])
+    assert not ok and detail == "Nothing to deploy."
+    assert daemon.opened == []
+    ok, detail = await daemon.deploy_all(roots=[str(project)])
+    assert ok and detail.startswith(f"Deploying {project.name}")
+    assert len(daemon.opened) == 1
+
+
+@pytest.mark.asyncio
 async def test_deploy_is_refused_with_the_launcher_off(daemon, project):
     daemon.board_dispatch_enabled = False
     ok, detail = await daemon.start_deploy(str(project))
