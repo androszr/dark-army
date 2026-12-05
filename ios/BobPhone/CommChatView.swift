@@ -22,8 +22,6 @@ struct CommChatView: View {
     let status: String
     /// What the person sent that the journal has not recorded yet.
     let echoes: [CommChat.Echo]
-    /// A chip press: `CommView.send`.
-    let onChip: (String) -> Void
 
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
@@ -136,6 +134,12 @@ struct CommChatView: View {
                 await client.catchUpConversation(session)
             }
             .tint(Theme.phosphor)
+            .background {
+                // The empty chat: a quiet matrix rain behind the welcome.
+                if bubbles.isEmpty, echoes.isEmpty {
+                    CommMatrixRainPhone(paused: !selected)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if !atBottom, unseen > 0 { newPill }
             }
@@ -248,23 +252,6 @@ struct CommChatView: View {
                 .foregroundStyle(Theme.dim)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 8) {
-                ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
-                    DecryptButton(action: { onChip(chip.question) }) {
-                        Text(chip.label)
-                            .font(Theme.mono(12, weight: .medium))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .background(Capsule().fill(Theme.accent.opacity(0.08)))
-                            .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!CommRules.canAsk(status: status))
-                    .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
-                }
-            }
         }
         .padding(.top, 36)
         .padding(.horizontal, 12)
@@ -726,5 +713,76 @@ struct ChatPermissionCard: View {
         .disabled(inPlay != nil)
         .frame(minHeight: 44)
         .accessibilityLabel(PhoneInboxVerdict.spoken(behavior, armed: armed))
+    }
+}
+
+/// The empty chat's backdrop: the panel's `CommMatrixRainMac` on the phone —
+/// slow green glyph columns behind the welcome, faded at the edges, still
+/// under Reduce Motion and paused while the Comm tab is not showing.
+struct CommMatrixRainPhone: View {
+    var paused: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: paused || reduceMotion)) { context in
+            Canvas { ctx, size in
+                CommMatrixRain.paint(&ctx, size: size,
+                                     time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate,
+                                     font: Theme.mono(CommMatrixRain.glyphSize), head: Theme.text,
+                                     trail: CommPhoneLook.cyber)
+            }
+            .accessibilityHidden(true)
+        }
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                     .init(color: .black, location: 0.15),
+                                     .init(color: .black, location: 0.7),
+                                     .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+        .opacity(0.22)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The rain's arithmetic, shared by every frame: each column's speed,
+/// start and glyphs come from its index, so a frame is a pure function of
+/// the clock and nothing is stored between frames.
+enum CommMatrixRain {
+    static let glyphs = Array("ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜ0123456789").map(String.init)
+    static let glyphSize: CGFloat = 13
+    static let cell = CGSize(width: 16, height: 18)
+    static let trail = 14
+
+    static func mix(_ a: Int, _ b: Int) -> Int {
+        var h = UInt64(bitPattern: Int64(a &* 73_856_093 ^ b &* 19_349_663))
+        h ^= h >> 33; h &*= 0xff51afd7ed558ccd; h ^= h >> 33
+        return Int(h % 1_000_003)
+    }
+
+    static func paint(_ ctx: inout GraphicsContext, size: CGSize, time: Double,
+                      font: Font, head: Color, trail trailColor: Color) {
+        let cols = Int(size.width / cell.width) + 1
+        let rows = Int(size.height / cell.height) + 1
+        let span = rows + trail
+        let lit = glyphs.map { ctx.resolve(Text($0).font(font).foregroundColor(trailColor)) }
+        let bright = glyphs.map { ctx.resolve(Text($0).font(font).foregroundColor(head)) }
+        for col in 0..<cols {
+            let seed = mix(col, 7)
+            if seed % 3 == 0 { continue }                    // a third of the columns rest
+            let speed = 3.0 + Double(seed % 70) / 10         // rows per second
+            let headRow = Int((time * speed + Double(seed % span))
+                .truncatingRemainder(dividingBy: Double(span)))
+            let tick = Int(time * 4)
+            for k in 0..<trail {
+                let row = headRow - k
+                guard row >= 0, row < rows else { continue }
+                let g = mix(col &* 31 &+ row, tick / (k == 0 ? 1 : 3) &+ seed) % glyphs.count
+                var c = ctx
+                c.opacity = k == 0 ? 1 : 0.85 * (1 - Double(k) / Double(trail))
+                c.draw(k == 0 ? bright[g] : lit[g],
+                       at: CGPoint(x: CGFloat(col) * cell.width + cell.width / 2,
+                                   y: CGFloat(row) * cell.height + cell.height / 2))
+            }
+        }
     }
 }
