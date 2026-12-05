@@ -166,3 +166,18 @@ def test_the_settings_alert_refuses_what_the_app_would_drop(tmp_path):
     out = subprocess.run([str(binary), *cases], capture_output=True,
                          text=True, timeout=30, check=True).stdout.split()
     assert out == ["OK" if deploys.clean_remote(c) else "NO" for c in cases]
+
+
+def test_both_deploy_groups_follow_the_project_choice():
+    """The board's Deploy group shows the chosen project only, as every
+    column does, and DEPLOY ALL sends only the shown roots — on the Mac
+    (`BoardState.showsProject`) and on the phone (`BoardProjects.matches`,
+    the roots one per line, which `deploy_all` splits)."""
+    mac = (ROOT / "panel" / "Sources" / "BobPanel" / "DeployGroupView.swift").read_text()
+    assert "state.showsProject($0.project)" in mac
+    assert "DeployRules.offeredRoots(group)" in mac
+    phone = (ROOT / "ios" / "BobPhone" / "PhoneDeployGroupView.swift").read_text()
+    assert "BoardProjects.matches(project: $0.project, active: activeProject)" in phone
+    assert '["roots": DeployRules.offeredRoots(group).joined(separator: "\\n")]' in phone
+    board = (ROOT / "ios" / "BobPhone" / "BoardView.swift").read_text()
+    assert "PhoneDeployGroupView(client: client, activeProject: activeProject," in board

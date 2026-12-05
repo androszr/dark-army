@@ -570,11 +570,59 @@ def render(file: Path, root: Path) -> dict:
         return _refused(info, UNREADABLE)
 
 
+def attachment(path: str, *, folder: Path | None = None):
+    """``(file, root)`` when ``path`` names a picture the person attached —
+    a regular raster file, by its absolute path, inside
+    ``paths.ATTACHMENTS_DIR`` once every link is resolved — else
+    ``(None, None)``, and the project rule (`locate`) decides.
+
+    Only the attachments folder opens here, never the rest of the state
+    folder beside it: the resolved file sits directly in it (the Mac
+    composer's pasted pictures) or one staging folder down, in a name
+    `attachments.folder_name_ok` accepts (the phone's and a card's), and a
+    link is refused rather than followed. SVG stays with
+    `locate` (nothing uploads one)."""
+    text = str(path or "").strip()
+    if not text or len(text) > PATH_MAX_CHARS or "\x00" in text:
+        return None, None
+    if text.startswith("file://"):
+        text = text[len("file://"):]
+    given = Path(os.path.expanduser(text)) if text.startswith("~") \
+        else Path(text)
+    if not given.is_absolute() or ".." in given.parts:
+        return None, None
+    if given.suffix.lower() not in IMAGE_EXTENSIONS or \
+            given.suffix.lower() == ".svg":
+        return None, None
+    from . import attachments as _attachments
+    from . import paths as _paths
+    try:
+        root = (folder or _paths.ATTACHMENTS_DIR).resolve()
+        real = given.resolve()
+    except (OSError, RuntimeError):
+        return None, None
+    try:
+        rel = real.relative_to(root)
+    except ValueError:
+        return None, None
+    if len(rel.parts) not in (1, 2) or (
+            len(rel.parts) == 2 and not _attachments.folder_name_ok(rel.parts[0])):
+        return None, None
+    if given.is_symlink() or not real.is_file():
+        return None, None
+    return real, root
+
+
 def preview(cwd: str, path: str, *, home: Path | None = None,
             projects=None) -> dict:
     """The whole read: `locate`, then `render`. Blocking; run it off the
-    loop."""
-    file, root, reason = locate(cwd, path, home=home, projects=projects)
+    loop. A photo the person sent through Comm or a card lives in Dark
+    Army's own attachments folder, outside every project: `attachment`
+    opens that folder alone, before the project rule."""
+    file, root = attachment(path)
+    reason = ""
+    if file is None:
+        file, root, reason = locate(cwd, path, home=home, projects=projects)
     if file is None:
         return {"available": False, "path": str(path or "")[:PATH_MAX_CHARS],
                 "reason": reason}
