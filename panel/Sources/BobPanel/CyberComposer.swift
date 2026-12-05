@@ -17,6 +17,17 @@ import SwiftUI
 final class CyberNSTextView: NSTextView {
     var onSubmit: () -> Void = {}
     var onFocus: (Bool) -> Void = { _ in }
+    /// Every edit, typed or pasted or dictated. Called from `didChangeText`
+    /// itself, not from the delegate's `textDidChange`: that notification
+    /// never reached the coordinator once the view fell back to TextKit 1,
+    /// so the binding stayed empty and the next SwiftUI update wrote the
+    /// empty draft back over the typed words.
+    var onChange: () -> Void = {}
+
+    override func didChangeText() {
+        super.didChangeText()
+        onChange()
+    }
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
@@ -93,6 +104,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
         tv.insertionPointColor = .clear
         tv.setAccessibilityLabel(accessibilityLabel)
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
+        tv.onChange = { [weak coordinator = context.coordinator] in coordinator?.edited() }
         tv.onFocus = { isFocused in
             DispatchQueue.main.async {
                 if context.coordinator.parent.focused != isFocused {
@@ -120,7 +132,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
             self.lastSentAt = parent.sentAt
         }
 
-        func textDidChange(_ notification: Notification) {
+        func edited() {
             guard let view else { return }
             let old = parent.text
             let new = view.textView.string
