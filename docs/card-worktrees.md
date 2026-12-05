@@ -917,7 +917,9 @@ no merge state, no hold, branch tip equal to the one read — records it
 card stops offering MERGE and Review & merge. The batch gate
 (`merge_cards`) refuses such a card in words (`NOTHING_TO_MERGE_REFUSAL`) and
 records it the same way. Rows carry `removable` and `behind` (commits the
-trunk has that the branch lacks; -1 where not read).
+trunk has that the branch lacks; -1 where not read; both clients draw it as
+`n behind main` only above zero, one body byte-pinned across them by
+`test_phone_worktrees.py`).
 
 **DELETE a leftover folder** (`board_worktree_remove` on `BOARD_ACTIONS`, both
 phone tuples and `_LAN_BOARD`; marker `worktree_remove_writable`; keyed on
