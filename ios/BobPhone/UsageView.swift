@@ -411,11 +411,31 @@ enum UsageWords {
         return percent >= 90 ? .red : percent >= 75 ? .orange : Theme.phosphor
     }
 
-    /// The window closest to its limit, any provider: what the top bar's
-    /// ring shows. A stale or unread window never wins.
+    /// The five-hour window takes the ring from this share.
+    static let fiveHourPressing = 50.0
+    /// A seven-day window takes the ring from this share.
+    static let sevenDayPressing = 80.0
+
+    /// What the top bar's ring shows. Only two kinds of window may: Claude's
+    /// five-hour session and each provider's all-models seven-day window —
+    /// never a per-model weekly (Fable). A window is pressing when the 5h is
+    /// at 50% or more, or a 7d at 80% or more; the fullest pressing window
+    /// wins. Nothing pressing, the ring shows the five-hour session (or,
+    /// without one, the fullest 7d). A stale or unread window never wins.
     static func headline(_ bars: [UsageBar]) -> UsageBar? {
-        bars.filter { $0.percent != nil && !$0.stale }
-            .max { ($0.percent ?? 0) < ($1.percent ?? 0) }
+        let live = bars.filter { $0.percent != nil && !$0.stale }
+        let fiveHour = ComposerUsageRule.fiveHour(for: "claude", in: live)
+        let providers = live.reduce(into: [String]()) {
+            if !$0.contains($1.provider) { $0.append($1.provider) }
+        }
+        let sevenDays = providers.compactMap { ComposerUsageRule.sevenDay(for: $0, in: live) }
+            .filter { $0.kind != "weekly_scoped" }
+        var pressing = sevenDays.filter { ($0.percent ?? 0) >= sevenDayPressing }
+        if let fiveHour, (fiveHour.percent ?? 0) >= fiveHourPressing { pressing.append(fiveHour) }
+        let fullest: ([UsageBar]) -> UsageBar? = {
+            $0.max { ($0.percent ?? 0) < ($1.percent ?? 0) }
+        }
+        return fullest(pressing) ?? fiveHour ?? fullest(sevenDays)
     }
 
     static func spokenHeadline(_ bar: UsageBar) -> String {

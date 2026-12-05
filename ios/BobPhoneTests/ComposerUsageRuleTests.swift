@@ -183,7 +183,25 @@ final class UsageSheetWordsTests: XCTestCase {
         let split = UsageWords.split(b)
         XCTAssertEqual(split.session.map(\.kind), ["session"])
         XCTAssertEqual(split.weekly.map { UsageWords.title($0) }, ["All models", "Fable only"])
-        XCTAssertEqual(UsageWords.headline(b)?.percent, 32)
+        XCTAssertEqual(UsageWords.headline(b)?.kind, "session",
+                       "nothing pressing: the five-hour window, never Fable")
         XCTAssertEqual(UsageWords.used(b[0]), "2% used")
+    }
+
+    func testTheRingTakesThePressingWindow() throws {
+        func ring(_ session: Int, _ weekly: Int, fable: Int = 99) throws -> String? {
+            UsageWords.headline(try bars("""
+            [
+              {"kind":"session","provider":"claude","percent":\(session),"stale":false},
+              {"kind":"weekly_all","provider":"claude","percent":\(weekly),"stale":false},
+              {"kind":"weekly_scoped","provider":"claude","title":"Current week (Fable)","percent":\(fable),"stale":false}
+            ]
+            """)).map { "\($0.kind):\(Int($0.percent ?? 0))" }
+        }
+        XCTAssertEqual(try ring(18, 30), "session:18")
+        XCTAssertEqual(try ring(55, 79), "session:55")
+        XCTAssertEqual(try ring(40, 85), "weekly_all:85")
+        XCTAssertEqual(try ring(90, 85), "session:90")
+        XCTAssertEqual(try ring(60, 82), "weekly_all:82")
     }
 }
