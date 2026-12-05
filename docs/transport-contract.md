@@ -177,7 +177,8 @@ own line on `LAN_ACTIONS` and again on `REMOTE_ACTIONS`, and neither reads
 a payload field. *Open* starts one fixed executable (`claude`) in one fixed
 enrolled folder (Dark Army's own checkout) with one fixed brief, a
 constant opening prompt and a tool grant scoped to that folder, one scratch
-file and `curl` at the loopback API alone (`mission.allowed_tools`), at
+file, its own logs and `curl` at the loopback API alone
+(`mission.allowed_tools`), at
 most one alive, idempotent while alive, behind
 `board_dispatch`, the cooldown and the launch bounds — strictly less than
 `board_dispatch` / `board_start_project`, which are on both tuples and
