@@ -434,3 +434,27 @@ tab's name goes with it and a fresh main terminal keeps both. Both clients
 draw it through the byte-pinned `MissionTabRules.label(_:tabs:mainName:)`.
 The first build kept names in `panel-position.json` (`mission_tab_names`);
 the panel sends any it finds once and clears the key.
+
+## The History tab's layout
+
+(Rebuilt 5 Dec 2026; `plans/2026-12-05-history-rebuild.md`.) A **filter bar**
+on top of the pane (`LedgerPane`) holds range, project and the two assistants
+(Codex is always on); the rail keeps the person, the acceptance sentence and
+Board, and none of those three controls is drawn twice. Under the bar: four
+tiles (`HistoryDesk`: token cost, tokens out, cards worked, waiting on you —
+only the last amber), each with a sparkline, three switching the chart's lens;
+one daily chart (value axis, dashed average per active day, Claude/Grok/Codex
+stacked, the reported dollar a thin tick, hover readout, the amber waiting
+strip, click and ←/→ to choose a day); *Worth a look* and the searchable
+*Costliest cards* on the left; the **day panel** pinned on the right
+(`HistoryDeskLayout.pinOffset`, scrolling inside itself when taller than the
+window), listing every card of the day and expanding in place; then *By
+project* (pressing sets the project filter), *By model*, *Helpers* (the
+project's own list under a project, never the machine's), *Rhythm* and
+*Limits*. There is no change-against-previous-period figure: the report holds
+only the asked range. The phone's History keeps the same money
+(`LedgerWeek`) in a large title, a two-by-two tile grid, the chart with an axis
+and an average line, a bottom panel of a tapped day's cards (drawn in the view
+— `.sheet(` is capped at two in `test_phone_sheets.py`) and the costliest
+cards; its payload is sealed and carries no card title, so a card is named by
+its id.

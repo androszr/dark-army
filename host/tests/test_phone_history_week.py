@@ -101,3 +101,45 @@ def test_the_model_keeps_absent_money_absent():
     assert "func asLedgerInput()" in model
     assert "case limits" in model
     assert '"not priced"' in _read(PHONE / "LedgerWeek.swift")
+
+
+def test_the_screen_is_a_rebuilt_layout_on_the_same_sealed_read():
+    """5 Dec 2026: a large title that scrolls away, a two-by-two tile grid,
+    the seven-day chart with an axis and an average line, a bottom panel for
+    a tapped day, the costliest cards, then the limit pressure — and still
+    the sealed `history_week` payload, read-only, asked on appear and pull."""
+    view = _read(VIEW)
+    assert ".navigationBarTitleDisplayMode(.large)" in view
+    assert "LazyVGrid(columns: columns" in view
+    for tile in ('"cards worked"', '"busiest day"', '"usual day"', '"token cost"'):
+        assert tile in view, tile
+    # The axis (zero, half, the round maximum) and the dashed average.
+    assert "HistoryWeekCards.niceMax(" in view
+    assert "ForEach([0.0, 0.5, 1.0]" in view
+    assert "private func averageLine(" in view and '"avg \\(' in view
+    # A tapped day opens its cards in a panel from the bottom. It is drawn
+    # in the view, not a second `.sheet(` (`test_phone_sheets.py` allows two).
+    assert "private func dayPanel(" in view
+    assert ".sheet(" not in _code(view)
+    assert ".accessibilityAddTraits(.isModal)" in view
+    assert "HistoryWeekCards.onDay(lines, key)" in view
+    assert "HistoryWeekCards.costliest(lines)" in view
+    # Reduce Motion: no slide.
+    assert "accessibilityReduceMotion" in view
+    # Accessibility sizes keep the stacked rows, and a tile is one column.
+    assert view.count("dynamicTypeSize.isAccessibilitySize") >= 3
+    assert "private func row(" in view
+    # Nothing the payload does not carry: no title, column or token count.
+    assert "tokensOut" not in view and ".title" not in view
+
+
+def test_the_day_cards_are_folded_from_the_shared_money_only():
+    model = _read(MODEL)
+    cards = model.split("enum HistoryWeekCards {", 1)[1]
+    assert "LedgerWeek.work(card:" in cards and "LedgerWeek.pin(" in cards
+    assert "LedgerWeek.dayKeys(" in cards
+    # The shared fold itself is untouched by the rebuild.
+    assert "struct HistoryWeekCardLine" in model
+    assert "tokenCost" in model
+    shared = _read(PHONE / "LedgerWeek.swift")
+    assert "HistoryWeekCard" not in shared

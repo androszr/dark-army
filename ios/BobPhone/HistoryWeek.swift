@@ -282,3 +282,128 @@ enum HistoryWeekWords {
         }
     }
 }
+
+// MARK: - The day's cards
+
+/// One card's week as the day sheet and the costliest list draw it. Folded
+/// from the sealed `history_week` payload and nothing else: the payload
+/// carries no card title, column, project or token count, so none appears —
+/// a card is named by its id. The money is `LedgerWeek`'s own (`work`, `pin`),
+/// so a card's figure here is the one the day's bar is made of.
+struct HistoryWeekCardLine: Equatable, Identifiable {
+    struct Phase: Equatable {
+        var name = ""
+        /// Nil is not priced, never $0.00.
+        var cost: Double?
+    }
+
+    var id = ""
+    var day = ""
+    var provider = "claude"
+    /// The card's token cost; nil when none of it could be priced.
+    var token: Double?
+    /// What the providers reported, beside the token cost and never in it.
+    var reported: Double?
+    var phases: [Phase] = []
+    var runs = 0
+    /// Share of the largest card in the list it sits in, 0…1.
+    var share: Double = 0
+}
+
+enum HistoryWeekCards {
+    /// Every card of the week placed on its local day, a card dated before
+    /// the first column moved onto it (`LedgerWeek.pin`), largest first.
+    static func lines(_ cards: [HistoryWeekCard], now: Date = Date(),
+                      calendar: Calendar = .current) -> [HistoryWeekCardLine] {
+        let keys = LedgerWeek.dayKeys(now: now, calendar: calendar)
+        let works = LedgerWeek.pin(
+            cards.compactMap { LedgerWeek.work(card: $0.ledger, calendar: calendar) },
+            ontoFirstOf: keys)
+        let byId = Dictionary(cards.map { ($0.cardId, $0) }, uniquingKeysWith: { first, _ in first })
+        let out = works.map { work -> HistoryWeekCardLine in
+            var line = HistoryWeekCardLine()
+            line.id = work.cardId
+            line.day = work.day
+            line.provider = work.provider.isEmpty ? "claude" : work.provider
+            line.token = work.anyTokenCost ? work.tokenCost : nil
+            line.reported = work.reported
+            let sessions = byId[work.cardId]?.sessions ?? []
+            line.runs = sessions.count
+            var order: [String] = []
+            var cost: [String: Double] = [:]
+            for session in sessions {
+                let name = session.phase.isEmpty ? "run" : session.phase
+                if !order.contains(name) { order.append(name) }
+                if let value = session.tokenCostUsd { cost[name, default: 0] += value }
+            }
+            line.phases = order.map { .init(name: $0, cost: cost[$0]) }
+            return line
+        }
+        return sorted(out)
+    }
+
+    /// The cards that landed on one day, largest first, shares set against
+    /// the day's own largest.
+    static func onDay(_ lines: [HistoryWeekCardLine], _ day: String) -> [HistoryWeekCardLine] {
+        shared(sorted(lines.filter { $0.day == day }))
+    }
+
+    /// The costliest cards of the week with a price, shares against the first.
+    static func costliest(_ lines: [HistoryWeekCardLine], limit: Int = 5) -> [HistoryWeekCardLine] {
+        shared(Array(sorted(lines).filter { ($0.token ?? 0) > 0 }.prefix(limit)))
+    }
+
+    private static func sorted(_ lines: [HistoryWeekCardLine]) -> [HistoryWeekCardLine] {
+        lines.sorted { lhs, rhs in
+            let left = lhs.token ?? -1
+            let right = rhs.token ?? -1
+            if left != right { return left > right }
+            return lhs.id < rhs.id
+        }
+    }
+
+    private static func shared(_ lines: [HistoryWeekCardLine]) -> [HistoryWeekCardLine] {
+        let peak = lines.compactMap(\.token).max() ?? 0
+        return lines.map { line in
+            var next = line
+            next.share = peak > 0 ? (line.token ?? 0) / peak : 0
+            return next
+        }
+    }
+
+    /// A card named by its id, shortened to what fits a phone row.
+    static func short(_ id: String) -> String {
+        id.count > 10 ? String(id.prefix(8)) + "…" : id
+    }
+
+    /// The smallest round number at or above `value` (1, 1.5, 2, 2.5, 3, 4,
+    /// 5, 6, 8, 10 of a power of ten): the chart's top tick.
+    static func niceMax(_ value: Double) -> Double {
+        guard value > 0 else { return 1 }
+        let power = pow(10, floor(log10(value)))
+        for step in [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10] where step * power >= value - 1e-9 {
+            return step * power
+        }
+        return 10 * power
+    }
+
+    /// The mean token cost of the days that had one; nil when none did, so
+    /// no line is drawn through nothing.
+    static func average(_ days: [LedgerWeek.Column]) -> Double? {
+        let priced = days.filter { $0.anyTokenCost && $0.tokenCost > 0 }.map(\.tokenCost)
+        guard !priced.isEmpty else { return nil }
+        return priced.reduce(0, +) / Double(priced.count)
+    }
+
+    /// The most expensive day, nil when no day had a price.
+    static func busiest(_ days: [LedgerWeek.Column]) -> LedgerWeek.Column? {
+        days.filter { $0.anyTokenCost && $0.tokenCost > 0 }.max { $0.tokenCost < $1.tokenCost }
+    }
+
+    /// An axis tick or a figure in dollars at the chart's precision.
+    static func axis(_ value: Double) -> String {
+        if value >= 1000 { return String(format: "$%.1fk", value / 1000) }
+        if value >= 100 { return String(format: "$%.0f", value) }
+        return LedgerWeek.usd(value)
+    }
+}
