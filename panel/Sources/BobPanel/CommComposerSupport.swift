@@ -291,9 +291,18 @@ struct CommWorkingRow: View {
             let t = context.date.timeIntervalSince(since)
             HStack(spacing: 10) {
                 rain(t)
-                Text("\(Self.verb(at: t))\(Self.dots(at: t))")
+                // The word's room is always word + "...": the dots fill it
+                // in place, so the clock beside it never moves as they count.
+                Text("\(Self.verb(at: t))...")
                     .font(Theme.mono(11))
-                    .foregroundStyle(CommChatLook.cyber.opacity(0.9))
+                    .hidden()
+                    .overlay(alignment: .leading) {
+                        Text("\(Self.verb(at: t))\(Self.dots(at: t))")
+                            .font(Theme.mono(11))
+                            .foregroundStyle(CommChatLook.cyber.opacity(0.9))
+                            .fixedSize()
+                    }
+                    .accessibilityHidden(true)
                 Text(Self.clock(t))
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.faint)
