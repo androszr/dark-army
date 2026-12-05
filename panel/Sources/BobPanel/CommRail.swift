@@ -106,7 +106,7 @@ struct CommRail: View {
     private var chips: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
-                Button { send(chip.question) } label: {
+                Button { press(chip.question) } label: {
                     Text(chip.label.uppercased())
                         .font(Theme.mono(10, weight: .semibold))
                         .tracking(0.8)
@@ -116,8 +116,9 @@ struct CommRail: View {
                         .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                .disabled(!CommRules.canAsk(status: status) || working)
-                .accessibilityLabel(chip.question)
+                .disabled(!CommRules.canAsk(status: status)
+                          || (working && !CommRules.isKey(chip.question)))
+                .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
                 .clickable()
             }
         }
@@ -167,6 +168,17 @@ struct CommRail: View {
 
     /// Type one line into the mission session; the daemon's refusal is
     /// drawn verbatim under the composer.
+    /// A chip: Stop is the Escape key, every other chip a line.
+    private func press(_ question: String) {
+        guard CommRules.isKey(question) else { send(question); return }
+        let sid = tabChoice.session(in: mission)
+        guard !sid.isEmpty else { return }
+        Task { @MainActor in
+            let result = await client.terminalBytes(session: sid, data: Data(question.utf8))
+            if !result.ok { note = result.detail }
+        }
+    }
+
     private func send(_ text: String) {
         let line = CommRules.line(from: text)
         // The tab Comm's column is showing: main, or an extra terminal.

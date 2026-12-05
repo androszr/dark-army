@@ -641,7 +641,7 @@ struct MissionChatPane: View {
 
     private func chipRow(wrap: Bool) -> some View {
         let chips = ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
-            Button { send(chip.question) } label: {
+            Button { press(chip.question) } label: {
                 Text(chip.label)
                     .font(Theme.prose(11, weight: .medium))
                     .foregroundStyle(Theme.accent)
@@ -654,7 +654,7 @@ struct MissionChatPane: View {
             .disabled(!canAsk)
             .opacity(canAsk ? 1 : 0.45)
             .clickable(canAsk)
-            .accessibilityLabel(chip.question)
+            .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
         }
         return Group {
             if wrap {
@@ -733,6 +733,16 @@ struct MissionChatPane: View {
 
     private var sendable: Bool {
         canAsk && !CommRules.line(from: draft).isEmpty
+    }
+
+    /// A chip: Stop is the Escape key, every other chip a line.
+    private func press(_ question: String) {
+        guard CommRules.isKey(question) else { send(question); return }
+        guard canAsk, !session.isEmpty else { return }
+        let sid = session
+        Task { @MainActor in
+            _ = await client.terminalBytes(session: sid, data: Data(question.utf8))
+        }
     }
 
     /// One line through the text route; the words show at once as a bubble

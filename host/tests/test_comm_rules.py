@@ -44,8 +44,8 @@ def test_the_panel_and_phone_share_one_rule():
         assert "static func status(" in region
         assert "static func canAsk(status: String) -> Bool" in region
         assert "static func showsEnd(status: String) -> Bool" in region
-        assert "What is everyone working on?" in region
-        assert "Any pitfalls?" in region
+        assert '(label: "Clear", question: "/clear")' in region
+        assert "static func isKey(_ question: String) -> Bool" in region
     assert panel == phone, (
         "ios/BobPhone/CommRules.swift has drifted from the panel's copy — "
         "mirror the edit onto the other side; never re-baseline one side.")
@@ -194,13 +194,19 @@ def test_the_four_chips(probe):
     out = probe({"mode": "status", "available": True, "alive": True,
                  "exited": False, "sessionId": "s", "rowState": ""})
     chips = out["chips"]
-    assert len(chips) == 4
-    assert [c[1] for c in chips][0] == "What is everyone working on?"
-    assert "What's the timeline?" in [c[1] for c in chips]
-    assert "Any pitfalls?" in [c[1] for c in chips]
-    assert any(c[1].startswith("Find a card") for c in chips)
+    assert [c[0] for c in chips] == ["Clear", "Stop", "Needs me", "Continue"]
+    assert chips[0][1] == "/clear"
+    assert chips[1][1] == "\x1b"   # Stop is the Escape key, not a line
     for label, question in chips:
-        assert label.strip() and question.strip()
+        assert label.strip() and question
+
+
+def test_only_stop_is_a_key():
+    # `isKey` routes Stop through raw bytes; every other chip is a line.
+    for path in (PANEL_FILE, PHONE_FILE):
+        text = path.read_text(encoding="utf-8")
+        assert 'static let stopKey = "\\u{1b}"' in text
+        assert "question == stopKey" in text
 
 
 @pytest.mark.parametrize("sid,by,mission,expected", [
@@ -352,7 +358,12 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     assert "PhoneActions.missionOpen" in code
     assert "PhoneActions.missionEnd" in code
     assert "PhoneActions.terminalInput" in code
-    assert '"text": line' in code and '"bytes"' not in code
+    assert '"text": line' in code
+    # Raw bytes only for Stop's Escape key, behind `isKey`: no typed line
+    # ever takes the keystroke route.
+    assert code.count('"bytes"') == 1
+    press = code[code.index("private func press("):code.index("private func send(")]
+    assert '"bytes"' in press and "CommRules.isKey(question) else { send(question)" in press
     # The chat talks to the tab showing: main, or an extra terminal tab.
     assert "extraTab?.sessionId ?? mission.sessionId" in code
     assert "CommChatView(client: client, session: activeSessionId" in code

@@ -363,7 +363,7 @@ struct CommView: View {
             } else {
                 CommChatView(client: client, session: activeSessionId,
                              selected: selected, status: status,
-                             echoes: shownEchoes, onChip: { send($0) })
+                             echoes: shownEchoes, onChip: { press($0) })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             }
@@ -558,6 +558,22 @@ struct CommView: View {
         Task { @MainActor in
             let result = await client.post(action: PhoneActions.missionOpen)
             opening = false
+            if !result.ok { note = result.detail }
+        }
+    }
+
+    /// A chip: Stop is the Escape key, sent as a keystroke with no bubble;
+    /// every other chip is Send with the chip's question as the line.
+    private func press(_ question: String) {
+        guard CommRules.isKey(question) else { send(question); return }
+        let sid = activeSessionId
+        guard !sid.isEmpty, CommRules.canAsk(status: status) else { return }
+        Haptics.light()
+        Task { @MainActor in
+            let result = await client.post(
+                action: PhoneActions.terminalInput,
+                fields: ["session_id": sid,
+                         "bytes": Data(question.utf8).base64EncodedString()])
             if !result.ok { note = result.detail }
         }
     }
