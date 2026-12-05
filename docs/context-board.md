@@ -94,6 +94,44 @@ refinement's own is still closing. `start_when_planned_supported` on
 **absent** rather than 400ing inside `_board_named_fields`). Not spelled
 `auto_start`: `board_autostart` is the queue drain's own switch.
 
+**Goals and autopilot** (5 Dec 2026,
+`plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
+(v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**
+as its plan (`goals/<date>-<slug>/charter.md`, git-ignored; the add-card
+handler refuses a goal without one, or one whose answer block fails
+`goals.check_charter`). START opens its pilot (`dispatch.start_prompt` →
+`goals.pilot_prompt`, `/autopilot <charter>`); the goal card **holds no
+place** (`board_queue.holds` releases kind `goal`). Every card the pilot
+files carries `goal_id` (v35, written by `create` alone from the filing
+session's own bound goal in the same root, `_pilot_goal_id`, and only when
+the request carries the channel's own inbound `secret`; never `_WRITABLE`,
+never an API field) and starts with `goals.child_preamble` above the implement handoff.
+The reconcile's `_decide_goal_starts` (executor, after the queue's
+decision) names at most **one card per running goal** — goal card In
+progress, `board_dispatch` and `board_autostart` on, the charter fit
+(`_goal_allows`: read root-contained, non-blocking, regular file only; an
+unfit one **fails closed**), deadline not passed, under
+`goals.MAX_GOAL_CARDS`, the five-hour window (`limits.pick_live` over
+Claude rows) under the charter's share with an unknown reading holding (a
+passed reset reads 0%), and no card of the goal In progress, preparing its
+worktree, queued, `run_active` or `goals.awaiting_merge` — the first
+planned Backlog card in the goal's root, in board order, whose
+prerequisites are met. `_flush_goal_starts` (loop,
+after `_flush_queue_dispatches`) calls `dispatch_card` and nothing else,
+`_auto_start_after_refine`'s rule, after re-running `_goal_allows`: every
+gate runs, a lasting refusal lands as `dispatch_error`, and a goal card the
+slot gate queued is taken back out of the plain queue (whose drain knows no
+goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
+pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
+gains a `dispatch_error` or its run ends short of Done; the first pass
+after a restart only remembers. An older build reads a goal card as a build
+card (accepted: a downgrade's START on it would implement the charter). Pause is
+dragging the goal card out of In progress; START resumes. **Autopilot never
+merges**: each card waits for the person's MERGE before the next starts,
+since the next would otherwise start from a main without it. Both clients
+draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
+absent where empty. Pinned by `host/tests/test_goals.py`.
+
 **Several Prep cards may be refined by one press** (25 Sep 2026):
 `board_refine_batch` (on both phone tuples behind `refine_batch_supported`;
 the phone's Prep select mode is `docs/phone-contract.md`'s) → `refine_cards` runs every Refine

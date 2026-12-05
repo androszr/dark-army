@@ -951,6 +951,21 @@ struct BoardCardView: View {
             // daemon's two sentences, verbatim, each drawn only where it sent
             // one. Secondary ink for the queued line's reason: a link is a
             // fact about order, not an error.
+            // Autopilot: the goal card's progress line and the AUTO mark on
+            // the cards its pilot filed — the daemon's words, verbatim, each
+            // only where it sent one (`goals.py`).
+            if !card.goalLine.isEmpty {
+                Text(card.goalLine)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !card.goalMark.isEmpty {
+                Text(card.goalMark)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .lineLimit(1)
+            }
             if !card.dependencyLine.isEmpty {
                 Text(card.dependencyLine)
                     .font(.system(size: 10))

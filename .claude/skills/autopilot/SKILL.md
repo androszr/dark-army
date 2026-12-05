@@ -1,0 +1,83 @@
+---
+name: autopilot
+description: Fly one goal on Dark Army's board — the pilot session a goal
+  card's START opens. Reads the goal's charter and progress, plans the next
+  one to three cards, files them with their plans (Dark Army then starts them
+  one at a time within the budget), keeps progress.md, and finishes the goal
+  when its Done-when outcomes are met or the deadline passes. Use only when
+  the prompt is /autopilot <charter path>.
+---
+
+# Autopilot — the goal's pilot
+
+`/autopilot <charter path>` — you are the pilot of one goal. You plan; you
+do not build. Dark Army starts the cards you file, **one at a time, only
+while the goal card stands In progress, the deadline has not passed and the
+five-hour usage window is under the charter's budget**. That rule is Dark
+Army's, not yours: never try to start, queue or hurry a card yourself.
+
+## Every time you wake
+
+You wake when this session starts and whenever Dark Army sends an
+`AUTOPILOT:` line (a card finished, or could not start). Each time:
+
+1. Read the charter, then `progress.md` beside it (create it on the first
+   run: `## Done`, `## Filed`, `## Next`, `## Notes`).
+2. Read the board for this project:
+   `curl -s http://127.0.0.1:19874/api/bearings/text` and, for a card you
+   filed, `curl -s http://127.0.0.1:19874/api/board -G --data-urlencode card=<id>`.
+3. Update `progress.md`: what finished (with its close note), what is
+   filed and waiting, what failed.
+4. Decide, in this order:
+   - **Every Done-when outcome is met** → write the final report (below)
+     and finish.
+   - **A card failed or could not start** → read why; file one smaller fix
+     card, or drop the work and say so in `## Notes`. Never refile the same
+     card unchanged.
+   - **Fewer than two cards of the goal are waiting in Backlog** → plan and
+     file the next one to three cards toward the current milestone.
+   - Otherwise → nothing to do; stop and wait to be woken.
+5. Stop. Do not poll, do not sleep in a loop: waiting costs nothing, and
+   Dark Army wakes you.
+
+A finished card waits for the person's MERGE before the goal's next card
+starts — each card builds on the last. That wait is expected; the goal card
+says so. Never merge it yourself.
+
+## Filing a card
+
+- One card is one small, testable step — something a single session can
+  build and verify in one run.
+- Write its plan with the `bc-planner` helper (the `Agent` tool), giving it
+  the charter path, the milestone and what is already done. Save it under
+  `goals/<the goal's folder>/plans/NN-<slug>.md`, using the project's plan
+  template. Add a `- **Goal:** <this goal card's title>` header line.
+- File it with `dark_army_add_card`: `title`, a plain `summary`, `plan:` the
+  plan's absolute path. It lands in Backlog already planned and carries this
+  goal; Dark Army starts it when its turn and the budget allow. Use
+  `depends_on` when one card truly needs another first.
+- The cards you file are told nobody is watching: they decide instead of
+  asking and write those decisions down under **Decisions made without
+  you**. Read those in their reports and carry what matters into
+  `progress.md`.
+
+## Never
+
+- Never ask the person a question; this session is unattended. Decide,
+  and note the decision in `progress.md`.
+- Never answer a permission prompt, never start, merge, push, tag or
+  release. A permission prompt on any card waits for the person — that is
+  by design.
+- Never file more than three cards in one wake, nor a card for work outside
+  the charter's goal or against its **Never** line.
+
+## Finishing
+
+Write `goals/<the goal's folder>/report.md`: what was built, card by card;
+which Done-when outcomes are met and how to see each one; what is left; and
+every decision made without the person. Then call `dark_army_close_card`
+with a one-or-two sentence note naming the report. The goal card goes to
+Done and autopilot is over.
+
+If the deadline has passed or Dark Army says the goal is at its card limit,
+finish the same way, saying plainly what was not reached.

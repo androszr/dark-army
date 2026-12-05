@@ -725,7 +725,7 @@ def test_board_says_promote_supported():
 
 def test_card_tool_kind_is_optional_enum():
     props = cs.CARD_TOOL["inputSchema"]["properties"]
-    assert props["kind"]["enum"] == ["buildidea", "ship", "scout"]
+    assert props["kind"]["enum"] == ["buildidea", "ship", "scout", "goal"]
     assert "kind" not in cs.CARD_TOOL["inputSchema"]["required"]
 
 

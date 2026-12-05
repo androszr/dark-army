@@ -123,11 +123,16 @@ def holds(card: Optional[Mapping],
     while the band's RUN/DONE split reads `run_active()`, the sibling above.
     Delegates to it so the shared releases exist once: two implementations of
     the same release is the drift the module's docstrings already warn about.
-    The one term added here is `manual_steps` — a card flagged for a
-    hand-check holds nothing, whatever its session is still doing.
+    The terms added here are `manual_steps` — a card flagged for a
+    hand-check holds nothing, whatever its session is still doing — and a
+    goal card, whose pilot only plans (`goals.py`).
     """
     return (run_active(card, active_sessions)
-            and not str((card or {}).get("manual_steps") or "").strip())
+            and not str((card or {}).get("manual_steps") or "").strip()
+            # A goal's pilot plans and files cards and waits for them; it
+            # edits nothing they edit. Holding a place would wedge a project
+            # at a limit of 1 behind its own goal (`goals.py`).
+            and str((card or {}).get("kind") or "") != "goal")
 
 
 #: The session states that mean *this turn is not over*. A session Dark Army loses

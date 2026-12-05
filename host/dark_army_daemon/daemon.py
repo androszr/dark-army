@@ -1374,6 +1374,9 @@ CHANNEL_MESSAGE_TYPES = (
     # verbs; it binds a card the person already chose and starts nothing
     # (`BoardVerbsMixin.advance_batch_by_session`).
     "board_next_request",
+    # Mission Control making a new project. Answered like the board verbs;
+    # only Mission Control may ask (`BoardVerbsMixin.create_project`).
+    "project_create_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1550,6 +1553,12 @@ class DaemonObserver(Protocol):
     # must cost nothing to leave it unimplemented. `_observers_implementing`
     # is therefore also the published "can this Mac honour it at all".
     def on_preference_request(self, key: str, value) -> None: ...
+    # Asked to install the agent pack into a project Mission Control has just
+    # made (`BoardVerbsMixin.create_project`): the new root and a profile id.
+    # A *request*, like `on_preference_request` and for the same reason — the
+    # pack ledger is the menu-bar app's file — and optional, so
+    # `_observers_implementing` is the "can this Mac install it" answer.
+    def on_pack_request(self, root: str, profile: str) -> None: ...
     # Asked to start one Rebuild & restart — the phone's Menu tile or an
     # agent's next-step button, handed over by `BobDaemon.request_rebuild`.
     # No argument: the verb is a fixed one. The menu-bar app owns the one
@@ -2248,6 +2257,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         # removes the drain entirely while the *gate* keeps working: cards
         # still queue, order is still kept, and a press still starts one.
         self.board_autostart_enabled: bool = True
+        # Where Mission Control's `dark_army_create_project` makes a new
+        # project: the person's `projects_folder` preference, fed by the
+        # menu-bar app at startup; empty means "the parent folder holding the
+        # most enrolled projects" (`new_project.resolve_projects_folder`).
+        self.projects_folder_override: str = ""
         # How many agents may work at once in one project — the whole waiting
         # rule. Written by the AppKit thread through `set_board_parallel`,
         # which clamps, and read on the executor at the gate and at the drain.
@@ -3111,7 +3125,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                         "board_manual_request",
                         "board_answer_request",
                         "knowledge_read_request", "knowledge_write_request",
-                        "board_start_ask_request", "board_next_request"):
+                        "board_start_ask_request", "board_next_request",
+                        "project_create_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3167,6 +3182,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             return await self._handle_board_start_ask_request(msg)
         if msg.get("type") == "board_next_request":
             return await self._handle_board_next_request(msg)
+        if msg.get("type") == "project_create_request":
+            return await self._handle_project_create_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -3362,7 +3379,20 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         parked = ""
         quiet = False
 
-        if event == "add":
+        from . import limit_resume
+        if (event == "add" and hook in PARKED_CARD_HOOKS
+                and limit_resume.is_limit_card(
+                    self._active_notifications.get(session_id))):
+            # A usage-limit card outranks the idle Notification (and any
+            # Stop) that follows it. Claude Code fires `idle_prompt` 60s after
+            # the StopFailure; letting it replace — or, through the quiet
+            # rungs, drop — the limit card told `LimitResumePolicy` the
+            # episode was over, so most limited sessions were never carried
+            # on when the window reset. Only a typed prompt (`dismiss`), a
+            # tool call's own clearing or the policy's `continue` ends it.
+            logger.info("Keeping the usage-limit card for %s over its %s",
+                        session_id[:12], hook)
+        elif event == "add":
             # Enrich with the Claude session name (ai-title) so the card shows
             # WHICH session is asking. Cached, mtime-invalidated.
             msg["session_title"] = self._session_title(
@@ -11950,6 +11980,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             await self._flush_queue_dispatches()
         except Exception:
             logger.debug("queue drain failed", exc_info=True)
+        # Autopilot's starts and pilot wakes (`goals.py`), straight after the
+        # queue's drain and for its reason: they open windows too.
+        try:
+            await self._flush_goal_starts()
+        except Exception:
+            logger.debug("autopilot flush failed", exc_info=True)
         # The compacts the snapshot decided on, before the alerts it decided on:
         # a push that fails re-arms the banner, and the session should hear
         # about that on the next tick rather than after a banner it was

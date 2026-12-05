@@ -2158,6 +2158,18 @@ struct PhoneBoardCard: View {
                     .font(Theme.mono(11))
                     .foregroundStyle(card.isBatchWaiting ? Theme.faint : Theme.phosphor)
             }
+            // Autopilot: the goal's progress line and the AUTO mark, the
+            // Mac's words, verbatim, each only where the Mac sent one.
+            if !card.goalLine.isEmpty {
+                Text(card.goalLine)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.accent)
+            }
+            if !card.goalMark.isEmpty {
+                Text(card.goalMark)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.accent)
+            }
             // What this card waits on and what it unblocks — the Mac's two
             // sentences, verbatim, each only where the Mac sent one.
             if !card.dependencyLine.isEmpty {
@@ -2259,6 +2271,8 @@ struct PhoneBoardCard: View {
             parts.append(card.queueReason.isEmpty ? "queued" : card.queueReason)
         }
         if !card.batchLine.isEmpty { parts.append(card.batchLine) }
+        if !card.goalLine.isEmpty { parts.append(card.goalLine) }
+        if !card.goalMark.isEmpty { parts.append(card.goalMark) }
         if !card.dependencyLine.isEmpty { parts.append(card.dependencyLine) }
         if !card.dependentsLine.isEmpty { parts.append(card.dependentsLine) }
         if !card.dispatchError.isEmpty { parts.append(card.dispatchError) }

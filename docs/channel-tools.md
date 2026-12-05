@@ -193,6 +193,23 @@ they did not have:
   the port gains an entry somebody dismisses. Pinned by
   `host/tests/test_start_ask.py` and `test_phone_inbox.py`.
 
+- `dark_army_create_project` — **Mission Control makes a new project**
+  (5 Dec 2026, `plans/2026-12-05-autopilot-goals.md`, card 1). Claude
+  only; `BoardVerbsMixin.create_project` refuses every caller but the
+  Mission Control session, exactly as `ask_start` does. The wire carries a
+  **name, never a path**: `new_project.make_folder` creates it directly
+  inside `projects_folder()` — the `projects_folder` preference, else the
+  parent folder holding the most enrolled roots — refusing a non-slug
+  name, an existing path, and a projects folder that is `/` or the home
+  folder. Then `enrollment.enroll` (git + first commit), the purpose as
+  the `purpose` knowledge note, and the pack through the optional
+  observer `on_pack_request` → the menu-bar app's `_install_agent_pack`
+  with `respawn=False` (opens no window, raises no alert), which re-checks
+  profile and enrolment. Starts no session, files no card. On
+  `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal
+  tuple as `project_create_request`. Pinned by
+  `host/tests/test_create_project.py`.
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on
@@ -215,11 +232,11 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same ten verbs, spelled for a session born before the rename:
+The same eleven verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
-- legacy `bob_request_start`, `bob_next_card`.
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the
