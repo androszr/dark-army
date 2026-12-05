@@ -293,6 +293,52 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "project, ~/.dark-army and your scratch folder)"
     )
 
+    # Mission Control's brief rides `--agents` once, at spawn, and nothing
+    # re-reads it: a terminal opened before the brief changed keeps answering
+    # from the old one across /clear and /compact (5 Dec 2026 - a brief that
+    # gained the after-work Next question never reached a Mission Control
+    # started five days earlier). So when the standing session restarts its
+    # context - any SessionStart but the first - the brief as it stands on
+    # disk is printed into it. Matched by the CLI's own `agent_type` (the
+    # `--agent` name, `mission.AGENT_NAME`), found by walking up from the
+    # hook's cwd (Mission Control may have cd'd into host/), never into or
+    # past the home folder, and capped at `mission.MAX_BRIEF_BYTES`.
+    MISSION_AGENT = "mission-control"
+    MISSION_BRIEF_RELPATH = os.path.join("docs", "mission-control-brief.md")
+    MISSION_BRIEF_MAX_BYTES = 32768
+    MISSION_BRIEF_LEAD = (
+        "Dark Army's Mission Control brief, as it stands on disk now. Where "
+        "it differs from the brief this terminal was started with, this one "
+        "wins - the older brief predates an edit that never reached you:"
+    )
+
+
+    def _mission_brief(hook):
+        """The current brief, led by MISSION_BRIEF_LEAD, for a Mission
+        Control session restarting its context; '' otherwise. Never raises."""
+        try:
+            if str(_get(hook, "agent_type", "agentType") or "") != MISSION_AGENT:
+                return ""
+            if str(_get(hook, "source", default="") or "") == "startup":
+                return ""
+            home = os.path.realpath(os.path.expanduser("~"))
+            here = os.path.realpath(str(_get(hook, "cwd", default="") or ""))
+            for _ in range(8):
+                if not here or here == home or here == os.path.dirname(here):
+                    return ""
+                path = os.path.join(here, MISSION_BRIEF_RELPATH)
+                if os.path.isfile(path):
+                    with open(path, "rb") as f:
+                        raw = f.read(MISSION_BRIEF_MAX_BYTES + 1)
+                    if not raw.strip() or len(raw) > MISSION_BRIEF_MAX_BYTES:
+                        return ""
+                    return (MISSION_BRIEF_LEAD + "\\n\\n"
+                            + raw.decode("utf-8", "replace"))
+                here = os.path.dirname(here)
+        except (OSError, ValueError, TypeError):
+            return ""
+        return ""
+
 
     def _search_scope_hint():
         """SEARCH_SCOPE_HINT with the folders from the search-scope file, one
@@ -1363,6 +1409,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             print(NEXT_STEP_HINT)
             # SEARCH_SCOPE_HINT, read fresh from the search-scope file.
             print(_search_scope_hint())
+            brief = _mission_brief(hook)
+            if brief:
+                print(brief)
 
 
     if __name__ == "__main__":
