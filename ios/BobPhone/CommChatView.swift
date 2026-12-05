@@ -218,7 +218,7 @@ struct CommChatView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!CommRules.canAsk(status: status))
-                    .accessibilityLabel(chip.question)
+                    .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
                 }
             }
         }

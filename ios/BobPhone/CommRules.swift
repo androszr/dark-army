@@ -6,15 +6,25 @@ import Foundation
 // line down (`panel/Sources/BobPanel/CommRules.swift`, `host/tests/test_comm_rules.py`):
 // edit both copies together, never one.
 enum CommRules {
-    /// The four quick questions. `label` is the chip; `question` is the line
-    /// typed into Mission Control, verbatim, when the chip is pressed.
+    /// Escape, the key that stops a turn in the terminal.
+    static let stopKey = "\u{1b}"
+
+    /// The four shortcuts under the field. `label` is the chip; `question`
+    /// is the line typed into the terminal, verbatim, when the chip is
+    /// pressed — or, for Stop, the key (`isKey`), sent as a keystroke with
+    /// no Enter and no bubble.
     static let chips: [(label: String, question: String)] = [
-        (label: "Everyone", question: "What is everyone working on?"),
-        (label: "Find a card",
-         question: "Find a card: list every card that is not done, with its column and who has it."),
-        (label: "Timeline", question: "What's the timeline?"),
-        (label: "Pitfalls", question: "Any pitfalls?"),
+        (label: "Clear", question: "/clear"),
+        (label: "Stop", question: stopKey),
+        (label: "Needs me", question: "What needs me right now?"),
+        (label: "Continue", question: "Continue where you left off."),
     ]
+
+    /// Whether a chip is a keystroke rather than a line: it goes out as raw
+    /// bytes, and it may be pressed while the terminal is working.
+    static func isKey(_ question: String) -> Bool {
+        question == stopKey
+    }
 
     /// The daemon's `TERMINAL_MAX_INPUT_CHARS`, restated: a longer line is
     /// refused there in words, so it is clamped here first.
