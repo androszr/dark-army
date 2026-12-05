@@ -137,7 +137,8 @@ def allowed_tools(root) -> tuple:
     `Read(//Users/…/**)` is the spelling the CLI itself writes into
     `settings.json`), `Read` of the one scratch file, `Read` of Dark Army's
     own logs (`LOG_DIR`, `EVENT_LOG` — one file, never the state folder),
-    and `curl -s` at the
+    `Read` of the attachments folder (photos sent from the phone's Comm
+    tab), and `curl -s` at the
     loopback API. Never a bare `Read` — that would pre-approve
     `~/.dark-army/api-token` (the loopback door's session token) and every
     other user-readable file — and
@@ -156,6 +157,9 @@ def allowed_tools(root) -> tuple:
         f"Read(//{STATE_SCRATCH_RESOLVED.lstrip('/')})",
         f"Read(//{LOG_DIR.lstrip('/')}/**)",
         f"Read(//{EVENT_LOG.lstrip('/')})",
+        # The photos a person attached from the phone's Comm tab — only
+        # the attachments folder, never the state folder around it.
+        f"Read(//{str(paths.ATTACHMENTS_DIR).lstrip('/')}/**)",
         CURL_RULE,
     )
 

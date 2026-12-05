@@ -45,6 +45,62 @@ struct UsageView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
+            if usage.isEmpty {
+                CommentLine(text: "no usage reading yet")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
+            if let pace = UsageWords.pace(usage) {
+                Text(pace)
+                    .font(Theme.prose(15))
+                    .foregroundStyle(Theme.phosphor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.card,
+                                in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
+            ForEach(groups, id: \.provider) { group in
+                // A heading per provider only once there is more than one:
+                // a sheet of Claude's windows alone reads as Claude's own.
+                if groups.count > 1 {
+                    PhoneSectionHeader(
+                        title: PhoneProviderMark.displayName(group.provider),
+                        provider: group.provider)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Theme.bg)
+                }
+                let split = UsageWords.split(group.bars)
+                if !split.session.isEmpty {
+                    UsageCard(bars: split.session)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Theme.bg)
+                }
+                if !split.weekly.isEmpty {
+                    Text("Weekly limits")
+                        .font(Theme.prose(15))
+                        .foregroundStyle(Theme.dim)
+                        .padding(.horizontal, 30)
+                        .padding(.top, 14)
+                        .padding(.bottom, 2)
+                        .accessibilityAddTraits(.isHeader)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Theme.bg)
+                    UsageCard(bars: split.weekly)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Theme.bg)
+                }
+            }
             if let client, client.snapshot.board.agentReportSupported {
                 NavigationLink {
                     PhoneAgentReport(client: client)
@@ -78,26 +134,6 @@ struct UsageView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
-            }
-            if usage.isEmpty {
-                CommentLine(text: "no usage reading yet")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            ForEach(groups, id: \.provider) { group in
-                PhoneSectionHeader(
-                    title: PhoneProviderMark.displayName(group.provider),
-                    provider: group.provider)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-                ForEach(group.bars, id: \.id) { bar in
-                    UsageWindowRow(bar: bar)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Theme.bg)
-                }
             }
             ForEach(attribution.spenderGroups) { group in
                 PhoneSectionHeader(title: group.heading, provider: group.provider)
@@ -175,13 +211,13 @@ struct UsageView: View {
     }
 }
 
+/// One budget window the way Claude's own usage page draws it: the window
+/// in words and when it resets on the left, "34% used" on the right, a
+/// thick rounded meter underneath.
 private struct UsageWindowRow: View {
     let bar: UsageBar
 
-    private var tint: Color {
-        guard let percent = bar.percent, !bar.stale else { return Theme.faint }
-        return percent >= 90 ? .red : percent >= 75 ? .orange : Theme.phosphor
-    }
+    private var tint: Color { UsageWords.tint(bar) }
 
     private var critical: Bool {
         guard let percent = bar.percent, !bar.stale else { return false }
@@ -191,38 +227,40 @@ private struct UsageWindowRow: View {
     /// One line rather than four fragments: the window, its figure and when it
     /// resets are one fact about one budget.
     private var spoken: String {
-        var parts = [UsageChipText.label(kind: bar.kind,
-                                         shortLabel: bar.shortLabel,
-                                         title: bar.title)]
+        var parts = [UsageWords.title(bar)]
         if let percent = bar.percent, !bar.stale {
-            parts.append("\(Int(percent)) percent")
+            parts.append("\(Int(percent)) percent used")
         } else {
             parts.append("no reading")
         }
-        if resetLabel != "—" { parts.append("resets \(resetLabel)") }
+        parts.append(resetLabel)
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(UsageChipText.label(kind: bar.kind,
-                                     shortLabel: bar.shortLabel,
-                                     title: bar.title))
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.faint)
-            Text(UsageChipText.figure(percent: bar.percent, stale: bar.stale))
-                .font(Theme.mono(16, weight: critical ? .semibold : .regular))
-                .foregroundStyle(tint)
-                .monospacedDigit()
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(UsageWords.title(bar))
+                    .font(Theme.prose(17))
+                    .foregroundStyle(Theme.phosphor)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Text(UsageWords.used(bar))
+                    .font(Theme.prose(15, weight: critical ? .semibold : .regular))
+                    .foregroundStyle(critical ? tint : Theme.dim)
+                    .monospacedDigit()
+            }
             meter
-                .frame(height: 3)
-            Text(resetLabel)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .monospacedDigit()
+                .frame(height: 8)
+            if !resetLabel.isEmpty {
+                Text(resetLabel)
+                    .font(Theme.prose(13))
+                    .foregroundStyle(Theme.dim)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
@@ -233,37 +271,176 @@ private struct UsageWindowRow: View {
         Group {
             if let percent = bar.percent, !bar.stale {
                 ZStack(alignment: .leading) {
-                    Rectangle().fill(Theme.hair)
-                    Rectangle().fill(tint)
+                    Capsule().fill(Theme.hair)
+                    Capsule().fill(tint)
                         .frame(maxWidth: .infinity)
-                        .scaleEffect(x: min(percent, 100) / 100, y: 1, anchor: .leading)
+                        .scaleEffect(x: max(0.02, min(percent, 100) / 100), y: 1,
+                                     anchor: .leading)
                 }
-                .clipped()
+                .clipShape(Capsule())
             } else {
-                Rectangle().fill(Theme.hair)
+                Capsule().fill(Theme.hair)
             }
         }
         // A drawn bar of the figure spoken above it. Decoration, twice over.
         .accessibilityHidden(true)
     }
 
-    /// "resets 06:00 · read 16 h ago". The age is appended rather than given a
-    /// line of its own: it qualifies the figure above it, and a row that grows
-    /// a fifth line only sometimes is a row whose height jumps as the network
-    /// comes and goes.
+    /// "Resets in 2 h 14 min · read 16 h ago". The age is appended rather
+    /// than given a line of its own: it qualifies the figure, and a row that
+    /// grows a line only sometimes is a row whose height jumps.
     private var resetLabel: String {
-        var text = "—"
+        var parts: [String] = []
         if let at = bar.resetsAt, !bar.stale {
-            let date = Date(timeIntervalSince1970: at)
-            let formatter = DateFormatter()
-            formatter.dateFormat = Calendar.current.isDateInToday(date)
-                ? "HH:mm" : "d MMM HH:mm"
-            text = formatter.string(from: date)
+            parts.append(UsageWords.resets(at: at))
         }
         if let note = UsageChipText.ageNote(asOf: bar.asOf, source: bar.source) {
-            text += " · \(note)"
+            parts.append(note)
         }
-        return text
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// One rounded card of windows, hairlines between them — Claude's grouping.
+private struct UsageCard: View {
+    let bars: [UsageBar]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(bars.enumerated()), id: \.element.id) { index, bar in
+                if index > 0 {
+                    Rectangle().fill(Theme.hair).frame(height: 1)
+                        .accessibilityHidden(true)
+                }
+                UsageWindowRow(bar: bar)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 4)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+}
+
+/// The words and the one figure the usage sheet and the top bar's ring draw.
+/// Plain words for a window ("Current session", "All models", "Fable only"), never
+/// the chip shorthand, which stays `UsageChipText`'s and the panel's.
+enum UsageWords {
+    static func title(_ bar: UsageBar) -> String {
+        switch bar.kind {
+        case "session": return "Current session"
+        case "weekly_all": return "All models"
+        case "weekly_scoped":
+            return "\(UsageChipText.modelSuffix(title: bar.title)) only"
+        case "grok_weekly": return "All models"
+        default:
+            if !bar.title.isEmpty { return bar.title }
+            return bar.shortLabel.isEmpty ? "Window" : bar.shortLabel
+        }
+    }
+
+    static func used(_ bar: UsageBar) -> String {
+        guard let percent = bar.percent, !bar.stale else { return "–" }
+        return "\(Int(percent))% used"
+    }
+
+    /// "Resets at 18:20" today, "Resets Sun 01:00" beyond it — Claude's words.
+    static func resets(at: Double, now: Double = Date().timeIntervalSince1970) -> String {
+        if at <= now { return "Resets now" }
+        let date = Date(timeIntervalSince1970: at)
+        let formatter = DateFormatter()
+        if Calendar.current.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now)) {
+            formatter.dateFormat = "HH:mm"
+            return "Resets at " + formatter.string(from: date)
+        }
+        formatter.dateFormat = "EEE HH:mm"
+        return "Resets " + formatter.string(from: date)
+    }
+
+    /// The short windows first (the five-hour session), every other window
+    /// under "Weekly limits". `group` where the Mac files one, else the kind.
+    static func split(_ bars: [UsageBar]) -> (session: [UsageBar], weekly: [UsageBar]) {
+        let isSession: (UsageBar) -> Bool = { $0.group == "session" || $0.kind == "session" }
+        return (bars.filter(isSession), bars.filter { !isSession($0) })
+    }
+
+    /// How long a window runs, for the pace: five hours for a session, a
+    /// week for everything else.
+    static func length(_ bar: UsageBar) -> Double {
+        split([bar]).session.isEmpty ? 7 * 86400 : 5 * 3600
+    }
+
+    /// One sentence on the pace, Claude's "On track…": the week's all-models
+    /// window where there is one (else the window closest to its limit),
+    /// its share used against the share of the window gone. Nil without a
+    /// live figure and a reset time.
+    static func pace(_ bars: [UsageBar], now: Double = Date().timeIntervalSince1970) -> String? {
+        let live = bars.filter { $0.percent != nil && $0.resetsAt != nil && !$0.stale }
+        guard let bar = live.first(where: { $0.kind == "weekly_all" }) ?? headline(live),
+              let percent = bar.percent, let at = bar.resetsAt, at > now else { return nil }
+        let reset = resetName(at: at, now: now)
+        if percent >= 100 { return "Limit reached. It frees up at \(reset)." }
+        let total = length(bar)
+        let gone = total - (at - now)
+        guard gone > total * 0.05 else {
+            return "Early in the window: \(Int(percent))% used so far."
+        }
+        let projected = percent * total / gone
+        if projected < 85 { return "On track. You should reach \(reset) with room to spare." }
+        if projected < 100 { return "Tight. At this pace you reach \(reset) close to the limit." }
+        return "Ahead of pace. At this pace you run out before \(reset)."
+    }
+
+    /// "today's reset", "tomorrow's reset", "Sunday's reset".
+    static func resetName(at: Double, now: Double) -> String {
+        let calendar = Calendar.current
+        let date = Date(timeIntervalSince1970: at)
+        let today = Date(timeIntervalSince1970: now)
+        if calendar.isDate(date, inSameDayAs: today) { return "today's reset" }
+        if let next = calendar.date(byAdding: .day, value: 1, to: today),
+           calendar.isDate(date, inSameDayAs: next) { return "tomorrow's reset" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEEE"
+        return formatter.string(from: date) + "'s reset"
+    }
+
+    /// The 75 / 90 steps the widget and the Mac's strip share.
+    static func tint(_ bar: UsageBar) -> Color {
+        guard let percent = bar.percent, !bar.stale else { return Theme.faint }
+        return percent >= 90 ? .red : percent >= 75 ? .orange : Theme.phosphor
+    }
+
+    /// The window closest to its limit, any provider: what the top bar's
+    /// ring shows. A stale or unread window never wins.
+    static func headline(_ bars: [UsageBar]) -> UsageBar? {
+        bars.filter { $0.percent != nil && !$0.stale }
+            .max { ($0.percent ?? 0) < ($1.percent ?? 0) }
+    }
+
+    static func spokenHeadline(_ bar: UsageBar) -> String {
+        "\(PhoneProviderMark.label(for: bar.provider)) \(title(bar).lowercased()), "
+            + "\(Int(bar.percent ?? 0)) percent used"
+    }
+}
+
+/// The top bar's ring: a hairline circle and, over it, the headline window's
+/// share in that window's colour. Decoration — the button speaks the figure.
+struct UsageRing: View {
+    let percent: Double?
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.hair, lineWidth: 2.5)
+            if let percent {
+                Circle()
+                    .trim(from: 0, to: max(0.02, min(percent, 100) / 100))
+                    .stroke(percent >= 90 ? Color.red : percent >= 75 ? Color.orange : Theme.phosphor,
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

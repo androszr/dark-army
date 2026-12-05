@@ -96,6 +96,15 @@ NAMES: tuple[str, ...] = (
     "Androll", "Captcha", "Sawa", "Franio", "Zosia", "Ptys",
 )
 
+# Mission Control's face, and no one else's. The character stays in `NAMES`
+# (every surface still draws it, and a crew trail that recorded it keeps its
+# face), but `name_for` hands it only to a session Dark Army opened as Mission
+# Control — every Comm tab wears it at once — and never to any other agent:
+# not as a hash pick, not as a role preference, not as an overflow stem, and a
+# session that held it before the reservation is renamed on its next snapshot.
+# `Cast.missionFace` is the Swift mirror on the Mac and the phone.
+MISSION_FACE = "Captcha"
+
 # Slugs that have art but are never assigned to a session. `overwatch` is the
 # chief of staff's alter ego — `bc-planner`'s banner is Overwatch, and it is
 # never a nickname a session wears. A declared list rather than a special case
@@ -288,7 +297,7 @@ class IdentityStore:
 
     # ── assignment ───────────────────────────────────────────────────────────
     def name_for(self, session_id: str, taken: Iterable[str] = (),
-                 preferred: str = "") -> str:
+                 preferred: str = "", mission: bool = False) -> str:
         """The nickname for one agent. `taken` is the set of names held by
         *other live* agents this tick — collisions are resolved against what is
         on screen now, never against history, so a name freed by a finished
@@ -305,10 +314,17 @@ class IdentityStore:
         if not session_id:
             return ""
         existing = self._sessions.get(session_id)
-        if existing:
+        if mission:
+            # Mission Control always wears its own face, whatever it held,
+            # and shares it with its other Comm tabs (`MISSION_FACE`).
+            if existing != MISSION_FACE:
+                self._sessions[session_id] = MISSION_FACE
+                self._dirty = True
+            return MISSION_FACE
+        if existing and _stem(existing) != MISSION_FACE:
             return existing              # sticky: never rename a live row
 
-        held = {_stem(n) for n in taken}
+        held = {_stem(n) for n in taken} | {MISSION_FACE}
         wanted = ""
         for candidate in NAMES:
             if candidate.lower() == (preferred or "").strip().lower():
@@ -339,7 +355,10 @@ class IdentityStore:
             # Four hex of sha1(id), not id[:4]: every Codex id starts `codex:`.
             digest = hashlib.sha1(
                 session_id.encode("utf-8", "replace")).hexdigest()
-            name = f"{NAMES[start]}-{digest[:4]}"
+            stem = NAMES[start]
+            if stem == MISSION_FACE:
+                stem = NAMES[(start + 1) % PRIMARY_CAST]
+            name = f"{stem}-{digest[:4]}"
 
         self._sessions[session_id] = name
         self._dirty = True
@@ -400,9 +419,12 @@ class IdentityStore:
         existing = self._sessions.get(session_id)
         if existing:
             return existing
-        return NAMES[proposed_index(session_id)]
+        index = proposed_index(session_id)
+        if NAMES[index] == MISSION_FACE:
+            index = (index + 1) % len(NAMES)
+        return NAMES[index]
 
 
-__all__ = ["IdentityStore", "IDENTITY_PATH", "NAMES", "ART_ONLY", "PRIMARY_CAST",
+__all__ = ["IdentityStore", "IDENTITY_PATH", "NAMES", "ART_ONLY", "MISSION_FACE", "PRIMARY_CAST",
            "QUOTES", "LEGACY_SLUGS", "ascii_name", "legacy_key", "quote_for", "current_crew",
            "proposed_index", "MAX_SESSION_ENTRIES"]

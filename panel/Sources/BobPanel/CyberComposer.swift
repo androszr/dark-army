@@ -82,11 +82,20 @@ struct CyberTextFieldMac: NSViewRepresentable {
             view.invalidateIntrinsicContentSize()
         }
         view.refreshPlaceholder()
-        let isFirst = view.window?.firstResponder === view.textView
-        if focused, !isFirst, let window = view.window {
-            DispatchQueue.main.async { window.makeFirstResponder(view.textView) }
-        } else if !focused, isFirst, let window = view.window {
-            DispatchQueue.main.async { window.makeFirstResponder(nil) }
+        // Push the binding to AppKit only when the binding itself moved. A
+        // click makes the text view first responder at once but reaches the
+        // binding a runloop later (`onFocus`); an update in between saw
+        // "focused false, caret here", resigned the caret, and the two then
+        // chased each other — the composer's glow and the whole panel (its
+        // key monitor hangs off `onInputFocus`) flickering while typing.
+        if focused != coordinator.lastFocused {
+            coordinator.lastFocused = focused
+            let isFirst = view.window?.firstResponder === view.textView
+            if focused, !isFirst, let window = view.window {
+                DispatchQueue.main.async { window.makeFirstResponder(view.textView) }
+            } else if !focused, isFirst, let window = view.window {
+                DispatchQueue.main.async { window.makeFirstResponder(nil) }
+            }
         }
         view.overlay.wake()
     }
@@ -94,13 +103,22 @@ struct CyberTextFieldMac: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: CyberFieldNSView,
                       context: Context) -> CGSize? {
         let width = proposal.width ?? 320
-        return CGSize(width: width, height: view.fittingHeight(width: width))
+        // SwiftUI also probes with zero and infinite widths; measure those at
+        // the width the field really has, never at a 10-point column.
+        let real = view.bounds.width > 0 ? view.bounds.width : 320
+        let measure = width.isFinite && width > 40 ? width : real
+        return CGSize(width: width, height: view.fittingHeight(width: measure))
     }
 
     private func apply(to view: CyberFieldNSView, context: Context) {
         let tv = view.textView
-        if tv.font != font { tv.font = font }
-        tv.textColor = textColor
+        if tv.font != font {
+            tv.font = font
+            view.forgetMeasure()
+        }
+        // Setting the colour re-attributes and re-lays the whole text, so
+        // only when it changed — not on every keystroke's update.
+        if tv.textColor != textColor { tv.textColor = textColor }
         tv.insertionPointColor = .clear
         tv.setAccessibilityLabel(accessibilityLabel)
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
@@ -114,10 +132,13 @@ struct CyberTextFieldMac: NSViewRepresentable {
                 view.overlay.wake()
             }
         }
-        view.placeholder.stringValue = placeholder
-        view.placeholder.font = font
-        view.placeholder.textColor = placeholderColor
-        view.maxLines = maxLines
+        if view.placeholder.stringValue != placeholder { view.placeholder.stringValue = placeholder }
+        if view.placeholder.font != font { view.placeholder.font = font }
+        if view.placeholder.textColor != placeholderColor { view.placeholder.textColor = placeholderColor }
+        if view.maxLines != maxLines {
+            view.maxLines = maxLines
+            view.forgetMeasure()
+        }
         view.overlay.busy = busy
         view.overlay.fill = fill
     }
@@ -126,10 +147,15 @@ struct CyberTextFieldMac: NSViewRepresentable {
         var parent: CyberTextFieldMac
         weak var view: CyberFieldNSView?
         var lastSentAt: Double?
+        /// The binding's focus as the last update saw it: AppKit is told
+        /// only when the binding itself moves, never because it lags.
+        var lastFocused: Bool
 
         init(_ parent: CyberTextFieldMac) {
             self.parent = parent
             self.lastSentAt = parent.sentAt
+            // A field born focused takes the caret on its first update.
+            self.lastFocused = false
         }
 
         func edited() {
@@ -187,6 +213,8 @@ final class CyberFieldNSView: NSView {
         placeholder.isSelectable = false
         placeholder.setAccessibilityElement(false)
         overlay.host = self
+        scratchLayout.addTextContainer(scratchContainer)
+        scratchStorage.addLayoutManager(scratchLayout)
         addSubview(textView)
         addSubview(placeholder)
         addSubview(overlay)
@@ -205,15 +233,35 @@ final class CyberFieldNSView: NSView {
                       height: lineHeight)
     }
 
+    /// The height the words need at `width`, measured on a scratch copy of
+    /// the text and remembered per (words, width). Measuring on the live
+    /// text view re-wrapped what is on screen at every width SwiftUI probed
+    /// — several full layouts per keystroke, and the visible text jumping.
     func fittingHeight(width: CGFloat) -> CGFloat {
-        guard let lm = textView.layoutManager, let tc = textView.textContainer else { return lineHeight }
         let inner = max(10, width - cell.width - 2)
-        tc.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
-        lm.ensureLayout(for: tc)
-        let used = lm.usedRect(for: tc).height
+        let text = textView.string
+        if let m = measured, m.width == inner, m.text == text { return m.height }
+        let font = textView.font ?? NSFont.systemFont(ofSize: 13)
+        scratchContainer.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
+        scratchStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        scratchLayout.ensureLayout(for: scratchContainer)
+        let used = scratchLayout.usedRect(for: scratchContainer).height
         let most = lineHeight * CGFloat(maxLines)
-        return min(max(used, lineHeight), most).rounded(.up)
+        let height = min(max(used, lineHeight), most).rounded(.up)
+        measured = (text, inner, height)
+        return height
     }
+
+    func forgetMeasure() { measured = nil }
+
+    private var measured: (text: String, width: CGFloat, height: CGFloat)?
+    private let scratchStorage = NSTextStorage()
+    private let scratchLayout = NSLayoutManager()
+    private let scratchContainer: NSTextContainer = {
+        let tc = NSTextContainer(size: NSSize(width: 10, height: CGFloat.greatestFiniteMagnitude))
+        tc.lineFragmentPadding = 0
+        return tc
+    }()
 
     override func layout() {
         super.layout()

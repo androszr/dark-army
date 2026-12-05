@@ -60,7 +60,9 @@ def test_one_sheet_and_one_full_screen_terminal():
         sheets.extend([path.name] * code.count(".sheet("))
         covers.extend([path.name] * code.count(".fullScreenCover("))
         links.extend([path.name] * code.count("NavigationLink"))
-    assert sheets == ["BobPhoneApp.swift"]
+    # Two, both in the app file: the shared sheet router's, and the top
+    # bar's usage sheet (5 Dec 2026), which every tab root presents.
+    assert sheets == ["BobPhoneApp.swift", "BobPhoneApp.swift"]
     # Two covers, both the terminal: the agent sheet's and a Review run's,
     # pushed from the Menu on the same stack and opened with the Terminal
     # button. The Comm tab has none since 1 Dec 2026: Mission Control's

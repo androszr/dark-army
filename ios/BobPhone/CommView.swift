@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The Comm tab: talk to Mission Control, Dark Army's one standing
@@ -64,6 +65,17 @@ struct CommView: View {
     /// When the last message went out: the dock plays the terminal's Enter
     /// episode from then (`CyberField`), nil at rest.
     @State private var sentAt: Double?
+    /// The send chain: one line after another, each waiting for the one
+    /// before it, so a second message typed while the first is still on its
+    /// way is queued behind it rather than refused.
+    @State private var sendChain: Task<Void, Never>?
+    /// Photos picked for the next message: uploaded the moment they are
+    /// picked into one staging folder, sent as `attachments` with the line.
+    @State private var showingPhotos = false
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var staged: [String] = []
+    @State private var uploading = false
+    @State private var stagingId = UUID().uuidString.lowercased()
 
     private var mission: MissionSection { client.snapshot.mission }
 
@@ -370,6 +382,8 @@ struct CommView: View {
             if mission.available, !CommRules.showsOpen(status: status) {
                 refusal
                     .padding(.horizontal, 14)
+                stagedStrip
+                    .padding(.horizontal, 14)
                 composer
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -469,7 +483,52 @@ struct CommView: View {
     // MARK: the composer
 
     private var sendable: Bool {
-        !CommRules.line(from: draft).isEmpty && CommRules.canAsk(status: status)
+        (!CommRules.line(from: draft).isEmpty || !staged.isEmpty)
+            && !uploading && CommRules.canAsk(status: status)
+    }
+
+    /// The photos waiting to go with the next line, each removable.
+    @ViewBuilder
+    private var stagedStrip: some View {
+        if !staged.isEmpty || uploading {
+            HStack(spacing: 8) {
+                Image(systemName: "photo")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+                Text(uploading ? "sending photo to the Mac…"
+                     : staged.count == 1 ? "1 photo attached"
+                     : "\(staged.count) photos attached")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.dim)
+                Spacer()
+                if !staged.isEmpty && !uploading {
+                    DecryptButton(action: { staged = [] }) {
+                        Text("clear")
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.dim)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove the attached photos")
+                }
+            }
+        }
+    }
+
+    /// The dock's small photo square, stacked under the microphone.
+    private var photoButton: some View {
+        DecryptButton(action: { showingPhotos = true }) {
+            Image(systemName: "photo.badge.plus")
+                .font(Theme.mono(12))
+                .foregroundStyle(staged.isEmpty ? Theme.faint : Theme.accent)
+                .frame(width: 34, height: 26)
+                .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(uploading || staged.count >= CommAttach.maxPhotos)
+        .accessibilityLabel("Attach a photo or screenshot")
     }
 
     private var composer: some View {
@@ -498,7 +557,10 @@ struct CommView: View {
                         radius: 6)
                 .contentShape(Rectangle())
                 .onTapGesture { composerFocused = true }
-            MicButton(id: "comm.ask", text: $draft)
+            VStack(spacing: 4) {
+                MicButton(id: "comm.ask", text: $draft, compact: true)
+                photoButton
+            }
             DecryptButton(action: { send(draft) }) {
                 Image(systemName: "arrow.up")
                     .font(Theme.mono(15, weight: .bold))
@@ -513,6 +575,43 @@ struct CommView: View {
         }
         // The terminal's Enter episode over the whole dock on send.
         .overlay(CyberDockRain(sentAt: sentAt, ground: Theme.bg).padding(-6))
+        .photosPicker(isPresented: $showingPhotos, selection: $picked,
+                      maxSelectionCount: max(1, CommAttach.maxPhotos - staged.count),
+                      matching: .images)
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await upload(items) }
+        }
+    }
+
+    /// Each photo goes to the Mac the moment it is picked, into this
+    /// message's staging folder — home Wi-Fi only, as everywhere else.
+    private func upload(_ items: [PhotosPickerItem]) async {
+        guard !uploading else { return }
+        uploading = true
+        defer { uploading = false; picked = [] }
+        note = ""
+        for item in items {
+            guard staged.count < CommAttach.maxPhotos else { break }
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  !data.isEmpty else {
+                note = "that photo could not be read"
+                continue
+            }
+            guard data.count <= CommAttach.maxBytes else {
+                note = "that file is larger than 20 MB"
+                continue
+            }
+            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            let result = await client.upload(stagingId: stagingId,
+                                             name: "photo-\(staged.count + 1).\(ext)",
+                                             data: data)
+            if result.ok, !result.detail.isEmpty {
+                staged.append(result.detail)
+            } else {
+                note = result.detail.isEmpty ? "that photo did not reach the Mac" : result.detail
+            }
+        }
     }
 
     // MARK: the controls (End, or Close on an extra terminal tab)
@@ -585,13 +684,22 @@ struct CommView: View {
     private func send(_ text: String) {
         let line = CommRules.line(from: text)
         let sid = activeSessionId
-        guard !line.isEmpty, !sid.isEmpty, CommRules.canAsk(status: status) else { return }
+        let photos = text == draft ? staged : []
+        guard !line.isEmpty || !photos.isEmpty, !sid.isEmpty,
+              CommRules.canAsk(status: status) else { return }
         note = ""
-        let echo = CommChat.Echo(id: UUID().uuidString, text: line,
+        let echo = CommChat.Echo(id: UUID().uuidString,
+                                 text: CommAttach.echoText(line, photos: photos.count),
                                  sentAt: Date().timeIntervalSince1970)
-        var list = (echoes[sid] ?? []).filter { $0.refusal.isEmpty }
+        // A refused bubble stays until the person has seen it: the next
+        // send never wipes it (it was the second message vanishing).
+        var list = echoes[sid] ?? []
         list.append(echo)
-        echoes[sid] = list
+        echoes[sid] = Array(list.suffix(CommAttach.keptEchoes))
+        if !photos.isEmpty {
+            staged = []
+            stagingId = UUID().uuidString.lowercased()
+        }
         if text == draft {
             // The words scramble away and the dock plays the Enter episode.
             let stamp = CyberClock.now
@@ -603,10 +711,29 @@ struct CommView: View {
             }
         }
         Haptics.light()
-        Task { @MainActor in
-            let result = await client.post(
+        var fields = ["session_id": sid, "text": line]
+        if !photos.isEmpty { fields["attachments"] = photos.joined(separator: "\n") }
+        let previous = sendChain
+        sendChain = Task { @MainActor in
+            // In order, one at a time: wait for the line before this one.
+            await previous?.value
+            // No state re-read after the write: the bubble is already on
+            // screen and the conversation follow says when it landed. The
+            // re-read is what held the send lock for a minute from away.
+            var result = await client.post(
                 action: PhoneActions.terminalInput,
-                fields: ["session_id": sid, "text": line])
+                fields: fields, refreshAfter: false)
+            // Another writer on this session (a chip, a permission answer)
+            // still holds the lock: wait it out briefly instead of refusing.
+            var tries = 0
+            while !result.ok, result.detail == PhoneClient.stillSendingRefusal,
+                  tries < CommAttach.lockRetries {
+                tries += 1
+                try? await Task.sleep(for: .milliseconds(500))
+                result = await client.post(
+                    action: PhoneActions.terminalInput,
+                    fields: fields, refreshAfter: false)
+            }
             guard var held = echoes[sid],
                   let at = held.firstIndex(where: { $0.id == echo.id }) else { return }
             if result.ok { held[at].taken = true } else { held[at].refusal = result.detail }
@@ -794,5 +921,25 @@ struct HelperConversationPane: View {
 
     private func toggle(_ seq: Int) {
         if expanded.contains(seq) { expanded.remove(seq) } else { expanded.insert(seq) }
+    }
+}
+
+/// Photos on a Comm message: the bounds and the bubble's words. The Mac
+/// refuses past the same bounds (`attachments.py`); these keep the phone
+/// from asking for what it would only be refused.
+enum CommAttach {
+    static let maxPhotos = 8
+    static let maxBytes = 20 * 1024 * 1024
+    /// Bubbles kept per session, refused ones included, so a refusal is
+    /// never wiped by the next send yet the list cannot grow for ever.
+    static let keptEchoes = 12
+    /// Half-second waits for another writer's lock before giving up.
+    static let lockRetries = 20
+
+    /// The person's bubble: the line, then how many photos went with it.
+    static func echoText(_ line: String, photos: Int) -> String {
+        guard photos > 0 else { return line }
+        let tag = photos == 1 ? "[1 photo]" : "[\(photos) photos]"
+        return line.isEmpty ? tag : "\(line) \(tag)"
     }
 }

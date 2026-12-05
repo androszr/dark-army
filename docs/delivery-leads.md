@@ -69,7 +69,7 @@ seed it again from the plan header.
 | Ledger | Audit | Ledger |
 | Play | Franio | Quiet |
 | Conductor | Velvet | Canon |
-| Gate | Nyx | Watch, Captcha, Sawa |
+| Gate | Nyx | Watch, Sawa |
 | Universal | Proxy | Androll |
 
 The nineteen delivery leads plus Cipher are the existing twenty assignable

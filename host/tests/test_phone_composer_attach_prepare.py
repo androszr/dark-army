@@ -41,8 +41,9 @@ def _swift_files() -> list[Path]:
 
 
 def test_the_photo_picker_lives_in_the_composer_and_nowhere_else():
-    named = [p.name for p in _swift_files() if "PhotosPicker" in p.read_text()]
-    assert named == [COMPOSER.name], named
+    # The card composer, and the Comm dock's photos for Mission Control.
+    named = sorted(p.name for p in _swift_files() if "PhotosPicker" in p.read_text())
+    assert named == sorted([COMPOSER.name, "CommView.swift"]), named
 
 
 def test_the_composer_imports_photosui_and_mints_a_lowercased_staging_id():

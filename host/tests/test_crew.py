@@ -53,8 +53,10 @@ def test_delivery_area_mirror(client):
 def test_delivery_partition():
     from dark_army_daemon import areas
     flat = [c for area in areas.AREAS for c in area.pool]
-    assert len(flat) == len(set(flat)) == 19
-    assert set(flat) == {n.lower() for n in identity.NAMES if n != "Cipher"}
+    assert len(flat) == len(set(flat)) == 18
+    # Cipher is the chief of staff; Captcha is Mission Control's own face.
+    assert set(flat) == {n.lower() for n in identity.NAMES
+                         if n not in ("Cipher", identity.MISSION_FACE)}
     assert len(crew.ROLES) == 7
     assert areas.CHIEF_OF_STAFF == "cipher"
     assert all(not set(a.pool).intersection(identity.ART_ONLY) for a in areas.AREAS)

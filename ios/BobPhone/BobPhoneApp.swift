@@ -567,7 +567,9 @@ struct ContentView: View {
         }
         guard let saved = place.take() else { return }
         selectedTab = PhoneTab(stored: saved.tab) ?? .needs
-        menuOpen = MenuSection(rawValue: saved.menuSection)
+        // A place saved on the old Usage screen lands on the grid: Usage
+        // is the top bar's sheet now, never a pushed section.
+        menuOpen = MenuSection(rawValue: saved.menuSection).flatMap { $0 == .usage ? nil : $0 }
         pendingTrail = saved.trail.isEmpty ? nil : saved.trail
         placeLanding = PlaceLanding(tab: selectedTab, section: menuOpen)
         applyPlaceTrailIfReady()
@@ -717,6 +719,8 @@ struct PhoneTabRoot<Content: View>: View {
     @State private var composing = false
     @ObservedObject private var router = PhoneRouter.shared
     @State private var showingProfile = false
+    /// The usage sheet the bar's ring opens, per tab like the profile.
+    @State private var showingUsage = false
     /// The saved place's profile push is reapplied through here.
     @ObservedObject private var place = PhonePlaceStore.shared
     /// The second press on the chosen project chip lands here as a push of
@@ -757,6 +761,10 @@ struct PhoneTabRoot<Content: View>: View {
         .navigationDestination(item: projectChoice.binding(for: tab)) { name in
             ProjectScreen(client: client, name: name)
         }
+        // The ring's sheet, per tab like the profile push.
+        .sheet(isPresented: $showingUsage) {
+            UsageSheet(client: client)
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 PhoneBrandBar(
@@ -764,7 +772,9 @@ struct PhoneTabRoot<Content: View>: View {
                     connected: client.status == .live,
                     needsYouCount: client.snapshot.needsYouCount,
                     onCompose: { composing = true },
-                    onProfile: { showingProfile = true }
+                    onProfile: { showingProfile = true },
+                    onUsage: { showingUsage = true },
+                    usage: client.usage
                 )
                 // The two clocks a quiet check-in moves live on `client.clock`;
                 // only this small view watches them, so the tab root does not
@@ -781,6 +791,7 @@ struct PhoneTabRoot<Content: View>: View {
         .onChange(of: outbox.resumeSignal) { applyResume() }
         .onChange(of: place.pushSignal) { applyResume() }
         .onChange(of: router.composeSignal) { applyResume() }
+        .onChange(of: router.usageSignal) { applyResume() }
         .onChange(of: showingProfile) { _, showing in
             place.noteProfile(showing, on: tab.rawValue)
             if let now = place.compose?() { place.stash(now) }
@@ -790,6 +801,7 @@ struct PhoneTabRoot<Content: View>: View {
     private func applyResume() {
         if outbox.takeResume(for: tab) { composing = true }
         if router.takeCompose(for: tab) { composing = true }
+        if router.takeUsage(for: tab) { showingUsage = true }
         if place.takePush(for: tab.rawValue) == "profile" { showingProfile = true }
     }
 

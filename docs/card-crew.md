@@ -84,7 +84,7 @@ art-only Overwatch. `crew.ROLES` keeps the seven canonical stage names alone.
 | Ledger | Audit, Ledger |
 | Play | Franio, Quiet |
 | Conductor | Velvet, Canon |
-| Gate | Nyx, Watch, Captcha, Sawa |
+| Gate | Nyx, Watch, Sawa |
 | Universal | Proxy, Androll |
 
 ## The ring

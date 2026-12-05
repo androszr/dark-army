@@ -104,8 +104,14 @@ final class PhoneRouter: ObservableObject {
         guard url.scheme == FleetLinks.scheme,
               let tab = PhoneTab(stored: url.host ?? "") else { return }
         // `bobphone://usage` names a Menu section: the tab comes forward
-        // and the section opens on it.
+        // and the section opens on it — except Usage itself, which is the
+        // top bar's sheet now and opens over the Menu tab's root.
         pendingSection = MenuSection(rawValue: url.host ?? "")
+        if pendingSection == .usage {
+            pendingSection = nil
+            pendingUsage = true
+            usageSignal += 1
+        }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         pendingSession = items?.first { $0.name == "session" }?.value ?? ""
         // `?run=<id>` (`FleetLinks.review`): the review the Lock Screen card
@@ -164,6 +170,19 @@ final class PhoneRouter: ObservableObject {
     func takeReviewRun() -> String {
         defer { pendingReviewRun = "" }
         return pendingReviewRun
+    }
+
+    /// Bumped when a link names Usage; the Menu tab's root listens and
+    /// opens the usage sheet.
+    @Published private(set) var usageSignal = 0
+    private var pendingUsage = false
+
+    /// Whether `tab`'s root should open the usage sheet now; consumed on
+    /// read, and only by the tab the link brought forward.
+    func takeUsage(for tab: PhoneTab) -> Bool {
+        guard pendingUsage, tab == .menu else { return false }
+        pendingUsage = false
+        return true
     }
 
     /// Consume the section a link named, if any.

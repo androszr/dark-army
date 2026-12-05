@@ -4928,6 +4928,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         """
         busy = {n.split("-")[0].lower() for n in taken}
         busy |= {s.lower() for s in identity.ART_ONLY}
+        busy.add(identity.MISSION_FACE.lower())
         if kind == "refine":
             who = areas.CHIEF_OF_STAFF
         elif kind == "start":
@@ -11561,11 +11562,24 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         previous = self._nicknames_shown
         roles = self._card_roles_by_session()
 
+        # Mission Control wears `identity.MISSION_FACE`, every Comm tab of it
+        # at once, outside the collision walk below; any other session that
+        # held that face goes back through `name_for`, which renames it.
+        own_root = enrollment.self_root()
         claims: dict[str, list[str]] = {}
         pending: list[str] = []
         for stub, _transcript, _stats in parsed:
             sid = stub["session_id"]
-            if sid in held:
+            stamp = _origin_raw(
+                (self._session_states.get(sid) or {}).get("origin")
+                or stub.get("origin") or "", stub, own_root)
+            if origin.parse(stamp).get("by") == "mission":
+                assigned[sid] = self._identities.name_for(sid, mission=True)
+                self._identities.touch(sid)
+                continue
+            if sid in held and held[sid].split("-", 1)[0] == identity.MISSION_FACE:
+                pending.append(sid)
+            elif sid in held:
                 claims.setdefault(held[sid], []).append(sid)
             else:
                 pending.append(sid)

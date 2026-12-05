@@ -43,7 +43,7 @@ def test_a_name_freed_by_a_finished_agent_returns_to_the_cast(store):
 
 def test_first_picks_come_from_the_main_cast(store):
     taken = set()
-    for i in range(PRIMARY_CAST):
+    for i in range(PRIMARY_CAST - 1):     # Captcha is Mission Control's
         name = store.name_for(f"s{i}", taken)
         assert name in NAMES[:PRIMARY_CAST]
         taken.add(name)
@@ -339,21 +339,24 @@ FRESH_IDS = {
 }
 
 
-@pytest.mark.parametrize("name,session_id", sorted(FRESH_IDS.items()))
+@pytest.mark.parametrize("name,session_id", sorted(
+    (n, s) for n, s in FRESH_IDS.items() if n != "Captcha"))
 def test_a_newcomer_is_an_ordinary_first_pick(store, name, session_id):
     """No manual choice and no special case: the newcomers are reached by the
-    same hash every other name is reached by."""
+    same hash every other name is reached by. Captcha is the one exception,
+    reserved for Mission Control (`MISSION_FACE`, tested below)."""
     assert NAMES[proposed_index(session_id)] == name
     assert store.name_for(session_id) == name
 
 
 def test_nineteen_agents_at_once_each_get_a_whole_name(store):
-    """The collision walk has to have somewhere to go for all twenty: with
-    nineteen taken the twentieth is still a plain cast name, not overflow."""
+    """The collision walk has to have somewhere to go for every agent name:
+    with all but one taken the last is still a plain cast name, not
+    overflow. Captcha is Mission Control's alone (`MISSION_FACE`)."""
     taken = set()
-    for i in range(len(NAMES)):
+    for i in range(len(NAMES) - 1):
         taken.add(store.name_for(f"cap{i}", taken))
-    assert taken == set(NAMES)
+    assert taken == set(NAMES) - {"Captcha"}
     assert not any("-" in n for n in taken)
 
 
@@ -644,3 +647,37 @@ def test_a_crew_recorded_with_the_old_accent_reads_back_plain():
     from dark_army_daemon import identity
     assert identity.current_crew({"build": "ptyś", "plan": "vex"}) == {
         "build": "ptys", "plan": "vex"}
+
+
+# ── Captcha is Mission Control's face, and no one else's ────────────────────
+
+def test_mission_control_always_wears_its_face(store):
+    from dark_army_daemon.identity import MISSION_FACE
+    assert MISSION_FACE in NAMES
+    assert store.name_for("mc-1", mission=True) == MISSION_FACE
+    # A second Comm tab shares it; a mission session that held another
+    # name is moved onto it.
+    assert store.name_for("mc-2", taken={MISSION_FACE}, mission=True) == MISSION_FACE
+    store.name_for("mc-3")
+    assert store.name_for("mc-3", mission=True) == MISSION_FACE
+
+
+def test_no_other_session_is_ever_given_the_mission_face(store):
+    from dark_army_daemon.identity import MISSION_FACE
+    # The id whose hash pick used to be Captcha, its role preference, and
+    # every free name exhausted: never the mission face, never its stem.
+    assert store.name_for(FRESH_IDS["Captcha"]) != MISSION_FACE
+    assert store.name_for("pref", preferred="captcha") != MISSION_FACE
+    others = set(NAMES) - {MISSION_FACE}
+    for i in range(60):
+        name = store.name_for(f"crowd-{i}", taken=others)
+        assert name.split("-")[0] != MISSION_FACE
+    assert store.peek(FRESH_IDS["Captcha"]) != MISSION_FACE
+
+
+def test_a_session_that_held_the_mission_face_is_renamed(tmp_path):
+    from dark_army_daemon.identity import MISSION_FACE
+    path = tmp_path / "identities.json"
+    path.write_text(json.dumps({"version": 2, "sessions": {"old": MISSION_FACE}}))
+    s = IdentityStore(path=path)
+    assert s.name_for("old") != MISSION_FACE

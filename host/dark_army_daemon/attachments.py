@@ -282,6 +282,22 @@ def strip_path_lines(text, abs_paths) -> str:
     return _BLANK_RUN.sub("\n\n", "\n".join(kept)).rstrip()
 
 
+def inline_line(text, abs_paths) -> str:
+    """One typed line carrying a phone message's photos.
+
+    The phone's line route refuses control characters, so the block above
+    (header, one path per line) cannot ride it: the paths follow the words
+    on the same line instead, and Mission Control opens them with its file
+    tools. Empty ``abs_paths`` returns ``text`` unchanged.
+    """
+    body = (text or "").strip()
+    paths = [str(p).strip() for p in (abs_paths or ()) if str(p).strip()]
+    if not paths:
+        return body
+    tail = "(attached: " + ", ".join(paths) + ")"
+    return f"{body} {tail}" if body else f"Look at the attached file {tail}"
+
+
 def resolve_paths(rel_paths) -> list[str]:
     """The surviving absolute copies of a card's stored attachment paths.
 

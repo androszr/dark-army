@@ -8,10 +8,12 @@ import SwiftUI
 /// identity, not a gauge — it never poses; the subtitle and the rule carry
 /// every bit of news about the fleet.
 ///
-/// The trailing end carries two buttons on every tab: a plus that opens the
-/// card composer and, rightmost, a person that opens the profile screen —
-/// which is where un-pairing lives now. The bar itself navigates nothing:
-/// each tab root owns the two booleans and hands closures in, because a
+/// The trailing end carries three buttons on every tab: a plus that opens the
+/// card composer; a usage ring with its figure inside — the budget window
+/// closest to its limit, Claude's own top-right habit — that opens the usage
+/// sheet; and, rightmost, a person that opens the profile screen, which is
+/// where un-pairing lives now. The bar itself navigates nothing:
+/// each tab root owns the booleans and hands closures in, because a
 /// navigation link inside bar chrome is exactly where SwiftUI link
 /// resolution has a history of failing silently.
 struct PhoneBrandBar: View {
@@ -23,6 +25,10 @@ struct PhoneBrandBar: View {
     let needsYouCount: Int
     let onCompose: () -> Void
     let onProfile: () -> Void
+    /// Opens the usage sheet.
+    var onUsage: () -> Void = {}
+    /// `PhoneClient.usage`, handed in for the ring. Empty draws a bare ring.
+    var usage: [UsageBar] = []
 
     /// The away standing — `PhoneClient` publishes it, every tab's bar
     /// draws it. A default so no call site changes.
@@ -116,6 +122,23 @@ struct PhoneBrandBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("New card")
         }
+        let headline = UsageWords.headline(usage)
+        DecryptButton(action: onUsage) {
+            ZStack {
+                UsageRing(percent: headline?.percent)
+                Text(headline?.percent.map { "\(Int($0))" } ?? "–")
+                    .font(Theme.mono(10, weight: .semibold))
+                    .foregroundStyle(Theme.phosphor)
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(width: 28, height: 28)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Usage")
+        .accessibilityValue(headline.map(UsageWords.spokenHeadline) ?? "no usage reading")
         DecryptButton(action: onProfile) {
             Image(systemName: "person")
                 .font(Theme.mono(15, weight: .medium))
@@ -133,6 +156,54 @@ struct PhoneBrandBar: View {
     private var awayLine: (text: String, urgent: Bool)? {
         AwaySpan.line(leaseExpiresAt: away.leaseExpiresAt, via: away.via,
                       now: Date().timeIntervalSince1970)
+    }
+}
+
+/// The usage sheet the top bar's ring opens, on every tab — Claude's own
+/// usage sheet: a close button, the title, a sentence on the pace, then the
+/// windows as cards. Half height first, pulled up for the reports and the
+/// spenders; its own stack, so the two report rows push inside the sheet.
+/// Pull to refresh, never a refresh button (`test_no_manual_poll_button_appeared`).
+struct UsageSheet: View {
+    @ObservedObject var client: PhoneClient
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            UsageView(usage: client.usage,
+                      attribution: client.attribution,
+                      client: client,
+                      refreshing: client.refreshing) {
+                await client.refreshNow()
+            }
+            .background(Theme.bg)
+            .navigationTitle("usage")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Theme.bg, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    DecryptButton(action: { dismiss() }) {
+                        Image(systemName: "xmark")
+                            .font(Theme.mono(15, weight: .medium))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Close")
+                }
+                ToolbarItem(placement: .principal) {
+                    Text("Usage")
+                        .font(Theme.prose(17, weight: .semibold))
+                        .foregroundStyle(Theme.phosphor)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+        }
+        .tint(Theme.phosphor)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.bg)
+        .presentationCornerRadius(28)
     }
 }
 

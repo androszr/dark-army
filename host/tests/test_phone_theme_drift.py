@@ -258,7 +258,6 @@ def test_the_shared_file_stays_cross_platform(path):
 # the wrong one.
 POOL_MEMBERS = {
     "sawa": "bc-security-reviewer",
-    "captcha": "bc-security-reviewer",
     "franio": "bc-bug-auditor",
     "ptys": "bc-bug-auditor",
     "relay": "bc-implementer",

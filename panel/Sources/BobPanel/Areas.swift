@@ -16,7 +16,7 @@ enum Areas {
         Area(slug: "ledger", name: "Ledger", concept: "numbers that must be right", pool: ["audit", "ledger"]),
         Area(slug: "play", name: "Play", concept: "worlds, art & feel", pool: ["franio", "quiet"]),
         Area(slug: "conductor", name: "Conductor", concept: "agents, prompts & LLM features", pool: ["velvet", "canon"]),
-        Area(slug: "gate", name: "Gate", concept: "security, release & operations", pool: ["nyx", "watch", "captcha", "sawa"]),
+        Area(slug: "gate", name: "Gate", concept: "security, release & operations", pool: ["nyx", "watch", "sawa"]),
         Area(slug: "universal", name: "Universal", concept: "the fixer", pool: ["proxy", "androll"]),
     ]
     static func name(_ slug: String) -> String {
