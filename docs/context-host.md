@@ -421,6 +421,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   - **Review runs** (`review_run.py`, `daemon_review.py`) — a card-less
     chore on Dark Army's own pty, the ticked steps the only authorised ones,
     nothing written under a project: `docs/review-runs.md`.
+  - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
   - **`event_log.py`** — the Mac's diary, for the phone to read *later*: a
     bounded, append-only JSONL journal (`~/.dark-army/event-log.jsonl`,
     in `paths._PRIVATE_FILES`, ≤ 500 lines, 24 h) of session starts and ends,

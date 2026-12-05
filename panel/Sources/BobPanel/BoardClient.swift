@@ -279,6 +279,18 @@ extension DaemonClient {
     /// given; the daemon re-runs every guard under its dispatch lock and
     /// answers a refusal in `detail`'s words. The detail of a success is the
     /// new run's id.
+    /// The Deploy group's press: a review run in deploy mode on one
+    /// project — review, fix, security check, commit, push (docs/deploy.md).
+    func deployStart(root: String) async -> ActionResult {
+        await post(["action": "deploy_start", "root": root])
+    }
+
+    /// Deploy every project the group offers, one after another. The
+    /// reply's detail says which, in words.
+    func deployAll() async -> ActionResult {
+        await post(["action": "deploy_all"])
+    }
+
     func reviewStart(root: String, tool: String, steps: [String]) async -> ActionResult {
         await post(["action": "review_start", "root": root, "tool": tool,
                     "steps": steps.joined(separator: ",")])

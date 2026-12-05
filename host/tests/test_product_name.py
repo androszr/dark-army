@@ -624,6 +624,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "board_parallel",
     "board_parallel_by_root",
     "board_isolation_by_root",
+    "deploy_remote_by_root",
     "agent_models",
     "agent_models_by_root",
     "agent_efforts",

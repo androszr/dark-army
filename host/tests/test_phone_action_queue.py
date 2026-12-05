@@ -37,7 +37,7 @@ PHONE = ROOT / "ios" / "BobPhone"
 #: `OutboxStore` are stubbed in the harness — the two constants
 #: `Receipts.swift` reads off them are values, not behaviour.
 SOURCES = [
-    "Receipts.swift", "Models.swift", "AreaWire.swift", "Collaboration.swift",
+    "Receipts.swift", "Models.swift", "DeployGroup.swift", "AreaWire.swift", "Collaboration.swift",
     "Actions.swift", "Inbox.swift", "RunFigures.swift", "RunHealth.swift",
     "HostAddress.swift", "WorkReport.swift", "ReviewRules.swift", "Haptics.swift",
 ]

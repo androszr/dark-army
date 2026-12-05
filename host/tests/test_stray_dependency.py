@@ -233,3 +233,40 @@ def test_a_linked_card_still_present_refuses_nothing(daemon, repo):
     _branch_with_work(repo, f"card/{dep['id'][:8]}-run-the-station")
     card = _card(store, repo, blocked_by=dep["id"])
     assert _refusal(d, store, card) == ""
+
+
+def test_a_branch_only_fast_forwarded_to_main_still_reads_never_done(
+        daemon, repo, tmp_path):
+    # The model-trains farm-track card of 5 Dec 2026: the gates card's branch
+    # was cut, then synced onto main by a fast-forward and never committed
+    # to. Two reflog entries, no work — it must not read as landed.
+    d, store = daemon
+    _git(repo, "branch", GONE_BRANCH, "main")
+    with open(os.path.join(repo, "b.txt"), "w") as handle:
+        handle.write("later\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "main moves on")
+    _git(repo, "checkout", "-q", GONE_BRANCH)
+    _git(repo, "merge", "-q", "--ff-only", "main")
+    _git(repo, "checkout", "-q", "main")
+    assert len(_git(repo, "reflog", "show", f"refs/heads/{GONE_BRANCH}",
+                    "--").splitlines()) == 2
+    card = _card(store, repo)
+    refusal = _refusal(d, store, card, _plan(tmp_path, GONE_TITLE))
+    assert refusal == daemon_board.UNDONE_DEPENDENCY_REFUSAL.format(
+        title=GONE_TITLE, branch=GONE_BRANCH)
+
+
+@pytest.mark.parametrize("subject, not_work", [
+    ("branch: Created from main", True),
+    ("merge main: Fast-forward", True),
+    ("pull: Fast-forward", True),
+    ("commit: north leg", False),
+    ("commit (initial): first", False),
+    ("merge main: Merge made by the 'ort' strategy.", False),
+    ("rebase (finish): refs/heads/x onto abc", False),
+    ("reset: moving to HEAD~1", False),
+    ("something new", False),
+])
+def test_which_reflog_entries_are_not_work(subject, not_work):
+    assert daemon_board._reflog_entry_is_not_work(subject) is not_work

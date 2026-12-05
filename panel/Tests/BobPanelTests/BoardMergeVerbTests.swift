@@ -189,6 +189,43 @@ final class BoardMergeVerbTests: XCTestCase {
         XCTAssertNil(state.reviewMergeArmed)
     }
 
+    /// A confirmed Review & merge stays disabled until a snapshot shows the
+    /// daemon took it: a frame with the same merge facts keeps the hold, a
+    /// frame where the card is running releases it, and so does the card
+    /// leaving the board (5 Dec 2026: "it jumps back to being active").
+    @MainActor
+    func testAConfirmedVerbIsHeldUntilTheSnapshotShowsItPickedUp() throws {
+        let state = BoardState()
+        let offered = try card(#"{"id":"a","column_name":"done","worktree_branch":"card/a","merge_offered":true,"review_merge_offered":true}"#)
+        state.verbPressed["a"] = BoardState.VerbPress(mark: BoardState.verbMark(offered), at: Date())
+        var board = Board()
+        board.cards = [offered]
+        state.reconcile(with: board)
+        XCTAssertNotNil(state.verbPressed["a"], "an unchanged frame keeps the hold")
+
+        var running = offered
+        running.reviewMergeOffered = false
+        running.reviewMergeRunning = true
+        board.cards = [running]
+        state.reconcile(with: board)
+        XCTAssertNil(state.verbPressed["a"], "the daemon picked it up")
+
+        state.verbPressed["a"] = BoardState.VerbPress(mark: BoardState.verbMark(offered), at: Date())
+        board.cards = []
+        state.reconcile(with: board)
+        XCTAssertNil(state.verbPressed["a"], "a card gone has nothing to wait for")
+    }
+
+    /// The tile's facts carry the hold, so the tile redraws disabled.
+    @MainActor
+    func testTheTileFactsCarryTheHold() throws {
+        let state = BoardState()
+        let c = try card(#"{"id":"a","column_name":"done"}"#)
+        XCTAssertFalse(BoardTileFacts(card: c, state: state, chrome: BoardChrome(Board())).verbPressed)
+        state.verbPressed["a"] = BoardState.VerbPress(mark: BoardState.verbMark(c), at: Date())
+        XCTAssertTrue(BoardTileFacts(card: c, state: state, chrome: BoardChrome(Board())).verbPressed)
+    }
+
     // MARK: - The CHANGES section
 
     func testChangesIsInTheDoneAndEndedOrdersBehindMore() {

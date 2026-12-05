@@ -55,6 +55,7 @@ struct BoardCardView: View {
     private var isMergeArmed: Bool { facts.mergeArmed }
     private var isFixArmed: Bool { facts.fixArmed }
     private var isReviewMergeArmed: Bool { facts.reviewMergeArmed }
+    private var isVerbPressed: Bool { facts.verbPressed }
     private var isStarting: Bool { facts.starting }
     /// Confirmed Delete, not yet gone from a snapshot. Same rule as
     /// `RowActions.stopping`: the press has to change the screen immediately or
@@ -370,7 +371,7 @@ struct BoardCardView: View {
         case .fix:
             lineBox(isFixArmed ? CardMerge.fixLabel(armed: true)
                                : CardMerge.fixLabel(armed: false).uppercased(),
-                    armed: isFixArmed) {
+                    armed: isFixArmed, enabled: !isVerbPressed) {
                 if isFixArmed {
                     state.disarm()
                     fixMerge()
@@ -382,7 +383,7 @@ struct BoardCardView: View {
             if canStart { lineStartButton }
         case .reviewMerge:
             lineBox(CardMerge.reviewMergeLabel(running: false, armed: isReviewMergeArmed),
-                    armed: isReviewMergeArmed) {
+                    armed: isReviewMergeArmed, enabled: !isVerbPressed) {
                 if isReviewMergeArmed {
                     state.disarm()
                     reviewAndMerge()
@@ -398,7 +399,8 @@ struct BoardCardView: View {
                 }
             }
         case .done:
-            lineBox(isDoneArmed ? "Done & clear?" : "Done", armed: isDoneArmed) {
+            lineBox(isDoneArmed ? "Done & clear?" : "Done", armed: isDoneArmed,
+                    enabled: !isVerbPressed) {
                 if doneClears && !isDoneArmed {
                     state.armDone(card.id)
                 } else {
@@ -1511,6 +1513,10 @@ struct BoardCardView: View {
             Spacer(minLength: 0)
         }
         .font(Theme.mono(10))
+        // Confirmed and not yet picked up: every merge verb on the card
+        // stays disabled until the snapshot shows the daemon took it.
+        .disabled(isVerbPressed)
+        .opacity(isVerbPressed ? 0.45 : 1)
     }
 
     /// REVIEW & MERGE: armed, then confirmed — it ends in a merge onto main.
@@ -1662,7 +1668,7 @@ struct BoardCardView: View {
     /// The armed label says what it will do rather than "Really?", because the
     /// half a person needs warning about is the half the button does not name.
     private var doneButton: some View {
-        weighted(.done, armed: isDoneArmed) {
+        weighted(.done, armed: isDoneArmed, enabled: !isVerbPressed) {
             if doneClears {
                 Button(isDoneArmed ? "Done & clear?" : "Done") {
                     if isDoneArmed {
@@ -1943,21 +1949,15 @@ struct BoardCardView: View {
     /// words is the only thing that comes back here; the progress and the
     /// result ride the card's `merge_line`.
     private func merge() {
-        state.refusals[card.id] = ""
-        Task { @MainActor in
-            let result = await client.boardMerge(card.id)
-            if !result.ok { state.refusals[card.id] = result.detail }
-            await client.refresh()
+        state.sendVerb(card, client: client) { [client, card] in
+            await client.boardMerge(card.id)
         }
     }
 
     /// Fix, confirmed: start the card's assistant in the card's folder.
     private func fixMerge() {
-        state.refusals[card.id] = ""
-        Task { @MainActor in
-            let result = await client.boardMergeFix(card.id)
-            if !result.ok { state.refusals[card.id] = result.detail }
-            await client.refresh()
+        state.sendVerb(card, client: client) { [client, card] in
+            await client.boardMergeFix(card.id)
         }
     }
 
@@ -1965,22 +1965,16 @@ struct BoardCardView: View {
     /// finds on the card branch and merges once the reviewer's terminal
     /// closes. A refusal in words is all that comes back here.
     private func reviewAndMerge() {
-        state.refusals[card.id] = ""
-        Task { @MainActor in
-            let result = await client.boardReviewMerge(card.id)
-            if !result.ok { state.refusals[card.id] = result.detail }
-            await client.refresh()
+        state.sendVerb(card, client: client) { [client, card] in
+            await client.boardReviewMerge(card.id)
         }
     }
 
     /// Run review. Unarmed, `promote`'s shape: it changes no files, and a
     /// second press is refused in words while one is running.
     private func runReview() {
-        state.refusals[card.id] = ""
-        Task { @MainActor in
-            let result = await client.boardReviewRun(card.id)
-            if !result.ok { state.refusals[card.id] = result.detail }
-            await client.refresh()
+        state.sendVerb(card, client: client) { [client, card] in
+            await client.boardReviewRun(card.id)
         }
     }
 

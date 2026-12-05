@@ -108,6 +108,7 @@ from .daemon_board import BoardVerbsMixin
 from .daemon_recovery import RecoveryMixin
 from .daemon_steering import SteeringMixin
 from .daemon_review import ReviewVerbsMixin
+from .daemon_deploy import DeployVerbsMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1733,7 +1734,8 @@ class _HookStep(NamedTuple):
     now_mono: float
 
 
-class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
+class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
+                RecoveryMixin,
                 SteeringMixin):
     def __init__(
         self,
@@ -2466,6 +2468,15 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         self._review_lock = threading.Lock()
         self._review_busy: set = set()
         self._review_pty_facts: dict = {}
+        # The Deploy group (docs/deploy.md, `daemon_deploy`): the per-project
+        # remote setting (`deploy_remote_by_root`, fed by the menu bar), the
+        # executor's readings `{root: (at, entry)}` and the published group.
+        self.deploy_remotes: dict = {}
+        self._deploy_cache: dict = {}
+        self._deploy_run_seen: dict = {}
+        self._deploy_dirty: set = set()
+        self._deploy_section: dict = {"available": True, "projects": []}
+        self._deploy_lock = threading.Lock()
         # The terminals Dark Army owns. One host per daemon, installed as the
         # module-level answer `session_io` asks (`ptyhost.owns`). It hands
         # each child this daemon's hook door, so the child reports here.
@@ -12040,6 +12051,15 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                     self._review_notify()
             except Exception:
                 logger.warning("review reconcile failed", exc_info=True)
+            # The Deploy group's reading, a step of its own for the same
+            # reason: a few bounded git reads per project, reused for
+            # `deploys.REFRESH_SECONDS`, published on the board.
+            try:
+                self._deploy_note_terminals()
+                if await loop.run_in_executor(None, self._reconcile_deploy):
+                    await self._publish_board()
+            except Exception:
+                logger.warning("deploy reconcile failed", exc_info=True)
         # The queue the reconcile just decided on. Immediately after it and
         # before everything else here, because it is the only one of these
         # flushes that opens a window on somebody's screen — a person watching

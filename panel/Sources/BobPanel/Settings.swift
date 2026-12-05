@@ -139,6 +139,11 @@ extension DaemonClient {
         /// the settings window's Agent models page. Absent from an older
         /// menu bar: `available` stays false and the page is not drawn.
         var agentModels = AgentModels()
+        /// Where each project deploys to, and whether that remote is public
+        /// (`deploy_remote_by_root`, docs/deploy.md), keyed by root. Absent
+        /// from an older menu bar: empty, and every project reads "the
+        /// branch's own upstream, not said".
+        var deployRemotes: [String: DeployRemoteSetting] = [:]
         /// What this launch did to hooks and the
         /// login item — `launch_report`'s vocabulary, one outcome each. An
         /// older menu bar omits the block and every field stays `pending`,
@@ -188,6 +193,9 @@ extension DaemonClient {
             if let v = raw["rebuilding"] as? Bool { rebuilding = v }
             if let pack = raw["agent_pack"] as? [String: Any] {
                 agentPack = AgentPack(pack)
+            }
+            if let table = raw["deploy_remote_by_root"] as? [String: Any] {
+                deployRemotes = DeployRemoteSetting.table(table)
             }
             if AgentModels.carried(raw) {
                 agentModels = AgentModels(raw)

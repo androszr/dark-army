@@ -357,6 +357,37 @@ final class SettingsActions {
             state.packArmed = nil
             state.stopSyncArmed = nil
             onManualChecks?(root)
+        case .deployRemote(let root, let current):
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            let alert = NSAlert()
+            alert.messageText = "Deploy remote"
+            alert.informativeText = "A git remote name such as origin, or its URL. "
+                + "It must be one of this project's git remotes. Leave it empty "
+                + "to push to the branch's own upstream."
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+            field.stringValue = current
+            field.placeholderString = "origin"
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            if alert.runModal() == .alertFirstButtonReturn {
+                let typed = field.stringValue.trimmingCharacters(
+                    in: .whitespacesAndNewlines)
+                if let why = DeployRemoteSetting.problem(typed) {
+                    // Said here, not dropped in silence by the app.
+                    let refused = NSAlert()
+                    refused.messageText = "Deploy remote not saved"
+                    refused.informativeText = why
+                    refused.runModal()
+                    return
+                }
+                Panel.send(action: "set_deploy_remote_root",
+                           value: ["root": root, "remote": typed])
+            }
         case .accessLog:
             state.killArmed = false
             state.deskTokenArmed = false

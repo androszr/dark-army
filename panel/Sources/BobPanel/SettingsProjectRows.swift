@@ -15,7 +15,8 @@ extension SettingsMenuModel {
                                     pack: DaemonClient.AgentPack,
                                     packArmed: String?,
                                     stopSyncArmed: String?,
-                                    agentModels: DaemonClient.AgentModels = DaemonClient.AgentModels()
+                                    agentModels: DaemonClient.AgentModels = DaemonClient.AgentModels(),
+                                    deployRemotes: [String: DeployRemoteSetting] = [:]
     ) -> [SettingsRow] {
         var rows: [SettingsRow] = []
         if !enrollment.available {
@@ -48,6 +49,15 @@ extension SettingsMenuModel {
                             + "the machine-wide setting for that row.",
                         rows: agentModelRows(agentModels, root: project.root)))
                 }
+                nested.append(submenu(
+                    "Deploy",
+                    id: "submenu:deploy:\(project.root)",
+                    tooltip: "Where the board's Deploy pushes this project, and "
+                        + "whether that remote is public. A public remote, or one "
+                        + "not marked, gets the stricter security check.",
+                    rows: deployRows(root: project.root,
+                                     setting: deployRemotes[project.root]
+                                        ?? DeployRemoteSetting())))
                 nested.append(divider("unenrol:\(project.root)"))
                 nested.append(SettingsRow(
                     id: "custom:unenrol:\(project.root)",
@@ -65,6 +75,29 @@ extension SettingsMenuModel {
             title: "Enrol a folder…",
             kind: .custom(.enrolFolder)))
         return rows
+    }
+
+    /// The project's Deploy page: the remote, the press that changes it,
+    /// and Private / Public / Not said.
+    static func deployRows(root: String, setting: DeployRemoteSetting) -> [SettingsRow] {
+        let action = "set_deploy_remote_root"
+        return [
+            info(setting.remoteLine, id: "info:deploy-remote:\(root)"),
+            SettingsRow(
+                id: "custom:deployRemote:\(root)",
+                title: "Set the remote…",
+                kind: .custom(.deployRemote(root: root, current: setting.remote))),
+            divider("deploy-visibility:\(root)"),
+            pick("Private", action: action,
+                 value: .map(["root": root, "public": "false"]),
+                 selected: setting.visibility == "private"),
+            pick("Public — stricter security check", action: action,
+                 value: .map(["root": root, "public": "true"]),
+                 selected: setting.visibility == "public"),
+            pick("Not said — checked as public", action: action,
+                 value: .map(["root": root, "public": ""]),
+                 selected: setting.visibility == "unset"),
+        ]
     }
 
     static func packRows(

@@ -569,6 +569,16 @@ struct BoardView: View {
                         }
                     }
                 }
+                // The Deploy group under Done (docs/deploy.md): what is
+                // merged but not yet on each project's remote. Not a
+                // column — no card moves into it; it draws the daemon's
+                // `board.deploy` and is absent when nothing is unpushed.
+                DeployGroupView(client: client, feed: feed,
+                                onCard: { id in
+                                    if let card = board.cards.first(where: { $0.id == id }) {
+                                        reveal(card)
+                                    }
+                                })
             }
             // A scrolled lazy stack retains offscreen section heights when
             // their bodies disappear. Recreate its layout on effective fold

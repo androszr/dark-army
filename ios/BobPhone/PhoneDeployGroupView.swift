@@ -1,0 +1,237 @@
+import SwiftUI
+
+/// The board's **Deploy** group on the phone, under Done (docs/deploy.md):
+/// the Mac's `board.deploy`, drawn verbatim through `DeployRules`. Per
+/// project, the cards merged to main but not yet on the remote, the other
+/// changes, the newest deploy's line and **DEPLOY**; **DEPLOY ALL** above.
+/// Both presses are armed, then confirmed — each ends in a push — and are
+/// drawn only against a Mac whose board says `deploy_writable`.
+struct PhoneDeployGroupView: View {
+    @ObservedObject var client: PhoneClient
+    /// A card row's press: open that card, when the phone holds it.
+    var onCard: (String) -> Void = { _ in }
+
+    @State private var folded = false
+    @State private var armed: String?
+    @State private var sending = false
+    @State private var report = ""
+    @State private var refusals: [String: String] = [:]
+    @State private var openOther: Set<String> = []
+
+    private static let allKey = "\u{1}all"
+
+    private var board: Board { client.snapshot.board }
+    private var group: DeployGroup { board.deploy }
+
+    var body: some View {
+        if group.available && !group.projects.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                heading
+                if !folded {
+                    allPress
+                    ForEach(group.projects) { project in
+                        projectBlock(project)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: DeployRules.signature(group)) { _, _ in
+                armed = nil
+                refusals = [:]
+            }
+        }
+    }
+
+    private var heading: some View {
+        let count = DeployRules.count(group)
+        return DecryptButton { folded.toggle() } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.down")
+                        .font(Theme.mono(11, weight: .semibold))
+                        .rotationEffect(.degrees(folded ? -90 : 0))
+                        .foregroundStyle(Theme.faint)
+                        .accessibilityHidden(true)
+                    Text("\(DeployRules.title)  \(count)")
+                        .font(Theme.prose(17, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                }
+                if !folded {
+                    Text(DeployRules.caption)
+                        .font(Theme.prose(14))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(DeployRules.title), \(count) items, \(folded ? "folded" : "open")")
+        .accessibilityHint(folded ? "Shows the items" : "Hides the items")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private var allPress: some View {
+        let offered = DeployRules.offeredRoots(group)
+        if board.deployWritable && !offered.isEmpty {
+            let isArmed = armed == Self.allKey
+            DecryptButton {
+                press(Self.allKey)
+            } label: {
+                Text(DeployRules.allLabel(count: offered.count, armed: isArmed))
+                    .font(Theme.mono(13, weight: .semibold))
+                    .foregroundStyle(isArmed ? Theme.alarm : Theme.phosphor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sending)
+        }
+        if !report.isEmpty {
+            Text(report)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func projectBlock(_ project: DeployProject) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(project.project.isEmpty ? project.root : project.project)
+                .font(Theme.mono(14, weight: .semibold))
+                .foregroundStyle(Theme.phosphor)
+            Text(DeployRules.remoteLine(project))
+                .font(Theme.mono(12))
+                .foregroundStyle(project.visibility == "public" ? Theme.amber : Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(project.cards, id: \.sha) { card in
+                DecryptButton { onCard(card.id) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(card.title)
+                            .font(Theme.prose(15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Text("MERGED")
+                            .font(Theme.mono(11, weight: .semibold))
+                            .foregroundStyle(Theme.phosphor)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(card.title), merged, not yet pushed")
+            }
+            if let other = DeployRules.otherLine(project) {
+                let open = openOther.contains(project.root)
+                DecryptButton {
+                    if open { openOther.remove(project.root) } else { openOther.insert(project.root) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(Theme.mono(11, weight: .semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .foregroundStyle(Theme.faint)
+                            .accessibilityHidden(true)
+                        Text(other)
+                            .font(Theme.prose(14))
+                            .foregroundStyle(Theme.muted)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if open {
+                    ForEach(DeployRules.otherDetail(project), id: \.self) { line in
+                        Text(line)
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.faint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if let line = DeployRules.runLine(project.run) {
+                Text(line)
+                    .font(Theme.mono(12, weight: .medium))
+                    .foregroundStyle(color(DeployRules.runTone(project.run)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !project.offered && !project.reason.isEmpty
+                && !DeployRules.running(project.run) {
+                Text(project.reason)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if board.deployWritable && project.offered {
+                let isArmed = armed == project.root
+                DecryptButton {
+                    press(project.root)
+                } label: {
+                    Text(DeployRules.label(armed: isArmed))
+                        .font(Theme.mono(13, weight: .semibold))
+                        .foregroundStyle(isArmed ? Theme.alarm : Theme.phosphor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(sending)
+            }
+            if let refusal = refusals[project.root], !refusal.isEmpty {
+                Text(refusal)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
+    }
+
+    private func color(_ tone: DeployRules.Tone) -> Color {
+        switch tone {
+        case .working: return Theme.amber
+        case .good: return Theme.phosphor
+        case .bad: return Theme.alarm
+        case .quiet: return Theme.faint
+        }
+    }
+
+    /// Armed on the first press, sent on the second. Sent synchronously and
+    /// never banked: a deploy opens a terminal and ends in a push, so it
+    /// happens at the person's press or not at all.
+    private func press(_ key: String) {
+        guard armed == key else {
+            armed = key
+            return
+        }
+        armed = nil
+        sending = true
+        Task { @MainActor in
+            let result: PhoneActionResult
+            if key == Self.allKey {
+                report = ""
+                result = await client.post(action: PhoneActions.deployAll,
+                                           scope: "deploy:all")
+                report = result.detail
+            } else {
+                refusals[key] = ""
+                result = await client.post(action: PhoneActions.deployStart,
+                                           fields: ["root": key],
+                                           scope: "deploy:\(key)")
+                if !result.ok { refusals[key] = result.detail }
+            }
+            sending = false
+        }
+    }
+}

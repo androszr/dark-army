@@ -212,6 +212,10 @@ struct BoardView: View {
                             rowBody(for: item.id, visible: visible)
                         }
                     }
+                    // The Deploy group under Done (docs/deploy.md): merged
+                    // to main, not yet on the remote. Not a column; absent
+                    // when nothing is unpushed or the Mac sends no group.
+                    PhoneDeployGroupView(client: client, onCard: openDeployCard)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -581,6 +585,16 @@ struct BoardView: View {
                 cardLink(card, all)
             }
         }
+    }
+
+    /// A Deploy row's press: find that card on the board — the search opens
+    /// every row — and open its line in place. A card the phone does not
+    /// hold (outside the Done preview) is left alone.
+    private func openDeployCard(_ id: String) {
+        guard let card = board.cards.first(where: { $0.id == id }) else { return }
+        arm.disarm()
+        query = card.title
+        opened = card.id
     }
 
     @ViewBuilder

@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import deploys
 from . import dispatch
 from . import enrollment
 from . import origin
@@ -157,9 +158,14 @@ class ReviewVerbsMixin:
         steps = review_run.steps_for(
             own=own, after_steps=self._pack_after_steps(canonical),
             has_upstream=bool(upstream))
+        # Whether this project's own after-steps let a push happen at all,
+        # upstream or not — the Deploy press reaches no further than that.
+        push_allowed = any(s["id"] == "push" for s in review_run.steps_for(
+            own=own, after_steps=self._pack_after_steps(canonical),
+            has_upstream=True))
         out.update({"available": True, "scope": scope, "scope_line": line,
                     "upstream": upstream, "ahead": ahead, "changed": changed,
-                    "steps": steps})
+                    "steps": steps, "push_allowed": push_allowed})
         return out
 
     # --- records -----------------------------------------------------------
@@ -209,7 +215,8 @@ class ReviewVerbsMixin:
 
     # --- Start -------------------------------------------------------------
 
-    async def start_review(self, root, tool, steps) -> tuple:
+    async def start_review(self, root, tool, steps, *,
+                           deploy: Optional[dict] = None) -> tuple:
         """Open a review run. `(ok, detail)`; `detail` is the run id on
         success (loopback and the doors alike: it is not a handle).
 
@@ -217,7 +224,11 @@ class ReviewVerbsMixin:
         body, through `dispatch.adhoc_guard` (the card-less sibling of
         `guard`: same refusal constants, cooldown, bounds and folder test) so
         the one-per-project launch bound holds against `dispatch.guard` in
-        both directions through `_launch_inflight`."""
+        both directions through `_launch_inflight`.
+
+        `deploy` (from `start_deploy` alone, never off the wire) makes it a
+        deploy run: `{steps, remote, visibility}`; its steps replace the
+        ticked ones and the record carries `mode == "deploy"`."""
         if not self.board_dispatch_enabled:
             return False, DISPATCH_OFF_REFUSAL
         if not isinstance(steps, list) or any(
@@ -230,11 +241,16 @@ class ReviewVerbsMixin:
             if not offer["available"]:
                 return False, offer["reason"] or REVIEW_ROOT_REFUSAL
             label = offer["project"]
-            ticked = set(steps)
-            offered = {s["id"] for s in offer["steps"]}
-            if not ticked <= offered:
-                return False, REVIEW_STEPS_REFUSAL
-            chosen = [s for s in offer["steps"] if s["id"] in ticked]
+            if deploy is not None:
+                if not offer.get("push_allowed"):
+                    return False, deploys.NO_PUSH_STEP_REFUSAL
+                chosen = [dict(s) for s in deploy.get("steps") or []]
+            else:
+                ticked = set(steps)
+                offered = {s["id"] for s in offer["steps"]}
+                if not ticked <= offered:
+                    return False, REVIEW_STEPS_REFUSAL
+                chosen = [s for s in offer["steps"] if s["id"] in ticked]
             with self._review_lock:
                 mine = [dict(r) for r in self._review_runs
                         if r.get("root") == canonical]
@@ -245,7 +261,8 @@ class ReviewVerbsMixin:
                            and self._review_terminal_open(r))
                        for r in mine)
             if busy:
-                return False, REVIEW_BUSY_REFUSAL
+                return False, (deploys.BUSY_REFUSAL if deploy is not None
+                               else REVIEW_BUSY_REFUSAL)
             roots = {dispatch.normalise_root(r)
                      for r in await loop.run_in_executor(
                          None, enrollment.enrolled_roots) if r}
@@ -269,6 +286,10 @@ class ReviewVerbsMixin:
                 run_id=run_id, root=canonical, project=label, tool=str(tool),
                 scope=offer["scope"], scope_line=offer["scope_line"],
                 upstream=offer["upstream"], steps=chosen, now=now)
+            if deploy is not None:
+                rec.update(mode=deploys.MODE,
+                           remote=str(deploy.get("remote") or ""),
+                           visibility=str(deploy.get("visibility") or ""))
             text = review_run.prompt(rec)
             refusal = dispatch.prompt_refusal(str(tool), text)
             if refusal:
@@ -278,6 +299,7 @@ class ReviewVerbsMixin:
                     self._review_write_file, run_id, review_run.RUN_NAME, {
                         "version": 1, "id": run_id,
                         "steps": [s["id"] for s in chosen],
+                        "mode": rec.get("mode") or "",
                         "scope_line": offer["scope_line"],
                         "started_at": now}))
             except OSError:
@@ -510,16 +532,27 @@ class ReviewVerbsMixin:
             if state == "reviewing":
                 parsed = review_run.parse_findings(scout_report.read_text(
                     folder / review_run.FINDINGS_NAME))
+                # A deploy run fixes its own BLOCK and FIX findings: it goes
+                # straight on to `fixing`, never waits on picks, and so
+                # raises no Needs you entry.
+                after = "fixing" if rec.get("mode") == "deploy" else "picks"
+                if parsed is None and after == "fixing" and review_run.parse_steps(
+                        scout_report.read_text(
+                            folder / review_run.STEPS_NAME))["lines"]:
+                    # A deploy whose findings file never parsed but whose
+                    # steps are being reported has moved on all the same.
+                    parsed = {"findings": [], "verdict": "",
+                              "truncated": False}
                 if parsed is not None:
                     if self._review_set(
-                            run_id, expect_state="reviewing", state="picks",
+                            run_id, expect_state="reviewing", state=after,
                             findings_at=now, findings=parsed["findings"],
                             verdict=parsed["verdict"],
                             truncated=bool(parsed["truncated"]),
                             findings_digest=review_run.digest_of(
                                 parsed["findings"])):
                         changed = True
-                        state = "picks"
+                        state = after
             elif state == "picks" and run_id not in self._review_busy:
                 # The file can grow after its VERDICT line (an Edit adding
                 # the rest): until a person decides, the checklist follows
@@ -537,6 +570,21 @@ class ReviewVerbsMixin:
                             findings_digest=digest):
                     changed = True
             elif state == "fixing":
+                if rec.get("mode") == "deploy":
+                    # Nobody picks on a deploy, so the report may still be
+                    # growing after its VERDICT line: follow it.
+                    parsed = review_run.parse_findings(scout_report.read_text(
+                        folder / review_run.FINDINGS_NAME))
+                    digest = review_run.digest_of(parsed["findings"]) \
+                        if parsed is not None else ""
+                    if digest and digest != rec.get("findings_digest") \
+                            and self._review_set(
+                                run_id, expect_state="fixing",
+                                findings=parsed["findings"],
+                                verdict=parsed["verdict"],
+                                truncated=bool(parsed["truncated"]),
+                                findings_digest=digest):
+                        changed = True
                 ledger = review_run.parse_steps(scout_report.read_text(
                     folder / review_run.STEPS_NAME))
                 lines = ledger["lines"]
@@ -615,6 +663,7 @@ class ReviewVerbsMixin:
             out.append({
                 "id": rec["id"], "root": rec["root"],
                 "project": rec["project"], "tool": rec["tool"],
+                "mode": str(rec.get("mode") or ""),
                 "state": rec["state"], "scope": rec["scope"],
                 "scope_line": rec["scope_line"], "upstream": rec["upstream"],
                 "session_id": rec["session_id"],

@@ -196,6 +196,8 @@ waiting agent is a Live Activity*. The Lock Screen card's tap and the banner's
 `bob.review`): *A buzz may carry what to press* and *Allow, Deny and
 Acknowledge on the banner*.
 
+`mode == "deploy"` skips picks: `docs/deploy.md`.
+
 ## Not here
 
 A board card for a run, `card_runs` rows or a cost line; reading old

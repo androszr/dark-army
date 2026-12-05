@@ -534,7 +534,7 @@ def binaries(tmp_path_factory):
     phone_main.write_text(PHONE_HARNESS)
     phone_bin = folder / "phone-inbox"
     built = subprocess.run(
-        [swiftc, str(PHONE_MODELS), str(PHONE_AREA_WIRE), str(PHONE_COLLAB),
+        [swiftc, str(PHONE_MODELS), str(PHONE / "DeployGroup.swift"), str(PHONE_AREA_WIRE), str(PHONE_COLLAB),
          str(PHONE_RUN_FIGURES), str(PHONE_WORK_REPORT), str(PHONE_INBOX),
          str(PHONE_REVIEW_RULES), str(phone_main),
          "-o", str(phone_bin)],

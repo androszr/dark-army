@@ -263,6 +263,16 @@ enum PhoneActions {
     /// nothing else, guarded by identity at the moment it fires. Armed then
     /// confirmed; a second End is refused in words.
     static let reviewEnd = "review_end"
+    /// Route: `BobDaemon.start_deploy` — the board's Deploy group: open a
+    /// review run in deploy mode on one project (`root`), which reviews
+    /// what is not on the remote, fixes the BLOCK and FIX findings, runs
+    /// the security check, commits and pushes. Armed then confirmed, sent
+    /// by `post` and never banked. Drawn only where the board says
+    /// `deploy_writable`.
+    static let deployStart = "deploy_start"
+    /// Route: `BobDaemon.deploy_all` — every project the group offers, one
+    /// after another. No fields. Armed then confirmed.
+    static let deployAll = "deploy_all"
     /// Route: `BobDaemon.open_adhoc_terminal` — start an assistant in an
     /// enrolled folder with no card behind it, the Mac's + TERMINAL. `root`
     /// and `tool` only; the Mac re-runs the launcher switch, the cooldown,

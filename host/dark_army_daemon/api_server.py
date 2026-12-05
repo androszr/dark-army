@@ -2523,6 +2523,9 @@ class ApiServer:
 
     #: The Review section's three verbs, one name each (docs/review-runs.md).
     REVIEW_ACTIONS = ("review_start", "review_continue", "review_end")
+    #: The Deploy group's two presses (docs/deploy.md): each opens a review
+    #: run in deploy mode, so they share the review verbs' route.
+    DEPLOY_ACTIONS = ("deploy_start", "deploy_all")
     #: The review steps that rebuild or replace the installed app: refused
     #: on every door but home, because the person chose the Rebuild & restart
     #: press, not a review run ticking it.
@@ -2539,7 +2542,8 @@ class ApiServer:
             return None
         payload = request.json()
         action = payload.get("action")
-        if action not in self.REVIEW_ACTIONS:
+        if action not in self.REVIEW_ACTIONS \
+                and action not in self.DEPLOY_ACTIONS:
             return None
         return str(action), payload
 
@@ -2591,6 +2595,15 @@ class ApiServer:
         elif action == "review_end":
             ok, detail = await self._daemon.end_review(
                 str(payload.get("run_id") or ""))
+        elif action == "deploy_start":
+            if not hasattr(self._daemon, "start_deploy"):
+                return 404, "application/json", b'{"error":"not found"}'
+            ok, detail = await self._daemon.start_deploy(
+                str(payload.get("root") or ""))
+        elif action == "deploy_all":
+            if not hasattr(self._daemon, "deploy_all"):
+                return 404, "application/json", b'{"error":"not found"}'
+            ok, detail = await self._daemon.deploy_all()
         else:
             return 404, "application/json", b'{"error":"not found"}'
         return (200 if ok else 409), "application/json", json.dumps(
@@ -3738,6 +3751,15 @@ class ApiServer:
         # Ending it. Closes that run's terminal and nothing else, guarded
         # by identity at the moment it fires. No parenthesis in this block.
         "review_end",
+        # Deploying one project from the board's Deploy group, or every
+        # offered project. Each opens a review run in deploy mode, so its
+        # reach is review_start's with the commit and push steps ticked: one
+        # provider in one enrolled folder, a constant brief, a security
+        # check that must pass before the push, one live run per project,
+        # behind the launcher switch, the cooldown and the launch bounds.
+        # No parenthesis in this block.
+        "deploy_start",
+        "deploy_all",
         # Turning a finished scout's report into a Prep build card from the
         # phone, where the report is now read. Strictly less than
         # board_create, which is on this tuple already: the new card's
@@ -3971,6 +3993,14 @@ class ApiServer:
         # closes one named terminal by identity. Away it rides the lease
         # like every other write. No parenthesis in this block.
         "review_end",
+        # Away as well as at home, and its own decision: deploying what is
+        # already merged is a thing to press from the train, and the press
+        # reaches no further than a review run ticking commit and push, with
+        # the security check ahead of the push. Away it rides the lease,
+        # Face ID and the receipt token like every write. No parenthesis in
+        # this block.
+        "deploy_start",
+        "deploy_all",
         # Away as well as at home, and its own decision: a scout's report
         # is the thing a person reads on the train, and "make this a build
         # card" is the one verb the report asks for. It creates one Prep
@@ -4371,7 +4401,7 @@ class ApiServer:
                 self._receipts.usable(payload.get("command_token")) or "")
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail or ""}).encode()
-        if action in self.REVIEW_ACTIONS:
+        if action in self.REVIEW_ACTIONS or action in self.DEPLOY_ACTIONS:
             return await self._review_run(action, payload)
         if action == "stop_session" and payload.get("session_id") \
                 and not isinstance(payload["session_id"], str):

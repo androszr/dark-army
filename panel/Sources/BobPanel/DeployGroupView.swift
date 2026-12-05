@@ -1,0 +1,263 @@
+import SwiftUI
+
+/// The board's **Deploy** group, under Done (docs/deploy.md): per project,
+/// the cards merged to main but not yet on the remote, the other changes
+/// beside them, and **DEPLOY** — armed, then confirmed, because it ends in
+/// a push. **DEPLOY ALL** presses every offered project. Every fact and
+/// every word is the daemon's or `DeployRules`'; this view derives nothing.
+struct DeployGroupView: View {
+    let client: DaemonClient
+    /// Observed here, not handed a value: the board's lazy stack keeps a
+    /// row it already built, and this group must follow every frame.
+    @ObservedObject var feed: BoardFeed
+    private var group: DeployGroup { feed.board.deploy }
+    /// A card row's press: reveal that card on the board, when it is there.
+    var onCard: (String) -> Void = { _ in }
+
+    @State private var folded = false
+    @State private var armedRoot: String?
+    @State private var allArmed = false
+    @State private var sending = false
+    @State private var report = ""
+    @State private var refusals: [String: String] = [:]
+    @State private var openOther: Set<String> = []
+
+    var body: some View {
+        if group.available && !group.projects.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                heading
+                if !folded {
+                    ForEach(group.projects) { project in
+                        projectBlock(project)
+                    }
+                }
+                Rectangle().fill(Theme.hair).frame(height: 1)
+            }
+            .padding(.bottom, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: DeployRules.signature(group)) { _, _ in
+                armedRoot = nil
+                allArmed = false
+                refusals = [:]
+            }
+        }
+    }
+
+    private var heading: some View {
+        let count = DeployRules.count(group)
+        let offered = DeployRules.offeredRoots(group)
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .rotationEffect(.degrees(folded ? -90 : 0))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+                Text("\(DeployRules.title)  \(count)")
+                    .font(Theme.prose(11, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { folded.toggle() }
+            .clickable()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(DeployRules.title), \(count) items, "
+                                + (folded ? "folded" : "open"))
+            .accessibilityAddTraits([.isHeader, .isButton])
+            .accessibilityAction { folded.toggle() }
+            Text(DeployRules.caption)
+                .font(Theme.prose(10))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if !folded && !offered.isEmpty {
+                ArmedPress(title: DeployRules.allLabel(count: offered.count, armed: allArmed),
+                           armed: allArmed, disabled: sending,
+                           onPress: {
+                               if allArmed { deployAll() } else { allArmed = true; armedRoot = nil }
+                           },
+                           onCancel: { allArmed = false })
+                .padding(.top, 10)
+            }
+            if !report.isEmpty {
+                Text(report)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Theme.bar)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    @ViewBuilder
+    private func projectBlock(_ project: DeployProject) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(project.project.isEmpty ? project.root : project.project)
+                    .font(Theme.mono(11, weight: .semibold))
+                    .foregroundStyle(Theme.phosphor)
+                Text(DeployRules.remoteLine(project))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(project.visibility == "public"
+                                     ? Theme.amber : Theme.faint)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                deployButton(project)
+            }
+            ForEach(project.cards, id: \.sha) { card in
+                Button { onCard(card.id) } label: {
+                    HStack(spacing: 8) {
+                        Text(String(card.sha.prefix(7)))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.faint)
+                        Text(card.title)
+                            .font(Theme.prose(12, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("MERGED")
+                            .font(Theme.mono(9, weight: .semibold))
+                            .foregroundStyle(Theme.phosphor)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .clickable()
+                .accessibilityLabel("\(card.title), merged, not yet pushed")
+            }
+            if let other = DeployRules.otherLine(project) {
+                let open = openOther.contains(project.root)
+                Button {
+                    if open { openOther.remove(project.root) } else { openOther.insert(project.root) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .foregroundStyle(.tertiary)
+                        Text(other)
+                            .font(Theme.prose(12))
+                            .foregroundStyle(Theme.muted)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .clickable()
+                if open {
+                    ForEach(DeployRules.otherDetail(project), id: \.self) { line in
+                        Text(line)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.faint)
+                            .lineLimit(1)
+                            .padding(.leading, 14)
+                    }
+                }
+            }
+            if let line = DeployRules.runLine(project.run) {
+                Text(line)
+                    .font(Theme.mono(10, weight: .medium))
+                    .foregroundStyle(color(DeployRules.runTone(project.run)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !project.offered && !project.reason.isEmpty
+                && !DeployRules.running(project.run) {
+                Text(project.reason)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let refusal = refusals[project.root], !refusal.isEmpty {
+                Text(refusal)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.alarm)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hair.opacity(0.5)).frame(height: 1)
+        }
+    }
+
+    @ViewBuilder
+    private func deployButton(_ project: DeployProject) -> some View {
+        if project.offered {
+            let armed = armedRoot == project.root
+            ArmedPress(title: DeployRules.label(armed: armed), armed: armed,
+                       disabled: sending,
+                       onPress: {
+                           if armed { deploy(project.root) } else { armedRoot = project.root; allArmed = false }
+                       },
+                       onCancel: { armedRoot = nil })
+        }
+    }
+
+    private func color(_ tone: DeployRules.Tone) -> Color {
+        switch tone {
+        case .working: return Theme.amber
+        case .good: return Theme.phosphor
+        case .bad: return Theme.alarm
+        case .quiet: return Theme.faint
+        }
+    }
+
+    private func deploy(_ root: String) {
+        armedRoot = nil
+        sending = true
+        refusals[root] = ""
+        Task { @MainActor in
+            let result = await client.deployStart(root: root)
+            sending = false
+            if !result.ok { refusals[root] = result.detail }
+            await client.refresh()
+        }
+    }
+
+    private func deployAll() {
+        allArmed = false
+        sending = true
+        report = ""
+        Task { @MainActor in
+            let result = await client.deployAll()
+            sending = false
+            report = result.detail
+            await client.refresh()
+        }
+    }
+}
+
+/// An armed-then-confirmed press and its Cancel: the first press arms (the
+/// title turns into the confirming question), the second fires.
+private struct ArmedPress: View {
+    let title: String
+    let armed: Bool
+    let disabled: Bool
+    let onPress: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(title, action: onPress)
+                .buttonStyle(AlarmOutline(color: Theme.accent))
+                .clickable()
+                .disabled(disabled)
+            if armed {
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.faint)
+                    .clickable()
+            }
+        }
+    }
+}

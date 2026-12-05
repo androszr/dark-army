@@ -160,6 +160,14 @@ DEFAULTS = {
     # reads the key and `save_preferences`' read-modify-write keeps it.
     # **Never renamed.**
     "board_isolation_by_root": {},
+    # Where each project deploys to, and whether that remote is public
+    # (`docs/deploy.md`): `{canonical project root: {"remote": <git remote
+    # name or URL>, "public": bool}}`. Either key may be absent — no remote
+    # means the branch's own upstream, no `public` means "not said", which
+    # the security check treats as public. Cleaned by
+    # `deploys.clean_settings` at the daemon. Additive and downgrade-safe.
+    # **Never renamed.**
+    "deploy_remote_by_root": {},
     # Which model each agent and helper runs on, per assistant:
     # `{provider: {slot: model}}` over `agent_models.PROVIDERS` × `SLOTS`
     # (`main` plus the seven roles). An absent provider or slot means the

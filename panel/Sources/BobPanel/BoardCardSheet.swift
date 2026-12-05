@@ -2066,7 +2066,9 @@ struct BoardCardSheet: View {
         .buttonStyle(.plain)
         .controlSize(.small)
         .foregroundStyle(doneArmed ? Color.orange : Theme.phosphor)
-        .clickable()
+        .disabled(state.verbPressed[live.id] != nil)
+        .opacity(state.verbPressed[live.id] != nil ? 0.45 : 1)
+        .clickable(state.verbPressed[live.id] == nil)
     }
 
     /// `BoardCardView.canRefine`'s terms, against the sheet's own live copy.
@@ -2211,44 +2213,33 @@ struct BoardCardSheet: View {
             }
         }
         .font(Theme.mono(11))
+        // Confirmed and not yet picked up (`BoardState.verbPressed`).
+        .disabled(state.verbPressed[live.id] != nil)
+        .opacity(state.verbPressed[live.id] != nil ? 0.45 : 1)
     }
 
     private func merge(_ live: BoardCard) {
-        state.refusals[live.id] = ""
         let tip = changes?.branchTip ?? ""
-        Task { @MainActor in
-            let result = await client.boardMerge(live.id, expectedTip: tip)
-            if !result.ok { state.refusals[live.id] = result.detail }
-            await client.refresh()
-            await loadChanges()
-        }
+        state.sendVerb(live, client: client, { [client] in
+            await client.boardMerge(live.id, expectedTip: tip)
+        }, after: { await loadChanges() })
     }
 
     private func fixMerge(_ live: BoardCard) {
-        state.refusals[live.id] = ""
-        Task { @MainActor in
-            let result = await client.boardMergeFix(live.id)
-            if !result.ok { state.refusals[live.id] = result.detail }
-            await client.refresh()
+        state.sendVerb(live, client: client) { [client] in
+            await client.boardMergeFix(live.id)
         }
     }
 
     private func reviewAndMerge(_ live: BoardCard) {
-        state.refusals[live.id] = ""
-        Task { @MainActor in
-            let result = await client.boardReviewMerge(live.id)
-            if !result.ok { state.refusals[live.id] = result.detail }
-            await client.refresh()
-            await loadChanges()
-        }
+        state.sendVerb(live, client: client, { [client] in
+            await client.boardReviewMerge(live.id)
+        }, after: { await loadChanges() })
     }
 
     private func runReview(_ live: BoardCard) {
-        state.refusals[live.id] = ""
-        Task { @MainActor in
-            let result = await client.boardReviewRun(live.id)
-            if !result.ok { state.refusals[live.id] = result.detail }
-            await client.refresh()
+        state.sendVerb(live, client: client) { [client] in
+            await client.boardReviewRun(live.id)
         }
     }
 

@@ -76,9 +76,11 @@ title's slug); a branch that exists and is not contained in the trunk refuses
 the Start with `STRAY_DEPENDENCY_REFUSAL`. A deleted card whose branch never
 landed is not a finished prerequisite. Nor is one whose branch was cut and
 never worked on: contained in the trunk only because it never moved, it
-would read as landed, so a contained branch whose reflog holds a single entry
-(`_branch_never_moved_sync`) refuses with `UNDONE_DEPENDENCY_REFUSAL` (the
-model-trains fence card of 1 Dec 2026). An unreadable reflog keeps the old
+would read as landed, so a contained branch whose reflog holds only its
+creation and fast-forwards onto main (`_branch_never_moved_sync`,
+`_reflog_entry_is_not_work`) refuses with `UNDONE_DEPENDENCY_REFUSAL` (the
+model-trains fence card of 1 Dec 2026; a sync's fast-forward is not work,
+the farm-track card of 5 Dec 2026). An unreadable reflog keeps the old
 reading. A plan title that matches no card (title or plan heading, over the
 whole board) **and** has no branch of its own refuses with
 `MISSING_DEPENDENCY_REFUSAL`: nothing shows its work was done (the
@@ -128,7 +130,10 @@ dependency sentence; the drain's **replay** (`queued_replay=True`) returns
 `(False, "")` before any store call and never re-stamps `queued_at`. The
 human-gesture invariant holds: a card is only `queued` because a person pressed
 Start (or dropped it into In progress, or `start_project` /
-`_auto_start_after_refine` replayed one press' worth), and the drain re-runs the
+`_auto_start_after_refine` replayed one press' worth). Every path that queues a
+person's press — the in-flight bound's transient branch included — first runs
+`_press_dependency_prelude` (the plan-header link and the stray judgement),
+because the replay skips both (the lamp-post card of 5 Dec 2026), and the drain re-runs the
 plan gate, the enrolment refusal, `dispatch.guard` and the slot rule under
 `_dispatch_lock` at the instant it fires. A dependency becoming met changes
 nothing about a card nobody pressed.
