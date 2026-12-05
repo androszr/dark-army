@@ -62,7 +62,10 @@ def test_panes_left_the_rail_for_the_detail():
     view = _read(PANEL_VIEW)
     detail = _read(DETAIL)
     stdout = _read(PANEL / "ProcessTable.swift")
-    assert view.count("StdoutPane(") == 0
+    # One sanctioned use (5 Dec 2026): Mission Control's chat draws the same
+    # answer bars, message hidden, in its `answers` slot (`missionAnswers`).
+    assert view.count("StdoutPane(") == 1
+    assert "messageHidden: true))" in view
     assert view.count("TerminalPane(") == 0
     assert detail.count("StdoutPane(") == 1
     assert detail.count("TerminalPane(") == 1

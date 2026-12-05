@@ -677,8 +677,16 @@ off or ended, and an armed-then-confirmed End (`missionOpen` /
 `missionEnd` on `BoardClient`, `X-Bob-Token` through `post`). The column is
 a second `TerminalPane` for the mission session drawn **only** there —
 `AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
-that session at a time and the pty's width keeps one owner. The reply prose
-is not drawn on the Mac: the transcript is on screen. Source of truth is
+that session at a time and the pty's width keeps one owner. **Or a chat**
+(5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
+phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
+as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
+shape), for Mission Control and every agent's Terminal tab. The terminal
+runs underneath; the chat reads the journal (`GET /api/conversation`) about
+every second while `running` or a send waits, else every four, only while
+shown, and sends on `terminal_input`. A dialog is answered in the chat by
+`StdoutPane`'s bars (`messageHidden`); a *raw terminal* / *chat* button
+flips the view for the pane's life, never the setting. Source of truth is
 `snapshot.mission` (`MissionSection`, `TerminalModels.swift`; absent carries,
 present-but-undecodable throws, `Snapshot.Section.mission`)
 and `snapshot.agents.row(session:)`; `Agent.stub(sessionId:)` is what the

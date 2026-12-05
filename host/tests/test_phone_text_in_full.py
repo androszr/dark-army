@@ -66,10 +66,9 @@ ALLOWED = {
         "`5...` is a minimum, not a cap: it reserves five lines and grows",
     ("AnswerBox.swift", ".lineLimit(5...)"):
         "the same minimum on the answer field",
-    ("CommView.swift", ".lineLimit(2...)"):
-        "the Comm composer's minimum — two lines of room that grow, a "
-        "minimum and never a cap; pinned under the terminal, five would "
-        "take the terminal's height",
+    ("CommView.swift", ".lineLimit(1...)"):
+        "the Comm chat composer's minimum — one line of room that grows, a "
+        "minimum and never a cap; a messaging field starts one line high",
     ("AgentDetailView.swift", ".lineLimit(1)"):
         "the cast quote on Details, under the origin lines, is a "
         "one-line caption shrinking to 0.7 before it truncates; it is "

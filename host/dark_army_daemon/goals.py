@@ -1,0 +1,301 @@
+# host/dark_army_daemon/goals.py
+"""Goals and autopilot — the pure half (`plans/2026-12-05-autopilot-goals.md`).
+
+A **goal** is a board card of kind `goal`. Its plan is a short **charter**
+(`goals/<YYYY-MM-DD>-<slug>/charter.md` in the project) whose answer block
+says what the goal is, when it is done, the deadline and the budget. Pressing
+START on the goal card is the person's one deliberate gesture: it opens the
+goal's **pilot** (`/autopilot <charter>`), which plans the goal into ordinary
+cards and files them with their plans. Every card the pilot files carries the
+goal's id (`goal_id`) and is started by Dark Army on its own — through the
+same `dispatch_card` a press uses, every gate re-run — while:
+
+* the goal card is **In progress** (moving it back to Backlog pauses the goal;
+  START again resumes it; Done ends it),
+* the deadline has not passed and the goal has fewer than `MAX_GOAL_CARDS`
+  cards, and
+* the account's **five-hour window** is under the charter's budget share
+  (`BUDGET_SHARES`). An unknown reading holds too: the budget fails closed.
+
+The budget is decided here, by Dark Army, never by the pilot. A card already
+running is not stopped when the window climbs past the share; nothing new
+starts until it falls (the window resets).
+
+Pure module: stdlib only. It parses, judges and words; the daemon reads the
+files and the board and acts.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+import math
+from datetime import datetime
+from typing import Iterable, Mapping, Optional
+
+KIND_GOAL = "goal"
+
+#: The budget words the interview offers, and the share of the five-hour
+#: window under which autopilot may start a card.
+BUDGET_SHARES = {"light": 25, "half": 50, "most": 80}
+DEFAULT_BUDGET = "half"
+
+#: A goal files at most this many cards. Past it, nothing more starts and the
+#: goal line says so: a runaway pilot is bounded by the board, not by itself.
+MAX_GOAL_CARDS = 40
+
+#: The charter's answer block: `- **Key:** value` lines, read case-blind.
+_LINE_RE = re.compile(r"^\s*[-*]\s+\*\*([^*:]+):\*\*\s*(.*?)\s*$")
+CHARTER_KEYS = ("goal", "done when", "for whom", "never", "deadline",
+                "budget", "merge", "permissions")
+REQUIRED_KEYS = ("goal", "done when", "deadline", "budget")
+#: How far into the file the block may start; the block is at the top.
+_HEAD_LINES = 60
+
+CHARTER_MALFORMED = "that charter is not in the goal shape — "
+
+
+def parse_charter(text: str) -> dict:
+    """The answer block as `{key: value}`, keys lower-cased. Never raises."""
+    out: dict = {}
+    for line in str(text or "").splitlines()[:_HEAD_LINES]:
+        match = _LINE_RE.match(line)
+        if not match:
+            continue
+        key = match.group(1).strip().lower()
+        if key in CHARTER_KEYS and key not in out:
+            out[key] = match.group(2).strip()
+    return out
+
+
+def deadline_epoch(value: str) -> Optional[float]:
+    """End of the deadline day (local time), or None when unreadable."""
+    try:
+        day = datetime.strptime(str(value or "").strip()[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+    return day.replace(hour=23, minute=59, second=59).timestamp()
+
+
+def check_charter(fields: Mapping) -> list:
+    """What is wrong with a parsed charter, as short phrases; `[]` when fit."""
+    problems = []
+    for key in REQUIRED_KEYS:
+        if not str(fields.get(key) or "").strip():
+            problems.append(f"no {key.title()} line")
+    budget = str(fields.get("budget") or "").strip().lower()
+    if budget and budget_share(budget) is None:
+        problems.append("Budget must be light, half or most")
+    deadline = str(fields.get("deadline") or "").strip()
+    if deadline and deadline_epoch(deadline) is None:
+        problems.append("Deadline must be a date like 2026-12-19")
+    return problems
+
+
+def budget_share(word: str) -> Optional[int]:
+    """`light`/`half`/`most` → 25/50/80; a bare number 1–100 is accepted too
+    (a person who typed "60%"); anything else None."""
+    text = str(word or "").strip().lower().rstrip("%").strip()
+    if text in BUDGET_SHARES:
+        return BUDGET_SHARES[text]
+    if text.isascii() and text.isdigit() and 1 <= int(text) <= 100:
+        return int(text)
+    return None
+
+
+# ── reading the charter, cached by file identity ───────────────────────
+
+_cache: dict = {}
+
+
+def read_charter(path: str) -> dict:
+    """The parsed answer block of the charter at `path`, `{}` when it cannot
+    be read. Cached on `(mtime_ns, size)`, so the reconcile's per-frame calls
+    cost a stat. Blocking: call it on the executor."""
+    path = str(path or "")
+    if not path:
+        return {}
+    try:
+        st = os.stat(path)
+    except OSError:
+        _cache.pop(path, None)
+        return {}
+    stamp = (st.st_mtime_ns, st.st_size)
+    hit = _cache.get(path)
+    if hit and hit[0] == stamp:
+        return dict(hit[1])
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read(64 * 1024)
+    except OSError:
+        return {}
+    fields = parse_charter(text)
+    if len(_cache) > 64:
+        _cache.clear()
+    _cache[path] = (stamp, fields)
+    return dict(fields)
+
+
+# ── the reading of the five-hour window ────────────────────────────────
+
+
+def window_reading(metrics: Optional[Mapping]) -> tuple:
+    """`(pct, resets_at)` from `limits.pick_live`'s payload; `(None, None)`
+    for a missing reading."""
+    metrics = metrics or {}
+    pct = metrics.get("five_hour_pct")
+    reset = metrics.get("five_hour_resets_at")
+    pct = float(pct) if isinstance(pct, (int, float)) and not isinstance(pct, bool) else None
+    reset = float(reset) if isinstance(reset, (int, float)) and not isinstance(reset, bool) else None
+    return pct, reset
+
+
+def _clock(epoch: Optional[float]) -> str:
+    if not epoch:
+        return ""
+    return datetime.fromtimestamp(epoch).strftime("%H:%M")
+
+
+def budget_hold(share: Optional[int], pct: Optional[float],
+                resets_at: Optional[float], now: float) -> str:
+    """`""` when a goal card may start now, else the sentence saying why not.
+
+    A reset instant already in the past means the reading is from a window
+    that has since ended; judging it as empty would be a guess, so it holds
+    until a fresh reading arrives with any live session's next statusline
+    tick.
+    """
+    if share is None:
+        share = BUDGET_SHARES[DEFAULT_BUDGET]
+    if pct is None:
+        return ("Autopilot waits — Dark Army has no five-hour usage reading "
+                "yet; it comes with any running Claude session")
+    if resets_at is not None and resets_at <= now:
+        return ("Autopilot waits for a fresh five-hour usage reading — the "
+                "last one is from a window that has reset")
+    if pct >= share:
+        until = _clock(resets_at)
+        when = f" until {until}" if until else ""
+        return (f"Autopilot paused{when} — the five-hour window is at "
+                f"{pct:.0f}% of your {share}%")
+    return ""
+
+
+# ── what the goal card and its cards say ───────────────────────────────
+
+
+def goal_children(goal_id: str, cards: Iterable[Mapping]) -> list:
+    gid = str(goal_id or "")
+    if not gid:
+        return []
+    return [c for c in cards or () if str(c.get("goal_id") or "") == gid]
+
+
+def goal_running(goal: Optional[Mapping]) -> bool:
+    """A goal is on while its card stands In progress."""
+    goal = goal or {}
+    return (str(goal.get("kind") or "") == KIND_GOAL
+            and str(goal.get("column_name") or "") == "in_progress")
+
+
+def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
+    """A reason no further card of this goal may start, `""` for none."""
+    deadline = deadline_epoch(str((charter or {}).get("deadline") or ""))
+    if deadline is not None and now > deadline:
+        return "Autopilot stopped — the deadline has passed"
+    if children_count >= MAX_GOAL_CARDS:
+        return (f"Autopilot stopped — this goal has {MAX_GOAL_CARDS} cards, "
+                "the most one goal may file")
+    return ""
+
+
+def days_left(charter: Mapping, now: float) -> Optional[int]:
+    deadline = deadline_epoch(str((charter or {}).get("deadline") or ""))
+    if deadline is None:
+        return None
+    return max(0, math.ceil((deadline - now) / 86400))
+
+
+def goal_line(goal: Mapping, children: list, charter: Mapping,
+              pct: Optional[float], resets_at: Optional[float],
+              running_ids: Iterable[str] = (), now: Optional[float] = None) -> str:
+    """The one line the goal card wears, composed here, drawn verbatim.
+
+    `AUTOPILOT · 6 of 11 done · 2 running · window 31% of 50% · 9 days left`
+    while on; the reason in place of the window figure while held; `GOAL ·`
+    with the same counts while the card is off (Prep / Backlog / Done).
+    """
+    now = time.time() if now is None else now
+    done = sum(1 for c in children if str(c.get("column_name") or "") == "done")
+    running_set = set(running_ids or ())
+    running = sum(1 for c in children
+                  if str(c.get("column_name") or "") == "in_progress"
+                  and (str(c.get("link_state") or "") in ("dispatching", "live")
+                       or str(c.get("id") or "") in running_set))
+    parts = []
+    on = goal_running(goal)
+    if str(goal.get("column_name") or "") == "done":
+        parts.append("GOAL FINISHED")
+    else:
+        parts.append("AUTOPILOT" if on else "GOAL · autopilot off")
+    parts.append(f"{done} of {len(children)} done" if children else "no cards yet")
+    if running:
+        parts.append(f"{running} running")
+    if on:
+        share = budget_share(str(charter.get("budget") or "")) or \
+            BUDGET_SHARES[DEFAULT_BUDGET]
+        stop = stop_reason(charter, len(children), now)
+        hold = stop or budget_hold(share, pct, resets_at, now)
+        if hold:
+            parts.append(hold)
+        elif pct is not None:
+            parts.append(f"window {pct:.0f}% of {share}%")
+        left = days_left(charter, now)
+        if left is not None and not stop:
+            parts.append("last day" if left <= 1 else f"{left} days left")
+    return " · ".join(parts)
+
+
+def child_mark(goal: Optional[Mapping]) -> str:
+    """The `AUTO` mark a goal's card wears, naming the goal."""
+    title = str((goal or {}).get("title") or "").strip()
+    return f"AUTO · {title}" if title else "AUTO"
+
+
+# ── the prompts ────────────────────────────────────────────────────────
+
+
+def pilot_prompt(card: Mapping) -> str:
+    """What START on a goal card opens: the pilot, on its charter — or, for a
+    goal filed without one, the interview that writes it first."""
+    card = card or {}
+    path = str(card.get("plan_path") or "").strip()
+    title = str(card.get("title") or "").strip()
+    if not path:
+        idea = str(card.get("summary") or "").strip() or title
+        return (f"/goal {idea}\n\nThis goal card has no charter yet: run the "
+                "interview, write the charter and attach it to this card with "
+                "dark_army_attach_plan, then continue as its pilot with "
+                "/autopilot <charter path>.")
+    return (f"/autopilot {path}\n\nYou are the pilot of the goal "
+            f"\"{title}\". Read the charter and its progress.md first.")
+
+
+#: The lines a goal's card opens with, above the ordinary implement handoff.
+CHILD_PREAMBLE = (
+    "AUTOPILOT — this card belongs to the goal \"{goal}\" and nobody is "
+    "watching it run. Do not ask the person anything: where you would ask, "
+    "choose the option you would recommend and write it down under a "
+    "\"## Decisions made without you\" heading in your report. Finish with "
+    "the verification the plan names, then close the card yourself. Never "
+    "push, tag or release."
+)
+
+
+def child_preamble(goal_title: str) -> str:
+    return CHILD_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
+
+
+def charter_problems_sentence(problems: list) -> str:
+    return CHARTER_MALFORMED + "; ".join(problems)

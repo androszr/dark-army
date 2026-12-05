@@ -48,6 +48,10 @@ enum PhoneCardSwipe {
         /// with no Fix helper at work: Fix (`board_merge_fix`) is the next
         /// step, ahead of Review & merge.
         case fix
+        /// A Done card whose branch is already merged, with neither verb
+        /// above left: Clear closes the card's terminal if one is still
+        /// open, then takes the card off the board (`board_delete`).
+        case finish
     }
 
     static let fixLabel = "FIX"
@@ -61,15 +65,28 @@ enum PhoneCardSwipe {
     static let reviewMergeSpoken = "Review and merge"
     static let reviewMergeRunningLabel = "Reviewing…"
 
+    static let finishLabel = "CLEAR"
+    static let finishShort = "Clear"
+    static let finishSpoken = "Close the terminal and clear this card from Done"
+    static let finishIcon = "xmark.bin"
+
+    /// Clear on a Done line: the branch is merged, so nothing is left to do
+    /// with the card but close its terminal and take it off the board.
+    static func finishOffered(column: String, mergeState: String) -> Bool {
+        column == "done" && mergeState == "merged"
+    }
+
     /// Prep: Refine when the card may be refined, else Start when it may be
-    /// started; Backlog: Start when it may be started; Done: Review & merge where
-    /// the Mac offers it; nil elsewhere.
+    /// started; Backlog: Start when it may be started; Done: Fix, else Review &
+    /// merge where the Mac offers it, else Clear on a merged card; nil elsewhere.
     static func primary(column: String, canRefine: Bool, canStart: Bool,
-                        reviewMerge: Bool = false, fix: Bool = false) -> Primary? {
+                        reviewMerge: Bool = false, fix: Bool = false,
+                        finish: Bool = false) -> Primary? {
         switch column {
         case "done":
             if fix { return .fix }
-            return reviewMerge ? .reviewMerge : nil
+            if reviewMerge { return .reviewMerge }
+            return finish ? .finish : nil
         case "prep":
             if canRefine { return .refine }
             return canStart ? .start : nil

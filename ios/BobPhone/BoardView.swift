@@ -757,6 +757,7 @@ struct BoardView: View {
         case .refine: plain = PhoneCardSwipe.refineLabel; armed = arm.refine
         case .reviewMerge: plain = PhoneCardSwipe.reviewMergeShort; armed = arm.reviewMerge
         case .fix: plain = PhoneCardSwipe.fixShort; armed = arm.mergeFix
+        case .finish: plain = PhoneCardSwipe.finishShort; armed = arm.deleteCard
         }
         if label != plain { return label }
         return armed == card.id ? PhoneCardLine.armedLabel(plain) : nil
@@ -800,6 +801,8 @@ struct BoardView: View {
         case .refine: held = arm.refine; kind = .refine
         case .reviewMerge: held = arm.reviewMerge; kind = .reviewMerge
         case .fix: held = arm.mergeFix; kind = .mergeFix
+        // Clear ends in a delete, so it holds Delete's own slot.
+        case .finish: held = arm.deleteCard; kind = .deleteCard
         }
         if held == card.id {
             arm.disarm()
@@ -887,6 +890,14 @@ struct BoardView: View {
                             .buttonStyle(AlarmOutline(size: 11))
                             .disabled(out)
                             .accessibilityLabel(PhoneCardSwipe.fixSpoken)
+                        case .finish:
+                            DecryptButton(lineVerbWords(.finish, for: card)
+                                          ?? PhoneCardSwipe.finishLabel) {
+                                pressArmed(.finish, card)
+                            }
+                            .buttonStyle(AlarmOutline(color: SwipeInk.close, size: 11))
+                            .disabled(out)
+                            .accessibilityLabel(PhoneCardSwipe.finishSpoken)
                         case .select:
                             DecryptButton(PhoneCardLine.selectLabel) { hold(card) }
                                 .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
@@ -976,7 +987,9 @@ struct BoardView: View {
             canStart: PhoneCardSwipe.canStart(card: card,
                                               dispatchEnabled: board.dispatchEnabled),
             reviewMerge: showsReviewMerge(card),
-            fix: showsFix(card))
+            fix: showsFix(card),
+            finish: PhoneCardSwipe.finishOffered(column: card.column,
+                                                 mergeState: card.mergeState))
     }
 
     /// Fix on a Done card's line: the merge stopped on a conflict or failed
@@ -1025,6 +1038,12 @@ struct BoardView: View {
                 return mark
             }
             return PhoneCardSwipe.fixShort
+        case .finish:
+            if client.queuedAction(for: card.id) == PhoneActions.boardDelete,
+               let mark = client.queueMark(for: card.id) {
+                return mark
+            }
+            return PhoneCardSwipe.finishShort
         }
     }
 
@@ -1034,6 +1053,7 @@ struct BoardView: View {
         case .refine: pressSwipeRefine(card)
         case .reviewMerge: pressSwipeReviewMerge(card)
         case .fix: pressSwipeFix(card)
+        case .finish: pressSwipeFinish(card)
         }
     }
 
@@ -1128,6 +1148,31 @@ struct BoardView: View {
             let result = await client.enqueue(action: PhoneActions.boardMergeFix,
                                               fields: ["card_id": card.id], scope: card.id)
             if !result.ok { swipeRefusal[card.id] = result.detail }
+        }
+    }
+
+    /// Clear on a merged Done card, already armed by `pressArmed`: the
+    /// card's terminal first, while its run is still live — the fleet's own
+    /// Close terminal with `by_person`, sent at once and awaited, so a refused
+    /// close (an open permission prompt) stops here in the Mac's words and
+    /// deletes nothing — then the card itself, through Delete's own send.
+    private func pressSwipeFinish(_ card: BoardCard) {
+        swipeRefusal[card.id] = nil
+        let live = card.linkState == "live" && !card.sessionId.isEmpty
+        guard live else {
+            sendSwipeDelete(card)
+            return
+        }
+        Task { @MainActor in
+            let closed = await client.post(
+                action: PhoneActions.closeTerminal,
+                fields: ["session_id": card.sessionId, "by_person": "1"],
+                scope: card.id)
+            guard closed.ok else {
+                swipeRefusal[card.id] = closed.detail
+                return
+            }
+            sendSwipeDelete(card)
         }
     }
 
@@ -2397,6 +2442,7 @@ enum PhoneCardLine {
         case .refine: return "wand.and.stars"
         case .reviewMerge: return "arrow.triangle.merge"
         case .fix: return "wrench.and.screwdriver"
+        case .finish: return PhoneCardSwipe.finishIcon
         }
     }
 
@@ -2422,7 +2468,7 @@ enum PhoneCardLine {
     /// Delete and Select where the row has them, and always the way on to
     /// the card's screen. In progress and Done answer from that screen.
     enum Action: Equatable {
-        case refine, start, reviewMerge, fix, delete, select, more
+        case refine, start, reviewMerge, fix, finish, delete, select, more
     }
 
     static func actions(primary: PhoneCardSwipe.Primary?, canStart: Bool,
@@ -2438,6 +2484,8 @@ enum PhoneCardLine {
             out.append(.reviewMerge)
         case .fix?:
             out.append(.fix)
+        case .finish?:
+            out.append(.finish)
         case nil:
             break
         }

@@ -217,12 +217,14 @@ enum PhonePlaceRules {
     }
 
     /// The agent page a restored rung opens on. Terminal is a live socket
-    /// that claims the pty's width, so it comes back as Details; anything
+    /// that claims the pty's width, so it comes back as the chat (the
+    /// `Conversation` screen, which the chip calls Terminal); anything
     /// unknown comes back as Main.
     static func restoredScreen(_ raw: String) -> String {
         switch raw {
         case "Main", "Conversation", "Details": return raw
-        case "Terminal": return "Details"
+        // The raw screen never restores by itself: back onto the chat.
+        case "Terminal": return "Conversation"
         default: return "Main"
         }
     }

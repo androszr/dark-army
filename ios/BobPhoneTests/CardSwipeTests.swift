@@ -96,6 +96,31 @@ final class CardSwipeTests: XCTestCase {
         XCTAssertTrue(live.reviewMergeRunning)
     }
 
+    // MARK: Clear on a merged Done card
+
+    func testClearIsTheMergedDoneLinesVerbWhenNothingElseIsLeft() {
+        XCTAssertTrue(PhoneCardSwipe.finishOffered(column: "done", mergeState: "merged"))
+        XCTAssertFalse(PhoneCardSwipe.finishOffered(column: "done", mergeState: "conflict"))
+        XCTAssertFalse(PhoneCardSwipe.finishOffered(column: "done", mergeState: ""))
+        XCTAssertFalse(PhoneCardSwipe.finishOffered(column: "in_progress", mergeState: "merged"))
+        XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false,
+                                              canStart: false, finish: true), .finish)
+        // Fix and Review & merge still lead; only Done reads the flag.
+        XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false, canStart: false,
+                                              reviewMerge: true, finish: true), .reviewMerge)
+        XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false, canStart: false,
+                                              fix: true, finish: true), .fix)
+        XCTAssertNil(PhoneCardSwipe.primary(column: "in_progress", canRefine: false,
+                                            canStart: false, finish: true))
+        XCTAssertEqual(PhoneCardSwipe.finishLabel, "CLEAR")
+        XCTAssertEqual(PhoneCardSwipe.finishShort, "Clear")
+        XCTAssertFalse(PhoneCardSwipe.finishSpoken.isEmpty)
+        XCTAssertEqual(PhoneCardLine.verbIcon(.finish), PhoneCardSwipe.finishIcon)
+        XCTAssertEqual(PhoneCardLine.actions(primary: .finish, canStart: false,
+                                             deletes: false, selects: false),
+                       [.finish, .more])
+    }
+
     func testTheOpenedDoneCardListsReviewMergeThenViewMore() {
         XCTAssertEqual(PhoneCardLine.actions(primary: .reviewMerge, canStart: false,
                                              deletes: false, selects: false),

@@ -158,8 +158,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-11-30 the Terminals view (its chip, project and session tabs and
     # close), Comm's terminal tabs (tab, +, close) and the rail's ⋯ menu
     # took a tree at 155 to 163, and the Files view's file rows, git switch
-    # and refresh to 166: 170.
-    assert 80 <= count <= 170, (
+    # and refresh to 166: 170. 2026-12-05 Comm's chat (its send, ask,
+    # chips, steps, new-messages pill and the terminal/chat flip) took a
+    # tree at 168 to 174: 180.
+    assert 80 <= count <= 180, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

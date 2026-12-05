@@ -197,6 +197,12 @@ DEFAULTS = {
     # daemon never reads it. The key is never
     # renamed: a rename reads as absent and resets the switch.
     "cyber_cursor": True,
+    # Whether the panel draws hosted terminals — Comm's Mission Control and
+    # every agent's Terminal tab — as a chat (Settings ▸ General ▸ Hosted
+    # terminal ▸ Terminals as a chat) or as the raw terminal. **On** by default. A panel-only look: the pane reads it off the
+    # context push, the daemon never reads it, and the phone always draws the
+    # chat. The key is never renamed.
+    "comm_chat": True,
     # Whether the panel's board draws one line per card (Settings ▸ Board ▸
     # Compact cards) or every card in full. **On** by default. A panel-only
     # look: the board reads it off the context push and the daemon never

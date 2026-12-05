@@ -1260,7 +1260,8 @@ struct PanelView: View {
                                   MissionTerminalColumn(
                                       client: client,
                                       onInputFocus: { setStripEditing($0) },
-                                      onTerminalFocus: { keys.terminalFocused = $0 })
+                                      onTerminalFocus: { keys.terminalFocused = $0 },
+                                      answers: { missionAnswers($0) })
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1864,6 +1865,20 @@ struct PanelView: View {
     /// The tool call this agent is blocked on, if Dark Army's channel relayed one.
     /// At most one is drawn: a session can only be stopped at one prompt at a
     /// time, and stacking two on a row would say otherwise.
+    /// Mission Control's chat answers a dialog in place: the same bars the
+    /// agent detail draws, only while something is waiting to be pressed.
+    private func missionAnswers(_ session: String) -> AnyView? {
+        guard let (agent, bucket) = snapshot.agents.row(session: session),
+              let category = Category(rawValue: bucket) else { return nil }
+        let waiting = prompt(for: agent)
+        guard waiting != nil || !agent.questionList.isEmpty
+                || !actions.refusal(for: agent).isEmpty else { return nil }
+        return AnyView(StdoutPane(agent: agent, category: category,
+                                  card: card(for: agent), prompt: waiting,
+                                  actions: actions, client: client,
+                                  messageHidden: true))
+    }
+
     private func prompt(for agent: Agent) -> PermissionPrompt? {
         guard !agent.sessionId.isEmpty else { return nil }
         return snapshot.permissions.first {

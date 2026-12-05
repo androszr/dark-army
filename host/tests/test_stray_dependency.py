@@ -5,7 +5,8 @@ real git repository: a card whose `blocked_by` names a card that is gone, or
 whose plan's `Depends on:` names a title no card carries, is refused while a
 `card/<id8>-<slug>` branch for that prerequisite is not part of main (the
 model-trains lane card of 30 Nov 2026, started on a tree without the street
-it waited on). No branch, or a merged one, refuses nothing.
+it waited on). A merged branch refuses nothing; a plan title with no card
+and no branch refuses (the back-gate card of 4 Dec 2026).
 """
 
 from __future__ import annotations
@@ -146,10 +147,64 @@ def test_a_linked_id_whose_never_worked_branch_remains_refuses(daemon, repo):
     assert "never done" in refusal
 
 
-def test_no_branch_refuses_nothing(daemon, repo, tmp_path):
+def test_a_plan_title_with_no_card_and_no_branch_refuses(daemon, repo, tmp_path):
+    # Nothing shows the prerequisite's work was ever done: its card is gone
+    # (or was never filed) and no branch of its own landed.
     d, store = daemon
     card = _card(store, repo)
+    refusal = _refusal(d, store, card, _plan(tmp_path, GONE_TITLE))
+    assert refusal == daemon_board.MISSING_DEPENDENCY_REFUSAL.format(
+        title=GONE_TITLE)
+
+
+def test_one_title_on_the_board_by_its_plan_heading_and_one_missing_refuses(
+        daemon, repo, tmp_path):
+    # The model-trains back-gate card of 4 Dec 2026: the fence prerequisite
+    # is on the board under another title (its plan heading matches), the
+    # gate-gap prerequisite was deleted unbuilt with a branch named after its
+    # card title, not its plan heading. The second must still hold Start.
+    d, store = daemon
+    fence_plan = tmp_path / "fence.md"
+    fence_plan.write_text("# Garden fences along the back street\n")
+    fence = _card(store, repo, title="Add garden fences")
+    with store._conn:  # `plan_path` is attach_plan's column; set it plainly
+        store._conn.execute("UPDATE cards SET plan_path = ? WHERE id = ?",
+                            (str(fence_plan), fence["id"]))
+    _git(repo, "branch", "card/0216690e-add-a-gate-and-garden-path", "main")
+    card = _card(store, repo)
+    plan = _plan(tmp_path, "Garden fences along the back street | "
+                           "A gate gap and a garden path")
+    refusal = _refusal(d, store, card, plan)
+    assert refusal == daemon_board.MISSING_DEPENDENCY_REFUSAL.format(
+        title="A gate gap and a garden path")
+    # Linking the matched part by hand does not hide the missing part.
+    store.update(card["id"], {"blocked_by": fence["id"]})
+    assert _refusal(d, store, card, plan) == refusal
+
+
+def test_a_linked_prerequisite_cleared_from_done_accounts_for_its_title(
+        daemon, repo, tmp_path):
+    # Linked when it was on the board, finished, then cleared: its gone id
+    # stands for the header title that no longer matches, and no branch of
+    # its own is left to judge, so Start is not refused.
+    d, store = daemon
+    gone = _card(store, repo, title=GONE_TITLE, column_name="done")
+    card = _card(store, repo, blocked_by=gone["id"])
+    store.delete(gone["id"])
     assert _refusal(d, store, card, _plan(tmp_path, GONE_TITLE)) == ""
+
+
+def test_a_start_links_the_matched_part_of_the_header(daemon, repo, tmp_path):
+    d, store = daemon
+    dep = _card(store, repo, title="Lay the north stretch")
+    card = _card(store, repo)
+    row = dict(store.get(card["id"]))
+    row["plan_path"] = _plan(tmp_path, "Lay the north stretch | " + GONE_TITLE)
+    assert d._plan_dependency_ids_sync(row) == [dep["id"]]
+    # The tool's all-or-nothing reading is unchanged.
+    ids, refusal = d._resolve_dependency_refs(
+        ["Lay the north stretch", GONE_TITLE], repo, card["id"])
+    assert ids == [] and GONE_TITLE in refusal
 
 
 def test_a_plan_title_still_on_the_board_is_the_queue_gates_business(

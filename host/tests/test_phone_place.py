@@ -188,10 +188,12 @@ def test_anything_waiting_wins_over_the_place(place_bin):
     assert out["wins"] == [any(combo) for combo in combos]
 
 
-def test_terminal_comes_back_as_details(place_bin):
+def test_the_raw_terminal_comes_back_as_the_chat(place_bin):
+    # The chat is the `Conversation` screen (its chip reads Terminal); the raw
+    # emulator is a live socket, so a restore lands on the chat instead.
     out = _run(place_bin, screens=["Terminal", "Conversation", "Details", "Main",
                                    "bogus", ""])
-    assert out["screens"] == ["Details", "Conversation", "Details", "Main",
+    assert out["screens"] == ["Conversation", "Conversation", "Details", "Main",
                               "Main", "Main"]
 
 
@@ -310,7 +312,7 @@ def test_the_agent_page_is_remembered_and_terminal_never_is():
     detail = _code(_read(DETAIL))
     assert "@State private var hostedTab: DetailTab = DetailTab.defaultTab" in detail
     assert "screen = sheetEntry?.agentScreen ?? AgentScreen.defaultScreen(" in detail
-    assert "sheetEntry?.agentScreen = next == .terminal ? .details : next" in detail
+    assert "sheetEntry?.agentScreen = next == .terminal ? AgentScreen.afterRaw : next" in detail
     reset = _block(detail, ".onChange(of: client.snapshot.board.conversationSupported)")
     assert "if screen == AgentScreen.defaultScreen {" in reset
 

@@ -198,30 +198,6 @@ enum PhoneTabRename {
     }
 }
 
-/// The Comm tab's reply view: Mission Control's earlier replies, oldest first
-/// so the newest is at the bottom, from the conversation the Mac already
-/// serves. Bounded: the last `limit` replies.
-enum PhoneCommHistory {
-    static let limit = 20
-
-    struct Reply: Identifiable, Equatable {
-        var id: Int
-        var text: String
-        var ts: Double
-    }
-
-    /// The agent's own words from a conversation's turns, empty ones dropped,
-    /// the last `limit` kept, oldest first.
-    static func replies(from turns: [ConversationTurn], limit: Int = limit) -> [Reply] {
-        let said = turns.filter { $0.kind == "agent" }
-            .map { Reply(id: $0.seq,
-                         text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                         ts: $0.ts) }
-            .filter { !$0.text.isEmpty }
-        return Array(said.suffix(max(limit, 0)))
-    }
-}
-
 /// How often a screen looks again while it is showing.
 enum PhoneLiveRefresh {
     /// Worktrees, History, Plans and Scouting re-read on their own at this

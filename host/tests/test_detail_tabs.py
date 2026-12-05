@@ -237,7 +237,7 @@ def test_the_phone_draws_the_tab_bar_and_forks_on_the_rule():
     dismiss = _code(_block(src, "private func dismissTerminal()"))
     assert "resignFirstResponder" in dismiss
     assert "hostedTab = .details" in dismiss
-    assert "screen = .details" in dismiss
+    assert "screen = AgentScreen.afterRaw" in dismiss
 
 
 def test_the_phone_watch_follows_the_tab():

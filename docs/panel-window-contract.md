@@ -418,8 +418,9 @@ screen). Mission Control is not listed; it has Comm.
 
 **Mission Control has up to four terminal tabs** (`MAX_MISSION_TABS`):
 `mission_tab_open` / `mission_tab_close` (both phone tuples), drawn as a strip
-with **+** above the Comm column and an armed *close? yes* (a confirmation
-dialog on the phone); `mission_snapshot()["tabs"]` carries id, session,
+with **+** above the Comm column, a *terminal* / *chat* flip beside it
+(`docs/context-panel.md`, *Comm talks to Mission Control*), and an armed
+*close? yes* (a confirmation dialog on the phone); `mission_snapshot()["tabs"]` carries id, session,
 alive and opened-at, never a handle; Send goes to the chosen tab.
 **A tab can be renamed on the Mac and the name shows on the phone**:
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,

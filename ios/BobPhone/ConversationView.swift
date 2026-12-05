@@ -19,6 +19,9 @@ struct ConversationScreen<Header: View>: View {
     var running: Bool = false
     /// What it is doing, in the fleet row's words (`PhoneAgentFacts.head`).
     var now: String = ""
+    /// Opens the raw emulator full screen; nil where Dark Army hosts no
+    /// terminal for this session, and then no press is drawn.
+    var onRaw: (() -> Void)? = nil
     /// Drawn above the turns, inside the one page. Empty at every call
     /// site today.
     private let header: Header
@@ -41,6 +44,10 @@ struct ConversationScreen<Header: View>: View {
     @State private var unseen: Int
     /// Stepped to ask the page to go to its foot.
     @State private var jump: Int
+    /// The highest turn held when the chat first caught up, -1 before; a
+    /// reply past it arrived while the chat was open and types itself in.
+    @State private var baseline = -1
+    @State private var arrived: [Int: Date] = [:]
     // Computed, not stored: a generic type cannot hold a static stored
     // property, and the archive build refuses it.
     static var windowStep: Int { 300 }
@@ -51,6 +58,7 @@ struct ConversationScreen<Header: View>: View {
          running: Bool = false,
          now: String = "",
          typing: Bool = false,
+         onRaw: (() -> Void)? = nil,
          @ViewBuilder header: () -> Header) {
         self.agent = agent
         self.stopped = stopped
@@ -60,6 +68,7 @@ struct ConversationScreen<Header: View>: View {
         self.typing = typing
         self.running = running
         self.now = now
+        self.onRaw = onRaw
         self.header = header()
         self._expanded = State(initialValue: [])
         self._openRuns = State(initialValue: [])
@@ -165,14 +174,26 @@ struct ConversationScreen<Header: View>: View {
             guard onScreen, watching == nil else { return }
             client.watchConversation(agent.sessionId)
         }
+        .onChange(of: turns.count) { _, _ in noteArrivals() }
+        .onChange(of: catchingUp) { _, _ in noteArrivals() }
         .onChange(of: agent.sessionId) { _, sid in
+            baseline = -1
+            arrived = [:]
             window = Self.windowStep
             client.watchConversation(sid)
             Task { await client.catchUpConversation(sid) }
         }
     }
 
+    /// The raw-terminal press, when there is one, above the scrolling page.
     private var page: some View {
+        VStack(spacing: 0) {
+            if let onRaw { rawBar(onRaw) }
+            scrollPage
+        }
+    }
+
+    private var scrollPage: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -183,8 +204,9 @@ struct ConversationScreen<Header: View>: View {
                         if turns.count > window {
                             earlierControl
                         }
+                        let openers = ConversationFold.openers(rows)
                         ForEach(rows) { row in
-                            rowView(row)
+                            rowView(row, opens: openers.contains(row.id))
                                 .id(row.id)
                         }
                         ForEach(echoes) { echo in
@@ -199,16 +221,25 @@ struct ConversationScreen<Header: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Rectangle().fill(Theme.hair).frame(height: 1)
                     VStack(alignment: .leading, spacing: 8) {
-                        if !ask.isEmpty {
-                            Text(ask)
-                                .font(Theme.mono(13))
-                                .foregroundStyle(Theme.phosphorBright)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        // What the agent waits on, in the chat itself: a
+                        // permission ask with Allow and Deny, the question
+                        // with its choices — never a trip to another tab.
+                        ForEach(prompts) { prompt in
+                            ChatPermissionCard(prompt: prompt, client: client)
                         }
-                        AnswerBox(agent: agent, stopped: stopped, client: client,
-                                  part: .choices)
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !ask.isEmpty {
+                                Text(ask)
+                                    .font(Theme.mono(13))
+                                    .foregroundStyle(Theme.phosphorBright)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            AnswerBox(agent: agent, stopped: stopped, client: client,
+                                      part: .choices)
+                        }
+                        .chatAskCard(!ask.isEmpty)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -255,12 +286,14 @@ struct ConversationScreen<Header: View>: View {
     }
 
     /// One row: a turn as it always was, or a folded run of tool calls.
-    @ViewBuilder private func rowView(_ row: ConversationFold.Row) -> some View {
+    @ViewBuilder private func rowView(_ row: ConversationFold.Row, opens: Bool) -> some View {
         switch row {
         case .turn(let turn):
             ConversationTurnRow(
                 turn: turn,
                 nickname: nickname,
+                header: opens ? speaker : "",
+                typingSince: typingSince(turn),
                 expanded: expanded.contains(turn.seq),
                 result: result(for: turn),
                 onToggle: { toggle(turn.seq) },
@@ -269,6 +302,7 @@ struct ConversationScreen<Header: View>: View {
         case .run(let tools):
             ConversationRunRow(
                 tools: tools,
+                header: opens ? speaker : "",
                 open: ConversationFold.runIsOpen(tools, id: row.id,
                                                  openRuns: openRuns,
                                                  expanded: expanded),
@@ -365,6 +399,52 @@ struct ConversationScreen<Header: View>: View {
         return "// catching up · \(next) of \(total) turns"
     }
 
+    /// Who speaks in the chat: the agent's name and its provider, once
+    /// above each run of its turns.
+    private var speaker: String {
+        "\(nickname) · \(PhoneProviderMark.label(for: agent.provider))"
+    }
+
+    private var prompts: [PermissionPrompt] {
+        client.snapshot.permissions.filter { $0.sessionId == agent.sessionId }
+    }
+
+    /// The raw emulator, one press away, above the chat.
+    private func rawBar(_ open: @escaping () -> Void) -> some View {
+        HStack {
+            Spacer()
+            DecryptButton(action: open) {
+                Text("⌨ raw terminal")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.dim)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open the raw terminal")
+        }
+        .padding(.horizontal, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
+    }
+
+    /// The baseline is set once the chat has caught up; every agent reply
+    /// past it is stamped with the moment it arrived.
+    private func noteArrivals() {
+        guard !catchingUp, let last = turns.last else { return }
+        if baseline < 0 { baseline = last.seq; return }
+        let now = Date()
+        for turn in turns.suffix(8) where turn.kind == "agent" && turn.seq > baseline
+            && arrived[turn.seq] == nil {
+            arrived[turn.seq] = now
+        }
+    }
+
+    private func typingSince(_ turn: ConversationTurn) -> Date? {
+        guard turn.kind == "agent", baseline >= 0, turn.seq > baseline else { return nil }
+        return arrived[turn.seq]
+    }
+
     private func result(for turn: ConversationTurn) -> ConversationTurn? {
         guard turn.kind == "tool", expanded.contains(turn.seq),
               !turn.callId.isEmpty else { return nil }
@@ -392,10 +472,11 @@ struct ConversationScreen<Header: View>: View {
 extension ConversationScreen where Header == EmptyView {
     init(agent: Agent, stopped: Bool, client: PhoneClient,
          retainedReply: PhoneReplyDraft? = nil, ask: String = "",
-         running: Bool = false, now: String = "", typing: Bool = false) {
+         running: Bool = false, now: String = "", typing: Bool = false,
+         onRaw: (() -> Void)? = nil) {
         self.init(agent: agent, stopped: stopped, client: client,
                   retainedReply: retainedReply, ask: ask,
-                  running: running, now: now, typing: typing,
+                  running: running, now: now, typing: typing, onRaw: onRaw,
                   header: { EmptyView() })
     }
 }
@@ -409,21 +490,8 @@ struct ConversationEchoRow: View {
     let echo: ConversationLive.Echo
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(ConversationLive.mark(echo))
-                .font(Theme.mono(10))
-                .foregroundStyle(echo.unseen ? Color.orange : Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("> \(echo.text)")
-                .font(Theme.mono(13))
-                .foregroundStyle(Theme.phosphorBright)
-                .opacity(0.7)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("You, \(ConversationLive.mark(echo)): \(echo.text)")
+        ChatPersonBubble(text: echo.text, mark: ConversationLive.mark(echo),
+                         refused: echo.unseen, pending: true)
     }
 }
 
@@ -452,6 +520,8 @@ struct ConversationNowLine: View {
 /// still its own `ConversationTurnRow` whose tap shows its brief and result.
 struct ConversationRunRow: View {
     let tools: [ConversationTurn]
+    /// The speaker's name above the run when it opens one; empty mid-run.
+    var header: String = ""
     let open: Bool
     let nickname: String
     let expanded: Set<Int>
@@ -461,13 +531,9 @@ struct ConversationRunRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if !header.isEmpty { ChatAgentHeader(name: header).padding(.top, 6) }
             DecryptButton(action: onToggleRun) {
-                Text("\(open ? "▾" : "▸") \(ConversationFold.summary(tools))")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                ChatStepsPill(line: ConversationFold.summary(tools), open: open)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ConversationFold.spoken(tools))
@@ -494,6 +560,11 @@ struct ConversationRunRow: View {
 struct ConversationTurnRow: View {
     let turn: ConversationTurn
     let nickname: String
+    /// The speaker's name above a run of the agent's turns; empty mid-run.
+    var header: String = ""
+    /// When a reply that arrived while the chat was open came in: it types
+    /// itself in, in the cyber green, then settles into markdown.
+    var typingSince: Date? = nil
     let expanded: Bool
     let result: ConversationTurn?
     let onToggle: () -> Void
@@ -515,11 +586,17 @@ struct ConversationTurnRow: View {
 
     private var message: some View {
         let clock = ConversationRows.clock(turn.ts)
+        // The chat's words carry no clock, as in the Claude app; a tool line
+        // and a note keep theirs.
+        let clocked = turn.kind != "user" && turn.kind != "agent"
         return VStack(alignment: .leading, spacing: 4) {
+            if turn.kind == "tool", !header.isEmpty {
+                ChatAgentHeader(name: header).padding(.top, 6)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 rowBody
-                Spacer(minLength: 8)
-                if !clock.isEmpty {
+                Spacer(minLength: clocked ? 8 : 0)
+                if clocked, !clock.isEmpty {
                     Text(clock)
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.faint)
@@ -541,24 +618,33 @@ struct ConversationTurnRow: View {
     @ViewBuilder private var rowBody: some View {
         switch turn.kind {
         case "user":
-            // Rendered like the agent's turns: a prompt is often a pasted
-            // plan or handoff, and verbatim it reads as asterisks and fences.
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(">")
-                    .font(Theme.mono(13))
+            // The person's words in a soft bubble on the right (the Claude
+            // app's shape), rendered like the agent's turns: a prompt is
+            // often a pasted plan or handoff, and verbatim it reads as
+            // asterisks and fences.
+            HStack {
+                Spacer(minLength: 44)
                 MarkdownText(source: turn.text, base: 13, mono: true)
                     .equatable()
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(CommPhoneLook.personFill))
             }
-            .foregroundStyle(Theme.phosphorBright)
-            .fixedSize(horizontal: false, vertical: true)
         case "agent":
-            VStack(alignment: .leading, spacing: 2) {
-                Text(nickname)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                MarkdownText(source: turn.text, base: 13, mono: true)
-                    .equatable()
+            VStack(alignment: .leading, spacing: 6) {
+                if !header.isEmpty { ChatAgentHeader(name: header).padding(.top, 6) }
+                if let typingSince {
+                    CommPhoneTyping(text: turn.text, arrived: typingSince, seed: turn.seq)
+                } else {
+                    MarkdownText(source: turn.text, base: 13, mono: true)
+                        .equatable()
+                        .foregroundStyle(Theme.text)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         case "tool":
             DecryptButton(action: onToggle) {
                 Text(ConversationRows.toolLine(turn))

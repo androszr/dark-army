@@ -288,7 +288,7 @@ struct AgentDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             // The tabs lead the sheet: Main first (the lead and the verbs),
-            // then Conversation, Details and — hosted — Terminal.
+            // then Terminal (the chat) and Details.
             PhoneAgentScreenBar(screen: $screen, hosted: hostedTerminal,
                                 needsPress: TerminalStrip.needsPress(
                                     prompts: prompts.count,
@@ -307,16 +307,20 @@ struct AgentDetailView: View {
             case .main:
                 mainScreen
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .conversation:
+            case .conversation, .terminal:
+                // The chat; under the raw cover too, so closing the cover
+                // lands back on it.
                 ConversationScreen(
                     agent: agent, stopped: stopped, client: client,
                     retainedReply: sheetEntry?.replyDraft(for: agent.sessionId),
                     ask: AgentSheetLead.questionText(agent.questionList.map(\.text)),
                     running: liveCategory == .running,
                     now: PhoneAgentFacts.head(agent: agent, category: liveCategory),
-                    typing: keyboardUp)
+                    typing: keyboardUp,
+                    onRaw: AgentScreen.offersRaw(hosted: hostedTerminal)
+                        ? { openRaw() } : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .details, .terminal:
+            case .details:
                 detailsScreen
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -400,7 +404,7 @@ struct AgentDetailView: View {
             hostedTab = AgentScreen.detailTab(next)
             // Terminal is remembered as Details: coming back must not
             // re-attach the live socket by itself.
-            sheetEntry?.agentScreen = next == .terminal ? .details : next
+            sheetEntry?.agentScreen = next == .terminal ? AgentScreen.afterRaw : next
         }
         .onChange(of: agent.ownTerminal) { _, _ in
             syncWatch()
@@ -537,7 +541,14 @@ struct AgentDetailView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
                                         to: nil, from: nil, for: nil)
         if hostedTab != .details { hostedTab = .details }
-        if screen != .details { screen = .details }
+        if screen != AgentScreen.afterRaw { screen = AgentScreen.afterRaw }
+    }
+
+    /// The chat's raw-terminal press: the live emulator, full screen. A
+    /// screen episode would tick the sheet under the cover it presents.
+    private func openRaw() {
+        decryptFeedback?.cancel()
+        screen = .terminal
     }
 
     /// The live screen, with what still needs a press **folded above it**.
@@ -1684,8 +1695,8 @@ struct AgentDetailView: View {
     }
 }
 
-/// The labels beneath every row's identity: **Conversation**, **Details**,
-/// and **Terminal** when Dark Army hosts the terminal.
+/// The labels beneath every row's identity: **Main**, **Terminal** (the
+/// chat; its raw screen opens from inside it) and **Details**.
 ///
 /// `FleetView`'s chip idiom. A **file-scope** struct on purpose, not a
 /// member of `AgentDetailView`: the accessibility roster inside that struct
@@ -1717,7 +1728,7 @@ struct PhoneAgentScreenBar: View {
             }
             screen = item
         } label: {
-            Text(item.rawValue)
+            Text(item.label)
                 .font(Theme.mono(13, weight: on ? .medium : .regular))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10)
@@ -1732,8 +1743,8 @@ struct PhoneAgentScreenBar: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(item == .details && needsPress
-                            ? "\(item.rawValue) tab, needs a press"
-                            : "\(item.rawValue) tab")
+                            ? "\(item.label) tab, needs a press"
+                            : "\(item.label) tab")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }

@@ -187,8 +187,9 @@ def test_the_board_view_wiring_passes_searching():
     assert 'TextField("", text: $query' in text
     # Clear done's, the Backlog row's batch Start (25 Sep 2026) and Review &
     # merge all (28 Nov 2026) — the search adds none.
-    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked.
-    assert text.count("client.post(") == 4
+    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked,
+    # and the Done line's Clear closing the terminal (5 Dec 2026).
+    assert text.count("client.post(") == 5
     assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
     assert "URLSession" not in text
     assert ".searchable" not in text
@@ -238,8 +239,9 @@ def test_no_new_mac_request_was_added():
     # Clear done's, the Backlog row's batch Start (25 Sep 2026) and Review &
     # merge all (28 Nov 2026), each a synchronous press of its own; the
     # search adds no request.
-    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked.
-    assert text.count("client.post(") == 4
+    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked,
+    # and the Done line's Clear closing the terminal (5 Dec 2026).
+    assert text.count("client.post(") == 5
     assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
     assert re.search(r"URLSession|\.searchable", text) is None
 

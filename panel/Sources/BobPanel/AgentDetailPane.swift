@@ -62,6 +62,15 @@ struct AgentDetailPane: View {
     /// the `onChange` below re-applies it when the selection moves from one
     /// row to another, where SwiftUI keeps this view's identity.
     @State private var tab: DetailTab = DetailTab.defaultTab
+    /// The Terminal tab drawn the other way from the setting (chat or raw),
+    /// for this pane's life; never written back to the setting.
+    @State private var chatFlipped = false
+
+    /// The Terminal tab draws the chat: Settings' switch, unless flipped.
+    private var showsChat: Bool {
+        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
+                           flipped: chatFlipped)
+    }
 
     var body: some View {
         let terminalUp = DetailTab.terminalAttached(hosted: agent.ownTerminal, tab: tab)
@@ -86,8 +95,25 @@ struct AgentDetailPane: View {
                 MessageQueueBand(queue: queue)
                 Rectangle().fill(Theme.hair).frame(height: 1)
             }
-            if terminalUp {
+            if terminalUp && showsChat {
+                // The same terminal, wrapped in the chat: the conversation
+                // the journal records, typed into the terminal underneath,
+                // with the answer bars (permission, questions, reply)
+                // above the composer.
                 VStack(spacing: 0) {
+                    viewFlip
+                    MissionChatPane(session: agent.sessionId, client: client,
+                                    status: "ready",
+                                    onInputFocus: onInputFocus,
+                                    onShowTerminal: { chatFlipped.toggle() },
+                                    name: chatName,
+                                    canSend: agent.canTerminalInput,
+                                    chips: false,
+                                    answers: showsActions ? AnyView(stdout(messageHidden: true)) : nil)
+                }
+            } else if terminalUp {
+                VStack(spacing: 0) {
+                    viewFlip
                     if showsActions {
                         stdout(messageHidden: true)
                     }
@@ -176,6 +202,26 @@ struct AgentDetailPane: View {
         if stopped, agent.canClose { return true }
         if !actions.refusal(for: agent).isEmpty { return true }
         return false
+    }
+
+    /// Who speaks in the chat: the agent's name and its provider.
+    private var chatName: String {
+        let provider = ProviderMark.displayName(agent.provider)
+        return agent.nickname.isEmpty ? provider : "\(agent.nickname) · \(provider)"
+    }
+
+    /// The one-press flip between the chat and the raw terminal, for this
+    /// pane's life.
+    private var viewFlip: some View {
+        HStack {
+            Spacer()
+            Button(showsChat ? "raw terminal" : "chat") { chatFlipped.toggle() }
+                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+                .clickable()
+                .accessibilityLabel(showsChat ? "Show the raw terminal" : "Show as a chat")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
     }
 
     private func stdout(messageHidden: Bool) -> some View {

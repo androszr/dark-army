@@ -167,7 +167,8 @@ def test_only_the_composer_changed():
     box, joined on 25 Sep 2026, and the plans list, its twin, the same
     day."""
     drags = {"BoardView.swift", "CardDetailView.swift", "AgentDetailView.swift",
-             "ConversationView.swift", "CommView.swift", "ScoutReportsView.swift",
+             "ConversationView.swift", "CommView.swift", "CommChatView.swift",
+             "ScoutReportsView.swift",
              "PlansView.swift"}
     for path in _swift_files():
         if path == COMPOSER:

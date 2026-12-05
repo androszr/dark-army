@@ -340,8 +340,9 @@ def test_the_bar_is_a_bottom_inset_and_holds_the_verb():
     # The row's heading draws the assistant row nowhere: it is in the bar once.
     assert board.count("batchAssistantRow") == 2
     assert "} else if selectingRow == item.id {" not in board
-    # Clear done, batch Start and Review & merge all.
-    assert board.count("client.post(") == 4
+    # Clear done, batch Start and Review & merge all,
+    # Move up / Move down, and the Done line's Clear closing the terminal.
+    assert board.count("client.post(") == 5
     assert board.count(".refreshable {") == 2
     assert "withAnimation(" not in board
     assert board.count('DecryptButton("CANCEL")') == 3

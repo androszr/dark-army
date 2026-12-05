@@ -490,8 +490,8 @@ struct ContentView: View {
             .tag(PhoneTab.board)
             .environment(\.decryptActive, selectedTab == .board && sheets.top == nil)
 
-            // Mission Control's terminal, one tap from anywhere
-            // (`CommView.swift`): the terminal is this tab's main view.
+            // Mission Control, one tap from anywhere (`CommView.swift`):
+            // its conversation drawn as a chat.
             NavigationStack {
                 PhoneTabRoot(path: "~/comm", tab: .comm, client: client, pairing: pairing,
                              outbox: outbox, onForget: forget) {
@@ -717,8 +717,6 @@ struct PhoneTabRoot<Content: View>: View {
     @State private var composing = false
     @ObservedObject private var router = PhoneRouter.shared
     @State private var showingProfile = false
-    /// The Comm tab's terminal is up with the keyboard (`ImmersiveTerminalKey`).
-    @State private var immersive = false
     /// The saved place's profile push is reapplied through here.
     @ObservedObject private var place = PhonePlaceStore.shared
     /// The second press on the chosen project chip lands here as a push of
@@ -759,24 +757,19 @@ struct PhoneTabRoot<Content: View>: View {
         .navigationDestination(item: projectChoice.binding(for: tab)) { name in
             ProjectScreen(client: client, name: name)
         }
-        .onPreferenceChange(ImmersiveTerminalKey.self) { immersive = $0 }
         .safeAreaInset(edge: .top, spacing: 0) {
-            // Comm's terminal with the keyboard up takes the whole screen
-            // above the keys: the bar and its banners step aside.
-            if !immersive {
-                VStack(spacing: 0) {
-                    PhoneBrandBar(
-                        path: path,
-                        connected: client.status == .live,
-                        needsYouCount: client.snapshot.needsYouCount,
-                        onCompose: { composing = true },
-                        onProfile: { showingProfile = true }
-                    )
-                    // The two clocks a quiet check-in moves live on `client.clock`;
-                    // only this small view watches them, so the tab root does not
-                    // re-evaluate on a timestamp.
-                    LinkBanners(client: client, clock: client.clock)
-                }
+            VStack(spacing: 0) {
+                PhoneBrandBar(
+                    path: path,
+                    connected: client.status == .live,
+                    needsYouCount: client.snapshot.needsYouCount,
+                    onCompose: { composing = true },
+                    onProfile: { showingProfile = true }
+                )
+                // The two clocks a quiet check-in moves live on `client.clock`;
+                // only this small view watches them, so the tab root does not
+                // re-evaluate on a timestamp.
+                LinkBanners(client: client, clock: client.clock)
             }
         }
         .safeAreaInset(edge: .bottom) { statusBar }

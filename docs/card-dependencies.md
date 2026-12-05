@@ -79,7 +79,15 @@ never worked on: contained in the trunk only because it never moved, it
 would read as landed, so a contained branch whose reflog holds a single entry
 (`_branch_never_moved_sync`) refuses with `UNDONE_DEPENDENCY_REFUSAL` (the
 model-trains fence card of 1 Dec 2026). An unreadable reflog keeps the old
-reading.
+reading. A plan title that matches no card (title or plan heading, over the
+whole board) **and** has no branch of its own refuses with
+`MISSING_DEPENDENCY_REFUSAL`: nothing shows its work was done (the
+model-trains back-gate card of 4 Dec 2026, whose gate-gap prerequisite was
+deleted unbuilt, its branch named after the card title, not the heading). A
+linked id whose card has gone accounts for one such title, so a prerequisite
+linked, finished and cleared from Done does not refuse; a git failure refuses
+nothing. The header is read whether or not the card has links, so a list
+holding only the matched part never hides the missing part.
 
 **The word.** `board_queue.dependency_word` is the one place a row's word is
 chosen — `done`, `check pending`, `merge pending`, `not yet` — published as
@@ -200,7 +208,10 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   list is still empty asks the header again (`_plan_dependency_ids_sync`, not
   on a queued replay) and seeds through the same writer before the gate reads
   `blocked_by`, so a plan that says it waits never starts unlinked
-  (model-trains gates card, 1 Dec 2026).
+  (model-trains gates card, 1 Dec 2026). That re-ask links the **matched
+  part** (`_match_dependency_refs`, one reference at a time) even when
+  another reference names no card; the attach and `depends_on` keep
+  `_resolve_dependency_refs`' all-or-nothing reading.
 - **`depends_on`** on `dark_army_add_card` (`channel_server.CARD_TOOL`: array,
   `maxItems` 8, items `maxLength` 200) is for a card filed **without** a plan.
   Each entry is a card id or an exact title (trimmed, case-insensitive, unique
