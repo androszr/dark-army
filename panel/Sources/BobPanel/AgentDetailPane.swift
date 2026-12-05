@@ -109,7 +109,10 @@ struct AgentDetailPane: View {
                                     name: chatName,
                                     canSend: agent.canTerminalInput,
                                     chips: false,
-                                    answers: showsActions ? AnyView(stdout(messageHidden: true)) : nil)
+                                    answers: showsActions
+                                        ? AnyView(stdout(messageHidden: true, chrome: false)
+                                                    .environment(\.answerProse, true))
+                                        : nil)
                 }
             } else if terminalUp {
                 VStack(spacing: 0) {
@@ -224,7 +227,7 @@ struct AgentDetailPane: View {
         .padding(.vertical, 4)
     }
 
-    private func stdout(messageHidden: Bool) -> some View {
+    private func stdout(messageHidden: Bool, chrome: Bool = true) -> some View {
         StdoutPane(
             agent: agent,
             category: category,
@@ -235,7 +238,8 @@ struct AgentDetailPane: View {
             onReplyFocus: onReplyFocus,
             uncheckedFlagged: manualCheckCard != nil,
             onOpenCheck: onOpenManualCheck,
-            messageHidden: messageHidden)
+            messageHidden: messageHidden,
+            chrome: chrome)
     }
 }
 

@@ -1,0 +1,116 @@
+import AppKit
+import XCTest
+@testable import BobPanel
+
+/// The chat composer's support: drafts kept per session, dropped files as
+/// escaped paths, the follow-the-bottom rule, the formatted reveal and the
+/// working row's clock.
+final class CommComposerSupportTests: XCTestCase {
+    @MainActor
+    func testDraftsAreKeptPerSessionAndSurviveARelaunch() throws {
+        let suite = "comm-drafts-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        CommDrafts.defaults = defaults
+        CommDrafts.reset()
+        defer { CommDrafts.defaults = .standard; CommDrafts.reset() }
+        CommDrafts.set("a", "half a thought\nsecond line")
+        CommDrafts.set("b", "other")
+        XCTAssertEqual(CommDrafts.text("a"), "half a thought\nsecond line")
+        CommDrafts.reset()  // a relaunch reads the defaults again
+        XCTAssertEqual(CommDrafts.text("a"), "half a thought\nsecond line")
+        XCTAssertEqual(CommDrafts.text("b"), "other")
+        CommDrafts.set("a", "  \n")
+        XCTAssertEqual(CommDrafts.text("a"), "", "a blank draft is forgotten")
+        XCTAssertEqual(CommDrafts.text(""), "")
+        CommDrafts.restore("r", "refused words")
+        XCTAssertEqual(CommDrafts.text("r"), "refused words", "a refused send comes back")
+        CommDrafts.restore("r", "older")
+        XCTAssertEqual(CommDrafts.text("r"), "older\nrefused words")
+        for i in 0..<(CommDrafts.limit + 5) { CommDrafts.set("s\(i)", "x") }
+        CommDrafts.reset()
+        XCTAssertEqual(CommDrafts.text("b"), "", "only the newest drafts are kept")
+        XCTAssertEqual(CommDrafts.text("s\(CommDrafts.limit + 4)"), "x")
+    }
+
+    func testPathsAreEscapedAsTerminalEscapesADrag() {
+        XCTAssertEqual(CommDrop.escape("/Users/me/Screen Shot (2).png"),
+                       "/Users/me/Screen\\ Shot\\ \\(2\\).png")
+        XCTAssertEqual(CommDrop.appending("/a.png", to: ""), "/a.png")
+        XCTAssertEqual(CommDrop.appending("/a.png", to: "look"), "look /a.png")
+        XCTAssertEqual(CommDrop.appending("/a.png", to: "look\n"), "look\n/a.png")
+    }
+
+    func testAnImageIsCopiedIntoTheAttachmentsFolderAndOtherFilesGoByPath() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-drop-\(UUID().uuidString)", isDirectory: true)
+        let src = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-src-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: src)
+        }
+        let shot = src.appendingPathComponent("shot one.png")
+        try Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]).write(to: shot)
+        let code = src.appendingPathComponent("main.swift")
+        try Data("x".utf8).write(to: code)
+        let text = await CommDrop.paths(for: [shot, code], root: root)
+        let parts = text.components(separatedBy: " /")
+        XCTAssertEqual(parts.count, 2, text)
+        XCTAssertTrue(text.hasPrefix(root.standardizedFileURL.resolvingSymlinksInPath().path),
+                      "the image is copied in: \(text)")
+        XCTAssertTrue(text.hasSuffix(code.path), "other files go by their own path: \(text)")
+    }
+
+    func testAnImageWithNoFileIsWrittenAsAPNG() throws {
+        let image = NSImage(size: NSSize(width: 4, height: 4))
+        image.lockFocus(); NSColor.green.setFill(); NSRect(x: 0, y: 0, width: 4, height: 4).fill()
+        image.unlockFocus()
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let url = try XCTUnwrap(CommDrop.writeImage(tiff))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let data = try Data(contentsOf: url)
+        XCTAssertTrue(data.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        XCTAssertNil(CommDrop.writeImage(Data("not an image".utf8)))
+    }
+
+    func testTheChatFollowsGrowthOnlyWhileTheReaderIsAtTheBottom() {
+        typealias F = CommFollowsBottom
+        let rest = F.Spot(height: 1000, gap: 0)
+        XCTAssertEqual(F.step(old: rest, new: .init(height: 1080, gap: 80), following: true), .follow)
+        XCTAssertEqual(F.step(old: rest, new: .init(height: 1080, gap: 80), following: false), .stay)
+        XCTAssertEqual(F.step(old: rest, new: .init(height: 1000, gap: 300), following: true),
+                       .reader(atBottom: false), "scrolling up stops the following")
+        XCTAssertEqual(F.step(old: .init(height: 1000, gap: 300), new: .init(height: 1000, gap: 10),
+                              following: false), .reader(atBottom: true), "coming back resumes it")
+        XCTAssertEqual(F.step(old: .init(height: 1080, gap: 80), new: .init(height: 1080, gap: 60),
+                              following: true), .stay,
+                       "the follow's own animation towards the end is not the reader leaving")
+    }
+
+    func testTheRevealIsFormattedWholeWordsAndHoldsBackOpenEmphasis() {
+        let text = "Here is **bold words** and `code` at the end."
+        XCTAssertEqual(CommTypingText.revealedPrefix(text, elapsed: 0), "")
+        XCTAssertEqual(CommTypingText.revealedPrefix(text, elapsed: 100), text)
+        for step in 1..<40 {
+            let shown = CommTypingText.revealedPrefix(text, elapsed: Double(step) * 0.01)
+            XCTAssertTrue(text.hasPrefix(shown))
+            XCTAssertEqual(shown.components(separatedBy: "**").count % 2, 1, "no open ** in \(shown)")
+            XCTAssertEqual(shown.components(separatedBy: "`").count % 2, 1, "no open ` in \(shown)")
+            if let last = shown.last, shown.count < text.count {
+                let next = text[text.index(text.startIndex, offsetBy: shown.count)]
+                XCTAssertTrue(next.isWhitespace || next == "*" || next == "`" || last == " ",
+                              "no half word: \(shown)")
+            }
+        }
+    }
+
+    func testTheWorkingRowsClockAndVerb() {
+        XCTAssertEqual(CommWorkingRow.clock(9.7), "9s")
+        XCTAssertEqual(CommWorkingRow.clock(125), "2m 05s")
+        XCTAssertEqual(CommWorkingRow.verb(at: 0), CommWorkingRow.verbs[0])
+        XCTAssertNotEqual(CommWorkingRow.verb(at: 4.1), CommWorkingRow.verb(at: 0))
+        XCTAssertEqual(CommWorkingRow.dots(at: 1.6), "...")
+    }
+}

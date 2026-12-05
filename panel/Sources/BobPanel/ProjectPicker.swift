@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The board's project picker, drawn **in the top bar's prompt**: on the
-/// board the prompt reads `root@darkarmy:~/board/<scope>$`, and the scope is
-/// a button that opens this list (⌘P opens it too). It replaced the chip row
+/// The board's project picker, opened by the project rail's **+** (⌘P
+/// opens it too). On the board the top bar's prompt reads
+/// `root@darkarmy:~/board/<scope>$`, and the scope there is a read-only
+/// label (`ProjectScopeLabel`) since 5 Dec 2026. The picker replaced the chip row
 /// under the bar (30 Nov 2026), which mixed three ideas in one row — enrolled,
 /// on the list, ticked — and could not add a new folder.
 ///
@@ -148,41 +149,26 @@ private struct PickerWindowReader: NSViewRepresentable {
     func updateNSView(_ nsView: Probe, context: Context) {}
 }
 
-/// The prompt's scope: `<scope> ▾`, a button that opens the picker. ⌘P opens
-/// it from anywhere in the panel. ⌘1…⌘9 belong to the project rail.
-struct ProjectScopeButton: View {
+/// The prompt's scope: the projects the board shows, read out. A label,
+/// not a control — the project is chosen on the rail (`ProjectRail.swift`:
+/// its tiles, ⌘1…⌘9, and **+** / ⌘P for the picker), never from the path
+/// (5 Dec 2026).
+struct ProjectScopeLabel: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var board: BoardState
     var size: CGFloat = 12
-    @State private var open = false
 
-    private var names: [String] { client.snapshot.board.openProjectNames }
+    private var scope: String {
+        ProjectPickerRules.scope(selected: board.projectFilter,
+                                 allNames: client.snapshot.board.openProjectNames)
+    }
 
     var body: some View {
-        Button { open.toggle() } label: {
-            HStack(spacing: 3) {
-                Text(ProjectPickerRules.scope(selected: board.projectFilter, allNames: names))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .underline(true, pattern: .dot, color: Theme.phosphor.opacity(0.6))
-                Text("▾")
-                    .font(Theme.mono(size - 3))
-                    .foregroundStyle(Theme.dim)
-            }
+        Text(scope)
             .font(Theme.mono(size))
+            .foregroundStyle(Theme.phosphorBright)
             .lineLimit(1)
-            .contentShape(Rectangle())
-        }
-        .pickerPress()
-        .keyboardShortcut("p", modifiers: .command)
-        .reportsKeyboardFocus()
-        .accessibilityLabel("Projects shown: \(ProjectPickerRules.scope(selected: board.projectFilter, allNames: names))")
-        .accessibilityHint("Opens the project list")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            ProjectPickerView(client: client, board: board, close: { open = false })
-        }
-        .onChange(of: open) { _, shown in ProjectPickerKeys.isOpen = shown }
-        // ⌘1…⌘9 live on the project rail (`ProjectRail.swift`), numbered by
-        // the list's own order so a number never moves with activity.
+            .accessibilityLabel("Projects shown: \(scope)")
     }
 }
 

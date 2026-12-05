@@ -169,6 +169,12 @@ class Screen:
         if len(self._lag) >= LAG_SYNC_BYTES:
             self._sync()
 
+    def accepts_paste(self) -> bool:
+        """Whether the program on this terminal asked for bracketed paste
+        (`?2004h`), parsed up to the last byte read."""
+        self._sync()
+        return self.bracketed_paste
+
     @property
     def lag(self) -> int:
         """Bytes deferred and not yet parsed. Tests."""

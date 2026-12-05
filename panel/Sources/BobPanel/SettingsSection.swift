@@ -186,12 +186,12 @@ struct BrandBar: View {
                 // what fills the window's left side, so it reads first.
                 viewSwitch
                 if shown == .board, snapshotBoard.available {
-                    // On the board the path names the projects shown, and
-                    // that name is the project picker (`ProjectPicker.swift`).
+                    // On the board the path names the projects shown. It is
+                    // read-only: the project is chosen on the rail.
                     HStack(spacing: 0) {
                         PromptLine(path: shown.path + "/", size: 12, closes: false)
                             .layoutPriority(-1)
-                        ProjectScopeButton(client: client, board: board, size: 12)
+                        ProjectScopeLabel(client: client, board: board, size: 12)
                         Text("$")
                             .font(Theme.mono(12))
                             .foregroundStyle(Theme.phosphor)

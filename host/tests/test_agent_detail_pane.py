@@ -65,7 +65,7 @@ def test_panes_left_the_rail_for_the_detail():
     # One sanctioned use (5 Dec 2026): Mission Control's chat draws the same
     # answer bars, message hidden, in its `answers` slot (`missionAnswers`).
     assert view.count("StdoutPane(") == 1
-    assert "messageHidden: true))" in view
+    assert "messageHidden: true, chrome: false)" in view
     assert view.count("TerminalPane(") == 0
     assert detail.count("StdoutPane(") == 1
     assert detail.count("TerminalPane(") == 1

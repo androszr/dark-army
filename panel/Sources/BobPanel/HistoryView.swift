@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The History tab's rail: the range, the two assistants, the project, the
-/// person, the acceptance sentence and the way back to the board. The
-/// picture itself is `LedgerPane`, in the board's place. Nothing here
-/// refetches for a lens, a person or a day.
+/// The History tab's rail: the person, the acceptance sentence and the way
+/// back to the board. Range, assistants and project moved to the bar on top
+/// of the picture (`LedgerPane`) and are drawn there once. The picture itself
+/// is `LedgerPane`, in the board's place. Nothing here refetches for a lens,
+/// a person or a day.
 struct HistoryView: View {
     @ObservedObject var client: DaemonClient
     @Binding var lens: LedgerLens
@@ -12,17 +13,10 @@ struct HistoryView: View {
     @Binding var run: String
     var onBoard: () -> Void
 
-    /// `ApiServer.HISTORY_RANGES` in full. The report is fetched, not pushed,
-    /// so a wider choice costs nothing until somebody asks for it.
-    private static let ranges = ["today", "7d", "30d", "90d", "all"]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    rangeBar
-                    providerRow
-                    projectPicker
                     personList
                     if let picture = currentPicture() {
                         acceptance(picture.acceptance)
@@ -72,99 +66,6 @@ struct HistoryView: View {
         let split = LedgerWeekLayout.acceptanceSplit(sentence)
         return Text(split.lead).fontWeight(.semibold).foregroundStyle(Theme.dim)
             + Text(split.rest).foregroundStyle(Theme.faint)
-    }
-
-    private var rangeBar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            kicker("Range")
-            HStack(spacing: 4) {
-                ForEach(Self.ranges, id: \.self) { range in
-                    let active = client.historyRange == range
-                    Button { client.historyRange = range } label: {
-                        Text(range)
-                            .font(Theme.mono(11, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? AnyShapeStyle(Theme.phosphor)
-                                                    : AnyShapeStyle(Theme.faint))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .overlay(Rectangle().strokeBorder(
-                                active ? Theme.phosphor : Theme.hair, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                }
-            }
-        }
-    }
-
-    private var providerRow: some View {
-        HStack(spacing: 12) {
-            providerToggle(provider: "claude", on: $client.historyClaude,
-                           otherOn: client.historyGrok)
-            providerToggle(provider: "grok", on: $client.historyGrok,
-                           otherOn: client.historyClaude)
-        }
-    }
-
-    private func providerToggle(provider: String, on: Binding<Bool>,
-                                otherOn: Bool) -> some View {
-        Button {
-            if on.wrappedValue && !otherOn { return }
-            on.wrappedValue.toggle()
-            run = ""
-        } label: {
-            HStack(spacing: 4) {
-                ProviderMark(provider: provider, size: 10)
-                Text(provider == "grok" ? "Grok" : "Claude")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-            }
-            .opacity(on.wrappedValue ? 1 : 0.28)
-            .padding(.vertical, 2)
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel(provider == "grok" ? "Grok" : "Claude")
-        .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
-    }
-
-    /// Which project the acceptance sentence is about. Picking refetches:
-    /// acceptance is per project and cannot be sliced out of a machine-wide
-    /// answer. Amounts are this payload only — a project the refetch no
-    /// longer includes shows its name and no figure.
-    private var projectPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            kicker("Project")
-            let rows = currentPicture()?.projects ?? boardProjects
-            Button {
-                client.historyRoot = ""
-                run = ""
-            } label: {
-                rowLabel("All", amount: nil, on: client.historyRoot.isEmpty)
-            }
-            .buttonStyle(.plain)
-            .clickable()
-            ForEach(rows, id: \.root) { row in
-                Button {
-                    client.historyRoot = client.historyRoot == row.root ? "" : row.root
-                    run = ""
-                } label: {
-                    rowLabel(row.name.isEmpty ? row.root : row.name,
-                             amount: row.amount, on: client.historyRoot == row.root)
-                }
-                .buttonStyle(.plain)
-                .clickable()
-            }
-        }
-    }
-
-    private var boardProjects: [LedgerProjectRow] {
-        client.snapshot.board.projects.filter { !$0.root.isEmpty }.map { project in
-            var row = LedgerProjectRow()
-            row.name = project.name
-            row.root = project.root
-            return row
-        }
     }
 
     private var personList: some View {
@@ -217,14 +118,53 @@ struct HistoryView: View {
     }
 }
 
+/// Where the grid sits in the scroll, and how tall its parts are: what the
+/// pinned day panel follows (`HistoryDeskLayout.pinOffset`).
+private struct DeskGridTop: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct DeskColumnHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct DeskPanelHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct DeskViewport: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
 /// The wide picture. Fetched with the rail; a lens, a person and a day do
-/// not ask again.
+/// not ask again. The filter bar is pinned on top of it; under it the figure
+/// tiles, one daily chart, the findings and the costliest cards on the left,
+/// the chosen day pinned on the right, then the breakdowns.
 struct LedgerPane: View {
     @ObservedObject var client: DaemonClient
     @Binding var lens: LedgerLens
     @Binding var person: String
     @Binding var day: String
     @Binding var run: String
+    /// The costliest-cards search holds the caret: the panel's key monitor
+    /// must stand aside while letters are being typed (`setStripEditing`).
+    var onEditing: (Bool) -> Void = { _ in }
+
+    @State private var query = ""
+    @State private var viewport: CGSize = .zero
+    @State private var gridTop: CGFloat = 0
+    @State private var columnHeight: CGFloat = 0
+    @State private var panelHeight: CGFloat = 0
+
+    private static let space = "historyDesk"
+
+    /// `ApiServer.HISTORY_RANGES` in full. The report is fetched, not pushed,
+    /// so a wider choice costs nothing until somebody asks for it.
+    private static let ranges = ["today", "7d", "30d", "90d", "all"]
 
     var body: some View {
         switch client.historyLoad {
@@ -237,9 +177,7 @@ struct LedgerPane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(24)
         case .loaded(let report):
-            loaded(ledgerPicture(report: report, client: client, lens: lens,
-                                 person: person, day: day, run: run),
-                   pressure: report.limits.pressure())
+            loaded(report)
         }
     }
 
@@ -255,569 +193,319 @@ struct LedgerPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func loaded(_ picture: LedgerPicture,
-                        pressure: LimitPressure.Picture?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(picture.masthead)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .firstTextBaseline, spacing: 26) {
-                    figureButton("Token cost", picture.spent, .spent, picture)
-                    figureButton("Tokens out", picture.tokens, .tokens, picture)
-                    figureButton("On the cards", picture.time, .time, picture)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(picture.waiting)
-                            .font(.system(size: 18, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Theme.amber)
-                        Text("waiting on you")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
-                    }
-                    Spacer(minLength: 0)
-                }
-                Text(picture.aside)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
-
+    private func loaded(_ report: HistoryReport) -> some View {
+        let spent = ledgerPicture(report: report, client: client, lens: .spent,
+                                  person: person, day: day, run: run)
+        let tokens = ledgerPicture(report: report, client: client, lens: .tokens,
+                                   person: person, day: day, run: run)
+        let desk = HistoryDesk.fold(
+            report: report, spent: spent, tokens: tokens,
+            projects: client.snapshot.board.projects,
+            boardCards: client.snapshot.board.cards, lens: lens,
+            claude: client.historyClaude, grok: client.historyGrok,
+            selectedDay: day, query: query)
+        let wide = viewport.width >= HistoryDeskLayout.wideThreshold
+        return VStack(spacing: 0) {
+            filterBar(subtitle: scope(spent.masthead))
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if picture.showLegend {
-                        legend
-                            .padding(.bottom, 6)
-                    }
-                    stage(picture)
-                    if !opensUnderRow(picture) {
-                        dock(picture)
-                            .padding(.top, CGFloat(LedgerWeekLayout.dockGap))
-                    }
-                    if let pressure {
-                        LimitPressureView(picture: pressure)
-                            .padding(.top, CGFloat(LedgerWeekLayout.dockGap))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+                page(desk, report: report, aside: spent.aside, wide: wide)
             }
+            .coordinateSpace(name: Self.space)
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: DeskViewport.self, value: geo.size)
+            })
+            .onPreferenceChange(DeskViewport.self) { viewport = $0 }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.bg)
     }
 
-    private func figureButton(_ label: String, _ value: String, _ next: LedgerLens,
-                              _ picture: LedgerPicture) -> some View {
-        Button { lens = next } label: {
+    /// The masthead's first three parts: the span, the place and the
+    /// assistants. The acceptance sentence is the rail's.
+    private func scope(_ masthead: String) -> String {
+        masthead.components(separatedBy: " · ").prefix(3).joined(separator: " · ")
+    }
+
+    // MARK: - The filter bar
+
+    private func filterBar(subtitle: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(value)
-                    .font(.system(size: 18, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(lens == next ? Theme.phosphor : Theme.dim)
-                if next == .spent, let reported = picture.reported {
-                    // A different kind of money: named, not amber, no tilde.
-                    Text("\(reported) reported")
-                        .font(.system(size: 10).monospacedDigit())
-                        .foregroundStyle(Theme.dim)
-                }
-                Text(label.lowercased())
-                    .font(.system(size: 10))
+                Text("History")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.phosphorBright)
+                Text(subtitle)
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.faint)
+                    .lineLimit(1)
             }
+            HStack(spacing: 4) {
+                ForEach(Self.ranges, id: \.self) { range in
+                    rangeChip(range)
+                }
+            }
+            projectPicker
+            HStack(spacing: 6) {
+                providerToggle(provider: "claude", on: $client.historyClaude,
+                               otherOn: client.historyGrok)
+                providerToggle(provider: "grok", on: $client.historyGrok,
+                               otherOn: client.historyClaude)
+                codexMark
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Theme.bg)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("History filters")
+    }
+
+    private func rangeChip(_ range: String) -> some View {
+        let active = client.historyRange == range
+        return Button { client.historyRange = range } label: {
+            Text(range)
+                .font(Theme.mono(11, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? Theme.phosphor : Theme.dim)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(active ? Theme.phosphor.opacity(0.12) : Color.clear))
+                .overlay(Capsule().strokeBorder(active ? Theme.phosphor : Theme.line,
+                                                lineWidth: 1))
         }
         .buttonStyle(.plain)
         .clickable()
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(lens == next ? .isSelected : [])
+        .accessibilityLabel("Range \(range)")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    /// The spent bar's three providers, each named so the ink is not the only
-    /// signal, then what a reported dollar and a dash are.
-    private var legend: some View {
-        HStack(spacing: 12) {
-            swatch(.claude, "Claude tokens")
-            swatch(.grok, "Grok tokens")
-            swatch(.codex, "Codex tokens")
-            Text("reported: beside, not added")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.dim)
-            Text("— not priced")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.faint)
-        }
-    }
-
-    private func swatch(_ swatchInk: LedgerInk, _ name: String) -> some View {
-        HStack(spacing: 4) {
-            Rectangle().fill(ink(swatchInk)).frame(width: 8, height: 8)
-            Text(name)
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.faint)
-        }
-    }
-
-    @ViewBuilder
-    private func stage(_ picture: LedgerPicture) -> some View {
-        switch picture.mode {
-        case .today:
-            today(picture)
-        case .week:
-            week(picture)
-        case .thin:
-            thin(picture)
-        }
-    }
-
-    private func today(_ picture: LedgerPicture) -> some View {
-        let column = picture.days.first
-        let cards = column?.cards ?? []
-        return VStack(alignment: .leading, spacing: 4) {
-            if cards.isEmpty {
-                Text("No named card")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.faint)
+    /// Which project the picture is about. Picking refetches: acceptance is
+    /// per project and cannot be sliced out of a machine-wide answer.
+    /// Amounts are this payload only — a project the refetch no longer
+    /// includes shows its name and no figure.
+    private var projectPicker: some View {
+        let rows = boardProjects
+        let chosen = rows.first { $0.root == client.historyRoot }
+        return Menu {
+            Button("All projects") { chooseProject("") }
+            ForEach(rows, id: \.root) { row in
+                Button(row.name.isEmpty ? row.root : row.name) { chooseProject(row.root) }
             }
-            ForEach(cards, id: \.id) { card in
-                wideRow(card, picture)
+        } label: {
+            HStack(spacing: 4) {
+                Text(client.historyRoot.isEmpty ? "all projects"
+                     : (chosen.map { $0.name.isEmpty ? $0.root : $0.name } ?? "this project"))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(client.historyRoot.isEmpty ? Theme.dim : Theme.phosphor)
+                    .lineLimit(1)
+                Text("▾").font(Theme.mono(9)).foregroundStyle(Theme.faint)
             }
-            if let other = column?.otherLine {
-                Text(other)
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(Theme.faint)
-            }
-        }
-    }
-
-    private func week(_ picture: LedgerPicture) -> some View {
-        let scale = max(picture.days.map(\.magnitude).max() ?? 0, 0.0001)
-        let padding = CGFloat(LedgerWeekLayout.columnPadding)
-        return HStack(alignment: .top, spacing: CGFloat(LedgerWeekLayout.columnGap)) {
-            ForEach(Array(picture.days.enumerated()), id: \.element.day) { index, column in
-                VStack(alignment: .leading, spacing: 4) {
-                    Button {
-                        pick(column.day)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(column.weekday)
-                                .font(.system(size: 10))
-                                .foregroundStyle(Theme.faint)
-                            Text(column.dayNumber)
-                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(Theme.phosphorBright)
-                            bar(column, scale: scale, usual: picture.usual,
-                                word: index == 0, hot: day == column.day,
-                                width: CGFloat(LedgerWeekLayout.barWidth),
-                                dashReach: padding)
-                            figureLine(column)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    if column.noNamedCard {
-                        Text(column.emptyNote ?? "No named card")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
-                    }
-                    ForEach(column.cards, id: \.id) { card in
-                        cardButton(card, showProject: picture.showProject)
-                    }
-                    if let other = column.otherLine {
-                        Text(other)
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(Theme.faint)
-                    }
-                }
-                .padding(padding)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(Theme.well)
-                .overlay(Rectangle().strokeBorder(
-                    day == column.day ? Theme.phosphor : Theme.rule, lineWidth: 1))
-            }
-        }
-    }
-
-    private func thin(_ picture: LedgerPicture) -> some View {
-        let scale = max(picture.days.map(\.magnitude).max() ?? 0, 0.0001)
-        let focus = picture.days.first { $0.day == picture.focusDay }
-        return VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { geo in
-                let width = CGFloat(LedgerColumnLayout.columnWidth(
-                    count: picture.days.count, available: Double(geo.size.width)))
-                let scrolls = LedgerColumnLayout.scrolls(
-                    count: picture.days.count, available: Double(geo.size.width))
-                ScrollView(.horizontal) {
-                    HStack(alignment: .bottom, spacing: CGFloat(LedgerColumnLayout.spacing)) {
-                        ForEach(Array(picture.days.enumerated()), id: \.element.day) { index, column in
-                            let open = day == column.day
-                            Button { pick(column.day) } label: {
-                                VStack(spacing: 2) {
-                                    bar(column, scale: scale, usual: nil, word: false, hot: open)
-                                        .frame(width: width)
-                                    Text(LedgerColumnLayout.showsTick(
-                                        index: index, count: picture.days.count,
-                                        selected: open) ? column.dayNumber : " ")
-                                        .font(.system(size: 8).monospacedDigit())
-                                        .foregroundStyle(open ? Theme.phosphor : Theme.faint)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .clickable()
-                            .accessibilityLabel("\(column.day) \(column.figure)")
-                        }
-                    }
-                    .frame(minWidth: scrolls ? nil : geo.size.width, alignment: .leading)
-                }
-                .scrollDisabled(!scrolls)
-            }
-            .frame(height: 90)
-            if let focus {
-                Text(focus.weekday + " " + focus.dayNumber)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.faint)
-                if focus.noNamedCard {
-                    Text("No named card")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.faint)
-                }
-                ForEach(focus.cards, id: \.id) { card in
-                    wideRow(card, picture)
-                }
-            }
-        }
-    }
-
-    /// The day's token cost, its reported dollar and the not-priced dash on
-    /// one baseline, in the order `LedgerWeekLayout.figureLine` gives. A day
-    /// nothing happened keeps the line's height with a blank, not $0.00.
-    private func figureLine(_ column: LedgerDayColumn) -> some View {
-        let parts = LedgerWeekLayout.figureLine(column)
-        return HStack(alignment: .firstTextBaseline, spacing: 3) {
-            if parts.isEmpty {
-                Text(" ").font(.system(size: 11).monospacedDigit())
-            }
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                Text(part.text)
-                    .font(.system(size: part.ink == .claude ? 11 : 10).monospacedDigit())
-                    .foregroundStyle(part.ink == .claude ? Theme.phosphorBright
-                                     : part.ink == .reported ? Theme.dim : Theme.faint)
-            }
-        }
-    }
-
-    /// One day's bar. The segments stack as `LedgerWeekLayout.segments`
-    /// orders them, at the foot of a fixed-height box; `width` nil fills the
-    /// column (the thin columns set their own width). `dashReach` pulls the
-    /// usual line out to the column's border.
-    private func bar(_ column: LedgerDayColumn, scale: Double, usual: Double?,
-                     word: Bool, hot: Bool = false, width: CGFloat? = nil,
-                     dashReach: CGFloat = 0) -> some View {
-        let segments = LedgerWeekLayout.segments(column, lens: lens, scale: scale)
-        return ZStack(alignment: .bottomLeading) {
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                if segments.isEmpty {
-                    Rectangle()
-                        .fill(hot ? Theme.phosphor : Theme.hair)
-                        .frame(height: 2)
-                } else {
-                    ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                        segmentView(segment)
-                    }
-                }
-            }
-            .frame(width: width)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
-            if let lift = LedgerWeekLayout.usualLift(usual: usual, lens: lens, scale: scale) {
-                VStack(alignment: .leading, spacing: 1) {
-                    if word {
-                        Text("usual")
-                            .font(.system(size: 8))
-                            .foregroundStyle(Theme.faint)
-                            .padding(.leading, dashReach)
-                    }
-                    UsualDash()
-                }
-                .padding(.horizontal, -dashReach)
-                .padding(.bottom, CGFloat(lift))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: CGFloat(LedgerWeekLayout.barHeight))
-    }
-
-    @ViewBuilder
-    private func segmentView(_ segment: LedgerWeekLayout.Segment) -> some View {
-        let height = CGFloat(segment.height)
-        switch segment.ink {
-        case .claude:
-            // Claude keeps its own ink on the open column too: the bright
-            // text ink is Codex's. The open column is marked by its outline
-            // (week) or its lit day number (thin), never by a segment ink.
-            Rectangle().fill(Theme.phosphor)
-                .frame(maxWidth: .infinity).frame(height: height)
-        case .grok, .codex, .reported, .unknown:
-            Rectangle().fill(ink(segment.ink))
-                .frame(maxWidth: .infinity).frame(height: height)
-        }
-    }
-
-    /// The wide rows (today, and the focused day of a long range) open a
-    /// run's details directly under the row that was clicked; the week's
-    /// narrow tiles keep them in the dock beneath the columns.
-    private func opensUnderRow(_ picture: LedgerPicture) -> Bool {
-        guard case .run = picture.dock, !run.isEmpty else { return false }
-        let rows: [LedgerCardLine]
-        switch picture.mode {
-        case .today: rows = picture.days.first?.cards ?? []
-        case .thin: rows = picture.days.first { $0.day == picture.focusDay }?.cards ?? []
-        case .week: return false
-        }
-        return rows.contains { $0.id == run }
-    }
-
-    private func wideRow(_ card: LedgerCardLine, _ picture: LedgerPicture) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            wideRowButton(card, showProject: picture.showProject)
-            if run == card.id, opensUnderRow(picture) {
-                dock(picture)
-                    .padding(.leading, 54)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
-            }
-        }
-    }
-
-    private func wideRowButton(_ card: LedgerCardLine, showProject: Bool) -> some View {
-        Button { open(card) } label: {
-            HStack(spacing: 8) {
-                Text(card.clock)
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(Theme.faint)
-                    .frame(width: 40, alignment: .leading)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(card.title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(run == card.id ? Theme.phosphor : Theme.phosphorBright)
-                    Text([card.who, showProject ? card.project : "", card.model]
-                            .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
-                }
-                share(card)
-                    .frame(width: 80)
-                Text(card.figure)
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(Theme.dim)
-            }
+            .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .padding(.leading, 6)
-            .overlay(alignment: .leading) { edge(card) }
+            .overlay(Capsule().strokeBorder(
+                client.historyRoot.isEmpty ? Theme.line : Theme.phosphor, lineWidth: 1))
         }
-        .buttonStyle(.plain)
-        .clickable()
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Project")
     }
 
-    private func cardButton(_ card: LedgerCardLine, showProject: Bool) -> some View {
-        Button { open(card) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(card.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(run == card.id ? Theme.phosphor : Theme.phosphorBright)
-                    .lineLimit(2)
-                if showProject, !card.project.isEmpty {
-                    Text(card.project)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
-                }
-                Text([card.who, card.model].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.faint)
-                    .lineLimit(1)
-                tileMeta(card)
-                    .font(.system(size: 10).monospacedDigit())
-                    .lineLimit(1)
-            }
-            .padding(5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-            .overlay(alignment: .leading) { edge(card) }
-        }
-        .buttonStyle(.plain)
-        .clickable()
-    }
-
-    /// `figure · N turns` as one line, the figure in the heavier ink.
-    private func tileMeta(_ card: LedgerCardLine) -> Text {
-        let meta = LedgerWeekLayout.tileMeta(card)
-        let rest = meta.hasPrefix(card.figure) ? String(meta.dropFirst(card.figure.count)) : meta
-        let lead = meta.hasPrefix(card.figure) ? card.figure : ""
-        return Text(lead).fontWeight(.medium).foregroundStyle(Theme.dim)
-            + Text(rest).foregroundStyle(Theme.faint)
-    }
-
-    @ViewBuilder
-    private func edge(_ card: LedgerCardLine) -> some View {
-        if card.manual {
-            Rectangle().fill(Theme.amber).frame(width: 3)
-        }
-    }
-
-    private func share(_ card: LedgerCardLine) -> some View {
-        GeometryReader { geo in
-            Rectangle()
-                .fill(ink(card.ink))
-                .frame(width: max(6, geo.size.width * card.share), height: 6)
-                .frame(maxHeight: .infinity, alignment: .center)
-        }
-        .frame(height: 10)
-    }
-
-    /// Codex is the bright text ink: not Claude's green, Grok's dim green,
-    /// amber (your turn) or the alarm red (needs you).
-    private func ink(_ ink: LedgerInk) -> Color {
-        switch ink {
-        case .claude: return Theme.phosphor
-        case .grok: return Theme.dim
-        case .codex: return Theme.phosphorBright
-        case .reported: return Theme.dim
-        case .unknown: return Theme.faint
-        }
-    }
-
-    private func open(_ card: LedgerCardLine) {
-        if run == card.id {
-            run = ""
-        } else {
-            run = card.id
-            day = card.day
-        }
-    }
-
-    private func pick(_ picked: String) {
-        if day == picked {
-            day = ""
-        } else {
-            day = picked
-        }
+    private func chooseProject(_ root: String) {
+        client.historyRoot = root
         run = ""
     }
 
-    @ViewBuilder
-    private func dock(_ picture: LedgerPicture) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            switch picture.dock {
-            case .rest(let heading, let acceptance, let honesty):
-                Text(heading)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.phosphorBright)
-                Text(acceptance)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.faint)
-                Text(honesty)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.faint)
-            case .day(let title, let spent, let reported, let unknown, let titles, let other):
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.phosphorBright)
-                Text(dayLine(spent: spent, reported: reported, unknown: unknown))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(Theme.faint)
-                Text(titles.joined(separator: " · "))
-                    .font(.system(size: 11))
+    private var boardProjects: [LedgerProjectRow] {
+        client.snapshot.board.projects.filter { !$0.root.isEmpty }.map { project in
+            var row = LedgerProjectRow()
+            row.name = project.name
+            row.root = project.root
+            return row
+        }
+    }
+
+    private func providerToggle(provider: String, on: Binding<Bool>,
+                                otherOn: Bool) -> some View {
+        Button {
+            if on.wrappedValue && !otherOn { return }
+            on.wrappedValue.toggle()
+            run = ""
+        } label: {
+            HStack(spacing: 4) {
+                ProviderMark(provider: provider, size: 10)
+                Text(provider == "grok" ? "Grok" : "Claude")
+                    .font(Theme.mono(11))
                     .foregroundStyle(Theme.dim)
-                if let other {
-                    Text(other)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.faint)
+            }
+            .opacity(on.wrappedValue ? 1 : 0.28)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .overlay(Capsule().strokeBorder(on.wrappedValue ? Theme.phosphor : Theme.line,
+                                            lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel(provider == "grok" ? "Grok" : "Claude")
+        .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
+    }
+
+    /// Codex has no switch: its token cost is always in the total.
+    private var codexMark: some View {
+        Text("Codex")
+            .font(Theme.mono(11))
+            .foregroundStyle(Theme.faint)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .overlay(Capsule().strokeBorder(Theme.hair, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+            .accessibilityLabel("Codex, always included")
+    }
+
+    // MARK: - The page
+
+    @ViewBuilder
+    private func page(_ desk: DeskPicture, report: HistoryReport, aside: String,
+                      wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            tiles(desk)
+            grid(desk, wide: wide)
+            breakdowns(desk, wide: wide)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(desk.footnote)
+                Text(aside)
+            }
+            .font(Theme.mono(10))
+            .foregroundStyle(Theme.faint)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func tiles(_ desk: DeskPicture) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ForEach(desk.tiles) { tile in
+                DeskTileView(tile: tile, selected: lens == tile.lens) { lens = tile.lens }
+            }
+        }
+    }
+
+    private func grid(_ desk: DeskPicture, wide: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                chart(desk)
+                if !wide { dayPanel(desk) }
+                DeskInsightsPanel(insights: desk.insights, go: go)
+                DeskLeaderboard(desk: desk, query: $query, onEditing: onEditing) { card in
+                    day = card.day
+                    run = card.id
                 }
-            case .run(let run):
-                Text(run.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.phosphorBright)
-                Text(run.scope)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.faint)
-                HStack(spacing: 22) {
-                    dockFig(run.spent, "token cost")
-                    if let reported = run.reported {
-                        dockFig(reported, "reported, not added")
+            }
+            .background(GeometryReader { geo in
+                Color.clear
+                    .preference(key: DeskGridTop.self,
+                                value: geo.frame(in: .named(Self.space)).minY)
+                    .preference(key: DeskColumnHeight.self, value: geo.size.height)
+            })
+            .onPreferenceChange(DeskGridTop.self) { gridTop = $0 }
+            .onPreferenceChange(DeskColumnHeight.self) { columnHeight = $0 }
+            if wide { pinned(desk) }
+        }
+    }
+
+    private func chart(_ desk: DeskPicture) -> some View {
+        DeskPanel(title: chartTitle, aside: "click a day · ← → to step") {
+            DeskChartView(desk: desk, lens: lens, onPick: pick) { step(desk, by: $0) }
+            DeskLegend(lens: lens, showReported: client.historyRoot.isEmpty)
+        }
+    }
+
+    private var chartTitle: String {
+        switch lens {
+        case .spent: return "Token cost per day"
+        case .tokens: return "Tokens out per day"
+        case .time: return "Cards worked per day"
+        case .waiting: return "Time waiting on you per day"
+        }
+    }
+
+    private func dayPanel(_ desk: DeskPicture) -> some View {
+        DeskDayPanel(desk: desk, showProject: client.historyRoot.isEmpty,
+                     wholeMac: client.historyRoot.isEmpty,
+                     run: $run) { step(desk, by: $0) }
+    }
+
+    /// The day panel in the right column. It follows the scroll, never past
+    /// the foot of the left column, and scrolls inside itself when it is
+    /// taller than the window.
+    private func pinned(_ desk: DeskPicture) -> some View {
+        let cap = HistoryDeskLayout.panelCap(viewport: viewport.height)
+        let shown = panelHeight > 0 ? min(panelHeight, cap) : cap
+        let offset = HistoryDeskLayout.pinOffset(scrolled: -gridTop, columnHeight: columnHeight,
+                                                 panelHeight: shown)
+        return ScrollView {
+            dayPanel(desk)
+                .background(GeometryReader { geo in
+                    Color.clear.preference(key: DeskPanelHeight.self, value: geo.size.height)
+                })
+        }
+        .scrollIndicators(.hidden)
+        .frame(width: HistoryDeskLayout.dayPanelWidth, height: shown)
+        .onPreferenceChange(DeskPanelHeight.self) { panelHeight = $0 }
+        .offset(y: offset)
+    }
+
+    private func breakdowns(_ desk: DeskPicture, wide: Bool) -> some View {
+        let range = client.historyRange
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        return VStack(alignment: .leading, spacing: 12) {
+            layout {
+                DeskPanel(title: "By project", aside: "\(range) · press to filter") {
+                    DeskBars(rows: desk.projects, selected: client.historyRoot) { row in
+                        chooseProject(client.historyRoot == row.root ? "" : row.root)
                     }
-                    dockFig(run.tokens, "tokens out")
-                    dockFig(run.time, "on the card")
-                    dockFig(run.verdict, run.rework)
                 }
-                ForEach(run.phases, id: \.self) { phase in
-                    Text(phase)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
+                DeskPanel(title: "By model", aside: "\(range) · whole Mac") {
+                    DeskModelMix(rows: desk.models)
                 }
-                if run.manual {
-                    Text("manual check outstanding")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.amber)
+                DeskPanel(title: "Helpers", aside: "\(range) · \(desk.helperScope)") {
+                    DeskBars(rows: desk.helpers)
                 }
-                if let resumeCommand = run.resume {
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(resumeCommand, forType: .string)
-                    } label: {
-                        Text("resume")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("Copy `\(resumeCommand)`")
+            }
+            layout {
+                DeskPanel(title: "Rhythm", aside: "turns by hour of day · \(range)") {
+                    DeskHeat(hours: desk.hours, peak: desk.peakHour)
+                }
+                DeskPanel(title: "Limits", aside: "Claude plan · \(range)") {
+                    DeskLimitsBody(limits: desk.limits)
                 }
             }
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.well)
-        .overlay(Rectangle().strokeBorder(Theme.rule, lineWidth: 1))
     }
 
-    private func dayLine(spent: String, reported: String?, unknown: Bool) -> String {
-        var parts = [spent == "cost unknown" || spent == "nothing spent"
-                     ? spent : "\(spent) token cost"]
-        if let reported { parts.append(reported) }
-        if unknown, spent != "cost unknown" { parts.append("some turns not priced") }
-        return parts.joined(separator: " · ")
+    // MARK: - Choosing a day
+
+    private func pick(_ picked: String) {
+        day = picked
+        run = ""
     }
 
-    private func dockFig(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value)
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Theme.phosphorBright)
-            Text(label)
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.faint)
+    private func step(_ desk: DeskPicture, by amount: Int) {
+        guard let next = HistoryDesk.step(desk.days.map(\.day), from: desk.selected,
+                                          by: amount) else { return }
+        pick(next)
+    }
+
+    private func go(_ target: DeskInsight.Go) {
+        switch target {
+        case .none: break
+        case .day(let picked): pick(picked)
+        case .card(let picked, let id):
+            day = picked
+            run = id
         }
-    }
-
-}
-
-/// The seven-column usual mark. Dashed on every column; the word sits
-/// beside it only on the first, from the caller.
-private struct UsualDash: View {
-    var body: some View {
-        GeometryReader { geo in
-            Path { path in
-                path.move(to: CGPoint(x: 0, y: 0.5))
-                path.addLine(to: CGPoint(x: geo.size.width, y: 0.5))
-            }
-            .stroke(Theme.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-        }
-        .frame(height: 1)
     }
 }
 

@@ -164,6 +164,16 @@ struct ReplyBar: View {
 /// `RowActions.answerQuestion`. The label wraps to two lines rather than
 /// truncating: it is a choice now, and a choice that ends in an ellipsis is
 /// one nobody can make.
+/// Whether answer rows draw at reading size (the Comm chat) rather than the
+/// rail's compact 10.5pt, two lines at most.
+private struct AnswerProseKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var answerProse: Bool {
+        get { self[AnswerProseKey.self] }
+        set { self[AnswerProseKey.self] = newValue }
+    }
+}
+
 struct QuestionOptionRow: View {
     let agent: Agent
     let index: Int
@@ -171,6 +181,7 @@ struct QuestionOptionRow: View {
     var detail: String = ""
     @ObservedObject var actions: RowActions
     @ObservedObject var client: DaemonClient
+    @Environment(\.answerProse) private var prose
 
     var body: some View {
         if agent.canType {
@@ -196,15 +207,15 @@ struct QuestionOptionRow: View {
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(numberStyle)
                 Text(label)
-                    .font(.system(size: 10.5))
+                    .font(prose ? Theme.prose(12.5) : .system(size: 10.5))
                     .foregroundStyle(labelStyle)
-                    .lineLimit(2)
+                    .lineLimit(prose ? nil : 2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !detail.isEmpty {
                 Text(detail)
-                    .font(.system(size: 10))
+                    .font(prose ? Theme.prose(11) : .system(size: 10))
                     .foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)

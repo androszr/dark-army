@@ -198,6 +198,54 @@ async def test_terminal_input_types_a_line_and_enter(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_message_with_line_breaks_goes_as_one_bracketed_paste(tmp_path):
+    """The chat's Shift-Return: line breaks reach a program that asked for
+    bracketed paste inside its fences, then one Enter; a program that did
+    not is still refused, and an Escape never rides inside the fences."""
+    d = dm.BobDaemon(headless=True)
+    handle = await _cat_session(d, tmp_path)
+    term = d._pty.get(handle)
+    # cat never asks for bracketed paste: still one line at a time.
+    assert await d.terminal_input("s1", "one\ntwo") == (False, dm.TERMINAL_ONE_LINE_REFUSAL)
+    d._pty.screen(handle).feed(b"\x1b[?2004h")
+    for phone in (False, True):
+        ok, detail = await d.terminal_input("s1", f"first {phone}\r\nsecond", from_phone=phone)
+        assert (ok, detail) == (True, "")
+        assert await _wait_for(lambda: f"first {phone}".encode() in term.ring
+                               and b"second" in term.ring)
+    assert b"[200~" in term.ring and b"[201~" in term.ring
+    assert await d.terminal_input("s1", "a\n\x1b[201~b") == (False, dm.TERMINAL_ONE_LINE_REFUSAL)
+    # The phone's control-character rule still holds beside the line break.
+    assert await d.terminal_input("s1", "a\n\x03", from_phone=True) == (
+        False, dm.TERMINAL_CONTROL_REFUSAL)
+    await d._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_line_is_refused_while_a_question_dialog_is_open(tmp_path):
+    """The lost Comm messages: typed into an open AskUserQuestion, the words
+    went into its picker and the Enter picked its first option. Both doors
+    are refused with the question's own sentence, and nothing is typed."""
+    d = dm.BobDaemon(headless=True)
+    handle = await _cat_session(d, tmp_path)
+    term = d._pty.get(handle)
+    for record in ("_questions", "_pending_questions"):
+        getattr(d, record)["s1"] = [{"question": "Next?"}]
+        for phone in (False, True):
+            assert await d.terminal_input("s1", "a long message", from_phone=phone) == (
+                False, dm.TERMINAL_QUESTION_REFUSAL)
+        getattr(d, record).pop("s1")
+    assert b"a long message" not in term.ring
+    ok, _ = await d.terminal_input("s1", "after the answer")
+    assert ok
+    await d._pty.close(handle)
+
+
+def test_the_line_writer_fences_a_multiline_message():
+    assert dm.PASTE_START == "\x1b[200~" and dm.PASTE_END == "\x1b[201~"
+
+
+@pytest.mark.asyncio
 async def test_the_phone_types_a_slash_the_same_way_the_desk_does(tmp_path):
     d = dm.BobDaemon(headless=True)
     handle = await _cat_session(d, tmp_path)
@@ -247,8 +295,8 @@ async def test_the_other_refusals_are_their_own_sentences(tmp_path):
                  dm.TERMINAL_PROMPT_REFUSAL,
                  dm.TERMINAL_EMPTY_REFUSAL, dm.TERMINAL_ONE_LINE_REFUSAL,
                  dm.TERMINAL_TOO_LONG_REFUSAL, dm.TERMINAL_CONTROL_REFUSAL,
-                 dm.TERMINAL_BUSY_REFUSAL}
-    assert len(sentences) == 8
+                 dm.TERMINAL_BUSY_REFUSAL, dm.TERMINAL_QUESTION_REFUSAL}
+    assert len(sentences) == 9
     assert all("did not start this session" not in s for s in sentences)
     # The busy sentence never claims the process has ended.
     assert "ended" not in dm.TERMINAL_BUSY_REFUSAL

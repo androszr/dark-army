@@ -131,7 +131,7 @@ def test_the_tab_and_the_pane_are_wired():
     assert "case leaveWorktrees" in layout
     assert "case leaveWorktrees" in _read("Triage.swift")
     assert "worktreesOpen: self.keys.worktreesOpen" in _read("KeyMonitor.swift")
-    assert "keys.worktreesOpen = tab == .worktrees" in _body(
+    assert "keys.worktreesOpen = page == .worktrees" in _body(
         view, "func syncKeyFlags()")
     covered = _body(view, "private var boardCovered: Bool")
     assert re.search(r"case [^\n]*\.worktrees[^\n]*: return true", covered)

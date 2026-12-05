@@ -448,13 +448,41 @@ def test_rarely_opened_pages_are_top_bar_chips_not_strip_tabs():
     assert "onPage: { openPage($0) }," in view
     opener = view[view.index("private func openPage(_ page: Tab) {"):]
     opener = opener[:opener.index("\n    }\n")]
-    assert "tab = (tab == page) ? .inbox : page" in opener
+    # A page is its own state, never the rail's tab: opening one leaves the
+    # rail as it was, and a second press closes it.
+    assert "self.page = (self.page == page) ? nil : page" in opener
+    assert "tab =" not in opener.replace("self.page", "")
     bar = _code(_read(BRAND_BAR))
     chips = bar[bar.index("if let onPage {"):bar.index("private var divider")]
     assert "ForEach(pages, id: \\.self)" in chips
     assert "segment(page.rawValue.lowercased()" in chips
     segment = bar[bar.index("private func segment("):bar.index("struct WindowDragArea")]
     assert ".clickable()" in segment and ".reportsKeyboardFocus()" in segment
+
+
+def test_a_page_draws_its_controls_in_the_wide_pane_not_the_rail():
+    view = _code(_read(PANEL_VIEW))
+    rail = view[view.index("private func rail(inbox: [InboxItem]) -> some View {"):]
+    rail = rail[:rail.index("\n    private var offersAdhocTerminal")]
+    for name in ("HistoryView(", "ReviewRail(", "WorktreesRail(", "ScoutReportsRail("):
+        assert name not in rail, f"{name} must not take over the rail"
+    wide = view[view.index("private var widePane: some View {"):]
+    wide = wide[:wide.index("\n    private var terminalEntries")]
+    for name in ("HistoryView(", "ReviewRail(", "WorktreesRail(", "ScoutReportsRail("):
+        assert name in wide, f"{name} belongs in the wide pane's column"
+    assert "pageWithColumn {" in wide
+    assert "RailLayout.leftPane(tab: shownTab," in view
+
+
+def test_the_top_bar_path_is_a_label_not_a_project_picker():
+    bar = _code(_read(BRAND_BAR))
+    assert "ProjectScopeLabel(" in bar
+    assert "ProjectScopeButton" not in bar
+    picker = _code(_read(PANEL / "ProjectPicker.swift"))
+    label = picker[picker.index("struct ProjectScopeLabel"):picker.index("struct ProjectPickerView")]
+    assert "Button" not in label and "popover" not in label
+    rail = _code(_read(PANEL / "ProjectRail.swift"))
+    assert 'keyboardShortcut("p", modifiers: .command)' in rail
 
 
 def test_the_top_bar_lives_in_the_title_row_with_one_view_switch():

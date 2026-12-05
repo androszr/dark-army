@@ -439,7 +439,18 @@ TERMINAL_PROMPT_REFUSAL = ("That session is waiting on a permission prompt — "
                            "answer it at the Mac first; nothing is typed.")
 TERMINAL_EMPTY_REFUSAL = "Type something first."
 TERMINAL_ONE_LINE_REFUSAL = "One line at a time: the terminal reads a newline as Enter."
+#: Bracketed paste's two fences (`?2004`): a program that asked for them
+#: reads every byte between as pasted text, a newline as a line break in its
+#: input box rather than Enter. A message with line breaks goes inside them.
+PASTE_START = "\x1b[200~"
+PASTE_END = "\x1b[201~"
 TERMINAL_TOO_LONG_REFUSAL = "That is too long for one line of terminal input."
+#: A question dialog (AskUserQuestion) is open on the session: typed words
+#: land in its picker and the Enter picks the highlighted option, so the
+#: message is lost and the question answered for the person (5 Dec 2026,
+#: two Comm messages to Mission Control each picked "Finish off").
+TERMINAL_QUESTION_REFUSAL = ("That session is asking you a question — answer it "
+                             "first; nothing was typed.")
 #: The phone may not type a control character: two Ctrl-Cs quit the CLI,
 #: Escape cancels a turn and an arrow-key sequence recalls history —
 #: `message_card`'s own test (`ord(c) < 32 or ord(c) == 127`), for its
@@ -9725,10 +9736,14 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # channel below, and the two do not imply each other: the channel carries
             # prose to the model, `sendText` carries keystrokes to the client,
             # and only the second can run a slash command. This is what gates
-            # the panel's AskUserQuestion option buttons. Asked only for
-            # stopped rows, since `can_send_text` shells out to `ps` for a pid
-            # it has not seen in five seconds and a running fleet would pay
-            # that every snapshot.
+            # the panel's AskUserQuestion option buttons. Asked of stopped
+            # rows — and of a row whose dialog is up even while the 3-second
+            # waiting hysteresis still reads `running`: the hook events an
+            # open ask keeps sending (the PermissionRequest companion, the
+            # permission Notification, the idle reminder) reset that clock,
+            # and gating on the bucket alone flipped the option buttons to
+            # plain text and back while the answer verb, which reads the raw
+            # state, would have accepted all along.
             entry["interaction_note"] = ""
             codex_reply = False
             if stub.get("provider") == "codex":
@@ -9737,7 +9752,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
                 entry["interaction_note"] = note
             entry["can_type"] = (
                 stub.get("provider") != "codex"
-                and stub.get("_category") in ("waiting", "sleeping")
+                and (stub.get("_category") in ("waiting", "sleeping")
+                     or self._session_waiting_on_question(sid))
                 and session_io.can_send_text(entry.get("pid"))
             )
             # Whether Dark Army can put a line in front of this session by *some*
@@ -11329,6 +11345,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         return await self._terminal_line_input(
             handle, text, session_id, from_phone=from_phone)
 
+    def _question_open(self, session_id: str) -> bool:
+        """Whether a question dialog is up on the session, by the snapshot's
+        record or the hook's own (which the snapshot trails)."""
+        return bool(self._questions.get(session_id)
+                    or self._pending_questions.get(session_id))
+
     async def _terminal_line_input(self, handle: str, text: str,
                                    session_id: str = "", *,
                                    from_phone: bool = False) -> tuple[bool, str]:
@@ -11338,23 +11360,37 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
         permission-prompt lookup, which is keyed on a session."""
         if session_id and session_id in self._prompts_by_session():
             return False, TERMINAL_PROMPT_REFUSAL
+        if session_id and self._question_open(session_id):
+            return False, TERMINAL_QUESTION_REFUSAL
         text = str(text or "")
         if text.endswith("\n"):
             text = text[:-1]
         if text.endswith("\r"):
             text = text[:-1]
-        if "\n" in text or "\r" in text:
-            return False, TERMINAL_ONE_LINE_REFUSAL
+        # Line breaks inside the message (the chat's Shift-Return) go out as
+        # one bracketed paste, so they stay line breaks and one Enter sends
+        # the whole message — only to a program that asked for bracketed
+        # paste; anywhere else each newline would be an Enter, and that is
+        # still refused. No Escape rides inside a paste: `\x1b[201~` in the
+        # words would close the fence early and type the rest as keys.
+        multiline = "\n" in text or "\r" in text
+        if multiline:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            screen = self._pty.screen(handle)
+            if screen is None or not screen.accepts_paste() or "\x1b" in text:
+                return False, TERMINAL_ONE_LINE_REFUSAL
         if len(text) > TERMINAL_MAX_INPUT_CHARS:
             return False, TERMINAL_TOO_LONG_REFUSAL
         if from_phone:
             if not text.strip():
                 return False, TERMINAL_EMPTY_REFUSAL
-            # Every C0 byte and DEL, not just the two newlines above: `\x03`
+            # Every C0 byte and DEL but the paste's own line breaks: `\x03`
             # twice quits the CLI, `\x1b` cancels a turn, `\x1b[A` recalls
             # history. `message_card`'s test, for its reason.
-            if any(ord(c) < 32 or ord(c) == 127 for c in text):
+            if any((ord(c) < 32 and c != "\n") or ord(c) == 127 for c in text):
                 return False, TERMINAL_CONTROL_REFUSAL
+        if multiline:
+            text = PASTE_START + text + PASTE_END
         # The words, drained, a pause, then Enter as its own write — under
         # the handle's lock, so a second line cannot land in the pause. One
         # write of `text + "\r"` reaches Claude Code as a single burst, which
@@ -11376,7 +11412,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, RecoveryMixin,
             # would read this Enter as "confirm the highlighted choice":
             # asked again here, it fails closed. The words are already in the
             # input box, typed but not submitted, and the refusal says so.
-            if session_id and session_id in self._prompts_by_session():
+            if session_id and (session_id in self._prompts_by_session()
+                               or self._question_open(session_id)):
                 return False, TERMINAL_TYPED_NOT_SENT_REFUSAL
             # The Enter's own answer, never the words': a pty gone in the
             # gap left the line unsubmitted.
