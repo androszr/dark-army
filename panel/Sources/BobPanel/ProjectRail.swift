@@ -320,6 +320,9 @@ struct ProjectRail: View {
                 .contentShape(Rectangle())
         }
         .railPress()
+        // ⌘P lives here since the top bar's path stopped being a picker
+        // (5 Dec 2026): the rail is where the project is chosen.
+        .keyboardShortcut("p", modifiers: .command)
         .accessibilityLabel("More projects")
         .accessibilityHint("Find, bring back or add a project")
         .popover(isPresented: $pickerOpen, arrowEdge: .trailing) {

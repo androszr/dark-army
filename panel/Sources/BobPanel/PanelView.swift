@@ -62,7 +62,15 @@ struct PanelView: View {
         static let tucked: [Tab] = [.reports, .review, .history, .worktrees]
     }
 
+    /// The rail's tab — always one of `Tab.primary`. A tucked page never
+    /// lands here: it is `page`, so opening one leaves the rail as it was.
     @State private var tab: Tab = .inbox
+    /// The tucked page filling the wide pane (`Tab.tucked`), or nil. Each
+    /// page draws its own controls in a column at its left edge; the right
+    /// rail is not touched (5 Dec 2026).
+    @State private var page: Tab?
+    /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
+    private var shownTab: Tab { page ?? tab }
     /// The Review tab's form and open run, held across rail rebuilds.
     @StateObject private var review = ReviewState()
     /// The Worktrees tab's list, ticks and armed presses, held across rail
@@ -404,7 +412,7 @@ struct PanelView: View {
                 return
             }
             selected = nil
-            tab = .review
+            page = .review
             review.open(runId: id)
             syncKeyFlags()
         }
@@ -566,7 +574,7 @@ struct PanelView: View {
     /// arrow keys have to walk: the process table, in arrival order with
     /// waiters in place. History draws no rows, so the arrows walk nothing.
     private var visibleItems: [VisibleItem] {
-        if tab == .history || tab == .reports || tab == .review || tab == .worktrees { return [] }
+        if Tab.tucked.contains(tab) { return [] }
         return processRows.map { VisibleItem(row: $0, region: .list) }
     }
 
@@ -640,7 +648,7 @@ struct PanelView: View {
                      onTerminals: { toggleTerminals() },
                      terminalCount: terminalEntries.count,
                      pages: Tab.tucked,
-                     shownPage: tab,
+                     shownPage: page,
                      onPage: { openPage($0) },
                      onBoard: { showBoard() },
                      onStatus: { openInbox() })
@@ -1009,6 +1017,9 @@ struct PanelView: View {
     /// the project grid is the two-column surface. A down step that would
     /// leave the band lands on the first project card. The ends do not wrap.
     private func move2D(dx: Int, dy: Int) {
+        // An open page owns the arrows' surface: walking the rail under it
+        // would pick a row and close the page from beneath the reader.
+        guard page == nil else { return }
         let items = visibleItems
         guard !items.isEmpty else { return }
         // Arming is aimed at the row it was pressed on. Moving off that row
@@ -1073,12 +1084,18 @@ struct PanelView: View {
     /// a project tab is one of those buttons.
     private func cycleRailTab(_ step: Int) {
         let all = Tab.allCases
-        guard let i = all.firstIndex(of: tab) else { return }
+        guard let i = all.firstIndex(of: shownTab) else { return }
         let count = all.count
         let next = all[(i + step % count + count) % count]
         actions.disarm()
-        if next == .history || next == .reports || next == .review || next == .worktrees { selected = nil }
-        tab = next
+        if Tab.tucked.contains(next) {
+            // A page fills the wide pane; the rail keeps its tab.
+            page = next
+        } else {
+            page = nil
+            tab = next
+        }
+        syncKeyFlags()
     }
 
     /// Fold or unfold the project shelf. The disclosure chevron is the one
@@ -1114,14 +1131,14 @@ struct PanelView: View {
         keys.filterActive = !filter.isEmpty
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && selected != nil
-        keys.historyRun = tab == .history && !historyRun.isEmpty
-        keys.historyDay = tab == .history && !historyDay.isEmpty
-        keys.historyOpen = tab == .history
-        keys.reportOpen = tab == .reports && !openReportPath.isEmpty
-        keys.reportsOpen = tab == .reports
-        keys.reviewRunOpen = tab == .review && !review.openRunId.isEmpty
-        keys.reviewOpen = tab == .review
-        keys.worktreesOpen = tab == .worktrees
+        keys.historyRun = page == .history && !historyRun.isEmpty
+        keys.historyDay = page == .history && !historyDay.isEmpty
+        keys.historyOpen = page == .history
+        keys.reportOpen = page == .reports && !openReportPath.isEmpty
+        keys.reportsOpen = page == .reports
+        keys.reviewRunOpen = page == .review && !review.openRunId.isEmpty
+        keys.reviewOpen = page == .review
+        keys.worktreesOpen = page == .worktrees
         keys.terminalsOpen = terminalsOpen
     }
 
@@ -1132,8 +1149,7 @@ struct PanelView: View {
         historyRun = ""
         historyDay = ""
         historyPerson = ""
-        selected = nil
-        tab = .inbox
+        page = nil
         syncKeyFlags()
     }
 
@@ -1144,8 +1160,7 @@ struct PanelView: View {
         openReportPath = ""
         reportsHits = ScoutReportIndex()
         reportsSearching = false
-        selected = nil
-        tab = .inbox
+        page = nil
         syncKeyFlags()
     }
 
@@ -1154,8 +1169,7 @@ struct PanelView: View {
     /// was.
     private func leaveReview() {
         review.close()
-        selected = nil
-        tab = .inbox
+        page = nil
         syncKeyFlags()
     }
 
@@ -1163,8 +1177,7 @@ struct PanelView: View {
     /// The page and the ticks are kept, so a return finds them as they were.
     private func leaveWorktrees() {
         worktrees.disarm()
-        selected = nil
-        tab = .inbox
+        page = nil
         syncKeyFlags()
     }
 
@@ -1207,39 +1220,62 @@ struct PanelView: View {
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
             if case .history = workspacePane {
-                LedgerPane(client: client, lens: $historyLens,
-                           person: $historyPerson, day: $historyDay,
-                           run: $historyRun)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                pageWithColumn {
+                    HistoryView(client: client, lens: $historyLens,
+                                person: $historyPerson, day: $historyDay,
+                                run: $historyRun, onBoard: leaveHistory)
+                } pane: {
+                    LedgerPane(client: client, lens: $historyLens,
+                               person: $historyPerson, day: $historyDay,
+                               run: $historyRun, onEditing: setStripEditing)
+                }
             }
             if case .reports = workspacePane {
-                ScoutReportsPane(client: client, index: $reportsIndex,
-                                 detail: $reportsDetail,
-                                 search: $reportsSearch,
-                                 project: $reportsProject,
-                                 openPath: $openReportPath,
-                                 hits: $reportsHits,
-                                 searching: $reportsSearching,
-                                 loadKey: reportsLoadKey)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // Here rather than on `watchOpening`'s chain, which is
-                    // at the type checker's limit: Escape's report rung
-                    // follows the open report.
-                    .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
+                pageWithColumn {
+                    ScoutReportsRail(index: reportsIndex,
+                                     hits: reportsHits,
+                                     searching: reportsSearching,
+                                     search: $reportsSearch,
+                                     project: $reportsProject,
+                                     onEditing: setStripEditing,
+                                     onRefresh: { reportsReload += 1 },
+                                     onBoard: leaveReports)
+                } pane: {
+                    ScoutReportsPane(client: client, index: $reportsIndex,
+                                     detail: $reportsDetail,
+                                     search: $reportsSearch,
+                                     project: $reportsProject,
+                                     openPath: $openReportPath,
+                                     hits: $reportsHits,
+                                     searching: $reportsSearching,
+                                     loadKey: reportsLoadKey)
+                        // Here rather than on `watchOpening`'s chain, which
+                        // is at the type checker's limit: Escape's report
+                        // rung follows the open report.
+                        .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
+                }
             }
             if case .review = workspacePane {
-                ReviewPane(client: client, state: review,
-                           onInputFocus: { setStripEditing($0) },
-                           onTerminalFocus: { keys.terminalFocused = $0 })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // Escape's run rung follows the open run.
-                    .onChange(of: review.openRunId) { _, _ in syncKeyFlags() }
+                pageWithColumn {
+                    ReviewRail(client: client, state: review)
+                } pane: {
+                    ReviewPane(client: client, state: review,
+                               onInputFocus: { setStripEditing($0) },
+                               onTerminalFocus: { keys.terminalFocused = $0 })
+                        // Escape's run rung follows the open run.
+                        .onChange(of: review.openRunId) { _, _ in syncKeyFlags() }
+                }
             }
             if case .worktrees = workspacePane {
-                WorktreesPane(client: client, board: board, state: worktrees,
-                              showing: tab == .worktrees
-                                  && (client.visible || client.boardOpen))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                pageWithColumn {
+                    WorktreesRail(state: worktrees, board: board,
+                                  showing: client.visible || client.boardOpen,
+                                  client: client, onBoard: leaveWorktrees)
+                } pane: {
+                    WorktreesPane(client: client, board: board, state: worktrees,
+                                  showing: page == .worktrees
+                                      && (client.visible || client.boardOpen))
+                }
             }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
@@ -1287,6 +1323,14 @@ struct PanelView: View {
                 agentDetail(row, terminal: false)
             }
         }
+        // A row picked in the rail while a page is open is a request for
+        // that row's detail: the page steps aside, its state kept.
+        .onChange(of: selected) { _, now in
+            if now != nil, page != nil {
+                page = nil
+                syncKeyFlags()
+            }
+        }
     }
 
     /// Every live hosted session as a Terminals tab — Mission Control is
@@ -1329,9 +1373,7 @@ struct PanelView: View {
             // Opening from a selected hosted row shows that row first.
             aimTerminals(at: selected)
             // A wide page on the rail would hide the view the press asked for.
-            if [.history, .reports, .review, .worktrees].contains(tab) {
-                tab = .agents
-            }
+            page = nil
         }
         syncKeyFlags()
     }
@@ -1431,7 +1473,28 @@ struct PanelView: View {
     /// The one place the wide pane is decided. History covers the board
     /// the way a selected agent's detail does.
     private var workspacePane: RailLayout.LeftPane {
-        RailLayout.leftPane(tab: tab, selected: selected, terminals: terminalsOpen)
+        RailLayout.leftPane(tab: shownTab, selected: selected, terminals: terminalsOpen)
+    }
+
+    /// A tucked page: its controls in a column at the wide pane's left
+    /// edge, its content beside them. The whole page lives in the wide
+    /// pane, so the rail on the right keeps whatever tab it was showing.
+    private func pageWithColumn<Column: View, Pane: View>(
+        @ViewBuilder _ column: () -> Column,
+        @ViewBuilder pane: () -> Pane) -> some View {
+        HStack(spacing: 0) {
+            column()
+                .frame(width: PanelMetrics.pageColumn)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Theme.bg)
+            Rectangle()
+                .fill(Theme.rule)
+                .frame(width: 1)
+            pane()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
     }
 
     private var boardCovered: Bool {
@@ -1871,12 +1934,17 @@ struct PanelView: View {
         guard let (agent, bucket) = snapshot.agents.row(session: session),
               let category = Category(rawValue: bucket) else { return nil }
         let waiting = prompt(for: agent)
-        guard waiting != nil || !agent.questionList.isEmpty
+        // A prompt answered here stays "ours" until the daemon drops it:
+        // returning nil in that gap swapped the chat to its plain ask card
+        // and back, a flicker on every Allow.
+        let held = snapshot.permissions.contains { $0.sessionId == session }
+        guard waiting != nil || held || !agent.questionList.isEmpty
                 || !actions.refusal(for: agent).isEmpty else { return nil }
         return AnyView(StdoutPane(agent: agent, category: category,
                                   card: card(for: agent), prompt: waiting,
                                   actions: actions, client: client,
-                                  messageHidden: true))
+                                  messageHidden: true, chrome: false)
+                        .environment(\.answerProse, true))
     }
 
     private func prompt(for agent: Agent) -> PermissionPrompt? {
@@ -2112,29 +2180,6 @@ struct PanelView: View {
                 InboxView(client: client, board: board,
                           groups: Inbox.groups(inbox), onOpen: open(item:),
                           faceFor: inboxFace(for:))
-                    .frame(maxHeight: .infinity)
-            } else if tab == .history {
-                HistoryView(client: client, lens: $historyLens,
-                            person: $historyPerson, day: $historyDay,
-                            run: $historyRun, onBoard: leaveHistory)
-                    .frame(maxHeight: .infinity)
-            } else if tab == .review {
-                ReviewRail(client: client, state: review)
-                    .frame(maxHeight: .infinity)
-            } else if tab == .worktrees {
-                WorktreesRail(state: worktrees, board: board,
-                              showing: client.visible || client.boardOpen,
-                              client: client, onBoard: leaveWorktrees)
-                    .frame(maxHeight: .infinity)
-            } else if tab == .reports {
-                ScoutReportsRail(index: reportsIndex,
-                                 hits: reportsHits,
-                                 searching: reportsSearching,
-                                 search: $reportsSearch,
-                                 project: $reportsProject,
-                                 onEditing: setStripEditing,
-                                 onRefresh: { reportsReload += 1 },
-                                 onBoard: leaveReports)
                     .frame(maxHeight: .infinity)
             } else if tab == .map {
                 // Before `allEmpty`: Mission Control alone still draws a map.
@@ -2560,7 +2605,6 @@ struct PanelView: View {
         HStack(spacing: 0) {
             ForEach(Tab.primary, id: \.self) { item in
                 Button {
-                    if item == .history || item == .reports || item == .review || item == .worktrees { selected = nil }
                     tab = item
                 } label: {
                     HStack(spacing: 4) {
@@ -2591,25 +2635,26 @@ struct PanelView: View {
         .padding(.bottom, 8)
     }
 
-    /// A top-bar page chip: open that page, or — pressed again while it is
-    /// showing — go back to the Inbox, the way the terminals chip toggles.
+    /// A top-bar page chip: open that page in the wide pane, or — pressed
+    /// again while it is showing — close it, the way the terminals chip
+    /// toggles. The rail keeps its tab either way.
     private func openPage(_ page: Tab) {
         actions.disarm()
         selected = nil
         // The bar lights one view at a time: a page opened over the
         // Terminals view takes its place rather than hiding under it.
         if terminalsOpen { terminalsOpen = false; terminalsMission = false; syncKeyFlags() }
-        tab = (tab == page) ? .inbox : page
+        self.page = (self.page == page) ? nil : page
+        syncKeyFlags()
     }
 
     /// The bar's **board** segment: whatever covers the board goes — the
-    /// Terminals view, a tucked page (back to Inbox) and a selected row's
-    /// detail.
+    /// Terminals view, a tucked page and a selected row's detail.
     private func showBoard() {
         actions.disarm()
         selected = nil
         if terminalsOpen { terminalsOpen = false; terminalsMission = false }
-        if Tab.tucked.contains(tab) { tab = .inbox }
+        page = nil
         syncKeyFlags()
     }
 

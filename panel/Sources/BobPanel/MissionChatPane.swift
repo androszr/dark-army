@@ -107,8 +107,16 @@ final class CommChatFeed: ObservableObject {
     /// write would still fire `objectWillChange` and redraw every chat on
     /// screen once a second, the composer included.
     private func store(_ log: CommChatLog, _ session: String) {
-        if logs[session] != log { logs[session] = log }
+        guard logs[session] != log else { return }
+        if logs[session]?.turns != log.turns { built[session] = CommChat.bubbles(log.turns) }
+        logs[session] = log
     }
+
+    /// The bubbles of each session's journal, rebuilt only when its turns
+    /// change.
+    private var built: [String: [CommChat.Bubble]] = [:]
+
+    func bubbles(_ session: String) -> [CommChat.Bubble] { built[session] ?? [] }
 
     func pending(_ session: String) -> [CommChat.Echo] {
         CommChat.pending(echoes[session] ?? [], turns: log(session).turns,
@@ -252,10 +260,13 @@ struct CommBadge: View {
     }
 }
 
-/// An answer typing itself in: settled words, the green decrypt tail and
-/// the caret, redrawn from the time since it arrived; the finished message
-/// is drawn as markdown and the timeline stops — `done` flips when the
-/// reveal's own duration has passed, so nothing ticks afterwards.
+/// An answer typing itself in, **formatted from its first word**: the
+/// revealed prefix (`revealedPrefix`, whole words only) is drawn as the same
+/// markdown the finished message is, a dozen times a second, so nothing
+/// re-lays from plain text to formatted at the end. `done` flips when the
+/// reveal's own duration has passed, so nothing ticks afterwards. (Until
+/// 5 Dec 2026 the reveal was plain text with a decrypt tail at 60 fps, which
+/// jumped to markdown at the end and cost a full re-layout every frame.)
 struct CommTypingText: View {
     let text: String
     let arrived: Date
@@ -273,14 +284,10 @@ struct CommTypingText: View {
             MarkdownText(source: text, base: 13).equatable()
                 .textSelection(.enabled)
         } else {
-            TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 60)) { context in
-                let frame = CommChat.frame(text, elapsed: context.date.timeIntervalSince(arrived),
-                                           seed: seed)
-                (Text(frame.shown).foregroundStyle(Theme.text)
-                    + Text(frame.tail).foregroundStyle(CommChatLook.cyber)
-                    + Text("▍").foregroundStyle(CommChatLook.cyber))
-                    .font(Theme.prose(13))
-                    .fixedSize(horizontal: false, vertical: true)
+            TimelineView(.periodic(from: arrived, by: Self.step)) { context in
+                MarkdownText(source: Self.revealedPrefix(
+                    text, elapsed: context.date.timeIntervalSince(arrived)), base: 13)
+                    .equatable()
             }
             .accessibilityLabel(text)
             .task {
@@ -290,6 +297,31 @@ struct CommTypingText: View {
                 done = true
             }
         }
+    }
+
+    /// How often the reveal redraws: often enough to read as flowing, rare
+    /// enough that a markdown parse per frame costs nothing.
+    static let step = 1.0 / 12
+
+    /// The words revealed `elapsed` seconds in, by `CommChat.revealed`'s
+    /// clock, cut forward to the end of the word under way so no word shows
+    /// half-typed, and with an unclosed `**` or backtick run held back so a
+    /// half-revealed emphasis never flashes its asterisks.
+    static func revealedPrefix(_ text: String, elapsed: Double) -> String {
+        let chars = Array(text)
+        let count = CommChat.revealed(chars: chars.count, elapsed: elapsed)
+        if count >= chars.count { return text }
+        if count == 0 { return "" }
+        var end = count
+        while end < chars.count, !chars[end].isWhitespace { end += 1 }
+        var shown = String(chars[0..<end])
+        for mark in ["**", "`"] {
+            let parts = shown.components(separatedBy: mark)
+            if parts.count % 2 == 0, let cut = shown.range(of: mark, options: .backwards) {
+                shown = String(shown[..<cut.lowerBound])
+            }
+        }
+        return shown
     }
 }
 
@@ -326,7 +358,9 @@ struct MissionChatPane: View {
     private var row: (Agent, String)? { client.snapshot.agents.row(session: session) }
     private var running: Bool { row?.1 == "running" }
     private var log: CommChatLog { feed.log(session) }
-    private var bubbles: [CommChat.Bubble] { CommChat.bubbles(log.turns) }
+    /// Built once per journal change (`CommChatFeed.bubbles`), never per
+    /// body: the pane redraws on every snapshot the daemon pushes.
+    private var bubbles: [CommChat.Bubble] { feed.bubbles(session) }
     private var echoes: [CommChat.Echo] { feed.pending(session) }
     private var canAsk: Bool { canSend ?? CommRules.canAsk(status: status) }
 
@@ -346,11 +380,16 @@ struct MissionChatPane: View {
             messages(bubbles, echoes)
             if !atBottom, unseen > 0 { newPill }
             if let answers {
-                answers
+                if !permissions.isEmpty || !questions.isEmpty {
+                    answerCard(answers)
+                } else {
+                    answers
+                }
             } else if !permissions.isEmpty || !questions.isEmpty {
                 askCard
             }
-            CommComposerMac(client: client, name: name, canAsk: canAsk, busy: running,
+            CommComposerMac(client: client, session: session, name: name, canAsk: canAsk,
+                            busy: running,
                             chips: chips && !bubbles.isEmpty,
                             placeholder: canAsk ? placeholder : unavailable,
                             onInputFocus: onInputFocus,
@@ -402,9 +441,15 @@ struct MissionChatPane: View {
                             .id(bubble.id)
                     }
                     ForEach(echoes) { echo in echoView(echo) }
+                    if running { CommWorkingRow(name: name) }
                     Color.clear.frame(height: 1).id(Self.foot)
                         .onAppear { atBottom = true; unseen = 0 }
-                        .onDisappear { atBottom = false }
+                        .onDisappear {
+                            // On macOS 15 the scroll geometry says where the
+                            // reader is (`CommFollowsBottom`); a growing last
+                            // answer pushing the foot out is not scrolling away.
+                            if #unavailable(macOS 15) { atBottom = false }
+                        }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
@@ -412,6 +457,11 @@ struct MissionChatPane: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .modifier(CommFollowsBottom(atBottom: $atBottom, unseen: $unseen) {
+                Motion.animate(.easeOut(duration: 0.25), reduced: reduceMotion) {
+                    proxy.scrollTo(Self.foot, anchor: .bottom)
+                }
+            })
             .onAppear { proxy.scrollTo(Self.foot, anchor: .bottom) }
             .onChange(of: bubbles.last?.lastSeq) { old, new in
                 guard new != old else { return }
@@ -619,6 +669,43 @@ struct MissionChatPane: View {
 
     // MARK: the ask
 
+    /// The live answer bars in the chat's own column, under the same lead
+    /// the plain ask card wears: what is asked in reading type, the answers
+    /// at reading size, and the terminal as the route for an answer that is
+    /// not on the list. Keyed on the dialog so a new question fades in
+    /// rather than morphing out of the last one.
+    private func answerCard(_ answers: AnyView) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CommChat.askLead.uppercased())
+                .font(Theme.mono(10, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.attention)
+            if permissions.isEmpty, questions.count == 1 {
+                Text(questions[0].text)
+                    .font(Theme.prose(13, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            answers
+            Button("Answer in the terminal") { onShowTerminal() }
+                .buttonStyle(.plain)
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.dim)
+                .clickable()
+                .accessibilityHint("Opens the terminal, to type an answer that is not on the list")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.attention.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.attention.opacity(0.5), lineWidth: 1))
+        .padding(.horizontal, 18)
+        .padding(.bottom, 6)
+        .frame(maxWidth: 860)
+        .frame(maxWidth: .infinity)
+        .id(questions.first?.id ?? permissions.first?.requestId ?? "")
+        .transition(.opacity)
+    }
+
     private var askCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(CommChat.askLead.uppercased())
@@ -653,6 +740,8 @@ struct MissionChatPane: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.attention.opacity(0.5), lineWidth: 1))
         .padding(.horizontal, 18)
         .padding(.bottom, 6)
+        .frame(maxWidth: 860)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: the composer
@@ -687,7 +776,7 @@ struct MissionChatPane: View {
     /// Answers whether the line went out, so the composer clears its draft.
     @discardableResult
     private func send(_ text: String) -> Bool {
-        let line = CommRules.line(from: text)
+        let line = CommRules.message(from: text)
         guard !line.isEmpty, canAsk, !session.isEmpty else { return false }
         let echo = CommChat.Echo(id: UUID().uuidString, text: line,
                                  sentAt: Date().timeIntervalSince1970)
@@ -696,6 +785,8 @@ struct MissionChatPane: View {
         Task { @MainActor in
             let result = await client.terminalInput(session: sid, text: line)
             feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
+            // Refused: the words go back into the composer, never lost.
+            if !result.ok { CommDrafts.restore(sid, line) }
             await feed.pull(sid, client: client)
         }
         return true
@@ -711,6 +802,9 @@ struct MissionChatPane: View {
 /// what made fast typing lag.
 private struct CommComposerMac: View {
     let client: DaemonClient
+    /// Whose draft this is: kept per session in `CommDrafts`, so switching
+    /// tabs, windows or projects and coming back finds the words unsent.
+    let session: String
     let name: String
     let canAsk: Bool
     let busy: Bool
@@ -720,7 +814,25 @@ private struct CommComposerMac: View {
     let press: (String) -> Void
     let send: (String) -> Bool
 
-    @State private var draft = ""
+    @State private var draft: String
+    /// A drop is being held over the dock.
+    @State private var dropping = false
+
+    init(client: DaemonClient, session: String, name: String, canAsk: Bool, busy: Bool,
+         chips: Bool, placeholder: String, onInputFocus: @escaping (Bool) -> Void,
+         press: @escaping (String) -> Void, send: @escaping (String) -> Bool) {
+        self.client = client
+        self.session = session
+        self.name = name
+        self.canAsk = canAsk
+        self.busy = busy
+        self.chips = chips
+        self.placeholder = placeholder
+        self.onInputFocus = onInputFocus
+        self.press = press
+        self.send = send
+        _draft = State(initialValue: CommDrafts.text(session))
+    }
     /// The cyber composer holds the caret (`CyberTextFieldMac`, AppKit, so a
     /// plain flag rather than `@FocusState`).
     @State private var focused = false
@@ -754,7 +866,8 @@ private struct CommComposerMac: View {
                 .padding(.vertical, 10)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(focused ? CommChatLook.cyber.opacity(0.7) : Theme.hair, lineWidth: 1))
+                    .stroke(dropping || focused ? CommChatLook.cyber.opacity(0.7) : Theme.hair,
+                            lineWidth: dropping ? 2 : 1))
                 .overlay(CyberEdgeSweepMac(sentAt: sentAt))
                 .shadow(color: focused ? CommChatLook.cyber.opacity(0.25) : .clear, radius: 6)
                 .contentShape(Rectangle())
@@ -785,10 +898,27 @@ private struct CommComposerMac: View {
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
         .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
+        .onChange(of: draft) { _, text in CommDrafts.set(session, text) }
+        .onReceive(NotificationCenter.default.publisher(for: CommDrafts.restored)) { note in
+            guard note.object as? String == session else { return }
+            draft = CommDrafts.text(session)
+        }
+        // Files, screenshots and images dropped anywhere on the dock land as
+        // paths at the end of the draft (`CommDrop`); over the field itself
+        // the text view takes them at the drop point.
+        .onDrop(of: CommDrop.dropTypes, isTargeted: $dropping) { providers in
+            Task { @MainActor in
+                let text = await CommDrop.text(from: providers)
+                guard !text.isEmpty else { return }
+                draft = CommDrop.appending(text, to: draft)
+                focused = true
+            }
+            return true
+        }
     }
 
     private var sendable: Bool {
-        canAsk && !CommRules.line(from: draft).isEmpty
+        canAsk && !CommRules.message(from: draft).isEmpty
     }
 
     private var chipRow: some View {

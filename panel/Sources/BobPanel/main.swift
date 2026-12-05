@@ -13,6 +13,12 @@ enum PanelMetrics {
     /// 520 puts them back to ~297pt.
     static let width: CGFloat = 520
 
+    /// The controls column at the left edge of a tucked page (Review's
+    /// form, Reports' search, Worktrees' tally, History's lenses). Once the
+    /// rail's job; the pages keep it in the wide pane now so opening one
+    /// leaves the rail alone (5 Dec 2026).
+    static let pageColumn: CGFloat = 380
+
     /// The top bar, drawn in the window's title row: 30pt of controls,
     /// centred on the traffic lights, and the 2pt rule.
     static let brandBar: CGFloat = 32

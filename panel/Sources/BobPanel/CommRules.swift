@@ -42,6 +42,30 @@ enum CommRules {
         return String(joined.unicodeScalars.prefix(maxChars))
     }
 
+    /// A message for the chat, its line breaks kept: `\r\n` and `\r` read
+    /// as `\n`, each line's trailing spaces dropped, blank lines at either
+    /// end dropped and runs of blank lines inside folded to one, then the
+    /// same scalar clamp as `line`. `""` when nothing was typed. A message
+    /// on one line is exactly `line`'s.
+    static func message(from text: String) -> String {
+        let unified = text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let rows = unified.components(separatedBy: "\n").map { row -> String in
+            var r = Substring(row)
+            while let last = r.last, last.isWhitespace { r = r.dropLast() }
+            return String(r)
+        }
+        var kept: [String] = []
+        for row in rows {
+            if row.isEmpty, kept.last?.isEmpty ?? true { continue }
+            kept.append(row)
+        }
+        while kept.last?.isEmpty == true { kept.removeLast() }
+        if kept.count <= 1 { return line(from: kept.first ?? "") }
+        let joined = kept.joined(separator: "\n")
+        return String(joined.unicodeScalars.prefix(maxChars))
+    }
+
     /// The one status word, from the snapshot's `mission` section and the
     /// bucket the mission row sits in (`Agents.row(session:)`'s second
     /// element; `""` where the row is not on the snapshot).

@@ -1,8 +1,11 @@
 import Foundation
 
-/// Which of the three lenses the picture is measuring. Waiting is not one.
+/// The lens the History chart is measuring. `spent`, `tokens` and `time` are
+/// the fold's own; `waiting` is the desk's (`HistoryDesk`), read from the
+/// report's waiting days, so the fold treats it as `spent` and moves nothing.
+/// `time` is the chart's cards lens.
 enum LedgerLens: String, Equatable {
-    case spent, tokens, time
+    case spent, tokens, time, waiting
 }
 
 enum LedgerMode: Equatable {
@@ -389,11 +392,11 @@ enum LedgerFold {
 
     /// A report card as the shared fold reads it: the id and the money
     /// fields of its sessions, nothing a person reads.
-    private static func weekCard(_ card: HistoryOutcomeCard) -> LedgerWeek.Card {
+    static func weekCard(_ card: HistoryOutcomeCard) -> LedgerWeek.Card {
         LedgerWeek.Card(id: card.cardId, sessions: card.sessions.map(weekSession))
     }
 
-    private static func weekSession(_ session: HistoryOutcomeSession) -> LedgerWeek.Session {
+    static func weekSession(_ session: HistoryOutcomeSession) -> LedgerWeek.Session {
         LedgerWeek.Session(
             sessionId: session.sessionId, provider: session.provider,
             phase: session.phase, boundAt: session.boundAt, known: session.known,
@@ -511,7 +514,7 @@ enum LedgerFold {
 
     private static func magnitude(_ work: Work, lens: LedgerLens) -> Double {
         switch lens {
-        case .spent:
+        case .spent, .waiting:
             return work.anyToken ? work.token : 0
         case .tokens:
             return work.anyTokens ? Double(work.tokens) : 0
@@ -522,7 +525,7 @@ enum LedgerFold {
 
     private static func figure(_ work: Work, lens: LedgerLens) -> String {
         switch lens {
-        case .spent:
+        case .spent, .waiting:
             return spentWords(work)
         case .tokens:
             return work.anyTokens ? Format.count(work.tokens) : dash

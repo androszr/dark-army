@@ -361,6 +361,9 @@ struct StdoutPane: View {
     /// the hosted terminal already is that document. The action bars
     /// (permission, questions, reply, wrap-up) still draw.
     var messageHidden: Bool = false
+    /// The well background and its top hairline. Off where a host draws its
+    /// own card around the bars — the Comm chat's answer card.
+    var chrome: Bool = true
 
     private var stopped: Bool { category == .waiting || category == .sleeping }
 
@@ -439,9 +442,9 @@ struct StdoutPane: View {
                 contents(layout)
             }
         }
-        .background(Theme.well)
+        .background(chrome ? Theme.well : Color.clear)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
+            if chrome { Rectangle().fill(Theme.hair).frame(height: 1) }
         }
     }
 

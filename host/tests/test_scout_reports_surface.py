@@ -314,7 +314,7 @@ def test_the_mac_has_a_reports_tab_and_pane():
     panel = _read(PANEL / "PanelView.swift")
     assert 'case reports = "Reports"' in panel
     assert "ScoutReportsPane(" in panel and "ScoutReportsRail(" in panel
-    assert "tab == .history || tab == .reports" in panel
+    assert "keys.reportsOpen = page == .reports" in panel
     layout = _read(PANEL / "RailLayout.swift")
     assert "case reports" in layout
     assert "case closeReport" in layout and "case leaveReports" in layout

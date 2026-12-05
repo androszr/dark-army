@@ -256,6 +256,20 @@ def test_a_pty_session_publishes_can_type_and_can_close_without_vscode(monkeypat
     assert row["can_close"] is True
 
 
+def test_an_open_question_keeps_can_type_through_the_hysteresis(monkeypatch):
+    """A hook event a second ago reads `running`, but the dialog is up: the
+    option buttons must not flip to plain text and back."""
+    from dark_army_daemon.daemon import BobDaemon
+    monkeypatch.setattr(BobDaemon, "_session_waiting_on_question",
+                        lambda self, sid: sid == "s1")
+    row = _enrich(monkeypatch, dict(WAITING, _category="running"), owned=True)
+    assert row["can_type"] is True
+    monkeypatch.setattr(BobDaemon, "_session_waiting_on_question",
+                        lambda self, sid: False)
+    row = _enrich(monkeypatch, dict(WAITING, _category="running"), owned=True)
+    assert row["can_type"] is False
+
+
 def test_a_session_nobody_owns_stays_false(monkeypatch):
     row = _enrich(monkeypatch, WAITING, owned=False)
     assert row["can_type"] is False

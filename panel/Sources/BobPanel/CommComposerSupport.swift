@@ -1,0 +1,346 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// What the chat's composer needs beside the field itself (5 Dec 2026): the
+// unsent draft kept per session, files and images dropped or pasted in as
+// paths, and the conversation following its own bottom edge.
+
+// MARK: drafts
+
+/// Each session's unsent words, as a terminal keeps its input line: leaving
+/// the chat — another tab, another project, the panel hidden — and coming
+/// back finds them where they were. Kept in the panel's defaults so a
+/// relaunch keeps them too; an empty draft is forgotten, and only the
+/// newest `limit` sessions are kept.
+@MainActor
+enum CommDrafts {
+    static let key = "comm.drafts"
+    static let limit = 40
+    /// Tests point this at their own suite.
+    static var defaults: UserDefaults = .standard
+
+    private static var cache: [String: Entry]?
+
+    struct Entry: Codable, Equatable {
+        var text: String
+        var at: Double
+    }
+
+    private static func load() -> [String: Entry] {
+        if let cache { return cache }
+        let read = defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        cache = read
+        return read
+    }
+
+    static func text(_ session: String) -> String {
+        guard !session.isEmpty else { return "" }
+        return load()[session]?.text ?? ""
+    }
+
+    static func set(_ session: String, _ text: String) {
+        guard !session.isEmpty else { return }
+        var all = load()
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard all.removeValue(forKey: session) != nil else { return }
+        } else {
+            all[session] = Entry(text: text, at: Date().timeIntervalSince1970)
+            if all.count > limit {
+                let oldest = all.sorted { $0.value.at > $1.value.at }.dropFirst(limit).map(\.key)
+                for gone in oldest { all.removeValue(forKey: gone) }
+            }
+        }
+        cache = all
+        if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: key) }
+    }
+
+    /// A refused message's words, put back: alone when the draft is empty,
+    /// above what was typed since otherwise. The composer on screen hears
+    /// `restored` and reloads.
+    static let restored = Foundation.Notification.Name("CommDrafts.restored")
+
+    static func restore(_ session: String, _ words: String) {
+        let now = text(session)
+        set(session, now.isEmpty ? words : words + "\n" + now)
+        NotificationCenter.default.post(name: restored, object: session)
+    }
+
+    /// Tests: forget what was read so the next read comes from `defaults`.
+    static func reset() { cache = nil }
+}
+
+// MARK: drops and pastes
+
+/// Files, screenshots and images given to the chat — dropped on the dock or
+/// the field, or pasted — become paths in the message, as a terminal types
+/// a dragged file's path. A file of a kind cards may carry
+/// (`CardAttachments.allowedExtensions`) is copied into Dark Army's
+/// attachments folder first, which Mission Control may read without a
+/// prompt and which outlives the original being moved; any other file goes
+/// by its own path. Image data with no file behind it (a screenshot from
+/// the clipboard, a picture dragged out of a browser) is written there as a
+/// PNG. Paths are escaped as Terminal escapes a drag, so a space in a name
+/// survives.
+enum CommDrop {
+    static let dropTypes: [UTType] = [.fileURL, .png, .tiff, .image]
+    static let pasteTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff]
+
+    /// One path, backslash-escaped where a shell would split or expand it.
+    static func escape(_ path: String) -> String {
+        let special = Set(" \t\\'\"()[]{}&;$!*?<>|#`~")
+        var out = ""
+        for ch in path {
+            if special.contains(ch) { out.append("\\") }
+            out.append(ch)
+        }
+        return out
+    }
+
+    /// `text` after `draft`, one space between them, the draft's own
+    /// trailing newline kept.
+    static func appending(_ text: String, to draft: String) -> String {
+        guard !draft.isEmpty else { return text }
+        if draft.last?.isWhitespace == true { return draft + text }
+        return draft + " " + text
+    }
+
+    /// Whether the pasteboard holds something this route turns into a path.
+    static func holdsAttachment(_ pb: NSPasteboard) -> Bool {
+        if pb.canReadObject(forClasses: [NSURL.self],
+                            options: [.urlReadingFileURLsOnly: true]) { return true }
+        return pb.availableType(from: [.png, .tiff]) != nil
+    }
+
+    /// The paths for whatever the pasteboard holds, `""` for nothing usable.
+    @MainActor
+    static func text(from pb: NSPasteboard) async -> String {
+        if let urls = pb.readObjects(forClasses: [NSURL.self],
+                                     options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty {
+            return await paths(for: urls)
+        }
+        if let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
+           let url = writeImage(data) {
+            return await paths(for: [url])
+        }
+        return ""
+    }
+
+    /// The paths for a SwiftUI drop's providers.
+    @MainActor
+    static func text(from providers: [NSItemProvider]) async -> String {
+        var urls: [URL] = []
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+               let url = await fileURL(from: provider) {
+                urls.append(url)
+            } else if let data = await imageData(from: provider), let url = writeImage(data) {
+                urls.append(url)
+            }
+        }
+        return urls.isEmpty ? "" : await paths(for: urls)
+    }
+
+    /// Copy what may be copied into the attachments folder, then escape.
+    static func paths(for urls: [URL], root: URL? = nil) async -> String {
+        let copyable = urls.filter {
+            CardAttachments.allowedExtensions.contains($0.pathExtension.lowercased())
+        }
+        var stored: [URL: String] = [:]
+        if !copyable.isEmpty {
+            let folder = CardAttachments.mintStagingId()
+            let result = await CardAttachments.stage(urls: copyable, into: folder, root: root)
+            // `stage` keeps the order of what it accepted; match by name.
+            for rel in result.staged {
+                guard let abs = CardAttachments.resolve(rel, root: root) else { continue }
+                let name = (rel as NSString).lastPathComponent
+                if let source = copyable.first(where: {
+                    stored[$0] == nil && CardAttachments.sanitize($0.lastPathComponent) == name
+                }) {
+                    stored[source] = abs
+                }
+            }
+        }
+        return urls.map { escape(stored[$0] ?? $0.path) }.joined(separator: " ")
+    }
+
+    /// Image bytes with no file behind them, as a PNG in a temporary folder
+    /// (`paths(for:)` then copies it into the attachments folder).
+    static func writeImage(_ data: Data) -> URL? {
+        let png: Data
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
+            png = data
+        } else if let rep = NSBitmapImageRep(data: data),
+                  let encoded = rep.representation(using: .png, properties: [:]) {
+            png = encoded
+        } else {
+            return nil
+        }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dark-army-comm-\(stamp)-\(UUID().uuidString.prefix(6)).png")
+        do { try png.write(to: url) } catch { return nil }
+        return url
+    }
+
+    private static func fileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { done in
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                done.resume(returning: url?.isFileURL == true ? url : nil)
+            }
+        }
+    }
+
+    private static func imageData(from provider: NSItemProvider) async -> Data? {
+        for type in [UTType.png, .tiff, .image]
+        where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+            let data: Data? = await withCheckedContinuation { done in
+                provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                    done.resume(returning: data)
+                }
+            }
+            if let data { return data }
+        }
+        return nil
+    }
+}
+
+// MARK: following the bottom
+
+/// Where the reader is in the conversation, from the scroll view's own
+/// geometry (macOS 15): the content growing while they sit at the bottom —
+/// a new message, an answer revealing itself — scrolls with it, smoothly;
+/// scrolling up to read stops the following until they come back down.
+/// Before macOS 15 the foot row's appearance is the only signal, as before.
+struct CommFollowsBottom: ViewModifier {
+    @Binding var atBottom: Bool
+    @Binding var unseen: Int
+    let follow: () -> Void
+
+    /// Within this many points of the end counts as at the bottom.
+    static let slack: CGFloat = 40
+
+    struct Spot: Equatable {
+        var height: CGFloat
+        var gap: CGFloat
+    }
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.onScrollGeometryChange(for: Spot.self) { g in
+                Spot(height: g.contentSize.height,
+                     gap: g.contentSize.height - (g.contentOffset.y + g.containerSize.height))
+            } action: { old, new in
+                switch Self.step(old: old, new: new, following: atBottom) {
+                case .follow:
+                    follow()
+                case .reader(let bottom):
+                    if bottom != atBottom { atBottom = bottom }
+                    if bottom, unseen != 0 { unseen = 0 }
+                case .stay:
+                    break
+                }
+            }
+        } else {
+            content
+        }
+    }
+
+    enum Step: Equatable {
+        case follow
+        case reader(atBottom: Bool)
+        case stay
+    }
+
+    /// The rule, pure for tests: content that grew under a reader who was
+    /// following is followed; a move with the content unchanged is the
+    /// reader's own and says where they now are — except a move *towards*
+    /// the end that has not reached it, which is the follow's own animation
+    /// under way and must not read as the reader leaving.
+    static func step(old: Spot, new: Spot, following: Bool) -> Step {
+        if new.height != old.height {
+            return following ? .follow : .stay
+        }
+        if new.gap <= slack { return .reader(atBottom: true) }
+        if new.gap > old.gap { return .reader(atBottom: false) }
+        return .stay
+    }
+}
+
+// MARK: working
+
+/// The chat's sign of life while the session works (5 Dec 2026): the
+/// speaker's mark, a small strip of green glyph rain — the cyber cursor's
+/// katakana and digits falling through a few columns — a verb that changes
+/// every few seconds and the seconds since the work began. Twelve frames a
+/// second and a dozen glyphs, so it costs next to nothing; still under
+/// Reduce Motion, where only the words and the clock move.
+struct CommWorkingRow: View {
+    let name: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var since = Date()
+
+    static let columns = 7
+    static let rows = 3
+    static let verbs = ["working", "thinking", "decrypting", "tracing", "compiling", "reading the board"]
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1.0 / 12)) { context in
+            let t = context.date.timeIntervalSince(since)
+            HStack(spacing: 10) {
+                rain(t)
+                Text("\(Self.verb(at: t))\(Self.dots(at: t))")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(CommChatLook.cyber.opacity(0.9))
+                Text(Self.clock(t))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.top, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) is working")
+        .onAppear { since = Date() }
+    }
+
+    private func rain(_ t: Double) -> some View {
+        Canvas { ctx, size in
+            let cw = size.width / CGFloat(Self.columns)
+            let ch = size.height / CGFloat(Self.rows)
+            for col in 0..<Self.columns {
+                // Each column falls at its own pace from its own offset.
+                let speed = 2.0 + Double((col * 7) % 5) * 0.6
+                let head = reduceMotion ? Double(col % Self.rows)
+                    : (t * speed + Double(col * 3)).truncatingRemainder(dividingBy: Double(Self.rows + 2))
+                for row in 0..<Self.rows {
+                    let behind = head - Double(row)
+                    guard behind >= 0, behind < 2.5 else { continue }
+                    let alpha = row == Int(head) ? 1.0 : max(0.15, 0.8 - behind * 0.3)
+                    let tick = reduceMotion ? 0 : Int(t * 10)
+                    let pick = abs((col &* 31 &+ row &* 17 &+ tick &* 13) % CommChat.glyphs.count)
+                    let glyph = Text(String(CommChat.glyphs[pick]))
+                        .font(.system(size: ch * 0.85, weight: .bold, design: .monospaced))
+                        .foregroundColor(CommChatLook.cyber.opacity(alpha))
+                    ctx.draw(glyph, at: CGPoint(x: cw * (CGFloat(col) + 0.5),
+                                                y: ch * (CGFloat(row) + 0.5)))
+                }
+            }
+        }
+        .frame(width: 44, height: 22)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.35)))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .shadow(color: CommChatLook.cyber.opacity(0.35), radius: 4)
+    }
+
+    static func verb(at t: Double) -> String { verbs[Int(t / 4) % verbs.count] }
+
+    static func dots(at t: Double) -> String { String(repeating: ".", count: Int(t * 2) % 4) }
+
+    static func clock(_ t: Double) -> String {
+        let s = Int(t)
+        return s < 60 ? "\(s)s" : "\(s / 60)m \(String(format: "%02d", s % 60))s"
+    }
+}

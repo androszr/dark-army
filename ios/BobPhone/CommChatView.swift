@@ -119,6 +119,11 @@ struct CommChatView: View {
             .onChange(of: running) { _, _ in
                 if atBottom { scrollDown(proxy) }
             }
+            // A question or permission waiting on the reader is drawn last;
+            // one scrolled up must still see it arrive, so it always scrolls.
+            .onChange(of: "\(ask)|\(client.snapshot.permissions.filter { $0.sessionId == session }.count)") { old, new in
+                if new != old, new != "|0" { scrollDown(proxy) }
+            }
             .onChange(of: jump) { _, _ in
                 unseen = 0
                 scrollDown(proxy)
@@ -318,7 +323,7 @@ struct CommChatView: View {
                 .accessibilityAddTraits(.isHeader)
             if !ask.isEmpty {
                 Text(ask)
-                    .font(Theme.mono(13))
+                    .font(Theme.prose(15, weight: .medium))
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

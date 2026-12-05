@@ -159,16 +159,24 @@ person presses Start. So:
      `open -a "/Applications/Dark Army.app"`; confirm the API door answers.
   3. **Commit & push this** — stage only the files this work changed (by
      path, never `-A`; other sessions edit this checkout at once), one
-     commit with a plain message, `git push` of the current branch.
+     commit with a plain message, `git push` of the current branch, then
+     — when Dark Army's own host, panel or hooks changed — the rebuild and
+     restart exactly as in 2.
   4. **Commit & push everything** — `git add -A`, one commit, `git push`;
      first look at `git status` and leave out anything that looks like a
-     secret (`.env`, keys, `settings.local.json`), saying what you left.
+     secret (`.env`, keys, `settings.local.json`), saying what you left;
+     then — when Dark Army's own host, panel or hooks changed — the rebuild
+     and restart exactly as in 2.
 
   The pick is the person's explicit word for that verb, so do it at once
   and report in one line what ran (a build's result, a commit's short hash
   and the branch pushed). A failed build or a rejected push is reported,
-  never forced: no `--force`, no `--no-verify`. Ask it once per piece of
-  work; "Finish off" ends the turn with nothing more said.
+  never forced: no `--force`, no `--no-verify`. After carrying out a pick,
+  ask `Next` again with the options not yet done (a commit and push ends
+  on the rebuild when one is due, so it leaves no rebuild to offer; a
+  rebuild does not commit), until the person picks "Finish
+  off" or nothing is left. Never hand a step the choice offers — "rebuild
+  and restart" above all — back to the person as a manual step.
 - When an instruction genuinely needs a choice you cannot make, ask it with
   `AskUserQuestion`: that lands on the person's Needs you list and buzzes
   the phone. A question typed as plain prose at the end of a turn does

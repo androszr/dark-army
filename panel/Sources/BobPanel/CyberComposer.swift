@@ -35,6 +35,67 @@ final class CyberNSTextView: NSTextView {
         return ok
     }
 
+    // A file, a screenshot or an image dropped or pasted in becomes its path
+    // (`CommDrop`), as a terminal types a dragged file's path.
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes + CommDrop.pasteTypes
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        CommDrop.holdsAttachment(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        CommDrop.holdsAttachment(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let pb = sender.draggingPasteboard
+        guard CommDrop.holdsAttachment(pb) else { return super.performDragOperation(sender) }
+        let at = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+        window?.makeFirstResponder(self)
+        Task { @MainActor in
+            let text = await CommDrop.text(from: pb)
+            guard !text.isEmpty else { return }
+            self.insertPath(text, at: at)
+        }
+        return true
+    }
+
+    override func paste(_ sender: Any?) {
+        let pb = NSPasteboard.general
+        // Words on the clipboard paste as words, even beside a file.
+        guard pb.availableType(from: [.string]) == nil, CommDrop.holdsAttachment(pb) else {
+            super.paste(sender)
+            return
+        }
+        let at = selectedRange()
+        Task { @MainActor in
+            let text = await CommDrop.text(from: pb)
+            guard !text.isEmpty else { return }
+            self.insertPath(text, at: at.location, replacing: at.length)
+        }
+    }
+
+    /// Put `text` at `at`, a space either side where a word would touch it.
+    func insertPath(_ text: String, at: Int, replacing: Int = 0) {
+        let whole = string as NSString
+        let at = min(max(0, at), whole.length)
+        let length = min(replacing, whole.length - at)
+        var piece = text
+        if at > 0,
+           !Character(whole.substring(with: NSRange(location: at - 1, length: 1))).isWhitespace {
+            piece = " " + piece
+        }
+        let end = at + length
+        if end < whole.length,
+           !Character(whole.substring(with: NSRange(location: end, length: 1))).isWhitespace {
+            piece += " "
+        }
+        insertText(piece, replacementRange: NSRange(location: at, length: length))
+    }
+
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
         if ok { onFocus(false) }
@@ -166,6 +227,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
             view.overlay.typed(old: old, new: new)
             view.refreshPlaceholder()
             view.invalidateIntrinsicContentSize()
+            view.revealCaret()
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -186,8 +248,13 @@ struct CyberTextFieldMac: NSViewRepresentable {
 }
 
 /// The container: the text view, its placeholder and the layer above both.
+///
+/// The text view sits in a borderless scroll view: the field grows a line at
+/// a time up to `maxLines`, and past that the words scroll inside it, the
+/// caret's line kept in sight — a long message is never typed blind.
 final class CyberFieldNSView: NSView {
     let textView: CyberNSTextView
+    let scrollView = NSScrollView()
     let placeholder = NSTextField(labelWithString: "")
     let overlay = CyberFieldOverlay()
     var maxLines = 8
@@ -203,8 +270,24 @@ final class CyberFieldNSView: NSView {
         textView.textContainerInset = .zero
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.widthTracksTextView = true
-        textView.isVerticallyResizable = false
+        textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                  height: CGFloat.greatestFiniteMagnitude)
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.verticalScrollElasticity = .none
+        scrollView.documentView = textView
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         placeholder.isBezeled = false
@@ -215,12 +298,24 @@ final class CyberFieldNSView: NSView {
         overlay.host = self
         scratchLayout.addTextContainer(scratchContainer)
         scratchStorage.addLayoutManager(scratchLayout)
-        addSubview(textView)
+        addSubview(scrollView)
         addSubview(placeholder)
         addSubview(overlay)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    /// The words scrolled inside the field: the caret and the decrypting
+    /// letters move with them.
+    @objc private func scrolled() { overlay.needsDisplay = true }
+
+    /// Bring the caret's line into sight — after typing, and after the field
+    /// changed height under it.
+    func revealCaret() {
+        textView.scrollRangeToVisible(textView.selectedRange())
+    }
 
     var lineHeight: CGFloat {
         let font = textView.font ?? NSFont.systemFont(ofSize: 13)
@@ -266,8 +361,13 @@ final class CyberFieldNSView: NSView {
     override func layout() {
         super.layout()
         let inner = max(10, bounds.width - cell.width - 2)
-        textView.frame = NSRect(x: 0, y: 0, width: inner, height: max(bounds.height, lineHeight))
+        let height = max(bounds.height, lineHeight)
+        let resized = scrollView.frame.size != NSSize(width: inner, height: height)
+        scrollView.frame = NSRect(x: 0, y: 0, width: inner, height: height)
+        textView.minSize = NSSize(width: inner, height: height)
         textView.textContainer?.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
+        textView.sizeToFit()
+        if resized { revealCaret() }
         overlay.frame = bounds.insetBy(dx: -8, dy: -6)
         refreshPlaceholder()
     }
@@ -291,6 +391,7 @@ final class CyberFieldNSView: NSView {
         var r = lm.boundingRect(forGlyphRange: glyphs, in: tc)
         r.origin.x += textView.textContainerOrigin.x
         r.origin.y += textView.textContainerOrigin.y
+        guard textView.visibleRect.intersects(r) else { return nil }
         return textView.convert(r, to: overlay)
     }
 
@@ -321,6 +422,8 @@ final class CyberFieldNSView: NSView {
         let r = CGRect(x: origin.x + textView.textContainerOrigin.x,
                        y: origin.y + textView.textContainerOrigin.y,
                        width: c.width, height: c.height)
+        // Scrolled out of the field's window: no caret drawn over the dock.
+        guard textView.visibleRect.insetBy(dx: -c.width, dy: -1).contains(r) else { return nil }
         return textView.convert(r, to: overlay)
     }
 }
@@ -372,7 +475,10 @@ final class CyberFieldOverlay: NSView {
         let caret = host?.hasCaret ?? false
         let wanted = window != nil && (caret && !reduced || !decodes.isEmpty || scatterStart != nil)
         if wanted, timer == nil {
-            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.wake() }
+            // 30 a second: the caret's breath and the decrypting letters read
+            // the same, and a field holding the caret all afternoon no longer
+            // repaints at the display's full rate.
+            let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in self?.wake() }
             RunLoop.main.add(t, forMode: .common)
             timer = t
         } else if !wanted, let t = timer {

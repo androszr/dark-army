@@ -91,6 +91,8 @@ let input = try! JSONDecoder().decode(In.self, from: FileHandle.standardInput.re
 var out: [String: Any] = [:]
 if input.mode == "line" {
     out["line"] = CommRules.line(from: input.text!)
+} else if input.mode == "message" {
+    out["message"] = CommRules.message(from: input.text!)
 } else if input.mode == "mission_row" {
     out["isMissionRow"] = CommRules.isMissionRow(
         sessionId: input.sessionId!, originBy: input.originBy!,
@@ -139,6 +141,18 @@ def test_line_collapses_whitespace_clamps_and_empties(probe):
     assert len(probe({"mode": "line", "text": "x" * 2001})["line"]) == 2000
     assert probe({"mode": "line", "text": " What's the timeline? "})["line"] \
         == "What's the timeline?"
+
+
+def test_message_keeps_line_breaks_and_tidies_the_edges(probe):
+    """The chat's message: line breaks kept (sent as one bracketed paste),
+    trailing spaces and edge blank lines dropped, inner blank runs folded,
+    and a one-line message exactly `line`'s."""
+    def message(text):
+        return probe({"mode": "message", "text": text})["message"]
+    assert message("first  \r\n\n\n  - two\n\n") == "first\n\n  - two"
+    assert message("\n\n just one   line \n") == "just one line"
+    assert message(" \n\t\n") == ""
+    assert len(message("a\n" + "x" * 3000)) == 2000
 
 
 def test_the_clamp_counts_code_points_as_the_daemon_does(probe):
