@@ -427,6 +427,7 @@ USAGE_STACK_ROW_GAP = 1.0   # between rows. Three 6pt rows must clear 20pt; the
                             # mockup's 2.5pt came to 23pt, which AppKit clips.
 USAGE_BAR_PT = 2.0          # a meter's height
 USAGE_STACK_CACHE_MAX = 16  # drawn stacks kept; the cache is cleared past this
+STRIP_TITLE_CACHE_MAX = 64  # assembled strip titles kept, one per `sig`; cleared past this
 
 # Cards sitting in the board's Prep and Backlog columns (to-do): the digits
 # printed inside an outlined card, a second card peeking out behind it up and to
@@ -692,6 +693,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # strip was rendered without measuring). See _render_strip.
         self._strip_sig = None
         self._strip_width = None
+        self._strip_title_cache: dict = {}   # sig -> NSMutableAttributedString
         self._fonts = None
         self._notifications: list[dict] = []
         self._agents_snapshot: dict = {}       # latest detailed_snapshot from the daemon
@@ -1702,14 +1704,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         button = self._status_button()
         if button is None:
             return None
-        from AppKit import (
-            NSMutableAttributedString, NSAttributedString, NSTextAttachment,
-            NSColor, NSMakeRect,
-            NSFontAttributeName, NSForegroundColorAttributeName,
-            NSKernAttributeName, NSBaselineOffsetAttributeName,
-        )
-        from Foundation import NSMakeSize, NSMakeRange
-
         count_font, attn_font, suffix_font = self._strip_fonts()
         dark = _appearance_is_dark(button)
 
@@ -1751,6 +1745,47 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # attributed string would allocate a dozen ObjC objects and dirty the
             # status item for a repaint that changes nothing.
             return self._strip_width
+
+        # `getattr` for the reason `_grok_limits` above uses it: hand-built
+        # instances in the tests never ran `__init__`.
+        title_cache = getattr(self, "_strip_title_cache", None)
+        if title_cache is None:
+            title_cache = self._strip_title_cache = {}
+        strip = title_cache.get(sig)
+        if strip is None:
+            runs = self._strip_runs(
+                groups, frame_names, dark, usage, percent, grok_usage,
+                grok_percent, codex_usage, codex_percent, todo,
+                count_font, attn_font, suffix_font)
+            strip = self._assemble_strip(runs, count_font)
+            if len(title_cache) >= STRIP_TITLE_CACHE_MAX:
+                title_cache.clear()
+            title_cache[sig] = strip
+
+        # Clearing the image is a one-time job — the strip has been an attributed
+        # title since it stopped being a single icon — but writing nil onto it
+        # five times a second still marks the button dirty every time.
+        if button.image() is not None:
+            button.setImage_(None)
+        button.setAttributedTitle_(strip)
+        self._strip_sig = sig
+        self._speak_strip(button, groups, todo, spoken)
+        # Only the ladder consults the width, and only while it is searching.
+        self._strip_width = strip.size().width if measure else None
+        return self._strip_width
+
+    def _strip_runs(self, groups, frame_names, dark, usage, percent, grok_usage,
+                    grok_percent, codex_usage, codex_percent, todo,
+                    count_font, attn_font, suffix_font) -> list:
+        """The strip's runs (payload, attributes, trailing gap) for one `sig`.
+        Moved out of `_render_strip` whole so a title already built for the same
+        `sig` skips it; main thread only, called by `_render_strip` alone."""
+        from AppKit import (
+            NSTextAttachment, NSColor, NSMakeRect,
+            NSFontAttributeName, NSForegroundColorAttributeName,
+            NSBaselineOffsetAttributeName,
+        )
+        from Foundation import NSMakeSize
 
         # Runs are collected before they are assembled, because every gap on the
         # strip is kerning applied to the run *before* it — and whether a run is
@@ -1850,6 +1885,17 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             gap(GAP_USAGE)
             push(att, {})
 
+        return runs
+
+    def _assemble_strip(self, runs, count_font):
+        """Assemble the runs into the strip's attributed title, spacer rule and
+        all. Moved out of `_render_strip` whole; main thread only."""
+        from AppKit import (
+            NSMutableAttributedString, NSAttributedString,
+            NSFontAttributeName, NSKernAttributeName,
+        )
+        from Foundation import NSMakeRange
+
         strip = NSMutableAttributedString.alloc().init()
         # Measured on first use only: most renders never need it, and asking for
         # it up front costs a layout on every tick.
@@ -1893,17 +1939,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                         NSKernAttributeName: max(0.0, trailing - space_w),
                     }))
 
-        # Clearing the image is a one-time job — the strip has been an attributed
-        # title since it stopped being a single icon — but writing nil onto it
-        # five times a second still marks the button dirty every time.
-        if button.image() is not None:
-            button.setImage_(None)
-        button.setAttributedTitle_(strip)
-        self._strip_sig = sig
-        self._speak_strip(button, groups, todo, spoken)
-        # Only the ladder consults the width, and only while it is searching.
-        self._strip_width = strip.size().width if measure else None
-        return self._strip_width
+        return strip
 
     def _speak_strip(self, button, groups, todo: int, readings) -> None:
         """Put the strip's readings in words on the button's tooltip and its
