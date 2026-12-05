@@ -1312,6 +1312,85 @@ def test_a_name_the_broker_kept_for_a_forgotten_id_is_repointed(
     assert d._pty.for_session("s-evicted") is None
 
 
+def _cleared_extra_tab(d, monkeypatch):
+    """A second Mission Control tab whose terminal still wears an id Dark
+    Army no longer watches, with the stamped successor running in it."""
+    _fake_terminal(d, "h-m")
+    tab = _fake_terminal(d, "h-2")
+    d._mission = {"handle": "h-m", "root": "/a", "session_id": "s-main",
+                  "opened_at": 1.0,
+                  "extras": [{"id": "t2", "handle": "h-2", "root": "/a",
+                              "opened_at": 2.0}]}
+    d._session_states["s-main"] = {"pid": 700, "origin": origin.stamp("mission")}
+    monkeypatch.setattr(d._pty, "owns",
+                        lambda pid: {700: "h-m", 777: "h-2"}.get(pid))
+    d._session_states["s-tab-new"] = {"state": "working", "pid": 777,
+                                      "origin": origin.stamp("mission"),
+                                      "last_event_monotonic": 10.0}
+    return tab
+
+
+def test_an_extra_tab_follows_its_terminal_to_the_live_session(
+        daemon, monkeypatch):
+    """The phone's Comm read "Dark Army is not watching that session" on
+    #2 and #3: their tabs named the id the terminal wore, which Dark Army
+    had forgotten, while the main tab already followed its successor."""
+    d, _store = daemon
+    _cleared_extra_tab(d, monkeypatch)
+    d._pty.bind("h-2", "s-tab-gone")
+    tabs = d.mission_snapshot()["tabs"]
+    assert [t["session_id"] for t in tabs] == ["s-tab-new"]
+    assert d._pty.get("h-2").session_id == ""
+    assert d._pty.for_session("s-tab-gone") is None
+
+
+def test_an_extra_tab_follows_a_clear_in_the_same_process(daemon, monkeypatch):
+    """A `/clear` keeps the pid: the old id lingers in the session table but
+    is off the agents snapshot, which is what Comm reads."""
+    d, _store = daemon
+    _cleared_extra_tab(d, monkeypatch)
+    d._pty.bind("h-2", "s-tab-old")
+    d._session_states["s-tab-old"] = {"pid": 777,
+                                      "origin": origin.stamp("mission"),
+                                      "last_event_monotonic": 99.0}
+    # Newer by its last event than the successor (a restart restores the
+    # table with meaningless clocks): still off the snapshot, so it loses.
+    d._agents_snapshot_cache = {"idle": [
+        {"session_id": "s-tab-new", "pid": 777, "origin_by": "mission",
+         "started_at": 5.0},
+        {"session_id": "s-main", "pid": 700, "origin_by": "mission"}]}
+    assert [t["session_id"] for t in d.mission_snapshot()["tabs"]] == [
+        "s-tab-new"]
+
+
+def test_an_extra_tab_finds_a_sleeping_session(daemon, monkeypatch):
+    """The live #3 of 5 Dec 2026: its session had gone quiet and sleeps —
+    on the snapshot from the roster, gone from the session table — so a
+    walk of the table alone found no successor."""
+    d, _store = daemon
+    _cleared_extra_tab(d, monkeypatch)
+    d._session_states.pop("s-tab-new")
+    d._pty.bind("h-2", "s-tab-gone")
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "s-sleeper", "pid": 777, "origin_by": "mission",
+         "started_at": 5.0},
+        {"session_id": "s-card", "pid": 777, "origin_by": "card-start",
+         "started_at": 9.0}]}
+    assert [t["session_id"] for t in d.mission_snapshot()["tabs"]] == [
+        "s-sleeper"]
+
+
+def test_an_extra_tab_bound_to_a_live_session_is_never_repointed(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _cleared_extra_tab(d, monkeypatch)
+    d._pty.bind("h-2", "s-tab-live")
+    d._session_states["s-tab-live"] = {"pid": 777,
+                                       "origin": origin.stamp("mission")}
+    assert [t["session_id"] for t in d.mission_snapshot()["tabs"]] == [
+        "s-tab-live"]
+
+
 def test_a_live_bound_session_is_never_repointed(daemon, monkeypatch):
     d, _store = daemon
     _cleared_mission(d, monkeypatch)

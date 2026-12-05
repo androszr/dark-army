@@ -58,7 +58,12 @@ struct CommView: View {
     @State private var renameText = ""
     @State private var confirmClose = false
     @StateObject private var arm = Arm()
-    @FocusState private var composerFocused: Bool
+    /// The cyber composer holds the caret (`CyberTextField`, a UIKit field,
+    /// so a plain flag rather than `@FocusState`).
+    @State private var composerFocused = false
+    /// When the last message went out: the dock plays the terminal's Enter
+    /// episode from then (`CyberField`), nil at rest.
+    @State private var sentAt: Double?
 
     private var mission: MissionSection { client.snapshot.mission }
 
@@ -469,30 +474,30 @@ struct CommView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("", text: $draft,
-                      prompt: Text(CommRules.canAsk(status: status) ? CommChat.placeholder
-                                   : "Mission Control is \(status)")
-                        .foregroundStyle(Theme.faint),
-                      axis: .vertical)
-                .font(Theme.mono(13))
-                .foregroundStyle(Theme.text)
-                .textInputAutocapitalization(.sentences)
-                .focused($composerFocused)
+            CyberTextField(text: $draft,
+                           placeholder: CommRules.canAsk(status: status) ? CommChat.placeholder
+                               : "Mission Control is \(status)",
+                           focused: $composerFocused,
+                           busy: status == "thinking",
+                           sentAt: sentAt,
+                           font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                           textColor: UIColor(Theme.text),
+                           placeholderColor: UIColor(Theme.faint),
+                           fill: UIColor(Theme.well),
+                           accessibilityLabel: "Message for Mission Control")
                 .hidesKeyboard(when: composerFocused)
-                .lineLimit(1...)
-                .submitLabel(.send)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
                 .frame(minHeight: 44)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(composerFocused ? CommPhoneLook.cyber.opacity(0.7) : Theme.hair,
                             lineWidth: 1))
+                .overlay(CyberEdgeSweep(sentAt: sentAt))
                 .shadow(color: composerFocused ? CommPhoneLook.cyber.opacity(0.25) : .clear,
                         radius: 6)
                 .contentShape(Rectangle())
                 .onTapGesture { composerFocused = true }
-                .accessibilityLabel("Message for Mission Control")
             MicButton(id: "comm.ask", text: $draft)
             DecryptButton(action: { send(draft) }) {
                 Image(systemName: "arrow.up")
@@ -506,6 +511,8 @@ struct CommView: View {
             .disabled(!sendable)
             .accessibilityLabel("Send to Mission Control")
         }
+        // The terminal's Enter episode over the whole dock on send.
+        .overlay(CyberDockRain(sentAt: sentAt, ground: Theme.bg).padding(-6))
     }
 
     // MARK: the controls (End, or Close on an extra terminal tab)
@@ -569,7 +576,16 @@ struct CommView: View {
         var list = (echoes[sid] ?? []).filter { $0.refusal.isEmpty }
         list.append(echo)
         echoes[sid] = list
-        if text == draft { draft = "" }
+        if text == draft {
+            // The words scramble away and the dock plays the Enter episode.
+            let stamp = CyberClock.now
+            sentAt = stamp
+            draft = ""
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(CyberField.enterTime + 0.1))
+                if sentAt == stamp { sentAt = nil }
+            }
+        }
         Haptics.light()
         Task { @MainActor in
             let result = await client.post(

@@ -322,8 +322,12 @@ def test_the_closed_tab_leads_with_one_open_button():
 def test_the_comm_view_clips_nothing_and_caps_no_text_size():
     code = _code(COMM_VIEW.read_text())
     caps = [m for m in re.findall(r"\.lineLimit\([^)]*\)", code)]
-    # A minimum that grows, never a cap: a messaging field starts one line high.
-    assert caps == [".lineLimit(1...)"], caps
+    # A field that grows, never a cap: the cyber composer (5 Dec 2026) starts
+    # one line high and scrolls inside itself past its tallest, so no words
+    # are ever cut off.
+    assert caps == [], caps
+    composer = (COMM_VIEW.parent / "CyberComposer.swift").read_text()
+    assert "textView.isScrollEnabled = fit > most + 1" in composer
     chat = _code((COMM_VIEW.parent / "CommChatView.swift").read_text())
     for text in (code, chat):
         assert ".dynamicTypeSize(" not in text

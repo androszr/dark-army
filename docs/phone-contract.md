@@ -1001,8 +1001,9 @@ history is simply there. A question or permission ask gets `AnswerBox`'s
 buttons under the turns. The phone **never mounts the emulator on Comm or
 takes the terminal watch**.
 
-The **composer** is the foot (`.lineLimit(1...)`, `MicButton(id:
-"comm.ask")`, a send arrow): `terminal_input`'s **text** route through
+The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
+also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
+no *thinking* row. A send is `terminal_input`'s **text** route through
 `CommRules.line`. The sent words show at once, `sending…` then `sent` —
 **never "delivered"** — until the journal's person turn replaces them
 (`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat

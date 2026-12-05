@@ -7164,8 +7164,30 @@ class BoardVerbsMixin:
             term = self._pty.get(str(entry.get("handle") or ""))
             if term is None or term.exited:
                 continue
+            # The main tab's rule (`mission_snapshot`), applied to every
+            # extra tab: a terminal can wear an id Dark Army no longer
+            # watches — evicted while quiet, then `/clear`ed, or a name the
+            # broker kept across a restart. The tab then named a session
+            # nobody knows, and the phone's Comm read "Dark Army is not
+            # watching that session" beside a live terminal. The stamped
+            # successor running in this terminal takes over, and the stale
+            # name is dropped so the next enrich binds the successor.
+            # "Watched" is what Comm reads: a row on the agents snapshot
+            # (`_inbox_session_entry`). A `/clear` keeps the process, so the
+            # old id can linger in `_session_states` off the snapshot while
+            # its successor runs in the same pid — still not watched.
+            sid = str(term.session_id or "")
+            listed = bool(getattr(self, "_agents_snapshot_cache", None))
+            unwatched = sid not in self._session_states or (
+                listed and self._inbox_session_entry(sid)[0] is None)
+            if self._pty.connected and unwatched:
+                successor = self._mission_successor(term, listed_only=listed)
+                if successor and successor != sid:
+                    if sid:
+                        self._pty.unbind(sid)
+                    sid = successor
             out.append({"id": str(entry["id"]),
-                        "session_id": str(term.session_id or ""),
+                        "session_id": sid,
                         "alive": bool(self._pty.connected),
                         "opened_at": float(entry.get("opened_at") or 0.0),
                         # A person's name for the tab, `""` for `#2`, `#3`…
@@ -7279,7 +7301,7 @@ class BoardVerbsMixin:
             "main_name": mission.clean_tab_name(record.get("main_name")),
         }
 
-    def _mission_successor(self, term) -> str:
+    def _mission_successor(self, term, listed_only: bool = False) -> str:
         """The live session running inside Mission Control's terminal when
         the terminal wears no name, else `""`.
 
@@ -7292,11 +7314,34 @@ class BoardVerbsMixin:
         `_mission_handle_if_named` rule): a candidate must carry the
         `mission` origin stamp *and* run in this terminal by pid, so a card
         session or a helper Mission Control spawned (no such stamp) never
-        passes. The newest by last event wins. Loop-only."""
+        passes. The newest by last event wins. Loop-only.
+
+        `listed_only` walks the agents snapshot instead — what Comm can
+        read — so an id a `/clear` left behind in the same pid cannot win,
+        and a quiet session that sleeps (on the snapshot from the roster,
+        no longer in `_session_states`) is still found: the newest by start
+        wins there."""
         handle = str(getattr(term, "handle", "") or "")
         if not handle:
             return ""
         best, best_at = "", -1.0
+        if listed_only:
+            snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
+            for rows in snapshot.values():
+                if not isinstance(rows, list):
+                    continue
+                for row in rows:
+                    if not isinstance(row, dict) \
+                            or row.get("origin_by") != "mission":
+                        continue
+                    sid = str(row.get("session_id") or "")
+                    pid = row.get("pid")
+                    if not sid or not pid or self._pty.owns(pid) != handle:
+                        continue
+                    at = float(row.get("started_at") or 0.0)
+                    if at > best_at:
+                        best, best_at = sid, at
+            return best
         for sid, st in self._session_states.items():
             if origin.parse(str(st.get("origin") or "")).get("by") != "mission":
                 continue

@@ -334,3 +334,36 @@ def test_the_typing_rides_the_steering_lane_and_never_the_channel():
     assert "push_channel_event" not in body and "send_text" in body
     assert "_limit_resume_now" in steering.TYPING_SITES
     assert steering.KINDS["limit_resume"] == steering.Kind(False, False, "own")
+
+
+# ── the card survives the idle notice that follows it ────────────────────────
+
+def _hook(hook, message, **extra):
+    msg = {"event": "add", "hook": hook, "session_id": "s9",
+           "message": message}
+    msg.update(extra)
+    return msg
+
+
+@pytest.mark.parametrize("follower", ["Notification", "Stop"])
+def test_the_idle_notice_after_a_limit_does_not_end_the_episode(follower):
+    """The real sequence (4 Dec 2026, eleven sessions): StopFailure with
+    `rate_limit`, then Claude Code's own idle Notification 60s later. The
+    second used to replace the limit card, the policy read the episode as
+    over, and only the sessions that never got the idle notice resumed."""
+    from dark_army_daemon.daemon import BobDaemon
+    import time
+
+    d = BobDaemon(headless=True)
+    d._session_states["s9"] = {"state": "working", "last_event": time.time()}
+    asyncio.run(d._handle_message(_hook(
+        "StopFailure", "You've hit your 5-hour limit · resets 1:40pm",
+        error_kind="rate_limit")))
+    assert lr.is_limit_card(d._active_notifications.get("s9"))
+    asyncio.run(d._handle_message(_hook(
+        follower, "Claude is waiting for your input")))
+    assert lr.is_limit_card(d._active_notifications.get("s9"))
+    # A prompt the person typed still ends it.
+    asyncio.run(d._handle_message(
+        {"event": "dismiss", "hook": "UserPromptSubmit", "session_id": "s9"}))
+    assert "s9" not in d._active_notifications
