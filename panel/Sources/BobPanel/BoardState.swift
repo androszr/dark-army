@@ -67,6 +67,10 @@ enum BulkClearDoneGate: Equatable {
 /// and would have armed an invisible one while the button still said "Stop".
 @MainActor
 final class BoardState: ObservableObject {
+    /// The few fields the window's top views read, as their own observable
+    /// (`BoardPanelMirror`): a search keystroke redraws the board alone.
+    lazy var panelMirror = BoardPanelMirror(board: self)
+
     /// These two seams are used by the async editor and tested with actual
     /// ragged responses. A late response gets no authority over another draft.
     @discardableResult

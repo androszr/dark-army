@@ -1651,7 +1651,7 @@ struct BoardView: View {
         let sid = !card.sessionId.isEmpty
             ? card.sessionId
             : (card.isRefining ? card.refineSessionId : "")
-        guard let (agent, _) = client.snapshot.agents.row(session: sid) else {
+        guard let (agent, _) = client.fleetRow(session: sid) else {
             return []
         }
         return Set(agent.subagentRows.map(\.label).filter { !$0.isEmpty })
@@ -1781,7 +1781,7 @@ struct BoardView: View {
     /// and for a row the fleet no longer lists: the Mac's `isLive` gate.
     private func sessionBucket(_ card: BoardCard) -> String {
         if card.column == "done" || card.sessionId.isEmpty { return "" }
-        guard let (_, bucket) = client.snapshot.agents.row(session: card.sessionId) else {
+        guard let (_, bucket) = client.fleetRow(session: card.sessionId) else {
             return ""
         }
         return bucket

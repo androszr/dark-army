@@ -95,6 +95,8 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "CommView.swift": 1, "CommChatView.swift": 1, "TerminalsView.swift": 1, "ReviewView.swift": 1,
                 "ReviewRunView.swift": 1, "ManualChecksView.swift": 1,
                 "PlansView.swift": 1, "ScoutReportsView.swift": 1,
+                # 5 Dec 2026, R5: the reader reads its report again.
+                "ScoutReportReaderView.swift": 1,
                 "KnowledgeView.swift": 1, "RebuildView.swift": 1,
                 "CardDetailView.swift": 1, "AgentDetailView.swift": 2}
     actual = {}

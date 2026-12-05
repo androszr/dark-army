@@ -15,6 +15,19 @@ final class WorktreesState: ObservableObject {
     @Published var loaded = false
     @Published var loading = false
     @Published var failed = false
+    /// When the last read landed: the column's "read Ns ago".
+    @Published var readAt: Date?
+    /// The tally word the list is narrowed to; `""` is every status.
+    @Published var statusFilter = ""
+    /// The column's own project choice. `nil` follows the board's picker
+    /// (the default); `""` is every project; a name is that project. Never
+    /// written back to the board's filter.
+    @Published var projectChoice: String?
+    /// DELETE ALL pressed once: the joined leftover ids it will remove.
+    @Published var deleteAllArmed: String?
+    @Published var deletingAll = false
+    /// The line that says the 8-at-once cap stopped a tick.
+    @Published var capNote = ""
     /// The ticked row ids (card ids: only a row with a card can be ticked).
     @Published var ticked: Set<String> = []
     /// MERGE pressed once: the joined ordered ids it will send.
@@ -127,11 +140,34 @@ final class WorktreesState: ObservableObject {
         return shown.contains { batchIds.contains($0.id) && $0.mergeable }
     }
 
+    /// The rows the project scope admits: the column's own choice, or the
+    /// board's picker while the column has made none.
+    func inScope(rows: [WorktreeRow], board: BoardState) -> [WorktreeRow] {
+        if let choice = projectChoice {
+            return rows.filter { WorktreeRows.matches(project: $0.project, active: choice) }
+        }
+        return WorktreesPane.shown(rows: rows, showsProject: board.showsProject)
+    }
+
+    /// The rows drawn, ticked and merged: the project scope, then the status
+    /// word the tally has chosen.
+    func visible(rows: [WorktreeRow], board: BoardState) -> [WorktreeRow] {
+        inScope(rows: rows, board: board).filter {
+            WorktreeRows.wordMatches(word: $0.word, active: statusFilter)
+        }
+    }
+
+    /// The project the list is narrowed to, in words; `""` for every project.
+    func activeProject(board: BoardState) -> String {
+        projectChoice ?? board.singleProject ?? ""
+    }
+
     /// Forget every armed press; a tick change, another verb arming and
     /// leaving the tab all call this.
     func disarm() {
         armedKey = nil
         removeArmed = nil
+        deleteAllArmed = nil
     }
 
     /// Keep only the ticks that are still shown and still tickable.
@@ -169,14 +205,16 @@ final class WorktreesState: ObservableObject {
             if let fetched {
                 page = fetched
                 failed = false
+                readAt = Date()
             } else {
                 failed = true
             }
             loaded = true
-            let shown = WorktreesPane.shown(rows: page.rows,
-                                            showsProject: board.showsProject)
+            let shown = inScope(rows: page.rows, board: board)
             let cards = client.boardFeed.board.cards
-            prune(rows: shown) { WorktreesPane.tickable(row: $0, cards: cards) }
+            prune(rows: visible(rows: page.rows, board: board)) {
+                WorktreesPane.tickable(row: $0, cards: cards)
+            }
             settle(shown: shown, started: started)
             let listed = Set(page.rows.map(\.id))
             rowNotes = rowNotes.filter { listed.contains($0.key) }
@@ -208,6 +246,7 @@ final class WorktreesState: ObservableObject {
         reloadPending = false
         showingNow = false
         report = ""
+        capNote = ""
         reportSawMerging = false
         disarm()
     }
@@ -250,6 +289,26 @@ struct WorktreesPane: View {
         var seen: [String] = []
         for row in rows where !seen.contains(row.project) { seen.append(row.project) }
         return seen
+    }
+
+    /// The shown rows grouped by project, the projects in first-seen order and
+    /// each project's rows in list order — one pass, where `projects(of:)`
+    /// plus a filter per project was O(projects × rows) per body.
+    static func grouped(_ rows: [WorktreeRow]) -> [(project: String, rows: [WorktreeRow])] {
+        var order: [String] = []
+        var by: [String: [WorktreeRow]] = [:]
+        for row in rows {
+            if by[row.project] == nil { order.append(row.project) }
+            by[row.project, default: []].append(row)
+        }
+        return order.map { (project: $0, rows: by[$0] ?? []) }
+    }
+
+    /// What one body pass works out once and hands to every row: whether the
+    /// list names several projects, and the fleet's session ids.
+    struct Pass {
+        let severalProjects: Bool
+        let fleet: Set<String>
     }
 
     /// A merge on a shown row is moving, and the pane is on screen: read once
@@ -315,7 +374,7 @@ struct WorktreesPane: View {
     private var cards: [BoardCard] { feed.board.cards }
 
     private var shownRows: [WorktreeRow] {
-        Self.shown(rows: state.page.rows, showsProject: board.showsProject)
+        state.visible(rows: state.page.rows, board: board)
     }
 
     private func isTickable(_ row: WorktreeRow) -> Bool {
@@ -330,8 +389,8 @@ struct WorktreesPane: View {
             .map(\.sessionId).filter { !$0.isEmpty })
     }
 
-    private func agentSession(_ row: WorktreeRow) -> String? {
-        Self.agentSession(row: row, cards: cards, fleet: fleetSessions)
+    private func agentSession(_ row: WorktreeRow, _ pass: Pass) -> String? {
+        Self.agentSession(row: row, cards: cards, fleet: pass.fleet)
     }
 
     /// Show the card's agent on the Agents tab — the same request the board
@@ -343,15 +402,6 @@ struct WorktreesPane: View {
 
     private func live(_ row: WorktreeRow) -> BoardCard? {
         row.cardId.isEmpty ? nil : cards.first(where: { $0.id == row.cardId })
-    }
-
-    private var orderedTicked: [String] {
-        WorktreeRows.orderedIds(ticked: state.ticked, listed: shownRows.map(\.id))
-    }
-
-    private var entries: [WorktreeRows.Entry] {
-        shownRows.map { WorktreeRows.Entry(id: $0.id, branchTip: $0.branchTip,
-                                           mergeable: $0.mergeable) }
     }
 
     private var fetchKey: String {
@@ -388,7 +438,10 @@ struct WorktreesPane: View {
         .background(Theme.bg)
         .task(id: fetchKey) { request() }
         .onChange(of: feed.board.cards) { _, _ in prune() }
-        .onChange(of: board.projectFilter) { _, _ in prune(); state.disarm() }
+        // A new filter is a new list: the cap line described the old one.
+        .onChange(of: board.projectFilter) { _, _ in prune(); state.disarm(); state.capNote = "" }
+        .onChange(of: state.projectChoice) { _, _ in prune(); state.disarm(); state.capNote = "" }
+        .onChange(of: state.statusFilter) { _, _ in prune(); state.disarm(); state.capNote = "" }
         .onChange(of: showing) { _, now in
             let owed = state.setShowing(now)
             if now, owed || Self.followUpWanted(rows: shownRows, showing: true) {
@@ -400,6 +453,7 @@ struct WorktreesPane: View {
 
     @ViewBuilder
     private var content: some View {
+        let shown = shownRows
         if !state.loaded {
             AgentChatterView(.line, wait: .refreshing, seed: "worktrees",
                              spoken: "Checking with Dark Army")
@@ -410,17 +464,13 @@ struct WorktreesPane: View {
             note(state.page.reason.isEmpty ? WorktreesPage.unavailableLine
                                            : state.page.reason)
         } else if state.page.rows.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                reply
-                note("no worktrees yet")
-            }
-        } else if shownRows.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                reply
-                note(WorktreeRows.filterLine(project: board.singleProject ?? ""))
-            }
+            note("no worktrees yet")
+        } else if shown.isEmpty {
+            note(state.statusFilter.isEmpty
+                 ? WorktreeRows.filterLine(project: state.activeProject(board: board))
+                 : "no \"\(state.statusFilter)\" worktrees here · tap the word again in the column to show every status")
         } else {
-            list
+            list(shown)
         }
     }
 
@@ -440,12 +490,13 @@ struct WorktreesPane: View {
         }
     }
 
-    private var list: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if shownRows.contains(where: isTickable) { mergeBar }
-            reply
-            ForEach(Self.projects(of: shownRows), id: \.self) { project in
-                section(project)
+    private func list(_ shown: [WorktreeRow]) -> some View {
+        // Grouped, and the fleet's ids read, once per body — not per row.
+        let groups = Self.grouped(shown)
+        let pass = Pass(severalProjects: groups.count > 1, fleet: fleetSessions)
+        return VStack(alignment: .leading, spacing: 14) {
+            ForEach(groups, id: \.project) { group in
+                section(group.project, group.rows, pass)
             }
             if state.page.truncated {
                 note("The list is cut short; some rows are not shown.")
@@ -453,95 +504,25 @@ struct WorktreesPane: View {
         }
     }
 
-    // MARK: MERGE
-
-    private var mergeBar: some View {
-        let count = orderedTicked.count
-        let armed = state.armedKey != nil
-            && state.armedKey == orderedTicked.joined(separator: ",")
-        let tooMany = count > WorktreeRows.maximum
-        let words = state.sending ? "MERGING…"
-            : (tooMany ? WorktreeRows.tooManyLine
-               : (armed ? WorktreeRows.armedVerb(count: count)
-                        : count == 0 ? "MERGE · tick a card first"
-                        : WorktreeRows.verb(count: count)))
-        return WorktreesButton(label: words, says: words,
-                               colour: armed ? Theme.alarm : Theme.phosphorBright,
-                               size: 12, weight: .semibold,
-                               enabled: !(count == 0 || tooMany || state.sending)) {
-            pressMerge()
-        }
-    }
-
-    /// The daemon's report or refusal, drawn whenever there is one: after a
-    /// batch every finished card may have left the tickable set, and the
-    /// button with it, but the words stay.
-    @ViewBuilder
-    private var reply: some View {
-        if !state.refusal.isEmpty {
-            Text(state.refusal)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.amber)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if !state.report.isEmpty {
-            Text(state.report)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func pressMerge() {
-        let ids = orderedTicked
-        guard !ids.isEmpty, ids.count <= WorktreeRows.maximum,
-              !state.sending else { return }
-        let key = ids.joined(separator: ",")
-        if state.armedKey == key {
-            let tips = WorktreeRows.tips(for: ids, entries: entries)
-            state.armedKey = nil
-            state.sending = true
-            Task { @MainActor in
-                let result = await client.boardMergeBatch(ids, tips: tips)
-                state.sending = false
-                if result.ok {
-                    state.report = result.detail
-                    state.reportIsBatch = true
-                    state.batchIds = Set(ids)
-                    state.ticked = []
-                    state.reread(client: client, board: board)
-                    await client.refresh()
-                } else {
-                    state.refusal = result.detail
-                }
-            }
-        } else {
-            board.disarm()
-            state.removeArmed = nil
-            state.report = ""
-            state.refusal = ""
-            state.armedKey = key
-        }
-    }
-
     // MARK: rows
 
-    private func section(_ project: String) -> some View {
-        let rows = shownRows.filter { $0.project == project }
-        return VStack(alignment: .leading, spacing: 8) {
+    private func section(_ project: String, _ rows: [WorktreeRow],
+                         _ pass: Pass) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(project.isEmpty ? "NO PROJECT" : project.uppercased())
                 .font(Theme.mono(11, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
                 .accessibilityAddTraits(.isHeader)
             ForEach(rows) { row in
-                rowView(row)
+                rowView(row, pass)
             }
         }
     }
 
-    private func rowView(_ row: WorktreeRow) -> some View {
+    private func rowView(_ row: WorktreeRow, _ pass: Pass) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            tickButton(row)
-            actions(row)
+            tickButton(row, pass)
+            actions(row, pass)
             if let note = state.rowNotes[row.id], !note.isEmpty {
                 Text(note)
                     .font(Theme.mono(11))
@@ -559,31 +540,30 @@ struct WorktreesPane: View {
         .padding(.bottom, 4)
     }
 
-    private func detail(_ row: WorktreeRow) -> String {
-        Self.detailLine(row: row,
-                        severalProjects: Self.projects(of: shownRows).count > 1)
+    private func detail(_ row: WorktreeRow, _ pass: Pass) -> String {
+        Self.detailLine(row: row, severalProjects: pass.severalProjects)
     }
 
-    private func spoken(_ row: WorktreeRow, canTick: Bool, isTicked: Bool) -> String {
+    private func spoken(_ row: WorktreeRow, _ pass: Pass, canTick: Bool,
+                        isTicked: Bool) -> String {
         var words = (row.title.isEmpty ? row.folder : row.title) + ". " + row.word
         if !row.line.isEmpty { words += ". " + row.line }
-        let more = detail(row)
+        let more = detail(row, pass)
         if !more.isEmpty { words += ". " + more }
         words += canTick ? (isTicked ? ". Ticked" : ". Not ticked")
                          : ". Cannot be ticked"
         return words
     }
 
-    private func tickButton(_ row: WorktreeRow) -> some View {
+    private func tickButton(_ row: WorktreeRow, _ pass: Pass) -> some View {
         let canTick = isTickable(row)
         let isTicked = state.ticked.contains(row.id)
         let glyph = canTick ? (isTicked ? "[x]" : "[ ]") : "[-]"
-        let more = detail(row)
-        // A row that cannot be ticked but whose card is being worked opens
-        // that agent instead — "Work in progress" is a place to go.
-        let session = canTick ? nil : agentSession(row)
+        let more = detail(row, pass)
+        // One press, one meaning: the row only ticks, and an untickable row
+        // does nothing on a click. Its agent has the visible AGENT ↗ button.
         return Button {
-            if let session { showAgent(session) } else { toggle(row, canTick: canTick) }
+            toggle(row, canTick: canTick)
         } label: {
             HStack(alignment: .top, spacing: 8) {
                 Text(glyph)
@@ -616,33 +596,38 @@ struct WorktreesPane: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .clickable(canTick || session != nil)
+        .clickable(canTick)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(spoken(row, canTick: canTick, isTicked: isTicked)
-                            + (session != nil ? ". Opens its agent" : ""))
+        .accessibilityLabel(spoken(row, pass, canTick: canTick, isTicked: isTicked))
     }
 
     private func toggle(_ row: WorktreeRow, canTick: Bool) {
         guard canTick, !state.sending else { return }
         state.disarm()
         state.refusal = ""
+        state.capNote = ""
         if state.ticked.contains(row.id) {
             state.ticked.remove(row.id)
         } else if state.ticked.count < WorktreeRows.maximum {
             state.ticked.insert(row.id)
+        } else {
+            // W1: the cap stopping a row's tick is said, never silent.
+            state.capNote = "\(WorktreeRows.maximum) is the most at once: "
+                + "merge the ticked ones, or untick one first."
         }
     }
 
     // MARK: under the row
 
-    private func actions(_ row: WorktreeRow) -> some View {
+    private func actions(_ row: WorktreeRow, _ pass: Pass) -> some View {
         HStack(spacing: 14) {
             if let card = live(row) {
                 textButton("CARD · \(card.title)", says: "Open the card") {
                     board.openEditor(card, client: client)
                 }
-                if let session = agentSession(row) {
-                    textButton("AGENT ↗", says: "Show this card's agent") {
+                if let session = agentSession(row, pass) {
+                    WorktreesButton(label: "AGENT ↗", says: "Show this card's agent",
+                                    colour: Theme.phosphor, bordered: true) {
                         showAgent(session)
                     }
                 }
@@ -762,6 +747,8 @@ struct WorktreesButton: View {
     var weight: Font.Weight = .medium
     /// Fill the rail's width and centre the word (the rail's buttons).
     var fill = false
+    /// A visible button: a hairline box round the word.
+    var bordered = false
     var enabled = true
     let action: () -> Void
 
@@ -772,8 +759,13 @@ struct WorktreesButton: View {
                 .foregroundStyle(colour)
                 .lineLimit(1)
                 .frame(maxWidth: fill ? .infinity : nil, alignment: .center)
-                .padding(.horizontal, fill ? 6 : 0)
-                .padding(.vertical, fill ? 6 : 0)
+                .padding(.horizontal, fill || bordered ? 6 : 0)
+                .padding(.vertical, fill || bordered ? 6 : 0)
+                .overlay {
+                    if bordered {
+                        RoundedRectangle(cornerRadius: 3).stroke(Theme.hair, lineWidth: 1)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

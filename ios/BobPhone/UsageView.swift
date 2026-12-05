@@ -349,13 +349,10 @@ enum UsageWords {
     static func resets(at: Double, now: Double = Date().timeIntervalSince1970) -> String {
         if at <= now { return "Resets now" }
         let date = Date(timeIntervalSince1970: at)
-        let formatter = DateFormatter()
         if Calendar.current.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now)) {
-            formatter.dateFormat = "HH:mm"
-            return "Resets at " + formatter.string(from: date)
+            return "Resets at " + FormatterMemo.string(date, pattern: "HH:mm")
         }
-        formatter.dateFormat = "EEE HH:mm"
-        return "Resets " + formatter.string(from: date)
+        return "Resets " + FormatterMemo.string(date, pattern: "EEE HH:mm")
     }
 
     /// The short windows first (the five-hour session), every other window
@@ -400,9 +397,7 @@ enum UsageWords {
         if calendar.isDate(date, inSameDayAs: today) { return "today's reset" }
         if let next = calendar.date(byAdding: .day, value: 1, to: today),
            calendar.isDate(date, inSameDayAs: next) { return "tomorrow's reset" }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE"
-        return formatter.string(from: date) + "'s reset"
+        return FormatterMemo.string(date, pattern: "EEEE") + "'s reset"
     }
 
     /// The 75 / 90 steps the widget and the Mac's strip share.

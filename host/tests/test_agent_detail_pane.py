@@ -106,7 +106,10 @@ def test_escape_ladder_reads_rail_layout_in_order():
 def test_deselect_intent_and_detail_flag_exist():
     triage = _read(TRIAGE)
     assert triage.count("case deselect") == 1
-    assert "@Published var detailOpen = false" in triage
+    # The flag announces only a real change (`announce`), so re-syncing it
+    # on every panel pass cannot loop the redraw.
+    assert "var detailOpen = false { willSet { announce(detailOpen, newValue) } }" in triage
+    assert "if old != new { objectWillChange.send() }" in triage
     view = _read(PANEL_VIEW)
     assert "keys.detailOpen = tab.showsFleet && selected != nil" in view
     assert "case .deselect:" in view

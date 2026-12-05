@@ -1,6 +1,5 @@
 ---
 name: bc-planner
-model: claude-fable-5-1
 description: Turns an idea into a written plan a person can read and approve.
   Runs first, before anything is built. Writes the plan and no product code.
 tools: Read, Write, Edit, Glob, Grep, Bash

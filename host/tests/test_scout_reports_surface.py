@@ -380,8 +380,13 @@ def test_both_apps_debounce_and_merge_and_the_phone_gates_on_the_marker():
     assert '.task(id: bodySearchKey + "\\u{1}" + loadKey)' in pane
     assert "ReportsLoad.applyHits(" in pane and "ReportsLoad.applyHits(" in phone
     rail = _read(PANEL / "ScoutReportsRail.swift")
-    assert "hits: hits" in rail, "the rail counts the merged list"
-    assert "ScoutReportSearch.bodyPlaceholder" in rail
+    # The rail counts the merged list, folded once per input change
+    # (`ReportsPageState.visible`, panel-redraw-speed item 1).
+    assert "page.visible().count" in rail, "the rail counts the merged list"
+    state = _read(PANEL / "ReportsPageState.swift")
+    assert "ScoutReportsPane.visible(index, search: search," in state
+    # R3 (pages-usability): the column's one placeholder is "Search reports".
+    assert 'static let placeholder = "Search reports"' in rail
     models = _read(PHONE / "Models.swift")
     assert ("scoutReportsBodySearchSupported = "
             "c.value(.scoutReportsBodySearchSupported, false)") in models

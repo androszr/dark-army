@@ -7444,6 +7444,43 @@ class ApiServer:
                  "reason": "history database is not open"}
             ).encode()
 
+        # One computation per (range, root, local day, store) inside the
+        # window, shared by concurrent askers. Only this success path is
+        # cached: the 400s and `available: False` above return first.
+        from . import history as _history
+        cache_key = (key, root, _history.local_day(time.time()), id(store))
+        now = time.monotonic()
+        cache = self.__dict__.setdefault("_history_report_cache", {})
+        hit = cache.get(cache_key)
+        if hit is not None and now - hit[0] < self.HISTORY_REPORT_TTL_S:
+            return 200, "application/json", hit[1]
+        flights = self.__dict__.setdefault("_history_report_flights", {})
+        flight = flights.get(cache_key)
+        if flight is None:
+            flight = asyncio.ensure_future(
+                self._history_compute(key, days, root, store))
+            flights[cache_key] = flight
+
+            def _landed(fut, cache_key=cache_key):
+                flights.pop(cache_key, None)
+                if fut.cancelled() or fut.exception() is not None:
+                    return
+                cache[cache_key] = (time.monotonic(), fut.result())
+                while len(cache) > self.HISTORY_REPORT_CACHE_MAX:
+                    cache.pop(next(iter(cache)))
+
+            flight.add_done_callback(_landed)
+        # shield: one asker hanging up must not cancel the others' answer.
+        body = await asyncio.shield(flight)
+        return 200, "application/json", body
+
+    #: Seconds a computed `/api/history` aggregate is reused, and how many
+    #: (range, root, day) answers are kept (oldest evicted first).
+    HISTORY_REPORT_TTL_S = 30.0
+    HISTORY_REPORT_CACHE_MAX = 8
+
+    async def _history_compute(self, key, days, root, store) -> bytes:
+        """The aggregate report's bytes, computed afresh (see `_history_report`)."""
         def collect() -> dict:
             # The role each helper name belongs to, from `crew.ROLES`
             # through the report's own one-line mapping — so the desk draws the
@@ -7492,7 +7529,7 @@ class ApiServer:
                     report["other_days"] = other
             else:
                 report["effectiveness"] = effectiveness
-        return 200, "application/json", json.dumps(report).encode()
+        return json.dumps(report).encode()
 
     USAGE_WINDOWS = {"session": 5 / 24, "week": 7, "day": 1}
 

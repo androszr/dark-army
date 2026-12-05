@@ -121,3 +121,61 @@ final class ReviewRulesTests: XCTestCase {
         XCTAssertEqual(ReviewRules.coveredStates, ["picks", "done"])
     }
 }
+
+/// Pages usability, Review items V1–V5 (rules byte-pinned with the phone).
+final class ReviewPagesUsabilityTests: XCTestCase {
+    func testStartSaysWhyItIsDisabled() {
+        XCTAssertEqual(ReviewRules.startDisabledReason(root: "", tool: "claude",
+            supported: true, dispatchEnabled: true), "Pick a project first")
+        XCTAssertEqual(ReviewRules.startDisabledReason(root: "/p", tool: "",
+            supported: true, dispatchEnabled: true), "Pick an assistant first")
+        XCTAssertTrue(ReviewRules.startDisabledReason(root: "/p", tool: "claude",
+            supported: true, dispatchEnabled: false).hasPrefix("Dark Army is not allowed"))
+        XCTAssertEqual(ReviewRules.startDisabledReason(root: "/p", tool: "claude",
+            supported: true, dispatchEnabled: true), "")
+        XCTAssertEqual(ReviewRules.startDisabledReason(root: "", tool: "",
+            supported: false, dispatchEnabled: true), "")
+    }
+
+    func testContinueLabelFollowsTheFixCount() {
+        XCTAssertEqual(ReviewRules.continueLabel(fixCount: 0), "Finish without fixes")
+        XCTAssertEqual(ReviewRules.continueLabel(fixCount: 1), "Continue with 1 fix")
+        XCTAssertEqual(ReviewRules.continueLabel(fixCount: 4), "Continue with 4 fixes")
+        XCTAssertEqual(ReviewRules.continueConfirmLabel(fixCount: 4),
+                       "Really? Continue with 4 fixes")
+    }
+
+    func testGradePicksTickOnlyTheGradeAndNoneClears() {
+        let rows = [(index: 1, grade: "BLOCK"), (index: 2, grade: "FIX"),
+                    (index: 3, grade: "WARN"), (index: 4, grade: "block")]
+        XCTAssertEqual(ReviewRules.gradePicks(rows, grade: "BLOCK"), [1, 4])
+        XCTAssertEqual(ReviewRules.gradePicks(rows, grade: "FIX"), [2])
+        XCTAssertEqual(ReviewRules.gradePicks(rows, grade: ""), [])
+        XCTAssertEqual(ReviewRules.gradeChoices(["WARN", "FIX", "block"]), ["BLOCK", "FIX"])
+        XCTAssertEqual(ReviewRules.gradeChoices(["NOTE"]), [])
+    }
+
+    func testRunRowSummaryAndClearing() {
+        XCTAssertEqual(ReviewRules.runSummary(startedAt: 1000, now: 1030,
+            verdict: "", findingCount: 0), "just now")
+        XCTAssertEqual(ReviewRules.runSummary(startedAt: 1000, now: 1000 + 3 * 3600,
+            verdict: "STOP", findingCount: 2), "3 h ago · STOP · 2 findings")
+        XCTAssertEqual(ReviewRules.runSummary(startedAt: 0, now: 5,
+            verdict: "", findingCount: 1), "1 finding")
+        XCTAssertTrue(ReviewRules.isFinished(state: "done"))
+        XCTAssertFalse(ReviewRules.isFinished(state: "picks"))
+        XCTAssertEqual(ReviewRules.visibleRunIds(
+            [(id: "a", state: "done"), (id: "b", state: "picks")], cleared: ["a"]), ["b"])
+    }
+
+    @MainActor func testClearFinishedHidesOnlyFinishedAndClosesAnOpenOne() {
+        let state = ReviewState()
+        var done = ReviewRun(); done.id = "a"; done.state = "done"
+        var live = ReviewRun(); live.id = "b"; live.state = "picks"
+        state.open(runId: "a")
+        state.clearFinished(runs: [done, live])
+        XCTAssertEqual(state.clearedRunIds, ["a"])
+        XCTAssertEqual(state.openRunId, "")
+        XCTAssertFalse(state.terminalFolded)
+    }
+}

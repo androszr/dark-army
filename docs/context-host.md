@@ -302,6 +302,12 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     sealed `history_week` on both doors, a closed projection) is
     `docs/sealed-reads-contract.md`'s, *`history_week` is a sealed read*.
 
+    **`GET /api/history`'s aggregate is cached** for 30 s per (range, root,
+    local day) in `ApiServer`, at most 8 entries, with concurrent identical
+    asks sharing one computation; `?session=`, the 400s and
+    `available: false` are never cached, and `generated_at` is the
+    computation's time.
+
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
     the panel's `snapshot` line behind `Trace.verbose`
     (`BOB_COMPANION_LOG_LEVEL=DEBUG`, `BOB_PANEL_TRACE=1` via `launchctl

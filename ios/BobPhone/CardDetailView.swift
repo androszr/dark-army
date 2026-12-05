@@ -21,6 +21,24 @@ enum PlanSplit {
     }
 }
 
+/// `PlanSplit.split`, run once per plan text: a card screen redraws on every
+/// keystroke and every poll, and the plan it shows has not changed. One
+/// entry, keyed on the whole source, so a changed plan always re-folds.
+@MainActor
+enum PlanSplitMemo {
+    private static var source: String?
+    private static var folded: (summary: String, detail: String?) = ("", nil)
+    private(set) static var folds = 0
+
+    static func split(_ text: String) -> (summary: String, detail: String?) {
+        if let held = source, held == text { return folded }
+        folded = PlanSplit.split(text)
+        source = text
+        folds += 1
+        return folded
+    }
+}
+
 /// Card screen, pushed from a tap on a board card.
 ///
 /// Asks the Mac for this one card in full the moment it opens (`fetchCard`),
@@ -256,7 +274,7 @@ struct PhoneCardDetailView: View {
     private var cached: CachedCard? { client.cardCache.card(seed.id) }
 
     private var card: BoardCard {
-        board.cards.first { $0.id == seed.id } ?? seed
+        client.boardCard(id: seed.id) ?? seed
     }
 
     /// Whether `card` is the live frame's copy rather than the `seed`
@@ -266,7 +284,7 @@ struct PhoneCardDetailView: View {
     /// would otherwise fall back to a seed that still reads unreviewed,
     /// re-offering Mark reviewed until the Done archive is refetched.
     private var cardIsLive: Bool {
-        board.cards.contains { $0.id == seed.id }
+        client.boardCard(id: seed.id) != nil
     }
 
     /// What the tick should draw: this phone's un-landed press where there
@@ -1767,7 +1785,7 @@ struct PhoneCardDetailView: View {
         let sid = !card.sessionId.isEmpty
             ? card.sessionId
             : (card.isRefining ? card.refineSessionId : "")
-        if let (agent, bucket) = client.snapshot.agents.row(session: sid),
+        if let (agent, bucket) = client.fleetRow(session: sid),
            let category = Category(rawValue: bucket) {
             return (Cast.character(for: agent), Cast.state(for: agent, category: category))
         }
@@ -1782,7 +1800,7 @@ struct PhoneCardDetailView: View {
         let sid = !card.sessionId.isEmpty
             ? card.sessionId
             : (card.isRefining ? card.refineSessionId : "")
-        guard let (agent, _) = client.snapshot.agents.row(session: sid) else {
+        guard let (agent, _) = client.fleetRow(session: sid) else {
             return []
         }
         return Set(agent.subagentRows.map(\.label).filter { !$0.isEmpty })
@@ -2556,7 +2574,7 @@ struct PhoneCardDetailView: View {
                 .foregroundStyle(Theme.faint)
                 .tracking(0.8)
             if plan.available {
-                let split = PlanSplit.split(plan.text)
+                let split = PlanSplitMemo.split(plan.text)
                 MarkdownText(source: split.summary, base: 12, mono: true)
                     .equatable()
                     .foregroundStyle(Theme.dim)
@@ -2730,7 +2748,7 @@ struct PhoneCardDetailView: View {
     private var canMessageSession: Bool {
         guard board.cardMessageWritable, card.linkState == "live",
               !card.sessionId.isEmpty,
-              let (row, _) = client.snapshot.agents.row(session: card.sessionId)
+              let (row, _) = client.fleetRow(session: card.sessionId)
         else { return false }
         return row.canMessage
     }
@@ -3513,10 +3531,20 @@ enum CardTimeline {
     /// A moment as a short local date-time, or `notObserved`.
     static func when(_ at: Double?) -> String {
         guard let at, at > 0 else { return notObserved }
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("d MMM HH:mm")
-        return formatter.string(from: Date(timeIntervalSince1970: at))
+        return whenFormatter.string(from: Date(timeIntervalSince1970: at))
     }
+
+    /// One formatter for every row: building one per step per body was the
+    /// card window's per-frame cost.
+    private static let whenFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        // Follows the system's zone and locale as they change; a plain
+        // formatter is fixed at first use.
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.locale = .autoupdatingCurrent
+        formatter.setLocalizedDateFormatFromTemplate("d MMM HH:mm")
+        return formatter
+    }()
 
     /// The report's steps as rows, in the daemon's order: the first row
     /// has no gap; a row whose `since_previous_seconds` is present draws
@@ -3590,10 +3618,8 @@ private enum PlanApprovalStatus {
             return PlanApprovalStatus.changedWords
         case .approved(let date):
             guard let date else { return "approved" }
-            let formatter = DateFormatter()
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .short
-            return PlanApprovalStatus.approvedPrefix + formatter.string(from: date)
+            return PlanApprovalStatus.approvedPrefix
+                + FormatterMemo.string(date, dateStyle: .medium, timeStyle: .short)
         }
     }
 

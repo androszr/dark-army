@@ -117,7 +117,9 @@ struct UsageRow: View {
 /// row gone, it is the only place left to grab the window by.
 struct BrandBar: View {
     @ObservedObject var client: DaemonClient
-    @ObservedObject var board: BoardState
+    /// Not observed: the bar only hands it to `ProjectScopeLabel`, which
+    /// observes what it reads.
+    let board: BoardState
     /// Attention rows + cards without a session, not `counts.attention`. The
     /// raw bucket flaps at turn cadence (`Stop` raises a wait, the next
     /// tool drops it); the section holds for `attentionDwell`, and a bar

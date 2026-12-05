@@ -510,3 +510,152 @@ enum ReportsLoad {
         return outcome
     }
 }
+
+/// The list row's two badges (`plans/2026-12-05-pages-usability.md`, R2): how
+/// sure the scout was and whether the report's own shape check passed. Each
+/// comes only from a field the daemon sent — nothing is drawn for an absent
+/// confidence or an unknown (`nil`) check; an unknown is never "failed".
+enum ScoutReportBadges {
+    static func items(_ row: ScoutReportRow) -> [String] {
+        var out: [String] = []
+        let confidence = row.confidence.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !confidence.isEmpty { out.append("confidence \(confidence)") }
+        if let checked = row.checked { out.append(checked ? "✓ checked" : "✗ unchecked") }
+        return out
+    }
+
+    /// The same two facts as words for a screen reader.
+    static func spoken(_ row: ScoutReportRow) -> String {
+        var out: [String] = []
+        let confidence = row.confidence.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !confidence.isEmpty { out.append("confidence \(confidence)") }
+        if let checked = row.checked {
+            out.append(checked ? "checked" : "failed its shape check")
+        }
+        return out.joined(separator: ", ")
+    }
+}
+
+/// The list's order, chosen on the Mac's column: newest first (the daemon's
+/// own), oldest first, or by what the scout recommended — build first, then
+/// a decision, more scouting, do not build, anything else — newest within
+/// each.
+enum ScoutReportSort: String, CaseIterable {
+    case newest, oldest, verdict
+
+    var label: String {
+        switch self {
+        case .newest: return "Newest"
+        case .oldest: return "Oldest"
+        case .verdict: return "Verdict"
+        }
+    }
+
+    /// The recommendation tokens in the order `verdict` sorts them.
+    static let verdictOrder = ["build", "needs-decision", "more-scouting", "do-not-build"]
+
+    static func rank(_ row: ScoutReportRow) -> Int {
+        let token = row.recommendation.trimmingCharacters(in: .whitespacesAndNewlines)
+        return verdictOrder.firstIndex(of: token) ?? verdictOrder.count
+    }
+
+    /// A stored or unknown name reads as `newest`.
+    static func named(_ raw: String) -> ScoutReportSort {
+        ScoutReportSort(rawValue: raw) ?? .newest
+    }
+
+    func sorted(_ rows: [ScoutReportRow]) -> [ScoutReportRow] {
+        func newer(_ a: ScoutReportRow, _ b: ScoutReportRow) -> Bool {
+            a.writtenAt != b.writtenAt ? a.writtenAt > b.writtenAt : a.path < b.path
+        }
+        switch self {
+        case .newest:
+            return rows.sorted(by: newer)
+        case .oldest:
+            return rows.sorted { a, b in newer(b, a) }
+        case .verdict:
+            return rows.sorted { a, b in
+                let ra = Self.rank(a), rb = Self.rank(b)
+                return ra != rb ? ra < rb : newer(a, b)
+            }
+        }
+    }
+}
+
+/// The phone's verdict chips and any client's "rows with this
+/// recommendation": the options are the recommendation tokens the rows
+/// actually carry, in `ScoutReportSort.verdictOrder`, unknown tokens last.
+enum ScoutVerdictFilter {
+    static func options(_ rows: [ScoutReportRow]) -> [String] {
+        var seen: [String] = []
+        for row in rows {
+            let token = row.recommendation.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !token.isEmpty, !seen.contains(token) { seen.append(token) }
+        }
+        let known = ScoutReportSort.verdictOrder.filter { seen.contains($0) }
+        return known + seen.filter { !ScoutReportSort.verdictOrder.contains($0) }
+    }
+
+    /// An empty token passes every row.
+    static func matches(_ row: ScoutReportRow, token: String) -> Bool {
+        token.isEmpty
+            || row.recommendation.trimmingCharacters(in: .whitespacesAndNewlines) == token
+    }
+}
+
+/// A follow-up line becomes a Prep card (R6): the title is the line up to its
+/// " — ", clipped to the card title's bound; the summary and the report's
+/// path ride in the card's notes (its summary and instructions). Built from
+/// the report's own words and path and nothing else.
+enum ScoutFollowUp {
+    static let maxTitleChars = 200
+    static let separator = " — "
+
+    static func title(_ line: String) -> String {
+        let head = line.components(separatedBy: separator).first ?? line
+        let trimmed = head.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(String.UnicodeScalarView(trimmed.unicodeScalars.prefix(maxTitleChars)))
+    }
+
+    static func summary(_ line: String) -> String {
+        guard let range = line.range(of: separator) else { return "" }
+        return String(line[range.upperBound...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func notes(line: String, path: String) -> String {
+        var parts: [String] = []
+        let summary = summary(line)
+        if !summary.isEmpty { parts.append(summary) }
+        // A title clipped for the bound keeps its full words here.
+        if title(line).count < line.trimmingCharacters(in: .whitespacesAndNewlines).count,
+           summary.isEmpty {
+            parts.append(line.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if !path.isEmpty { parts.append("From the scout report: \(path)") }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// The two-press rule: the first press arms this follow-up, a second on
+    /// the same one confirms, a press on another re-arms there.
+    static func press(armed: String?, line: String) -> (armed: String?, confirmed: Bool) {
+        armed == line ? (nil, true) : (line, false)
+    }
+}
+
+/// The list's keyboard walk (R4): ↑/↓ move a highlighted row, clamped, never
+/// wrapping; the first press from nothing lands on the first row going down
+/// and the last going up.
+enum ScoutReportListNav {
+    static func next(index: Int?, count: Int, step: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let index else { return step >= 0 ? 0 : count - 1 }
+        return min(max(index + step, 0), count - 1)
+    }
+
+    /// The path under the highlight, or nil.
+    static func path(at index: Int?, in rows: [ScoutReportRow]) -> String? {
+        guard let index, rows.indices.contains(index) else { return nil }
+        return rows[index].path
+    }
+}

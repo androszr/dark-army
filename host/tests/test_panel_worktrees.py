@@ -156,10 +156,12 @@ def test_the_press_is_the_batch_verb_and_keeps_its_report():
     for needle in ('"board_merge_batch"', '"card_ids"', '"expected_tips"',
                    "postReporting("):
         assert needle in body, needle
-    pane = _code(_read("WorktreesPane.swift"))
+    # The press lives in the column (the rail), beside Tick all mergeable.
+    pane = _code(_read("WorktreesRail.swift"))
     assert "WorktreeRows.orderedIds(" in pane and "WorktreeRows.tips(" in pane
     assert "client.boardMergeBatch(" in pane
     assert not re.search(r"\bpost\(|\bpostAny\(", pane)
+    assert "client.boardMergeBatch(" not in _code(_read("WorktreesPane.swift"))
 
 
 def test_delete_is_the_daemons_verb_armed_then_confirmed():
@@ -228,3 +230,46 @@ def test_card_merge_and_the_daemon_verbs_are_untouched():
          "panel/Sources/BobPanel/ReviewMergeAll.swift",
          "ios/BobPhone/ReviewMergeAll.swift"], cwd=REPO)
     assert diff.returncode == 0
+
+
+def test_the_column_opens_with_the_shared_header_and_owns_the_desk():
+    rail = _code(_read("WorktreesRail.swift"))
+    assert 'PageColumnHeader(page: "worktrees"' in rail
+    assert "readAt: state.readAt" in rail and "loading: state.loading" in rail
+    assert "onBoard: onBoard" in rail
+    # the rail's own heading, Refresh and Board buttons are gone
+    assert "# darkarmy" not in rail and '"‹ Board"' not in rail
+    assert 'label: "Refresh"' not in rail
+    for needle in ("Tick all mergeable", "WorktreeRows.tickAll(",
+                   "WorktreeRows.capLine(", "WorktreeRows.deleteAllVerb(",
+                   "WorktreeRows.deleteAllReport("):
+        assert needle in rail, needle
+    assert "readAt = Date()" in _code(_read("WorktreesPane.swift"))
+
+
+def test_the_columns_project_choice_never_writes_the_boards_filter():
+    for name in NEW_FILES:
+        text = _code(_read(name))
+        assert not re.search(r"projectFilter\s*=[^=]", text), name
+        assert "setProjectFilter" not in text, name
+    pane = _code(_read("WorktreesPane.swift"))
+    assert "projectChoice" in pane and "board.showsProject" in pane
+
+
+def test_delete_all_is_the_one_folder_verb_looped_two_press_and_stops():
+    rail = _code(_read("WorktreesRail.swift"))
+    body = _body(rail, "private func pressDeleteAll()")
+    assert body.count("client.boardWorktreeRemove(") == 1
+    assert "for row in batch" in body and "break" in body
+    assert "deleteAllArmed == key" in body
+    daemon = _code(_read("BoardClient.swift"))
+    assert "board_worktree_remove_all" not in daemon
+    assert "board_worktree_remove_all" not in (REPO / "host" / "dark_army_daemon" / "api_server.py").read_text()
+
+
+def test_a_row_click_only_ticks_and_agent_is_a_visible_button():
+    pane = _code(_read("WorktreesPane.swift"))
+    body = _body(pane, "private func tickButton(")
+    assert "showAgent(" not in body
+    assert "toggle(row, canTick: canTick)" in body
+    assert "bordered: true" in pane

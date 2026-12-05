@@ -200,10 +200,7 @@ def test_pin_files_exist(path):
 
 # --- Fleet chips carry a live count -----------------------------------------
 
-LIVE_PREDICATE = (
-    "$0.category == .waiting || $0.category == .running"
-    " || $0.category == .sleeping"
-)
+LIVE_CASE = "case .waiting, .running, .sleeping:"
 
 
 def _body(text: str, decl: str) -> str:
@@ -236,14 +233,18 @@ def test_fleet_chips_draw_a_live_count():
 def test_fleet_chip_counts_come_from_the_list_s_own_live_rows():
     text = _read(FLEET)
     _fleet_is_still_the_fleet(text)
-    counts = _body(text, "private var liveCounts")
-    assert "allLive" in counts
-    assert "liveRows" not in counts, "counts must not read the filtered list"
-    assert "snapshot.agents" not in counts, "counts must not walk the buckets"
-    live = _body(text, "private var liveRows")
-    assert "allLive" in live
-    assert text.count(LIVE_PREDICATE) == 1, (
-        "the live predicate must appear exactly once — a second walk is drift")
+    # The groups and the counts are one pass over the rows, once per body
+    # (`makeFold`): the counts are tallied before any project filter or
+    # search, in the live arm of that pass, and nowhere else.
+    fold = text[text.index("private func makeFold"):text.index("/// The search line, over what")]
+    assert fold.count(LIVE_CASE) == 1, (
+        "the live predicate must appear exactly once - a second walk is drift")
+    live_arm = fold[fold.index(LIVE_CASE):fold.index("case .finished")]
+    assert "allLive.append(row)" in live_arm
+    assert "counts[row.agent.project, default: 0] += 1" in live_arm
+    assert "snapshot.agents" not in fold, "counts must not walk the buckets"
+    assert "fold.live = shown(allLive)" in fold
+    assert "fold.liveCounts = counts" in fold
 
 
 def test_the_all_chip_shows_the_total():
@@ -251,8 +252,8 @@ def test_the_all_chip_shows_the_total():
     _fleet_is_still_the_fleet(text)
     # The strip is shared with the Board tab (`PhoneProjectStrip`): Fleet
     # hands it the live total, and the strip's `ALL` chip draws that total.
-    assert text.count("total: allLive.count") == 1
-    assert "total: allLive.count" in _body(text, "private var projectStrip")
+    assert text.count("total: fold.allLiveCount") == 1
+    assert "total: fold.allLiveCount" in _body(text, "private func projectStrip")
     line = next(l for l in text.splitlines() if "count: total)" in l)
     assert 'title: "ALL"' in line
 
@@ -361,9 +362,12 @@ def test_sort_order_is_untouched():
     assert "l > r" in sorted_fn
     assert "case (nil, _?): return false" in sorted_fn
     assert "case (_?, nil): return true" in sorted_fn
-    panel = _read(PANEL_VIEW)
-    by_start = _func(panel, "private func byStart(")
+    # The sort moved with the fleet fold (5 Dec 2026, panel-redraw-speed):
+    # `PanelView.byStart` delegates to `FleetFold.byStart`.
+    fold = _read(ROOT / "panel" / "Sources" / "BobPanel" / "FleetFold.swift")
+    by_start = _func(fold, "static func byStart(")
     assert "ka < kb" in by_start
+    assert "FleetFold.byStart(" in _read(PANEL_VIEW)
 
 
 def test_needs_you_draws_compact_rows_that_clip_nothing():

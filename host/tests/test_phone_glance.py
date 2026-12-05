@@ -113,7 +113,7 @@ def test_dismiss_all_covers_exactly_the_macs_dismissable_rows():
     assert "var dismissable: Bool { self != .permission }" in mac
     view = _read("NeedsYouView.swift")
     row = _block(view, "private var dismissAllRow: some View")
-    assert "PhoneInbox.dismissable(snapshot.decisionItems)" in row
+    assert "PhoneInbox.dismissable(client.decisionItems)" in row
     assert "dismissAllArmed == ids" in row
     assert "if dismissAllArmed != fresh { dismissAllArmed = [] }" in row
     clear = _block(view, "private func dismissAll(_ rows: [PhoneInboxItem])")

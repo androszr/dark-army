@@ -28,6 +28,10 @@ struct ReviewView: View {
     @State private var offer: ReviewOffer?
     @State private var checking = false
     @State private var note = ""
+    /// V1: finished runs hidden from the list (view state, never sent).
+    @State private var clearedRuns: Set<String> = []
+    /// V5: the form is folded behind "New review" once any run exists.
+    @State private var formOpen = false
     @State private var openRun: String?
     /// A run a link named, waiting for the first review data to decide on.
     @State private var heldRun = ""
@@ -54,8 +58,12 @@ struct ReviewView: View {
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    form
-                    runs
+                    if review.runs.isEmpty {
+                        form
+                    } else {
+                        runs
+                        newReviewFold
+                    }
                 }
             }
             .padding(.horizontal, 14)
@@ -117,6 +125,30 @@ struct ReviewView: View {
     }
 
     // MARK: the form
+
+    /// V5: runs sit above the form once any exists; the form folds behind
+    /// this one control.
+    private var newReviewFold: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            DecryptButton(action: { formOpen.toggle() }) {
+                HStack(spacing: 8) {
+                    Image(systemName: formOpen ? "chevron.down" : "chevron.right")
+                        .accessibilityHidden(true)
+                    Text("New review")
+                        .font(Theme.mono(13))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.phosphor)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New review")
+            .accessibilityValue(formOpen ? "open" : "folded")
+            .accessibilityAddTraits(.isButton)
+            if formOpen { form }
+        }
+    }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -210,9 +242,12 @@ struct ReviewView: View {
             }
             .disabled(!canStart)
             .accessibilityLabel("Start the review")
-            if !board.dispatchEnabled {
-                Text("Dark Army is not allowed to start sessions (see the ⋯ menu)")
-                    .font(Theme.mono(10))
+            let reason = ReviewRules.startDisabledReason(
+                root: root, tool: tool, supported: board.reviewSupported,
+                dispatchEnabled: board.dispatchEnabled)
+            if !reason.isEmpty {
+                Text(reason)
+                    .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -234,14 +269,36 @@ struct ReviewView: View {
     @State private var runQuery = ""
 
     private var runs: some View {
+        let ordered = review.runs.sorted { $0.startedAt > $1.startedAt }
+        let kept = Set(ReviewRules.visibleRunIds(
+            ordered.map { (id: $0.id, state: $0.state) }, cleared: clearedRuns))
         let shownRuns = ListSearch.filter(
-            review.runs.sorted { $0.startedAt > $1.startedAt }, query: runQuery
+            ordered.filter { kept.contains($0.id) }, query: runQuery
         ) { [$0.project, $0.root, ReviewRules.stateWord($0.state), $0.state] }
         return VStack(alignment: .leading, spacing: 6) {
             if !review.runs.isEmpty {
-                Text("Runs")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
+                HStack {
+                    Text("Runs")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                    Spacer(minLength: 0)
+                    if review.runs.contains(where: {
+                        ReviewRules.isFinished(state: $0.state) && !clearedRuns.contains($0.id)
+                    }) {
+                        DecryptButton(action: {
+                            for run in review.runs where ReviewRules.isFinished(state: run.state) {
+                                clearedRuns.insert(run.id)
+                            }
+                        }) {
+                            Text("Clear finished")
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.dim)
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Hides finished runs from this list; nothing is deleted")
+                    }
+                }
                 ListSearchLine(query: $runQuery, label: "Search the review runs",
                                hint: "Narrows the runs to those whose project or state contain the words")
                     .padding(.horizontal, -12)
@@ -251,24 +308,36 @@ struct ReviewView: View {
             }
             ForEach(shownRuns) { run in
                 let name = run.project.isEmpty ? run.root : run.project
+                let summary = ReviewRules.runSummary(
+                    startedAt: run.startedAt, now: Date().timeIntervalSince1970,
+                    verdict: run.verdict, findingCount: run.findings.count)
                 DecryptButton(action: { openRun = run.id }) {
-                    HStack(spacing: 8) {
-                        Text(name)
-                            .font(Theme.mono(13, weight: .medium))
-                            .foregroundStyle(Theme.phosphor)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(ReviewRules.stateWord(run.state))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(run.state == "picks" ? .orange : Theme.faint)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            Text(name)
+                                .font(Theme.mono(13, weight: .medium))
+                                .foregroundStyle(Theme.phosphor)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(ReviewRules.stateWord(run.state))
+                                .font(Theme.mono(11))
+                                .foregroundStyle(run.state == "picks" ? .orange : Theme.faint)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        if !summary.isEmpty {
+                            Text(summary)
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.faint)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(name), \(ReviewRules.stateWord(run.state))")
+                .accessibilityLabel("\(name), \(ReviewRules.stateWord(run.state))"
+                                    + (summary.isEmpty ? "" : ", \(summary)"))
                 .accessibilityAddTraits(.isButton)
             }
         }
@@ -301,7 +370,7 @@ struct ReviewView: View {
                 fields: ["root": root, "tool": tool,
                          "steps": steps.joined(separator: ",")],
                 scope: startScope)
-            if !result.ok { note = result.detail }
+            if !result.ok { note = result.detail } else { formOpen = false }
         }
     }
 }

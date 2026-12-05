@@ -25,6 +25,20 @@ final class ReviewState: ObservableObject {
     @Published var endArmed = false
     @Published var working = false
     @Published var runRefusal = ""
+    /// V1: finished runs hidden from the list. View state only — nothing is
+    /// sent, and a run that finishes later still lists.
+    @Published var clearedRunIds: Set<String> = []
+    /// V5: the run's terminal folded to a one-line bar so the findings take
+    /// the width. Kept for the panel session (this object's life).
+    @Published var terminalFolded = false
+
+    /// V1: hide every finished run now listed.
+    func clearFinished(runs: [ReviewRun]) {
+        for run in runs where ReviewRules.isFinished(state: run.state) {
+            clearedRunIds.insert(run.id)
+        }
+        if clearedRunIds.contains(openRunId) { close() }
+    }
 
     /// Open a run in the wide pane (`""` closes it). Anything armed or
     /// ticked belonged to the run before.
@@ -137,8 +151,12 @@ struct ReviewPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let run {
                 Rectangle().fill(Theme.rule).frame(width: 1)
-                terminal(run)
-                    .frame(width: PanelMetrics.commTerminalWidth)
+                if state.terminalFolded {
+                    foldedTerminalBar
+                } else {
+                    terminal(run)
+                        .frame(width: PanelMetrics.commTerminalWidth)
+                }
             }
         }
         .background(Theme.bg)
@@ -214,6 +232,7 @@ struct ReviewPane: View {
             Text("Findings — tick the ones to fix")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.dim)
+            if editable { gradeButtons(run) }
             ForEach(run.findings) { finding in
                 Toggle(isOn: Binding(
                     get: { shown.contains(finding.index) },
@@ -247,14 +266,43 @@ struct ReviewPane: View {
         }
     }
 
+    /// V2: "All BLOCK", "All FIX" and "None" above the checklist; only the
+    /// grades the findings hold are offered, and only findings tick. A grade
+    /// adds to the ticks; None clears them.
+    private func gradeButtons(_ run: ReviewRun) -> some View {
+        let held = ReviewRules.gradeChoices(run.findings.map(\.grade))
+        let rows = run.findings.map { (index: $0.index, grade: $0.grade) }
+        return HStack(spacing: 6) {
+            ForEach(held, id: \.self) { grade in
+                Button("All \(grade)") {
+                    // Adds: All BLOCK then All FIX ticks both; only None clears.
+                    state.picks.formUnion(ReviewRules.gradePicks(rows, grade: grade))
+                    state.continueArmed = false
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Tick every \(grade) finding")
+            }
+            Button("None") {
+                state.picks = ReviewRules.gradePicks(rows, grade: "")
+                state.continueArmed = false
+            }
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Untick every finding")
+        }
+    }
+
     private func proceed(_ run: ReviewRun) -> some View {
         HStack(spacing: 8) {
-            Button(state.continueArmed ? "Really continue?" : "Continue") {
+            Button(state.continueArmed
+                   ? ReviewRules.continueConfirmLabel(fixCount: state.picks.count)
+                   : ReviewRules.continueLabel(fixCount: state.picks.count)) {
                 state.proceed(runId: run.id, client: client)
             }
             .controlSize(.small)
             .buttonStyle(.bordered)
-            .tint(state.continueArmed ? Color.red : nil)
+            .tint(state.continueArmed ? Theme.phosphor : nil)
             .disabled(state.working)
             .accessibilityLabel(state.continueArmed
                                 ? "Confirm continue with \(state.picks.count) fixes"
@@ -295,14 +343,44 @@ struct ReviewPane: View {
         }
     }
 
+    /// V5: the one-line bar the terminal folds to — a narrow strip with the
+    /// word and the way back.
+    private var foldedTerminalBar: some View {
+        Button { state.terminalFolded = false } label: {
+            Text("› terminal")
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.phosphor)
+                .rotationEffect(.degrees(-90))
+                .fixedSize()
+                .frame(width: 28)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel("Show the terminal")
+    }
+
     private func terminal(_ run: ReviewRun) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("# terminal")
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.faint)
-                .padding(.horizontal, 12)
-                .frame(height: PanelMetrics.terminalHeader, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Text("# terminal")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+                Spacer(minLength: 0)
+                Button { state.terminalFolded = true } label: {
+                    Text("Fold ›")
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .clickable()
+                .accessibilityLabel("Fold the terminal to a bar")
+            }
+            .padding(.horizontal, 12)
+            .frame(height: PanelMetrics.terminalHeader, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if run.sessionId.isEmpty {
                 Text("starting…")
                     .font(Theme.mono(11))

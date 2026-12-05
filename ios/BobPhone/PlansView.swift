@@ -154,6 +154,8 @@ struct PlansView: View {
         guard !loaded else { return }
         let requested = "index"
         detail = ""
+        // The last copy draws at once; the read below revalidates it.
+        if index.rows.isEmpty, let held = client.heldPlansIndex() { index = held }
         loading = true
         let fetched = await client.plansIndex()
         loading = false

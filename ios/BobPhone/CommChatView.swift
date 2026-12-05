@@ -28,9 +28,13 @@ struct CommChatView: View {
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
     @State private var openSteps: Set<Int> = []
+    @State private var openHelpers: Set<String> = []
     @State private var atBottom = true
     @State private var unseen = 0
     @State private var jump = 0
+    /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
+    /// *Show earlier* adds `CommChat.shownPerPress`.
+    @State private var shown = CommChat.shownAtFirst
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -38,6 +42,14 @@ struct CommChatView: View {
     private var row: (Agent, String)? { client.snapshot.agents.row(session: session) }
     private var running: Bool { row?.1 == "running" }
     private var stopped: Bool { row.map { $0.1 != "running" } ?? true }
+    /// The speaker's live subagents, each drawn as its own working line.
+    private var helpers: [CommChat.Helper] {
+        (row?.0.subagentRows ?? []).map {
+            CommChat.Helper(id: $0.agentId, kind: $0.subagentType, work: $0.description,
+                            model: $0.model, activity: $0.activity, depth: $0.depth,
+                            card: $0.cardTitle)
+        }
+    }
     private var turns: [ConversationTurn] { client.conversationCache.turns(session) }
 
     private var chatTurns: [CommChat.Turn] {
@@ -73,7 +85,19 @@ struct CommChatView: View {
                     if bubbles.isEmpty, echoes.isEmpty {
                         empty
                     }
-                    if let first = turns.first, first.seq > 0 {
+                    // Only the newest bubbles are drawn: a long chat held
+                    // whole made the phone slow and hungry.
+                    let all = bubbles
+                    let start = CommChat.firstShown(count: all.count, shown: shown)
+                    if start > 0 {
+                        earlierButton(hidden: start) {
+                            let keep = all[start].id
+                            shown = all.count - start + CommChat.shownPerPress
+                            // Hold the reader's place: the bubble that was on
+                            // top stays on top, the earlier ones above it.
+                            DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+                        }
+                    } else if let first = turns.first, first.seq > 0 {
                         Text("— earlier messages are not kept on this phone —")
                             .font(Theme.mono(10))
                             .foregroundStyle(Theme.faint)
@@ -81,11 +105,18 @@ struct CommChatView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity)
                     }
-                    ForEach(Array(bubbles.enumerated()), id: \.element.id) { index, bubble in
-                        bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: index))
+                    ForEach(Array(all[start...].enumerated()), id: \.element.id) { offset, bubble in
+                        bubbleView(bubble, opens: CommChat.opensRun(all, at: start + offset,
+                                                                    firstShown: start))
                             .id(bubble.id)
                     }
                     ForEach(echoes) { echo in echoView(echo) }
+                    ForEach(helpers) { helper in
+                        ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {
+                            if openHelpers.contains(helper.id) { openHelpers.remove(helper.id) }
+                            else { openHelpers.insert(helper.id) }
+                        }
+                    }
                     ForEach(client.snapshot.permissions.filter { $0.sessionId == session }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
@@ -111,7 +142,14 @@ struct CommChatView: View {
             .onAppear { proxy.scrollTo(Self.foot, anchor: .bottom) }
             .onChange(of: bubbles.last?.lastSeq) { old, new in
                 guard new != old else { return }
-                if atBottom { scrollDown(proxy) } else { unseen += 1 }
+                // Still catching up with what was said elsewhere: jump to
+                // the newest at once, never an animated scroll per page.
+                if baseline < 0 || old == nil {
+                    proxy.scrollTo(Self.foot, anchor: .bottom)
+                } else if atBottom { scrollDown(proxy) } else { unseen += 1 }
+            }
+            .onChange(of: baseline) { old, new in
+                if old < 0, new >= 0 { proxy.scrollTo(Self.foot, anchor: .bottom) }
             }
             .onChange(of: echoes.count) { old, new in
                 if new > old { scrollDown(proxy) }
@@ -150,6 +188,7 @@ struct CommChatView: View {
         .onChange(of: session) { _, _ in
             baseline = -1
             arrived = [:]
+            shown = CommChat.shownAtFirst
             take()
         }
         .onChange(of: turns.count) { _, _ in noteArrivals() }
@@ -335,6 +374,22 @@ struct CommChatView: View {
         .chatAskCard()
     }
 
+    /// *Show earlier*: draws `CommChat.shownPerPress` more of the history.
+    private func earlierButton(hidden: Int, action: @escaping () -> Void) -> some View {
+        DecryptButton(action: action) {
+            Text(CommChat.earlierLabel(hidden: hidden))
+                .font(Theme.mono(11, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Capsule().stroke(Theme.accent.opacity(0.4), lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .accessibilityHint("\(hidden) earlier messages are hidden")
+    }
+
     private var newPill: some View {
         DecryptButton(action: { jump += 1 }) {
             Text("↓ \(unseen) new")
@@ -500,6 +555,63 @@ struct ChatAgentHeader: View {
                 .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(Theme.dim)
         }
+    }
+}
+
+/// One live subagent as its own working line (5 Dec 2026): the green caret,
+/// the helper's trade and piece of work (`CommChat.helperLine`) and a
+/// chevron; a tap opens its facts (`CommChat.helperFacts`) beneath. A nested
+/// helper is indented by its depth.
+struct ChatHelperLine: View {
+    let helper: CommChat.Helper
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DecryptButton(action: toggle) {
+                HStack(spacing: 8) {
+                    CommPhoneCaret()
+                    Text(CommChat.helperLine(helper))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(CommPhoneLook.cyber.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                    Text(open ? "▾" : "▸")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                }
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Helper \(CommChat.helperLine(helper)) is working")
+            .accessibilityHint(open ? "Hides its details" : "Shows its details")
+            if open {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(CommChat.helperFacts(helper).enumerated()), id: \.offset) { _, fact in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(fact.first ?? "")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.faint)
+                                .frame(width: 74, alignment: .leading)
+                            Text(fact.last ?? "")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.dim)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.raised))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.hair, lineWidth: 1))
+            }
+        }
+        .padding(.leading, CGFloat(min(helper.depth, 3)) * 14)
     }
 }
 

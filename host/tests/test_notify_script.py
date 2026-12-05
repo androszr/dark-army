@@ -269,8 +269,11 @@ def _run_script_stdout(payload: dict, port: int, home, listen: bool = True,
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind(("127.0.0.1", port))
         srv.listen(1)
-        srv.settimeout(5.0)
-        t = threading.Thread(target=server, args=(srv,))
+        # As long as the script itself may take (30 s): on a loaded machine
+        # a slow interpreter start outlived a 5 s accept, and a missed
+        # connection reads as "nobody heard", which silences the hint.
+        srv.settimeout(30.0)
+        t = threading.Thread(target=server, args=(srv,), daemon=True)
         t.start()
 
     proc = _run_notify_script(payload, port, home=home,

@@ -185,13 +185,23 @@ tab is the scout-report list in the board's place
 project rows (`ScoutReportsRail`), a text search merged in after a pause;
 Escape closes an open report, then leaves
 the tab (`closeReport`, `leaveReports`); `docs/sealed-reads-contract.md` holds
-the two reads. History is the desk-only
+the two reads. The column opens with the shared `PageColumnHeader` (`# reports`,
+freshness, Refresh, ‹ Board), then the `Search reports` line, a newest / oldest /
+verdict switch (`ScoutReportSort`, `UserDefaults` `scoutReportsSort`) and the
+project rows with their counts; each list row draws a confidence and a checked
+badge where the daemon sent them (`ScoutReportBadges`, byte-pinned with the
+phone); the reader's Card line opens the card window (`onOpenCard`) and each
+Follow-up files a Prep card through `board_create`, the second press confirming
+(`ScoutFollowUp`); the keyboard walk is `ScoutReportListNav` over
+`ScoutReportsPane.shown`. History is the desk-only
 wide ledger in the board's place (`RailLayout.LeftPane.history`), drawn the
 whole width with no page column: range, project, person and assistants are
-one filter bar, the acceptance sentence sits under the page; its folds are
-cached on everything they read (`DeskFoldCache`, keyed by
-`historyStamp`) and the scroll geometry is observed by the pinned day
-panel alone (`DeskPin`), so neither an SSE frame nor a scroll re-folds; its headline is `token_cost_usd` (a reported dollar sits
+one filter bar, the acceptance sentence sits under the page; folds are
+cached on report and filters (`HistoryFoldCache`), a day or lens runs only
+`HistoryDesk.select`, the page observes `HistoryFeed` and `HistoryPageState`,
+never the client, and a held report shows while re-read (`historyHeld`, 10
+min; daemon 30 s; `plans/2026-12-05-history-speed.md`); the scroll geometry is observed by the
+pinned day panel alone (`DeskPin`), so neither an SSE frame nor a scroll re-folds; its headline is `token_cost_usd` (a reported dollar sits
 beside it, never added; no price is a dash, never $0.00); fetched on open
 and on a range or project change, not on the SSE loop; `GET /api/lifecycle`
 stays, undrawn. The phone's History is the week and its limit pressure, folded by
@@ -595,6 +605,16 @@ Settings → Projects), where Mark checked is hidden.
 **Done-card review and merge**, and the Worktrees tab (`WorktreesPane`; the tick
 rule `WorktreeRows`, pinned with the phone's by `test_panel_worktrees.py`):
 `CardMerge.swift` (pinned with the phone's), `docs/card-worktrees.md`.
+**The Worktrees column** (5 Dec 2026, `plans/2026-12-05-pages-usability.md`
+W1 to W6, X1) opens with `PageColumnHeader` (`WorktreesState.readAt` is the
+read time), then the tally whose words are status filters (the same word
+again clears it), the column's own project choice (`WorktreesState.projectChoice`:
+`nil` follows the board's picker and the column never writes the board's
+filter), and the desk: Tick all mergeable (the first 8, with a visible cap
+line), MERGE N and DELETE ALL (the one-folder `board_worktree_remove` looped
+serially after one two-press confirm, stopping at the first refusal). A row
+click only ticks; `AGENT ↗` is a visible button. The new pure rules sit in the
+byte-pinned `WorktreeRows` region on both clients.
 
 `refiningLine`: the card window's refining line.
 
@@ -662,7 +682,8 @@ under a `TimelineView`, a caption is never replaced (only the spinner), and
 `ProgressView` stays at **zero** across both clients.
 
 **The Review tab** (`ReviewRail`, `ReviewPane`, `ReviewRules`;
-`snapshot.review`): `docs/review-runs.md`.
+`snapshot.review`): `docs/review-runs.md`, including its usability rules
+(grade ticks, Continue label, disabled reason, terminal fold).
 
 **The Terminals view and Mission Control's tabs**: `docs/panel-window-contract.md`,
 *The Terminals view*.

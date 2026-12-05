@@ -16,7 +16,22 @@ struct PanelView: View {
     /// `main.swift` has to reach the same instance to close it when the panel
     /// goes away. Constructed **exactly once** in the delegate — a default
     /// argument here would mint a new one per view rebuild and wipe the draft.
-    @ObservedObject var board: BoardState
+    let board: BoardState
+    /// What the window reads of `board`: the caret's whereabouts, the
+    /// project choice and density. Observed in place of the whole
+    /// `BoardState`, whose every search keystroke and drag hover would
+    /// redraw this view (`BoardPanelMirror`).
+    @ObservedObject private var boardMirror: BoardPanelMirror
+
+    @MainActor
+    init(client: DaemonClient, keys: KeyRouter? = nil,
+         focus: FocusRouter? = nil, board: BoardState) {
+        self.client = client
+        self.keys = keys ?? KeyRouter()
+        self.focus = focus ?? FocusRouter()
+        self.board = board
+        _boardMirror = ObservedObject(wrappedValue: board.panelMirror)
+    }
 
     /// Which view the panel is showing. A segmented head reusing the same frame
     /// and the same row furniture — a 50-row table does not justify a second
@@ -94,21 +109,18 @@ struct PanelView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// History's own lenses. They do not refetch: the report is already
     /// in hand, and the fold reads it again.
-    @State private var historyLens: LedgerLens = .spent
-    @State private var historyPerson = ""
-    @State private var historyDay = ""
-    @State private var historyRun = ""
-    /// The Reports tab's search line, project row and open report. The
-    /// list itself is shared by the rail (projects, counts) and the pane.
-    @State private var reportsSearch = ""
-    @State private var reportsProject = ""
+    /// History's lens, person, day and run. A plain `@State` reference this
+    /// view does not observe: a day click redraws the History page, not the
+    /// panel (`plans/2026-12-05-history-speed.md`, C). The Escape rungs follow
+    /// `day` and `run` through `onReceive` below.
+    @State private var history = HistoryPageState()
+    /// The Reports tab's search, project, list, hits, highlight and read
+    /// state: a plain `@State` reference this view does not observe — a
+    /// keystroke or an arrow redraws the Reports page, not the panel
+    /// (`plans/2026-12-05-panel-redraw-speed.md`, item 1). The open report
+    /// and Refresh stay here: they move rarely and `syncKeyFlags` reads them.
+    @State private var reports = ReportsPageState()
     @State private var openReportPath = ""
-    @State private var reportsIndex = ScoutReportIndex()
-    /// The text search's hits and whether one is in flight — hoisted so the
-    /// rail's count and the pane's list read one merged list.
-    @State private var reportsHits = ScoutReportIndex()
-    @State private var reportsSearching = false
-    @State private var reportsDetail = ""
     /// Bumped by the rail's Refresh; part of the pane's load key.
     @State private var reportsReload = 0
     /// The project tab the overview is showing. Keyed by the `ProjectTab`
@@ -241,7 +253,23 @@ struct PanelView: View {
     /// The checklist's Enrol press: in flight, and the daemon's last refusal.
     @State private var checklistEnrolling = false
     @State private var checklistEnrolError = ""
-    @State private var filter = ""
+    /// The Agents rail's filter line, in its own state object: typing redraws
+    /// the rail's shell (`AgentFilterRail`), not this view
+    /// (`plans/2026-12-05-panel-redraw-speed.md`, item 5).
+    @State private var agentFilter = AgentFilterState()
+    /// The filter as it stood after the last typing pause: the one write
+    /// that redraws the window, so the detail pane follows the rail.
+    @State private var filterSettled = ""
+    private var filter: String {
+        get { agentFilter.text }
+        nonmutating set { agentFilter.text = newValue }
+    }
+    private var filterBinding: Binding<String> {
+        Binding(get: { agentFilter.text }, set: { agentFilter.text = $0 })
+    }
+    /// The fleet fold, kept between frames (`FleetFoldCache`).
+    @State private var fleetFolds = FleetFoldCache()
+    @State private var sessionCardCache = SessionCardCache()
     /// + TERMINAL's sheet, and the two fields it is filling in. View state
     /// only: an assistant started this way has no card, so there is nothing
     /// to bank and nothing to remember once the sheet closes.
@@ -289,23 +317,19 @@ struct PanelView: View {
     /// directly (`CommRules.isMissionRow`, the phone's `FleetView.allRows`
     /// rule). Every bucket the table draws goes through here.
     private func rows(_ category: Category) -> [SectionRow] {
-        let mission = snapshot.mission.sessionId
-        let tabs = snapshot.mission.tabs.map(\.sessionId)
-        return category.rows(snapshot.agents)
-            .filter {
-                !CommRules.isMissionRow(sessionId: $0.sessionId, originBy: $0.originBy,
-                                        missionSessionId: mission,
-                                        tabSessionIds: tabs)
-            }
-            .map { SectionRow(agent: $0, category: category) }
+        fleet.rows(category)
+    }
+
+    /// The fleet's rows and the folds that read only them, once per change of
+    /// the agents or Mission Control's identity (`FleetFold`).
+    private var fleet: FleetFold {
+        fleetFolds.fold(agents: snapshot.agents, mission: snapshot.mission)
     }
 
     /// Every live row, before the filter and before any grouping. One
     /// definition, because the dwell has to be stamped from exactly the list the
     /// sections are built from.
-    private var liveRows: [SectionRow] {
-        Category.live.flatMap { rows($0) }
-    }
+    private var liveRows: [SectionRow] { fleet.live }
 
     private var showsFilter: Bool {
         !filter.isEmpty || filterFocused || totalRows >= Self.filterFloor
@@ -440,22 +464,14 @@ struct PanelView: View {
     /// Name order, `Other` last. Running-count rank used to live here and is
     /// what made the strip reshuffle at tool-call cadence; urgency now lives
     /// in the band and the tab's red dot.
-    private var liveProjectNames: [String] {
-        Array(Set(liveRows.map(\.agent.project))).sorted(by: projectNameOrder)
-    }
+    private var liveProjectNames: [String] { fleet.liveProjectNames }
 
     /// Every live row under its project, unfiltered, `byStart` inside each.
     /// Tab badges read this count, never a second computation — waiters are
     /// listed on their tab now rather than extracted, so they count here too,
     /// and the badge equals the live rows the tab's table draws. (Abandoned
     /// rows stay out of the badge, as before.)
-    private var gridByProject: [String: [SectionRow]] {
-        var byProject: [String: [SectionRow]] = [:]
-        for row in liveRows {
-            byProject[row.agent.project, default: []].append(row)
-        }
-        return byProject.mapValues { byStart($0) }
-    }
+    private var gridByProject: [String: [SectionRow]] { fleet.gridByProject }
 
     private var finishedRows: [SectionRow] { rows(.finished) }
 
@@ -466,18 +482,11 @@ struct PanelView: View {
     /// job. A tombstone with an empty project lands on the existing `Other`
     /// tab; a project whose sessions have all ended keeps its tab (count 0)
     /// until the last tombstone ages out.
-    private var projectTabs: [ProjectTab] {
-        projectTabUnion(live: liveRows.map(\.agent.project),
-                        finished: finishedRows.map(\.agent.project),
-                        abandoned: abandonedRows.map(\.agent.project))
-    }
+    private var projectTabs: [ProjectTab] { fleet.projectTabs }
 
     /// Live rows only — the one count rule. The footer sections under a tab
     /// carry their own counts on their headings.
-    private var tabCounts: [ProjectTab: Int] {
-        projectTabCounts(liveNames: liveRows.map(\.agent.project),
-                         tabs: projectTabs)
-    }
+    private var tabCounts: [ProjectTab: Int] { fleet.tabCounts }
 
     /// Tabs whose project currently has a row in the band — the red dot.
     /// Read from the same `attentionRows` slice the band draws, never rebuilt.
@@ -536,13 +545,7 @@ struct PanelView: View {
     /// stability promise and two rows swapping places every tick is the bug
     /// this method exists to fix.
     private func byStart(_ rows: [SectionRow]) -> [SectionRow] {
-        let key = { (row: SectionRow) -> Double in
-            row.agent.startedAt ?? .greatestFiniteMagnitude
-        }
-        return rows.sorted { a, b in
-            let (ka, kb) = (key(a), key(b))
-            return ka != kb ? ka < kb : a.agent.sessionId < b.agent.sessionId
-        }
+        FleetFold.byStart(rows)
     }
 
     private func startKey(_ row: SectionRow) -> Double {
@@ -652,12 +655,12 @@ struct PanelView: View {
                      onPage: { openPage($0) },
                      onBoard: { showBoard() },
                      onStatus: { openInbox() })
-            .onChange(of: board.searchFocused) { _, focused in
+            .onChange(of: boardMirror.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
             }
             // The card face's assistant switcher holds the keyboard: the
             // monitor stands aside so the arrows reach the row.
-            .onChange(of: board.switcherFocused) { _, holder in
+            .onChange(of: boardMirror.switcherFocused) { _, holder in
                 keys.controlFocused = holder != nil
             }
             if keysLegendShown {
@@ -703,7 +706,9 @@ struct PanelView: View {
                 Rectangle()
                     .fill(Theme.rule)
                     .frame(width: 1)
-                rail(inbox: inbox)
+                AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
+                    rail(inbox: inbox)
+                }
                     .frame(width: PanelMetrics.width)
                     .frame(maxHeight: .infinity, alignment: .top)
             }
@@ -832,23 +837,48 @@ struct PanelView: View {
         .onChange(of: focus.request) { _, _ in syncFocus() }
         .onChange(of: drilled) { _, _ in syncKeyFlags() }
         .onChange(of: tab) { _, _ in syncKeyFlags() }
-        .onChange(of: filter) { _, _ in syncKeyFlags() }
-        .onChange(of: historyRun) { _, _ in syncKeyFlags() }
-        .onChange(of: historyDay) { _, _ in syncKeyFlags() }
+        // Only the filter's emptiness is a key flag; the text itself redraws
+        // the rail's shell alone, and the window follows a pause later.
+        .onReceive(agentFilter.$text.map(\.isEmpty).removeDuplicates()
+            .receive(on: RunLoop.main)) { _ in syncKeyFlags() }
+        .onReceive(agentFilter.settled) { filterSettled = $0 }
+        // Not dead: observing `filterSettled` makes this body depend on the
+        // settled filter text, so the list redraws when it settles. Do not
+        // delete it without reading `filterSettled` where it matters.
+        .onChange(of: filterSettled) { _, _ in }
+        // `$day` / `$run` publish before the write lands: the flags are
+        // synced on the next turn, when `history` holds the new value.
+        .onReceive(history.$run.removeDuplicates().receive(on: RunLoop.main)) { _ in
+            syncKeyFlags()
+        }
+        .onReceive(history.$day.removeDuplicates().receive(on: RunLoop.main)) { _ in
+            syncKeyFlags()
+        }
         .onChange(of: client.historyRange) { _, _ in
-            historyDay = ""
-            historyRun = ""
+            history.day = ""
+            history.run = ""
             syncKeyFlags()
         }
         .onChange(of: client.historyRoot) { _, _ in
-            historyRun = ""
+            history.run = ""
             syncKeyFlags()
         }
         .onChange(of: client.historyClaude) { _, _ in
-            historyRun = ""
+            history.run = ""
         }
         .onChange(of: client.historyGrok) { _, _ in
-            historyRun = ""
+            history.run = ""
+        }
+    }
+
+    /// Drops a selection whose row is no longer listed. Also run from the
+    /// rail's shell on every keystroke in the filter, so the detail pane does
+    /// not keep an agent the filter just hid until the typing pause ends.
+    private func reaimIfSelectionLeft() {
+        let ids = Set(visibleRows.map(\.id))
+        if RailLayout.reaimAfterListChange(selected: selected, listed: ids) {
+            selected = nil
+            selectTopAttentionIfNeeded()
         }
     }
 
@@ -861,12 +891,7 @@ struct PanelView: View {
         // Only a *pruned* selection re-aims: a detail the reader closed on
         // purpose must not reopen on the next snapshot that reshuffles the
         // list. Opening the panel still lands on whoever needs you.
-        .onChange(of: visibleRows.map(\.id)) { _, ids in
-            if RailLayout.reaimAfterListChange(selected: selected, listed: Set(ids)) {
-                selected = nil
-                selectTopAttentionIfNeeded()
-            }
-        }
+        .onChange(of: visibleRows.map(\.id)) { _, _ in reaimIfSelectionLeft() }
         // There is deliberately no onChange re-aiming the selection when a row
         // leaves attention: the row keeps its slot in the table, so the
         // highlight stays on it — following the status was the highlight-jump.
@@ -905,7 +930,7 @@ struct PanelView: View {
         // The project rail is the window's selection: one project chosen there
         // turns Fleet to that project's tab, where it has one, and every
         // other view with a project of its own follows (`followRail`).
-        .onChange(of: board.projectFilter) { _, chosen in
+        .onChange(of: boardMirror.projectFilter) { _, chosen in
             followRail(chosen)
             guard let tab = ProjectRailRules.fleetTab(for: chosen, in: projectTabs),
                   tab != selectedTab else { return }
@@ -938,9 +963,9 @@ struct PanelView: View {
             // exactly the two-copies-of-one-state mistake `RowActions` records.
             setStripEditing(false)
         case .up:
-            move2D(dx: 0, dy: -1)
+            if !walkReports(step: -1) { move2D(dx: 0, dy: -1) }
         case .down:
-            move2D(dx: 0, dy: 1)
+            if !walkReports(step: 1) { move2D(dx: 0, dy: 1) }
         case .left:
             move2D(dx: -1, dy: 0)
         case .right:
@@ -956,10 +981,10 @@ struct PanelView: View {
         case .deselect:
             deselect()
         case .closeHistoryRun:
-            historyRun = ""
+            history.run = ""
             syncKeyFlags()
         case .closeHistoryDay:
-            historyDay = ""
+            history.day = ""
             syncKeyFlags()
         case .leaveHistory:
             leaveHistory()
@@ -978,6 +1003,7 @@ struct PanelView: View {
         case .closeTerminals:
             if terminalsOpen { toggleTerminals() }
         case .open:
+            if openHighlightedReport() { break }
             if let item = selectedItem {
                 if item.region == .band {
                     // Space unfolds the strip message. There is no in-place
@@ -994,6 +1020,7 @@ struct PanelView: View {
                 }
             }
         case .jump:
+            if openHighlightedReport() { break }
             if let agent = selectedAgent { actions.jump(agent, client: client) }
         case .dismiss:
             if let agent = selectedAgent { actions.dismiss(agent, client: client) }
@@ -1012,6 +1039,34 @@ struct PanelView: View {
     }
 
     private var selectedAgent: Agent? { selectedItem?.agent }
+
+    /// The Reports list in the order the pane draws it — what the keyboard
+    /// highlight indexes (R4).
+    private var shownReports: [ScoutReportRow] {
+        reports.shown(sortRaw: UserDefaults.standard.string(
+            forKey: ScoutReportsPane.sortKey) ?? "")
+    }
+
+    /// ↑/↓ on the Reports list (R4): with the list showing, the arrows move
+    /// the highlight and never reach the fleet rail. True when it took the key.
+    private func walkReports(step: Int) -> Bool {
+        guard page == .reports, openReportPath.isEmpty else { return false }
+        reports.highlight = ScoutReportListNav.next(index: reports.highlight,
+                                                    count: shownReports.count, step: step)
+        return true
+    }
+
+    /// Return or Space on the Reports list opens the highlighted report.
+    /// True when it took the key — on the list, even with nothing
+    /// highlighted, so the key never jumps to a fleet row behind the page.
+    private func openHighlightedReport() -> Bool {
+        guard page == .reports, openReportPath.isEmpty else { return false }
+        if let path = ScoutReportListNav.path(at: reports.highlight, in: shownReports) {
+            openReportPath = path
+            syncKeyFlags()
+        }
+        return true
+    }
 
     /// Walk the drawn order. The band is a single column (up/down only);
     /// the project grid is the two-column surface. A down step that would
@@ -1131,8 +1186,8 @@ struct PanelView: View {
         keys.filterActive = !filter.isEmpty
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && selected != nil
-        keys.historyRun = page == .history && !historyRun.isEmpty
-        keys.historyDay = page == .history && !historyDay.isEmpty
+        keys.historyRun = page == .history && !history.run.isEmpty
+        keys.historyDay = page == .history && !history.day.isEmpty
         keys.historyOpen = page == .history
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.reportsOpen = page == .reports
@@ -1146,9 +1201,9 @@ struct PanelView: View {
     /// and nothing is remembered about a run or a day. An Agents selection
     /// from before is already gone, so this is the board and not a detail.
     private func leaveHistory() {
-        historyRun = ""
-        historyDay = ""
-        historyPerson = ""
+        history.run = ""
+        history.day = ""
+        history.person = ""
         page = nil
         syncKeyFlags()
     }
@@ -1158,8 +1213,9 @@ struct PanelView: View {
     /// return finds them where they were.
     private func leaveReports() {
         openReportPath = ""
-        reportsHits = ScoutReportIndex()
-        reportsSearching = false
+        reports.hits = ScoutReportIndex()
+        reports.searching = false
+        reports.highlight = nil
         page = nil
         syncKeyFlags()
     }
@@ -1222,31 +1278,27 @@ struct PanelView: View {
             if case .history = workspacePane {
                 // The whole width: the person is a switch in the page's own
                 // filter bar, not a column (5 Dec 2026).
-                HistoryView(client: client, lens: $historyLens,
-                            person: $historyPerson, day: $historyDay,
-                            run: $historyRun, onEditing: setStripEditing)
+                HistoryView(client: client, feed: client.historyFeed, page: history,
+                            onEditing: setStripEditing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.bg)
             }
             if case .reports = workspacePane {
                 pageWithColumn {
-                    ScoutReportsRail(index: reportsIndex,
-                                     hits: reportsHits,
-                                     searching: reportsSearching,
-                                     search: $reportsSearch,
-                                     project: $reportsProject,
+                    ScoutReportsRail(page: reports,
                                      onEditing: setStripEditing,
                                      onRefresh: { reportsReload += 1 },
                                      onBoard: leaveReports)
                 } pane: {
-                    ScoutReportsPane(client: client, index: $reportsIndex,
-                                     detail: $reportsDetail,
-                                     search: $reportsSearch,
-                                     project: $reportsProject,
+                    ScoutReportsPane(client: client, page: reports,
                                      openPath: $openReportPath,
-                                     hits: $reportsHits,
-                                     searching: $reportsSearching,
-                                     loadKey: reportsLoadKey)
+                                     loadKey: reportsLoadKey,
+                                     onOpenCard: { id in
+                                         if let card = client.snapshot.board.cards
+                                             .first(where: { $0.id == id }) {
+                                             board.openEditor(card, client: client)
+                                         }
+                                     })
                         // Here rather than on `watchOpening`'s chain, which
                         // is at the type checker's limit: Escape's report
                         // rung follows the open report.
@@ -1255,7 +1307,7 @@ struct PanelView: View {
             }
             if case .review = workspacePane {
                 pageWithColumn {
-                    ReviewRail(client: client, state: review)
+                    ReviewRail(client: client, state: review, onBoard: leaveReview)
                 } pane: {
                     ReviewPane(client: client, state: review,
                                onInputFocus: { setStripEditing($0) },
@@ -1281,10 +1333,10 @@ struct PanelView: View {
                               session: $terminalsSession,
                               showGit: $terminalsShowGit,
                               missionShown: $terminalsMission,
-                              scope: board.projectFilter,
+                              scope: boardMirror.projectFilter,
                               gitRoots: ProjectRailRules.gitRootsInScope(
                                   snapshot.board.openProjectRoots,
-                                  selected: board.projectFilter),
+                                  selected: boardMirror.projectFilter),
                               client: client,
                               onClose: { toggleTerminals() },
                               mission: {
@@ -1329,6 +1381,12 @@ struct PanelView: View {
                 syncKeyFlags()
             }
         }
+        // However Reports is left — the chip, ⌃Tab, Board, a rail row — the
+        // highlight goes with it: a list re-sorted meanwhile would otherwise
+        // put the bar on a different report.
+        .onChange(of: page) { _, now in
+            if now != .reports { reports.highlight = nil }
+        }
     }
 
     /// Every live hosted session as a Terminals tab — Mission Control is
@@ -1349,7 +1407,7 @@ struct PanelView: View {
     /// The terminals the rail's project choice lets the Terminals view list
     /// (`ProjectRailRules.terminalsInScope`).
     private var scopedTerminalEntries: [TerminalTabs.Entry] {
-        ProjectRailRules.terminalsInScope(terminalEntries, selected: board.projectFilter)
+        ProjectRailRules.terminalsInScope(terminalEntries, selected: boardMirror.projectFilter)
     }
 
     /// The rail's **Mission Control** tile: open the Terminals view on
@@ -1392,16 +1450,16 @@ struct PanelView: View {
         if let name = follow.terminalsProject, name != terminalsProject {
             terminalsProject = name
         }
-        if let name = follow.reportsProject, name != reportsProject {
-            reportsProject = name
+        if let name = follow.reportsProject, name != reports.project {
+            reports.project = name
             if !name.isEmpty, !openReportPath.isEmpty,
-               reportsIndex.rows.first(where: { $0.path == openReportPath })?.project != name {
+               reports.index.rows.first(where: { $0.path == openReportPath })?.project != name {
                 openReportPath = ""
             }
         }
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
-            historyRun = ""
+            history.run = ""
         }
         if let root = follow.reviewRoot, root != review.root {
             review.root = root
@@ -1614,7 +1672,7 @@ struct PanelView: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
-            TextField("Filter by name, project, branch…", text: $filter)
+            TextField("Filter by name, project, branch…", text: filterBinding)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))
                 .focused($filterFocused)
@@ -2502,8 +2560,13 @@ struct PanelView: View {
         revealedForCard = false
     }
 
+    /// Every session's card, built once per change of the board's cards.
+    private var sessionCards: [String: BoardCard] {
+        sessionCardCache.map(for: client.snapshot.board)
+    }
+
     private func processRow(_ row: SectionRow) -> some View {
-        let bound = client.snapshot.board.card(forSession: row.agent.sessionId)
+        let bound = sessionCards[row.agent.sessionId]
         return ProcessRow(
             agent: row.agent,
             category: row.category,
@@ -2528,6 +2591,8 @@ struct PanelView: View {
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,
                                                  sessionId: row.agent.sessionId))
+        // The data decides a redraw, not the closures (`ProcessRow ==`).
+        .equatable()
         .id(row.id)
     }
 

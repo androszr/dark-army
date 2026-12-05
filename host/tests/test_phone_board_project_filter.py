@@ -64,7 +64,7 @@ def test_the_strip_is_declared_once_and_drawn_by_both_tabs():
                 if "struct PhoneProjectStrip" in _read(p)]
     assert declared == ["FleetView.swift"]
     fleet, board = _code(_read(FLEET)), _code(_read(BOARD))
-    assert "PhoneProjectStrip(" in _block(fleet, "private var projectStrip")
+    assert "PhoneProjectStrip(" in _block(fleet, "private func projectStrip")
     assert "PhoneProjectStrip(" in _block(board, "private var projectStrip")
     # The Board draws no chip of its own: the chip view, its count text and
     # its cap live in the shared strip alone.
@@ -321,5 +321,7 @@ def test_every_strip_carries_the_live_marks():
     """The Mac rail's tile marks on every phone strip (1 Dec 2026): Fleet,
     Board and Worktrees all hand the strip the same snapshot facts."""
     for path in (FLEET, BOARD, PHONE / "WorktreesView.swift"):
-        block = _block(_code(_read(path)), "private var projectStrip")
+        # Fleet's strip is a function of the per-body fold; the others are vars.
+        head = "private func projectStrip" if path == FLEET else "private var projectStrip"
+        block = _block(_code(_read(path)), head)
         assert "projectChipFacts" in block, path.name

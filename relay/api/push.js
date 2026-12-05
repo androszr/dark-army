@@ -80,6 +80,8 @@ const ID_SHAPE = /^[A-Za-z0-9._:-]{1,120}$/;
 // The live card's leg, pinned to relay_client.ACTIVITY_* / live_activity.KINDS.
 const ACTIVITY_EVENTS = ["update", "end"];
 const ACTIVITY_KINDS = ["permission", "question", "picks", "attention"];
+// The page a tap opens, pinned to relay_client.PUSH_ROUTES; off it is omitted, never a 400.
+const ROUTES = ["scouting", "worktrees"];
 // identity.NAMES lowercased, pinned by test_phone_buzz_kinds.py. The one
 // face check for the buzz and the live card alike: a face off this list is
 // dropped, and one the list knows always reaches the phone.
@@ -394,6 +396,7 @@ module.exports = async (req, res) => {
     payload.destination_version = 1;
     payload.receipt_id = body.receipt_id.toLowerCase();
   }
+  if (typeof body.route === "string" && ROUTES.includes(body.route)) payload.route = body.route;
   if (body.session_id !== undefined || body.card_id !== undefined) {  // the subject
     const sid = String(body.session_id || "");
     const cid = String(body.card_id || "");

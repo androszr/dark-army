@@ -231,8 +231,9 @@ struct DeskChartView: View {
                 ZStack(alignment: .topLeading) {
                     grid
                     HStack(alignment: .top, spacing: CGFloat(LedgerColumnLayout.spacing)) {
+                        let waitPeak = max(desk.days.map(\.waitSeconds).max() ?? 0, 1)
                         ForEach(Array(desk.days.enumerated()), id: \.element.day) { index, day in
-                            column(day, index: index, width: width)
+                            column(day, index: index, width: width, waitPeak: waitPeak)
                         }
                     }
                     average
@@ -274,103 +275,27 @@ struct DeskChartView: View {
         }
     }
 
-    private func column(_ day: DeskDay, index: Int, width: CGFloat) -> some View {
+    /// One column, as its own view compared on what it draws
+    /// (`DeskChartColumn`): a day click or a hover redraws the two columns
+    /// that changed, not all ninety (`plans/2026-12-05-history-speed.md`, B).
+    private func column(_ day: DeskDay, index: Int, width: CGFloat,
+                        waitPeak: Double) -> some View {
         let open = day.day == desk.selected
-        let lit = hover == day.day
-        return Button { onPick(day.day); focused = true } label: {
-            VStack(spacing: 0) {
-                ZStack(alignment: .bottom) {
-                    Color.clear
-                    bars(day)
-                }
-                .frame(height: Self.plotHeight)
-                strip(day)
-                    .frame(height: Self.waitHeight)
-                Text(tickLabel(day, index: index, open: open))
-                    .font(.system(size: 9).monospacedDigit())
-                    .foregroundStyle(open ? Theme.phosphor : Theme.faint)
-                    .frame(height: Self.labelHeight)
-                    .fixedSize()
-            }
-            .frame(width: width)
-            .background(open ? Theme.phosphor.opacity(0.11)
-                        : lit ? Theme.phosphor.opacity(0.06) : Color.clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .onHover { inside in
-            if inside { hover = day.day } else if hover == day.day { hover = nil }
-        }
-        .accessibilityLabel(spoken(day))
-        .accessibilityAddTraits(open ? .isSelected : [])
-    }
-
-    @ViewBuilder
-    private func bars(_ day: DeskDay) -> some View {
-        let value = day.value(lens)
-        if value <= 0 {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        } else if lens == .spent {
-            ZStack(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    ForEach(LedgerWeek.segments(claude: day.claude, grok: day.grok,
-                                                codex: day.codex), id: \.provider) { part in
-                        Rectangle()
-                            .fill(DeskInk.color(provider: part.provider))
-                            .frame(height: max(2, CGFloat(part.value / desk.axisMax)
-                                               * Self.plotHeight))
-                    }
-                }
-                if let reported = day.reported, reported > 0 {
-                    // The reported dollar is a thin tick beside the stack,
-                    // never part of it.
-                    Rectangle().fill(Theme.phosphorBright)
-                        .frame(height: 1.5)
-                        .padding(.horizontal, -1)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, min(CGFloat(reported / desk.axisMax), 1)
-                                 * Self.plotHeight)
-                }
-            }
-        } else {
-            Rectangle()
-                .fill(lens == .waiting ? Theme.amber : Theme.phosphor)
-                .frame(height: max(2, CGFloat(value / desk.axisMax) * Self.plotHeight))
-        }
-    }
-
-    /// The thin amber strip: the same days' waiting on you, under the bars.
-    @ViewBuilder
-    private func strip(_ day: DeskDay) -> some View {
-        if lens != .waiting {
-            let peak = max(desk.days.map(\.waitSeconds).max() ?? 0, 1)
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                if day.waitSeconds > 0 {
-                    Rectangle().fill(Theme.amber.opacity(0.85))
-                        .frame(height: max(1.5, CGFloat(day.waitSeconds / peak)
-                                           * (Self.waitHeight - 8)))
-                }
-            }
-            .padding(.top, 8)
-        } else {
-            Color.clear
-        }
+        return DeskChartColumn(
+            day: day, label: tickLabel(day, index: index, open: open),
+            open: open, lit: hover == day.day, lens: lens, axisMax: desk.axisMax,
+            waitPeak: waitPeak, width: width,
+            pick: { onPick(day.day); focused = true },
+            hovering: { inside in
+                if inside { hover = day.day } else if hover == day.day { hover = nil }
+            })
+            .equatable()
     }
 
     private func tickLabel(_ day: DeskDay, index: Int, open: Bool) -> String {
         let count = desk.days.count
         let every = count > 60 ? 10 : count > 20 ? 5 : count > 10 ? 2 : 1
         return open || index % every == 0 || index == count - 1 ? day.dayNumber : " "
-    }
-
-    private func spoken(_ day: DeskDay) -> String {
-        let label = LedgerWeek.label(day.day, calendar: .current)
-        var parts = [label, "token cost \(day.anyToken ? Format.usd(day.token) : "not priced")"]
-        parts.append("\(day.cardCount) card\(day.cardCount == 1 ? "" : "s")")
-        if day.waitSeconds > 0 { parts.append("waiting \(Format.duration(day.waitSeconds))") }
-        return parts.joined(separator: ", ")
     }
 
     // MARK: Hover readout
@@ -423,6 +348,120 @@ struct DeskChartView: View {
         }
         .font(.system(size: 10).monospacedDigit())
     }
+}
+
+/// One day of the chart. Equatable on what it draws, closures aside, so
+/// SwiftUI skips every column a click or a hover did not change.
+private struct DeskChartColumn: View, Equatable {
+    let day: DeskDay
+    let label: String
+    let open: Bool
+    let lit: Bool
+    let lens: LedgerLens
+    let axisMax: Double
+    /// The range's largest wait, read once for all columns.
+    let waitPeak: Double
+    let width: CGFloat
+    let pick: () -> Void
+    let hovering: (Bool) -> Void
+
+    static func == (a: DeskChartColumn, b: DeskChartColumn) -> Bool {
+        a.day == b.day && a.label == b.label && a.open == b.open && a.lit == b.lit
+            && a.lens == b.lens && a.axisMax == b.axisMax && a.waitPeak == b.waitPeak
+            && a.width == b.width
+    }
+
+    private var plotHeight: CGFloat { DeskChartView.plotHeight }
+    private var waitHeight: CGFloat { DeskChartView.waitHeight }
+
+    var body: some View {
+        Button(action: pick) {
+            VStack(spacing: 0) {
+                ZStack(alignment: .bottom) {
+                    Color.clear
+                    bars
+                }
+                .frame(height: plotHeight)
+                strip
+                    .frame(height: waitHeight)
+                Text(label)
+                    .font(.system(size: 9).monospacedDigit())
+                    .foregroundStyle(open ? Theme.phosphor : Theme.faint)
+                    .frame(height: DeskChartView.labelHeight)
+                    .fixedSize()
+            }
+            .frame(width: width)
+            .background(open ? Theme.phosphor.opacity(0.11)
+                        : lit ? Theme.phosphor.opacity(0.06) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .onHover(perform: hovering)
+        .accessibilityLabel(spoken(day))
+        .accessibilityAddTraits(open ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var bars: some View {
+        let value = day.value(lens)
+        if value <= 0 {
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        } else if lens == .spent {
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    ForEach(LedgerWeek.segments(claude: day.claude, grok: day.grok,
+                                                codex: day.codex), id: \.provider) { part in
+                        Rectangle()
+                            .fill(DeskInk.color(provider: part.provider))
+                            .frame(height: max(2, CGFloat(part.value / axisMax)
+                                               * plotHeight))
+                    }
+                }
+                if let reported = day.reported, reported > 0 {
+                    // The reported dollar is a thin tick beside the stack,
+                    // never part of it.
+                    Rectangle().fill(Theme.phosphorBright)
+                        .frame(height: 1.5)
+                        .padding(.horizontal, -1)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, min(CGFloat(reported / axisMax), 1)
+                                 * plotHeight)
+                }
+            }
+        } else {
+            Rectangle()
+                .fill(lens == .waiting ? Theme.amber : Theme.phosphor)
+                .frame(height: max(2, CGFloat(value / axisMax) * plotHeight))
+        }
+    }
+
+    /// The thin amber strip: the same days' waiting on you, under the bars.
+    @ViewBuilder
+    private var strip: some View {
+        if lens != .waiting {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if day.waitSeconds > 0 {
+                    Rectangle().fill(Theme.amber.opacity(0.85))
+                        .frame(height: max(1.5, CGFloat(day.waitSeconds / waitPeak)
+                                           * (waitHeight - 8)))
+                }
+            }
+            .padding(.top, 8)
+        } else {
+            Color.clear
+        }
+    }
+
+    private func spoken(_ day: DeskDay) -> String {
+        let label = LedgerWeek.label(day.day, calendar: .current)
+        var parts = [label, "token cost \(day.anyToken ? Format.usd(day.token) : "not priced")"]
+        parts.append("\(day.cardCount) card\(day.cardCount == 1 ? "" : "s")")
+        if day.waitSeconds > 0 { parts.append("waiting \(Format.duration(day.waitSeconds))") }
+        return parts.joined(separator: ", ")
+    }
+
 }
 
 /// The dashed average line.
@@ -742,9 +781,15 @@ struct DeskCardRow: View {
 
 // MARK: - Findings and the leaderboard
 
-struct DeskInsightsPanel: View {
+struct DeskInsightsPanel: View, Equatable {
     let insights: [DeskInsight]
     let go: (DeskInsight.Go) -> Void
+
+    /// On the findings alone, so a day click skips this panel
+    /// (`plans/2026-12-05-history-speed.md`, B).
+    static func == (a: DeskInsightsPanel, b: DeskInsightsPanel) -> Bool {
+        a.insights == b.insights
+    }
 
     var body: some View {
         DeskPanel(title: "Worth a look", aside: "picked from this range") {
@@ -789,11 +834,18 @@ struct DeskInsightsPanel: View {
     }
 }
 
-struct DeskLeaderboard: View {
+struct DeskLeaderboard: View, Equatable {
     let desk: DeskPicture
     @Binding var query: String
     var onEditing: (Bool) -> Void = { _ in }
     let open: (DeskCard) -> Void
+
+    /// On what it draws — the list, its count and the search — so a day
+    /// click skips it (`plans/2026-12-05-history-speed.md`, B).
+    static func == (a: DeskLeaderboard, b: DeskLeaderboard) -> Bool {
+        a.desk.leaderboard == b.desk.leaderboard && a.desk.leaderCount == b.desk.leaderCount
+            && a.query == b.query
+    }
 
     @FocusState private var searching: Bool
 

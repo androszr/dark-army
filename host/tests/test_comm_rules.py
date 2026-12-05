@@ -250,14 +250,25 @@ def test_an_extra_comm_tab_is_mission_control_too(probe, sid, tabs, expected):
 
 @pytest.mark.parametrize("path,start,end", [
     (REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift",
-     "private func rows(_ category: Category)", "private var liveRows"),
+     "private var fleet: FleetFold {", "private var liveRows"),
+    (REPO / "panel" / "Sources" / "BobPanel" / "FleetFold.swift",
+     "static func build(", "fold.live ="),
     (REPO / "ios" / "BobPhone" / "FleetView.swift",
-     "private var allRows: [Row] {", "private var allLive"),
+     "private var allRows: [Row] {", "struct Fold"),
 ])
 def test_both_fleet_lists_pass_the_extra_tabs(path, start, end):
     text = path.read_text()
     at = text.index(start)
     body = text[at:text.index(end, at)]
+    if path.name == "PanelView.swift":
+        # The fold is keyed on the mission's session and tabs and built in
+        # `FleetFold.build`, which passes both to the rule.
+        assert "mission: snapshot.mission" in body
+        return
+    if path.name == "FleetFold.swift":
+        assert "missionSessionId: missionSessionId" in body
+        assert "tabSessionIds: missionTabIds" in body
+        return
     assert "snapshot.mission.tabs.map(\\.sessionId)" in body
     assert "tabSessionIds: tabs" in body
 
@@ -270,7 +281,7 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     is listed as work on that project; its home is the Comm tab."""
     text = FLEET_VIEW.read_text()
     start = text.index("private var allRows: [Row] {")
-    body = text[start:text.index("private var allLive", start)]
+    body = text[start:text.index("struct Fold", start)]
     assert "CommRules.isMissionRow(" in body
     assert "missionSessionId: mission" in body
     assert "snapshot.mission.sessionId" in body
@@ -294,9 +305,14 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     text = PANEL_VIEW.read_text()
     start = text.index("private func rows(_ category: Category) -> [SectionRow] {")
     body = text[start:text.index("\n    }", start)]
-    assert "CommRules.isMissionRow(" in body
-    assert "missionSessionId: mission" in body
-    assert "snapshot.mission.sessionId" in body
+    # The rule itself moved into `FleetFold.build` (panel-redraw-speed, item
+    # 3); `rows(_:)` reads the cached fold, keyed on the mission's identity.
+    assert "fleet.rows(category)" in body
+    fold = (REPO / "panel" / "Sources" / "BobPanel" / "FleetFold.swift").read_text()
+    build = fold[fold.index("static func build("):fold.index("fold.live =")]
+    assert "CommRules.isMissionRow(" in build
+    assert "missionSessionId: missionSessionId" in build
+    assert "fleetFolds.fold(agents: snapshot.agents, mission: snapshot.mission)" in text
     # No bucket is read raw: every `.rows(snapshot.agents)` outside the helper
     # would be a list that still shows Mission Control.
     rest = text[:start] + text[start + len(body):]
@@ -310,7 +326,10 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     assert ".rows(snapshot.agents)" not in rest.replace(mission, "")
     for name in ("liveRows", "finishedRows", "abandonedRows"):
         s = text.index(f"private var {name}: [SectionRow] {{")
-        assert "rows(" in text[s:text.index("}", s) + 1]
+        chunk = text[s:text.index("}", s) + 1]
+        # `liveRows` reads the cached fold's live list (`FleetFold.live`, the
+        # three live buckets less Mission Control's); the others call `rows(`.
+        assert ("fleet.live" if name == "liveRows" else "rows(") in chunk
 
 
 # --- the phone view ------------------------------------------------------------

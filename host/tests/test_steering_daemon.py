@@ -228,8 +228,15 @@ def _pty_daemon(world, monkeypatch):
 async def test_raw_frames_during_a_queued_line_land_after_it(world, monkeypatch):
     d = world.d
     writes = _pty_daemon(world, monkeypatch)
+    # A wide Enter gap and a wait for the line's own write, not a fixed 20 ms
+    # sleep: on a loaded machine the sleep could end before the line was
+    # written, or after its gap had already closed.
+    monkeypatch.setattr(session_io, "PTY_ENTER_GAP_SECONDS", 1.0)
     line = asyncio.ensure_future(d.terminal_input("s1", "hello"))
-    await asyncio.sleep(0.02)
+    for _ in range(500):
+        if writes:
+            break
+        await asyncio.sleep(0.01)
     assert d.terminal_stream_input("h1", b"x") == (True, "")
     assert d.terminal_stream_input("h1", b"y") == (True, "")
     assert writes == ["hello"]

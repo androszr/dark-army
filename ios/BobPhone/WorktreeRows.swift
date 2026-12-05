@@ -140,4 +140,40 @@ enum WorktreeRows {
             return id + ":" + card.column + ":" + card.mergeState + ":" + card.mergeLine
         }.joined(separator: "|")
     }
+
+    // MARK: the desk (tick all, status words, delete all)
+
+    /// `""` is every status word; otherwise the row's own word must match.
+    static func wordMatches(word: String, active: String) -> Bool {
+        active.isEmpty || word == active
+    }
+
+    /// "Tick all mergeable": the first `maximum` of the mergeable ids in the
+    /// list's order, and whether the cap stopped the tick.
+    static func tickAll(mergeable: [String]) -> (ids: [String], capped: Bool) {
+        (Array(mergeable.prefix(maximum)), mergeable.count > maximum)
+    }
+
+    /// The visible line when the cap stopped a tick; nil when it did not.
+    static func capLine(mergeable: Int) -> String? {
+        guard mergeable > maximum else { return nil }
+        return "Ticked \(maximum) of \(mergeable) mergeable: \(maximum) is the most at once. "
+            + "Merge these, then tick the rest."
+    }
+
+    /// DELETE ALL's words, and the confirming question once armed.
+    static func deleteAllVerb(count: Int, armed: Bool) -> String {
+        armed ? "Delete \(count) leftover \(count == 1 ? "folder" : "folders")?"
+              : "DELETE ALL \(count)"
+    }
+
+    /// What the serial loop says when it ends: all gone, or where it stopped
+    /// and the daemon's own refusal.
+    static func deleteAllReport(deleted: Int, total: Int, refusal: String?) -> String {
+        guard let refusal else {
+            return "Deleted \(deleted) leftover \(deleted == 1 ? "folder" : "folders")."
+        }
+        let why = refusal.isEmpty ? "the Mac refused" : refusal
+        return "Deleted \(deleted) of \(total), then stopped: \(why)"
+    }
 }

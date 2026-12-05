@@ -266,4 +266,87 @@ final class ScoutReportsTests: XCTestCase {
         XCTAssertEqual(ReportsLoad.applyHits(requested: "box", current: "box",
                                              fetched: answered)?.detail, "")
     }
+
+    // MARK: pages-usability (R2, R3, R4, R5, R6) — shared rules
+
+    private func usabilityRow(_ path: String, at: Double, rec: String = "",
+                              confidence: String = "", checked: Bool? = nil) -> ScoutReportRow {
+        var r = ScoutReportRow()
+        r.path = path
+        r.writtenAt = at
+        r.recommendation = rec
+        r.confidence = confidence
+        r.checked = checked
+        return r
+    }
+
+    func testBadgesDrawOnlyWhatIsPresent() {
+        XCTAssertEqual(ScoutReportBadges.items(usabilityRow("/a", at: 1)), [])
+        XCTAssertEqual(ScoutReportBadges.items(
+            usabilityRow("/a", at: 1, confidence: "high", checked: true)),
+            ["confidence high", "✓ checked"])
+        XCTAssertEqual(ScoutReportBadges.items(usabilityRow("/a", at: 1, checked: false)),
+                       ["✗ unchecked"])
+        XCTAssertEqual(ScoutReportBadges.spoken(
+            usabilityRow("/a", at: 1, confidence: "low", checked: false)),
+            "confidence low, failed its shape check")
+    }
+
+    func testSortTable() {
+        let rows = [usabilityRow("/a", at: 10, rec: "do-not-build"),
+                    usabilityRow("/b", at: 30, rec: "build"),
+                    usabilityRow("/c", at: 20, rec: "build"),
+                    usabilityRow("/d", at: 5, rec: "odd")]
+        func paths(_ s: ScoutReportSort) -> String {
+            s.sorted(rows).map { String($0.path.dropFirst()) }.joined()
+        }
+        XCTAssertEqual(paths(.newest), "bcad")
+        XCTAssertEqual(paths(.oldest), "dacb")
+        XCTAssertEqual(paths(.verdict), "bcad")
+        XCTAssertEqual(ScoutReportSort.named("nonsense"), .newest)
+    }
+
+    func testVerdictFilterOptionsFollowTheOrderAndNeverInvent() {
+        let rows = [usabilityRow("/a", at: 1, rec: "do-not-build"),
+                    usabilityRow("/b", at: 2, rec: "zzz"),
+                    usabilityRow("/c", at: 3, rec: "build"),
+                    usabilityRow("/d", at: 4)]
+        XCTAssertEqual(ScoutVerdictFilter.options(rows), ["build", "do-not-build", "zzz"])
+        XCTAssertTrue(ScoutVerdictFilter.matches(rows[3], token: ""))
+        XCTAssertFalse(ScoutVerdictFilter.matches(rows[3], token: "build"))
+        XCTAssertTrue(ScoutVerdictFilter.matches(rows[2], token: "build"))
+    }
+
+    func testFollowUpBecomesATitleAndNotes() {
+        let line = "Cache the poll — it is most of the bill"
+        XCTAssertEqual(ScoutFollowUp.title(line), "Cache the poll")
+        XCTAssertEqual(ScoutFollowUp.summary(line), "it is most of the bill")
+        XCTAssertEqual(ScoutFollowUp.notes(line: line, path: "/r/report.md"),
+                       "it is most of the bill\n\nFrom the scout report: /r/report.md")
+        XCTAssertEqual(ScoutFollowUp.notes(line: "Just a title", path: "/r/report.md"),
+                       "From the scout report: /r/report.md")
+        XCTAssertEqual(ScoutFollowUp.title(String(repeating: "x", count: 300)).count, 200)
+    }
+
+    func testFollowUpNeedsTwoPressesOnTheSameLine() {
+        var step = ScoutFollowUp.press(armed: nil, line: "A")
+        XCTAssertEqual(step.armed, "A"); XCTAssertFalse(step.confirmed)
+        step = ScoutFollowUp.press(armed: "A", line: "B")
+        XCTAssertEqual(step.armed, "B"); XCTAssertFalse(step.confirmed)
+        step = ScoutFollowUp.press(armed: "B", line: "B")
+        XCTAssertNil(step.armed); XCTAssertTrue(step.confirmed)
+    }
+
+    func testListNavClampsAndStartsAtTheEnds() {
+        XCTAssertNil(ScoutReportListNav.next(index: nil, count: 0, step: 1))
+        XCTAssertEqual(ScoutReportListNav.next(index: nil, count: 3, step: 1), 0)
+        XCTAssertEqual(ScoutReportListNav.next(index: nil, count: 3, step: -1), 2)
+        XCTAssertEqual(ScoutReportListNav.next(index: 2, count: 3, step: 1), 2)
+        XCTAssertEqual(ScoutReportListNav.next(index: 0, count: 3, step: -1), 0)
+        XCTAssertEqual(ScoutReportListNav.next(index: 1, count: 3, step: 1), 2)
+        let rows = [usabilityRow("/a", at: 1), usabilityRow("/b", at: 2)]
+        XCTAssertEqual(ScoutReportListNav.path(at: 1, in: rows), "/b")
+        XCTAssertNil(ScoutReportListNav.path(at: 5, in: rows))
+        XCTAssertNil(ScoutReportListNav.path(at: nil, in: rows))
+    }
 }

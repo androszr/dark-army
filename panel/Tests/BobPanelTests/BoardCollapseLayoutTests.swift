@@ -29,15 +29,36 @@ final class BoardCollapseLayoutTests: XCTestCase {
         window.contentView = host
         defer { window.close() }
         window.orderFront(nil)
-        func settle() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-            host.layoutSubtreeIfNeeded()
-        }
         func scrollView(in view: NSView) -> NSScrollView? {
             if let scroll = view as? NSScrollView { return scroll }
             return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
         }
-        settle()
+        // A fixed pause was enough alone and too short inside the full suite,
+        // where the machine is busy; "held still for three turns" was not
+        // enough either, because a loaded run can hold still at the *old*
+        // layout before the fold lands. Wait until the expected layout holds
+        // (when one is named) and the document has held still, at most 10 s.
+        func settle(until expected: ((NSScrollView, NSView) -> Bool)? = nil) {
+            var last: (CGFloat, CGFloat)? = nil
+            var still = 0
+            let deadline = Date().addingTimeInterval(10)
+            repeat {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                host.layoutSubtreeIfNeeded()
+                guard let scroll = scrollView(in: host), let doc = scroll.documentView else { continue }
+                let now = (doc.frame.height, scroll.contentView.bounds.minY)
+                if let last, last == now { still += 1 } else { still = 0 }
+                last = now
+                if still >= 3, expected?(scroll, doc) ?? true { return }
+            } while Date() < deadline
+        }
+        let fits: (NSScrollView, NSView) -> Bool = { s, d in
+            d.frame.height > 100 && d.frame.height <= s.contentView.bounds.height + 1
+        }
+        let overflows: (NSScrollView, NSView) -> Bool = { s, d in
+            d.frame.height > s.contentView.bounds.height
+        }
+        settle(until: overflows)
         if let capturePath = ProcessInfo.processInfo.environment["SIGNAL_BOARD_CAPTURE"] {
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -51,12 +72,12 @@ final class BoardCollapseLayoutTests: XCTestCase {
         scroll.reflectScrolledClipView(scroll.contentView)
         settle()
         state.rowFlips = ["prep", "backlog", "done"]
-        settle()
+        settle(until: fits)
         XCTAssertGreaterThan(document.frame.height, 100)
         XCTAssertLessThanOrEqual(document.frame.height, scroll.contentView.bounds.height + 1)
         XCTAssertLessThan(scroll.contentView.bounds.minY, document.frame.maxY)
         state.rowFlips = ["prep", "backlog", "in_progress"]
-        settle()
+        settle(until: { s, d in fits(s, d) && abs(s.contentView.bounds.minY) <= 1 })
         XCTAssertGreaterThan(document.frame.height, 100)
         XCTAssertLessThanOrEqual(document.frame.height, scroll.contentView.bounds.height + 1,
                                 "Four folded headings must fit, without stale offscreen tile space")
@@ -66,18 +87,18 @@ final class BoardCollapseLayoutTests: XCTestCase {
         // This must invalidate layout too, without changing the saved flips.
         let flips = state.rowFlips
         state.query = "Layout card"
-        settle()
+        settle(until: overflows)
         XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))
         scroll.reflectScrolledClipView(scroll.contentView)
         settle()
         state.query = ""
-        settle()
+        settle(until: { s, d in fits(s, d) && abs(s.contentView.bounds.minY) <= 1 })
         XCTAssertEqual(state.rowFlips, flips)
         XCTAssertLessThanOrEqual(document.frame.height, scroll.contentView.bounds.height + 1)
         XCTAssertEqual(scroll.contentView.bounds.minY, 0, accuracy: 1)
         state.rowFlips = []
-        settle()
+        settle(until: overflows)
         XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
     }
 }

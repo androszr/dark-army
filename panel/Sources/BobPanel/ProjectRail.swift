@@ -175,11 +175,23 @@ enum ProjectRailRules {
 /// The rail itself. Fixed width, scrolls when the list outgrows the window.
 struct ProjectRail: View {
     @ObservedObject var client: DaemonClient
-    @ObservedObject var board: BoardState
+    /// Not observed whole: the rail reads the project choice only, through
+    /// `BoardPanelMirror`; its presses call `board` directly.
+    let board: BoardState
+    @ObservedObject private var boardMirror: BoardPanelMirror
     /// Mission Control's terminals fill the window: its tile is lit.
     var missionShown = false
     /// The **Mission Control** tile at the rail's foot was pressed.
     var onMission: () -> Void = {}
+
+    init(client: DaemonClient, board: BoardState, missionShown: Bool = false,
+         onMission: @escaping () -> Void = {}) {
+        self.client = client
+        self.board = board
+        _boardMirror = ObservedObject(wrappedValue: board.panelMirror)
+        self.missionShown = missionShown
+        self.onMission = onMission
+    }
     @State private var pickerOpen = false
 
     static let width: CGFloat = 58
@@ -190,7 +202,7 @@ struct ProjectRail: View {
             onBoard: snap.board.projects,
             waiting: snap.agents.waiting.map(\.project),
             working: snap.agents.running.map(\.project),
-            selected: board.projectFilter)
+            selected: boardMirror.projectFilter)
     }
 
     var body: some View {
@@ -199,7 +211,7 @@ struct ProjectRail: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 10) {
                     allTile(lit: ProjectRailRules.allLit(
-                        selected: board.projectFilter,
+                        selected: boardMirror.projectFilter,
                         names: client.snapshot.board.openProjectNames))
                     Rectangle().fill(Theme.rule).frame(width: 28, height: 1)
                     ForEach(tiles) { tile in

@@ -118,6 +118,7 @@ struct ReviewRunView: View {
             Text("Findings — tick the ones to fix")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
+            if editable { gradeButtons(run) }
             ForEach(run.findings) { finding in
                 let on = shown.contains(finding.index)
                 let line = ReviewRules.findingLine(grade: finding.grade, line: finding.line)
@@ -131,7 +132,8 @@ struct ReviewRunView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(line)
-                                .font(Theme.mono(13, weight: .medium))
+                                .font(Theme.mono(16, weight: .medium))
+                                .foregroundStyle(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if !finding.where.isEmpty {
                                 Text(finding.where)
@@ -162,14 +164,47 @@ struct ReviewRunView: View {
         }
     }
 
+    /// V2: "All BLOCK", "All FIX" and "None" above the checklist; only the
+    /// grades the findings hold are offered, and only findings tick.
+    private func gradeButtons(_ run: ReviewRun) -> some View {
+        let held = ReviewRules.gradeChoices(run.findings.map(\.grade))
+        let rows = run.findings.map { (index: $0.index, grade: $0.grade) }
+        return AdaptiveStack(stacked: false, spacing: 8) {
+            ForEach(held, id: \.self) { grade in
+                DecryptButton(action: {
+                    // Adds: All BLOCK then All FIX ticks both; only None clears.
+                    picks.formUnion(ReviewRules.gradePicks(rows, grade: grade))
+                    arm.disarm()
+                }) {
+                    Text("All \(grade)")
+                        .font(Theme.mono(13))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel("Tick every \(grade) finding")
+            }
+            DecryptButton(action: {
+                picks = ReviewRules.gradePicks(rows, grade: "")
+                arm.disarm()
+            }) {
+                Text("None")
+                    .font(Theme.mono(13))
+                    .frame(minHeight: 44)
+            }
+            .accessibilityLabel("Untick every finding")
+            Spacer(minLength: 0)
+        }
+    }
+
     private func proceed(_ run: ReviewRun) -> some View {
         let armed = arm.reviewContinue == run.id
         return VStack(alignment: .leading, spacing: 4) {
             DecryptButton(action: { proceedPressed(run) }) {
                 Text(client.queueMark(for: continueScope)
-                     ?? (armed ? "Really continue?" : "Continue"))
+                     ?? (armed ? ReviewRules.continueConfirmLabel(fixCount: picks.count)
+                         : ReviewRules.continueLabel(fixCount: picks.count)))
                     .font(Theme.mono(13))
-                    .foregroundStyle(armed ? Theme.alarm : Theme.phosphor)
+                    .foregroundStyle(armed ? Theme.phosphorBright : Theme.phosphor)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 44)
             }
             .accessibilityLabel(armed

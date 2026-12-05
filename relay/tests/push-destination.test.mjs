@@ -393,3 +393,14 @@ test('choices out of shape, or beside another act, is 400 bad act and nothing is
   }
   const h=harness(); assert.equal((await h.run({act:'question'})).statusCode,400);
 });
+
+// --- the route: which page a tap opens ---------------------------------------------
+
+test('a listed route rides; an unlisted one is omitted, never a 400', async () => {
+  const h = harness();
+  for (const route of ['scouting', 'worktrees', '../etc', 'https://evil.example', 'settings', 7]) {
+    assert.equal((await h.run({kind: 'finished', route})).statusCode, 200);
+  }
+  assert.deepEqual(h.sent.map(s => s.body.route), ['scouting', 'worktrees', undefined, undefined, undefined, undefined]);
+  for (const s of h.sent.slice(2)) assert.deepEqual(Object.keys(s.body), ['aps']);
+});

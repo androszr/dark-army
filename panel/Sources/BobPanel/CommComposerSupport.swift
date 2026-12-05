@@ -279,6 +279,9 @@ struct CommFollowsBottom: ViewModifier {
 /// Reduce Motion, where only the words and the clock move.
 struct CommWorkingRow: View {
     let name: String
+    /// Gate the redraw on panel visibility: `TimelineView` does not stop
+    /// because the window is ordered out (`client.visible`).
+    var ticking: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var since = Date()
 
@@ -287,10 +290,10 @@ struct CommWorkingRow: View {
     static let verbs = ["working", "thinking", "decrypting", "tracing", "compiling", "reading the board"]
 
     var body: some View {
-        TimelineView(.periodic(from: since, by: 1.0 / 12)) { context in
+        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
             let t = context.date.timeIntervalSince(since)
             HStack(spacing: 10) {
-                rain(t)
+                Self.rain(t, reduced: reduceMotion)
                 // The word's room is always word + "...": the dots fill it
                 // in place, so the clock beside it never moves as they count.
                 Text("\(Self.verb(at: t))...")
@@ -315,7 +318,9 @@ struct CommWorkingRow: View {
         .onAppear { since = Date() }
     }
 
-    private func rain(_ t: Double) -> some View {
+    /// The glyph strip, shared with `CommHelperRow`: `scale` shrinks it
+    /// for a helper's line.
+    static func rain(_ t: Double, reduced reduceMotion: Bool, scale: CGFloat = 1) -> some View {
         Canvas { ctx, size in
             let cw = size.width / CGFloat(Self.columns)
             let ch = size.height / CGFloat(Self.rows)
@@ -338,7 +343,7 @@ struct CommWorkingRow: View {
                 }
             }
         }
-        .frame(width: 44, height: 22)
+        .frame(width: 44 * scale, height: 22 * scale)
         .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.35)))
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .shadow(color: CommChatLook.cyber.opacity(0.35), radius: 4)
@@ -351,5 +356,74 @@ struct CommWorkingRow: View {
     static func clock(_ t: Double) -> String {
         let s = Int(t)
         return s < 60 ? "\(s)s" : "\(s / 60)m \(String(format: "%02d", s % 60))s"
+    }
+}
+
+/// One live subagent as its own working line under the chat (5 Dec 2026):
+/// the working row's glyph rain at a smaller size, the helper's trade and
+/// piece of work (`CommChat.helperLine`) and the seconds since the chat
+/// first saw it. A click opens its facts (`CommChat.helperFacts`) beneath;
+/// a nested helper is indented by its depth.
+struct CommHelperRow: View {
+    let helper: CommChat.Helper
+    @Binding var open: Bool
+    /// As `CommWorkingRow.ticking`: paused while the panel is hidden.
+    var ticking: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var since = Date()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { open.toggle() } label: {
+                TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
+                    let t = context.date.timeIntervalSince(since)
+                    HStack(spacing: 8) {
+                        CommWorkingRow.rain(t, reduced: reduceMotion, scale: 0.7)
+                        Text(CommChat.helperLine(helper))
+                            .font(Theme.mono(11))
+                            .foregroundStyle(CommChatLook.cyber.opacity(0.85))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(CommWorkingRow.clock(t))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.faint)
+                            .monospacedDigit()
+                        Text(open ? "▾" : "▸")
+                            .font(Theme.mono(9))
+                            .foregroundStyle(Theme.faint)
+                    }
+                    .contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Helper \(CommChat.helperLine(helper)) is working. "
+                                + "\(open ? "Hide" : "Show") its details.")
+            if open {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(CommChat.helperFacts(helper).enumerated()), id: \.offset) { _, fact in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(fact.first ?? "")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.faint)
+                                .frame(width: 78, alignment: .leading)
+                            Text(fact.last ?? "")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.dim)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.hair, lineWidth: 1))
+                .padding(.leading, 18)
+            }
+        }
+        .padding(.leading, CGFloat(min(helper.depth, 3)) * 16)
+        .onAppear { since = Date() }
     }
 }

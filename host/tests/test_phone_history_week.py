@@ -87,7 +87,8 @@ def test_the_screen_keeps_the_phone_rules():
     assert re.search(r"Theme\.(amber|alarm|attention|danger)", view) is None
     assert 'AgentChatterView(.line, wait: .refreshing, seed: "history"' in view
     assert ".task { await load() }" in view
-    assert ".refreshable { await load() }" in view
+    # A pull re-reads the week, with the talking line shown while it does.
+    assert re.search(r"\.refreshable \{\s*pulling = true\s*await load\(\)\s*pulling = false\s*\}", view)
     assert "LedgerWeek.picture(" in view
     assert ".pressure()" in view
 

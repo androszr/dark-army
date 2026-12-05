@@ -535,3 +535,56 @@ def test_comm_is_the_mission_control_group_in_the_terminals_view():
     terminals = terminals[:terminals.index("{ sid in")]
     assert "MissionTerminalColumn(" in terminals
     assert "missionShown: $terminalsMission" in terminals
+
+
+def test_reports_list_walks_by_keyboard_inside_the_page():
+    """5 Dec 2026, R4 (`plans/2026-12-05-pages-usability.md`): with the
+    Reports list on screen, ↑/↓ move the list's highlight and Return or Space
+    opens it; the keys never fall through to the fleet rail behind the page.
+    The walk itself (`ScoutReportListNav`) is unit-tested in
+    `ScoutReportsTests`."""
+    view = _code(_read(PANEL_VIEW))
+    assert "if !walkReports(step: -1) { move2D(dx: 0, dy: -1) }" in view
+    assert "if !walkReports(step: 1) { move2D(dx: 0, dy: 1) }" in view
+    walk = view[view.index("private func walkReports(step: Int) -> Bool {"):]
+    walk = walk[:walk.index("\n    }\n")]
+    assert "guard page == .reports, openReportPath.isEmpty" in walk
+    assert "ScoutReportListNav.next(" in walk
+    opener = view[view.index("private func openHighlightedReport() -> Bool {"):]
+    opener = opener[:opener.index("\n    }\n")]
+    assert "ScoutReportListNav.path(at: reports.highlight, in: shownReports)" in opener
+    # On the list the key is always taken, highlight or not.
+    assert opener.rstrip().endswith("return true")
+    for case in ("case .open:", "case .jump:"):
+        arm = view[view.index(case):]
+        assert arm.split("\n")[1].strip() == "if openHighlightedReport() { break }"
+    # The pane draws what PanelView moves, and a new list drops it.
+    # The highlight lives on `ReportsPageState` (observed by the pane alone,
+    # panel-redraw-speed item 1); the pane draws it and a new list drops it.
+    pane_src = _code(_read(PANEL_VIEW.parent / "ScoutReportsPane.swift"))
+    assert "private var highlight: Int? { page.highlight }" in pane_src
+    assert "page.highlight = nil" in pane_src
+    assert "reports.highlight = nil" in view
+    shown = view[view.index("private var shownReports: [ScoutReportRow] {"):]
+    assert "reports.shown(sortRaw:" in shown[:300]
+
+
+def test_reports_column_header_and_open_card_are_wired():
+    """R1 and X1: the reader's Open card reaches the card window, and the
+    column's freshness line reads the pane's own read state."""
+    view = _code(_read(PANEL_VIEW))
+    pane = view[view.index("ScoutReportsPane(client: client"):]
+    pane = pane[:pane.index("loadKey: reportsLoadKey")]
+    assert "page: reports" in pane
+    pane = view[view.index("ScoutReportsPane(client: client"):]
+    pane = pane[:pane.index(".onChange(of: openReportPath)")]
+    assert "board.openEditor(card, client: client)" in pane
+    # The read state rides `ReportsPageState`: the pane writes it, the rail
+    # draws it, and neither redraws the window.
+    pane_src = _read(PANEL_VIEW.parent / "ScoutReportsPane.swift")
+    assert "page.listLoading = busy" in pane_src and "page.readAt = at" in pane_src
+    rail_src = _read(PANEL_VIEW.parent / "ScoutReportsRail.swift")
+    assert "readAt: page.readAt, loading: page.listLoading" in rail_src
+    rail = view[view.index("ScoutReportsRail(page: reports"):]
+    rail = rail[:rail.index("onBoard: leaveReports)")]
+    assert "onRefresh: { reportsReload += 1 }" in rail

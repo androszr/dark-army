@@ -177,7 +177,29 @@ extension DaemonClient {
         defer { if historyFetching == key { historyFetching = nil } }
         historyRange = range
         historyRoot = root
-        historyLoad = .loading
+        // A report already read for this range and project shows at once;
+        // the read below replaces it when it lands, and a failure keeps it.
+        // Held reports age out (`HistoryHold`): ten minutes, and a `today`
+        // never into another local day.
+        historyHeld.removeAll {
+            let own = $0.key.split(separator: "\u{1}", omittingEmptySubsequences: false)
+            return !HistoryHold.usable(range: own.first.map(String.init) ?? "",
+                                       heldAt: $0.at)
+        }
+        let held = historyHeld.last { $0.key == key }?.report
+        historyRefreshFailed = false
+        if let held {
+            historyStamp &+= 1
+            historyLoad = .loaded(held)
+            historyRefreshing = true
+            // Stale until the read below lands.
+            historyStale = true
+            historyLoadedAt = historyHeld.last { $0.key == key }?.at
+        } else {
+            historyLoad = .loading
+            historyStale = false
+        }
+        defer { if historyRange == range, historyRoot == root { historyRefreshing = false } }
         // The project rides the query. Percent-encoded because a path may
         // carry a space, and an unescaped one would make the whole query
         // unparseable rather than merely wrong.
@@ -194,6 +216,13 @@ extension DaemonClient {
         // a question nobody is asking any more is dropped, never published.
         func publish(_ state: HistoryLoad) {
             guard historyRange == range, historyRoot == root else { return }
+            // A failed refresh of a held report keeps the report on screen.
+            if case .failed = state, held != nil {
+                let flags = HistoryHold.flags(after: Task.isCancelled ? .cancelled : .failed)
+                historyStale = flags.stale
+                historyRefreshFailed = flags.failed
+                return
+            }
             historyStamp &+= 1
             historyLoad = state
         }
@@ -214,6 +243,20 @@ extension DaemonClient {
             publish(.failed("No history database yet — it fills as sessions run."))
             return
         }
+        historyHeld.removeAll { $0.key == key }
+        historyHeld.append((key: key, report: report, at: Date()))
+        if historyHeld.count > Self.historyHeldLimit {
+            historyHeld.removeFirst(historyHeld.count - Self.historyHeldLimit)
+        }
+        if historyRange == range, historyRoot == root {
+            let flags = HistoryHold.flags(after: .landed)
+            historyStale = flags.stale
+            historyRefreshFailed = flags.failed
+            historyLoadedAt = Date()
+        }
         publish(.loaded(report))
     }
+
+    /// How many reports `historyHeld` keeps.
+    static let historyHeldLimit = 6
 }

@@ -170,6 +170,17 @@ The Mac's rail and pane are `ReviewRail` and `ReviewPane`; the phone's are
 presses; End is armed then confirmed. The terminal is drawn only on its own
 screen so one pane states `panel_terminal` for that session at a time.
 
+**Usability (5 Dec 2026, `plans/2026-12-05-pages-usability.md`, V1-V5).** Run
+rows say when, the verdict and the findings count (`ReviewRules.runSummary`);
+Clear finished hides finished runs as view state only (no verb). The checklist
+has All BLOCK / All FIX / None (`gradePicks`, tickable findings only). Start's
+disabled reason is `startDisabledReason`, in words, on both clients. Continue
+reads `continueLabel` ("Continue with N fixes", "Finish without fixes" at
+zero) and its confirm is neutral, never End's red. The Mac column opens with
+`PageColumnHeader` (‹ Board); the Mac terminal folds to a bar inside
+`ReviewPane` (remembered for the panel session); the phone lists runs above
+the form (folded behind "New review") and opens the terminal as its full-screen cover.
+
 ## The picks state buzzes the phone
 
 A run entering `picks` raises one `picks`-kind buzz on the phone and is the

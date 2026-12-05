@@ -81,13 +81,13 @@ struct CodexReviewOutput: View {
                 ForEach(Array(review.findings.enumerated()), id: \.offset) { _, finding in
                     VStack(alignment: .leading, spacing: 5) {
                         Text(finding.title).font(Theme.mono(12, weight: .semibold))
-                        MarkdownText(source: finding.explanation, base: 11, mono: true)
+                        MarkdownText(source: finding.explanation, base: 11, mono: true).equatable()
                         if !finding.location.isEmpty { Text(finding.location).foregroundStyle(Theme.faint) }
                     }
                     Rectangle().fill(Theme.hair).frame(height: 1)
                 }
                 Text(review.conclusion).font(Theme.mono(12, weight: .semibold))
-                MarkdownText(source: review.explanation, base: 11, mono: true)
+                MarkdownText(source: review.explanation, base: 11, mono: true).equatable()
                 DisclosureGroup("Raw review") { Text(source) }
             case .raw(let raw): Text(raw)
             case .prose(let prose): MarkdownText(source: prose, base: 11, mono: true).equatable()

@@ -61,6 +61,7 @@ from . import plan_index
 from . import run_figures as run_figures_mod
 from . import run_health
 from . import scout_index
+from . import route_push
 from . import scout_report
 from . import session_io
 from . import subprocess_env
@@ -3655,6 +3656,7 @@ class BoardVerbsMixin:
             recommendation=header.get("recommendation", ""))
         if attached is not None:
             await self._publish_board()
+            route_push.send(self, "scouting")
         return attached, detail
 
     async def _handle_board_attach_report_request(self, msg: dict) -> dict:
@@ -13193,6 +13195,7 @@ class BoardVerbsMixin:
                 await self._merge_abandon(
                     cid, path, branch, "conflict",
                     merges.conflict_note(trunk, files))
+                route_push.send(self, "worktrees")
             else:
                 await self._merge_abandon(
                     cid, path, branch, "blocked",

@@ -160,6 +160,8 @@ struct FleetView: View {
     }
 
     var body: some View {
+        // The rows and every fold of them, once per body.
+        let fold = makeFold()
         List {
             if client.refreshing {
                 AgentChatterView(.line, wait: .refreshing, seed: "refresh",
@@ -192,7 +194,7 @@ struct FleetView: View {
             // or a stale choice with no projects listed would leave no route
             // back to every agent.
             if !projects.isEmpty || !activeProject.isEmpty {
-                projectStrip
+                projectStrip(fold)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
@@ -220,27 +222,27 @@ struct FleetView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
-            if liveRows.isEmpty && noRowsLine != nil {
-                CommentLine(text: noRowsLine ?? "")
+            if fold.live.isEmpty && fold.noRowsLine != nil {
+                CommentLine(text: fold.noRowsLine ?? "")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
-            ForEach(liveRows) { row in
+            ForEach(fold.live) { row in
                 DecryptButton(action: { sheets.show(.agent(row.agent, row.category)) }) {
                     PhoneProcessRow(agent: row.agent, category: row.category,
                                     cardLine: cardLine(for: row.agent))
                 }
                 .buttonStyle(.plain)
                 .agentRowActions(client: client, agent: row.agent, category: row.category,
-                                 card: snapshot.board.card(forSession: row.agent.sessionId))
+                                 card: client.boardCard(forSession: row.agent.sessionId))
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
             }
-            group("FINISHED", rows: finishedRows)
+            group("FINISHED", rows: fold.finished)
             RecentlySection(client: client)
-            group("DEAD", rows: abandonedRows)
+            group("DEAD", rows: fold.abandoned)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -256,7 +258,7 @@ struct FleetView: View {
 
     /// The agent sheet's title line for this row's session.
     private func cardLine(for agent: Agent) -> String {
-        AgentDetailView.cardLine(card: snapshot.board.card(forSession: agent.sessionId),
+        AgentDetailView.cardLine(card: client.boardCard(forSession: agent.sessionId),
                                  sessionId: agent.sessionId)
     }
 
@@ -274,7 +276,7 @@ struct FleetView: View {
                 }
                 .buttonStyle(.plain)
                 .agentRowActions(client: client, agent: row.agent, category: row.category,
-                                 card: snapshot.board.card(forSession: row.agent.sessionId))
+                                 card: client.boardCard(forSession: row.agent.sessionId))
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
@@ -285,9 +287,9 @@ struct FleetView: View {
     /// The shared strip (`PhoneProjectStrip`, below), fed Fleet's own facts:
     /// live rows per project, and every tab's live marks — the red waiting
     /// count and the working dot (`ProjectChipFacts`).
-    private var projectStrip: some View {
+    private func projectStrip(_ fold: Fold) -> some View {
         PhoneProjectStrip(names: projects, active: activeProject,
-                          total: allLive.count, counts: liveCounts,
+                          total: fold.allLiveCount, counts: fold.liveCounts,
                           live: snapshot.projectChipFacts,
                           noun: (one: "agent", many: "agents"),
                           addable: addable, onShow: onShow, surface: PhoneTab.fleet.rawValue,
@@ -329,49 +331,66 @@ struct FleetView: View {
         }
     }
 
-    /// Live rows before the project filter — the one predicate both the
-    /// list and every chip's count read.
-    private var allLive: [Row] {
-        allRows.filter {
-            $0.category == .waiting || $0.category == .running || $0.category == .sleeping
+    /// Everything the list draws, folded once per body from one pass over the
+    /// rows: the live, finished and dead groups (filtered, searched, sorted),
+    /// the chips' live counts and the empty-list sentence.
+    struct Fold {
+        var live: [Row] = []
+        var finished: [Row] = []
+        var abandoned: [Row] = []
+        /// Live rows before the project filter - what the chips count.
+        var allLiveCount = 0
+        var liveCounts: [String: Int] = [:]
+        var noRowsLine: String?
+    }
+
+    private func makeFold() -> Fold {
+        let all = allRows
+        var allLive: [Row] = []
+        var finished: [Row] = []
+        var abandoned: [Row] = []
+        var counts: [String: Int] = [:]
+        for row in all {
+            switch row.category {
+            case .waiting, .running, .sleeping:
+                allLive.append(row)
+                counts[row.agent.project, default: 0] += 1
+            case .finished: finished.append(row)
+            case .abandoned: abandoned.append(row)
+            }
         }
-    }
-
-    private var liveRows: [Row] {
-        sorted(searched(filtered(allLive)))
-    }
-
-    /// Live rows per project, from `allLive` — never a second walk over the
-    /// buckets. A project in `projects` with no live row reads 0.
-    private var liveCounts: [String: Int] {
-        allLive.reduce(into: [:]) { $0[$1.agent.project, default: 0] += 1 }
-    }
-
-    private var finishedRows: [Row] {
-        sorted(searched(filtered(allRows.filter { $0.category == .finished })))
-    }
-
-    private var abandonedRows: [Row] {
-        sorted(searched(filtered(allRows.filter { $0.category == .abandoned })))
-    }
-
-    /// The sentence for an empty live list: the no-match line only when the
-    /// search left nothing in live, finished and dead together; nothing when
-    /// the match sits in a lower group.
-    private var noRowsLine: String? {
-        guard ListSearch.isSearching(query), !allRows.isEmpty else {
-            return "no agents here"
+        let searching = ListSearch.isSearching(query)
+        var lines: [String: String] = [:]
+        if searching {
+            for row in all { lines[row.agent.sessionId] = cardLine(for: row.agent) }
         }
-        return finishedRows.isEmpty && abandonedRows.isEmpty
-            ? ListSearch.noMatchLine(query: query) : nil
+        func shown(_ rows: [Row]) -> [Row] {
+            sorted(searched(filtered(rows), lines: lines))
+        }
+        var fold = Fold()
+        fold.live = shown(allLive)
+        fold.finished = shown(finished)
+        fold.abandoned = shown(abandoned)
+        fold.allLiveCount = allLive.count
+        fold.liveCounts = counts
+        // The sentence for an empty live list: the no-match line only when
+        // the search left nothing in live, finished and dead together;
+        // nothing when the match sits in a lower group.
+        if !(searching && !all.isEmpty) {
+            fold.noRowsLine = "no agents here"
+        } else {
+            fold.noRowsLine = fold.finished.isEmpty && fold.abandoned.isEmpty
+                ? ListSearch.noMatchLine(query: query) : nil
+        }
+        return fold
     }
 
     /// The search line, over what the row shows: its name, project, card and
     /// the state word (`wait` / `run` / … and the spoken one).
-    private func searched(_ rows: [Row]) -> [Row] {
+    private func searched(_ rows: [Row], lines: [String: String]) -> [Row] {
         ListSearch.filter(rows, query: query) { row in
             [row.agent.nickname, String(row.agent.sessionId.prefix(6)), row.agent.name,
-             row.agent.cardTitle, row.agent.project, cardLine(for: row.agent),
+             row.agent.cardTitle, row.agent.project, lines[row.agent.sessionId] ?? "",
              Self.stateWords(row.category)]
         }
     }

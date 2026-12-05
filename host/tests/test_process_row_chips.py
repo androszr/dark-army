@@ -53,7 +53,7 @@ def test_the_panel_gates_each_chip_on_the_daemons_word():
     view = _read("PanelView.swift")
     body = re.search(r"private func processRow\(_ row: SectionRow\) -> some View \{(.*?)\n    \}",
                      view, re.S).group(1)
-    assert "client.snapshot.board.card(forSession: row.agent.sessionId)" in body
+    assert "sessionCards[row.agent.sessionId]" in body
     assert "onShowCard: bound == nil ? nil" in body
     assert "showCard(session: row.agent.sessionId)" in body
     assert "row.agent.isJumpable" in body

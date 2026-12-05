@@ -22,11 +22,21 @@ enum FleetAge {
     }
 }
 
+/// `CodexReviewOutput` that parses its source only when the source changes:
+/// the detail pane redraws at the daemon's frame cadence, and the review's
+/// JSON decode ran on every one (`plans/2026-12-05-panel-redraw-speed.md`,
+/// item 7). Used with `.equatable()`.
+struct MemoizedCodexOutput: View, Equatable {
+    let source: String
+    var truncated = false
+    var body: some View { CodexReviewOutput(source: source, truncated: truncated) }
+}
+
 /// One line in the htop-style process table. Compact on purpose: the
 /// message, the reply and the wrap-up live in `StdoutPane`, drawn by
 /// `AgentDetailPane` in the board's place for the selected row, never
 /// inside the row or under the table.
-struct ProcessRow: View {
+struct ProcessRow: View, Equatable {
     let agent: Agent
     let category: Category
     var selected: Bool = false
@@ -53,6 +63,17 @@ struct ProcessRow: View {
 
     @State private var cardHover = false
     @State private var jumpHover = false
+
+    /// What a redraw depends on: the data and whether each chip is present.
+    /// The closures are excluded — they capture the same row and the panel's
+    /// own state, and an unchanged row must not redraw for a new closure.
+    static func == (a: ProcessRow, b: ProcessRow) -> Bool {
+        a.agent == b.agent && a.category == b.category && a.selected == b.selected
+            && a.attention == b.attention && a.ticking == b.ticking
+            && a.cardLine == b.cardLine
+            && (a.onShowCard == nil) == (b.onShowCard == nil)
+            && (a.onJump == nil) == (b.onJump == nil)
+    }
 
     static let providerMarkSize: CGFloat = 10
     /// One chip's slot. Both slots are reserved on every row, chip or no
@@ -455,7 +476,7 @@ struct StdoutPane: View {
                 bodyText(layout)
                 ForEach(Array(agent.reviewReports.enumerated()), id: \.offset) { _, report in
                     Text(report.label).font(Theme.mono(12, weight: .semibold))
-                    CodexReviewOutput(source: report.text, truncated: report.truncated)
+                    MemoizedCodexOutput(source: report.text, truncated: report.truncated).equatable()
                 }
                 if agent.reviewReportsOmitted > 0 {
                     Text("\(agent.reviewReportsOmitted) older reviews omitted")
@@ -683,7 +704,7 @@ struct StdoutPane: View {
     }
 
     private func markdown(_ source: String, color: Color) -> some View {
-        CodexReviewOutput(source: source)
+        MemoizedCodexOutput(source: source).equatable()
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
     }

@@ -25,7 +25,13 @@ import UniformTypeIdentifiers
 /// The composer is the same view with `card == nil`. Two code paths for
 /// "describe a piece of work" is how the two drift.
 struct BoardCardSheet: View {
-    @ObservedObject var client: DaemonClient
+    /// Not observed: the sheet redrew on every 2–4 s frame while it watched
+    /// the whole client. It reads the board through `boardFeed` and the few
+    /// other client fields through `feed` (`CardSheetFeed`); every `client`
+    /// read below is a call, never a drawn property.
+    let client: DaemonClient
+    @ObservedObject var boardFeed: BoardFeed
+    @ObservedObject var feed: CardSheetFeed
     @ObservedObject var state: BoardState
     /// The draft, staged files and staging count (`CardEditorState`): a
     /// keystroke publishes this object, not `BoardState`.
@@ -36,8 +42,11 @@ struct BoardCardSheet: View {
     let card: BoardCard?
     let isComposer: Bool
 
-    init(client: DaemonClient, state: BoardState, card: BoardCard?, isComposer: Bool) {
-        _client = ObservedObject(wrappedValue: client)
+    init(client: DaemonClient, state: BoardState, card: BoardCard?, isComposer: Bool,
+         feed: CardSheetFeed) {
+        self.client = client
+        _boardFeed = ObservedObject(wrappedValue: client.boardFeed)
+        _feed = ObservedObject(wrappedValue: feed)
         _state = ObservedObject(wrappedValue: state)
         _editor = ObservedObject(wrappedValue: state.editor)
         self.card = card
@@ -151,7 +160,7 @@ struct BoardCardSheet: View {
     @FocusState private var workflowFocused: Bool
     @FocusState private var messageFocused: Bool
 
-    private var board: Board { client.snapshot.board }
+    private var board: Board { boardFeed.board }
 
     /// The saved-card map uses the main panel's complete reveal path, including
     /// closing an agent detail that would otherwise cover the board.
@@ -261,11 +270,11 @@ struct BoardCardSheet: View {
         .onAppear {
             // New card opens with no first responder. Holding right Command
             // then hits MacWhisper's noActiveTextFieldFound and types nowhere.
-            let s = client.context.settings
+            let s = feed.dictation
             DictationFocus.logGate(
                 whisper: s.macwhisperInstalled,
                 trusted: s.accessibilityTrusted,
-                label: s.dictationShortcutLabel)
+                label: s.shortcutLabel)
             guard isComposer else { return }
             summaryFocused = true
             DispatchQueue.main.async {
@@ -376,7 +385,7 @@ struct BoardCardSheet: View {
             return canRefine(live) || (reach.canStart && nextAction != .start)
                 || (reach.canMarkDone && nextAction != .done)
                 || canPromote(live) || mergeControls(live)
-        case .collaboration: return client.snapshot.collaboration != nil
+        case .collaboration: return feed.hasCollaboration
         case .more: return CardSections.hidden(for: stage).contains { hasContent($0) }
         case .plan: return !live.planPath.isEmpty
         case .report: return live.isScout
@@ -565,9 +574,13 @@ struct BoardCardSheet: View {
     }
 
     private func loadTimeline() async {
-        timeline = nil
-        guard !isComposer, let live else { return }
-        timeline = await client.boardCardReport(live.id)?.timeline
+        guard !isComposer, let live else { timeline = nil; return }
+        let id = live.id
+        // Held answer first (`CardFetchHold`); a failed read keeps it.
+        timeline = client.cardHold.timeline.value(for: id)
+        guard let fresh = await client.boardCardReport(id)?.timeline else { return }
+        client.cardHold.timeline.store(fresh, for: id)
+        if !Task.isCancelled { timeline = fresh }
     }
 
     /// The card's own name and sentence, above every section on a saved
@@ -934,7 +947,7 @@ struct BoardCardSheet: View {
                       + "and the specialists below, all still yours to "
                       + "correct. Or press fill in myself below.",
                       accessory: {
-                    if DictateButton.available(client.context.settings) {
+                    if feed.dictation.available {
                         DictateButton(focus: { ideaFocused = true })
                     }
                 }) {
@@ -1157,7 +1170,7 @@ struct BoardCardSheet: View {
                   "One per line, in the order this card can still run them. "
                   + "This declares the plan; it does not claim anybody ran.",
                   accessory: {
-                if DictateButton.available(client.context.settings) {
+                if feed.dictation.available {
                     DictateButton(focus: { workflowFocused = true })
                 }
             }) {
@@ -1280,7 +1293,7 @@ struct BoardCardSheet: View {
 
     private var titleField: some View {
         field("Title", "One line naming the work.", accessory: {
-            if DictateButton.available(client.context.settings) {
+            if feed.dictation.available {
                 DictateButton(focus: { titleFocused = true })
             }
         }) {
@@ -1298,10 +1311,10 @@ struct BoardCardSheet: View {
         field("In plain words",
               "What this is for, so somebody who will never read the "
               + "instructions can tell what the board is saying."
-              + (DictateButton.available(client.context.settings)
+              + (feed.dictation.available
                  ? " Hold, speak, release — the words land in this box." : ""),
               accessory: {
-            if DictateButton.available(client.context.settings) {
+            if feed.dictation.available {
                 DictateButton(focus: { summaryFocused = true })
             }
         }) {
@@ -1428,7 +1441,7 @@ struct BoardCardSheet: View {
               : "Handed to the assistant verbatim, as one argument. No "
               + "shell sees it.",
               accessory: {
-            if DictateButton.available(client.context.settings) {
+            if feed.dictation.available {
                 DictateButton(focus: { promptFocused = true })
             }
         }) {
@@ -2893,13 +2906,23 @@ struct BoardCardSheet: View {
         // would turn "no record" into a request per open for every card that
         // has never been run.
         guard live.workRecord != nil else { return }
-        if let full = await client.boardCard(live.id)?.workRecordFull {
-            workRecord = full
+        let id = live.id
+        // Held answer first (`CardFetchHold`); a failed read keeps it. It is
+        // keyed on the card *and* the run's stamp: a new run is a new record,
+        // and the last run's is never drawn under this one's headline.
+        let held = CardFetchHold.workRecordKey(id: id, at: live.workRecord?.at)
+        workRecord = client.cardHold.workRecord.value(for: held)
+        if let full = await client.boardCard(id)?.workRecordFull {
+            client.cardHold.workRecord.store(full, for: held)
+            if !Task.isCancelled { workRecord = full }
             return
         }
         // An older per-card reply carried no record; the dedicated route is
         // the fallback rather than a second normal path.
-        workRecord = await client.workRecordReport(live.id)?.record
+        if let fresh = await client.workRecordReport(id)?.record {
+            client.cardHold.workRecord.store(fresh, for: held)
+            if !Task.isCancelled { workRecord = fresh }
+        }
     }
 
     private func openDiff(_ index: Int) {
@@ -2959,7 +2982,7 @@ struct BoardCardSheet: View {
                 // The report is somebody else's words: rendered through the
                 // existing markdown copy with its link-stripping rule intact,
                 // never parsed and never used to decide anything.
-                MarkdownText(source: record.report)
+                MarkdownText(source: record.report).equatable()
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(WorkRecordFormat.summary(record))
@@ -3108,7 +3131,7 @@ struct BoardCardSheet: View {
                             .font(.system(size: 12))
                             .focused($messageFocused)
                             .onSubmit { ask() }
-                        if DictateButton.available(client.context.settings) {
+                        if feed.dictation.available {
                             DictateButton(focus: { messageFocused = true })
                         }
                         Button(askLabel) { ask() }
@@ -3152,7 +3175,7 @@ struct BoardCardSheet: View {
                     // exist yet, so AppKit drops the focus request and the box
                     // opens with no first responder.
                     .onAppear { messageFocused = true }
-                if DictateButton.available(client.context.settings) {
+                if feed.dictation.available {
                     DictateButton(focus: { messageFocused = true })
                 }
                 Button("Send") { sendToTerminal() }
@@ -3242,7 +3265,7 @@ struct BoardCardSheet: View {
     }
 
     private func agent(for sessionId: String) -> (Agent, String)? {
-        client.snapshot.agents.row(session: sessionId)
+        feed.row(session: sessionId)
     }
 
     private func jump(_ row: Agent) {
@@ -3325,8 +3348,13 @@ struct BoardCardSheet: View {
 
     private func loadThread() async {
         guard let live, !isComposer else { return }
-        if let full = await client.boardCard(live.id) {
-            thread = full.messages
+        let id = live.id
+        // Held thread for this card first, so a swap never shows the last
+        // card's messages and a reopen never flashes empty.
+        thread = client.cardHold.thread.value(for: id) ?? []
+        if let full = await client.boardCard(id) {
+            client.cardHold.thread.store(full.messages, for: id)
+            if !Task.isCancelled { thread = full.messages }
         }
     }
 
@@ -3334,9 +3362,14 @@ struct BoardCardSheet: View {
         runReport = nil
         runFetchFailed = false
         guard !isComposer, let sid = live?.sessionId, !sid.isEmpty else { return }
+        // Held answer first (`CardFetchHold`); a failed read keeps it and
+        // says nothing was lost.
+        let held = client.cardHold.runRecord.value(for: sid)
+        runReport = held
         if let report = await client.sessionRecord(sid) {
-            runReport = report
-        } else {
+            client.cardHold.runRecord.store(report, for: sid)
+            if !Task.isCancelled { runReport = report }
+        } else if held == nil {
             runFetchFailed = true
         }
     }

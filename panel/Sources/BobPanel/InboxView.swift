@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The numbers and the one ink decision behind the inbox's drawing.
@@ -34,7 +35,10 @@ enum InboxLayout {
 /// moves, closes or deletes anything.
 struct InboxView: View {
     @ObservedObject var client: DaemonClient
-    @ObservedObject var board: BoardState
+    /// Not observed whole: the view reads the refusal words only, through
+    /// `BoardPanelMirror`.
+    let board: BoardState
+    @ObservedObject private var boardMirror: BoardPanelMirror
     let groups: [InboxGroup]
     let onOpen: (InboxItem) -> Void
     /// The face of the agent an entry is about, resolved by the caller
@@ -42,6 +46,17 @@ struct InboxView: View {
     /// reason: this view joins nothing, and an entry whose session the fleet
     /// has forgotten draws an empty slot rather than a stranger.
     var faceFor: (InboxItem) -> (character: String, state: Cast.State)? = { _ in nil }
+
+    init(client: DaemonClient, board: BoardState, groups: [InboxGroup],
+         onOpen: @escaping (InboxItem) -> Void,
+         faceFor: @escaping (InboxItem) -> (character: String, state: Cast.State)? = { _ in nil }) {
+        self.client = client
+        self.board = board
+        _boardMirror = ObservedObject(wrappedValue: board.panelMirror)
+        self.groups = groups
+        self.onOpen = onOpen
+        self.faceFor = faceFor
+    }
 
     /// The one Dismiss-all press, armed then confirmed. A bulk hide is
     /// still a removal of what the panel was opened to read.
@@ -165,7 +180,10 @@ struct InboxView: View {
     /// the row shows; hidden or undated, it is drawn once from the moment.
     @ViewBuilder
     private func row(_ item: InboxItem) -> some View {
-        if item.since > 0, client.visible {
+        if item.since > 0, client.visible, Self.voiceOverOn {
+            // VoiceOver reads the entry's spoken age, so only then does the
+            // whole entry ride the second hand; otherwise just the drawn age
+            // ticks (`waitedText`) and the rest of the entry is drawn once.
             TimelineView(Clocks.SecondHand()) { context in
                 entry(item, now: context.date.timeIntervalSince1970)
             }
@@ -257,7 +275,22 @@ struct InboxView: View {
     /// (`12s` / `5m` / `1h`), at the moment `row` hands it. Undated draws
     /// nothing at all — a dash would read as "no time", and the honest
     /// statement is silence.
+    @ViewBuilder
     private func waitedText(_ item: InboxItem, now: TimeInterval) -> some View {
+        if client.visible, !Self.voiceOverOn {
+            TimelineView(Clocks.SecondHand()) { context in
+                waitedLabel(item, now: context.date.timeIntervalSince1970)
+            }
+        } else {
+            waitedLabel(item, now: now)
+        }
+    }
+
+    /// Read at each draw: the answer changes only when the person flips
+    /// VoiceOver, and the next draw picks it up.
+    private static var voiceOverOn: Bool { NSWorkspace.shared.isVoiceOverEnabled }
+
+    private func waitedLabel(_ item: InboxItem, now: TimeInterval) -> some View {
         Text(FleetAge.text(startedAt: item.since, now: now))
             .font(Theme.mono(10).monospacedDigit())
             .foregroundStyle(Theme.faint)
@@ -289,7 +322,7 @@ struct InboxView: View {
     }
 
     private func refusal(_ item: InboxItem) -> String {
-        board.refusals[refusalSlot(item)] ?? ""
+        boardMirror.refusals[refusalSlot(item)] ?? ""
     }
 
     /// Cards keep the store id; session rows use the target key so a 409

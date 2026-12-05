@@ -152,7 +152,7 @@ def test_the_plan_is_drawn_with_the_shared_renderer():
     # The plan is split at the template's `## Technical detail` heading
     # (`PlanSplit`, pinned by `test_phone_plan_fold.py`); both halves still
     # go through the shared renderer, never a phone-only one.
-    assert "PlanSplit.split(plan.text)" in detail
+    assert "PlanSplitMemo.split(plan.text)" in detail
     assert "MarkdownText(source: split.summary" in detail
     assert "MarkdownText(source: detail" in detail
 
@@ -227,9 +227,10 @@ def test_both_stores_are_dropped_on_an_unpair():
     plus the conversation cache."""
     client = _text("Client.swift")
     start = client.index("private func forgetPairing()")
-    body = client[start:start + 1300]
+    body = client[start:start + 1500]
     assert "cardCache.forget()" in body
     assert "conversationCache.forget()" in body
+    assert "readMemo.forget()" in body
     assert "receipts.forget()" in body
     assert "heldPicture.forget()" in body
     assert "notificationLog.forget()" in body

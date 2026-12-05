@@ -28,11 +28,16 @@ struct ScoutReportsView: View {
     /// The path of the report pushed onto this tab's stack.
     @State private var openedPath: String?
     @FocusState private var searchFocused: Bool
+    /// The chips' choices (R5): a project and a recommendation, "" for all.
+    @State private var projectChoice = ""
+    @State private var verdictChoice = ""
 
     private var rows: [ScoutReportRow] {
         ScoutReportSearch.merge(
             query: query, rows: index.rows,
             hits: ScoutReportSearch.hitRows(query: query, hits: hits))
+            .filter { projectChoice.isEmpty || $0.project == projectChoice }
+            .filter { ScoutVerdictFilter.matches($0, token: verdictChoice) }
     }
 
     /// Whether this Mac can search the reports' text at all.
@@ -61,6 +66,12 @@ struct ScoutReportsView: View {
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.bg)
+            if index.projects.count > 1 || !ScoutVerdictFilter.options(index.rows).isEmpty {
+                filterChips
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
             if !detail.isEmpty {
                 Text(detail)
                     .font(Theme.mono(12))
@@ -128,6 +139,10 @@ struct ScoutReportsView: View {
 
     private var emptyLine: String? {
         if loading && index.rows.isEmpty { return "reading the reports…" }
+        if rows.isEmpty, !index.rows.isEmpty, query.isEmpty,
+           !projectChoice.isEmpty || !verdictChoice.isEmpty {
+            return "no report matches these filters"
+        }
         if ScoutReportSearch.isSearching(query), rows.isEmpty, !index.rows.isEmpty {
             if searching { return "searching the reports' text…" }
             return ScoutReportSearch.noMatchLine(
@@ -136,6 +151,53 @@ struct ScoutReportsView: View {
         }
         if loaded, index.rows.isEmpty, detail.isEmpty { return "no scout reports yet" }
         return nil
+    }
+
+    /// Project and verdict chips: one choice each, "All" clears it.
+    private var filterChips: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            chipRow(title: "project", all: "ALL", options: index.projects,
+                    label: { $0 }, choice: $projectChoice)
+            chipRow(title: "verdict", all: "ALL", options: ScoutVerdictFilter.options(index.rows),
+                    label: { ScoutVerdictLine.word($0).uppercased() }, choice: $verdictChoice)
+        }
+    }
+
+    @ViewBuilder
+    private func chipRow(title: String, all: String, options: [String],
+                         label: @escaping (String) -> String,
+                         choice: Binding<String>) -> some View {
+        if !options.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    chip(all, on: choice.wrappedValue.isEmpty,
+                         says: "Every \(title)") { choice.wrappedValue = "" }
+                    ForEach(options, id: \.self) { option in
+                        chip(label(option), on: choice.wrappedValue == option,
+                             says: "\(title) \(label(option))") {
+                            choice.wrappedValue = choice.wrappedValue == option ? "" : option
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+        }
+    }
+
+    private func chip(_ text: String, on: Bool, says: String,
+                      action: @escaping () -> Void) -> some View {
+        DecryptButton(action: action) {
+            Text(text)
+                .font(Theme.mono(11, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.phosphor : Theme.faint)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .overlay(Rectangle().strokeBorder(on ? Theme.phosphor : Theme.hair, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(says)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func row(for path: String) -> ScoutReportRow {
@@ -193,6 +255,8 @@ struct ScoutReportsView: View {
         guard !loaded else { return }
         let requested = "index"
         detail = ""
+        // The last copy draws at once; the read below revalidates it.
+        if index.rows.isEmpty, let held = client.heldScoutReportsIndex() { index = held }
         loading = true
         let fetched = await client.scoutReportsIndex()
         loading = false
@@ -236,6 +300,36 @@ struct ScoutReportsView: View {
     }
 }
 
+/// `ScoutReportRow.dateLine`, remembered. The shared row builds two
+/// `DateFormatter`s per call and the list read it twice per row; that file is
+/// byte-pinned to the Mac's, so the memo sits here. The key names everything
+/// the line reads - the day, the file's time, the locale and the time zone -
+/// so a changed zone or locale is a different entry.
+@MainActor
+enum ScoutDateLines {
+    private struct Key: Hashable {
+        let day: String
+        let writtenAt: Double
+        let locale: String
+        let zone: String
+    }
+    private static var held: [Key: String] = [:]
+    private static let capacity = 512
+    private(set) static var computed = 0
+
+    static func line(_ row: ScoutReportRow) -> String {
+        let key = Key(day: row.day, writtenAt: row.writtenAt,
+                      locale: Locale.current.identifier,
+                      zone: TimeZone.current.identifier)
+        if let hit = held[key] { return hit }
+        let made = row.dateLine
+        computed += 1
+        if held.count >= capacity { held.removeAll() }
+        held[key] = made
+        return made
+    }
+}
+
 /// One report in the list: the title, the verdict wrapping in full, then
 /// the project and the date. One element for a screen reader, spoken from
 /// the fields it draws. Takes a row and a press, and nothing about a scout,
@@ -268,6 +362,13 @@ struct ScoutReportListRow: View {
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
+                    let badges = ScoutReportBadges.items(row)
+                    if !badges.isEmpty {
+                        Text(badges.joined(separator: " · "))
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 4)
                 Text("›")
@@ -286,8 +387,10 @@ struct ScoutReportListRow: View {
         .accessibilityHint("Opens the report")
     }
 
+    private var dateLine: String { ScoutDateLines.line(row) }
+
     private var meta: String {
-        [row.project, row.dateLine].filter { !$0.isEmpty }.joined(separator: " · ")
+        [row.project, dateLine].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var spoken: String {
@@ -295,7 +398,9 @@ struct ScoutReportListRow: View {
         if !row.verdict.isEmpty { words += ". " + row.verdict }
         if !row.snippet.isEmpty { words += ". found: " + row.snippet }
         if !row.project.isEmpty { words += ". " + row.project }
-        if !row.dateLine.isEmpty { words += ", " + row.dateLine }
+        let badges = ScoutReportBadges.spoken(row)
+        if !badges.isEmpty { words += ". " + badges }
+        if !dateLine.isEmpty { words += ", " + dateLine }
         return words
     }
 }

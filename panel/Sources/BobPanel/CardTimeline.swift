@@ -176,10 +176,20 @@ enum CardTimeline {
     /// A moment as a short local date-time, or `notObserved`.
     static func when(_ at: Double?) -> String {
         guard let at, at > 0 else { return notObserved }
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("d MMM HH:mm")
-        return formatter.string(from: Date(timeIntervalSince1970: at))
+        return whenFormatter.string(from: Date(timeIntervalSince1970: at))
     }
+
+    /// One formatter for every row: building one per step per body was the
+    /// card window's per-frame cost.
+    private static let whenFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        // Follows the system's zone and locale as they change; a plain
+        // formatter is fixed at first use.
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.locale = .autoupdatingCurrent
+        formatter.setLocalizedDateFormatFromTemplate("d MMM HH:mm")
+        return formatter
+    }()
 
     /// The report's steps as rows, in the daemon's order: the first row
     /// has no gap; a row whose `since_previous_seconds` is present draws

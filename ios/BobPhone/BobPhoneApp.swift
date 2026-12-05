@@ -466,7 +466,7 @@ struct ContentView: View {
                 }
             }
             .tabItem { Label("Needs you", systemImage: "exclamationmark.bubble") }
-            .badge(client.snapshot.needsYouCount)
+            .badge(client.needsYouCount)
             .tag(PhoneTab.needs)
             .environment(\.decryptActive, selectedTab == .needs && sheets.top == nil)
 
@@ -770,7 +770,7 @@ struct PhoneTabRoot<Content: View>: View {
                 PhoneBrandBar(
                     path: path,
                     connected: client.status == .live,
-                    needsYouCount: client.snapshot.needsYouCount,
+                    needsYouCount: client.needsYouCount,
                     onCompose: { composing = true },
                     onProfile: { showingProfile = true },
                     onUsage: { showingUsage = true },

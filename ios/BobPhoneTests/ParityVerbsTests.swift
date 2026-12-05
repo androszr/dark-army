@@ -134,3 +134,25 @@ final class ParityVerbsTests: XCTestCase {
         XCTAssertFalse(W.isPrimary(.startHere, column: "backlog"))
     }
 }
+
+
+/// Review & merge from a worktree row: sent means running words and no second send.
+final class ReviewMergePressTests: XCTestCase {
+    func testASentPressBlocksUntilTheMacReportsRunning() {
+        XCTAssertTrue(ReviewMergePress.blocksPress(sentFor: "c1", cardId: "c1", running: false))
+        XCTAssertFalse(ReviewMergePress.blocksPress(sentFor: "c1", cardId: "c1", running: true))
+        XCTAssertFalse(ReviewMergePress.blocksPress(sentFor: "c1", cardId: "c2", running: false))
+        XCTAssertFalse(ReviewMergePress.blocksPress(sentFor: nil, cardId: "c1", running: false))
+    }
+
+    func testTheWordsFollowTheSentFlagAndTheQueueMark() {
+        XCTAssertEqual(ReviewMergePress.words(armed: false, sent: false, queueMark: nil),
+                       CardMerge.reviewMergeLabel(running: false, armed: false))
+        XCTAssertEqual(ReviewMergePress.words(armed: true, sent: false, queueMark: nil),
+                       CardMerge.reviewMergeLabel(running: false, armed: true))
+        XCTAssertEqual(ReviewMergePress.words(armed: false, sent: true, queueMark: nil),
+                       CardMerge.reviewMergeLabel(running: true, armed: false))
+        XCTAssertEqual(ReviewMergePress.words(armed: false, sent: true, queueMark: "QUEUED"),
+                       "QUEUED")
+    }
+}

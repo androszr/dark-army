@@ -860,7 +860,7 @@ Pinned by `host/tests/test_phone_terminal.py` and
 
 ## The Menu tab gathers Usage, Scouting and Manual checks
 
-A **Review** tile (`MenuSection.review`; `ReviewView`, `ReviewRunView`) is lit by `review_supported`; a `review_picks` Needs you entry opens it and posts nothing: `docs/review-runs.md`, `test_phone_review.py`.
+A **Review** tile (`MenuSection.review`; `ReviewView`, `ReviewRunView`) is lit by `review_supported`; a `review_picks` Needs you entry opens it and posts nothing: `docs/review-runs.md`, `test_phone_review.py`. Runs list above the form (folded behind "New review"), the terminal stays a full-screen cover (the one-sheet rule), and Clear finished is view state.
 
 Five tabs (1 Dec 2026): Needs you, Fleet, Board, **Comm** (`CommView.swift`,
 below), **Menu** (`MenuView.swift`), a grid four
@@ -958,6 +958,11 @@ sealed `scout_reports` read again with `q` in the body and merges the hits
 through `ScoutReportSearch.merge` (byte-pinned, newest first, each report
 once), each hit drawn with its snippet under the verdict and spoken with it.
 An older Mac keeps the instant search alone and is asked for nothing more.
+Project and verdict chips narrow the list (`ScoutVerdictFilter`); each row draws
+the confidence and checked badges where sent (`ScoutReportBadges`). The reader
+pulls to refresh, opens the report's card (Open card), promotes a done scout
+(`board_promote`, where `promote_supported`) and files each follow-up as a Prep
+card through `board_create` on a second press (`ScoutFollowUp`); no new action.
 An older Mac leaves the tile dim and the page that says so. Pinned by
 `host/tests/test_scout_reports_surface.py`.
 
@@ -982,7 +987,7 @@ starts or deletes a plan. The list and the body are the sealed `plans` /
 older Mac leaves the tile dim and the page that says so. Pinned by
 `host/tests/test_phone_plans.py`.
 
-**Worktrees** (`MenuSection.worktrees`, appended after Review; `ios/BobPhone/WorktreesView.swift`, `WorktreeRows.swift`) lists every card's side folder with the daemon's own status word and line, drawn verbatim. The sealed `worktrees` read is made when the screen appears, on pull and when a listed card's merge state moves, never on the poll, the background refresh or the widget. A row ticks only where the daemon calls it `mergeable` and `CardMerge.offered` holds over the live card; up to `WorktreeRows.maximum` (8). MERGE is armed on `Arm.Slot.mergeBatch` (the joined ordered ids), then sent by `client.post` as `board_merge_batch` with `card_ids` and `expected_tips`, never `enqueue`: it happens at the press or not at all. The Mac's report is drawn under the button (amber, ticks kept, on a refusal). Fix per row is the card screen's own `board_merge_fix` route. The shared strip (the one project choice, *One project choice across every tab*) hides other projects' rows and the batch sends visible ticks only; a branch with nothing ahead of main is never ticked and sits in the folded Already merged group; DELETE (`board_worktree_remove`, own `Arm.Slot.worktreeRemove`, `worktree_remove_writable`) shows on rows the Mac marks `removable`. The row's detail line is the Mac tab's `WorktreesPane.detailLine` word for word — `n behind main` after the commit count where `behind > 0`; absent or −1 draws nothing (`WorktreesView.detailLine(row:severalProjects:)`, bodies byte-pinned by `test_phone_worktrees.py`). Two markers, `worktrees_supported` and `merge_batch_writable`, dim the tile and hide MERGE against an older Mac (`docs/card-worktrees.md`, *Several finished cards merge one after another*).
+**Worktrees** (`MenuSection.worktrees`, appended after Review; `ios/BobPhone/WorktreesView.swift`, `WorktreeRows.swift`) lists every card's side folder with the daemon's own status word and line, drawn verbatim. The sealed `worktrees` read is made when the screen appears, on pull and when a listed card's merge state moves, never on the poll, the background refresh or the widget. A row ticks only where the daemon calls it `mergeable` and `CardMerge.offered` holds over the live card; up to `WorktreeRows.maximum` (8). MERGE is armed on `Arm.Slot.mergeBatch` (the joined ordered ids), then sent by `client.post` as `board_merge_batch` with `card_ids` and `expected_tips`, never `enqueue`: it happens at the press or not at all. The Mac's report is drawn under the button (amber, ticks kept, on a refusal). Fix per row is the card screen's own `board_merge_fix` route. The shared strip (the one project choice, *One project choice across every tab*) hides other projects' rows and the batch sends visible ticks only; a branch with nothing ahead of main is never ticked and sits in the folded Already merged group; DELETE (`board_worktree_remove`, own `Arm.Slot.worktreeRemove`, `worktree_remove_writable`) shows on rows the Mac marks `removable`. The row's detail line is the Mac tab's `WorktreesPane.detailLine` word for word — `n behind main` after the commit count where `behind > 0`; absent or −1 draws nothing (`WorktreesView.detailLine(row:severalProjects:)`, bodies byte-pinned by `test_phone_worktrees.py`). Two markers, `worktrees_supported` and `merge_batch_writable`, dim the tile and hide MERGE against an older Mac (`docs/card-worktrees.md`, *Several finished cards merge one after another*). Since 5 Dec 2026: "read Ns ago" and Refresh sit under the prompt; a row press only ticks (OPEN AGENT is its own button); **Review & merge** shows on a row where `CardMerge.reviewMergeOffered` holds (`board_review_merge` through `enqueue`, `Arm.Slot.reviewMerge`, two presses); **DELETE ALL N** (two presses on `Arm.Slot.worktreeRemove` keyed `all:` + the joined ids) posts the one-folder `board_worktree_remove` serially over the leftover rows in view and stops at the first refusal, saying so in the Mac's words. No batch action exists on either allow-list.
 
 ## The Comm tab talks to Mission Control
 
@@ -1530,6 +1535,10 @@ is nothing to say). `Push.swift` reads only `act`, `session_id`,
 words are for the person on the lock screen, and the app fetches the real
 content over the sealed channel once it is open. The wire is
 `docs/transport-contract.md`, *And one line saying what is needed*.
+
+A tap on a route buzz (`userInfo["route"]`, `scouting` or `worktrees`, the
+closed pair in `PushRoute`) goes through `PhoneRouter.open` as
+`bobphone://<route>`, behind the same Face ID gate as any deep link.
 
 **A buzz about one agent may wear that agent's portrait.** The notification
 service extension (`ios/BobPhoneNotification`) wakes only when the payload

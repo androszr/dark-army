@@ -212,10 +212,68 @@ enum HistoryDesk {
                      selectedDay: String,
                      query: String,
                      calendar: Calendar = .current) -> DeskPicture {
+        let columns = Dictionary(boardCards.map { ($0.id, $0.column) },
+                                 uniquingKeysWith: { first, _ in first })
+        let base = prepare(report: report, spent: spent, tokens: tokens,
+                           projects: projects, columns: columns,
+                           claude: claude, grok: grok, calendar: calendar)
+        return select(base, lens: lens, selectedDay: selectedDay, query: query)
+    }
+
+    /// Everything a day, a lens or a search does not change — the costly part
+    /// of the fold, folded once per report and filter (`HistoryFoldCache`,
+    /// `plans/2026-12-05-history-speed.md`). `select` finishes it per click.
+    struct Base {
+        fileprivate(set) var desk = DeskPicture()
+        fileprivate var cards: [String: DeskCard] = [:]
+        fileprivate var ranked: [DeskCard] = []
+        fileprivate var leaderCount = 0
+        fileprivate var spentDays: [LedgerDayColumn] = []
+    }
+
+    /// The board columns the desk reads, by card id: all it needs of the
+    /// board's cards, so a card's figures moving does not refold History.
+    static func boardColumns(_ cards: [BoardCard]) -> [String: String] {
+        Dictionary(cards.map { ($0.id, $0.column) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The chosen day's cards, the chart's scale for the lens and the
+    /// leaderboard's search, on top of a prepared base. Cheap: a day click
+    /// runs this alone.
+    static func select(_ base: Base, lens: LedgerLens, selectedDay: String,
+                       query: String) -> DeskPicture {
+        var desk = base.desk
+        desk.selected = desk.days.contains { $0.day == selectedDay }
+            ? selectedDay : (desk.days.last?.day ?? "")
+        let top = niceMax(desk.days.map { $0.value(lens) }.max() ?? 0)
+        desk.axisMax = top
+        desk.ticks = ticks(max: top)
+        desk.average = average(desk.days, lens: lens)
+        desk.dayCards = dayCards(spentDays: base.spentDays, day: desk.selected,
+                                 cards: base.cards)
+        let onBoard = desk.dayCards.reduce(0) { $0 + ($1.token ?? 0) }
+        desk.dayOnBoard = onBoard
+        desk.dayOff = max((desk.selectedDay?.token ?? 0) - onBoard, 0)
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let matching = base.ranked.filter {
+            needle.isEmpty || $0.title.lowercased().contains(needle)
+                || $0.project.lowercased().contains(needle)
+        }
+        desk.leaderCount = base.leaderCount
+        desk.leaderboard = share(Array(matching.prefix(leaderLimit)))
+        return desk
+    }
+
+    static func prepare(report: HistoryReport,
+                        spent: LedgerPicture,
+                        tokens: LedgerPicture,
+                        projects: [BoardProject],
+                        columns: [String: String],
+                        claude: Bool,
+                        grok: Bool,
+                        calendar: Calendar = .current) -> Base {
         var desk = DeskPicture()
         let waiting = Dictionary(report.waiting.byDay.map { ($0.day, $0) },
-                                 uniquingKeysWith: { first, _ in first })
-        let columns = Dictionary(boardCards.map { ($0.id, $0.column) },
                                  uniquingKeysWith: { first, _ in first })
         let cards = cardIndex(report: report, claude: claude, grok: grok,
                               projects: projects, columns: columns,
@@ -245,30 +303,11 @@ enum HistoryDesk {
             }
             return day
         }
-        desk.selected = desk.days.contains { $0.day == selectedDay }
-            ? selectedDay : (desk.days.last?.day ?? "")
-
-        let top = niceMax(desk.days.map { $0.value(lens) }.max() ?? 0)
-        desk.axisMax = top
-        desk.ticks = ticks(max: top)
-        desk.average = average(desk.days, lens: lens)
 
         let rangeCards = spent.days.flatMap(\.cards).compactMap { cards[$0.id] }
         desk.tiles = tiles(report: report, spent: spent, tokens: tokens,
                            days: desk.days, cards: rangeCards, columns: columns)
-        desk.dayCards = dayCards(spent: spent, day: desk.selected, cards: cards)
-        let onBoard = desk.dayCards.reduce(0) { $0 + ($1.token ?? 0) }
-        desk.dayOnBoard = onBoard
-        desk.dayOff = max((desk.selectedDay?.token ?? 0) - onBoard, 0)
-
         let ranked = rangeCards.sorted { ($0.token ?? -1) > ($1.token ?? -1) }
-        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let matching = ranked.filter {
-            needle.isEmpty || $0.title.lowercased().contains(needle)
-                || $0.project.lowercased().contains(needle)
-        }
-        desk.leaderCount = rangeCards.count
-        desk.leaderboard = share(Array(matching.prefix(leaderLimit)))
 
         let scoped = report.effectiveness.root.isEmpty
         let helperList = helperSource(report)
@@ -288,7 +327,8 @@ enum HistoryDesk {
         }
         desk.limits = limits(report.limits)
         desk.footnote = footnote(report)
-        return desk
+        return Base(desk: desk, cards: cards, ranked: ranked,
+                    leaderCount: rangeCards.count, spentDays: spent.days)
     }
 
     // MARK: - Cards
@@ -370,9 +410,9 @@ enum HistoryDesk {
         return "\(lead) · \(LedgerWeek.reportedWords(reported))"
     }
 
-    private static func dayCards(spent: LedgerPicture, day: String,
+    private static func dayCards(spentDays: [LedgerDayColumn], day: String,
                                  cards: [String: DeskCard]) -> [DeskCard] {
-        guard let column = spent.days.first(where: { $0.day == day }) else { return [] }
+        guard let column = spentDays.first(where: { $0.day == day }) else { return [] }
         let list = column.cards.compactMap { line -> DeskCard? in
             guard var card = cards[line.id] else { return nil }
             card.day = day

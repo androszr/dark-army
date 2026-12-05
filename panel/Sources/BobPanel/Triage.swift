@@ -69,35 +69,44 @@ final class KeyRouter: ObservableObject {
     /// Whether the filter currently holds text, focused or not. Escape clears
     /// a live filter before it hides the panel — an unfocused field with a
     /// query in it is still a filter.
-    @Published var filterActive = false
+    var filterActive = false { willSet { announce(filterActive, newValue) } }
     /// Whether the Agents view is *showing* a project drill-in. Published *up*
     /// from the view the same way `editing` is, so Escape can pop it without
     /// the monitor guessing at view state. False on Inbox and while the
     /// project shelf is folded — backing out of something you cannot see
     /// would eat the press that should hide the panel.
-    @Published var drilledIn = false
+    var drilledIn = false { willSet { announce(drilledIn, newValue) } }
     /// Whether the Agents tab is drawing a selected row's detail in the
     /// board's pane. Published *up* from the view like the two above, so
     /// Escape can close the detail before it pops the drill or hides the
     /// panel (`RailLayout.escapeRung`).
-    @Published var detailOpen = false
+    var detailOpen = false { willSet { announce(detailOpen, newValue) } }
     /// History's three Escape rungs, published up the way `detailOpen` is.
     /// A run is inside a day, and a day is inside History.
-    @Published var historyRun = false
-    @Published var historyDay = false
-    @Published var historyOpen = false
+    var historyRun = false { willSet { announce(historyRun, newValue) } }
+    var historyDay = false { willSet { announce(historyDay, newValue) } }
+    var historyOpen = false { willSet { announce(historyOpen, newValue) } }
     /// The Reports tab's two rungs: a report open inside the tab.
-    @Published var reportOpen = false
-    @Published var reportsOpen = false
+    var reportOpen = false { willSet { announce(reportOpen, newValue) } }
+    var reportsOpen = false { willSet { announce(reportsOpen, newValue) } }
     /// The Review tab's two rungs: a run open inside the tab.
-    @Published var reviewRunOpen = false
-    @Published var reviewOpen = false
+    var reviewRunOpen = false { willSet { announce(reviewRunOpen, newValue) } }
+    var reviewOpen = false { willSet { announce(reviewOpen, newValue) } }
     /// The Worktrees tab is the wide pane.
-    @Published var worktreesOpen = false
-    @Published var terminalsOpen = false
+    var worktreesOpen = false { willSet { announce(worktreesOpen, newValue) } }
+    var terminalsOpen = false { willSet { announce(terminalsOpen, newValue) } }
     /// The hosted native terminal holds the caret. Escape must reach the
     /// pty (vim, grok, a cancel) rather than close the detail.
     @Published var terminalFocused = false
+    /// The view's Escape rungs above are re-synced on every `PanelView`
+    /// pass (`syncKeyFlags`), and some of those passes come from an
+    /// `.onReceive` that replays its publisher's current value. A rung that
+    /// announced an unchanged value would redraw the panel, which re-syncs,
+    /// which announces again: a redraw loop. So a rung announces a change
+    /// only when its value actually changes.
+    private func announce(_ old: Bool, _ new: Bool) {
+        if old != new { objectWillChange.send() }
+    }
     /// A focused non-text control owns every key it is sent. Published *up*
     /// from the view like `editing` — today the card face's assistant
     /// switcher (`BoardState.switcherFocused`), which handles ← / → / Space /

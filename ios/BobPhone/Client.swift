@@ -69,9 +69,133 @@ final class LinkClock: ObservableObject {
     @Published var widgetWriteReport = ""
 }
 
+/// A small, capped, in-memory memo of the last good answer to a sealed read,
+/// so a screen opens on the copy it had and revalidates behind it. Keyed on
+/// the request's kind and every argument it carries, so a different `q` or
+/// `root` is a different entry. Pairing-scoped: another Mac's answers are
+/// dropped. A failed refresh never writes here, so the held copy survives.
+@MainActor
+final class ReadMemo {
+    private var entries: [String: Any] = [:]
+    /// Least recently used first.
+    private var order: [String] = []
+    private var token = ""
+    let capacity: Int
+
+    init(capacity: Int = 24) { self.capacity = capacity }
+
+    static func key(_ kind: String, _ args: [String: String] = [:]) -> String {
+        ([kind] + args.keys.sorted().map { "\($0)=\(args[$0] ?? "")" })
+            .joined(separator: "\u{1f}")
+    }
+
+    func held<T>(_ key: String, as type: T.Type = T.self) -> T? {
+        guard let value = entries[key] as? T else { return nil }
+        order.removeAll { $0 == key }
+        order.append(key)
+        return value
+    }
+
+    func hold(_ value: Any, for key: String) {
+        entries[key] = value
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > capacity {
+            entries[order.removeFirst()] = nil
+        }
+    }
+
+    var count: Int { entries.count }
+
+    /// A pairing to another Mac starts empty.
+    func adopt(_ newToken: String) {
+        if newToken != token { forget(); token = newToken }
+    }
+
+    func forget() {
+        entries = [:]
+        order = []
+        token = ""
+    }
+}
+
+/// The lookups the screens make over and over, built once per snapshot
+/// change (`PhoneClient.snapshot`'s `didSet`). Every rule is the one it
+/// replaces, rung for rung: first match in bucket order wins.
+struct SnapshotIndex {
+    var decisionItems: [PhoneInboxItem] = []
+    /// `Snapshot.agents.all` order: waiting, running, sleeping, finished, abandoned.
+    var agentBySession: [String: Agent] = [:]
+    /// `Agents.row(session:)` order: running, waiting, sleeping, finished.
+    var rowBySession: [String: (Agent, String)] = [:]
+    /// `Board.card(forSession:)`'s two rungs.
+    private var boundCard: [String: BoardCard] = [:]
+    private var refiningCard: [String: BoardCard] = [:]
+    /// The first card of each id, as `board.cards.first { $0.id == … }` finds it.
+    private var cardByID: [String: BoardCard] = [:]
+
+    init() {}
+
+    init(_ snapshot: Snapshot) {
+        decisionItems = PhoneInbox.items(from: snapshot)
+        for agent in snapshot.agents.all where agentBySession[agent.sessionId] == nil {
+            agentBySession[agent.sessionId] = agent
+        }
+        let buckets: [(String, [Agent])] = [
+            ("running", snapshot.agents.running),
+            ("waiting", snapshot.agents.waiting),
+            ("sleeping", snapshot.agents.sleeping),
+            ("finished", snapshot.agents.finished),
+        ]
+        for (name, rows) in buckets {
+            for agent in rows where !agent.sessionId.isEmpty
+                && rowBySession[agent.sessionId] == nil {
+                rowBySession[agent.sessionId] = (agent, name)
+            }
+        }
+        for card in snapshot.board.cards {
+            if cardByID[card.id] == nil { cardByID[card.id] = card }
+            if !card.sessionId.isEmpty, boundCard[card.sessionId] == nil {
+                boundCard[card.sessionId] = card
+            }
+            if card.isRefining, !card.refineSessionId.isEmpty,
+               refiningCard[card.refineSessionId] == nil {
+                refiningCard[card.refineSessionId] = card
+            }
+        }
+    }
+
+    func card(id: String) -> BoardCard? { cardByID[id] }
+
+    func card(forSession id: String) -> BoardCard? {
+        guard !id.isEmpty else { return nil }
+        return boundCard[id] ?? refiningCard[id]
+    }
+}
+
 @MainActor
 final class PhoneClient: ObservableObject {
-    @Published var snapshot = Snapshot()
+    @Published var snapshot = Snapshot() {
+        // Everything below is a pure fold of the snapshot, so it is run once
+        // per change here and read by every screen, never once per body.
+        didSet { index = SnapshotIndex(snapshot) }
+    }
+    /// What the snapshot folds to: the Needs you list and the by-session
+    /// lookups. Not `@Published` - it moves only with `snapshot`, which
+    /// already publishes, and `didSet` has run before any body re-reads it.
+    private(set) var index = SnapshotIndex()
+    /// `snapshot.decisionItems`, stored.
+    var decisionItems: [PhoneInboxItem] { index.decisionItems }
+    /// `snapshot.needsYouCount`, off the stored list.
+    var needsYouCount: Int { index.decisionItems.count }
+    /// `snapshot.agents.row(session:)` in one lookup.
+    func fleetRow(session: String) -> (Agent, String)? { index.rowBySession[session] }
+    /// The row for a session in any bucket (`AgentDetailView.agent`'s walk).
+    func agent(session: String) -> Agent? { index.agentBySession[session] }
+    /// `snapshot.board.cards.first { $0.id == id }` in one lookup.
+    func boardCard(id: String) -> BoardCard? { index.card(id: id) }
+    /// `snapshot.board.card(forSession:)` in one lookup.
+    func boardCard(forSession id: String) -> BoardCard? { index.card(forSession: id) }
     @Published var usage: [UsageBar] = []
     /// The Mac's diary (`GET /api/log`, the sealed `log` kind), newest first,
     /// merged by id and pruned locally to a day / 500. Fetched behind a state
@@ -247,6 +371,9 @@ final class PhoneClient: ObservableObject {
     /// can drop it in one place with everything else pairing-scoped.
     let cardCache = CardCacheStore()
     let conversationCache = ConversationCacheStore()
+    /// The last copy of each sealed read (scout reports, plans, the week,
+    /// a project's notes): a screen draws it at once and revalidates.
+    let readMemo = ReadMemo()
     /// Pictures a person opened, newest last, so reopening one draws at
     /// once without asking the Mac again. **Memory only** — a picture is
     /// never written to disk by the phone — a few entries, and none older
@@ -628,6 +755,7 @@ final class PhoneClient: ObservableObject {
         // rather than ever replaying it here.
         cardCache.adopt(record.token)
         conversationCache.adopt(record.token)
+        readMemo.adopt(record.token)
         receipts.rebase(to: record.token)
         heldPicture.adopt(record.token)
         notificationLog.adopt(record.token)
@@ -3495,6 +3623,7 @@ final class PhoneClient: ObservableObject {
         // made against it must never be replayed here.
         cardCache.forget()
         conversationCache.forget()
+        readMemo.forget()
         receipts.forget()
         heldPicture.forget()
         notificationLog.forget()
@@ -3891,7 +4020,10 @@ extension PhoneClient {
         } else { return nil }
         guard record.token == self.record?.token, let answer,
               answer.failure.isEmpty, answer.status == 200 else { return nil }
-        return try? JSONDecoder().decode(KnowledgeReport.self, from: answer.body)
+        guard let decoded = try? JSONDecoder().decode(KnowledgeReport.self, from: answer.body)
+        else { return nil }
+        readMemo.hold(decoded, for: ReadMemo.key("knowledge", ["root": root]))
+        return decoded
     }
 
     /// The Mac's Checks section — every enrolled project's manual checks,
@@ -3983,7 +4115,10 @@ extension PhoneClient {
         } else { return nil }
         guard record.token == self.record?.token, let answer,
               answer.failure.isEmpty, answer.status == 200 else { return nil }
-        return try? JSONDecoder().decode(ScoutReportIndex.self, from: answer.body)
+        guard let decoded = try? JSONDecoder().decode(ScoutReportIndex.self, from: answer.body)
+        else { return nil }
+        readMemo.hold(decoded, for: ReadMemo.key("scout_reports", ["q": query]))
+        return decoded
     }
 
     /// One scout report's text, fetched when it is opened and at no other
@@ -4012,6 +4147,17 @@ extension PhoneClient {
     /// home/away route (relay first when away), asked only when the Plans
     /// screen appears, never on the poll, the background refresh or the
     /// widget.
+    func heldKnowledgeReport(root: String) -> KnowledgeReport? {
+        readMemo.held(ReadMemo.key("knowledge", ["root": root]))
+    }
+    func heldScoutReportsIndex(query: String = "") -> ScoutReportIndex? {
+        readMemo.held(ReadMemo.key("scout_reports", ["q": query]))
+    }
+    func heldPlansIndex() -> PlanIndex? { readMemo.held(ReadMemo.key("plans")) }
+    func heldHistoryWeek() -> HistoryWeekReport? {
+        readMemo.held(ReadMemo.key("history_week"))
+    }
+
     func plansIndex() async -> PlanIndex? {
         guard let record, !backgroundRun else { return nil }
         let body: [String: Any] = [:]
@@ -4026,7 +4172,10 @@ extension PhoneClient {
         } else { return nil }
         guard record.token == self.record?.token, let answer,
               answer.failure.isEmpty, answer.status == 200 else { return nil }
-        return try? JSONDecoder().decode(PlanIndex.self, from: answer.body)
+        guard let decoded = try? JSONDecoder().decode(PlanIndex.self, from: answer.body)
+        else { return nil }
+        readMemo.hold(decoded, for: ReadMemo.key("plans"))
+        return decoded
     }
 
     /// The Mac's last seven days for the History screen — `plansIndex`'
@@ -4048,7 +4197,10 @@ extension PhoneClient {
         } else { return nil }
         guard record.token == self.record?.token, let answer,
               answer.failure.isEmpty, answer.status == 200 else { return nil }
-        return try? JSONDecoder().decode(HistoryWeekReport.self, from: answer.body)
+        guard let decoded = try? JSONDecoder().decode(HistoryWeekReport.self, from: answer.body)
+        else { return nil }
+        readMemo.hold(decoded, for: ReadMemo.key("history_week"))
+        return decoded
     }
 
     /// One plan's text, fetched when it is opened and at no other time.

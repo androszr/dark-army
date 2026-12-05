@@ -523,6 +523,12 @@ struct BoardView: View {
 
     private var doneCount: Int { board.doneCount }
 
+    /// Which rows are drawn folded right now, search overrides included —
+    /// the same list the row stack's identity is built from.
+    private var rowFoldSet: [Bool] {
+        BoardColumn.allCases.map { state.rowFolded($0) }
+    }
+
     private var doneScope: BulkClearDoneScope {
         BulkClearDoneScope(board: board)
     }
@@ -586,6 +592,27 @@ struct BoardView: View {
             let clip = scrollView.contentView
             clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
             scrollView.reflectScrolledClipView(clip)
+        }
+        // A fold that shortens the board while it is scrolled: the scroll
+        // view keeps its old offset, and with it the old document height —
+        // the folded headings sat at the top of a tall empty page. Step to
+        // the top so the document can shrink, then back to where the person
+        // was, as far as the new, shorter document allows (5 Dec 2026).
+        .onChange(of: rowFoldSet) { _, _ in
+            guard let scrollView = scroller else { return }
+            let clip = scrollView.contentView
+            let was = clip.bounds.origin.y
+            guard was > 0 else { return }
+            clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
+            scrollView.reflectScrolledClipView(clip)
+            DispatchQueue.main.async {
+                guard let doc = scrollView.documentView else { return }
+                let room = max(0, doc.frame.height - clip.bounds.height)
+                let back = min(was, room)
+                guard back > 0 else { return }
+                clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: back))
+                scrollView.reflectScrolledClipView(clip)
+            }
         }
         .onPreferenceChange(RevealFrameKey.self) { frames in
             // One shot per reveal: the frame changes on every scroll step,

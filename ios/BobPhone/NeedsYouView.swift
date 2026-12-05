@@ -44,7 +44,7 @@ struct NeedsYouView: View {
     /// The groups drawn: the projected list, cut by the search line to the
     /// rows whose title, detail, project, kind word or card title match.
     private var groups: [PhoneInboxGroup] {
-        let all = PhoneInbox.groups(snapshot.decisionItems)
+        let all = PhoneInbox.groups(client.decisionItems)
         guard ListSearch.isSearching(query) else { return all }
         return all.compactMap { group in
             let kept = group.items.filter { item in
@@ -58,12 +58,15 @@ struct NeedsYouView: View {
     }
 
     /// How many rows the search line removed from view.
-    private var hiddenBySearch: Int {
+    private func hiddenBySearch(_ groups: [PhoneInboxGroup]) -> Int {
         guard ListSearch.isSearching(query) else { return 0 }
-        return snapshot.decisionItems.count - groups.reduce(0) { $0 + $1.items.count }
+        return client.decisionItems.count - groups.reduce(0) { $0 + $1.items.count }
     }
 
     var body: some View {
+        // The groups are folded once per body, not once per read.
+        let groups = self.groups
+        let hidden = hiddenBySearch(groups)
         List {
             if client.refreshing {
                 AgentChatterView(.line, wait: .refreshing, seed: "refresh",
@@ -75,14 +78,14 @@ struct NeedsYouView: View {
             }
             quickDecisionsRow
             dismissAllRow
-            if !snapshot.decisionItems.isEmpty {
+            if !client.decisionItems.isEmpty {
                 ListSearchLine(query: $query, label: "Search Needs you",
                                hint: "Narrows the list to rows whose title, detail, project, kind or card contain the words")
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
-            if snapshot.decisionItems.isEmpty {
+            if client.decisionItems.isEmpty {
                 CommentLine(text: "nobody needs you")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
@@ -93,8 +96,8 @@ struct NeedsYouView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
-            if hiddenBySearch > 0 {
-                CommentLine(text: "\(hiddenBySearch) more hidden by the search")
+            if hidden > 0 {
+                CommentLine(text: "\(hidden) more hidden by the search")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
@@ -187,7 +190,7 @@ struct NeedsYouView: View {
     private var quickDecisionsRow: some View {
         let count = QuickDecisions.items(
             board: snapshot.board,
-            needsYouIds: Set(snapshot.decisionItems.compactMap {
+            needsYouIds: Set(client.decisionItems.compactMap {
                 $0.cardId.isEmpty ? nil : $0.cardId })).count
         if count > 0 {
             DecryptButton { quickOpen = true } label: {
@@ -222,7 +225,7 @@ struct NeedsYouView: View {
     @ViewBuilder
     private var dismissAllRow: some View {
         let rows = snapshot.inbox.available
-            ? PhoneInbox.dismissable(snapshot.decisionItems) : []
+            ? PhoneInbox.dismissable(client.decisionItems) : []
         let ids = Set(rows.map(\.id))
         // Never while a search narrows the list: it would act on rows the
         // person cannot see.

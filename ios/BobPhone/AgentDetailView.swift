@@ -182,9 +182,7 @@ struct AgentDetailView: View {
     @State private var reviewMergeSentFor: String?
 
     private var agent: Agent {
-        let a = client.snapshot.agents
-        return (a.waiting + a.running + a.sleeping + a.finished + a.abandoned)
-            .first { $0.sessionId == seed.sessionId } ?? seed
+        client.agent(session: seed.sessionId) ?? seed
     }
 
     private var prompts: [PermissionPrompt] {
@@ -226,9 +224,7 @@ struct AgentDetailView: View {
     private var busy: Bool { settlingHere || hideAccepted }
 
     private var rowPresent: Bool {
-        let a = client.snapshot.agents
-        return (a.waiting + a.running + a.sleeping + a.finished + a.abandoned)
-            .contains { $0.sessionId == seed.sessionId }
+        client.agent(session: seed.sessionId) != nil
     }
 
     private func leaveHiddenDetail() {
@@ -865,7 +861,7 @@ struct AgentDetailView: View {
     /// The board card this session is on, through the board's own two-rung
     /// ladder — never a stale refinement link.
     private var boardCard: BoardCard? {
-        client.snapshot.board.card(forSession: agent.sessionId)
+        client.boardCard(forSession: agent.sessionId)
     }
 
     /// The card's title as the screen's lead line. A card *bound* to this
