@@ -90,7 +90,7 @@ therefore the daemon process's, with no SSE client attached.
 | reading | total % | daemon process % | panel % | winner thread s | sessions live |
 |---|---|---|---|---|---|
 | before | 19.6 | 19.6 | not running | 7.3 | 10 |
-| after | (fill in after installing - see the manual check in the plan) | | | | |
+| after | 5.8 | 5.5 | not running | 0.8 | 9 |
 
 Per-thread seconds over the 120 s window, daemon process (`ps -M`, threads
 named by position; positions follow thread creation, which matches
@@ -139,6 +139,67 @@ and not trimmed: the panel (its decode of the frames and its row and clock
 redraws, the 30 Nov hint's largest figure) and the executor workers
 (`t4`, `t3`, `t15`); the runner-up card should start there, with the panel
 reading taken under the standard conditions.
+
+### The second reading, with the panel
+
+*Measured 4 December 2026, about 21:23-21:26, with the first trim (D1) installed (the
+installed `api_server.py` carries `_held_sections`; `git merge-base
+--is-ancestor 046dcf01 HEAD` exits 0); `plans/2026-12-01-trim-runner-up-cpu-sampler.md`.*
+Conditions: nine live sessions, a 120 s window shared by the daemon and the pty
+broker probes (run together), `machine_load_probe.py snapshot` at the start read
+`load: 2.29 2.41 2.98 on 8 cores`, no suite or build running. **The panel was
+not running again** (`pgrep -f 'MacOS/Dark Army --hidden'` empty; opening it is
+a person's gesture and a run never opens, restarts or installs anything), so
+this reading is daemon and pty broker only and the panel's own share is still
+unmeasured: it is the one gap left in the picture. The `after` row above is the
+D1 reading: the loop thread fell from 7.3 s to 0.8 s and the daemon process from
+19.6% to 5.5%.
+
+Per-thread seconds over the 120 s window, daemon process (pid 1918; `ps -M`,
+threads named by position; `main` is AppKit, `t2` the asyncio loop):
+
+```
+  main  3.0s     the AppKit thread (strip, timers)
+  t2    0.8s     the asyncio loop thread
+  t4    0.4s     executor worker
+  t3    0.3s     executor worker
+  t6    0.3s     executor worker
+  (15 more threads, 0.2s down to 0.0s: 1.9s together)
+```
+
+The pty broker (pid 1140) over the same window: 0.3% (0.5 s on `main`, the rest
+0.0 s). Panel: not running. `total s` is the sum of every thread line of the
+two probes: 6.7 + 0.5 = 7.2 s.
+
+`sample 1918 10 -mayDie` of the AppKit thread: 8623 samples, 8428 of them idle
+in `mach_msg` (the run loop waiting), 191 busy. Of those, 106 are the strip's
+`rumps.Timer` firing `_animate_icon` (31 in `-[NSStatusBarButtonCell
+setAttributedTitle:]`, of which 18 are AppKit measuring the title; the rest
+Python building the title's attachments and attributed strings) and 85 are
+Core Animation drawing the status button (`-[NSControl drawRect:]` 57). Family
+counts over the thread's frames: `CoreText` 85, `objc_msgSend` 21,
+`NSStatusBarButton` 6, `NSImage` 9, `NSAttributedString` 2, `_json` 0,
+`sqlite3_step` 0, `pread` 0. The strip's families lead, so the mechanism is the
+strip tick (branch M1). Nothing ranks above it, so no skipped pairs and no
+follow-up is filed from this reading. The AppKit-owned part (measuring and
+drawing the title the button is given) is not what M1 removes; the Python
+allocation and assembly of the title on every frame change is.
+
+- **Runner-up:** Dark Army daemon process / AppKit main thread (`main`) / the strip tick's title assembly in `_render_strip` (branch M1)
+- **Runner-up share:** 3.0 of 7.2 = 41.7% (threshold 10%): trim
+
+The second trim applied (M1): `_render_strip` factors its run building and its
+assembly loop into `_strip_runs` and `_assemble_strip` (moved whole, the
+spacer rule untouched) and keeps the assembled title per full `sig` in a bounded
+dict (`STRIP_TITLE_CACHE_MAX` = 64, cleared past it), so a working strip, whose
+frame name changes every `ICON_TICK`, builds each distinct title once per frame
+cycle and later ticks hand the button the cached object. Every `sig` miss still
+runs `setAttributedTitle_` and `_speak_strip`; the `sig` repaint skip, the
+measure path and every cadence constant are unchanged. Pinned by
+`host/tests/test_cpu_trim.py` (builds counted over a cycling strip, one more on
+a changed count, the cached title equal to a fresh instance's, the bound).
+
+- **After the second trim:** (fill in after installing - see the manual check in the plan)
 
 ## Six steps, in order of measured CPU
 
