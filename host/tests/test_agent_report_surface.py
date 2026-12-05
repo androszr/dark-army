@@ -257,10 +257,13 @@ def test_a_history_row_opens_its_run_directly_beneath_itself():
 
 
 def test_the_filter_bar_is_the_one_home_of_range_project_and_assistants():
-    """Range, project and assistants are drawn once, in a bar on top of the
-    pane; the rail keeps the person, the acceptance sentence and Board."""
+    """Range, project, person and assistants are drawn once, in a bar on top
+    of the page. Since 5 Dec 2026 there is no rail: the person is a switch in
+    that bar, the acceptance sentence sits under the page, and the board is
+    the top bar's own segment."""
     view = PANEL_VIEW.read_text()
     rail, pane = view.split("struct LedgerPane: View {", 1)
+    rail = rail.split("final class DeskFoldCache", 1)[0]
     for gone in ("rangeBar", "providerRow", "providerToggle", "projectPicker",
                  "client.historyRange =", "client.historyClaude", "client.historyGrok"):
         assert gone not in rail, f"the rail still draws {gone}"
@@ -269,10 +272,33 @@ def test_the_filter_bar_is_the_one_home_of_range_project_and_assistants():
                  "client.historyRoot = root"):
         assert home in pane, home
     assert pane.count('private static let ranges = ["today", "7d", "30d", "90d", "all"]') == 1
-    assert "personList" in rail and "acceptance(" in rail
-    assert 'accessibilityLabel("Back to the board")' in rail
-    # The pane fetches nothing: the rail's task alone asks the daemon.
+    assert "personList" not in view and "Back to the board" not in view
+    assert "private func personPicker(" in pane and "personPicker(people)" in pane
+    assert 'accessibilityLabel("Person")' in pane
+    assert "acceptance(sentence)" in pane
+    # The pane fetches nothing: the page wrapper's task alone asks the daemon.
+    assert "loadHistory" in rail
     assert "loadHistory" not in pane
+
+
+def test_the_history_page_folds_once_and_a_scroll_redraws_only_the_pin():
+    """The lag fix (5 Dec 2026): the folds are cached on everything they read,
+    and the scroll geometry lives on an object only the pinned column
+    observes, so neither an SSE frame nor a scroll frame re-folds the report."""
+    view = PANEL_VIEW.read_text()
+    pane = view.split("struct LedgerPane: View {", 1)[1]
+    assert "cache.folds(key)" in pane
+    folds = pane.split("cache.folds(key) {", 1)[1].split("\n        }\n", 1)[0]
+    assert folds.count("ledgerPicture(report:") == 2  # both inside the cache
+    assert pane.count("= ledgerPicture(report:") == 2
+    for gone in ("@State private var gridTop", "@State private var columnHeight",
+                 "@State private var panelHeight"):
+        assert gone not in pane, gone
+    assert "pin.set(\\.gridTop" in pane and "DeskPinnedColumn(pin: pin" in pane
+    column = view.split("private struct DeskPinnedColumn", 1)[1].split("\n}\n", 1)[0]
+    assert "@ObservedObject var pin: DeskPin" in column
+    fetchers = (REPO / "panel/Sources/BobPanel/Fetchers.swift").read_text()
+    assert "historyStamp &+= 1\n            historyLoad = state" in fetchers
 
 
 def test_the_chart_has_an_axis_an_average_a_hover_and_a_waiting_strip():
@@ -299,7 +325,8 @@ def test_only_the_waiting_tile_is_amber_and_money_never_is():
 
 def test_the_day_panel_is_pinned_and_scrolls_inside_itself():
     view = PANEL_VIEW.read_text()
-    pinned = view.split("private func pinned(", 1)[1].split("\n    private func ", 1)[0]
+    assert "DeskPinnedColumn(pin: pin" in view.split("private func pinned(", 1)[1]
+    pinned = view.split("private struct DeskPinnedColumn", 1)[1].split("\n}\n", 1)[0]
     assert "HistoryDeskLayout.pinOffset(" in pinned
     assert ".offset(y: offset)" in pinned
     assert "ScrollView {" in pinned and "HistoryDeskLayout.panelCap(" in pinned

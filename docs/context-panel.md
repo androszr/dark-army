@@ -186,8 +186,12 @@ project rows (`ScoutReportsRail`), a text search merged in after a pause;
 Escape closes an open report, then leaves
 the tab (`closeReport`, `leaveReports`); `docs/sealed-reads-contract.md` holds
 the two reads. History is the desk-only
-wide ledger in the board's place (`RailLayout.LeftPane.history`); the rail
-is its scope; its headline is `token_cost_usd` (a reported dollar sits
+wide ledger in the board's place (`RailLayout.LeftPane.history`), drawn the
+whole width with no page column: range, project, person and assistants are
+one filter bar, the acceptance sentence sits under the page; its folds are
+cached on everything they read (`DeskFoldCache`, keyed by
+`historyStamp`) and the scroll geometry is observed by the pinned day
+panel alone (`DeskPin`), so neither an SSE frame nor a scroll re-folds; its headline is `token_cost_usd` (a reported dollar sits
 beside it, never added; no price is a dash, never $0.00); fetched on open
 and on a range or project change, not on the SSE loop; `GET /api/lifecycle`
 stays, undrawn. The phone's History is the week and its limit pressure, folded by
