@@ -622,8 +622,9 @@ uncommitted in it shows in the `git status` the merge reads first). The marks ar
 the folder's `HEAD` bytes (`checkout HEAD --`), new copies whose bytes still
 match the manifest are deleted, and the manifest goes; a path this `HEAD` tracks
 is never `rm --cached` (no deletion is staged). A copy whose bytes no longer
-match was edited in the folder: the press is refused (`DIRTY_FOLDER_REFUSAL`)
-before anything is touched. It then verifies no `S` entry remains. On every way
+match was edited in the folder: the press is refused
+(`CARRIED_COPY_EDITED_REFUSAL`, its own words and no Fix: `git status` cannot
+see the edit) before anything is touched. It then verifies no `S` entry remains. On every way
 back to the branch the carry is applied again by the routine Start uses
 (`_sync_pack_copies`), so the folder is as a Start would leave it; after a
 landed merge the folder is already clean and the release removes it. The Fix
@@ -746,9 +747,37 @@ is the person's own edits, made at their Fix press — the second exception to
 branch tip moved after the stop and the trunk is inside it, the stop clears
 and the card offers Review & merge / MERGE again; the merge itself stays Dark
 Army's.
+The 1 Dec 2026 model-trains report of this stop with no Fix (card
+`71e6a619`) predates `edc61aa0`, which added the offer; it is pinned with its
+exact words by `test_merge_fix_uncommitted.py`.
+
+**Fix also answers uncommitted work in the card's folder** (5 Dec 2026,
+`plans/2026-12-05-fix-button-on-unsaved-merge-stop.md`). A merge stopped by
+`DIRTY_FOLDER_REFUSAL` — the folder's `git status` is not empty before the
+merge or after the checks, the folder on the card's branch (a dirty detached
+folder reads `DETACHED_NOTE`, a failed status read `GIT_FAILED_REFUSAL`) — is
+stored as `blocked` with that note; `fix_state`
+reads it, by exact equality, as the snapshot-only `folder_dirty`
+(`SNAPSHOT_FOLDER_DIRTY`, in `FIXABLE_STATES`, never in `STATES`). The line
+adds `PRESS_FIX_FOLDER_SUFFIX` (which also says the press commits clashing
+unsaved edits on main first, when there are any); `CardMerge` offers Fix and MERGE (the word
+`UNCOMMITTED IN FOLDER`). The helper's orders (`MERGE_FIX_FOLDER_PREAMBLE`):
+in the folder, `git add` by name only the card's own work and commit it on the
+card branch; leave build output and anything not plainly the card's under
+`## Merge needs you`; never delete, stash, reset or restore, never touch the
+main checkout. At the press the main checkout is looked at too
+(`_unsaved_clash_sync`): when its unsaved edits clash with the branch, the
+same helper gets the unsaved Fix's orders after the folder's, the carried
+copies are released first, and one press covers both; with no clash the carry
+stays (a skip-worktree copy never shows in `git status`). A press on a folder
+not on the card's branch is refused (`FOLDER_OFF_BRANCH_REFUSAL`) and starts
+nothing. It settles once the
+folder reads clean or is gone (`_folder_settled_sync`). An edited carried
+copy is `CARRIED_COPY_EDITED_REFUSAL` and offers no Fix, so a Fix never
+loops.
 
 **While a Fix helper works, the card says FIXING…** (`merge_fix_running`,
-set by `_decorate_merge` while the state is `conflict` / `checks_failed` and
+set by `_decorate_merge` while the state is in `merges.FIXABLE_STATES` and
 the helper holds the folder): no Fix and no MERGE is offered, and FIX is the
 row's outlined verb otherwise (`CardActionWeight.fix`). Once the helper has
 committed and the trunk is contained in the card branch,
@@ -819,7 +848,7 @@ waits the same way with nothing to close. A transient Review & merge refusal wai
 `HELPER_AT_WORK_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
 and `review_running` where non-empty; the stored `merge_note` and `review_tip`
 never ride a snapshot. No git runs on the snapshot path. `_worktree_note`
-returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` stop.
+returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` or `folder_dirty` stop.
 
 **The Changes read** (`card_changes`, loopback `GET /api/card-changes?card=`
 and the sealed kind on both doors, `docs/sealed-reads-contract.md`) is on demand
