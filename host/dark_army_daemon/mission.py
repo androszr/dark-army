@@ -118,6 +118,14 @@ STATE_SCRATCH_RESOLVED = "/private/tmp/darkarmy-state.json"
 #: indented form is a path route because this rule can carry no `?`.
 CURL_RULE = f"Bash(curl -s {API_URL}/*)"
 
+#: Dark Army's own logs, readable without a prompt so Mission Control can
+#: answer "why did that happen": the menu-bar app's log folder (the daemon
+#: logs to stderr, captured there — `dark_army_menubar/logsetup.py`) and the
+#: event log, **one exact file** inside the state folder, never the folder:
+#: `~/.dark-army/` also holds the loopback door's token and the keys.
+LOG_DIR = str(Path.home() / "Library" / "Logs" / "DarkArmy")
+EVENT_LOG = str(paths.EVENT_LOG_PATH)
+
 
 def allowed_tools(root) -> tuple:
     """What the session may do without asking, as `--allowed-tools` rules —
@@ -127,7 +135,9 @@ def allowed_tools(root) -> tuple:
     (`card_prepare.argv`'s `Read(//<absolute path>)` idiom, the `//`
     prefix making the rule absolute rather than project-relative;
     `Read(//Users/…/**)` is the spelling the CLI itself writes into
-    `settings.json`), `Read` of the one scratch file, and `curl -s` at the
+    `settings.json`), `Read` of the one scratch file, `Read` of Dark Army's
+    own logs (`LOG_DIR`, `EVENT_LOG` — one file, never the state folder),
+    and `curl -s` at the
     loopback API. Never a bare `Read` — that would pre-approve
     `~/.dark-army/api-token` (the loopback door's session token) and every
     other user-readable file — and
@@ -144,6 +154,8 @@ def allowed_tools(root) -> tuple:
         "Glob",
         f"Read(//{STATE_SCRATCH.lstrip('/')})",
         f"Read(//{STATE_SCRATCH_RESOLVED.lstrip('/')})",
+        f"Read(//{LOG_DIR.lstrip('/')}/**)",
+        f"Read(//{EVENT_LOG.lstrip('/')})",
         CURL_RULE,
     )
 

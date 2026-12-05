@@ -109,8 +109,7 @@ never an API field) and starts with `goals.child_preamble` above the implement h
 The reconcile's `_decide_goal_starts` (executor, after the queue's
 decision) names at most **one card per running goal** — goal card In
 progress, `board_dispatch` and `board_autostart` on, the charter fit
-(`_goal_allows`: read root-contained, non-blocking, regular file only; an
-unfit one **fails closed**), deadline not passed, under
+(`_goal_allows`; an unfit one **fails closed**), deadline not passed, under
 `goals.MAX_GOAL_CARDS`, the five-hour window (`limits.pick_live` over
 Claude rows) under the charter's share with an unknown reading holding (a
 passed reset reads 0%), and no card of the goal In progress, preparing its
@@ -124,8 +123,7 @@ slot gate queued is taken back out of the plain queue (whose drain knows no
 goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
 pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
 gains a `dispatch_error` or its run ends short of Done; the first pass
-after a restart only remembers. An older build reads a goal card as a build
-card (accepted: a downgrade's START on it would implement the charter). Pause is
+after a restart only remembers. Pause is
 dragging the goal card out of In progress; START resumes. **Autopilot never
 merges**: each card waits for the person's MERGE before the next starts,
 since the next would otherwise start from a main without it. Both clients

@@ -82,9 +82,12 @@ instead.
   answer says what its numbers mean.
 - `docs/` and `CLAUDE.md` — the contracts, when a question is about how
   something works. The same rule: `Grep` for the heading, `Read` the range.
+- Logs, for *why did that happen*: `~/Library/Logs/DarkArmy/dark-army.log`
+  and `~/.dark-army/event-log.jsonl`. `Grep` an id, `Read` around the hit.
 
 Tools that cost you no permission prompt: `Read`, `Grep` and `Glob`
-inside this checkout and on `/tmp/darkarmy-state.json`, and `curl -s`
+inside this checkout, on `/tmp/darkarmy-state.json` and the two logs,
+and `curl -s`
 against the loopback address above. A question never needs more than
 those; answering one by editing, running `git` or `python`, or moving a
 card is a mistake.

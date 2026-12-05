@@ -145,9 +145,18 @@ def test_the_grant_is_scoped_to_the_checkout_the_scratch_file_and_loopback():
     assert "Read(//tmp/darkarmy-state.json)" in rules
     assert "Read(//private/tmp/darkarmy-state.json)" in rules
     assert "Grep" in rules and "Glob" in rules
+    event_rule = f"Read(//{mission.EVENT_LOG.lstrip('/')})"
+    log_rule = f"Read(//{mission.LOG_DIR.lstrip('/')}/**)"
+    assert event_rule in rules and log_rule in rules
+    assert mission.LOG_DIR.endswith("/Library/Logs/DarkArmy")
+    assert mission.EVENT_LOG.endswith("/event-log.jsonl")
     for r in rules:
         assert not r.startswith("Read(///"), r
-        assert ".bob-companion" not in r and ".dark-army" not in r, r
+        assert ".bob-companion" not in r, r
+        # The state folder holds the token and the keys: only the one
+        # event-log file inside it, never the folder or a wildcard.
+        assert ".dark-army" not in r or r == event_rule, r
+        assert "*" not in r or r.endswith("/**)") or r == mission.CURL_RULE, r
     home_rule = f"Read(//{str(Path.home()).lstrip('/')}/**)"
     assert home_rule not in mission.allowed_tools(str(Path.home()) + "/dark-army")
 

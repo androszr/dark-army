@@ -368,7 +368,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     binds) the stamped session whose pid the terminal owns, so the record
     and `ask_start` follow it. `mission.allowed_tools(root)`
     builds the `--allowed-tools` grant (pre-approved reads) per spawn:
-    `Read(//<root>/**)`, `Read` of `mission.STATE_SCRATCH`, bare `Grep` /
+    `Read(//<root>/**)`, `Read` of the scratch file and logs, bare `Grep` /
     `Glob`, one Bash rule, `mission.CURL_RULE` =
     `Bash(curl -s http://127.0.0.1:19874/*)` — the API door (`API_PORT`,
     never the hook door `hook.sock`), measured on CLI
