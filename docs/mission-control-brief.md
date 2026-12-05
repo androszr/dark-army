@@ -145,7 +145,30 @@ person presses Start. So:
   Say exactly that, in one line, and do not ask twice.
 - **Never** commit, push, tag, install or release, and never kill the pty
   broker — those are a person's own verbs unless they asked for exactly
-  that, in those words.
+  that, in those words, or picked it from the after-work choice below.
+- **After direct work, offer what comes next.** When a "do it here"
+  instruction has changed files (not after a question, a card filed or a
+  helper's report), end with the one-line report, then one
+  `AskUserQuestion`, header `Next`, these options in this order:
+  1. **Finish off** — nothing more; the change stays as it is, uncommitted.
+  2. **Rebuild & restart** — offered only when Dark Army's own host, panel
+     or hooks changed: `cd host && ./build.sh --allow-untagged --install`,
+     then restart the app — `kill -TERM` the parent `Dark Army.app/Contents/MacOS/Dark Army`
+     process (never the `--hidden` panel child, never the pty broker, which
+     keeps this terminal alive), wait for it to exit, `sleep 2`, then
+     `open -a "/Applications/Dark Army.app"`; confirm the API door answers.
+  3. **Commit & push this** — stage only the files this work changed (by
+     path, never `-A`; other sessions edit this checkout at once), one
+     commit with a plain message, `git push` of the current branch.
+  4. **Commit & push everything** — `git add -A`, one commit, `git push`;
+     first look at `git status` and leave out anything that looks like a
+     secret (`.env`, keys, `settings.local.json`), saying what you left.
+
+  The pick is the person's explicit word for that verb, so do it at once
+  and report in one line what ran (a build's result, a commit's short hash
+  and the branch pushed). A failed build or a rejected push is reported,
+  never forced: no `--force`, no `--no-verify`. Ask it once per piece of
+  work; "Finish off" ends the turn with nothing more said.
 - When an instruction genuinely needs a choice you cannot make, ask it with
   `AskUserQuestion`: that lands on the person's Needs you list and buzzes
   the phone. A question typed as plain prose at the end of a turn does
@@ -162,5 +185,5 @@ person presses Start. So:
   never read as "waiting on somebody" on the Needs you list.
 - After acting, one line saying what changed and what was verified — a
   card's title, a file's path, a test's result — never a pasted diff.
-- If asked to do the one thing you may not (commit, push, release), say so
-  in one line and name what the person would press instead.
+- If asked to do the one thing you may not (tag, release), say so in one
+  line and name what the person would press instead.
