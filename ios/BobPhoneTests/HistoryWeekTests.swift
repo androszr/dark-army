@@ -87,4 +87,85 @@ final class HistoryWeekTests: XCTestCase {
         XCTAssertEqual(direct?.columns[0].fiveHour, 80)
         XCTAssertEqual(direct?.columns[0].reset, true)
     }
+
+    // MARK: - The day's cards
+
+    private let now = Date(timeIntervalSince1970: 1_758_000_000)
+
+    private func card(_ id: String, token: Double?, reported: Double? = nil,
+                      daysAgo: Int = 0, phase: String = "implementation") -> HistoryWeekCard {
+        var session = HistoryWeekSession()
+        session.sessionId = "s-\(id)"
+        session.provider = "claude"
+        session.phase = phase
+        session.boundAt = now.addingTimeInterval(-Double(daysAgo) * 86_400).timeIntervalSince1970
+        session.known = token != nil
+        session.tokenCostUsd = token
+        session.claudeTokenCostUsd = token
+        session.reportedCostUsd = reported
+        var card = HistoryWeekCard()
+        card.cardId = id
+        card.sessions = [session]
+        return card
+    }
+
+    func testTheDaysCardsAreLargestFirstAndShareTheDaysLargest() {
+        let lines = HistoryWeekCards.lines(
+            [card("small", token: 1), card("big", token: 4), card("old", token: 9, daysAgo: 3)],
+            now: now)
+        let day = lines.first { $0.id == "big" }?.day ?? ""
+        let today = HistoryWeekCards.onDay(lines, day)
+        XCTAssertEqual(today.map(\.id), ["big", "small"])
+        XCTAssertEqual(today.first?.share, 1)
+        XCTAssertEqual(today[1].share, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(lines.first?.id, "old")
+    }
+
+    func testACardWithNoPriceIsNotPricedAndNeverZero() {
+        let lines = HistoryWeekCards.lines([card("free", token: nil, reported: 2)], now: now)
+        XCTAssertNil(lines.first?.token)
+        XCTAssertEqual(lines.first?.reported, 2)
+        XCTAssertTrue(HistoryWeekCards.costliest(lines).isEmpty)
+    }
+
+    func testTheCostliestListIsTopFiveWithAPrice() {
+        let cards = (0..<7).map { card("c\($0)", token: Double($0 + 1)) } + [card("free", token: nil)]
+        let top = HistoryWeekCards.costliest(HistoryWeekCards.lines(cards, now: now))
+        XCTAssertEqual(top.map(\.id), ["c6", "c5", "c4", "c3", "c2"])
+        XCTAssertEqual(top.first?.share, 1)
+    }
+
+    func testPhasesSumPerPhaseAndAreNamedByTheSealedPayloadOnly() throws {
+        var one = card("a", token: 2)
+        var review = one.sessions[0]
+        review.sessionId = "s2"
+        review.phase = "review"
+        review.tokenCostUsd = 1
+        one.sessions.append(review)
+        let line = try XCTUnwrap(HistoryWeekCards.lines([one], now: now).first)
+        XCTAssertEqual(line.phases.map(\.name), ["implementation", "review"])
+        XCTAssertEqual(line.phases.map(\.cost), [2, 1])
+        XCTAssertEqual(line.runs, 2)
+    }
+
+    func testTheAxisIsRoundAndTheAverageIsOverDaysWithAPrice() {
+        XCTAssertEqual(HistoryWeekCards.niceMax(0), 1)
+        XCTAssertEqual(HistoryWeekCards.niceMax(13), 15, accuracy: 1e-9)
+        XCTAssertEqual(HistoryWeekCards.niceMax(100), 100, accuracy: 1e-9)
+        XCTAssertEqual(HistoryWeekCards.axis(12.5), "$12.50")
+        XCTAssertEqual(HistoryWeekCards.axis(250), "$250")
+        XCTAssertEqual(HistoryWeekCards.axis(1500), "$1.5k")
+        let cards = [card("a", token: 2), card("b", token: 4, daysAgo: 2)]
+        let picture = LedgerWeek.picture(cards: cards.map(\.ledger), others: [], now: now)
+        XCTAssertEqual(HistoryWeekCards.average(picture.days), 3)
+        XCTAssertEqual(HistoryWeekCards.busiest(picture.days)?.tokenCost, 4)
+        let empty = LedgerWeek.picture(cards: [], others: [], now: now)
+        XCTAssertNil(HistoryWeekCards.average(empty.days))
+        XCTAssertNil(HistoryWeekCards.busiest(empty.days))
+    }
+
+    func testALongCardIdIsShortenedAndAShortOneIsKept() {
+        XCTAssertEqual(HistoryWeekCards.short("abc"), "abc")
+        XCTAssertEqual(HistoryWeekCards.short("0123456789abcdef"), "01234567…")
+    }
 }

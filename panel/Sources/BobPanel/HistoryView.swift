@@ -309,6 +309,7 @@ struct LedgerPane: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .clickable()
         .accessibilityLabel("Project")
     }
 

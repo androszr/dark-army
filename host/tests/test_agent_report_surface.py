@@ -238,12 +238,78 @@ def test_the_desk_does_not_hide_acceptance_behind_the_helper_table():
 
 
 def test_a_history_row_opens_its_run_directly_beneath_itself():
-    """Clicking a wide history row opens the run's details under that row,
-    not in the dock at the foot of the whole list; the bottom dock is drawn
-    only when no visible row carries the open run."""
+    """Pressing a card of the chosen day opens its phase costs, reported
+    dollar, tokens, models and id in that same row — there is no dock at the
+    foot of the page for it to open in (the rebuild of 5 Dec 2026 retired
+    `wideRow` and the dock; the row's own details are the one place)."""
     view = PANEL_VIEW.read_text()
-    row = view.split("private func wideRow(", 1)[1].split("\n    private func ", 1)[0]
-    assert "wideRowButton(card" in row
-    assert "run == card.id, opensUnderRow(picture)" in row
-    assert "dock(picture)" in row
-    assert "if !opensUnderRow(picture) {\n                        dock(picture)" in view
+    views = (REPO / "panel/Sources/BobPanel/HistoryDeskViews.swift").read_text()
+    assert "private func dock(" not in view and "opensUnderRow" not in view
+    row = views.split("struct DeskCardRow: View {", 1)[1].split("\n}\n", 1)[0]
+    assert "if open { details }" in row
+    assert "private var details: some View" in row
+    for fact in ("reported, not added", "tokens out · runs", '"models"', 'kv("card", card.id)'):
+        assert fact in row, fact
+    # The row is open exactly when it is the run the pane holds, and pressing
+    # it again closes it.
+    assert "open: run == card.id" in views
+    assert 'run = run == card.id ? "" : card.id' in views
+
+
+def test_the_filter_bar_is_the_one_home_of_range_project_and_assistants():
+    """Range, project and assistants are drawn once, in a bar on top of the
+    pane; the rail keeps the person, the acceptance sentence and Board."""
+    view = PANEL_VIEW.read_text()
+    rail, pane = view.split("struct LedgerPane: View {", 1)
+    for gone in ("rangeBar", "providerRow", "providerToggle", "projectPicker",
+                 "client.historyRange =", "client.historyClaude", "client.historyGrok"):
+        assert gone not in rail, f"the rail still draws {gone}"
+    for home in ("private func filterBar(", "private func rangeChip(",
+                 "private var projectPicker", "private func providerToggle(",
+                 "client.historyRoot = root"):
+        assert home in pane, home
+    assert pane.count('private static let ranges = ["today", "7d", "30d", "90d", "all"]') == 1
+    assert "personList" in rail and "acceptance(" in rail
+    assert 'accessibilityLabel("Back to the board")' in rail
+    # The pane fetches nothing: the rail's task alone asks the daemon.
+    assert "loadHistory" not in pane
+
+
+def test_the_chart_has_an_axis_an_average_a_hover_and_a_waiting_strip():
+    views = (REPO / "panel/Sources/BobPanel/HistoryDeskViews.swift").read_text()
+    chart = views.split("struct DeskChartView: View {", 1)[1].split("\n}\n", 1)[0]
+    assert "HistoryDesk.axisLabel(tick, lens: lens)" in chart  # the value axis
+    assert "DeskDash()" in chart and "/active day" in chart  # the average
+    assert ".onHover" in chart and "private var readout" in chart
+    assert "private func strip(" in chart and "Theme.amber" in chart  # waiting
+    assert ".onKeyPress(.leftArrow)" in chart and ".onKeyPress(.rightArrow)" in chart
+    assert "onPick(day.day)" in chart  # click selects
+    assert ".accessibilityLabel(spoken(day))" in chart
+
+
+def test_only_the_waiting_tile_is_amber_and_money_never_is():
+    desk = (REPO / "panel/Sources/BobPanel/HistoryDesk.swift").read_text()
+    assert desk.count("amber = true") == 1
+    assert "wait.amber = true" in desk
+    views = (REPO / "panel/Sources/BobPanel/HistoryDeskViews.swift").read_text()
+    for money in ("DeskBars", "DeskModelMix", "DeskLeaderboard"):
+        body = views.split(f"struct {money}", 1)[1].split("\n}\n", 1)[0]
+        assert "Theme.amber" not in body, money
+
+
+def test_the_day_panel_is_pinned_and_scrolls_inside_itself():
+    view = PANEL_VIEW.read_text()
+    pinned = view.split("private func pinned(", 1)[1].split("\n    private func ", 1)[0]
+    assert "HistoryDeskLayout.pinOffset(" in pinned
+    assert ".offset(y: offset)" in pinned
+    assert "ScrollView {" in pinned and "HistoryDeskLayout.panelCap(" in pinned
+    assert "if wide { pinned(desk) }" in view
+
+
+def test_the_helper_list_is_the_projects_own_under_a_project():
+    """The Helpers panel is drawn again, and the retired bug stays retired:
+    a machine-wide list is never drawn under a project caption."""
+    desk = (REPO / "panel/Sources/BobPanel/HistoryDesk.swift").read_text()
+    assert "report.effectiveness.root.isEmpty ? report.byAgent : report.effectiveness.agents" in desk
+    assert 'desk.helperScope = scoped ? "every project on this Mac"' in desk
+    assert '"this project\'s sessions"' in desk

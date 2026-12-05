@@ -533,7 +533,7 @@ struct DeskDayPanel: View {
 
     private func figures(_ day: DeskDay) -> some View {
         HStack(spacing: 8) {
-            figure(day.anyToken ? Format.usd(day.token) : (day.unknown ? HistoryDesk.dash : "$0.00"),
+            figure(day.anyToken ? Format.usd(day.token) : (day.unknown ? HistoryDesk.dash : "nothing ran"),
                    "token cost", Theme.phosphorBright)
             figure(Format.count(day.tokensOut), "tokens out", Theme.phosphorBright)
             figure(Format.duration(day.waitSeconds),
