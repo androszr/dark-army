@@ -856,7 +856,7 @@ struct PicturePopup: View {
                 .padding(.top, 52)
             DecryptButton(action: { dismiss() }) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(Theme.mono(17, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Color.white.opacity(0.16)))
@@ -937,11 +937,11 @@ struct ChatThumbnail: View {
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: refused ? "photo.badge.exclamationmark" : "photo")
-                            .font(.system(size: 18))
+                            .font(Theme.mono(18))
                             .accessibilityHidden(true)
                         Text(ImageLinks.name(path))
                             .font(Theme.mono(9))
-                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
                             .multilineTextAlignment(.center)
                     }
                     .foregroundStyle(Theme.dim)
