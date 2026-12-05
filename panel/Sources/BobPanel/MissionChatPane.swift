@@ -304,7 +304,12 @@ struct MissionChatPane: View {
     @State private var openSteps: Set<Int> = []
     @State private var atBottom = true
     @State private var unseen = 0
-    @FocusState private var focused: Bool
+    /// The cyber composer holds the caret (`CyberTextFieldMac`, AppKit, so a
+    /// plain flag rather than `@FocusState`).
+    @State private var focused = false
+    /// When the last message went out: the dock plays the terminal's Enter
+    /// episode from then (`CyberField`), nil at rest.
+    @State private var sentAt: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -379,7 +384,6 @@ struct MissionChatPane: View {
                             .id(bubble.id)
                     }
                     ForEach(echoes) { echo in echoView(echo) }
-                    if running { thinking }
                     Color.clear.frame(height: 1).id(Self.foot)
                         .onAppear { atBottom = true; unseen = 0 }
                         .onDisappear { atBottom = false }
@@ -580,28 +584,6 @@ struct MissionChatPane: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var thinking: some View {
-        HStack(spacing: 8) {
-            CommCaret(size: 12)
-            let doing = (row?.0.currentTool ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if doing.isEmpty {
-                AgentChatterView(.line, wait: .sending, seed: session,
-                                 spoken: "\(name) is thinking")
-                    .id(session)
-            } else {
-                Text(doing)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(CommChatLook.cyber.opacity(0.9))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name) is working")
-    }
-
     private var newPill: some View {
         Button { unseen = -1 } label: {
             Text("↓ \(unseen) new")
@@ -695,22 +677,27 @@ struct MissionChatPane: View {
                         .foregroundStyle(focused ? CommChatLook.cyber : Theme.faint)
                         .padding(.bottom, 1)
                         .accessibilityHidden(true)
-                    TextField(canAsk ? placeholder : unavailable,
-                              text: $draft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(Theme.prose(13))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1...8)
-                        .focused($focused)
-                        .onSubmit { send(draft) }
-                        .accessibilityLabel("Message for \(name)")
+                    CyberTextFieldMac(text: $draft,
+                                      placeholder: canAsk ? placeholder : unavailable,
+                                      focused: $focused,
+                                      busy: running,
+                                      sentAt: sentAt,
+                                      font: .systemFont(ofSize: 13),
+                                      textColor: NSColor(Theme.text),
+                                      placeholderColor: NSColor(Theme.faint),
+                                      fill: NSColor(Theme.well),
+                                      accessibilityLabel: "Message for \(name)",
+                                      onSubmit: { send(draft) })
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(focused ? CommChatLook.cyber.opacity(0.7) : Theme.hair, lineWidth: 1))
+                .overlay(CyberEdgeSweepMac(sentAt: sentAt))
                 .shadow(color: focused ? CommChatLook.cyber.opacity(0.25) : .clear, radius: 6)
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
                 if DictateButton.available(client.context.settings) {
                     DictateButton(focus: { focused = true })
                 }
@@ -727,6 +714,8 @@ struct MissionChatPane: View {
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Send to \(name)")
             }
+            // The terminal's Enter episode over the whole dock on send.
+            .overlay(CyberDockRainMac(sentAt: sentAt, ground: Theme.bg).padding(-6))
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)
@@ -754,7 +743,16 @@ struct MissionChatPane: View {
         let echo = CommChat.Echo(id: UUID().uuidString, text: line,
                                  sentAt: Date().timeIntervalSince1970)
         feed.addEcho(echo, session: session)
-        if text == draft { draft = "" }
+        if text == draft {
+            // The words scramble away and the dock plays the Enter episode.
+            let stamp = CyberClockMac.now
+            sentAt = stamp
+            draft = ""
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(CyberField.enterTime + 0.1))
+                if sentAt == stamp { sentAt = nil }
+            }
+        }
         let sid = session
         Task { @MainActor in
             let result = await client.terminalInput(session: sid, text: line)

@@ -86,7 +86,6 @@ struct CommChatView: View {
                             .id(bubble.id)
                     }
                     ForEach(echoes) { echo in echoView(echo) }
-                    if running { thinking }
                     ForEach(client.snapshot.permissions.filter { $0.sessionId == session }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
@@ -307,27 +306,6 @@ struct CommChatView: View {
                              ? (echo.taken ? CommChat.takenMark : CommChat.sendingMark)
                              : echo.refusal,
                          refused: !echo.refusal.isEmpty, pending: true)
-    }
-
-    private var thinking: some View {
-        HStack(spacing: 8) {
-            CommPhoneCaret()
-            let tool = (row?.0.currentTool ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if tool.isEmpty {
-                AgentChatterView(.line, wait: .sending, seed: session,
-                                 spoken: "Mission Control is thinking")
-                    .id(session)
-            } else {
-                Text(tool)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(CommPhoneLook.cyber.opacity(0.9))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(CommChat.thinkingSpoken)
     }
 
     /// The question or permission ask, and `AnswerBox`'s buttons for it.

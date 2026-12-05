@@ -686,7 +686,8 @@ runs underneath; the chat reads the journal (`GET /api/conversation`) about
 every second while `running` or a send waits, else every four, only while
 shown, and sends on `terminal_input`. A dialog is answered in the chat by
 `StdoutPane`'s bars (`messageHidden`); a *raw terminal* / *chat* button
-flips the view for the pane's life, never the setting. Source of truth is
+flips the view for the pane's life, never the setting. The field is the
+cyber composer (`CyberField.swift` byte-equal, `test_cyber_field.py`). Source of truth is
 `snapshot.mission` (`MissionSection`, `TerminalModels.swift`; absent carries,
 present-but-undecodable throws, `Snapshot.Section.mission`)
 and `snapshot.agents.row(session:)`; `Agent.stub(sessionId:)` is what the

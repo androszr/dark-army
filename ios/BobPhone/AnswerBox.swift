@@ -89,6 +89,12 @@ struct AnswerBox: View {
     /// which is immediate now that a press is queued rather than awaited.
     @State private var sendingKey: String?
     @FocusState private var replyFocused: Bool
+    /// The pinned composer under an agent's chat is the cyber field
+    /// (`CyberTextField`, UIKit), whose caret is this plain flag.
+    @State private var cyberFocused = false
+    /// When the last reply went out from the pinned composer: its dock plays
+    /// the terminal's Enter episode from then, nil at rest.
+    @State private var replySentAt: Double?
     @ObservedObject private var dictation = DictationEngine.shared
 
     /// This box's slot in the shared store: session + question, so a new
@@ -161,6 +167,9 @@ struct AnswerBox: View {
         }
         .onChange(of: replyFocused) { _, focused in
             // Thumbs and voice never share a sentence.
+            if focused { dictation.stop() }
+        }
+        .onChange(of: cyberFocused) { _, focused in
             if focused { dictation.stop() }
         }
         .onChange(of: agent.question.id) { _, _ in
@@ -553,7 +562,27 @@ struct AnswerBox: View {
             : "message to this agent"
     }
 
+    @ViewBuilder
     private var replyField: some View {
+        if part == .composer {
+            CyberTextField(text: $replyDraft.text,
+                           placeholder: replyPlaceholder,
+                           focused: $cyberFocused,
+                           sentAt: replySentAt,
+                           font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                           textColor: UIColor(Theme.phosphor),
+                           placeholderColor: UIColor(Theme.faint),
+                           fill: UIColor(Theme.well),
+                           accessibilityLabel: "Message to this agent")
+                .fieldWell(focused: cyberFocused, multiline: true,
+                           onTap: { cyberFocused = true })
+                .overlay(CyberEdgeSweep(sentAt: replySentAt))
+        } else {
+            plainReplyField
+        }
+    }
+
+    private var plainReplyField: some View {
         TextField("", text: $replyDraft.text,
                   prompt: Text(replyPlaceholder)
                     .foregroundStyle(Theme.faint),
@@ -608,7 +637,19 @@ struct AnswerBox: View {
                                                 "session_id": agent.sessionId,
                                                 "text": text,
                                             ])
-                        if ok { replyText = "" }
+                        if ok {
+                            if part == .composer {
+                                // The words scramble away and the dock plays
+                                // the terminal's Enter episode.
+                                let stamp = CyberClock.now
+                                replySentAt = stamp
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .seconds(CyberField.enterTime + 0.1))
+                                    if replySentAt == stamp { replySentAt = nil }
+                                }
+                            }
+                            replyText = ""
+                        }
                     }
                 }
                 // Off while there is nothing to send, and for no other
@@ -619,6 +660,9 @@ struct AnswerBox: View {
                                     ? spokenMark : "Send this message")
             }
         }
+        // The terminal's Enter episode over the pinned dock on send.
+        .overlay(CyberDockRain(sentAt: part == .composer ? replySentAt : nil, ground: Theme.bg)
+            .padding(-6))
     }
 
     /// The one seam every control here sends through. `enqueue` writes the

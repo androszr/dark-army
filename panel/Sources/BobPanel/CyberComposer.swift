@@ -1,0 +1,485 @@
+import AppKit
+import SwiftUI
+
+/// The cyber composer on the Mac (5 Dec 2026,
+/// `plans/2026-12-05-comm-cyber-composer.md`): the hosted terminal's cyber
+/// cursor in the chat's field, every typed letter decrypting before it
+/// settles, and on send the terminal's Enter episode over the whole dock.
+/// The rules are `CyberField`'s (byte-equal with the phone); the ink and the
+/// glyph drawing are the terminal's own (`CyberLook`, `CyberGlyph`).
+///
+/// The field is a real `NSTextView`, so typing, dictation, selection and
+/// VoiceOver behave as before; its insertion point is clear and a layer
+/// above it, which takes no click, draws the block caret and the glyphs.
+/// Return sends; Shift- or Option-Return types a new line.
+
+/// An `NSTextView` that sends on Return.
+final class CyberNSTextView: NSTextView {
+    var onSubmit: () -> Void = {}
+    var onFocus: (Bool) -> Void = { _ in }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocus(true) }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { onFocus(false) }
+        return ok
+    }
+}
+
+struct CyberTextFieldMac: NSViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+    @Binding var focused: Bool
+    var busy: Bool = false
+    var sentAt: Double? = nil
+    var font: NSFont = NSFont.systemFont(ofSize: 13)
+    var textColor: NSColor = .labelColor
+    var placeholderColor: NSColor = .secondaryLabelColor
+    var fill: NSColor = .textBackgroundColor
+    var maxLines: Int = 8
+    var accessibilityLabel: String = "Message"
+    var onSubmit: () -> Void = {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> CyberFieldNSView {
+        let view = CyberFieldNSView()
+        view.textView.delegate = context.coordinator
+        context.coordinator.view = view
+        apply(to: view, context: context)
+        view.textView.string = text
+        return view
+    }
+
+    func updateNSView(_ view: CyberFieldNSView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        apply(to: view, context: context)
+        if sentAt != coordinator.lastSentAt {
+            coordinator.lastSentAt = sentAt
+            if let sentAt { view.overlay.scatter(at: sentAt) }
+        }
+        if view.textView.string != text {
+            let old = view.textView.string
+            view.textView.string = text
+            view.overlay.typed(old: old, new: text)
+            view.invalidateIntrinsicContentSize()
+        }
+        view.refreshPlaceholder()
+        let isFirst = view.window?.firstResponder === view.textView
+        if focused, !isFirst, let window = view.window {
+            DispatchQueue.main.async { window.makeFirstResponder(view.textView) }
+        } else if !focused, isFirst, let window = view.window {
+            DispatchQueue.main.async { window.makeFirstResponder(nil) }
+        }
+        view.overlay.wake()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: CyberFieldNSView,
+                      context: Context) -> CGSize? {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: view.fittingHeight(width: width))
+    }
+
+    private func apply(to view: CyberFieldNSView, context: Context) {
+        let tv = view.textView
+        if tv.font != font { tv.font = font }
+        tv.textColor = textColor
+        tv.insertionPointColor = .clear
+        tv.setAccessibilityLabel(accessibilityLabel)
+        tv.onSubmit = { context.coordinator.parent.onSubmit() }
+        tv.onFocus = { isFocused in
+            DispatchQueue.main.async {
+                if context.coordinator.parent.focused != isFocused {
+                    context.coordinator.parent.focused = isFocused
+                }
+                view.refreshPlaceholder()
+                view.overlay.wake()
+            }
+        }
+        view.placeholder.stringValue = placeholder
+        view.placeholder.font = font
+        view.placeholder.textColor = placeholderColor
+        view.maxLines = maxLines
+        view.overlay.busy = busy
+        view.overlay.fill = fill
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: CyberTextFieldMac
+        weak var view: CyberFieldNSView?
+        var lastSentAt: Double?
+
+        init(_ parent: CyberTextFieldMac) {
+            self.parent = parent
+            self.lastSentAt = parent.sentAt
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let view else { return }
+            let old = parent.text
+            let new = view.textView.string
+            parent.text = new
+            view.overlay.typed(old: old, new: new)
+            view.refreshPlaceholder()
+            view.invalidateIntrinsicContentSize()
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            view?.overlay.needsDisplay = true
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            let flags = NSApp.currentEvent?.modifierFlags ?? []
+            if flags.contains(.shift) || flags.contains(.option) {
+                textView.insertNewlineIgnoringFieldEditor(nil)
+                return true
+            }
+            parent.onSubmit()
+            return true
+        }
+    }
+}
+
+/// The container: the text view, its placeholder and the layer above both.
+final class CyberFieldNSView: NSView {
+    let textView: CyberNSTextView
+    let placeholder = NSTextField(labelWithString: "")
+    let overlay = CyberFieldOverlay()
+    var maxLines = 8
+
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        textView = CyberNSTextView(frame: .zero)
+        super.init(frame: frame)
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.isVerticallyResizable = false
+        textView.isHorizontallyResizable = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        placeholder.isBezeled = false
+        placeholder.drawsBackground = false
+        placeholder.isEditable = false
+        placeholder.isSelectable = false
+        placeholder.setAccessibilityElement(false)
+        overlay.host = self
+        addSubview(textView)
+        addSubview(placeholder)
+        addSubview(overlay)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    var lineHeight: CGFloat {
+        let font = textView.font ?? NSFont.systemFont(ofSize: 13)
+        return (textView.layoutManager?.defaultLineHeight(for: font) ?? font.pointSize * 1.25).rounded(.up)
+    }
+
+    var cell: CGSize {
+        let font = textView.font ?? NSFont.systemFont(ofSize: 13)
+        return CGSize(width: ("M" as NSString).size(withAttributes: [.font: font]).width * 0.75,
+                      height: lineHeight)
+    }
+
+    func fittingHeight(width: CGFloat) -> CGFloat {
+        guard let lm = textView.layoutManager, let tc = textView.textContainer else { return lineHeight }
+        let inner = max(10, width - cell.width - 2)
+        tc.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        let used = lm.usedRect(for: tc).height
+        let most = lineHeight * CGFloat(maxLines)
+        return min(max(used, lineHeight), most).rounded(.up)
+    }
+
+    override func layout() {
+        super.layout()
+        let inner = max(10, bounds.width - cell.width - 2)
+        textView.frame = NSRect(x: 0, y: 0, width: inner, height: max(bounds.height, lineHeight))
+        textView.textContainer?.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
+        overlay.frame = bounds.insetBy(dx: -8, dy: -6)
+        refreshPlaceholder()
+    }
+
+    var hasCaret: Bool { window?.firstResponder === textView && window?.isKeyWindow == true }
+
+    func refreshPlaceholder() {
+        placeholder.isHidden = !textView.string.isEmpty || overlay.scattering
+        let shift = hasCaret ? cell.width + 4 : 0
+        placeholder.frame = NSRect(x: shift, y: 0, width: max(0, bounds.width - shift), height: lineHeight)
+    }
+
+    /// A letter's box in the overlay's coordinates.
+    func rect(ofCharacter index: Int, in text: String) -> CGRect? {
+        guard index >= 0, index < text.count, let lm = textView.layoutManager,
+              let tc = textView.textContainer else { return nil }
+        let start = text.index(text.startIndex, offsetBy: index)
+        let range = NSRange(start..<text.index(after: start), in: text)
+        let glyphs = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return nil }
+        var r = lm.boundingRect(forGlyphRange: glyphs, in: tc)
+        r.origin.x += textView.textContainerOrigin.x
+        r.origin.y += textView.textContainerOrigin.y
+        return textView.convert(r, to: overlay)
+    }
+
+    /// The block caret's box in the overlay's coordinates, or nil.
+    func caretBox() -> CGRect? {
+        guard hasCaret, let lm = textView.layoutManager, let tc = textView.textContainer else { return nil }
+        let location = textView.selectedRange().location + textView.selectedRange().length
+        let c = cell
+        var origin = CGPoint.zero
+        let length = (textView.string as NSString).length
+        if length == 0 {
+            origin = CGPoint(x: 0, y: 0)
+        } else if location >= length {
+            let last = lm.glyphIndexForCharacter(at: length - 1)
+            let lineRect = lm.lineFragmentRect(forGlyphAt: last, effectiveRange: nil)
+            let box = lm.boundingRect(forGlyphRange: NSRange(location: last, length: 1), in: tc)
+            if (textView.string as NSString).character(at: length - 1) == 10 {
+                origin = CGPoint(x: 0, y: lineRect.maxY)
+            } else {
+                origin = CGPoint(x: box.maxX, y: lineRect.minY)
+            }
+        } else {
+            let glyph = lm.glyphIndexForCharacter(at: location)
+            let lineRect = lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let box = lm.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: tc)
+            origin = CGPoint(x: box.minX, y: lineRect.minY)
+        }
+        let r = CGRect(x: origin.x + textView.textContainerOrigin.x,
+                       y: origin.y + textView.textContainerOrigin.y,
+                       width: c.width, height: c.height)
+        return textView.convert(r, to: overlay)
+    }
+}
+
+/// The layer that draws the cyber caret, the decrypting letters and the
+/// sent words scrambling away. Takes no click.
+final class CyberFieldOverlay: NSView {
+    weak var host: CyberFieldNSView?
+    var busy = false
+    var fill: NSColor = .textBackgroundColor
+    private var decodes: [CyberField.Decode] = []
+    private var scatterStart: Double?
+    private var scatterRects: [CGRect] = []
+    private var timer: Timer?
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    var scattering: Bool {
+        guard let s = scatterStart else { return false }
+        return CyberClockMac.now - s < CyberField.scatterTime
+    }
+
+    private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    func typed(old: String, new: String) {
+        decodes = CyberField.decodes(old: old, new: new, held: decodes, now: CyberClockMac.now,
+                                     reduced: reduced)
+        wake()
+    }
+
+    func scatter(at start: Double) {
+        guard !reduced, let host else { return }
+        let text = host.textView.string
+        scatterRects = (0..<text.count).compactMap { host.rect(ofCharacter: $0, in: text) }
+        scatterStart = start
+        decodes = []
+        wake()
+    }
+
+    func wake() {
+        let now = CyberClockMac.now
+        decodes.removeAll { $0.end <= now }
+        if let s = scatterStart, now - s >= CyberField.scatterTime {
+            scatterStart = nil
+            scatterRects = []
+            host?.refreshPlaceholder()
+        }
+        let caret = host?.hasCaret ?? false
+        let wanted = window != nil && (caret && !reduced || !decodes.isEmpty || scatterStart != nil)
+        if wanted, timer == nil {
+            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.wake() }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        } else if !wanted, let t = timer {
+            t.invalidate()
+            timer = nil
+        }
+        needsDisplay = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { timer?.invalidate(); timer = nil } else { wake() }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext, let host else { return }
+        let now = CyberClockMac.now
+        if let s = scatterStart {
+            let elapsed = now - s
+            for (i, r) in scatterRects.enumerated() {
+                let a = CyberField.scatterAlpha(index: i, elapsed: elapsed)
+                guard a > 0 else { continue }
+                ctx.setFillColor(fill.cgColor)
+                ctx.fill(r)
+                CyberGlyph.draw(CyberField.scatterGlyph(index: i, elapsed: elapsed),
+                                in: r.insetBy(dx: r.width * 0.12, dy: r.height * 0.15),
+                                color: CyberLook.rain, alpha: CGFloat(a), context: ctx)
+            }
+            return
+        }
+        let text = host.textView.string
+        for d in decodes where d.end > now {
+            guard let r = host.rect(ofCharacter: d.index, in: text) else { continue }
+            ctx.setFillColor(fill.cgColor)
+            ctx.fill(r)
+            CyberGlyph.draw(CyberField.decodeGlyph(d, now: now),
+                            in: r.insetBy(dx: r.width * 0.12, dy: r.height * 0.15),
+                            color: CyberLook.rain, alpha: CGFloat(CyberField.decodeAlpha(d, now: now)),
+                            context: ctx)
+        }
+        if let c = host.caretBox() { drawCaret(c, now, ctx) }
+    }
+
+    /// The hosted terminal's cursor (`CyberCursor.drawCursor`), in the field.
+    private func drawCaret(_ c: CGRect, _ t: Double, _ ctx: CGContext) {
+        let glow = CyberField.glow(at: t, busy: busy, reduced: reduced)
+        let step = max(1.5, c.height * 0.10)
+        ctx.saveGState()
+        for i in 1...4 {
+            let falloff = 1 - Double(i - 1) / 4
+            ctx.setStrokeColor(CyberLook.cursor.withAlphaComponent(
+                CGFloat(glow * CyberField.glowCore * falloff * falloff)).cgColor)
+            ctx.setLineWidth(step)
+            ctx.stroke(c.insetBy(dx: -step * (CGFloat(i) - 0.5), dy: -step * (CGFloat(i) - 0.5)))
+        }
+        ctx.setFillColor(CyberLook.cursor.cgColor)
+        ctx.fill(c)
+        ctx.restoreGState()
+        guard !reduced else { return }
+        ctx.saveGState()
+        ctx.clip(to: c)
+        let scroll = (t * CyberField.cursorRain).truncatingRemainder(dividingBy: 1)
+        let step0 = Int(floor(t * CyberField.cursorRain))
+        let g = c.height * CGFloat(CyberField.glyphSize)
+        for k in -1...1 {
+            let y = c.minY + (CGFloat(k) + CGFloat(scroll)) * c.height + c.height * 0.5 - g / 2
+            CyberGlyph.draw(CyberField.mask(seed: CyberField.hash(step0 &- k, 5, 1)),
+                            in: CGRect(x: c.midX - g * 0.3, y: y, width: g * 0.6, height: g),
+                            color: fill, alpha: CGFloat(CyberField.cursorShade + 0.25), context: ctx)
+        }
+        if let s = CyberField.scan(at: t) {
+            ctx.setFillColor(CyberLook.rain.withAlphaComponent(0.8).cgColor)
+            ctx.fill(CGRect(x: c.minX, y: c.minY + c.height * CGFloat(s) - 1, width: c.width, height: 2))
+        }
+        ctx.restoreGState()
+    }
+}
+
+enum CyberClockMac {
+    static var now: Double { Date().timeIntervalSinceReferenceDate }
+}
+
+/// The send: the terminal's Enter episode over the whole dock.
+struct CyberDockRainMac: View {
+    var sentAt: Double?
+    var cell = CGSize(width: 7.8, height: 17.5)
+    var ground: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if let sentAt, !reduceMotion {
+            TimelineView(.animation) { context in
+                Canvas { ctx, size in
+                    Self.paint(&ctx, size: size, cell: cell, ground: ground,
+                               elapsed: context.date.timeIntervalSinceReferenceDate - sentAt)
+                }
+                .accessibilityHidden(true)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    static func paint(_ ctx: inout GraphicsContext, size: CGSize, cell: CGSize, ground: Color,
+                      elapsed: Double) {
+        let cols = Int((size.width / cell.width).rounded(.up))
+        let rows = Int((size.height / cell.height).rounded(.up))
+        let g = cell.height * CGFloat(CyberField.glyphSize)
+        for rc in CyberField.rain(elapsed: elapsed, cols: cols, rows: rows) {
+            let r = CGRect(x: CGFloat(rc.col) * cell.width, y: CGFloat(rc.row) * cell.height,
+                           width: cell.width, height: cell.height)
+            ctx.fill(Path(r), with: .color(ground.opacity(0.85 * rc.brightness)))
+            let box = CGRect(x: r.midX - g * 0.3, y: r.midY - g / 2, width: g * 0.6, height: g)
+            stroke(rc.glyph, in: box, ctx: &ctx,
+                   color: rc.isHead ? .white : Color(nsColor: CyberLook.rain), opacity: rc.brightness)
+            if !rc.isHead {
+                stroke(rc.glyph, in: box, ctx: &ctx, color: Color(nsColor: CyberLook.trailColor),
+                       opacity: rc.brightness * 0.5)
+            }
+        }
+    }
+
+    static func stroke(_ mask: UInt16, in rect: CGRect, ctx: inout GraphicsContext,
+                       color: Color, opacity: Double) {
+        guard opacity > 0.01 else { return }
+        var path = Path()
+        for (i, s) in CyberField.strokes.enumerated() where mask & (1 << UInt16(i)) != 0 {
+            path.move(to: CGPoint(x: rect.minX + CGFloat(s.0) * rect.width,
+                                  y: rect.maxY - CGFloat(s.1) * rect.height))
+            path.addLine(to: CGPoint(x: rect.minX + CGFloat(s.2) * rect.width,
+                                     y: rect.maxY - CGFloat(s.3) * rect.height))
+        }
+        ctx.stroke(path, with: .color(color.opacity(min(1, opacity))),
+                   style: StrokeStyle(lineWidth: max(1, rect.height * 0.09), lineCap: .round))
+    }
+}
+
+/// The bright bar along the field's top and bottom edges on send.
+struct CyberEdgeSweepMac: View {
+    var sentAt: Double?
+    var cell: CGFloat = 7.8
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if let sentAt, !reduceMotion {
+            TimelineView(.animation) { context in
+                Canvas { ctx, size in
+                    Self.paint(&ctx, size: size, cell: cell,
+                               elapsed: context.date.timeIntervalSinceReferenceDate - sentAt)
+                }
+                .accessibilityHidden(true)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    static func paint(_ ctx: inout GraphicsContext, size: CGSize, cell: CGFloat, elapsed: Double) {
+        guard let bar = CyberField.sweep(elapsed: elapsed, width: size.width, cell: cell) else { return }
+        let fade = CyberField.episodeFade(elapsed)
+        let ink = Color(nsColor: CyberLook.rain)
+        let gradient = Gradient(colors: [ink.opacity(0), ink.opacity(0.95 * fade)])
+        for y in [CGFloat(0), size.height] {
+            let r = CGRect(x: bar.x0, y: y - 1.5, width: bar.x1 - bar.x0, height: 3)
+            ctx.fill(Path(r), with: .linearGradient(gradient,
+                                                    startPoint: CGPoint(x: r.minX, y: y),
+                                                    endPoint: CGPoint(x: r.maxX, y: y)))
+        }
+    }
+}
