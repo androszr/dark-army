@@ -55,8 +55,16 @@ FIX_STATES = ("conflict", "checks_failed")
 #: merge. Never stored (the stored state stays `blocked`, so an older build
 #: reads it as before); the Fix press answers it too (`FIXABLE_STATES`).
 SNAPSHOT_UNSAVED = "unsaved"
+#: Snapshot-only, like `unsaved`: a `blocked` stop whose note is exactly
+#: `DIRTY_FOLDER_REFUSAL` — the card's own folder holds work nobody
+#: committed. Never stored, never in `STATES`; the Fix press answers it by
+#: having the card's assistant commit that work on the card's branch. An
+#: edited carried pack copy is `CARRIED_COPY_EDITED_REFUSAL` instead and is
+#: never fixable: `git status` cannot see it, so a Fix would go round in
+#: circles.
+SNAPSHOT_FOLDER_DIRTY = "folder_dirty"
 #: Every state, stored or composed by `fix_state`, the Fix press answers.
-FIXABLE_STATES = FIX_STATES + (SNAPSHOT_UNSAVED,)
+FIXABLE_STATES = FIX_STATES + (SNAPSHOT_UNSAVED, SNAPSHOT_FOLDER_DIRTY)
 SNAPSHOT_MERGING = "merging"
 #: Snapshot-only like `merging`: a card waiting its turn in a batch. Never
 #: stored, never in `STATES`.
@@ -104,6 +112,12 @@ PRESS_AGAIN_SUFFIX = (" Press Fix to open this card's assistant in its "
 PRESS_FIX_UNSAVED_SUFFIX = (" Or press Fix: the card's assistant commits "
                             "those edits on main, then brings main into this "
                             "card's branch and resolves the clash there.")
+#: The dirty-folder stop's own offer, after `DIRTY_FOLDER_REFUSAL`.
+PRESS_FIX_FOLDER_SUFFIX = (" Or press Fix: the card's assistant commits the "
+                           "work it left in its folder on this card's "
+                           "branch — and, if your unsaved edits on main "
+                           "clash with the card, commits those on main "
+                           "first — so MERGE can go through.")
 #: `.format(trunk, sha8)`.
 MERGED_NOTE = "Merged into {0} as {1}."
 MERGED_UNCHECKED_NOTE = " No checks ran: the project has no merge check script."
@@ -173,13 +187,22 @@ def overlap_stop(note) -> bool:
     return bool(head) and note.startswith(head) and note.endswith(tail)
 
 
+def folder_dirty_stop(note) -> bool:
+    """Whether a stored stop is `DIRTY_FOLDER_REFUSAL`, by exact equality:
+    any other wording (an edited carried copy above all) is not fixable."""
+    return str(note or "") == DIRTY_FOLDER_REFUSAL
+
+
 def fix_state(state, note) -> str:
     """The merge state the Fix press and the snapshot read: the stored one,
     except a `blocked` stop on the main checkout's unsaved edits, which reads
-    `SNAPSHOT_UNSAVED`."""
+    `SNAPSHOT_UNSAVED`, and one on uncommitted work in the card's own
+    folder, which reads `SNAPSHOT_FOLDER_DIRTY`."""
     state = str(state or "")
     if state == "blocked" and overlap_stop(note):
         return SNAPSHOT_UNSAVED
+    if state == "blocked" and folder_dirty_stop(note):
+        return SNAPSHOT_FOLDER_DIRTY
     return state
 
 
@@ -270,6 +293,15 @@ MID_MERGE_REFUSAL = ("This card's folder is in the middle of a merge or a "
 DIRTY_FOLDER_REFUSAL = ("This card's folder has changes that were not "
                         "committed — commit or remove them, then press MERGE "
                         "again.")
+#: A carried pack copy (a skip-worktree file Start copied in for the
+#: card's assistants) was edited in the folder. Its own words, so
+#: `fix_state` never reads it as `folder_dirty`: `git status` cannot see the
+#: edit, so no assistant could commit it.
+CARRIED_COPY_EDITED_REFUSAL = ("A file Dark Army copied into this card's "
+                               "folder for its assistants was edited there, "
+                               "so Dark Army will not merge over it — look at "
+                               "the folder, then press MERGE again. Nothing "
+                               "was changed.")
 NO_TRUNK_REFUSAL = ("Dark Army could not find the project's main line "
                     "(neither origin's default branch nor a local main).")
 TRUNK_MOVED_REFUSAL = ("{0} moved while the merge was being built, so Dark "
@@ -315,6 +347,12 @@ DETACHED_NOTE = ("The merge stopped, and Dark Army could not put this card's "
                  "folder back on its branch — it is left detached at the "
                  "merge commit. Check it by hand ({0}), then press MERGE "
                  "again.")
+#: `.format(path)` — Fix on a dirty-folder stop whose folder is not on the
+#: card's branch: a commit there would be orphaned by the next MERGE.
+FOLDER_OFF_BRANCH_REFUSAL = ("This card's folder is not on its branch ({0}), "
+                             "so Fix would commit where MERGE never looks — "
+                             "put it back on the card's branch by hand, then "
+                             "press MERGE again. Nothing was started.")
 ROOT_UNSURE_REFUSAL = ("Dark Army could not tell which branch the main "
                        "checkout is on, so it changed nothing — press MERGE "
                        "again.")

@@ -10945,6 +10945,14 @@ class BoardVerbsMixin:
         await self._restore_detached_folder(head, path)
         return path
 
+    async def _folder_on_branch(self, path: str, branch: str) -> bool:
+        """Whether the folder's `HEAD` is on `branch` (by name). False when
+        detached, on another branch or unreadable."""
+        if not path or not branch:
+            return False
+        ok, head, _w = await self._run_git(merges.argv_head_branch(path), path)
+        return bool(ok) and head.decode("utf-8", "replace").strip() == branch
+
     async def _restore_detached_folder(self, head: dict, path: str) -> None:
         """A card folder found detached and clean (a merge that a restart cut
         short) is put back on its recorded branch and its carried pack files
@@ -12772,7 +12780,8 @@ class BoardVerbsMixin:
         identical bytes. One path at a time and only for paths actually in
         the index: tracked and deleted rows go back to the folder's `HEAD`
         bytes, new copies whose bytes still match the manifest are deleted
-        (an edited copy refuses, `DIRTY_FOLDER_REFUSAL`), and the manifest
+        (an edited copy refuses, `CARRIED_COPY_EDITED_REFUSAL` — its own words,
+        never the fixable `DIRTY_FOLDER_REFUSAL`), and the manifest
         goes. The carry is applied again by the existing routine
         (`_sync_pack_copies`) once the folder is back on its branch. A
         deletion is never staged for a path `HEAD` tracks.
@@ -12808,15 +12817,15 @@ class BoardVerbsMixin:
             dest = os.path.join(path, row["path"])
             parent = os.path.realpath(os.path.dirname(dest))
             if not (parent == wt_real or parent.startswith(wt_real + os.sep)):
-                return merges.DIRTY_FOLDER_REFUSAL
+                return merges.CARRIED_COPY_EDITED_REFUSAL
             now = self._pack_file_digest(dest)
             if now is None:
-                return merges.DIRTY_FOLDER_REFUSAL
+                return merges.CARRIED_COPY_EDITED_REFUSAL
             if row["kind"] == "deleted":
                 if now != "":
-                    return merges.DIRTY_FOLDER_REFUSAL
+                    return merges.CARRIED_COPY_EDITED_REFUSAL
             elif now not in ("", row["sha256"]):
-                return merges.DIRTY_FOLDER_REFUSAL
+                return merges.CARRIED_COPY_EDITED_REFUSAL
         ok, out, _why = self._git_blocking(
             merges.argv_ls_files_tagged(path, rels), path)
         if not ok:
@@ -13259,7 +13268,20 @@ class BoardVerbsMixin:
             await self._merge_stop(cid, "blocked", merges.MID_MERGE_REFUSAL)
             return
         ok, status, _why = await self._run_git(merges.argv_status(path), path)
-        if not ok or status:
+        if not ok:
+            # Git could not say: never the fixable dirty-folder stop.
+            await self._merge_stop(
+                cid, "blocked", merges.GIT_FAILED_REFUSAL.format(
+                    work_record.GIT_FAILED_REASON))
+            return
+        if status:
+            # Uncommitted work is fixable only on the card's own branch: a
+            # Fix helper in a detached folder would commit where the next
+            # MERGE never looks. A dirty detached folder stays DETACHED.
+            if not await self._folder_on_branch(path, branch):
+                await self._merge_stop(cid, "blocked",
+                                       merges.DETACHED_NOTE.format(path))
+                return
             await self._merge_stop(cid, "blocked", merges.DIRTY_FOLDER_REFUSAL)
             return
         trunk = await self._merge_trunk(root)
@@ -13675,20 +13697,37 @@ class BoardVerbsMixin:
             trunk = await self._merge_trunk(root)
             if not trunk:
                 return False, merges.NO_TRUNK_REFUSAL
-            # The helper brings the main line into the card branch in this
-            # folder, which the carried pack files would refuse: release them
-            # first (an edited one refuses the press, in words).
-            refusal = await self._merge_uncarry(path)
-            if refusal:
-                return False, refusal
             state = merges.fix_state(card.get("merge_state"),
                                      card.get("merge_note"))
+            clash: list = []
+            if state == merges.SNAPSHOT_FOLDER_DIRTY \
+                    and not await self._folder_on_branch(path, branch):
+                # The helper would commit on a bare commit the next MERGE
+                # never reads: refuse, in words, and spawn nothing.
+                return False, merges.FOLDER_OFF_BRANCH_REFUSAL.format(path)
+            if state == merges.SNAPSHOT_FOLDER_DIRTY:
+                # Uncommitted work in the card's folder. Looked at now, at
+                # the press: do the main checkout's unsaved edits clash with
+                # the branch too? Then the same helper is told to commit
+                # those on main first (the unsaved Fix's own orders).
+                clash = await loop.run_in_executor(
+                    None, self._unsaved_clash_sync, root, branch) or []
+            if state != merges.SNAPSHOT_FOLDER_DIRTY or clash:
+                # The helper brings the main line into the card branch in
+                # this folder, which the carried pack files would refuse:
+                # release them first (an edited one refuses the press, in
+                # words). A folder-only Fix merges nothing, so the carry
+                # stays as Start left it — skip-worktree entries never show
+                # in `git status`, so the helper cannot commit them.
+                refusal = await self._merge_uncarry(path)
+                if refusal:
+                    return False, refusal
             prompt = dispatch.merge_fix_prompt(
                 card, branch=branch, worktree=path, trunk=trunk, state=state,
                 detail=str(card.get("merge_note") or ""),
                 log=(merges.merge_log_path(root, cid)
                      if state == "checks_failed" else ""),
-                main_checkout=root)
+                main_checkout=root, unsaved_files=clash)
             roots = await loop.run_in_executor(None, self._known_project_roots)
             in_flight = [c for c in self._launch_inflight(
                 await self._board_call("cards") or [])
@@ -14622,6 +14661,8 @@ class BoardVerbsMixin:
                 note += merges.HELPER_AT_WORK_SUFFIX
             elif fixable == merges.SNAPSHOT_UNSAVED:
                 note += merges.PRESS_FIX_UNSAVED_SUFFIX
+            elif fixable == merges.SNAPSHOT_FOLDER_DIRTY:
+                note += merges.PRESS_FIX_FOLDER_SUFFIX
             else:
                 note += merges.PRESS_AGAIN_SUFFIX
         return note
@@ -14644,7 +14685,7 @@ class BoardVerbsMixin:
             out["merge_state"] = merges.SNAPSHOT_QUEUED
         elif not stored:
             out.pop("merge_state", None)
-        elif stored == merges.SNAPSHOT_UNSAVED:
+        elif stored in (merges.SNAPSHOT_UNSAVED, merges.SNAPSHOT_FOLDER_DIRTY):
             # Composed from the stored `blocked` and its note, so every
             # surface can offer Fix without reading the words.
             out["merge_state"] = stored
@@ -14879,7 +14920,7 @@ class BoardVerbsMixin:
                     continue
                 queued.add(key)
                 fresh.append({"id": cid, "root": root, "branch": branch,
-                              "kind": "fix", "state": state})
+                              "kind": "fix", "state": state, "path": path})
             if fresh:
                 self._merge_pending_queue = self._merge_pending_queue + fresh
         except Exception:
@@ -14913,33 +14954,48 @@ class BoardVerbsMixin:
                                     f"refs/heads/{branch}"), root)
         return bool(ok)
 
-    def _unsaved_settled_sync(self, root: str, branch: str) -> bool:
-        """An unsaved-edits stop no longer stands: the main checkout's
-        uncommitted paths meet none of the files the branch changes since it
-        left main (`merges.overlap`, the merge's own test). False on any
-        unreadable answer, which keeps the stop. **Executor**."""
+    def _unsaved_clash_sync(self, root: str, branch: str) -> Optional[list]:
+        """The main checkout's uncommitted paths that meet the files the
+        branch changes since it left main (`merges.overlap`, the merge's own
+        test), sorted; `[]` for none; `None` on any unreadable answer.
+        **Executor**."""
         if not branch or not self._git_checkout(root):
-            return False
+            return None
         ok, listing, _w = self._git_blocking(merges.argv_status(root), root)
         if not ok:
-            return False
+            return None
         dirty = merges.parse_status_paths(listing)
         if not dirty:
-            return True
+            return []
         trunk = self._merge_trunk_sync(root)
         if not trunk:
-            return False
+            return None
         ok, base, _w = self._git_blocking(
             merges.argv_merge_base(root, f"refs/heads/{trunk}",
                                    f"refs/heads/{branch}"), root)
         base = base.decode("utf-8", "replace").strip() if ok else ""
         if not merges.is_sha(base):
-            return False
+            return None
         ok, incoming, _w = self._git_blocking(
             merges.argv_incoming(root, base, f"refs/heads/{branch}"), root)
         if not ok:
-            return False
-        return not merges.overlap(dirty, merges.parse_paths_z(incoming))
+            return None
+        return merges.overlap(dirty, merges.parse_paths_z(incoming))
+
+    def _unsaved_settled_sync(self, root: str, branch: str) -> bool:
+        """An unsaved-edits stop no longer stands: no clash is left
+        (`_unsaved_clash_sync` reads `[]`). False on any unreadable answer,
+        which keeps the stop. **Executor**."""
+        return self._unsaved_clash_sync(root, branch) == []
+
+    def _folder_settled_sync(self, path: str) -> bool:
+        """A dirty-folder stop no longer stands: the card's folder is gone
+        (MERGE makes it again from the branch) or `git status` reads empty
+        in it. False on a failed read, which keeps the stop. **Executor**."""
+        if not path or not os.path.isdir(path):
+            return True
+        ok, status, _w = self._git_blocking(merges.argv_status(path), path)
+        return bool(ok) and not status
 
     async def _flush_pending_merge_checks(self) -> None:
         """Run the queued containment looks as one detached task, one in
@@ -15003,6 +15059,14 @@ class BoardVerbsMixin:
                         # (another card landing) must not keep it stopped.
                         settled = await loop.run_in_executor(
                             None, self._unsaved_settled_sync, root, branch)
+                    elif item.get("state") == merges.SNAPSHOT_FOLDER_DIRTY:
+                        # The folder's own leftovers, read again: settled
+                        # once it is clean (or gone — MERGE makes it again
+                        # from the branch). A stop the helper left standing
+                        # (build output, `## Merge needs you`) stays.
+                        settled = await loop.run_in_executor(
+                            None, self._folder_settled_sync,
+                            str(item.get("path") or ""))
                     elif item.get("state") == "checks_failed":
                         # Failed checks leave the branch untouched, so the
                         # main line is usually inside it already: settled
