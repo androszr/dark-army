@@ -76,6 +76,9 @@ struct SettingsRow: Equatable, Identifiable {
         case knowledge(root: String)
         /// Open the Checks window on this enrolled project's manual checks.
         case manualChecks(root: String)
+        /// Settings ▸ Projects ▸ Deploy ▸ Set the remote…: a text prompt for a
+        /// git remote name or URL, sent as `set_deploy_remote_root`.
+        case deployRemote(root: String, current: String)
         /// Open the phone doors' access log window.
         case accessLog
         /// Open the bundled, offline Signal component workshop.
@@ -335,7 +338,8 @@ enum SettingsMenuModel {
                                              pack: s.agentPack,
                                              packArmed: packArmed,
                                              stopSyncArmed: stopSyncArmed,
-                                             agentModels: models)))
+                                             agentModels: models,
+                                             deployRemotes: s.deployRemotes)))
 
         out.append(submenu("Devices", id: "submenu:devices",
                            rows: deviceRows(devices, lanAccess: s.lanAccess,

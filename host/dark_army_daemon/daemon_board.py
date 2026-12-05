@@ -495,6 +495,17 @@ MISSING_DEPENDENCY_REFUSAL = (
     "Depends on line), then press Start.")
 
 
+def _reflog_entry_is_not_work(subject: str) -> bool:
+    """Whether one branch reflog subject (`%gs`) moved the branch without
+    work of its own: its creation, or a fast-forward (a `merge`/`pull` onto
+    commits made elsewhere). `_branch_never_moved_sync`'s one reading."""
+    text = str(subject or "").strip()
+    if text.startswith("branch: Created from"):
+        return True
+    return (text.startswith(("merge ", "pull")) and
+            text.endswith(": Fast-forward"))
+
+
 def _batch_dependency_refusal(unmet) -> str:
     """The batch refusal for unmet dependencies: the merge-specific one when
     a prerequisite is Done but not merged, else the plain one."""
@@ -994,6 +1005,11 @@ class BoardVerbsMixin:
             # The enrolled projects the strip's + can add back: every one
             # not in `projects`. A client with no + ignores the key.
             "addable_projects": self._addable_projects(projects),
+            # The Deploy group (docs/deploy.md): per project, what is on the
+            # main line but not on the remote. The last reconcile's reading;
+            # nothing is computed here and no URL carries a credential.
+            "deploy": self.deploy_snapshot()
+            if hasattr(self, "deploy_snapshot") else {},
         }
 
     def _pipeline_writable(self) -> dict:
@@ -1150,6 +1166,10 @@ class BoardVerbsMixin:
             # which decodes false, so the tile says so in a sentence.
             "review_supported": True,
             "review_section_writable": True,
+            # The Deploy group's two presses, `deploy_start` and
+            # `deploy_all`, on both phone tuples. An older Mac sends no key,
+            # which decodes false, so Deploy is drawn absent, never inert.
+            "deploy_writable": True,
             # Two more on the same argument: this daemon serves the Checks
             # section (GET /api/manual-checks and the sealed `manual_checks`
             # kind) and carries `board_manual_outcome` on both phone tuples.
@@ -2698,6 +2718,13 @@ class BoardVerbsMixin:
         """
         if self._board is None:
             return
+        # A run that built nothing is not finished: its card goes back to
+        # Backlog, unlinked, so it reads as not done and can be started again
+        # once whatever held it is ready (the model-trains farm-track and
+        # lamp-post cards of 5 Dec 2026, whose runs stopped on missing
+        # prerequisites and were filed in Done by the close).
+        if await self._return_unbuilt_card_for_closed_session(session_id):
+            return
         card, detail = await self.close_card_by_session(
             session_id, _D.CLOSE_TERMINAL_DONE_NOTE, by="terminal_close")
         if card is None:
@@ -2715,6 +2742,69 @@ class BoardVerbsMixin:
         if reviewed is None:
             logger.info("close terminal %s: card %s not reviewed (%s)",
                         session_id[:8], str(card.get("id") or "")[:8], why)
+
+    async def _return_unbuilt_card_for_closed_session(
+            self, session_id: str) -> bool:
+        """When the one open card this closed session ran is In progress on
+        its own card branch and the run left **no work** — the branch never
+        moved past its creation (or a fast-forward onto main) and its
+        worktree holds no edits — send it back to Backlog through
+        `reset_card` and answer True. Anything unreadable, a card in the main
+        checkout, a flagged manual check or a batch answers False and the
+        close finishes the card as before. Never raises."""
+        try:
+            cards = await self._board_call("by_session", session_id) or []
+            open_cards = self._narrow_batch_open(
+                [c for c in cards if c.get("column_name") != "done"])
+            if len(open_cards) != 1:
+                return False
+            card = open_cards[0]
+            if (str(card.get("column_name") or "") != "in_progress"
+                    or str(card.get("batch_id") or "")
+                    or str(card.get("manual_steps") or "")):
+                return False
+            loop = asyncio.get_running_loop()
+            unbuilt = await loop.run_in_executor(
+                None, self._card_built_nothing_sync, card)
+            if not unbuilt:
+                return False
+            moved, detail = await self.reset_card(
+                str(card["id"]), {"column_name": "backlog"})
+            if moved is None:
+                logger.info("close terminal %s: unbuilt card %s not returned "
+                            "(%s)", session_id[:8], str(card["id"])[:8], detail)
+                return False
+            logger.info("close terminal %s: card %s built nothing, back to "
+                        "Backlog", session_id[:8], str(card["id"])[:8])
+            return True
+        except Exception:  # noqa: BLE001 — never raises into the close
+            logger.exception("close terminal %s: unbuilt-card check failed",
+                             session_id[:8])
+            return False
+
+    def _card_built_nothing_sync(self, card: dict) -> bool:
+        """Whether the card's own branch holds no work: contained in the
+        trunk, never moved by a commit (`_branch_never_moved_sync`), and its
+        worktree, where one exists, has no uncommitted change. **Executor.**
+        False whenever anything cannot be read, and for a card with no branch
+        (it ran in the main checkout, where its work cannot be told apart)."""
+        root = str(card.get("root") or "")
+        branch = str(card.get("worktree_branch") or "")
+        if not root or not branch or not os.path.isdir(root):
+            return False
+        if str(card.get("merge_state") or "") == "merged":
+            return False
+        if not self._branch_contained_sync(root, branch):
+            return False
+        if not self._branch_never_moved_sync(root, branch):
+            return False
+        tree = str(card.get("worktree_path") or "")
+        if tree and os.path.isdir(tree):
+            ok, out, _why = self._git_blocking(
+                work_record._git(tree) + ["status", "--porcelain"], tree)
+            if not ok or out.strip():
+                return False
+        return True
 
     async def close_card_by_session(self, session_id: str, note: str,
                                     *, by: str = "") -> tuple:
@@ -4459,6 +4549,16 @@ class BoardVerbsMixin:
                 # in-flight bound — the dependency is the longer wait.
                 unmet = None
                 if not queued_replay:
+                    # The press's dependency step runs here too: the drain's
+                    # replay skips it, so a card queued on this branch would
+                    # otherwise start with its plan header never linked and
+                    # a stray prerequisite never judged (the model-trains
+                    # lamp-post card of 5 Dec 2026, pressed while another
+                    # launch was in flight).
+                    card, all_cards, stray = (
+                        await self._press_dependency_prelude(card, all_cards))
+                    if stray:
+                        return False, stray
                     unmet = await loop.run_in_executor(
                         None, functools.partial(
                             self._unmet_dependencies, card,
@@ -4509,29 +4609,11 @@ class BoardVerbsMixin:
             # before it) is linked now, on a person's press, through the
             # store's empty-list-only writer — so the gate below reads it.
             if not queued_replay:
-                plan_ids = await loop.run_in_executor(
-                    None, self._plan_dependency_ids_sync, card)
-                if plan_ids:
-                    linked, detail = await self._board_call(
-                        "fill_dependencies_if_empty", card["id"], plan_ids)
-                    if linked is not None:
-                        card = linked
-                        all_cards = [linked if c.get("id") == linked["id"]
-                                     else c for c in all_cards]
-                    # Only a write is news; "already set" and "nothing to
-                    # fill" changed no row, so the board is not re-sent.
-                    if detail == "filled":
-                        await self._publish_board()
-            by_id = {c["id"]: c for c in all_cards if c.get("id")}
-            # A prerequisite that left the board with its work unmerged is
-            # not "met": refused in words on a press (never queued — no
-            # event says when a hand merge lands), never on the replay.
-            if not queued_replay:
-                stray = await loop.run_in_executor(
-                    None, functools.partial(
-                        self._stray_dependency_refusal_sync, card, by_id))
+                card, all_cards, stray = await self._press_dependency_prelude(
+                    card, all_cards)
                 if stray:
                     return False, stray
+            by_id = {c["id"]: c for c in all_cards if c.get("id")}
             unmet = await loop.run_in_executor(
                 None, functools.partial(
                     self._unmet_dependencies, card, by_id,
@@ -5064,6 +5146,37 @@ class BoardVerbsMixin:
             cache[path] = board_workflow.read_plan_heading(path).lower()
         return cache[path]
 
+    async def _press_dependency_prelude(self, card: dict, all_cards: list):
+        """A person's press, before anything can queue or start the card:
+        link the plan's `Depends on:` header into an empty `blocked_by`
+        (`_plan_dependency_ids_sync`, the store's empty-list-only writer) and
+        judge a prerequisite that left the board
+        (`_stray_dependency_refusal_sync`). Returns `(card, all_cards,
+        refusal)`, the first two refreshed after a link. Never on a queued
+        replay: every path that queues a press runs this first, so a queued
+        card is already linked."""
+        loop = asyncio.get_running_loop()
+        plan_ids = await loop.run_in_executor(
+            None, self._plan_dependency_ids_sync, card)
+        if plan_ids:
+            linked, detail = await self._board_call(
+                "fill_dependencies_if_empty", card["id"], plan_ids)
+            if linked is not None:
+                card = linked
+                all_cards = [linked if c.get("id") == linked["id"]
+                             else c for c in all_cards]
+            # Only a write is news; "already set" and "nothing to fill"
+            # changed no row, so the board is not re-sent.
+            if detail == "filled":
+                await self._publish_board()
+        by_id = {c["id"]: c for c in all_cards if c.get("id")}
+        # Refused in words on a press (never queued — no event says when a
+        # hand merge lands).
+        stray = await loop.run_in_executor(
+            None, functools.partial(
+                self._stray_dependency_refusal_sync, card, by_id))
+        return card, all_cards, stray
+
     def _plan_dependency_ids_sync(self, card: dict) -> list:
         """The ids a planned card's `Depends on:` header names, for a card
         whose `blocked_by` is still empty, or `[]`. Blocking, executor only.
@@ -5197,23 +5310,28 @@ class BoardVerbsMixin:
         return ""
 
     def _branch_never_moved_sync(self, root: str, branch: str) -> bool:
-        """Whether the branch has not moved since it was created: its reflog
-        holds exactly one entry. **Executor.** A contained branch is either
-        merged or never worked on, and only the reflog tells them apart — a
-        fast-forward merge leaves no other trace (the model-trains fence card
-        of 1 Dec 2026, started while its fields prerequisite's branch sat
-        untouched on an old main commit). False when the reflog cannot be
-        read or is empty: the fail-safe answer keeps the old reading,
-        "contained means landed"."""
+        """Whether the branch was never worked on: every reflog entry is its
+        creation or a fast-forward onto commits made elsewhere. **Executor.**
+        A contained branch is either merged or never worked on, and only the
+        reflog tells them apart — a fast-forward merge leaves no other trace
+        (the model-trains fence card of 1 Dec 2026, started while its fields
+        prerequisite's branch sat untouched on an old main commit). A sync
+        that fast-forwarded an untouched branch to main is not work either:
+        counting entries read it as landed (the model-trains farm-track card
+        of 5 Dec 2026). Any other entry — a commit, a true merge, a rebase,
+        a reset, a subject this does not know — reads as work. False when
+        the reflog cannot be read or is empty: the fail-safe answer keeps the
+        old reading, "contained means landed"."""
         ok, out, _why = self._git_blocking(
             work_record._git(root) + [
-                "reflog", "show", "--format=%H", f"refs/heads/{branch}", "--"],
+                "reflog", "show", "--format=%gs", f"refs/heads/{branch}", "--"],
             root)
         if not ok:
             return False
-        entries = [line for line in out.decode("utf-8", "replace").splitlines()
-                   if line.strip()]
-        return len(entries) == 1
+        entries = [line.strip() for line in
+                   out.decode("utf-8", "replace").splitlines() if line.strip()]
+        return bool(entries) and all(_reflog_entry_is_not_work(entry)
+                                     for entry in entries)
 
     # --- the per-project work queue -----------------------------------
 

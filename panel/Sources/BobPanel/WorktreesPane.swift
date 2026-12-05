@@ -658,17 +658,16 @@ struct WorktreesPane: View {
                           colour: armed ? Theme.alarm : Theme.phosphor) {
             if armed {
                 board.disarm()
-                board.refusals[card.id] = ""
-                Task { @MainActor in
-                    let result = await client.boardReviewMerge(card.id)
-                    if !result.ok { board.refusals[card.id] = result.detail }
-                    await client.refresh()
+                board.sendVerb(card, client: client) { [client] in
+                    await client.boardReviewMerge(card.id)
                 }
             } else {
                 state.disarm()
                 board.armReviewMerge(card.id)
             }
         }
+        .disabled(board.verbPressed[card.id] != nil)
+        .opacity(board.verbPressed[card.id] != nil ? 0.45 : 1)
     }
 
     private func fixButton(_ card: BoardCard) -> some View {
@@ -678,17 +677,16 @@ struct WorktreesPane: View {
                           colour: armed ? Theme.alarm : Theme.phosphor) {
             if armed {
                 board.disarm()
-                board.refusals[card.id] = ""
-                Task { @MainActor in
-                    let result = await client.boardMergeFix(card.id)
-                    if !result.ok { board.refusals[card.id] = result.detail }
-                    await client.refresh()
+                board.sendVerb(card, client: client) { [client] in
+                    await client.boardMergeFix(card.id)
                 }
             } else {
                 state.disarm()
                 board.armFix(card.id)
             }
         }
+        .disabled(board.verbPressed[card.id] != nil)
+        .opacity(board.verbPressed[card.id] != nil ? 0.45 : 1)
     }
 
     private func deleteButton(_ row: WorktreeRow) -> some View {

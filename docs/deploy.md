@@ -1,0 +1,182 @@
+# Deploy
+
+The board's **Deploy** group sits under Done on the Mac's board and the
+phone's. It lists, per project, what is merged to main but not yet on the
+project's remote: the cards whose merge commit is unpushed, the other commits
+beside them and the files nobody has committed. One press, **DEPLOY** on a
+project or **DEPLOY ALL**, reviews it, fixes what the review finds, checks it
+for secrets, commits and pushes. This is the long-form contract;
+`docs/context-host.md`, `docs/context-panel.md` and `docs/review-runs.md`
+point here. The plan is the 5 Dec 2026 Mission Control build (no plan file:
+built directly at the person's word).
+
+## Not a column
+
+No card moves into Deploy and nothing is stored about it. A merged card stays
+in Done (`merge_state == "merged"`) and is listed in Deploy too while its
+merge commit is not on the remote. The group is the daemon's reading, drawn
+verbatim; it is absent when nothing is unpushed and against an older Mac.
+
+## The reading (`deploys.py`, `daemon_deploy.py`)
+
+`_reconcile_deploy` is the executor's own guarded step beside
+`_reconcile_review` on the full push. Passes are serialised (`_deploy_pass_lock`),
+so an older pass never publishes over a newer one. It reads at most
+`MAX_REFRESH_PER_PASS` (3) projects per pass, and reuses a reading for
+`deploys.REFRESH_SECONDS` (20 s). A project whose newest run changed state or
+whose setting changed (`_deploy_forget` marks it dirty) is read first and
+keeps its old reading until the new one replaces it; a dirty mark the cap
+did not reach waits for the next pass. Deploy all reads every project with
+no reading before it chooses (`_reconcile_deploy(full=True)`). Per project, through
+`_git_blocking`: the branch (`symbolic-ref`), `status --porcelain` (the loose
+files), `remote -v`, the upstream, the tracking ref, and
+`log --first-parent HEAD ^refs/remotes/<remote>/<branch>`. Without a tracking
+ref, the log is `--not --remotes=<remote>`. `--first-parent` makes a card one
+row, its merge commit (`Merge card/<id8>…: <title>` or git's
+`Merge branch 'card/<id8>…'`). Each id8 is looked up with one
+`BoardStore.cards_by_short_ids` read. **No network**: what is "on the remote"
+is the last fetch's tracking ref.
+
+The entry: `root, project, branch, remote, remote_url, visibility, ahead,
+cards [{id, title, sha}], other [{sha, subject}], more, changed, offered,
+reason, run`. It lists at most `MAX_COMMITS` (40) commits, and `more` counts
+the rest. A project is listed while it has something unpushed or uncommitted,
+while its deploy run is live, or for `SHOW_FINISHED_SECONDS` (15 min) after
+that run finished. A live run makes the entry `offered: false` with
+`BUSY_REFUSAL`; a finished run whose terminal is still open (which
+`start_review` refuses as busy) gives `TERMINAL_OPEN_REFUSAL`, read on the
+loop by `_deploy_note_terminals` because the pty table is the loop's. A
+checkout on a branch other than the trunk is refused in words
+(`NOT_TRUNK_REFUSAL`), and the check **fails closed**: when Dark Army cannot
+name the trunk, only `main` or `master` is offered (`TRUNK_UNKNOWN_REFUSAL`).
+A branch name that is not ref-safe (`safe_branch`) is refused before it
+reaches a command (`UNSAFE_NAME_REFUSAL`).
+
+It is published as `board.deploy` (`deploy_snapshot`, the last reading,
+nothing computed on the snapshot path), with `deploy_writable` on
+`_pipeline_writable()`.
+
+## The remote and its visibility (the setting)
+
+`deploy_remote_by_root` in `preferences.json` holds
+`{root: {"remote": <git remote name or URL>, "public": bool}}`, and either
+key may be absent. It is set in **Settings ▸ Projects ▸ <project> ▸ Deploy**:
+**Set the remote…** asks for the name or URL, and the chips are **Private**,
+**Public — stricter security check** and **Not said — checked as public**.
+The panel sends `set_deploy_remote_root` on its stdin channel. The menu bar
+cleans the value (`deploys.clean_remote`: never `-…`, no whitespace or
+control character, a remote name, an `https/ssh/git/file` URL, an scp-style
+`user@host:path` or an absolute path, at most 512 characters), stores it and
+calls `set_deploy_remote`. The startup feed is `set_deploy_remotes`.
+
+Unset, the remote is **only** the remote the branch already tracks; with no
+upstream the project is refused (`NO_UPSTREAM_REFUSAL`) — a Deploy press
+never guesses a push target the person has not named. The resolved name must
+pass `safe_name` (a remote named like an option or a shell word in
+`.git/config` is refused). A set remote must be **one of the project's own git remotes**,
+by name or by URL (credentials and a trailing `.git` ignored). Anything else
+is `UNKNOWN_REMOTE_REFUSAL`, in words, with the URL redacted. Dark Army never
+adds a remote to a project's git config. Every published URL goes through
+`redact_url`: a scheme URL loses everything up to the last `@` before its
+path (an unencoded `@` in a password included) and its query and fragment;
+an scp-style `user@host:path` keeps its user only when it is `git`. The
+settings alert refuses a typed remote `clean_remote` would drop, in words
+(`DeployRemoteSetting.problem`, pinned against `clean_remote`).
+
+## The deploy run
+
+`start_deploy(root)` takes a fresh reading and refuses in words unless the
+project is `offered`. It then calls `start_review(root, "claude", [],
+deploy=plan)`, so every launch rule is the review run's: the launcher switch,
+`dispatch.adhoc_guard` and its cooldown, the launch bounds, one live run per
+project (a busy project answers `deploys.BUSY_REFUSAL`), the run folder and
+the terminal name. The record carries `mode: "deploy"`, `remote` and
+`visibility` (`review_run.RECORD_DEFAULTS`, forward-compatible), and
+`run.json` names the mode.
+
+`deploys.steps_for` gives exactly three steps, in order:
+
+1. **security**: read every outgoing commit one by one (`git log -p
+   <remote>/<branch>..HEAD`, or `git log -p HEAD --not --remotes=<remote>`
+   with no tracking ref) — a secret added and later deleted still travels —
+   plus what is about to be committed, and refuse secrets (keys,
+   tokens, passwords, private keys, `.env`, credential or keychain exports,
+   cookies, signing material, a URL with `user:password@`), Dark Army's own
+   private files and a large binary nobody meant to add. A public remote, or
+   one **not marked**, also refuses personal data, home-folder paths, internal
+   hosts and IPs, and private repository URLs. A secret already in a commit
+   is a failure, because a new commit cannot remove it. A failed check writes
+   `STEP commit: skipped` and `STEP push: skipped` and stops.
+2. **commit**: one commit of exactly the files the security step read,
+   staged by name (never `git add -A` or `commit -a`), `git diff --cached`
+   read first; the message names the cards from their `Merge card/…`
+   subjects. No card title or other board text is put inside a step.
+3. **push**: `git push <remote> refs/heads/<branch>:refs/heads/<branch>`,
+   never `--force`, so a HEAD moved meanwhile never reaches the trunk. A
+   moved remote is a failed step in git's words.
+
+A project whose own review steps leave the push out (the pack's
+`after_steps`; `review_offer`'s `push_allowed`) is refused
+(`NO_PUSH_STEP_REFUSAL`): Deploy reaches no further than that project's
+review.
+
+`deploys.prompt` leads with `/review remote`, then a `Dark Army deploy run:`
+block. **There is no picks pause.** The assistant writes `findings.md`, fixes
+every BLOCK and FIX finding itself (a FIX finding it judges wrong is
+`STEP fix: skipped — why`), leaves WARN and NOTE alone, runs the covering
+tests, then performs the three steps. Any BLOCK left unfixed, for any reason,
+means no push. The `/review` skill's own *A deploy run* section says the
+same, so the skill's wait and its card offer never stall a deploy.
+Install, restart, rebuild, tag, release, force-push and history rewrites are
+not authorised. `_observe_review_runs` moves a deploy run from `reviewing`
+straight to `fixing` when the findings land, or when step lines appear
+without a parseable report, and keeps following the findings file while it
+grows. So a deploy never raises the `review_picks` Needs you entry or the
+picks buzz. `done` and `exited` are the review run's own rules. The run is
+listed on the Review tab like any other, with `mode` published.
+
+**The press is the permission.** DEPLOY is armed then confirmed on both
+clients, and the confirmation names what happens ("Review, commit and
+push?"). It authorises commit and push for that run and nothing else.
+
+## Deploy all
+
+`deploy_all()` reconciles, then starts the first offered project at once. The
+rest are a detached task, `DISPATCH_COOLDOWN + 1` seconds apart, so the
+cooldown never refuses them. It answers at once in words ("Deploying A; then
+B, C, one after another."). A later project met by a transient refusal
+(`dispatch.is_transient`) is retried up to `DEPLOY_RETRIES` (6) times; a
+lasting one is kept (`_deploy_refusals`) and shown as that row's reason until
+the project is next started. One away press therefore reaches several
+projects, each through the same start verb and its guards.
+
+## The wire
+
+`deploy_start {root}` and `deploy_all {}` are on `/api/action`
+(`ApiServer.DEPLOY_ACTIONS`, through the review verbs' route
+`_review_request` / `_review_run`), and on both `LAN_ACTIONS` and
+`REMOTE_ACTIONS`. Their reach is `review_start`'s with commit and push
+ticked, plus the security step ahead of the push. Away, they ride the lease,
+Face ID and the receipt token like every write.
+
+## What each client draws
+
+`DeployGroup.swift` holds the models and `DeployRules` (the words, the
+counts, the run line and its tone). It is Foundation-only and **the whole
+file** is byte-equal between `panel/Sources/BobPanel/` and `ios/BobPhone/`,
+pinned and run by `test_deploy_rules.py`. The Mac draws `DeployGroupView`
+under the last row of the board's lazy stack, observing `BoardFeed`; a card
+row reveals the card. The phone draws `PhoneDeployGroupView` after the rows,
+only with `deploy_writable` for the presses; a card row searches the board
+for it and opens it in place. Neither client derives a fact. An armed press
+disarms, and old refusals clear, whenever `DeployRules.signature` changes
+(a project's offer, what it would push or its run). On the phone both verbs
+are on `neverReplayed`: a lost reply is never sent again.
+
+## Not here
+
+Fetching before reading (the group trusts the last fetch). Pushing one card
+on its own (a push carries everything before it on the branch, so DEPLOY is
+per project and the row says so). Adding or editing git remotes. A deploy
+pipeline beyond `git push` (TestFlight, a release): those remain the person's
+own presses and skills.

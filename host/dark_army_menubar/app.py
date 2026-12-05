@@ -20,6 +20,7 @@ from Foundation import NSObject
 from PyObjCTools.AppHelper import callAfter
 
 from dark_army_daemon import agent_models
+from dark_army_daemon import deploys
 from dark_army_daemon import dispatch
 # Module level on purpose: `_rebuild_finished` runs after `build.sh` has
 # replaced the bundle we execute from, and a cold import there dies.
@@ -798,6 +799,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 dict(prefs.get("board_isolation_by_root") or {})
                 if isinstance(prefs.get("board_isolation_by_root"), dict)
                 else {}),
+            # And where each project deploys to (`docs/deploy.md`). Held
+            # raw; the daemon's setter cleans every entry.
+            "deploy_remote_by_root": (
+                dict(prefs.get("deploy_remote_by_root") or {})
+                if isinstance(prefs.get("deploy_remote_by_root"), dict)
+                else {}),
             # Which model each agent and helper runs on, as stored: the
             # machine-wide table and the per-project override map. Held raw
             # here — the push resolves the global table and the daemon's
@@ -991,6 +998,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # daemon's own setter, so a switch survives a restart.
         self._daemon.set_board_isolation_overrides(
             self._settings.get("board_isolation_by_root", {}))
+        # And where each project deploys to, through the daemon's cleaning
+        # setter so a hand-edited remote that could reach git as an option
+        # is dropped here.
+        self._daemon.set_deploy_remotes(
+            self._settings.get("deploy_remote_by_root", {}))
         # Which model each agent runs on: the stored tables, through the
         # daemon's own cleaning setters so a hand-edited name is dropped
         # here and never reaches an argv.
@@ -2606,6 +2618,59 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _set_deploy_remote_root(self, value) -> None:
+        """One project's deploy remote and visibility, set from Settings ▸
+        Projects ▸ Deploy: `{root, remote?, public?}` (docs/deploy.md).
+
+        `_set_board_isolation_root`'s shape — store, save, daemon setter,
+        republish. A key the payload carries replaces that key; `remote`
+        empty clears it (back to the branch's upstream) and `public` null
+        clears the flag. The value is cleaned by `deploys.clean_entry`
+        before it is stored, so the file never holds a remote git would
+        read as an option. Touches no AppKit.
+        """
+        if not isinstance(value, dict):
+            logger.info("ignoring a deploy remote that is not a dict")
+            return
+        root = str(value.get("root") or "").strip()
+        if not root:
+            logger.info("ignoring a deploy remote with no project")
+            return
+        current = dict(self._settings.get("deploy_remote_by_root") or {})
+        entry = dict(current.get(root) or {}) \
+            if isinstance(current.get(root), dict) else {}
+        if "remote" in value:
+            remote = deploys.clean_remote(value.get("remote"))
+            if str(value.get("remote") or "").strip() and not remote:
+                logger.info("ignoring a deploy remote git could not use")
+                return
+            if remote:
+                entry["remote"] = remote
+            else:
+                entry.pop("remote", None)
+        if "public" in value:
+            # A bool, or the settings chips' strings: "true", "false", and
+            # "" for "not said".
+            flag = value.get("public")
+            if isinstance(flag, str):
+                flag = {"true": True, "false": False}.get(flag.strip().lower())
+            if isinstance(flag, bool):
+                entry["public"] = flag
+            else:
+                entry.pop("public", None)
+        cleaned = deploys.clean_entry(entry)
+        if cleaned:
+            current[root] = cleaned
+        else:
+            current.pop(root, None)
+        self._settings["deploy_remote_by_root"] = current
+        save_preferences(updates={"deploy_remote_by_root": current})
+        if self._daemon:
+            self._daemon.set_deploy_remote(root, cleaned)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
     def _set_board_isolation_root(self, value) -> None:
         """One project's card-isolation switch, set from the board's In
         progress heading: `{root, enabled}`.
@@ -3301,6 +3366,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
+        "set_deploy_remote_root":     lambda app, v: app._set_deploy_remote_root(v),
         "set_agent_model":            lambda app, v: app._set_agent_model(v),
         "set_agent_effort":           lambda app, v: app._set_agent_effort(v),
         "set_panel_scale":            lambda app, v: app._set_panel_scale(int(v)),

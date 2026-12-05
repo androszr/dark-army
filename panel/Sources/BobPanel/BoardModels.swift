@@ -1468,6 +1468,10 @@ struct Board: Decodable, Equatable {
     /// `false`. **Tick-state only** — each card carries its own project's
     /// resolved `isolation`. `[:]` on a daemon that predates the field.
     var isolationOverrides: [String: Bool] = [:]
+    /// The Deploy group (`board.deploy`, docs/deploy.md): what is merged
+    /// but not yet on each project's remote. Absent from an older daemon,
+    /// so no group is drawn.
+    var deploy = DeployGroup()
 
     /// Only the published flag determines membership. Newest finishes first.
     func needsYouCards() -> [BoardCard] {
@@ -1663,6 +1667,7 @@ struct Board: Decodable, Equatable {
         case parallelLimit = "parallel_limit"
         case parallelOverrides = "parallel_overrides"
         case isolationOverrides = "isolation_overrides"
+        case deploy
         case cardsDelta = "cards_delta"
         case cardOrder = "card_order"
     }
@@ -1686,6 +1691,7 @@ struct Board: Decodable, Equatable {
         parallelLimit = max(1, c.value(.parallelLimit, 1))
         parallelOverrides = c.value(.parallelOverrides, [:])
         isolationOverrides = c.value(.isolationOverrides, [:])
+        deploy = c.value(.deploy, DeployGroup())
         available = c.value(.available, false)
         tools = c.value(.tools, [])
         installed = c.value(.installed, [:])

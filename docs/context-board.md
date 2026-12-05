@@ -295,6 +295,10 @@ own UPDATE rather than through `update()`). The third door is `close_session_ter
 (**the press is the person's review**: `reviewed_at` is stamped at once, so
 their own close never wears FINISHED · REVIEW; a flagged manual check stays);
 its guard is `by_person`, stated under **And a way to finish reading** below.
+**A close on a run that built nothing returns the card to Backlog instead**
+(`_return_unbuilt_card_for_closed_session`, through `reset_card`): its own
+branch is contained, never moved by a commit and its worktree clean; a card
+in the main checkout, a batch or a flagged manual check finishes as before.
 **A card with an open manual check goes to Done** (25 Sep 2026): the check
 is a file under `manual-check/`, the flag names it (`manual_check_path`)
 and the close follows; `docs/channel-tools.md` has the order.

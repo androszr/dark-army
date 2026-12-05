@@ -465,6 +465,6 @@ def test_the_phone_never_replays_a_rebuild_whose_reply_was_lost():
     retry = receipts.split("func retry(", 1)[1][:1500]
     assert "again.attempts = 0" in retry and "again.id = UUID().uuidString" in retry
     # `spawn_terminal` joined on 3 Dec 2026: a restarted Mac must not open a second terminal.
-    assert "neverReplayed: Set<String> = [\n        PhoneActions.rebuildApp, PhoneActions.spawnTerminal]" in receipts
+    assert "neverReplayed: Set<String> = [\n        PhoneActions.rebuildApp, PhoneActions.spawnTerminal," in receipts
     assert "notReplayedLine,\n    ]" in receipts.split(
         "static let phoneAuthored", 1)[1][:300]

@@ -282,7 +282,10 @@ _PERSON_ONLY = ("commit", "push", "rebuild", "restart", "testflight")
 def prompt(run: dict) -> str:
     """The first user turn. Leads with `/review remote` (so
     `dispatch.prompt_refusal` reads it as a slash command), then the
-    `Dark Army review run:` block."""
+    `Dark Army review run:` block. A deploy run's is `deploys.prompt`."""
+    if run.get("mode") == "deploy":
+        from . import deploys
+        return deploys.prompt(run)
     folder = f"~/.dark-army/review-runs/{run['id']}/"
     steps = list(run.get("steps") or [])
     ticked = {s["id"] for s in steps}
@@ -362,6 +365,9 @@ RECORD_DEFAULTS = {
     "session_id": "", "started_at": 0.0, "findings_at": 0.0,
     "decided_at": 0.0, "finished_at": 0.0, "verdict": "", "error": "",
     "findings_digest": "", "truncated": False,
+    # A deploy run (`deploys.MODE`) skips the picks pause; `""` is a review.
+    # The remote and its visibility ride the prompt and the Deploy group.
+    "mode": "", "remote": "", "visibility": "",
 }
 
 

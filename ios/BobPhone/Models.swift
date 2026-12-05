@@ -1821,6 +1821,11 @@ struct Board: Decodable {
     var cardChangesSupported = false
     var mergeWritable = false
     var reviewRunWritable = false
+    /// The Deploy group (`board.deploy`, docs/deploy.md) and whether this
+    /// Mac honours `deploy_start` / `deploy_all` from a phone. Absent from
+    /// an older Mac: no group, and DEPLOY drawn absent, never inert.
+    var deploy = DeployGroup()
+    var deployWritable = false
     /// The Menu's Worktrees screen (`docs/card-worktrees.md`, *Several
     /// finished cards merge one after another*). Two more markers on the
     /// same argument: whether this Mac serves the sealed `worktrees` read,
@@ -1922,6 +1927,8 @@ struct Board: Decodable {
         case reviewWritable = "review_writable"
         case cardChangesSupported = "card_changes_supported"
         case mergeWritable = "merge_writable"
+        case deploy
+        case deployWritable = "deploy_writable"
         case reviewSupported = "review_supported"
         case reviewRunWritable = "review_run_writable"
         case worktreesSupported = "worktrees_supported"
@@ -1997,6 +2004,8 @@ struct Board: Decodable {
         reviewWritable = c.value(.reviewWritable, false)
         cardChangesSupported = c.value(.cardChangesSupported, false)
         mergeWritable = c.value(.mergeWritable, false)
+        deploy = c.value(.deploy, DeployGroup())
+        deployWritable = c.value(.deployWritable, false)
         reviewSupported = c.value(.reviewSupported, false)
         reviewRunWritable = c.value(.reviewRunWritable, false)
         worktreesSupported = c.value(.worktreesSupported, false)

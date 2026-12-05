@@ -1,0 +1,501 @@
+# host/tests/test_deploy.py
+"""The board's Deploy group (docs/deploy.md): the pure half (`deploys.py`),
+the daemon's reading against a real git clone with a bare remote, the deploy
+run (a review run in deploy mode), both doors and the menu bar's setting.
+
+Seams are `test_review_run_api`'s: temp paths, a real `BoardStore`, the
+enrolment ledger stood in for, `dispatch.spawn_local` stubbed, a fake pty.
+"""
+
+import inspect
+import json
+
+import pytest
+
+from dark_army_daemon import deploys, dispatch, review_run
+from dark_army_daemon.api_server import ApiServer
+
+from tests.test_review_run_api import (  # noqa: F401 — fixtures
+    FINDINGS, _git, _observe, _write, daemon, project)
+
+
+# --- the setting ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [
+    "origin", "upstream-2", "team/origin", "git@github.com:me/app.git",
+    "https://github.com/me/app.git", "ssh://git@host:22/me/app",
+    "/Users/me/remotes/app.git"])
+def test_a_usable_remote_is_kept(value):
+    assert deploys.clean_remote(value) == value
+
+
+@pytest.mark.parametrize("value", [
+    "", "   ", "-o", "--upload-pack=evil", "origin main", "a\nb", "a\tb",
+    "../escape", "/a/../b", "x" * 600, 7, None, "ftp://host/x"])
+def test_a_remote_git_could_misread_is_dropped(value):
+    assert deploys.clean_remote(value) == ""
+
+
+def test_the_settings_table_keeps_usable_entries_only():
+    table = deploys.clean_settings({
+        "/a": {"remote": "origin", "public": True},
+        "/b": {"remote": "-x"},
+        "/c": {"public": False},
+        "/d": "nonsense",
+        "": {"remote": "origin"},
+    })
+    assert table == {"/a": {"remote": "origin", "public": True},
+                     "/c": {"public": False}}
+    assert deploys.visibility(table["/a"]) == "public"
+    assert deploys.visibility(table["/c"]) == "private"
+    assert deploys.visibility({}) == "unset"
+
+
+def test_a_credential_in_a_url_is_never_published():
+    assert deploys.redact_url("https://me:tok3n@github.com/me/app.git") \
+        == "https://github.com/me/app.git"
+    assert deploys.redact_url("https://x-access-token:ghp_abc@host/r") \
+        == "https://host/r"
+    assert deploys.redact_url("git@github.com:me/app.git") \
+        == "git@github.com:me/app.git"
+    # An unencoded @ in the password, a query token, a token as scp user.
+    assert deploys.redact_url("https://u:p@ss@github.com/o/r.git") \
+        == "https://github.com/o/r.git"
+    assert deploys.redact_url("https://h/r.git?token=abc#x") == "https://h/r.git"
+    assert deploys.redact_url("ghp_SECRET@github.com:o/r.git") \
+        == "github.com:o/r.git"
+
+
+def test_remotes_resolve_by_name_url_upstream_and_refuse_a_stranger():
+    remotes = deploys.parse_remotes(
+        "origin\thttps://github.com/me/app.git (fetch)\n"
+        "origin\thttps://github.com/me/app.git (push)\n"
+        "mirror\tgit@host:me/app.git (fetch)\n")
+    assert remotes == {"origin": "https://github.com/me/app.git",
+                       "mirror": "git@host:me/app.git"}
+    assert deploys.resolve_remote("mirror", remotes, "") == ("mirror", "")
+    assert deploys.resolve_remote("https://github.com/me/app", remotes, "") \
+        == ("origin", "")
+    assert deploys.resolve_remote("", remotes, "mirror/main") == ("mirror", "")
+    # Unset, only the remote the branch already tracks — never a guess.
+    assert deploys.resolve_remote("", remotes, "", "main")[1] \
+        == deploys.NO_UPSTREAM_REFUSAL.format(branch="main")
+    assert deploys.resolve_remote("", {"team/x": "u", "team": "v"},
+                                  "team/x/main") == ("team/x", "")
+    name, why = deploys.resolve_remote("https://me:pw@else/x", remotes, "")
+    assert name == "" and "https://else/x" in why and "pw" not in why
+    assert deploys.resolve_remote("", {}, "")[1] == deploys.NO_REMOTE_REFUSAL
+
+
+@pytest.mark.parametrize("name", ["--receive-pack=evil", "x;cmd", "a b", "a..b"])
+def test_a_remote_name_from_git_config_that_could_run_is_refused(name):
+    assert deploys.resolve_remote(name, {name: "u"}, "")[1] \
+        == deploys.UNSAFE_NAME_REFUSAL
+    assert deploys.resolve_remote("", {name: "u"}, f"{name}/main")[1] \
+        == deploys.UNSAFE_NAME_REFUSAL
+
+
+@pytest.mark.parametrize("branch,ok", [
+    ("main", True), ("release/2.0", True), ("-x", False), ("a;b", False),
+    ("a..b", False), ("x.lock", False), ("a b", False)])
+def test_a_branch_name_is_checked_before_it_reaches_a_command(branch, ok):
+    assert deploys.safe_branch(branch) is ok
+
+
+def test_a_merge_subject_names_its_card():
+    assert deploys.card_short_id("Merge card/8469feb3: Show the thing") == "8469feb3"
+    assert deploys.card_short_id(
+        "Merge card/4c7814f0-stop-the-mac-board: Mac board") == "4c7814f0"
+    assert deploys.card_short_id("Merge branch 'card/abcd1234-x'") == "abcd1234"
+    assert deploys.card_short_id("Fix the build") == ""
+    assert deploys.card_short_id("Merge branch 'main'") == ""
+
+
+def test_the_entry_splits_cards_from_other_commits_and_says_how_many_more():
+    commits = [{"sha": "a" * 40, "subject": "Merge card/11111111: One"},
+               {"sha": "b" * 40, "subject": "Tidy the docs"}]
+    entry = deploys.build_entry(
+        root="/p", project="p", branch="main", remote="origin",
+        remote_url="https://u:p@h/r", vis="private", commits=commits,
+        total=45, changed=2,
+        cards_by_short={"11111111": {"id": "11111111" + "f" * 24, "title": "One"}})
+    assert [c["title"] for c in entry["cards"]] == ["One"]
+    assert [o["subject"] for o in entry["other"]] == ["Tidy the docs"]
+    assert entry["more"] == 43 and entry["changed"] == 2
+    assert entry["remote_url"] == "https://h/r"
+    assert entry["offered"] and entry["reason"] == ""
+
+
+def test_an_entry_with_nothing_is_not_offered():
+    entry = deploys.build_entry(
+        root="/p", project="p", branch="main", remote="origin", remote_url="",
+        vis="unset", commits=[], total=0, changed=0, cards_by_short={})
+    assert not entry["offered"] and entry["reason"] == deploys.NOTHING_REFUSAL
+    assert not deploys.has_news(entry)
+
+
+# --- the run's words -------------------------------------------------------------
+
+
+def test_the_security_step_is_first_and_stricter_unless_marked_private():
+    private = deploys.steps_for(remote="origin", branch="main", vis="private",
+                                card_titles=["One"])
+    assert [s["id"] for s in private] == ["security", "commit", "push"]
+    assert "PUBLIC" not in private[0]["how"]
+    for vis in ("public", "unset"):
+        how = deploys.steps_for(remote="origin", branch="main", vis=vis,
+                                card_titles=[])[0]["how"]
+        assert "PUBLIC" in how and "personal data" in how
+    assert "nothing is pushed after a failed security check" in private[0]["how"]
+    assert "never --force" in private[2]["how"]
+    # Board text never sits inside an authorised step.
+    assert "One" not in private[1]["how"]
+    assert "never git add -A" in private[1]["how"]
+    assert "refs/heads/main:refs/heads/main" in private[2]["how"]
+    assert "git log -p origin/main..HEAD" in private[0]["how"]
+    untracked = deploys.steps_for(remote="origin", branch="main",
+                                  vis="private", tracked=False)
+    assert "git log -p HEAD --not --remotes=origin" in untracked[0]["how"]
+
+
+def test_the_deploy_prompt_leads_with_the_slash_command_and_never_waits():
+    run = review_run.new_record(
+        run_id="abcd1234", root="/p", project="p", tool="claude",
+        scope="remote", scope_line="everything", upstream="origin/main",
+        steps=deploys.steps_for(remote="origin", branch="main", vis="public",
+                                card_titles=[]), now=1.0)
+    run.update(mode=deploys.MODE, remote="origin", visibility="public")
+    text = review_run.prompt(run)
+    assert text.splitlines()[0] == "/review remote"
+    assert "Dark Army deploy run:" in text
+    assert "Do not wait" in text and "Continue" not in text
+    assert "security step comes first" in text
+    assert dispatch.prompt_refusal("claude", text) in ("", None)
+
+
+# --- the daemon's reading, on a real clone ---------------------------------------
+
+
+def _merge_commit(root, short, title):
+    (root / f"{short}.txt").write_text(title + "\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", f"Merge card/{short}: {title}")
+
+
+def _card(daemon, project, title):
+    card, why = daemon._board.create({
+        "title": title, "project": project.name, "root": str(project),
+        "prompt": "go", "tool": "claude", "column_name": "backlog"})
+    assert card is not None, why
+    return card
+
+
+def test_the_reading_lists_the_card_the_other_commit_and_the_loose_file(
+        daemon, project):
+    card = _card(daemon, project, "Add the haptics")
+    _merge_commit(project, card["id"][:8], "Add the haptics")
+    (project / "loose.txt").write_text("not committed\n")
+    entry = daemon._deploy_reading_sync(dispatch.normalise_root(str(project)))
+    assert entry["remote"] == "origin" and entry["branch"] == "main"
+    assert [c["id"] for c in entry["cards"]] == [card["id"]]
+    assert [o["subject"] for o in entry["other"]] == ["second"]
+    assert entry["ahead"] == 2 and entry["changed"] >= 1
+    assert entry["offered"] and entry["visibility"] == "unset"
+
+
+def test_a_remote_the_project_does_not_have_is_refused_in_words(
+        daemon, project):
+    root = dispatch.normalise_root(str(project))
+    daemon.set_deploy_remote(root, {"remote": "nowhere", "public": False})
+    entry = daemon._deploy_reading_sync(root)
+    assert not entry["offered"]
+    assert "nowhere" in entry["reason"] and entry["visibility"] == "private"
+
+
+def test_everything_pushed_and_clean_leaves_the_group(daemon, project):
+    (project / "c.txt").unlink()
+    _git(project, "push", "-q", "origin", "HEAD:main")
+    _git(project, "fetch", "-q", "origin")
+    assert daemon._reconcile_deploy() in (True, False)
+    assert daemon.deploy_snapshot()["projects"] == []
+
+
+def test_the_reconcile_publishes_the_group_on_the_board(daemon, project):
+    assert daemon._reconcile_deploy() is True
+    group = daemon.deploy_snapshot()
+    assert [p["project"] for p in group["projects"]] == [project.name]
+    board = daemon._build_board_state()
+    assert board["deploy"] == group
+    assert board["deploy_writable"] is True
+    assert daemon._reconcile_deploy() is False   # nothing moved
+
+
+# --- the deploy run --------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_deploy_opens_a_review_run_in_deploy_mode(daemon, project):
+    ok, run_id = await daemon.start_deploy(str(project))
+    assert ok, run_id
+    rec = daemon._review_find(run_id)
+    assert rec["mode"] == deploys.MODE and rec["remote"] == "origin"
+    assert [s["id"] for s in rec["steps"]] == ["security", "commit", "push"]
+    prompt = daemon.opened[0]["argv"][-1]
+    assert "Dark Army deploy run:" in " ".join(daemon.opened[0]["argv"]) \
+        or "Dark Army deploy run:" in prompt
+    run = json.loads((review_run.folder_for(run_id) / "run.json").read_text())
+    assert run["mode"] == "deploy"
+    published = next(r for r in daemon.review_snapshot()["runs"]
+                     if r["id"] == run_id)
+    assert published["mode"] == "deploy"
+    group = daemon.deploy_snapshot()["projects"][0]
+    assert group["run"]["id"] == run_id and not group["offered"]
+    assert group["reason"] == deploys.BUSY_REFUSAL
+
+
+@pytest.mark.asyncio
+async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, project):
+    ok, run_id = await daemon.start_deploy(str(project))
+    assert ok, run_id
+    _write(run_id, "findings.md", FINDINGS)
+    _observe(daemon)
+    rec = daemon._review_find(run_id)
+    assert rec["state"] == "fixing"        # never `picks`: nobody is asked
+    _write(run_id, "steps.md", "STEP security: done — clean\n"
+                               "STEP commit: done — one commit\n"
+                               "STEP push: done — pushed\nDONE\n")
+    _observe(daemon)
+    assert daemon._review_find(run_id)["state"] == "done"
+    daemon._deploy_forget()
+    daemon._reconcile_deploy()
+    line = next(p for p in daemon.deploy_snapshot()["projects"]
+                if p["run"].get("id") == run_id)["run"]
+    assert [s["status"] for s in line["steps"]] == ["done", "done", "done"]
+
+
+@pytest.mark.asyncio
+async def test_a_second_deploy_of_a_busy_project_is_refused(daemon, project):
+    ok, _run = await daemon.start_deploy(str(project))
+    assert ok
+    ok, detail = await daemon.start_deploy(str(project))
+    assert not ok and detail == deploys.BUSY_REFUSAL
+    assert len(daemon.opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_nothing_to_deploy_is_refused_and_opens_nothing(daemon, project):
+    (project / "c.txt").unlink()
+    _git(project, "push", "-q", "origin", "HEAD:main")
+    _git(project, "fetch", "-q", "origin")
+    ok, detail = await daemon.start_deploy(str(project))
+    assert not ok and detail == deploys.NOTHING_REFUSAL
+    ok, detail = await daemon.deploy_all()
+    assert not ok and detail == "Nothing to deploy."
+    assert daemon.opened == []
+
+
+@pytest.mark.asyncio
+async def test_deploy_all_starts_the_offered_project(daemon, project):
+    ok, detail = await daemon.deploy_all()
+    assert ok and detail.startswith(f"Deploying {project.name}")
+    assert len(daemon.opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_deploy_is_refused_with_the_launcher_off(daemon, project):
+    daemon.board_dispatch_enabled = False
+    ok, detail = await daemon.start_deploy(str(project))
+    assert not ok and "not allowed to start sessions" in detail
+    assert daemon.opened == []
+
+
+def test_a_branch_off_an_unknown_trunk_is_refused_not_offered(
+        daemon, project, monkeypatch):
+    monkeypatch.setattr(daemon, "_merge_trunk_sync", lambda root: "")
+    root = dispatch.normalise_root(str(project))
+    assert daemon._deploy_reading_sync(root)["offered"]      # on main
+    _git(project, "checkout", "-q", "-b", "feature")
+    _git(project, "branch", "-q", "--set-upstream-to=origin/main")
+    entry = daemon._deploy_reading_sync(root)
+    assert not entry["offered"]
+    assert entry["reason"] == deploys.TRUNK_UNKNOWN_REFUSAL.format(
+        branch="feature")
+
+
+def test_with_no_upstream_and_no_setting_nothing_is_guessed(daemon, project):
+    _git(project, "branch", "-q", "--unset-upstream")
+    root = dispatch.normalise_root(str(project))
+    entry = daemon._deploy_reading_sync(root)
+    assert not entry["offered"]
+    assert entry["reason"] == deploys.NO_UPSTREAM_REFUSAL.format(branch="main")
+    # Named on the Mac, the same remote is used, measured without a ref.
+    daemon.set_deploy_remote(root, {"remote": "origin"})
+    assert daemon._deploy_reading_sync(root)["offered"]
+
+
+@pytest.mark.asyncio
+async def test_a_project_whose_review_steps_leave_push_out_is_never_pushed(
+        daemon, project, monkeypatch):
+    monkeypatch.setattr(daemon, "_pack_after_steps", lambda canonical: [
+        {"id": "commit", "label": "Commit", "how": "commit it"}])
+    ok, detail = await daemon.start_deploy(str(project))
+    assert not ok and detail == deploys.NO_PUSH_STEP_REFUSAL
+    assert daemon.opened == []
+
+
+@pytest.mark.asyncio
+async def test_a_finished_run_with_its_terminal_open_is_not_offered(
+        daemon, project, monkeypatch):
+    ok, run_id = await daemon.start_deploy(str(project))
+    assert ok
+    _write(run_id, "findings.md", FINDINGS)
+    _write(run_id, "steps.md", "STEP security: failed — a key\n"
+                               "STEP commit: skipped\nSTEP push: skipped\nDONE\n")
+    _observe(daemon)
+    _observe(daemon)
+    assert daemon._review_find(run_id)["state"] == "done"
+    monkeypatch.setattr(daemon, "_review_terminal_open", lambda rec: True)
+    daemon._deploy_note_terminals()
+    daemon._deploy_forget()
+    daemon._reconcile_deploy()
+    entry = daemon.deploy_snapshot()["projects"][0]
+    assert not entry["offered"]
+    assert entry["reason"] == deploys.TERMINAL_OPEN_REFUSAL
+
+
+@pytest.mark.asyncio
+async def test_deploy_all_keeps_a_lasting_refusal_on_the_row(
+        daemon, project, monkeypatch):
+    from dark_army_daemon import daemon_deploy
+    root = dispatch.normalise_root(str(project))
+    calls = []
+
+    async def refuse(r):
+        calls.append(r)
+        return False, "the tool is not installed"
+    monkeypatch.setattr(daemon, "start_deploy", refuse)
+    monkeypatch.setattr(dispatch, "DISPATCH_COOLDOWN", -1.0)
+    await daemon._deploy_rest([root])
+    assert calls == [root]                 # a lasting refusal is not retried
+    daemon._reconcile_deploy()
+    entry = daemon.deploy_snapshot()["projects"][0]
+    assert entry["reason"] == "the tool is not installed"
+    calls.clear()
+
+    async def busy(r):
+        calls.append(r)
+        return False, dispatch.COOLDOWN_REFUSAL
+    monkeypatch.setattr(daemon, "start_deploy", busy)
+    await daemon._deploy_rest([root])
+    assert len(calls) == daemon_deploy.DEPLOY_RETRIES
+
+
+def test_a_dirty_project_keeps_its_row_until_it_is_read_again(
+        daemon, project, monkeypatch):
+    from dark_army_daemon import daemon_deploy
+    root = dispatch.normalise_root(str(project))
+    daemon._reconcile_deploy()
+    assert daemon.deploy_snapshot()["projects"]
+    monkeypatch.setattr(daemon_deploy, "MAX_REFRESH_PER_PASS", 0)
+    daemon._deploy_forget(root)
+    daemon._reconcile_deploy()
+    assert [p["root"] for p in daemon.deploy_snapshot()["projects"]] == [root]
+    assert root in daemon._deploy_dirty     # still owed a fresh reading
+
+
+def test_the_review_skill_knows_a_deploy_run():
+    import pathlib as _p
+    text = (_p.Path(__file__).resolve().parents[2]
+            / ".claude/skills/review/SKILL.md").read_text()
+    assert "Dark Army deploy run:" in text and "### A deploy run" in text
+
+
+# --- the doors --------------------------------------------------------------------
+
+
+def test_both_presses_are_on_both_phone_tuples():
+    for name in ("deploy_start", "deploy_all"):
+        assert name in ApiServer.LAN_ACTIONS
+        assert name in ApiServer.REMOTE_ACTIONS
+        assert name in ApiServer.DEPLOY_ACTIONS
+    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
+
+
+@pytest.mark.asyncio
+async def test_a_phone_deploy_reaches_the_verb_through_the_lan_door(
+        daemon, project):
+    server = ApiServer(daemon)
+    status, _c, body = await server._lan_run(
+        "deploy_start", {"root": str(project)})
+    assert status == 200, body
+    status, _c, body = await server._lan_run(
+        "deploy_start", {"root": str(project)})
+    assert status == 409 and deploys.BUSY_REFUSAL.encode() in body
+
+
+def test_an_unauthenticated_deploy_press_never_reaches_the_daemon():
+    from dark_army_daemon.api_server import _Request
+    server = ApiServer(object())
+    server.token = "the-secret"
+    body = b'{"action": "deploy_all"}'
+    bad = _Request("POST", "/api/action", {},
+                   {"content-type": "application/json"}, body)
+    assert server._review_request(bad) is None
+    good = _Request("POST", "/api/action", {},
+                    {"content-type": "application/json",
+                     "x-bob-token": "the-secret"}, body)
+    assert server._review_request(good)[0] == "deploy_all"
+
+
+# --- the menu bar's setting -------------------------------------------------------
+
+
+class _DeployDaemon:
+    def __init__(self):
+        self.set = []
+        self.fed = []
+
+    def set_deploy_remote(self, root, entry):
+        self.set.append((root, entry))
+
+    def set_deploy_remotes(self, mapping):
+        self.fed.append(dict(mapping))
+
+
+def _app(monkeypatch, saved):
+    from dark_army_menubar import app as A
+    from tests.test_menubar import _action_app
+    monkeypatch.setattr(A, "save_preferences",
+                        lambda updates: saved.append(updates))
+    return _action_app(_daemon=_DeployDaemon(), _loop=None)
+
+
+def test_the_setting_stores_the_remote_and_the_chip_strings(monkeypatch):
+    saved = []
+    app = _app(monkeypatch, saved)
+    app._set_deploy_remote_root({"root": "/x", "remote": "origin"})
+    app._set_deploy_remote_root({"root": "/x", "public": "true"})
+    assert app._settings["deploy_remote_by_root"] == {
+        "/x": {"remote": "origin", "public": True}}
+    app._set_deploy_remote_root({"root": "/x", "public": ""})
+    app._set_deploy_remote_root({"root": "/x", "remote": ""})
+    assert app._settings["deploy_remote_by_root"] == {}
+    assert app._daemon.set[-1] == ("/x", None)
+    assert saved[-1] == {"deploy_remote_by_root": {}}
+
+
+def test_a_remote_git_would_read_as_an_option_is_never_stored(monkeypatch):
+    saved = []
+    app = _app(monkeypatch, saved)
+    app._set_deploy_remote_root({"root": "/x", "remote": "--upload-pack=x"})
+    app._set_deploy_remote_root("/x")
+    app._set_deploy_remote_root({"remote": "origin"})
+    assert saved == [] and app._daemon.set == []
+
+
+def test_the_startup_feed_hands_the_stored_table_to_the_daemon():
+    from dark_army_menubar import app as A
+    feed = inspect.getsource(A.BobCompanionApp._start_daemon_thread)
+    assert 'set_deploy_remotes(\n            self._settings.get("deploy_remote_by_root", {}))' in feed
+    assert A.BobCompanionApp.PANEL_ACTIONS["set_deploy_remote_root"]

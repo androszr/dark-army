@@ -268,6 +268,8 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.reviewStart: return "Start a review"
         case PhoneActions.reviewContinue: return "Continue a review"
         case PhoneActions.reviewEnd: return "End a review"
+        case PhoneActions.deployStart: return "Deploy a project"
+        case PhoneActions.deployAll: return "Deploy every project"
         default: return action
         }
     }
@@ -442,7 +444,9 @@ final class ReceiptLedger: ObservableObject {
     /// and empty after the restart). Closed `.stuck` on `notReplayedLine`
     /// instead; a person's own RETRY is a new press.
     nonisolated static let neverReplayed: Set<String> = [
-        PhoneActions.rebuildApp, PhoneActions.spawnTerminal]
+        PhoneActions.rebuildApp, PhoneActions.spawnTerminal,
+        // A deploy ends in a push: a lost reply is never sent again.
+        PhoneActions.deployStart, PhoneActions.deployAll]
     /// Whether the sender must close this receipt instead of re-sending it: a
     /// never-replayed verb that was **already transmitted** (`attempts > 0`:
     /// `open` writes 1 for a direct press and `markSending` counts each send).

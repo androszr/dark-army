@@ -390,6 +390,56 @@ final class BoardState: ObservableObject {
     /// optimistic about the spinner only, taken back on a refusal, otherwise
     /// reconciled against the snapshot's own `refineState`.
     @Published var refining: Set<String> = []
+    /// Cards whose Review & merge, MERGE, Fix, Review or move (Done) was
+    /// confirmed and which the daemon has not visibly picked up yet. `starting`'s
+    /// sibling: the confirm disarms at once, so without this the button
+    /// sprang back to its live, pressable face until the next snapshot —
+    /// a press that read as one that did not register. Each holds the
+    /// card's merge facts as drawn at the press (`VerbPress.mark`); a
+    /// snapshot whose facts differ is the daemon taking it, a refusal
+    /// takes it back at once, and `verbPressPatience` lets go of one no
+    /// snapshot ever answers.
+    @Published var verbPressed: [String: VerbPress] = [:]
+    struct VerbPress: Equatable {
+        let mark: String
+        let at: Date
+    }
+    static let verbPressPatience: TimeInterval = 60
+
+    /// The facts a merge verb's pickup changes: any of them moving means
+    /// the daemon has the press (running, merging, merged, refused into a
+    /// state, the card moved).
+    nonisolated static func verbMark(_ c: BoardCard) -> String {
+        [c.column, c.mergeState, c.mergeLine, c.reviewVerdict,
+         String(c.reviewRunning), String(c.reviewMergeRunning),
+         String(c.mergeFixRunning), String(c.mergeOffered),
+         String(c.reviewMergeOffered)].joined(separator: "|")
+    }
+
+    /// Send one confirmed verb for `card`, holding its buttons
+    /// disabled until the snapshot shows it picked up (`verbPressed`).
+    func sendVerb(_ card: BoardCard, client: DaemonClient,
+                       _ call: @escaping @MainActor () async -> ActionResult,
+                       after: (@MainActor () async -> Void)? = nil) {
+        let id = card.id
+        let press = VerbPress(mark: Self.verbMark(card), at: Date())
+        refusals[id] = ""
+        verbPressed[id] = press
+        Task { @MainActor in
+            let result = await call()
+            if !result.ok {
+                refusals[id] = result.detail
+                if verbPressed[id] == press { verbPressed[id] = nil }
+            }
+            await client.refresh()
+            await after?()
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds:
+                UInt64(Self.verbPressPatience * 1_000_000_000))
+            if self?.verbPressed[id] == press { self?.verbPressed[id] = nil }
+        }
+    }
     /// The row whose select mode is on, or nil. **One row at a time, one
     /// selection** — never a set per verb: the row names the verb
     /// (`RowSelection`), so a second select mode would be a second press
@@ -740,13 +790,13 @@ final class BoardState: ObservableObject {
     /// `done` and `in_progress` stay a plain update — the link is exactly
     /// what they want to keep.
     func moveCard(_ card: BoardCard, to column: BoardColumn, client: DaemonClient) {
-        Task { @MainActor in
-            let fields = ["column_name": column.rawValue]
-            let result = column.clearsSessionLink
+        // Held like a merge verb (`verbPressed`): the move changes the
+        // card's column, which is its own pickup.
+        let fields = ["column_name": column.rawValue]
+        sendVerb(card, client: client) { [client, card] in
+            column.clearsSessionLink
                 ? await client.boardReset(card.id, fields: fields)
                 : await client.boardUpdate(card.id, fields: fields)
-            refusals[card.id] = result.ok ? "" : result.detail
-            await client.refresh()
         }
     }
 
@@ -1313,6 +1363,17 @@ final class BoardState: ObservableObject {
         if !refining.isEmpty {
             let stillRefining = Set(board.cards.filter(\.isRefining).map(\.id))
             refining.formIntersection(stillRefining)
+        }
+        // A merge verb is picked up once the card's merge facts move (or the
+        // card is gone); until then its buttons stay disabled.
+        if !verbPressed.isEmpty {
+            let byId = Dictionary(board.cards.map { ($0.id, $0) },
+                                  uniquingKeysWith: { a, _ in a })
+            let kept = verbPressed.filter { id, press in
+                guard let card = byId[id] else { return false }
+                return Self.verbMark(card) == press.mark
+            }
+            if kept.count != verbPressed.count { verbPressed = kept }
         }
         // A ticked card that can no longer be ticked leaves the batch, and
         // the kept copies are refreshed so the folder rule reads today's.

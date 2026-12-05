@@ -3243,3 +3243,32 @@ async def test_spawn_terminal_app_offers_the_projects_open_tabs_to_the_window(
     got = await dispatch.spawn_terminal_app(str(tmp_path), ["/bin/claude"], "n")
     assert got == (True, "n", 5)
     assert seen == [str(tmp_path), ["/dev/ttys003"]]
+
+
+@pytest.mark.asyncio
+async def test_a_press_queued_by_the_in_flight_bound_still_links_its_plan(
+        daemon, monkeypatch, tmp_path):
+    """The model-trains lamp-post card of 5 Dec 2026: pressed while another
+    launch was in flight, it was queued on the transient branch, which used
+    to skip the plan-header link; the drain's replay skips it too, so the
+    card started without its prerequisites. The press links first now."""
+    d, store = daemon
+    blocker = _make(store, title="Give Eastgate a station street")
+    card = _make(store, title="lamp posts")
+    plan = tmp_path / "plan.md"
+    plan.write_text("# Lamps\n\n- **Depends on:** "
+                    "Give Eastgate a station street\n")
+    with store._conn:  # `plan_path` is attach_plan's column; set it plainly
+        store._conn.execute("UPDATE cards SET plan_path = ? WHERE id = ?",
+                            (str(plan), card["id"]))
+    monkeypatch.setattr(d, "_known_project_roots",
+                        lambda: {"/private/tmp", "/tmp"})
+    transient = "another card in this project is still starting"
+    monkeypatch.setattr(dispatch, "guard", lambda *a, **k: (False, transient))
+    monkeypatch.setattr(dispatch, "is_transient", lambda detail: True)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert not ok
+    got = store.get(card["id"])
+    assert got["blocked_by"] == blocker["id"]
+    assert got["queue_state"] == "queued"
+    assert '"Give Eastgate a station street"' in detail

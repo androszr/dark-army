@@ -586,7 +586,7 @@ def test_the_away_loop_and_the_check_in_fit_the_relays_frame_budget():
 
 def test_a_started_terminal_is_never_replayed_and_wrap_up_is_judged_by_the_row():
     receipts = _read(PHONE / "Receipts.swift")
-    assert "[\n        PhoneActions.rebuildApp, PhoneActions.spawnTerminal]" in receipts
+    assert "[\n        PhoneActions.rebuildApp, PhoneActions.spawnTerminal," in receipts
     assert "PhoneActions.wrapUp, PhoneActions.hideSession:" in receipts
 
 

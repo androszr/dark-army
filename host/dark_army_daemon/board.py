@@ -1650,6 +1650,32 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     out[card["id"]] = card
         return out
 
+    def cards_by_short_ids(self, shorts) -> dict:
+        """`{id8: card}` for the cards whose id starts with one of `shorts`
+        (the id8 a `Merge card/<id8>` commit names); one `SELECT`, read only.
+        The Deploy group's lookup (`daemon_deploy`). An id8 two cards share
+        keeps the first; a short that is not `[a-z0-9]{1,8}` is ignored."""
+        wanted = []
+        for value in shorts or ():
+            text = str(value or "").strip().lower()
+            if 0 < len(text) <= 8 and text.isalnum() and text.isascii() \
+                    and text not in wanted:
+                wanted.append(text)
+        if not wanted:
+            return {}
+        out: dict = {}
+        with self._lock:
+            for start in range(0, len(wanted), 400):
+                chunk = wanted[start:start + 400]
+                rows = self._conn.execute(
+                    "SELECT * FROM cards WHERE substr(id, 1, 8) IN (%s)"
+                    % ",".join("?" * len(chunk)), tuple(chunk)).fetchall()
+                for row in rows:
+                    card = self._row(row)
+                    key = str(card.get("id") or "")[:8]
+                    out.setdefault(key, card)
+        return out
+
     def _card_by_create_token_locked(self, token: str):
         """The card that already holds this create token, or None.
 

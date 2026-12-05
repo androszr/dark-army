@@ -1,6 +1,5 @@
 ---
 name: bc-security-reviewer
-model: claude-opus-5-5
 description: Asks whether anything outside the machine can get in — the phone,
   pairing, enrolment and the app's own secrets. Runs before release, when the
   change touches a door into the app. Reads only.

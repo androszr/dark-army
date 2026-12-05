@@ -1,6 +1,5 @@
 ---
 name: bc-bug-auditor
-model: claude-opus-5-5
 description: Hunts for bugs the plan never mentioned, in the code that just
   changed. Runs after the promises check passes. Reads only.
 tools: Read, Glob, Grep, Bash

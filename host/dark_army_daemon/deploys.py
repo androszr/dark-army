@@ -1,0 +1,462 @@
+"""Deploy — the pure half (docs/deploy.md).
+
+The board's **Deploy** group lists, per project, what is on the main line but
+not yet on the remote: the cards whose merge commit is unpushed, the other
+commits beside them, and the uncommitted files. One press — **Deploy** on a
+project, or **Deploy all** — starts a review run in *deploy mode*
+(`review_run` record `mode == "deploy"`): the assistant reviews everything not
+on the remote, fixes the BLOCK and FIX findings itself (no picks pause), runs
+the security checks, commits and pushes. The security check is a step of its
+own and the push is authorised only after it passed.
+
+Pure module: stdlib plus `paths`. It runs no git and holds no state; the
+argv builders here are run by `daemon_deploy.DeployVerbsMixin` through the
+one bounded git runner (`_git_blocking`).
+
+**The remote** is the person's per-project setting
+(`deploy_remote_by_root`, `{root: {"remote": <name or URL>, "public": bool}}`)
+or, unset, the remote the branch tracks. It must name one of the project's
+own git remotes — by name or by URL — so the unpushed list can be measured
+against a tracking ref without touching the network. A URL with credentials
+in it is never published (`redact_url`).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+from . import work_record
+
+#: The review run's mode for a deploy (`review_run.RECORD_DEFAULTS["mode"]`
+#: is `""` for an ordinary review).
+MODE = "deploy"
+
+#: How many unpushed mainline commits one project lists; past it `more` says
+#: how many were left out.
+MAX_COMMITS = 40
+#: How many projects the group carries.
+MAX_PROJECTS = 24
+#: The longest remote setting kept, URL included.
+MAX_REMOTE_CHARS = 512
+#: How long a project's reading is reused before git is asked again.
+REFRESH_SECONDS = 20.0
+#: How long a finished deploy keeps its project in the group with nothing
+#: left to push, so the person sees how it ended.
+SHOW_FINISHED_SECONDS = 15 * 60.0
+
+VISIBILITIES = ("public", "private", "unset")
+
+NO_BRANCH_REFUSAL = "the project's checkout is not on a branch"
+NO_REMOTE_REFUSAL = ("the project has no remote to deploy to — set one in "
+                     "Settings ▸ Projects ▸ Deploy")
+UNKNOWN_REMOTE_REFUSAL = ("the deploy remote {remote} is not one of this "
+                          "project's git remotes — add it with git remote add, "
+                          "or choose another in Settings ▸ Projects ▸ Deploy")
+NOTHING_REFUSAL = "nothing to deploy — the remote already has everything"
+BUSY_REFUSAL = "a deploy or review of this project is already running"
+NOT_TRUNK_REFUSAL = ("the project's checkout is on {branch}, not {trunk} — "
+                     "deploy pushes the branch the checkout is on")
+TRUNK_UNKNOWN_REFUSAL = ("Dark Army cannot tell this project's main branch — "
+                         "the checkout is on {branch}, and deploy pushes "
+                         "only main or master")
+NO_UPSTREAM_REFUSAL = ("{branch} tracks no remote branch — choose the remote "
+                       "in Settings ▸ Projects ▸ Deploy")
+UNSAFE_NAME_REFUSAL = ("the remote or branch name is not one Dark Army will "
+                       "put in a git command")
+TERMINAL_OPEN_REFUSAL = ("the last deploy or review of this project still "
+                         "has its terminal open — End it, then deploy again")
+NO_PUSH_STEP_REFUSAL = ("this project's review steps leave the push out, so "
+                        "Dark Army will not push it")
+
+_REMOTE_NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,63}\Z")
+_SCP_RE = re.compile(r"\A[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+\Z")
+_URL_RE = re.compile(r"\A(?:https?|ssh|git|file)://[^\s]+\Z", re.IGNORECASE)
+_SCHEME_RE = re.compile(r"\A([a-z][a-z0-9+.-]*://)(.*)\Z", re.IGNORECASE | re.DOTALL)
+_GIT_USER = "g" "it"   # the one scp user that is not a credential
+_BRANCH_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\Z")
+_MERGE_CARD_RE = re.compile(r"\AMerge card/([a-z0-9]{1,8})[a-z0-9-]*[:\s]")
+_MERGE_BRANCH_RE = re.compile(r"\AMerge branch 'card/([a-z0-9]{1,8})")
+
+
+# --- the setting ---------------------------------------------------------------
+
+def clean_remote(value) -> str:
+    """A usable remote setting — a git remote name or a URL — or `""`.
+
+    Never an argv option (`-…`), never whitespace or a control character,
+    never longer than `MAX_REMOTE_CHARS`: the value reaches `git` as an
+    argument and the assistant's prompt as text."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > MAX_REMOTE_CHARS or text.startswith("-"):
+        return ""
+    if any(ord(c) < 33 or ord(c) == 127 for c in text):
+        return ""
+    if _REMOTE_NAME_RE.match(text) and ".." not in text:
+        return text
+    if _URL_RE.match(text) or _SCP_RE.match(text):
+        return text
+    if text.startswith("/") and ".." not in text.split("/"):
+        return text
+    return ""
+
+
+def clean_entry(raw) -> Optional[dict]:
+    """One project's `{remote, public}`; `public` absent means unset. None
+    when nothing usable is left."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict = {}
+    remote = clean_remote(raw.get("remote"))
+    if remote:
+        out["remote"] = remote
+    if isinstance(raw.get("public"), bool):
+        out["public"] = raw["public"]
+    return out or None
+
+
+def clean_settings(mapping) -> dict:
+    """The whole stored map, `{root: entry}`; unusable entries dropped."""
+    out: dict = {}
+    if not isinstance(mapping, dict):
+        return out
+    for root, raw in mapping.items():
+        if not isinstance(root, str) or not root.strip():
+            continue
+        entry = clean_entry(raw)
+        if entry:
+            out[root] = entry
+    return out
+
+
+def visibility(entry) -> str:
+    """`public`, `private` or `unset` — what the security check is told."""
+    value = (entry or {}).get("public") if isinstance(entry, dict) else None
+    if value is True:
+        return "public"
+    if value is False:
+        return "private"
+    return "unset"
+
+
+def redact_url(url) -> str:
+    """The URL with every credential shape taken off: a scheme URL loses
+    everything up to the last `@` before its path (an unencoded `@` in a
+    password included) and its query and fragment; an scp-style
+    `user@host:path` keeps its user only when it is `git`."""
+    text = str(url or "").strip()
+    m = _SCHEME_RE.match(text)
+    if m:
+        rest = m.group(2).split("#", 1)[0].split("?", 1)[0]
+        authority, slash, path = rest.partition("/")
+        if "@" in authority:
+            authority = authority.rsplit("@", 1)[1]
+        return m.group(1) + authority + slash + path
+    if _SCP_RE.match(text):
+        user, _at, rest = text.partition("@")
+        return text if user == _GIT_USER else rest
+    return text
+
+
+def safe_name(value) -> bool:
+    """A remote name a git command and a prompt can carry: never an option,
+    never whitespace, a shell character or `..`."""
+    text = str(value or "")
+    return bool(_REMOTE_NAME_RE.match(text)) and ".." not in text
+
+
+def safe_branch(value) -> bool:
+    text = str(value or "")
+    return (bool(_BRANCH_RE.match(text)) and ".." not in text
+            and not text.endswith((".lock", "/")) and "//" not in text)
+
+
+def _same_url(a: str, b: str) -> bool:
+    def norm(u: str) -> str:
+        u = redact_url(u).rstrip("/")
+        return u[:-4] if u.endswith(".git") else u
+    return bool(a) and bool(b) and norm(a) == norm(b)
+
+
+# --- the git readings ----------------------------------------------------------
+
+def argv_remotes(root: str) -> list:
+    """`git remote -v`: `<name>\\t<url> (fetch|push)` per line."""
+    return work_record._git(root) + ["remote", "-v"]
+
+
+def argv_head_branch(root: str) -> list:
+    return work_record._git(root) + ["symbolic-ref", "-q", "--short", "HEAD"]
+
+
+def argv_tracking(root: str, remote: str, branch: str) -> list:
+    """Whether `refs/remotes/<remote>/<branch>` exists (exit 0 and its hash)."""
+    return work_record._git(root) + [
+        "rev-parse", "--verify", "--quiet",
+        f"refs/remotes/{remote}/{branch}^{{commit}}"]
+
+
+def argv_unpushed(root: str, remote: str, branch: str, tracked: bool) -> list:
+    """The mainline commits on HEAD the remote has not got, newest first,
+    one more than the page holds. `--first-parent` keeps a card's own branch
+    commits out: a card is its merge commit. Without a tracking ref for the
+    branch, everything no ref of that remote has."""
+    base = work_record._git(root) + [
+        "log", "--no-color", "--first-parent",
+        "--format=%H%x1f%s%x1e", "-n", str(MAX_COMMITS + 1), "HEAD"]
+    if tracked:
+        return base + [f"^refs/remotes/{remote}/{branch}", "--"]
+    return base + ["--not", f"--remotes={remote}", "--"]
+
+
+def argv_unpushed_count(root: str, remote: str, branch: str,
+                        tracked: bool) -> list:
+    base = work_record._git(root) + ["rev-list", "--count", "--first-parent",
+                                     "HEAD"]
+    if tracked:
+        return base + [f"^refs/remotes/{remote}/{branch}", "--"]
+    return base + ["--not", f"--remotes={remote}", "--"]
+
+
+def parse_remotes(text) -> dict:
+    """`{name: url}` off `git remote -v`, the push URL preferred."""
+    out: dict = {}
+    for line in str(text or "").splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        name, url = parts[0], parts[1]
+        kind = parts[2] if len(parts) > 2 else ""
+        if kind == "(push)" or name not in out:
+            out[name] = url
+    return out
+
+
+def resolve_remote(setting: str, remotes: dict, upstream: str,
+                   branch: str = "") -> tuple:
+    """`(name, refusal)`. The setting — chosen on the Mac, never off the
+    wire — names a remote by name or by URL; unset, only the remote the
+    branch already tracks: a Deploy press never picks a push target the
+    person has not named, so it reaches no further than a review's push."""
+    setting = str(setting or "")
+    if setting:
+        name = setting if setting in remotes else next(
+            (n for n, url in remotes.items() if _same_url(setting, url)), "")
+        if not name:
+            return "", UNKNOWN_REMOTE_REFUSAL.format(remote=redact_url(setting))
+    else:
+        if not remotes:
+            return "", NO_REMOTE_REFUSAL
+        head = next((n for n in sorted(remotes, key=len, reverse=True)
+                     if str(upstream or "").startswith(n + "/")), "")
+        if not head:
+            return "", NO_UPSTREAM_REFUSAL.format(branch=branch or "the branch")
+        name = head
+    if not safe_name(name):
+        return "", UNSAFE_NAME_REFUSAL
+    return name, ""
+
+
+def parse_log(raw) -> list:
+    """`[{sha, subject}]` off `argv_unpushed`'s output."""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
+    out = []
+    for record in text.split("\x1e"):
+        record = record.strip("\n")
+        if not record:
+            continue
+        sha, _sep, subject = record.partition("\x1f")
+        sha = sha.strip()
+        if re.fullmatch(r"[0-9a-f]{7,64}", sha):
+            out.append({"sha": sha, "subject": subject.strip()})
+    return out
+
+
+def card_short_id(subject) -> str:
+    """The card id8 a merge commit's subject names, or `""`: Dark Army's own
+    `Merge card/<id8>…: <title>` or git's `Merge branch 'card/<id8>…'`."""
+    text = str(subject or "")
+    m = _MERGE_CARD_RE.match(text) or _MERGE_BRANCH_RE.match(text)
+    return m.group(1) if m else ""
+
+
+# --- the entry -------------------------------------------------------------------
+
+def _clip(text, limit: int = 200) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def build_entry(*, root: str, project: str, branch: str, remote: str,
+                remote_url: str, vis: str, commits: list, total: int,
+                changed: int, cards_by_short: dict, refusal: str = "",
+                tracked: bool = False) -> dict:
+    """One project's row of the Deploy group. `cards_by_short` maps an id8 to
+    the card dict the store returned. Commits naming a card become card rows
+    (oldest first is the order they landed; drawn newest first, git's order);
+    the rest are `other`."""
+    cards = []
+    other = []
+    for commit in commits[:MAX_COMMITS]:
+        short = card_short_id(commit["subject"])
+        card = cards_by_short.get(short) if short else None
+        if card is not None:
+            cards.append({"id": str(card.get("id") or ""),
+                          "title": _clip(card.get("title")),
+                          "sha": commit["sha"][:12]})
+        else:
+            other.append({"sha": commit["sha"][:12],
+                          "subject": _clip(commit["subject"])})
+    total = max(int(total or 0), len(commits))
+    more = max(0, total - min(len(commits), MAX_COMMITS))
+    return {
+        "root": root, "project": project, "branch": branch,
+        "remote": remote, "remote_url": redact_url(remote_url),
+        "visibility": vis if vis in VISIBILITIES else "unset",
+        "ahead": total, "tracked": bool(tracked),
+        "cards": cards, "other": other,
+        "more": more, "changed": max(0, int(changed or 0)),
+        "offered": not refusal and (total > 0 or changed > 0),
+        "reason": refusal or ("" if (total > 0 or changed > 0)
+                              else NOTHING_REFUSAL),
+    }
+
+
+def has_news(entry: dict) -> bool:
+    """Whether the project belongs in the group at all: something unpushed
+    or uncommitted."""
+    return int(entry.get("ahead") or 0) > 0 or int(entry.get("changed") or 0) > 0
+
+
+# --- the run -----------------------------------------------------------------------
+
+_SECURITY_BASE = (
+    "before anything is pushed, read every outgoing commit one by one — "
+    "{log} — plus everything you are about to commit (a secret added in one "
+    "commit and deleted in a later one still reaches the remote), and "
+    "refuse it if it adds any secret: API keys, tokens, passwords, private "
+    "keys (BEGIN … PRIVATE KEY), .env files, credentials or keychain "
+    "exports, session cookies, signing certificates or provisioning "
+    "profiles, a URL with a user:password@ in it; Dark Army's own private "
+    "files (anything under .dark-army/, review-runs, receipts, keys); or a "
+    "large binary nobody meant to add. Remove what can be removed from the "
+    "commit you are making; a secret already in a commit on this branch "
+    "cannot be removed by a new commit, so it is a failure"
+)
+_SECURITY_PUBLIC = (
+    "; the remote is PUBLIC, so also refuse personal data (names, e-mail "
+    "addresses, phone numbers, home folders such as /Users/<name>/), internal "
+    "hostnames, private IP addresses, private repository URLs and anything "
+    "marked confidential"
+)
+_SECURITY_UNSET = (
+    "; nobody has said whether the remote is public or private, so check it "
+    "as if it were PUBLIC: also refuse personal data (names, e-mail "
+    "addresses, phone numbers, home folders such as /Users/<name>/), internal "
+    "hostnames, private IP addresses and private repository URLs"
+)
+_SECURITY_TAIL = (
+    ". Write STEP security: done — <what you checked> when it is clean, or "
+    "STEP security: failed — <what you found, never the secret itself> and "
+    "then STEP commit: skipped and STEP push: skipped, and stop: nothing is "
+    "pushed after a failed security check"
+)
+
+
+def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
+              card_titles=None) -> list:
+    """The deploy run's three steps, in order: security, commit, push.
+    `remote` and `branch` have passed `safe_name` / `safe_branch`; no card
+    title or other board text is put in a step (`card_titles` is accepted
+    and ignored, for older callers)."""
+    log = (f"git log -p {remote}/{branch}..HEAD" if tracked
+           else f"git log -p HEAD --not --remotes={remote}")
+    security = _SECURITY_BASE.format(log=log)
+    if vis == "public":
+        security += _SECURITY_PUBLIC
+    elif vis != "private":
+        security += _SECURITY_UNSET
+    security += _SECURITY_TAIL
+    return [
+        {"id": "security", "label": "Security check", "how": security},
+        {"id": "commit", "label": "Commit",
+         "how": "make one commit, in the repository's whole-sentence style, "
+                "of exactly the files the security step read: stage them by "
+                "name, never git add -A, git add . or git commit -a, and read "
+                "git diff --cached before committing — a file that changed "
+                "after the check is left out; the message names the cards "
+                "whose Merge card/… commits are going out; with nothing to "
+                "commit write STEP commit: skipped — nothing to commit"},
+        {"id": "push", "label": f"Push to {remote}",
+         "how": f"git push {remote} refs/heads/{branch}:refs/heads/{branch} "
+                f"— never --force; when the remote has moved on, write STEP "
+                f"push: failed with git's words and stop"},
+    ]
+
+
+def prompt(run: dict) -> str:
+    """The deploy run's first user turn. Leads with `/review remote` (so
+    `dispatch.prompt_refusal` reads it as a slash command), then the
+    `Dark Army deploy run:` block. No picks pause: the assistant fixes the
+    BLOCK and FIX findings itself."""
+    from . import review_run
+    folder = f"~/.dark-army/review-runs/{run['id']}/"
+    steps = list(run.get("steps") or [])
+    remote = str(run.get("remote") or "")
+    vis = str(run.get("visibility") or "unset")
+    lines = [
+        "/review remote",
+        "",
+        "Dark Army deploy run:",
+        f"- Run folder: {folder}",
+        f"- Scope: {run.get('scope_line') or ''}",
+        f"- Remote: {remote} ({vis})",
+        f"- Write `{review_run.FINDINGS_NAME}` in that folder in the "
+        "report's own format (VERDICT line first, then the graded findings). "
+        "Do not wait for anything and do not ask anything.",
+        "- Then fix every BLOCK and FIX finding yourself, keeping each fix "
+        "as small as the finding. Leave WARN and NOTE findings alone. A "
+        "FIX finding you judge wrong is not fixed: say why in one line of "
+        "`steps.md` as `STEP fix: skipped — <why>`. Run the tests that cover "
+        "what you touched.",
+        "- Then perform exactly these authorised steps, in order:",
+        review_run.authorised_block(steps),
+        "- The security step comes first and the push is authorised only "
+        "when it is `done`. Any BLOCK left unfixed, for any reason — your "
+        "own judgement included — is a failed deploy: write `STEP push: "
+        "skipped — <the BLOCK>` and do not push.",
+        "- Any step not listed here is not authorised: do not install, "
+        "restart, rebuild, tag, release, force-push or rewrite history.",
+        f"- After each step append `STEP <id>: done|failed|skipped|started — "
+        f"<one line>` to `{review_run.STEPS_NAME}` in the run folder. When "
+        f"everything is complete, always write `DONE` as the last line of "
+        f"`{review_run.STEPS_NAME}`.",
+        "- Never signal the pty broker.",
+    ]
+    return "\n".join(lines)
+
+
+def run_line(run: Optional[dict]) -> dict:
+    """The few facts of a project's newest deploy run the group draws:
+    `{id, state, verdict, error, finished_at, steps: [{id, label, status,
+    words}]}`; `{}` with no run."""
+    if not isinstance(run, dict) or not run.get("id"):
+        return {}
+    ledger = {ln.get("id"): ln for ln in run.get("ledger") or []
+              if isinstance(ln, dict)}
+    return {
+        "id": str(run.get("id") or ""),
+        "state": str(run.get("state") or ""),
+        "verdict": str(run.get("verdict") or ""),
+        "error": str(run.get("error") or ""),
+        "started_at": float(run.get("started_at") or 0.0),
+        "finished_at": float(run.get("finished_at") or 0.0),
+        "findings": len(run.get("findings") or []),
+        "steps": [
+            {"id": str(s.get("id") or ""), "label": str(s.get("label") or ""),
+             "status": str((ledger.get(s.get("id")) or {}).get("status") or ""),
+             "words": str((ledger.get(s.get("id")) or {}).get("words") or "")}
+            for s in run.get("steps") or [] if isinstance(s, dict)],
+    }

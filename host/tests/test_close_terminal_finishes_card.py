@@ -286,3 +286,84 @@ def test_neither_action_tuple_widened():
     assert "close_terminal" in ApiServer.LAN_ACTIONS
     assert "close_terminal" in ApiServer.REMOTE_ACTIONS
     assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
+
+
+# --- a run that built nothing goes back to Backlog ----------------------------
+#
+# The model-trains farm-track and lamp-post cards of 5 Dec 2026: both runs
+# stopped on missing prerequisites with nothing written, and the person's
+# Close filed them in Done. A card whose own branch never held work is not
+# finished; it returns to Backlog, unlinked, startable again.
+
+
+def _repo_with_card_worktree(tmp_path, branch="card/abcd1234-do-the-thing"):
+    import os
+    import subprocess
+
+    from dark_army_daemon import merges
+
+    def git(cwd, *args):
+        done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True,
+                              env=merges.merge_env())
+        assert done.returncode == 0, done.stderr
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "user.email", "t@example.com")
+    git(root, "config", "user.name", "t")
+    (root / "a.txt").write_text("one\n")
+    git(root, "add", ".")
+    git(root, "commit", "-q", "-m", "first")
+    tree = tmp_path / "wt"
+    git(root, "worktree", "add", "-q", "-b", branch, str(tree), "main")
+    return os.path.realpath(root), os.path.realpath(tree), branch, git
+
+
+def _live_on_branch(store, root, tree, branch):
+    card = _live(store, root=root)
+    with store._conn:  # Dark Army's own bookkeeping columns; set them plainly
+        store._conn.execute(
+            "UPDATE cards SET worktree_path = ?, worktree_branch = ? "
+            "WHERE id = ?", (tree, branch, card["id"]))
+    return card
+
+
+@pytest.mark.asyncio
+async def test_a_close_on_a_run_that_built_nothing_returns_it_to_backlog(
+        daemon, tmp_path):
+    d, store, _ = daemon
+    root, tree, branch, _git = _repo_with_card_worktree(tmp_path)
+    card = _live_on_branch(store, root, tree, branch)
+    ok, _ = await d.close_session_terminal("sess-1", by_person=True)
+    assert ok
+    got = store.get(card["id"])
+    assert got["column_name"] == "backlog"
+    assert got["session_id"] == "" and got["link_state"] == ""
+    assert got["closed_by"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_close_on_a_run_with_a_commit_still_finishes_it(
+        daemon, tmp_path):
+    d, store, _ = daemon
+    root, tree, branch, git = _repo_with_card_worktree(tmp_path)
+    (tmp_path / "wt" / "b.txt").write_text("work\n")
+    git(tree, "add", ".")
+    git(tree, "commit", "-q", "-m", "work")
+    card = _live_on_branch(store, root, tree, branch)
+    ok, _ = await d.close_session_terminal("sess-1", by_person=True)
+    assert ok
+    assert store.get(card["id"])["column_name"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_a_close_on_a_run_with_unsaved_edits_still_finishes_it(
+        daemon, tmp_path):
+    d, store, _ = daemon
+    root, tree, branch, _git = _repo_with_card_worktree(tmp_path)
+    (tmp_path / "wt" / "a.txt").write_text("edited\n")
+    card = _live_on_branch(store, root, tree, branch)
+    ok, _ = await d.close_session_terminal("sess-1", by_person=True)
+    assert ok
+    assert store.get(card["id"])["column_name"] == "done"

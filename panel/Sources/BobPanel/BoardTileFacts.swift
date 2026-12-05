@@ -26,6 +26,8 @@ struct BoardTileFacts: Equatable {
     var deleting = false
     /// Refine pressed and not yet on a snapshot (`BoardState.refining`).
     var refiningPressed = false
+    /// A merge verb confirmed and not yet picked up (`BoardState.verbPressed`).
+    var verbPressed = false
     var revealed = false
     var dropTargeted = false
     /// The daemon's words for this card's last refusal; empty for none.
@@ -52,6 +54,7 @@ struct BoardTileFacts: Equatable {
         starting = state.starting.contains(id)
         deleting = state.deleting.contains(id)
         refiningPressed = state.refining.contains(id)
+        verbPressed = state.verbPressed[id] != nil
         revealed = state.revealedCard == id
         if case .card(let target) = state.drag.dropTarget { dropTargeted = target == id }
         refusal = state.refusals[id] ?? ""
