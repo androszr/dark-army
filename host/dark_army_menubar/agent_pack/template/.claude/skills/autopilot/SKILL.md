@@ -48,7 +48,7 @@ says so. Never merge it yourself.
 
 - One card is one small, testable step — something a single session can
   build and verify in one run.
-- Write its plan with the `bc-planner` helper (the `Agent` tool), giving it
+- Write its plan with the `{{P}}-planner` helper (the `Agent` tool), giving it
   the charter path, the milestone and what is already done. Save it under
   `goals/<the goal's folder>/plans/NN-<slug>.md`, using the project's plan
   template. Add a `- **Goal:** <this goal card's title>` header line.

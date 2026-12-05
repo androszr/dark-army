@@ -244,7 +244,7 @@ the person is asked **once, at the start**, and the plans are written
    assumptions. Never ask again once planning starts.
 2. Phase 2 for every card: its plan path from its title, distinct across
    the batch (suffix on a clash within it, as on disk).
-3. Phase 3 for every card **at once**: one `bc-planner` spawn per card in
+3. Phase 3 for every card **at once**: one `{{P}}-planner` spawn per card in
    the same message (parallel), each with its own answers, its own
    `plan_path` and one extra packet line, `card_id: <that Card id>`; the
    planner writes it into the plan's `- **Card:**` header.

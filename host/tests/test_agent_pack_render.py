@@ -294,11 +294,29 @@ def test_the_template_denies_reading_dark_armys_secrets():
     rows = pack_render.settings_deny_rows(
         _mapping("web")[pack_render.SETTINGS_KEY])
     for row in ("Read(~/.dark-army/api-token)", "Read(**/.dark-army/key)",
-                "Read(~/.bob-companion/**)",
+                "Read(~/.bob-companion/api-token)",
                 "Bash(cat ~/.dark-army/grok-bot*)"):
         assert row in rows
     assert not any("search-scope" in row or row == "Read(~/.dark-army/**)"
                    for row in rows)
+
+
+def test_no_guard_row_walls_off_the_state_folder_through_the_legacy_link():
+    """`~/.bob-companion` is a permanent link to `~/.dark-army` on a migrated
+    Mac, and Claude Code matches a rule through the link: a wildcard row on
+    the old name denied the whole state folder, so a review run could not
+    write its findings into `~/.dark-army/review-runs/<id>/`. The legacy
+    rows name the secret files one by one, as the `.dark-army` rows do."""
+    rows = pack_render.settings_deny_rows(
+        _mapping("web")[pack_render.SETTINGS_KEY])
+    for row in rows:
+        for home in ("~/.bob-companion/", "~/.dark-army/"):
+            if row.startswith(f"Read({home}"):
+                assert "*" not in row, row
+    for name in ("api-token", "relay.json", "devices.json", "grok-bot.json",
+                 "grok-bot.secrets", "grok-bot-mcp-token"):
+        assert f"Read(~/.dark-army/{name})" in rows
+        assert f"Read(~/.bob-companion/{name})" in rows
 
 
 def test_merge_settings_refuses_unparseable():

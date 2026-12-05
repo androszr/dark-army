@@ -126,7 +126,12 @@ GUARD_ROWS = (
     "Read(~/.dark-army/grok-bot.json)",
     "Read(~/.dark-army/grok-bot.secrets)",
     "Read(~/.dark-army/grok-bot-mcp-token)",
-    "Read(~/.bob-companion/**)",
+    "Read(~/.bob-companion/api-token)",
+    "Read(~/.bob-companion/relay.json)",
+    "Read(~/.bob-companion/devices.json)",
+    "Read(~/.bob-companion/grok-bot.json)",
+    "Read(~/.bob-companion/grok-bot.secrets)",
+    "Read(~/.bob-companion/grok-bot-mcp-token)",
     "Read(**/.dark-army/key)",
     "Read(**/.bob-companion/key)",
     "Bash(cat ~/.dark-army/relay.json*)",
@@ -151,3 +156,23 @@ def test_the_guard_rows_are_pinned_in_the_template_and_this_checkout():
     for row in GUARD_ROWS:
         assert row in template_deny
         assert row in own_deny
+
+
+def test_no_template_file_names_this_checkouts_own_roles():
+    """Every role the pack ships is `{{P}}-<role>`; a project's prefix is its
+    own (`sf-planner` in one, `bc-planner` here), so a literal `bc-` role in
+    the template sends another project's pilot to a helper it does not have."""
+    import re
+    template = HOST / "dark_army_menubar" / "agent_pack" / "template"
+    # The card preparer's brief is byte-pinned to the daemon's and the phone's
+    # copies (card_preparer_brief.py, PreparerBrief.swift), and its role is a
+    # hint bounded by "chosen only from the helpers named in the request".
+    pinned = {template / ".claude" / "agents" / "{{P}}-card-preparer.md"}
+    roles = re.compile(r"\bbc-(planner|implementer|verifier|bug-auditor|"
+                       r"[a-z-]*reviewer)\b")
+    hits = [f"{p.relative_to(template)}:{n}"
+            for p in template.rglob("*") if p.is_file() and p not in pinned
+            and p.suffix in (".md", ".json", ".toml", ".txt", ".sh", ".py")
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+            if roles.search(line)]
+    assert not hits, hits
