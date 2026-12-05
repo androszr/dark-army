@@ -250,8 +250,11 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                         .foregroundStyle(Self.colour(entry.state))
                         .lineLimit(1)
                 }
-                .frame(maxWidth: 220, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // Every tab is one width, whatever its title; the full words
+            // are on the hover tip below.
+            .frame(width: Self.sessionTabWidth, alignment: .leading)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(
@@ -265,7 +268,19 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         }
         .buttonStyle(.plain)
         .clickable()
+        .help(Self.sessionTabTip(entry))
         .accessibilityLabel(TerminalTabs.spoken(entry, selected: on))
+    }
+
+    /// The fixed width of a session tab (the content, before padding).
+    static var sessionTabWidth: CGFloat { 170 }
+
+    /// The hover tip: the whole title, then who and what state, untruncated.
+    static func sessionTabTip(_ entry: TerminalTabs.Entry) -> String {
+        let who = entry.nickname.isEmpty || entry.nickname == entry.title
+            ? entry.state.word
+            : "\(entry.nickname) · \(entry.state.word)"
+        return "\(entry.title)\n\(who)"
     }
 
     static func colour(_ state: TerminalTabs.State) -> Color {

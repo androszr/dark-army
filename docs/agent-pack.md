@@ -133,9 +133,16 @@ after a confirmed press per project.
 - **The pack owns guard `deny` rows too** (28 Sep 2026, the desk/session
   key split): `Read` rows for the enrolment key (`**/.dark-army/key`, its
   legacy twin), the session-token file `~/.dark-army/api-token`, the phone,
-  relay and bot key files and the legacy `~/.bob-companion/**` link, plus
-  `Bash(cat …*)` rows for the same key files — never the whole state
-  folder, because agents are told to read `~/.dark-army/search-scope.json`.
+  relay and bot key files and the same files named one by one under the
+  legacy `~/.bob-companion` link, plus `Bash(cat …*)` rows for the same key
+  files — never the whole state folder, because agents are told to read
+  `~/.dark-army/search-scope.json` and a review run writes its findings into
+  `~/.dark-army/review-runs/<id>/`. **No wildcard under either name**: the
+  link points at `.dark-army` and Claude Code matches a rule through it, so
+  the `~/.bob-companion/**` row this list carried until 5 Dec 2026 denied
+  the whole state folder in every project, and a review run in another
+  project could not write `findings.md` or `steps.md`
+  (`test_no_guard_row_walls_off_the_state_folder_through_the_legacy_link`).
   `merge_settings` replaces them by the owned-rows rule
   (`settings_deny_owned` on the ledger row; an older row reads as none
   owned, so the first resync adds them once) and keeps a project's own
