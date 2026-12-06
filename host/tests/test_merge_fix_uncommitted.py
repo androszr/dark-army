@@ -21,8 +21,8 @@ import pytest
 
 from dark_army_daemon import dispatch, merges, work_record
 from tests.test_merge_card import (  # noqa: F401 — fixtures
-    NEW, _carry, _done_card, _git, _merge, _rev, _stub_spawn, _write, daemon,
-    repo)
+    NEW, _carry, _check_script, _done_card, _git, _merge, _rev, _stub_spawn,
+    _trust, _write, daemon, repo)
 
 #: The stop the person saw on card 71e6a619, byte for byte.
 REPORTED = ("The merge would change files you have not saved in the main "
@@ -435,6 +435,54 @@ async def test_a_failed_status_read_is_a_git_failure_not_a_fixable_stop(
     note = merges.GIT_FAILED_REFUSAL.format(work_record.GIT_FAILED_REASON)
     assert (got["merge_state"], got["merge_note"]) == ("blocked", note)
     assert merges.fix_state(got["merge_state"], got["merge_note"]) == "blocked"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_status_read_after_the_checks_is_not_a_fixable_stop(
+        daemon, repo, tmp_path, monkeypatch):
+    # The read after the project's checks keeps the same rule as the one
+    # before the merge: git that cannot answer is never `folder_dirty`.
+    d, store = daemon
+    _trust(monkeypatch, tmp_path, repo)
+    _check_script(repo, "exit 0\n")
+    card = await _done_card(d, store, repo)
+    path = card["worktree_path"]
+    real = d._run_git
+    reads = []
+
+    async def second_status_fails(argv, root, **kw):
+        if "status" in argv and root == path:
+            reads.append(argv)
+            if len(reads) == 2:
+                return False, b"", "git failed"
+        return await real(argv, root, **kw)
+
+    monkeypatch.setattr(d, "_run_git", second_status_fails)
+    ok, _ = await _merge(d, card["id"])
+    assert ok
+    assert len(reads) >= 2
+    got = store.get(card["id"])
+    note = merges.GIT_FAILED_REFUSAL.format(work_record.GIT_FAILED_REASON)
+    assert (got["merge_state"], got["merge_note"]) == ("blocked", note)
+    assert merges.fix_state(got["merge_state"], got["merge_note"]) == "blocked"
+
+
+@pytest.mark.asyncio
+async def test_leftovers_from_the_checks_read_folder_dirty_on_the_branch(
+        daemon, repo, tmp_path, monkeypatch):
+    d, store = daemon
+    _trust(monkeypatch, tmp_path, repo)
+    _check_script(repo, 'echo built > "$DARK_ARMY_WORKTREE/build.out"\n')
+    card = await _done_card(d, store, repo)
+    ok, _ = await _merge(d, card["id"])
+    assert ok
+    got = store.get(card["id"])
+    assert (got["merge_state"], got["merge_note"]) == (
+        "blocked", merges.DIRTY_FOLDER_REFUSAL)
+    # Put back on the card's branch, so Fix commits where MERGE looks.
+    assert await d._folder_on_branch(got["worktree_path"],
+                                     got["worktree_branch"])
+    assert _snap(d, got)["merge_state"] == merges.SNAPSHOT_FOLDER_DIRTY
 
 
 def test_the_folder_offer_says_a_main_clash_is_committed_too():
