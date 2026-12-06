@@ -257,6 +257,29 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
     msg = obj.get("message")
     msg = msg if isinstance(msg, dict) else {}
     content = msg.get("content")
+    if otype == "attachment":
+        # A message the person typed while the agent was mid-turn is not a
+        # `user` record: Claude Code writes it as a `queued_command`
+        # attachment, placed where the agent took it in. Skipped, the chat
+        # had no turn for it, so the panel's "sent" echo never landed and
+        # stayed drawn below the answer it had prompted. Only the person's
+        # own words count: task notifications and helpers' hand-backs are
+        # queued the same way, under another origin.
+        if obj.get("isSidechain") is True and not sidechain:
+            return
+        att = obj.get("attachment")
+        if not isinstance(att, dict) or att.get("type") != "queued_command":
+            return
+        origin = att.get("origin")
+        if not isinstance(origin, dict) or origin.get("kind") != "human":
+            return
+        if att.get("commandMode", "prompt") != "prompt":
+            return
+        prompt = att.get("prompt")
+        text = prompt if isinstance(prompt, str) else _join_text_blocks(prompt)
+        if isinstance(text, str) and text.strip():
+            _push(acc, "user", ts or _ts_epoch(att.get("timestamp")), text=text)
+        return
     if otype == "user":
         if _is_tool_result(content):
             blocks = content if isinstance(content, list) else []
