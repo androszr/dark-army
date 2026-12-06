@@ -55,7 +55,8 @@ enum SettingsSearch {
              "toggle:set_limit_resume":
             return "Sessions"
         case "toggle:set_board_dispatch", "toggle:set_board_close_terminal",
-             "toggle:set_board_compact":
+             "toggle:set_board_compact", "toggle:set_board_epics",
+             "send:regroup_epics", "info:epic-regroup":
             return "Board"
         case "send:restart", "send:quit_app":
             return "This app"

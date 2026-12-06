@@ -143,11 +143,12 @@ card of the batch, and its origin stamp names the first card. Long form:
 `docs/channel-tools.md`.
 
 **Several Backlog cards may be built by one press** (25 Sep 2026):
-`board_start_batch` (on both phone tuples behind `start_batch_supported`; the phone's Backlog select mode is `docs/phone-contract.md`'s) → `start_cards` runs every Start rung
+`board_start_batch` (on both phone tuples behind `start_batch_supported`; the phone's select mode is `docs/phone-contract.md`'s) → `start_cards` runs every Start rung
 per card, skips and names a failure, refuses a full project, and spawns one
 `/buildidea batch: implement` session bound to the first card; the rest wait in
-Backlog with `batch_id` / `batch_rank` and refuse a single Start. The
-session binds **one card at a time** — one claim, not re-bought, so a
+Backlog with `batch_id` / `batch_rank` and refuse a single Start (an epic's
+press is the same path in the epic's order, `keep_order`). The
+session binds **one card at a time** — one claim, so a
 person's Start may land between two members — and moves on with
 `dark_army_next_card`, leaving an unclosed card `ended`. A session that
 ends, a bind that expires, or a reset of the current card sends the
@@ -385,9 +386,9 @@ real columns and to what the prompt builders send.
   `check_same_thread=False` behind a `threading.Lock`, WAL capped at
   `WAL_SIZE_LIMIT_BYTES` (8 MiB, `journal_size_limit`, so the coalesce
   `VACUUM` leaves no 177 MB `-wal` behind), `busy_timeout=5000`, an idempotent `_SCHEMA`, `_ADDED_COLUMNS` and a
-  forward-only `SCHEMA_VERSION` (34; the retired `initiatives` columns
-  are emptied, never dropped — **there is no folder concept on the board
-  now**; v33: `docs/action-journal.md`; v34: `docs/steering-queue.md`). Four columns:
+  forward-only `SCHEMA_VERSION` (36, each change a `#: vNN` comment in
+  `board.py`; the retired `initiatives` columns are emptied, never dropped —
+  **there is no folder concept on the board**; epics: `docs/epics.md`). Four columns:
   `prep` / `backlog` / `in_progress` / `done` (the SQL column is
   `column_name`). **Forward compatibility is the standing rule**: reads are
   `SELECT *` into a dict that ignores unknown keys, writes never drop a

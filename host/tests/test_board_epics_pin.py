@@ -1,0 +1,102 @@
+# host/tests/test_board_epics_pin.py
+"""Epics on the Mac and the phone — the shared rule, byte-pinned.
+
+`docs/epics.md`. The rule is tabled in
+`panel/Tests/BobPanelTests/BoardEpicsTests.swift`; what this file pins is what
+the Swift tests cannot see: that the phone's copy of `BoardEpics` is written
+exactly as the panel's, that both board views ask it rather than re-derive,
+that every static has a Swift test naming it, and that the panel draws no
+tooltip on the heading.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tests.swift_source import (
+    block as _block, code as _code, read as _read, squashed as _squashed)
+
+ROOT = Path(__file__).resolve().parents[2]
+PANEL = ROOT / "panel" / "Sources" / "BobPanel"
+RULE = PANEL / "BoardEpics.swift"
+HEADING = PANEL / "EpicHeading.swift"
+BOARD_VIEW = PANEL / "BoardView.swift"
+PHONE_BOARD = ROOT / "ios" / "BobPhone" / "BoardView.swift"
+SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "BoardEpicsTests.swift"
+
+ENUM = "enum BoardEpics {"
+
+STATICS = (
+    "static let groupedRows",
+    "static let foldCap",
+    "static func groups(_ row: String) -> Bool",
+    "static func rank(_ raw: String) -> Int",
+    "static func sections(_ cards: [Member], known: Set<String>) -> [Section]",
+    "static func drawnFolded(_ epic: String, folds: Set<String>, searching: Bool) -> Bool",
+    "static func toggled(_ folds: Set<String>, _ epic: String) -> Set<String>",
+    "static func pruned(_ folds: Set<String>, known: Set<String>) -> Set<String>",
+    "static func encode(joined folds: Set<String>) -> String",
+    "static func decode(joined text: String) -> Set<String>",
+    "static func countLine(title: String, count: Int) -> String",
+    "static func hasEpics(_ sections: [Section]) -> Bool",
+    "static func looseKey(_ row: String) -> String",
+)
+
+
+def test_the_rule_is_pure_and_names_every_static():
+    src = _read(RULE)
+    block = _code(_block(src, ENUM))
+    for needle in STATICS:
+        assert needle in block, needle
+    assert "import SwiftUI" not in _code(src)
+    assert "BoardColumn" not in _code(src)
+
+
+def test_the_phone_copy_is_written_exactly_as_the_panels():
+    panel = _squashed(_block(_read(RULE), ENUM))
+    phone = _squashed(_block(_read(PHONE_BOARD), ENUM))
+    assert panel == phone
+
+
+def test_both_board_views_ask_the_rule_and_re_derive_nothing():
+    for path in (BOARD_VIEW, PHONE_BOARD):
+        code = _code(_read(path))
+        assert "BoardEpics.sections(" in code, path.name
+        assert "BoardEpics.drawnFolded(" in code, path.name
+        assert "BoardEpics.groups(" in code, path.name
+
+
+def test_every_static_has_a_swift_test_naming_it():
+    tests = _read(SWIFT_TESTS)
+    for needle in STATICS:
+        name = needle.split("static ")[1].split(" ")[1].split("(")[0]
+        assert f"BoardEpics.{name}" in tests, name
+    assert tests.count("func test") >= 9
+
+
+def test_the_epic_folds_have_their_own_habit_key_and_the_phone_its_own_storage():
+    placement = _code(_read(PANEL / "Placement.swift"))
+    assert '"board_epic_folds"' in placement
+    assert "boardEpicFolds()" in placement and "saveBoardEpicFolds(" in placement
+    phone = _code(_read(PHONE_BOARD))
+    assert phone.count('@AppStorage("board.epicFolds")') == 1
+    # A fold rebuilds the lazy stack (the 1 Dec 2026 blank pane).
+    assert "epicFolds: state.epicFolds.sorted()" in _code(_read(BOARD_VIEW))
+
+
+def test_the_heading_draws_no_tooltip_and_the_phone_adds_no_file():
+    assert ".help(" not in _code(_read(HEADING))
+    project = (ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
+    assert "Epic" not in project
+
+
+def test_a_row_with_epics_ends_in_one_foldable_no_epic_section():
+    """Loose cards never sit between epic headings: the rule gathers them at
+    the end, and both views draw them under their own heading."""
+    for path in (BOARD_VIEW, PHONE_BOARD):
+        code = _code(_read(path))
+        assert "BoardEpics.hasEpics(sections)" in code, path.name
+        assert "BoardEpics.looseKey(" in code, path.name
+    block = _code(_block(_read(RULE), ENUM))
+    assert "loose.append(card.id)" in block
+    assert "out.append(.loose(loose))" in block

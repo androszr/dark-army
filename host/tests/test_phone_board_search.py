@@ -188,7 +188,7 @@ def test_the_board_view_wiring_passes_searching():
     # merge all (28 Nov 2026) — the search adds none.
     # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked,
     # and the Done line's Clear closing the terminal (5 Dec 2026).
-    assert text.count("client.post(") == 5
+    assert text.count("client.post(") == 6
     assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
     assert "URLSession" not in text
     assert ".searchable" not in text
@@ -229,7 +229,7 @@ def test_no_new_mac_request_was_added():
     # search adds no request.
     # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked,
     # and the Done line's Clear closing the terminal (5 Dec 2026).
-    assert text.count("client.post(") == 5
+    assert text.count("client.post(") == 6
     assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
     assert re.search(r"URLSession|\.searchable", text) is None
 

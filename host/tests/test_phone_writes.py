@@ -45,6 +45,9 @@ ARM_SLOTS = (
     # manual check folder plan): its own slot, so a Mark checked arm can
     # never confirm an outcome.
     "manualOutcome",
+    # An epic heading's START EPIC (6 Dec 2026): its own slot, so no other
+    # armed press can confirm it.
+    "startEpic",
     "review",
     # End on the Comm tab: closes Mission Control's terminal, its own slot.
     "missionEnd",

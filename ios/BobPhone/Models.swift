@@ -1569,6 +1569,35 @@ struct Trend: Decodable {
     }
 }
 
+/// One epic (`docs/epics.md`): a named group of cards in one project. Every
+/// key through `c.value`, so a missing `title` still decodes.
+struct BoardEpic: Decodable, Identifiable {
+    var id = ""
+    var root = ""
+    var project = ""
+    var title = ""
+
+    enum CodingKeys: String, CodingKey { case id, root, project, title }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        title = c.value(.title, "")
+    }
+
+    /// Decodes an element without ever throwing, so one malformed epic is
+    /// dropped and the rest survive.
+    struct Box: Decodable {
+        var epic: BoardEpic?
+        init(from decoder: Decoder) throws {
+            epic = try? BoardEpic(from: decoder)
+            if epic?.id.isEmpty == true { epic = nil }
+        }
+    }
+}
+
 struct Board: Decodable {
     /// The phone carries no finished clock; id keeps this list stable.
     var needsYouCards: [BoardCard] {
@@ -1766,6 +1795,11 @@ struct Board: Decodable {
     /// means **false**: an older Mac 404s the verb, so the Board tab's
     /// Backlog row draws its Select control absent rather than present and refused.
     var startBatchSupported = false
+    /// The project's epics, decoded element by element, and whether this Mac
+    /// honours `board_start_epic` from a phone. Absent means empty and
+    /// **false**: an older Mac sends neither, so no heading is drawn.
+    var epics: [BoardEpic] = []
+    var startEpicSupported = false
     /// Whether this Mac carries `rebuild_app` on its away door too. Absent
     /// means **false**: an older Mac 404s the verb from away, so Rebuild &
     /// restart draws dim away from home rather than offering a refused press.
@@ -1909,6 +1943,8 @@ struct Board: Decodable {
         case promoteSupported = "promote_supported"
         case refineBatchSupported = "refine_batch_supported"
         case startBatchSupported = "start_batch_supported"
+        case epics
+        case startEpicSupported = "start_epic_supported"
         case rebuildAwaySupported = "rebuild_away_supported"
         case conversationSupported = "conversation_supported"
         case subagentConversationSupported = "subagent_conversation_supported"
@@ -1983,6 +2019,9 @@ struct Board: Decodable {
         promoteSupported = c.value(.promoteSupported, false)
         refineBatchSupported = c.value(.refineBatchSupported, false)
         startBatchSupported = c.value(.startBatchSupported, false)
+        let epicBoxes: [BoardEpic.Box] = c.value(.epics, [])
+        epics = epicBoxes.compactMap { $0.epic }
+        startEpicSupported = c.value(.startEpicSupported, false)
         rebuildAwaySupported = c.value(.rebuildAwaySupported, false)
         conversationSupported = c.value(.conversationSupported, false)
         subagentConversationSupported = c.value(.subagentConversationSupported, false)
@@ -2881,6 +2920,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// for an implement batch. `""` for no batch, for an older Mac, and once
     /// the plan attaches or the planning session ends.
     var batchRank = ""
+    /// The epic this card belongs to and its place in that epic's order
+    /// (`docs/epics.md`); `""` on a loose card and from an older Mac.
+    var epicId = ""
+    var epicRank = ""
     /// The one line the tile draws for `batch`: `BATCH 2/3 · working`, or
     /// `""` where there is no batch. Composed from the daemon's three
     /// fields; nothing is counted here. The panel's body, byte for byte.
@@ -3058,6 +3101,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case runHealth = "run_health"
         case batch
         case batchRank = "batch_rank"
+        case epicId = "epic_id"
+        case epicRank = "epic_rank"
         case revision
         case blockedBy = "blocked_by"
         case dependencies, dependents
@@ -3151,6 +3196,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // A non-string rank falls back to "": a missing line, never a
         // thrown frame.
         batchRank = c.value(.batchRank, "")
+        epicId = c.value(.epicId, "")
+        epicRank = c.value(.epicRank, "")
         // The dependency five, tolerant with empty defaults: an older Mac
         // sends none, and a card with no links sends none of the four
         // derived ones.

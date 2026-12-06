@@ -53,6 +53,10 @@ final class Arm: ObservableObject {
         /// reverse; armed on the joined id list, so a tick changed between
         /// the two presses re-arms rather than fires.
         case startBatch
+        /// An epic heading's START EPIC on the Board tab's Backlog row. Its
+        /// own slot, so no other armed press can confirm it; armed on the
+        /// epic's id.
+        case startEpic
         /// Rebuild & restart, on the Menu screen and on an agent's screen. Its
         /// own slot, so nothing else armed can confirm a Mac restart.
         case rebuild
@@ -98,6 +102,7 @@ final class Arm: ObservableObject {
     @Published private(set) var missionEnd: String?
     @Published private(set) var refineBatch: String?
     @Published private(set) var startBatch: String?
+    @Published private(set) var startEpic: String?
     @Published private(set) var rebuild: String?
     @Published private(set) var reviewMergeAll: String?
     @Published private(set) var projectHide: String?
@@ -135,6 +140,7 @@ final class Arm: ObservableObject {
         missionEnd = nil
         refineBatch = nil
         startBatch = nil
+        startEpic = nil
         rebuild = nil
         reviewMergeAll = nil
         projectHide = nil
@@ -163,6 +169,7 @@ final class Arm: ObservableObject {
         case .missionEnd: missionEnd = id
         case .refineBatch: refineBatch = id
         case .startBatch: startBatch = id
+        case .startEpic: startEpic = id
         case .rebuild: rebuild = id
         case .reviewMergeAll: reviewMergeAll = id
         case .projectHide: projectHide = id
@@ -212,6 +219,7 @@ final class Arm: ObservableObject {
         case .missionEnd: armed = missionEnd
         case .refineBatch: armed = refineBatch
         case .startBatch: armed = startBatch
+        case .startEpic: armed = startEpic
         case .rebuild: armed = rebuild
         case .reviewMergeAll: armed = reviewMergeAll
         case .projectHide: armed = projectHide
@@ -251,6 +259,7 @@ final class Arm: ObservableObject {
         missionEnd = nil
         refineBatch = nil
         startBatch = nil
+        startEpic = nil
         rebuild = nil
         reviewMergeAll = nil
         projectHide = nil
