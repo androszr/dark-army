@@ -69,8 +69,54 @@ enum Markdown {
     private static let commentOpen = "<!--"
     private static let commentClose = "-->"
 
+    // MARK: - Memo
+
+    /// Both parses are pure functions of the source string and nothing
+    /// else — `base` and `mono` are applied when the blocks are drawn — so
+    /// each is remembered by its source. A chat row scrolled back into view,
+    /// a reopened card and a revealing answer's settled prefix are drawn from
+    /// what was already read rather than parsed again. `NSCache` evicts under
+    /// memory pressure; a miss is a re-parse, never a wrong answer. If a
+    /// parse ever reads anything but its text, the key must grow with it.
+    private final class BlocksBox {
+        let blocks: [Block]
+        init(_ blocks: [Block]) { self.blocks = blocks }
+    }
+    private final class InlineBox {
+        let text: AttributedString
+        init(_ text: AttributedString) { self.text = text }
+    }
+    private static let blockMemo: NSCache<NSString, BlocksBox> = {
+        let cache = NSCache<NSString, BlocksBox>()
+        cache.countLimit = 512
+        return cache
+    }()
+    private static let inlineMemo: NSCache<NSString, InlineBox> = {
+        let cache = NSCache<NSString, InlineBox>()
+        cache.countLimit = 4096
+        return cache
+    }()
+
+    #if DEBUG
+    /// Tests: how many documents and inline runs were actually parsed — a
+    /// memo hit steps neither.
+    nonisolated(unsafe) static var parses = 0
+    nonisolated(unsafe) static var inlines = 0
+    #endif
+
     /// The document as blocks, in order.
     static func blocks(_ source: String) -> [Block] {
+        let key = source as NSString
+        if let held = blockMemo.object(forKey: key) { return held.blocks }
+        #if DEBUG
+        parses += 1
+        #endif
+        let parsed = parseBlocks(source)
+        blockMemo.setObject(BlocksBox(parsed), forKey: key)
+        return parsed
+    }
+
+    private static func parseBlocks(_ source: String) -> [Block] {
         var out: [(Block.Kind, String)] = []
         var paragraph: [String] = []
         var paragraphIndent = 0
@@ -319,6 +365,17 @@ enum Markdown {
     /// on anything it refuses — a document that will not parse must still be
     /// readable, which is the whole reason this pane exists.
     static func inline(_ text: String) -> AttributedString {
+        let key = text as NSString
+        if let held = inlineMemo.object(forKey: key) { return held.text }
+        #if DEBUG
+        inlines += 1
+        #endif
+        let parsed = parseInline(text)
+        inlineMemo.setObject(InlineBox(parsed), forKey: key)
+        return parsed
+    }
+
+    private static func parseInline(_ text: String) -> AttributedString {
         guard var attributed = try? AttributedString(
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))

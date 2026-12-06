@@ -522,6 +522,15 @@ draw it through the byte-pinned `MissionTabRules.label(_:tabs:mainName:)`.
 The first build kept names in `panel-position.json` (`mission_tab_names`);
 the panel sends any it finds once and clears the key.
 
+**The chat stays smooth while typing and scrolling** (6 Dec 2026,
+`plans/2026-12-06-comm-chat-typing-scroll-lag.md`). `MissionChatPane`
+observes `CommRowFeed` — its own session's row, asks, `visible` and the
+dictation flag, published only when one moved — never the client. Drafts
+persist after `CommDrafts.persistDelay` and at once on send, on leaving the
+chat and on `PanelExit`. Both Markdown parses are memoised by source
+(`Markdown.blocks` / `inline`, `NSCache`, both copies). `CommChatRedrawTests`
+pins the counts.
+
 ## The History tab's layout
 
 (Rebuilt 5 Dec 2026; `plans/2026-12-05-history-rebuild.md`.) A **filter bar**
