@@ -12,15 +12,28 @@ import UniformTypeIdentifiers
 /// the chat — another tab, another project, the panel hidden — and coming
 /// back finds them where they were. Kept in the panel's defaults so a
 /// relaunch keeps them too; an empty draft is forgotten, and only the
-/// newest `limit` sessions are kept.
+/// newest `limit` sessions are kept. A keystroke changes what is held at
+/// once and reaches the disk after a pause (`persistDelay`), never per
+/// letter; a send, leaving the chat, a restore and the panel's exit write at
+/// once (`flush`).
 @MainActor
 enum CommDrafts {
     static let key = "comm.drafts"
     static let limit = 40
     /// Tests point this at their own suite.
     static var defaults: UserDefaults = .standard
+    #if DEBUG
+    /// Tests: how many times the drafts were written to `defaults`.
+    static var writes = 0
+    #endif
+    /// How long typing pauses before the drafts reach the disk.
+    static let persistDelay = 0.5
 
     private static var cache: [String: Entry]?
+    /// What is held differs from what was last written.
+    private static var dirty = false
+    /// The one write waiting out the pause, rescheduled by every keystroke.
+    private static var pendingWrite: DispatchWorkItem?
 
     struct Entry: Codable, Equatable {
         var text: String
@@ -53,7 +66,25 @@ enum CommDrafts {
             }
         }
         cache = all
-        if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: key) }
+        dirty = true
+        pendingWrite?.cancel()
+        let write = DispatchWorkItem { MainActor.assumeIsolated { flush() } }
+        pendingWrite = write
+        DispatchQueue.main.asyncAfter(deadline: .now() + persistDelay, execute: write)
+    }
+
+    /// Write what is held now, if it changed since the last write.
+    static func flush() {
+        pendingWrite?.cancel()
+        pendingWrite = nil
+        guard dirty, let all = cache else { return }
+        dirty = false
+        if let data = try? JSONEncoder().encode(all) {
+            defaults.set(data, forKey: key)
+            #if DEBUG
+            writes += 1
+            #endif
+        }
     }
 
     /// A refused message's words, put back: alone when the draft is empty,
@@ -64,11 +95,18 @@ enum CommDrafts {
     static func restore(_ session: String, _ words: String) {
         let now = text(session)
         set(session, now.isEmpty ? words : words + "\n" + now)
+        flush()
         NotificationCenter.default.post(name: restored, object: session)
     }
 
     /// Tests: forget what was read so the next read comes from `defaults`.
-    static func reset() { cache = nil }
+    /// A write still waiting is dropped with it.
+    static func reset() {
+        pendingWrite?.cancel()
+        pendingWrite = nil
+        dirty = false
+        cache = nil
+    }
 }
 
 // MARK: drops and pastes

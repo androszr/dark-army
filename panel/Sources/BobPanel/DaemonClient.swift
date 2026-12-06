@@ -18,7 +18,10 @@ final class DaemonClient: ObservableObject {
     /// after the carry-forward and the Done splice, so the feed never sees an
     /// absent section.
     @Published var snapshot = Snapshot() {
-        didSet { boardFeed.take(snapshot) }
+        didSet {
+            boardFeed.take(snapshot)
+            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+        }
     }
     /// The board's own feed (`BoardFeed`): the board and its cards observe
     /// this, never the client, so an agents-only frame does not redraw them.
@@ -75,7 +78,10 @@ final class DaemonClient: ObservableObject {
     lazy var historyFeed = HistoryFeed(client: self)
     /// Set by the menu bar over stdin — things only it knows: whether the build
     /// is stale, and the Grok window, which it fetches itself.
-    @Published var context = PanelContext()
+    /// The chat's row facts (`CommRowFeed`) read the dictation settings.
+    @Published var context = PanelContext() {
+        didSet { CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings) }
+    }
 
     private let host = "127.0.0.1"
     private let port = 19874
@@ -119,6 +125,7 @@ final class DaemonClient: ObservableObject {
     @Published var visible = true {
         didSet {
             guard visible != oldValue else { return }
+            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
             if visible {
                 if let held = pending { pending = nil; snapshot = held }
                 start()
