@@ -136,7 +136,7 @@ final class CommChatFeed: ObservableObject {
     /// screen once a second, the composer included.
     private func store(_ log: CommChatLog, _ session: String) {
         guard logs[session] != log else { return }
-        if logs[session]?.turns != log.turns { built[session] = CommChat.bubbles(log.turns) }
+        if logs[session]?.turns != log.turns { built[session] = CommChat.chatBubbles(log.turns) }
         logs[session] = log
     }
 
@@ -419,7 +419,6 @@ struct MissionChatPane: View {
     /// published only when one of them moved.
     @ObservedObject private var facts: CommRowBox
     @ObservedObject private var feed = CommChatFeed.shared
-    @State private var openSteps: Set<Int> = []
     @State private var openHelpers: Set<String> = []
     /// Where the reader is and how many arrived below them: held, not
     /// observed — a scroll that leaves or reaches the bottom redraws the
@@ -734,11 +733,8 @@ struct MissionChatPane: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(name): \(bubble.text)")
         case .steps:
-            VStack(alignment: .leading, spacing: 6) {
-                if opens { speaker }
-                stepsView(bubble)
-            }
-            .padding(.top, opens ? 8 : 0)
+            // Left out of the chat (`CommChat.chatBubbles`).
+            EmptyView()
         case .note:
             Text(bubble.text)
                 .font(Theme.mono(10))
@@ -764,42 +760,6 @@ struct MissionChatPane: View {
 
     private var personShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 18, style: .continuous)
-    }
-
-    private func stepsView(_ bubble: CommChat.Bubble) -> some View {
-        let open = openSteps.contains(bubble.id)
-        return VStack(alignment: .leading, spacing: 4) {
-            Button {
-                if open { openSteps.remove(bubble.id) } else { openSteps.insert(bubble.id) }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(CommChat.stepsLine(bubble.tools))
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
-                    Text(open ? "▾" : "▸")
-                        .font(Theme.mono(9))
-                        .foregroundStyle(Theme.faint)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Theme.raised))
-                .overlay(Capsule().stroke(Theme.hair, lineWidth: 1))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .clickable()
-            .accessibilityLabel("\(bubble.tools.count) tool steps. \(open ? "Hide" : "Show") them.")
-            if open {
-                ForEach(Array(zip(bubble.tools, bubble.briefs).enumerated()), id: \.offset) { _, pair in
-                    Text(pair.1.isEmpty ? pair.0 : "\(pair.0) · \(pair.1)")
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 12)
-                }
-            }
-        }
     }
 
     private func echoView(_ echo: CommChat.Echo) -> some View {

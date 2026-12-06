@@ -124,6 +124,13 @@ enum CommChat {
         return names.isEmpty ? "⚙ \(count)" : "⚙ \(count) · \(shown)\(more)"
     }
 
+    /// What the chat draws: the words alone, each with its time. A folded
+    /// run of tool steps is left out — the detail lives in the terminal —
+    /// so an agent's replies either side of one read as one run.
+    static func chatBubbles(_ turns: [Turn]) -> [Bubble] {
+        bubbles(turns).filter { $0.role != .steps }
+    }
+
     // MARK: helpers at work
 
     /// One live subagent under the speaker, as either client decoded it from

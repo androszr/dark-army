@@ -25,7 +25,6 @@ struct CommChatView: View {
 
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
-    @State private var openSteps: Set<Int> = []
     @State private var openHelpers: Set<String> = []
     @State private var atBottom = true
     @State private var unseen = 0
@@ -57,7 +56,7 @@ struct CommChatView: View {
                                   tool: $0.tool, brief: $0.brief) }
     }
 
-    private var bubbles: [CommChat.Bubble] { CommChat.bubbles(chatTurns) }
+    private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
 
     private var waiting: Int { echoes.filter { $0.refusal.isEmpty }.count }
 
@@ -311,11 +310,8 @@ struct CommChatView: View {
             }
             .padding(.top, opens ? 6 : 0)
         case .steps:
-            VStack(alignment: .leading, spacing: 6) {
-                if opens { ChatAgentHeader(name: CommChat.title) }
-                stepsView(bubble)
-            }
-            .padding(.top, opens ? 6 : 0)
+            // Left out of the chat (`CommChat.chatBubbles`).
+            EmptyView()
         case .note:
             Text(bubble.text)
                 .font(Theme.Text.micro.mono())
@@ -346,29 +342,6 @@ struct CommChatView: View {
             MarkdownText(source: bubble.text, base: 13, mono: true).equatable()
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func stepsView(_ bubble: CommChat.Bubble) -> some View {
-        let open = openSteps.contains(bubble.id)
-        return VStack(alignment: .leading, spacing: 4) {
-            DecryptButton(action: {
-                if open { openSteps.remove(bubble.id) } else { openSteps.insert(bubble.id) }
-            }) {
-                ChatStepsPill(line: CommChat.stepsLine(bubble.tools), open: open)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(bubble.tools.count) tool steps. \(open ? "Hide" : "Show") them.")
-            if open {
-                ForEach(Array(zip(bubble.tools, bubble.briefs).enumerated()), id: \.offset) { _, pair in
-                    Text(pair.1.isEmpty ? pair.0 : "\(pair.0) · \(pair.1)")
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.faint)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 10)
-                }
-            }
         }
     }
 
