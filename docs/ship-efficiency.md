@@ -6,6 +6,8 @@
 <!-- ship-efficiency: claim key=usage_missing value=yes -->
 <!-- ship-efficiency: claim key=reduced_default value=pending -->
 <!-- ship-efficiency: claim key=shunt value=unmeasured -->
+<!-- ship-efficiency: claim key=observed value=measured -->
+<!-- ship-efficiency: claim key=observed_results value=docs/ship-efficiency-observed.json -->
 
 What the *ship token efficiency* plan changed about how much a
 `/buildidea` run makes its agents read, what was measured, what was **not**, and
@@ -70,10 +72,11 @@ denominator used here, and the difference between the two is the
 prerequisite's own growth, not an efficiency effect.
 
 The "Now" column is the tree on 21 Sep 2026 after the wall-time cuts
-(462 bytes under the then 28% ceiling; the floor is 24% since 6 Dec 2026); the subject documents and the briefs grow with the
-contract (the shunt delegation section alone added roughly 1.5 KB to every
-brief between the two passes), so the figure moves and `inventory --check` is
-what holds the floor.
+(462 bytes under the then 28% ceiling), kept as the record of the
+compaction; the subject documents and the briefs grow with the contract (the
+shunt delegation section alone added roughly 1.5 KB to every brief between
+the two passes), so the figure moves. Since 6 Dec 2026 what `inventory
+--check` holds is each role's own budget (below), not this table.
 
 | Document | Baseline bytes | Now |
 |---|---:|---:|
@@ -90,8 +93,12 @@ what holds the floor.
 
 Three mandatory scenarios, each the sum of every role's load set (the parent
 in its mode plus the roles the scenario spawns), measured by
-`inventory --root . --check`, which fails unless the aggregate is at least 24%
-below the baseline (30% until 21 Sep 2026, 28% until 12 Nov 2026, 27% until 1 Dec 2026, 26% until 5 Dec 2026, 25% until 6 Dec 2026; the paragraphs below say why):
+`inventory --root . --check`, which prints their aggregate against the
+baseline as information, not a gate. Until 6 Dec 2026 it failed unless the
+aggregate was a floor below the baseline (30% until 21 Sep 2026, 28% until
+12 Nov 2026, 27% until 1 Dec 2026, 26% until 5 Dec 2026, 25% and then 24%
+until the per-role budgets replaced it; the paragraphs below say why). The
+figures are 21 Sep 2026's:
 
 | Scenario | Surfaces | Baseline bytes | Now | Smaller by | References selected |
 |---|---|---:|---:|---:|---|
@@ -100,12 +107,60 @@ below the baseline (30% until 21 Sep 2026, 28% until 12 Nov 2026, 27% until 1 De
 | `cross-surface` | host, panel | 972,113 | 789,564 | 18.8% | host, panel |
 | **aggregate** | | **1,977,396** | **1,423,263** | **28.0%** | |
 
-**The floor is the aggregate, not the row.** The plan's criterion — and the
-only thing `inventory --check` refuses on — is the three scenarios *summed*
-at least `LOAD_REDUCTION` below the summed baseline; at 30% that was
+**The floor was the aggregate, not the row** (superseded on 6 Dec 2026,
+below). The plan's criterion — and the only load figure `inventory --check`
+refused on — was the three scenarios *summed* at least `LOAD_REDUCTION`
+below the summed baseline; at 30% that was
 1,384,177 bytes against the day's 1,346,527, **37,650 bytes of headroom**.
 Two of the three scenarios are individually under the floor and that is not
 a failure; it is the cost of the cross-cutting rule, stated below.
+
+**6 Dec 2026 — the floor is replaced by per-role budgets.** The aggregate
+floor had been lowered five times (30% → 28% → 27% → 26% → 25% → 24%)
+instead of cutting contract text, and it sat 106 bytes under its ceiling
+(`scenario loads: 1,977,396 -> 1,502,714 bytes (24.0% smaller)` against
+1,502,820), so almost any edit to a brief or a subject document turned it
+red. On the person's instruction `inventory --check` now judges **each
+reader against its own budget**: every role, and the parent in each of its
+two modes, may not load more than its entry in `ROLE_BUDGETS`
+(`tools/ship_efficiency.py`). A role's load is the largest load set it
+reads across the three mandatory scenarios. The check prints one line per
+reader — `budget <who>: N of B bytes (~T tokens est.), L left`, the token
+figure at four bytes per token and never gated on — and the aggregate line
+above keeps printing, suffixed `— information, not a gate`. A reader with
+no budget, or a budget for a reader no scenario measures, is a problem by
+name, never a silent pass. The budgets were set on the committed tree at
+`59bb02d2` by one rule, the measured load plus `BUDGET_HEADROOM` (10%),
+rounded up to the next 1,000 bytes:
+
+| Reader | Largest scenario | Bytes on 6 Dec 2026 | Budget | Room |
+|---|---|---:|---:|---:|
+| `parent/plan` | plan-only | 71,393 | 79,000 | 7,607 |
+| `parent/implement` | python-only / cross-surface | 88,349 | 98,000 | 9,651 |
+| `bc-planner` | plan-only | 56,367 | 63,000 | 6,633 |
+| `bc-implementer` | python-only / cross-surface | 153,402 | 169,000 | 15,598 |
+| `bc-verifier` | python-only / cross-surface | 149,291 | 165,000 | 15,709 |
+| `bc-bug-auditor` | python-only / cross-surface | 147,802 | 163,000 | 15,198 |
+| `bc-integration-reviewer` | cross-surface | 149,399 | 165,000 | 15,601 |
+| `bc-security-reviewer` | cross-surface | 147,867 | 163,000 | 15,133 |
+
+The budgets are **a ceiling to lower, not a target to grow into**: once the
+fixed load is trimmed, re-measure and reset the table by the same rule, so
+the trim's savings are kept rather than turned into headroom. Changing the
+rule is a one-line edit to one table. `test_ship_context.py` holds the
+shape: every reader inside its budget, the budgets covering exactly the
+measured readers, and each budget equal to the rule applied to the figure
+it was set from — `ROLE_BUDGET_BASIS`, the "Bytes on 6 Dec 2026" column,
+recorded beside the budgets — and at least 5% above it (so a red check
+cannot be "fixed" by setting a budget to the current size without editing
+the basis, which the reviewer sees; the live tree's growth answers to the
+budgets alone, never to a second, tighter margin),
+a 2,000-byte paragraph added to `docs/context-host.md` passing, and one
+reader one byte over its budget named. Unchanged: the preservation map, the
+compact root's 30,000-byte ceiling, the reference, fallback and adapter
+checks, the recorded baseline (still read for the information line) and the
+inventory running in CI with the host suite. The dated floor moves below
+are the history this paragraph supersedes.
 
 **21 Sep 2026 — the floor moved from 30% to 28%.** The headroom the contract
 reserved for growth had been spent to 76 bytes by the Mission Control, run
@@ -201,9 +256,10 @@ evaluation below would have measured.
 
 ## Observed usage
 
-**Not measured in this run.** No agent was launched by this card, so there
-are no observed input, output, cache-read, cache-write or elapsed figures,
-and every such field is **unavailable** — never zero. The runtime target the
+**The paired comparison is not measured.** No bounded paired evaluation
+has been run, so there are no paired observed input, output, cache-read,
+cache-write or elapsed figures, and every such field is **unavailable** —
+never zero. The runtime target the
 plan set — a ≥15% median observed input reduction over paired complete runs —
 was therefore **not measured** and is **not claimed**. `tools/ship_efficiency.py
 report --baseline <runs> --candidate <runs> --output <file>` is ready to
@@ -213,6 +269,70 @@ its children to those children, keeps cold and warm cache records apart,
 computes the median only over complete pairs and lists every excluded pair
 with its reason. `host/tests/fixtures/ship_efficiency/runs-*.json` are
 synthetic shapes for that importer, not observations.
+
+**What card runs spend — observed since 6 Dec 2026.** `python3
+tools/ship_efficiency.py observed [--project DIR] [--days N] [--output
+FILE]` reads Dark Army's own run records without changing them: the
+project's bound card runs over the last `N` days (30) from `outcome_runs`
+in `~/.dark-army/board.db`, then each run's turns from `turns` in
+`~/.dark-army/history.db`, where the harness stamps a helper's turns with
+its name (`attr_agent`) under its parent's session. Both files are opened
+read-only, one after the other and never attached; a missing one is
+`error:` and exit 2. A card's worktree reads its main checkout's runs,
+because that is the root the ledger records. Per phase (planning is
+`refinement`, building `implementation`) it prints the runs, the sessions
+and the phase's **measured** cost — the amounts the runs recorded, graded
+exactly as the card's own cost line grades them — then, per helper, its
+dispatches, turns and input, cache-read, cache-write and output tokens.
+Turns with no helper name are the session's own, `(parent)`; a name outside
+the load set (a project's own agent, `general-purpose`) keeps its own line.
+`test_ship_observed.py` pins the fold equal to the daemon's
+`HistoryStore.by_agent` and the cost to `board_outcome_store._card_cost`
+over the same records.
+
+What it does not claim: **dollars per helper are shown only where every one
+of its turns carried a measured cost** (Grok's ticks); a Claude turn carries
+none, so those rows say `unavailable`, and nothing is estimated from tokens
+— the desk's agent ledger already shows that estimate, labelled as one. A
+session holds the parent and all its helpers under one measured amount, so
+the phase's dollars are not split between them. Only bound card runs are
+seen: ad-hoc sessions and unbound refinements are absent.
+
+The first reading, `docs/ship-efficiency-observed.json` (6 Dec 2026, the
+last 30 days, this project; counts and amounts only, no path or
+identifier):
+
+| Phase | Runs | Sessions (with history) | Measured cost | Coverage |
+|---|---:|---:|---:|---|
+| `implementation` | 39 | 39 (39) | $402.00 | complete |
+| `refinement` | 40 | 40 (39) | $333.44 | partial |
+
+Building (`implementation`), heaviest reader first:
+
+| Helper | Dispatches | Turns | Input | Cache read | Cache write | Output | Dollars |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `bc-implementer` | 38 | 2,471 | 5,060 | 320,067,539 | 14,551,890 | 1,690,724 | unavailable |
+| `(parent)` | — | 1,316 | 3,170 | 166,884,051 | 7,579,645 | 741,918 | unavailable |
+| `bc-verifier` | 54 | 1,683 | 3,472 | 135,974,987 | 8,643,837 | 939,278 | unavailable |
+| `bc-bug-auditor` | 43 | 769 | 1,548 | 48,731,463 | 3,591,916 | 581,391 | unavailable |
+| `bc-integration-reviewer` | 23 | 289 | 590 | 15,885,972 | 1,405,667 | 159,498 | unavailable |
+| `bc-security-reviewer` | 22 | 248 | 502 | 12,502,518 | 1,500,434 | 185,266 | unavailable |
+| `web-fetch` | 1 | 3 | 6 | 12,140 | 34,568 | 4,991 | unavailable |
+
+Planning (`refinement`):
+
+| Helper | Dispatches | Turns | Input | Cache read | Cache write | Output | Dollars |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `bc-planner` | 45 | 1,565 | 12,108 | 192,919,451 | 10,188,967 | 2,011,974 | unavailable |
+| `(parent)` | — | 1,271 | 2,718 | 153,749,700 | 5,382,521 | 855,422 | unavailable |
+| `general-purpose` | 4 | 126 | 252 | 13,563,689 | 617,284 | 74,864 | unavailable |
+| `bc-bug-auditor` | 3 | 98 | 196 | 8,682,189 | 369,666 | 74,277 | unavailable |
+| `bc-security-reviewer` | 2 | 28 | 56 | 1,429,245 | 132,084 | 25,127 | unavailable |
+| `web-fetch` | 3 | 8 | 16 | 81,988 | 80,297 | 12,178 | unavailable |
+
+Almost all of what a helper reads is cache: the input column is the
+uncached remainder. The reading is one window on one Mac; rerun the command
+for a current one.
 
 ## Delegation
 
@@ -805,8 +925,9 @@ contract; inventory is a standing convention; a load-set REQ-minor does
 not `ITERATE` when the floor is already over.
 
 Not changed: the role loads. `CLAUDE.md`'s rule that a selected document is
-read whole stands, and `inventory --check`'s margin (24% floor) is the bound
-on any brief growing.
+read whole stands, and each role's own budget in `inventory --check`
+(`ROLE_BUDGETS` since 6 Dec 2026; the 24% aggregate floor before it) is the
+bound on any brief growing.
 
 ## Limitations
 
@@ -825,3 +946,8 @@ on any brief growing.
   over the 350-line threshold pays that latency often; the threshold
   (`env.BOB_SHUNT_MIN_LINES` in the project's `.claude/settings.json`) is the
   dial, and the ledger records time per delegation without judging it.
+- The observed report's dollars are per phase: per helper they are
+  `unavailable` except where the provider measured every turn's cost, and
+  nothing is estimated. It sees bound card runs only, and Codex and Grok
+  stamp no helper name on a turn, so their helpers appear as `(parent)` or
+  not at all.
