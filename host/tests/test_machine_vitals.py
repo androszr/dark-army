@@ -9,9 +9,11 @@ decoders are pinned by text.
 
 from __future__ import annotations
 
+import collections
 import json
 import shutil
 import subprocess
+import threading
 import types
 from pathlib import Path
 
@@ -56,6 +58,40 @@ def test_ram_is_a_whole_percent(raw, want):
 ])
 def test_ping_steps_five_then_ten(raw, want):
     assert mv.quantise_ping(raw) == want
+
+
+# --- cpu ------------------------------------------------------------------------
+
+
+Times = collections.namedtuple("Times", "user nice system idle")
+
+
+def test_busy_percent_is_the_non_idle_share():
+    before = Times(100, 0, 50, 850)
+    after = Times(130, 0, 60, 910)  # 40 busy of 100
+    assert mv.busy_percent(before, after) == pytest.approx(40.0)
+    assert mv.busy_percent(after, after) is None
+
+
+def test_cpu_is_measured_across_threads(monkeypatch):
+    # psutil's own cpu_percent(interval=None) keeps one sample per thread and
+    # answered 0% from the snapshot executor; the module-wide sample does not.
+    samples = iter([Times(0, 0, 0, 100), Times(60, 0, 20, 120)])
+    monkeypatch.setattr(mv, "psutil", types.SimpleNamespace(
+        cpu_times=lambda: next(samples)))
+    monkeypatch.setattr(mv, "_last_times", None)
+    out = []
+    first = threading.Thread(target=lambda: out.append(mv.read_cpu()))
+    first.start(); first.join()
+    second = threading.Thread(target=lambda: out.append(mv.read_cpu()))
+    second.start(); second.join()
+    assert out[0] is None
+    assert out[1] == pytest.approx(80.0)
+
+
+def test_cpu_never_calls_cpu_percent():
+    code = (ROOT / "host" / "dark_army_daemon" / "machine_vitals.py").read_text()
+    assert "psutil.cpu_percent(" not in code
 
 
 # --- ping -----------------------------------------------------------------------
