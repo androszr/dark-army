@@ -154,6 +154,12 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "REVIEW_RUNS_DIR", tmp_path / "review-runs")
     # Versioned deploys (releases.py): a finished deploy run records here.
     monkeypatch.setattr(paths, "RELEASES_PATH", tmp_path / "releases.json")
+    # The other Claude accounts' remembered readings and the per-folder
+    # channel signatures (docs/launch-accounts.md).
+    monkeypatch.setattr(paths, "ACCOUNT_READINGS_PATH",
+                        tmp_path / "account-readings.json")
+    monkeypatch.setattr(paths, "CHANNEL_ACCOUNTS_MARKER",
+                        tmp_path / "channel-install-accounts.json")
 
 
 @pytest.fixture(autouse=True)

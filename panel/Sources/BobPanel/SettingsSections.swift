@@ -75,7 +75,7 @@ enum SettingsSections {
     static let members: [(SettingsSectionID, [String])] = [
         (.general, ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:dictation"]),
         (.sessions, ["loose:Sessions"]),
-        (.board, ["loose:Board", "submenu:pipeline"]),
+        (.board, ["loose:Board", "submenu:pipeline", "submenu:accounts"]),
         (.models, [SettingsMenuModel.agentModelsRowId]),
         (.projects, ["submenu:projects"]),
         (.devices, ["submenu:devices"]),
@@ -100,6 +100,9 @@ enum SettingsSections {
     /// dimmed, never disabled: the two phone switches are independent by design.
     static let dependents: [String: [String]] = [
         "toggle:set_board_dispatch": ["submenu:pipeline"],
+        "toggle:set_launch_accounts_enabled": [
+            "submenu:new-sessions-use", "submenu:account-list",
+        ],
         "toggle:set_lan_access": [
             "toggle:set_remote_access", "custom:relayAddress", "toggle:set_relay_ws",
             "custom:relaySocketAddress", "info:away-needs-lan",

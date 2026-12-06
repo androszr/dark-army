@@ -354,17 +354,31 @@ def installed_script_version() -> str:
     return ""
 
 
-def is_statusline_installed() -> bool:
-    settings = load_claude_settings()
+def is_statusline_installed(settings_path=None) -> bool:
+    """Whether the main settings — or another account's, at
+    ``settings_path`` — point their statusLine at our current collector."""
+    if settings_path:
+        settings = read_claude_settings(settings_path=settings_path)[1]
+    else:
+        settings = load_claude_settings()
     entry = settings.get("statusLine")
     return isinstance(entry, dict) and _command_is_current(entry.get("command"))
 
 
-def install_statusline() -> bool:
+def install_statusline(settings_path=None) -> bool:
     """Point Claude Code's statusLine at our collector, preserving whatever was
     there. Idempotent: reinstalling does not chain our own script to itself, and
-    does not lose a chain captured by an earlier install."""
+    does not lose a chain captured by an earlier install.
+
+    ``settings_path`` names another account's folder's file
+    (`account_setup.py`). There the machine-wide chain file is **never read or
+    written** — it belongs to the main account, and a second folder writing it
+    would replace the main chain — so a status line of the person's own in
+    that folder is left exactly as it is and this returns False (the folder
+    reads `foreign_statusline`). A new folder has none."""
     install_statusline_script()
+    if settings_path:
+        return _install_statusline_in(settings_path)
     _drop_self_chain()
     ok, settings = read_claude_settings(for_write=True)
     if not ok:
@@ -398,8 +412,47 @@ def install_statusline() -> bool:
     return True
 
 
-def uninstall_statusline() -> bool:
-    """Remove our statusLine, restoring the user's if we displaced one."""
+def _install_statusline_in(settings_path) -> bool:
+    """`install_statusline` for another account's folder: ours where there is
+    none (or ours already), and a foreign one left alone. No chain file."""
+    ok, settings = read_claude_settings(for_write=True,
+                                        settings_path=settings_path)
+    if not ok:
+        logger.warning("settings.json is not readable; not installing statusLine")
+        return False
+    existing = settings.get("statusLine")
+    if existing is not None and not (isinstance(existing, dict)
+                                     and _command_is_ours(existing.get("command"))):
+        logger.info("%s has a status line of its own; left as it is",
+                    settings_path)
+        return False
+    wanted = {"type": "command", "command": STATUSLINE_COMMAND}
+    if existing == wanted:
+        return True
+    settings["statusLine"] = wanted
+    write_claude_settings(settings, settings_path=settings_path)
+    logger.info("Installed statusLine in %s", settings_path)
+    return True
+
+
+def uninstall_statusline(settings_path=None) -> bool:
+    """Remove our statusLine, restoring the user's if we displaced one.
+
+    For another account's file (``settings_path``) ours is simply removed:
+    nothing was ever chained there, and the main chain file is not touched."""
+    if settings_path:
+        ok, settings = read_claude_settings(for_write=True,
+                                            settings_path=settings_path)
+        if not ok:
+            logger.warning("settings.json is not readable; not removing statusLine")
+            return False
+        entry = settings.get("statusLine")
+        if not (isinstance(entry, dict) and _command_is_ours(entry.get("command"))):
+            return False
+        settings.pop("statusLine", None)
+        write_claude_settings(settings, settings_path=settings_path)
+        logger.info("Removed statusLine from %s", settings_path)
+        return True
     ok, settings = read_claude_settings(for_write=True)
     if not ok:
         logger.warning("settings.json is not readable; not removing statusLine")

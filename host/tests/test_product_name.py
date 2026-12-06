@@ -640,6 +640,9 @@ EXPECTED_PREFERENCE_KEYS = {
     "phone_push",
     "battery_buzz_percent",
     "dictation_shortcut",
+    "launch_accounts_enabled",
+    "launch_accounts",
+    "launch_account_choice",
 }
 
 

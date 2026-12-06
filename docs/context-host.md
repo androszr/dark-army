@@ -626,7 +626,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `_refresh_limits` (a 30s timer) computes `limits.snapshot()` **off the
     main thread** over the statusline metrics in the agents snapshot — polled,
     not pushed — and the same reading feeds the strip's usage ring and the
-    panel's footer chips (`docs/menubar-strip-contract.md`).
+    panel's footer chips (`docs/menubar-strip-contract.md`). The strip is
+    Main's account alone; another Claude account's window is its own
+    reading, chip and budget signal (`docs/launch-accounts.md`).
   - **`notifier.py`** — the last mile of the alert path:
     `UNUserNotificationCenter`. **It lives here, not in the panel**:
     `UNUserNotificationCenter.current()` requires a bundle identity, which
