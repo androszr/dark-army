@@ -25,7 +25,6 @@ COMPOSER = PHONE / "ComposerView.swift"
 BOARD_VIEW = PHONE / "BoardView.swift"
 CLIENT = PHONE / "Client.swift"
 APP = PHONE / "BobPhoneApp.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 
 def _swift_function(text: str, signature: str) -> str:
@@ -77,14 +76,6 @@ def _swift_files() -> list[Path]:
 
 
 # --- the store exists and is registered ---------------------------------------
-
-
-def test_the_outbox_is_a_real_file_in_the_phone_target():
-    _read(OUTBOX)
-    project = _read(PBXPROJ)
-    # A file reference and a build-phase entry; a source Xcode knows about but
-    # never compiles is the failure this catches.
-    assert project.count("Outbox.swift") >= 2
 
 
 def test_the_queue_is_written_behind_the_phone_s_own_lock():
@@ -400,4 +391,3 @@ def test_the_orphan_sweep_still_spares_the_banked_draft():
     sweep = _swift_function(outbox, "func sweepOrphanFolders")
     assert "draft?.id" in sweep, (
         "the sweep no longer spares the banked draft's folder")
-

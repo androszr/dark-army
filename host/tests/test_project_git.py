@@ -86,10 +86,6 @@ def test_the_rules_file_is_byte_equal_on_both_clients_and_compiled():
     mac = root / "panel" / "Sources" / "BobPanel" / "ProjectGitRules.swift"
     phone = root / "ios" / "BobPhone" / "ProjectGitRules.swift"
     assert mac.read_bytes() == phone.read_bytes()
-    project = (root / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
-    for name in ("ProjectGitRules.swift", "ProjectGitModels.swift",
-                 "ProjectGitView.swift"):
-        assert project.count(f"/* {name} in Sources */") == 2, name
 
 
 @pytest.mark.asyncio
@@ -127,3 +123,28 @@ def test_terminals_and_git_is_a_switch_with_both_sides_drawn():
     assert 'modeSegment("terminals", on: !showGit' in pane
     assert 'modeSegment("git", on: showGit' in pane
     assert ".accessibilityAddTraits(on ? .isSelected : [])" in pane
+
+
+def test_commits_split_into_local_and_pushed_against_the_upstream(
+        daemon, repo, tmp_path):
+    """Every commit not pushed yet is listed and marked local; after them
+    only the last three the upstream holds, marked pushed."""
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    for n in range(2, 7):
+        _git(repo, "commit", "-q", "--allow-empty", "-m", f"pushed {n}")
+    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "push", "-q", "-u", "origin", "main")
+    for n in range(1, 5):
+        _git(repo, "commit", "-q", "--allow-empty", "-m", f"local {n}")
+    page = daemon._project_git_sync(repo)
+    assert page["upstream"] == "origin/main" and page["ahead"] == 4
+    assert [(c["subject"], c["pushed"]) for c in page["commits"]] == [
+        ("local 4", False), ("local 3", False), ("local 2", False),
+        ("local 1", False), ("pushed 6", True), ("pushed 5", True),
+        ("pushed 4", True)]
+
+
+def test_without_an_upstream_commits_carry_no_pushed_mark(daemon, repo):
+    page = daemon._project_git_sync(repo)
+    assert page["commits"] and "pushed" not in page["commits"][0]

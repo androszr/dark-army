@@ -256,17 +256,20 @@ def test_the_other_helpers_get_a_hook_port_nobody_answers(tool):
 
 def test_the_quiet_socket_refuses_a_connect_at_once():
     """`/dev/null` exists on every Mac, is not a socket, and fails a connect
-    immediately — nothing is read and nothing waits."""
+    immediately — nothing is read and nothing waits. "At once" is the
+    refusal's kind, never a stopwatch: a connect refused by errno did not
+    wait, and a busy Mac cannot make it slow."""
+    import errno
     import socket
-    import time
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    started = time.monotonic()
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(OSError) as refused:
             probe.connect(card_prepare.QUIET_HOOK_SOCKET)
     finally:
         probe.close()
-    assert time.monotonic() - started < 0.1
+    assert not isinstance(refused.value, TimeoutError)
+    assert refused.value.errno in (errno.ENOTSOCK, errno.ECONNREFUSED), \
+        refused.value
 
 
 def test_the_instruction_travels_in_the_prompt():

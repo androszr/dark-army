@@ -151,6 +151,10 @@ struct BrandBar: View {
     var onBoard: (() -> Void)? = nil
     /// The status tally's press: open Inbox, where Needs you is.
     var onStatus: (() -> Void)? = nil
+    /// Whether the dashboard covers the window.
+    var dashboardShown: Bool = false
+    /// The **dashboard** segment's press; nil draws no segment.
+    var onDashboard: (() -> Void)? = nil
 
     private var needsYou: Bool { client.connected && attention > 0 }
     private var snapshotBoard: Board { client.snapshot.board }
@@ -158,7 +162,8 @@ struct BrandBar: View {
     private var shown: BrandBarRules.View {
         BrandBarRules.shown(terminals: terminalsShown,
                             page: shownPage?.rawValue,
-                            pages: pages.map(\.rawValue))
+                            pages: pages.map(\.rawValue),
+                            dashboard: dashboardShown)
     }
 
     private var statusParts: [BrandBarRules.Part] {
@@ -298,6 +303,12 @@ struct BrandBar: View {
     /// Board, terminals and the pages, one outlined row with one segment lit.
     private var viewSwitch: some View {
         HStack(spacing: 0) {
+            if let onDashboard {
+                // First: the overview every other view is a drill into.
+                segment("dashboard", count: 0, lit: shown == .dashboard,
+                        label11y: "Dashboard", action: onDashboard)
+                divider
+            }
             if let onBoard {
                 segment("board", count: 0, lit: shown == .board,
                         label11y: "Board", action: onBoard)
@@ -641,16 +652,13 @@ private struct UsageChip: View {
         UsageChipText.figure(percent: bar.percent, stale: bar.stale)
     }
 
-    /// Short form on screen — "23 Aug 02:00" fits any chip where "Resets 23 Aug
-    /// at 02:00" would not. The full sentence is in `help`.
+    /// Short form on screen — "resets 19:20" today, "resets 13 Dec, 01:00"
+    /// on another day (`UsageResetText`, English whatever the Mac's
+    /// locale). The full sentence is in `help`.
     private var resetLabel: String {
         var text = "—"
         if let at = bar.resetsAt, !bar.stale {
-            let date = Date(timeIntervalSince1970: at)
-            let formatter = DateFormatter()
-            formatter.dateFormat = Calendar.current.isDateInToday(date)
-                ? "HH:mm" : "d MMM HH:mm"
-            text = formatter.string(from: date)
+            text = UsageResetText.label(at: Date(timeIntervalSince1970: at))
         }
         // The line already refuses to wrap and trims with a trailing ellipsis,
         // so a chip too narrow for both loses the tail of the note rather than
@@ -666,16 +674,30 @@ private struct UsageChip: View {
         if bar.stale {
             text += " — this window has already reset, so the figure held is wrong, not old."
         } else if let at = bar.resetsAt {
-            let date = Date(timeIntervalSince1970: at)
-            let formatter = DateFormatter()
-            formatter.dateFormat = Calendar.current.isDateInToday(date)
-                ? "HH:mm" : "d MMM 'at' HH:mm"
-            text += " — resets \(formatter.string(from: date))"
+            text += " — " + UsageResetText.label(at: Date(timeIntervalSince1970: at))
         }
         if let note = UsageChipText.ageNote(asOf: bar.asOf, source: bar.source) {
             text += " (\(note); the last refresh did not get through)"
         }
         return text
+    }
+}
+
+/// When a usage window resets, in words: "resets 19:20" for today and
+/// "resets 13 Dec, 01:00" otherwise. The words around it are English, so
+/// the date is too — a fixed `en_US_POSIX` locale, never the Mac's, which
+/// wrote "13 gru 01:00" on a Polish Mac. The calendar's time zone is kept.
+/// Panel-only: not part of `UsageChipText`, which is pinned to the phone.
+enum UsageResetText {
+    static func label(at date: Date, now: Date = Date(),
+                      calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = calendar.isDate(date, inSameDayAs: now)
+            ? "HH:mm" : "d MMM, HH:mm"
+        return "resets " + formatter.string(from: date)
     }
 }
 

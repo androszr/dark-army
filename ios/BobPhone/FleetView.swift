@@ -103,6 +103,26 @@ extension Snapshot {
     }
 }
 
+/// The host Mac's CPU, memory and internet in words — the one rule the
+/// Fleet line and its spoken label share. Pure, in this file for
+/// `MacPower`'s reason. `nil` draws nothing: an older Mac (`available`
+/// false). An unmeasured figure is left out, never said as zero.
+enum MacVitals {
+    static func line(available: Bool, cpuPct: Int?, ramPct: Int?,
+                     pingMs: Int?, online: Bool) -> String? {
+        guard available else { return nil }
+        var parts: [String] = []
+        if let cpuPct { parts.append("cpu \(cpuPct)%") }
+        if let ramPct { parts.append("ram \(ramPct)%") }
+        if online, let pingMs {
+            parts.append("net \(pingMs) ms")
+        } else {
+            parts.append("net offline")
+        }
+        return "mac " + parts.joined(separator: " · ")
+    }
+}
+
 /// The host Mac's battery in words — the one rule the Fleet line and its
 /// spoken label share.
 ///
@@ -181,6 +201,19 @@ struct FleetView: View {
                 CommentLine(text: line)
                     .accessibilityLabel(line)
                     .id("power")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
+            // CPU, memory and the internet round trip: a label too.
+            if let line = MacVitals.line(available: snapshot.vitals.available,
+                                         cpuPct: snapshot.vitals.cpuPct,
+                                         ramPct: snapshot.vitals.ramPct,
+                                         pingMs: snapshot.vitals.pingMs,
+                                         online: snapshot.vitals.online) {
+                CommentLine(text: line)
+                    .accessibilityLabel(line)
+                    .id("vitals")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)

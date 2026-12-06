@@ -295,7 +295,6 @@ def test_the_verb_is_on_both_phone_tuples():
     assert ApiServer.LAN_ACTIONS.count(VERB) == 1
     assert ApiServer.REMOTE_ACTIONS.count(VERB) == 1
     assert VERB in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert 'static let boardStartBatch = "board_start_batch"' in _read(ACTIONS)
 
 

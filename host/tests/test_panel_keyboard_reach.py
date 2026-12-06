@@ -632,5 +632,9 @@ def test_reports_column_header_and_open_card_are_wired():
     rail_src = _read(PANEL_VIEW.parent / "ScoutReportsRail.swift")
     assert "readAt: page.readAt, loading: page.listLoading" in rail_src
     rail = view[view.index("ScoutReportsRail(page: reports"):]
-    rail = rail[:rail.index("onBoard: leaveReports)")]
+    # Back to the board goes to the dashboard first when it opened the
+    # reports, and otherwise leaves them; either way it still ends here.
+    rail = rail[:rail.index("leaveReports()")]
+    assert "onBoard: {" in rail
+    assert "if returnToDashboard() { return }" in rail
     assert "onRefresh: { reportsReload += 1 }" in rail

@@ -27,6 +27,7 @@ import pytest
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon_board import BoardVerbsMixin
 from tests.test_phone_action_queue import SOURCES
+from tests.xcode_project import member_problems
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -37,7 +38,6 @@ ARM = PHONE / "Arm.swift"
 MODELS = PHONE / "Models.swift"
 ACTIONS = PHONE / "Actions.swift"
 RECEIPTS = PHONE / "Receipts.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 XCTEST = ROOT / "ios" / "BobPhoneTests" / "RowSelectionTests.swift"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 
@@ -295,7 +295,6 @@ def test_the_verb_is_on_both_phone_tuples():
     assert ApiServer.LAN_ACTIONS.count("board_refine_batch") == 1
     assert ApiServer.REMOTE_ACTIONS.count("board_refine_batch") == 1
     assert "board_refine_batch" in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert 'static let boardRefineBatch = "board_refine_batch"' in _read(ACTIONS)
 
 
@@ -422,14 +421,12 @@ def test_the_rule_file_is_foundation_only():
 
 
 def test_both_swift_files_are_registered_in_the_project():
-    pbx = _read(PBXPROJ)
-    lines = pbx.splitlines()
-    assert sum("RowSelection.swift" in line for line in lines) == 4
-    assert sum("RowSelectionTests.swift" in line for line in lines) == 2
-    assert pbx.count("BA7C4E1F0000000000000001") == 3
-    assert pbx.count("BA7C4E1F0000000000000002") == 2
-    assert pbx.count("BA7C4E1F0000000000000003") == 3
-    assert pbx.count("BA7C4E1F0000000000000004") == 2
+    # Membership read from the project's records (`tests/xcode_project.py`),
+    # not its comment strings.
+    assert member_problems({
+        "BobPhone/RowSelection.swift": frozenset({"BobPhone"}),
+        "BobPhoneTests/RowSelectionTests.swift": frozenset({"BobPhoneTests"}),
+    }) == []
     assert XCTEST.exists()
 
 

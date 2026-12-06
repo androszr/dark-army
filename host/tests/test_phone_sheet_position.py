@@ -94,12 +94,6 @@ def test_the_position_table_runs(rules_binary, case):
     assert out.stdout.strip() == "ok"
 
 
-def test_the_rules_file_is_foundation_only():
-    text = RULES.read_text()
-    assert "import Foundation" in text
-    assert "import SwiftUI" not in text and "import UIKit" not in text
-
-
 def test_the_header_draws_the_mark_as_a_run_of_the_title():
     text = HOST.read_text()
     for call in ("AgentSheetSwipe.position(", "AgentSheetSwipe.mark(",

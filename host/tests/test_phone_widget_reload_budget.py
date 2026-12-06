@@ -34,7 +34,6 @@ BUDGET = PHONE / "WidgetReloadBudget.swift"
 CLIENT = PHONE / "Client.swift"
 APP = PHONE / "BobPhoneApp.swift"
 WIDGET = ROOT / "ios" / "BobPhoneWidget" / "BobPhoneWidget.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 HARNESS = r'''
 import Foundation
@@ -186,9 +185,6 @@ def test_the_rule_file_is_foundation_only_and_in_the_app_target():
     text = _read(BUDGET)
     imports = re.findall(r"^import (\w+)", text, re.M)
     assert imports == ["Foundation"]
-    pbx = _read(PBXPROJ)
-    assert "WidgetReloadBudget.swift in Sources" in pbx
-    assert "path = BobPhone/WidgetReloadBudget.swift" in pbx
     app = _read(APP)
     background = app.split("case .background:")[1].split("@unknown default:")[0]
     assert "client.flushWidgetReload()" in background

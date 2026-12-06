@@ -19,7 +19,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 PANEL_FILE = REPO / "panel" / "Sources" / "BobPanel" / "LedgerWeek.swift"
 PHONE_FILE = REPO / "ios" / "BobPhone" / "LedgerWeek.swift"
-PROJECT = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum LedgerWeek {"
 
 
@@ -65,13 +64,6 @@ def test_the_mac_calls_the_shared_fold():
     assert "LedgerWeek.work(" in fold
     layout = (REPO / "panel" / "Sources" / "BobPanel" / "LedgerLayout.swift").read_text()
     assert "LedgerWeek.segments(" in layout
-
-
-def test_the_phone_project_compiles_the_four_files():
-    project = PROJECT.read_text()
-    for name in ("LedgerWeek.swift", "HistoryWeek.swift", "HistoryWeekView.swift",
-                 "HistoryWeekTests.swift"):
-        assert f"{name} in Sources" in project, name
 
 
 # --- the fold, run --------------------------------------------------------------

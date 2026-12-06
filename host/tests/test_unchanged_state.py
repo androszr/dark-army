@@ -225,9 +225,6 @@ async def test_the_loopback_state_carries_no_digest(server):
 def test_state_is_on_neither_action_tuple():
     assert "state" not in ApiServer.LAN_ACTIONS
     assert "state" not in ApiServer.REMOTE_ACTIONS
-    # Away may never exceed home — the standing pin, restated here because
-    # this change touches the shared run.
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 # --- the answer is partitioned by section -------------------------------------

@@ -1,6 +1,5 @@
 """Pin both real clients to one pure evidence/navigation contract."""
 from pathlib import Path
-import re
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,11 +25,3 @@ def test_map_has_navigation_only_and_no_refresh_schedule_or_injection():
     phone = (ROOT / "ios/BobPhone/CollaborationView.swift").read_text()
     assert "sheets.show(.agent" in phone and "sheets.show(.card" in phone
     assert ".lineLimit(" not in phone
-
-
-def test_new_phone_sources_belong_to_actual_build_targets():
-    project = (ROOT / "ios/BobPhone.xcodeproj/project.pbxproj").read_text()
-    for name in ("Collaboration.swift", "CollaborationView.swift", "CollaborationTests.swift"):
-        match = re.search(r'([A-F0-9]+) /\* ' + re.escape(name) + r' in Sources \*/ = \{isa = PBXBuildFile;', project)
-        assert match, name
-        assert project.count(match.group(1)) >= 2, name

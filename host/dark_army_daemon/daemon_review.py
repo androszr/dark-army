@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import branch_merges
 from . import deploys
 from . import dispatch
 from . import enrollment
@@ -216,7 +217,8 @@ class ReviewVerbsMixin:
     # --- Start -------------------------------------------------------------
 
     async def start_review(self, root, tool, steps, *,
-                           deploy: Optional[dict] = None) -> tuple:
+                           deploy: Optional[dict] = None,
+                           merge: Optional[dict] = None) -> tuple:
         """Open a review run. `(ok, detail)`; `detail` is the run id on
         success (loopback and the doors alike: it is not a handle).
 
@@ -228,7 +230,9 @@ class ReviewVerbsMixin:
 
         `deploy` (from `start_deploy` alone, never off the wire) makes it a
         deploy run: `{steps, remote, visibility}`; its steps replace the
-        ticked ones and the record carries `mode == "deploy"`."""
+        ticked ones and the record carries `mode == "deploy"`. `merge` (from
+        `start_branch_merge` alone, never off the wire) is a merge run:
+        `{steps, branch, trunk, worktree}`, `mode == "merge"`."""
         if not self.board_dispatch_enabled:
             return False, DISPATCH_OFF_REFUSAL
         if not isinstance(steps, list) or any(
@@ -245,6 +249,8 @@ class ReviewVerbsMixin:
                 if not offer.get("push_allowed"):
                     return False, deploys.NO_PUSH_STEP_REFUSAL
                 chosen = [dict(s) for s in deploy.get("steps") or []]
+            elif merge is not None:
+                chosen = [dict(s) for s in merge.get("steps") or []]
             else:
                 ticked = set(steps)
                 offered = {s["id"] for s in offer["steps"]}
@@ -261,7 +267,8 @@ class ReviewVerbsMixin:
                            and self._review_terminal_open(r))
                        for r in mine)
             if busy:
-                return False, (deploys.BUSY_REFUSAL if deploy is not None
+                return False, (deploys.BUSY_REFUSAL
+                               if deploy is not None or merge is not None
                                else REVIEW_BUSY_REFUSAL)
             roots = {dispatch.normalise_root(r)
                      for r in await loop.run_in_executor(
@@ -290,6 +297,13 @@ class ReviewVerbsMixin:
                 rec.update(mode=deploys.MODE,
                            remote=str(deploy.get("remote") or ""),
                            visibility=str(deploy.get("visibility") or ""))
+            elif merge is not None:
+                rec.update(mode=branch_merges.MODE,
+                           branch=str(merge.get("branch") or ""),
+                           trunk=str(merge.get("trunk") or ""),
+                           worktree=str(merge.get("worktree") or ""),
+                           scope_line=(f"the branch {merge.get('branch')}, "
+                                       f"not yet in {merge.get('trunk')}"))
             text = review_run.prompt(rec)
             refusal = dispatch.prompt_refusal(str(tool), text)
             if refusal:
@@ -300,7 +314,8 @@ class ReviewVerbsMixin:
                         "version": 1, "id": run_id,
                         "steps": [s["id"] for s in chosen],
                         "mode": rec.get("mode") or "",
-                        "scope_line": offer["scope_line"],
+                        "scope_line": rec.get("scope_line")
+                        or offer["scope_line"],
                         "started_at": now}))
             except OSError:
                 logger.warning("could not write the review folder",
@@ -535,7 +550,8 @@ class ReviewVerbsMixin:
                 # A deploy run fixes its own BLOCK and FIX findings: it goes
                 # straight on to `fixing`, never waits on picks, and so
                 # raises no Needs you entry.
-                after = "fixing" if rec.get("mode") == "deploy" else "picks"
+                after = ("fixing" if rec.get("mode")
+                         in review_run.AUTO_FIX_MODES else "picks")
                 if parsed is None and after == "fixing" and review_run.parse_steps(
                         scout_report.read_text(
                             folder / review_run.STEPS_NAME))["lines"]:
@@ -570,7 +586,7 @@ class ReviewVerbsMixin:
                             findings_digest=digest):
                     changed = True
             elif state == "fixing":
-                if rec.get("mode") == "deploy":
+                if rec.get("mode") in review_run.AUTO_FIX_MODES:
                     # Nobody picks on a deploy, so the report may still be
                     # growing after its VERDICT line: follow it.
                     parsed = review_run.parse_findings(scout_report.read_text(

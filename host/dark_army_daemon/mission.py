@@ -173,6 +173,31 @@ OPENING_PROMPT = (
     "each write ask its permission."
 )
 
+#: Mission Control's row name before anybody has asked it anything — at
+#: spawn, and again after every `/clear` (a fresh session id whose
+#: transcript holds no person-typed turn yet).
+READY_NAME = "Mission Control - Ready"
+
+#: A Mission Control row that is working on something wears this prefix and
+#: at most `TITLE_WORDS` words of what it is working on, so it reads apart
+#: from the fleet without growing long.
+TITLE_PREFIX = "[MC]: "
+TITLE_WORDS = 5
+
+
+def row_name(request: str, generated: str = "") -> str:
+    """The name a Mission Control row wears. `request` is the first turn a
+    person typed since spawn or the last `/clear` (`""` when none yet);
+    `generated` is the short title minted from it, when one has landed.
+    The words are clipped to `TITLE_WORDS` whichever of the two names it."""
+    request = " ".join(str(request or "").split())
+    if not request:
+        return READY_NAME
+    source = " ".join(str(generated or "").split()) or request
+    words = source.split()[:TITLE_WORDS]
+    return TITLE_PREFIX + " ".join(words).rstrip(" .,:;…")
+
+
 #: `open_mission`'s reply detail while a live one is already there, and
 #: what every door but loopback says on a fresh spawn: the handle is
 #: loopback reply-only (the panel aims its terminal column by it before the

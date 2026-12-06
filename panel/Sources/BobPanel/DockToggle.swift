@@ -37,4 +37,16 @@ enum DockToggle {
         }
         return .hide
     }
+
+    /// What a click on the menu-bar strip does. The strip lives in another
+    /// process, so its click never activates this app first — `active` is
+    /// read honestly at the moment of the toggle and no activation stamp is
+    /// needed. A window peeking out from behind another app is `seen` but
+    /// not in front: that click brings it forward, never hides it (which
+    /// used to cost a second click, the first one swallowed by the hide's
+    /// click-echo guard).
+    static func stripVerdict(seen: Bool, active: Bool, hidden: Bool) -> Verdict {
+        guard seen, active, !hidden else { return .show }
+        return .hide
+    }
 }

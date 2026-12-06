@@ -16,7 +16,6 @@ PHONE = ROOT / "ios" / "BobPhone"
 RULES = PHONE / "AgentSheetSwipe.swift"
 HOST = PHONE / "PhoneSheetHost.swift"
 DECRYPT = PHONE / "DecryptFeedback.swift"
-PROJECT = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 
 MAIN = r'''
@@ -97,20 +96,6 @@ def test_the_rule_table_runs(rules_binary, case):
 def _block(text, start, length=900):
     assert start in text
     return text.split(start, 1)[1][:length]
-
-
-def test_the_rules_file_is_foundation_only():
-    text = RULES.read_text()
-    assert "import Foundation" in text
-    assert "import SwiftUI" not in text and "import UIKit" not in text
-
-
-def test_both_new_files_are_in_the_project():
-    project = PROJECT.read_text()
-    for name in ("AgentSheetSwipe.swift", "AgentSheetSwipeTests.swift"):
-        assert project.count(f"{name} in Sources") == 1
-        assert len([l for l in project.splitlines()
-                    if f"/* {name} */" in l]) >= 2
 
 
 def test_the_router_replaces_the_top_rung_and_parks_the_reply():

@@ -40,7 +40,7 @@ word: a hostname holds no space), and the surface-string test catches a
 bare lowercase `bob` too.
 
 Dark Army monitors Claude Code sessions: a Python daemon reads hooks,
-tracks live sessions and drives an animated pixel-art menu-bar strip and a
+tracks live sessions and drives an animated vector menu-bar strip and a
 native panel with still-photo agent portraits.
 
 Two active components: **host** (Python daemon, Claude Code hook handler,
@@ -71,7 +71,7 @@ strict build, the flags, the phone job and the asset pipelines is
 `docs/context-development.md`.
 
 ```bash
-cd panel && swift build -c release                      # the panel
+cd panel && swift build --build-tests && swift test   # check the panel (debug); build.sh makes the release
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
 cd host && .venv/bin/pytest -q                          # the host suite (venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt)
 ```
@@ -104,7 +104,7 @@ Claude Code hooks (SessionStart/PreToolUse/PreCompact/Stop/StopFailure/
                  → panel rows + UNUserNotificationCenter banners
 
     Board:     board.db → _board_snapshot() → on_board_change → /api/state["board"]
-                 → the board pane + the menu bar's to-do count (Prep + Backlog)
+                 → the board pane
                every card read is ordered by `CARD_ORDER_SQL` — column, then
                CAST(priority AS INTEGER) DESC, then position, then created_at
 ```
@@ -212,8 +212,9 @@ stated in full, with its reasons, in the subject document named.
   (`docs/session-state-contract.md`).
 - **Never commit, push, tag, install or release from an agent run** unless
   the person asked for exactly that; releases go through
-  `.claude/skills/releasing/SKILL.md`. The one exception: a run inside a
-  card worktree commits to its own card branch, and still never pushes,
+  `.claude/skills/releasing/SKILL.md`. The one exception: a card run whose
+  card closes to Done (a manual check left or not) commits its work once —
+  `-A` on its own card branch, by path on `main` — and still never pushes,
   merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
   unsaved edits on main also commits those edits on main, once, at the
   person's press. Never kill
@@ -278,7 +279,8 @@ follow:
   `<!-- bob-actions -->` on that last message; both mean "somebody is waiting
   on you", and nobody is.
 - **Close out afterwards** — `bash .claude/skills/buildidea/close-out.sh` frees
-  the run's baseline worktree (pass `SCRATCH`). A plan run ends on `--plan`,
+  the run's baseline worktree and empties `$SCRATCH/build`, where build
+  output goes, never `/tmp` (pass `SCRATCH`). A plan run ends on `--plan`,
   closing its own tab once the board names it a card's planning run. Other
   runs leave the tab: bare, it prints `close-out: terminal left open; …`,
   filing the row under Idle, not *Needs you*. The person closes it in Dark

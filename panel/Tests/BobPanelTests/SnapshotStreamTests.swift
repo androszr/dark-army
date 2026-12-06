@@ -63,16 +63,20 @@ final class SnapshotStreamTests: XCTestCase {
         (.inbox, "inbox", #"{"available": true, "acks": []}"#),
         (.security, "security", #"{"available": true, "alerts": []}"#),
         (.mission, "mission", #"{"available": true, "alive": false}"#),
+        (.power, "power", #"{"available": true, "present": true, "percent": 40}"#),
+        (.vitals, "vitals", #"{"available": true, "cpu_pct": 35, "ram_pct": 60, "ping_ms": 15, "online": true}"#),
         (.review, "review", #"{"available": true, "runs": []}"#),
         (.fleetActivity, "fleet_activity",
          #"{"version": 1, "available": true, "stations": [], "sessions": {}}"#),
+        (.spend, "spend",
+         #"{"available": true, "today_usd": 4.5, "today_turns": 9, "days": [], "priced": "api"}"#),
     ]
 
     func testEverySectionIsCoveredByTheCarryRule() {
         // The set the decoder marks and the set the client copies are the
-        // same fourteen — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and `power`,
-        // which the panel does not decode.
-        XCTAssertEqual(Snapshot.Section.allCases.count, 14)
+        // same seventeen — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
+        // `rebuild`, which the panel does not decode as sections.
+        XCTAssertEqual(Snapshot.Section.allCases.count, 17)
         XCTAssertEqual(Set(Self.sectionSamples.map(\.0)),
                        Set(Snapshot.Section.allCases))
     }
@@ -84,8 +88,8 @@ final class SnapshotStreamTests: XCTestCase {
             """.utf8))
             XCTAssertFalse(snap.carried.contains(section),
                            "\(key) was present and must not be carried")
-            // The other thirteen were absent, so they are.
-            XCTAssertEqual(snap.carried.count, 13, key)
+            // The other sixteen were absent, so they are.
+            XCTAssertEqual(snap.carried.count, 16, key)
         }
     }
 
@@ -210,7 +214,8 @@ final class SnapshotStreamTests: XCTestCase {
         {"generated_at": 42, "counts": {}, "notifications": [],
          "agents": {"running":[]}, "signals": [], "mesh": [], "collaboration": {"version":1,"available":false},
          "permissions": [], "board": {}, "enrollment": {}, "devices": {}, "inbox": {},
-         "security": {}, "mission": {}, "review": {}, "fleet_activity": {}}
+         "security": {}, "mission": {}, "power": {}, "vitals": {},
+         "review": {}, "fleet_activity": {}, "spend": {}}
         """.utf8))
         let applied = fill(frame, store: &store, stamps: &stamps)
         XCTAssertTrue(applied.carried.isEmpty)

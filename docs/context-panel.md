@@ -17,6 +17,24 @@ bar's context push (never from disk), GETs `/api/state`, holds `/api/events` (SS
 with a per-agent face from `assets/cast`. Launched and driven over stdin by the
 menu bar (`panel_process.py`), not respawned per click.
 
+**The dashboard covers both halves** (`DashboardView.swift`,
+`DashboardModels.swift`): the top bar's first segment, **dashboard**,
+draws one page over the wide pane *and* the rail — a green live light
+(`LivePulse`: breathing while anything works, still when quiet, red
+offline, still under Reduce Motion), **machine · last hour** (four line
+charts polled every 15 s from `GET /api/vitals-history` while shown, a
+dashed 85% line, offline gaps; under two samples the `vitals`/`power`
+strip and "collecting"), the headline tiles (spend is the `spend`
+section's day at API prices, else `fleet_figures`), Decide now (the Inbox
+list, wide), the live fleet, the usage row ("resets 19:20", `en_US_POSIX`),
+the pipeline (`open_counts` when sent, "+N in closed projects") and quick
+jumps, each box with a circled SF Symbol (`IconBadge`). It decides
+nothing itself (`DashboardRules`, `MachineChartRules`,
+`DashboardRulesTests`) and opens nothing its own way: every press goes
+through `PanelView`'s own navigation, and every other view's press takes
+it away. Wide pane and rail stay mounted under it, covered (opacity 0, no
+hits, hidden from VoiceOver).
+
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
 project rail (`ProjectRail.swift`), a hairline, the wide pane taking every
@@ -642,7 +660,7 @@ open in the default browser; any other scheme becomes its label; only `.md` is r
 hanging indents fold into the item; a single newline is not a line break.
 `Markdown.tableRows` drops table alignment rows and renders a `Grid` of inline
 cells; code spans are tinted. The phone copy from `enum Markdown {` down is
-byte-pinned by `test_phone_theme_drift.py`: edit both copies together.
+byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised.
 
 **A card can name its area** (`Areas.swift`, byte-equal on Mac and phone).
 `AreaGrid` offers eight reflowing tiles with the usual lead's portrait and

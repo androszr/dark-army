@@ -44,13 +44,27 @@ struct DeployProject: Decodable, Equatable, Identifiable {
     var offered = false
     var reason = ""
     var run = DeployRun()
+    /// Local branches not yet in the trunk that no card owns, newest first
+    /// (`branch_merges.py`), and how many past the page.
+    var branches: [DeployBranch] = []
+    var branchesMore = 0
+    var trunk = ""
+    /// Whether REVIEW & MERGE may be pressed on a branch, and why not.
+    var mergeOffered = false
+    var mergeReason = ""
+    /// The project's newest merge run; `id` empty when there is none.
+    var mergeRun = DeployRun()
 
     var id: String { root }
 
     enum CodingKeys: String, CodingKey {
         case root, project, branch, remote, visibility, ahead, cards, other
-        case more, changed, offered, reason, run
+        case more, changed, offered, reason, run, branches, trunk
         case remoteUrl = "remote_url"
+        case branchesMore = "branches_more"
+        case mergeOffered = "merge_offered"
+        case mergeReason = "merge_reason"
+        case mergeRun = "merge_run"
     }
 
     init() {}
@@ -71,6 +85,37 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         offered = c.value(.offered, false)
         reason = c.value(.reason, "")
         run = c.value(.run, DeployRun())
+        branches = c.value(.branches, [])
+        branchesMore = c.value(.branchesMore, 0)
+        trunk = c.value(.trunk, "")
+        mergeOffered = c.value(.mergeOffered, false)
+        mergeReason = c.value(.mergeReason, "")
+        mergeRun = c.value(.mergeRun, DeployRun())
+    }
+}
+
+/// One branch waiting to be reviewed and merged.
+struct DeployBranch: Decodable, Equatable, Identifiable {
+    var name = ""
+    var sha = ""
+    var subject = ""
+    var ahead = 0
+    /// The folder that has it checked out; empty when none does.
+    var worktree = ""
+
+    var id: String { name }
+
+    enum CodingKeys: String, CodingKey { case name, sha, subject, ahead, worktree }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.value(.name, "")
+        sha = c.value(.sha, "")
+        subject = c.value(.subject, "")
+        ahead = c.value(.ahead, 0)
+        worktree = c.value(.worktree, "")
     }
 }
 
@@ -116,9 +161,11 @@ struct DeployRun: Decodable, Equatable {
     var error = ""
     var findings = 0
     var steps: [DeployStep] = []
+    /// A merge run's branch; empty on a deploy run.
+    var branch = ""
 
     enum CodingKeys: String, CodingKey {
-        case id, state, verdict, error, findings, steps
+        case id, state, verdict, error, findings, steps, branch
     }
 
     init() {}
@@ -131,6 +178,7 @@ struct DeployRun: Decodable, Equatable {
         error = c.value(.error, "")
         findings = c.value(.findings, 0)
         steps = c.value(.steps, [])
+        branch = c.value(.branch, "")
     }
 }
 
@@ -176,6 +224,7 @@ enum DeployRules {
     /// line when there are other commits or uncommitted files.
     static func rowCount(_ project: DeployProject) -> Int {
         project.cards.count + (otherLine(project) == nil ? 0 : 1)
+            + project.branches.count
     }
 
     /// What an armed press was armed against: a project's offer, what it
@@ -185,6 +234,8 @@ enum DeployRules {
     static func signature(_ group: DeployGroup) -> [String] {
         group.projects.map {
             "\($0.root)|\($0.offered)|\($0.ahead)|\($0.changed)|\($0.run.id)|\($0.run.state)"
+                + "|\($0.mergeOffered)|\($0.mergeRun.id)|\($0.mergeRun.state)|"
+                + $0.branches.map { "\($0.name)@\($0.sha)" }.joined(separator: ",")
         }
     }
 
@@ -295,5 +346,64 @@ enum DeployRules {
     /// Whether the newest run is still at work.
     static func running(_ run: DeployRun) -> Bool {
         run.state == "reviewing" || run.state == "fixing"
+    }
+    // --- branches no card owns (branch_merges.py) ---
+
+    /// The heading over a project's unmerged branches.
+    static func branchesHeading(_ project: DeployProject) -> String {
+        let n = project.branches.count + project.branchesMore
+        let trunk = project.trunk.isEmpty ? "main" : project.trunk
+        return "Not merged into \(trunk) — \(n) \(n == 1 ? "branch" : "branches") with no card"
+    }
+
+    static func mergeLabel(armed: Bool) -> String {
+        armed ? "Review, fix and merge?" : "REVIEW & MERGE"
+    }
+
+    /// `3 commits · in .worktrees/x` under a branch's name.
+    static func branchDetail(_ branch: DeployBranch) -> String {
+        var parts = ["\(branch.ahead) \(branch.ahead == 1 ? "commit" : "commits")"]
+        if !branch.worktree.isEmpty {
+            parts.append("in " + (branch.worktree as NSString).lastPathComponent)
+        }
+        if !branch.subject.isEmpty { parts.append(branch.subject) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// What the project's newest merge run says, on its branch's row; nil
+    /// with no run or on another branch's row.
+    static func mergeRunLine(_ run: DeployRun, branch: String) -> String? {
+        guard !run.id.isEmpty, run.branch == branch else { return nil }
+        let merge = step(run, "merge")
+        if merge?.status == "done" {
+            return "Merged" + (merge?.words.isEmpty == false ? " — \(merge!.words)" : "")
+        }
+        if merge?.status == "failed" || merge?.status == "skipped" {
+            return "Not merged — " + (merge?.words.isEmpty == false ? merge!.words : "see the review run")
+        }
+        switch run.state {
+        case "reviewing": return "Reviewing the branch…"
+        case "fixing":
+            let fixes = run.findings
+            return fixes > 0
+                ? "Fixing what the review found (\(fixes) \(fixes == 1 ? "finding" : "findings")), then merging…"
+                : "Merging…"
+        case "done": return "Finished without a merge — open the review run to read why"
+        case "exited": return "The merge's terminal closed before it finished"
+        case "ended": return "Ended"
+        default: return nil
+        }
+    }
+
+    static func mergeRunTone(_ run: DeployRun) -> Tone {
+        guard !run.id.isEmpty else { return .quiet }
+        let merge = step(run, "merge")?.status
+        if merge == "done" { return .good }
+        if merge == "failed" || merge == "skipped" { return .bad }
+        switch run.state {
+        case "reviewing", "fixing": return .working
+        case "done", "exited": return .bad
+        default: return .quiet
+        }
     }
 }

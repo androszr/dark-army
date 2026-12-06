@@ -40,6 +40,25 @@ enum ProjectGitRules {
         return truncated ? "\(total) \(noun), first \(shown) shown" : "\(total) \(noun)"
     }
 
+    /// The commit list's groups, in drawing order: every commit not pushed
+    /// yet (`NOT PUSHED · 4`), then the last few the upstream already holds
+    /// (`ON ORIGIN/MAIN`). Commits with no `pushed` mark — no upstream — are
+    /// one `LAST COMMITS` group. Empty groups are left out.
+    static func commitGroups<C>(_ commits: [C], pushed: (C) -> Bool?,
+                                upstream: String) -> [(title: String, commits: [C])] {
+        let local = commits.filter { pushed($0) == false }
+        let remote = commits.filter { pushed($0) == true }
+        let unmarked = commits.filter { pushed($0) == nil }
+        var out: [(title: String, commits: [C])] = []
+        if !local.isEmpty { out.append(("NOT PUSHED · \(local.count)", local)) }
+        if !remote.isEmpty {
+            let name = upstream.isEmpty ? "THE UPSTREAM" : upstream.uppercased()
+            out.append(("ON \(name)", remote))
+        }
+        if !unmarked.isEmpty { out.append(("LAST COMMITS", unmarked)) }
+        return out
+    }
+
     /// The kind of a diff line, for its colour.
     enum LineKind { case added, removed, hunk, meta, plain }
 

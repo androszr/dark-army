@@ -23,7 +23,6 @@ RULES = PHONE / "CardSheetSwipe.swift"
 AGENT_RULES = PHONE / "AgentSheetSwipe.swift"
 HOST = PHONE / "PhoneSheetHost.swift"
 BOARD = PHONE / "BoardView.swift"
-PROJECT = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 
 MAIN = r'''
@@ -107,19 +106,6 @@ def test_the_rule_table_runs(rules_binary, case):
     out = subprocess.run([str(rules_binary), case], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "ok"
-
-
-def test_the_rules_file_is_foundation_only():
-    text = RULES.read_text()
-    assert "import Foundation" in text
-    assert "import SwiftUI" not in text and "import UIKit" not in text
-
-
-def test_both_new_files_are_in_the_project():
-    project = PROJECT.read_text()
-    for name in ("CardSheetSwipe.swift", "CardSheetSwipeTests.swift"):
-        assert project.count(f"{name} in Sources") == 1
-        assert len([l for l in project.splitlines() if f"/* {name} */" in l]) >= 2
 
 
 def test_the_board_row_draws_from_the_shared_groups():

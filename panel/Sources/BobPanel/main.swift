@@ -414,6 +414,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // An explicit open outranks a cover's pending close: the timer must
         // not fire under a panel stdin just showed.
         cancelGrace()
+        // ⌘H'd: activation alone usually unhides, but say it outright so the
+        // first click always lands.
+        if NSApp.isHidden { NSApp.unhide(nil) }
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         // Already on screen: front it, do not re-place. `show(nil, nil)` is
         // the board observer and would otherwise resolve against main and

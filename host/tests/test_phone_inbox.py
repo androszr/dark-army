@@ -29,7 +29,6 @@ NEEDS = PHONE / "NeedsYouView.swift"
 APP = PHONE / "BobPhoneApp.swift"
 ACTIONS = PHONE / "Actions.swift"
 API = ROOT / "host" / "dark_army_daemon" / "api_server.py"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 # Every subject the two reducers used to list, plus the three they no
 # longer do — a ready plan, a closed card awaiting review and a burst alert —
@@ -772,21 +771,6 @@ def test_sheets_and_action_boundary():
     for verb in ("board_accept_outcome", "board_request_revision"):
         assert verb not in needs
         assert verb not in inbox
-
-
-def test_project_registers_inbox_and_preserves_concurrent_files():
-    source = PBXPROJ.read_text()
-    for name in ("Inbox.swift", "PhoneInboxTests.swift"):
-        assert source.count(name) >= 2, name
-        assert f"{name} in Sources" in source
-    for name in ("PhoneSheet.swift", "PhoneSheetHost.swift",
-                 "SheetPresentationTests.swift", "LifecycleReport.swift",
-                 "LifecycleReportView.swift", "LifecycleReportTests.swift"):
-        assert f"{name} in Sources" in source, name
-    # HomeAddressTests is in the test sources phase via a comment-less
-    # PBXBuildFile; the file reference is the membership pin.
-    assert "path = BobPhoneTests/HomeAddressTests.swift" in source
-    assert "DEC1510A0000000000000091" in source
 
 
 def test_a_start_ask_is_an_answer_entry_and_a_hand_check_outranks_it(binaries):

@@ -22,7 +22,6 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 PANEL_VERBS = PANEL / "Verbs.swift"
 PHONE_VERBS = PHONE / "Verbs.swift"
-PROJECT = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum Verbs {"
 
 #: The twelve labels, as the plan states them: each verb's plain label and
@@ -80,9 +79,6 @@ def test_the_list_is_foundation_only_and_built_into_the_phone():
         assert "import Foundation" in code
         assert "import SwiftUI" not in code and "import AppKit" not in code
         assert "import UIKit" not in code
-    project = _read(PROJECT)
-    assert project.count("/* Verbs.swift in Sources */") == 2
-    assert "path = Verbs.swift;" in project
 
 
 def test_the_table_prints_the_twelve_labels(tmp_path):

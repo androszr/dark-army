@@ -16,7 +16,6 @@ PANEL_RULE = ROOT / "panel" / "Sources" / "BobPanel" / "ReviewMergeAll.swift"
 PHONE_RULE = ROOT / "ios" / "BobPhone" / "ReviewMergeAll.swift"
 PANEL_VIEW = ROOT / "panel" / "Sources" / "BobPanel" / "BoardView.swift"
 PHONE_VIEW = ROOT / "ios" / "BobPhone" / "BoardView.swift"
-PHONE_PROJECT = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 ENUM = "enum ReviewMergeAll {"
 
 
@@ -39,7 +38,6 @@ def test_both_surfaces_draw_through_the_rule():
 
 
 def test_the_phone_compiles_the_rule_and_arms_it_in_its_own_slot():
-    assert "ReviewMergeAll.swift in Sources" in PHONE_PROJECT.read_text()
     arm = (ROOT / "ios" / "BobPhone" / "Arm.swift").read_text()
     for needle in ("case reviewMergeAll",
                    "case .reviewMergeAll: reviewMergeAll = id",

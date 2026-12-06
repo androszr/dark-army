@@ -1637,6 +1637,22 @@ async def test_pairing_mints_no_away_key_while_the_switch_is_off(server):
     assert row["relay"] is False
 
 
+def _away_within_home(remote, lan) -> bool:
+    return set(remote) <= set(lan)
+
+
+def test_the_away_list_never_exceeds_the_home_list():
+    """The one home of the standing bound: a verb the phone cannot use on the
+    Wi-Fi must never be reachable from the internet, so `REMOTE_ACTIONS` is a
+    subset of `LAN_ACTIONS`. Every test that adds a verb to either tuple is
+    covered by this one check rather than restating it."""
+    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
+    assert _away_within_home(ApiServer.REMOTE_ACTIONS, ApiServer.LAN_ACTIONS)
+    # Anti-vacuous: an away list holding a verb home lacks is refused.
+    doctored = ApiServer.REMOTE_ACTIONS + ("__not_on_lan__",)
+    assert not _away_within_home(doctored, ApiServer.LAN_ACTIONS)
+
+
 @pytest.mark.asyncio
 async def test_the_away_path_has_its_own_action_list(server):
     """`REMOTE_ACTIONS` is a second list, not a reuse of `LAN_ACTIONS`.
@@ -1655,10 +1671,6 @@ async def test_the_away_path_has_its_own_action_list(server):
     device_id = (await _pair_plain(lan_port, name="phone"))["device_id"]
     relay.note_lan_proof(device_id)
     assert relay.lease_valid(device_id)
-
-    # The away list may never exceed the home list: a verb the phone cannot
-    # use on the Wi-Fi must not be reachable from the internet.
-    assert set(srv.REMOTE_ACTIONS) <= set(srv.LAN_ACTIONS)
 
     ran = []
     original = srv._lan_run
@@ -1792,7 +1804,6 @@ async def test_prepare_card_is_chosen_at_home_and_away():
         assert "prepare_card" in ApiServer.LAN_ACTIONS
     finally:
         ApiServer.REMOTE_ACTIONS = saved
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio
@@ -1856,7 +1867,6 @@ async def test_register_push_token_is_chosen_at_home_and_away():
     holds: the away list never exceeds the home list."""
     assert "register_push_token" in ApiServer.LAN_ACTIONS
     assert "register_push_token" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio
@@ -1967,7 +1977,6 @@ async def _register_activity(lan_port, paired: dict, body: dict):
 async def test_register_activity_token_is_chosen_at_home_and_away():
     assert "register_activity_token" in ApiServer.LAN_ACTIONS
     assert "register_activity_token" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio
@@ -2143,7 +2152,6 @@ def test_the_diary_is_a_read_not_an_action():
     grew, and the two are still equal (the away list may never exceed home)."""
     assert "log" not in ApiServer.LAN_ACTIONS
     assert "log" not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def _hide_record(tmp_path, daemon, *, child=False):
@@ -2414,7 +2422,6 @@ def test_card_sync_is_a_read_and_not_on_either_action_tuple():
     like a write on both doors."""
     assert "card_sync" not in ApiServer.LAN_ACTIONS
     assert "card_sync" not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio
@@ -2463,7 +2470,6 @@ def test_the_card_read_is_a_read_not_an_action():
     assert "board_approve_plan" in ApiServer.LAN_ACTIONS
     assert "board_approve_plan" in ApiServer.REMOTE_ACTIONS
     assert "board_approve_plan" in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio
@@ -2597,8 +2603,6 @@ async def test_board_message_is_on_every_list_the_doors_read():
     assert "board_message" in ApiServer._LAN_BOARD
     assert "board_message" in ApiServer.LAN_ACTIONS
     assert "board_message" in ApiServer.REMOTE_ACTIONS
-    # The standing bound, restated where it could newly have been broken.
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio
@@ -2654,7 +2658,6 @@ def test_merge_and_review_verbs_are_on_both_phone_tuples():
         assert ApiServer.LAN_ACTIONS.count(verb) == 1, verb
         assert ApiServer.REMOTE_ACTIONS.count(verb) == 1, verb
         assert verb in ApiServer._LAN_BOARD, verb
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     src = inspect.getsource(ApiServer)
     for name in ("LAN_ACTIONS = (", "REMOTE_ACTIONS = ("):
         body = src.split(name, 1)[1].split("\n    )\n", 1)[0]

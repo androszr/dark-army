@@ -1,0 +1,277 @@
+import XCTest
+@testable import BobPanel
+
+final class DashboardRulesTests: XCTestCase {
+    func testAnOlderDaemonDrawsNoGauges() {
+        XCTAssertEqual(DashboardRules.gauges(vitals: VitalsSection(), power: PowerSection()), [])
+    }
+
+    func testGaugesInOrderWithDashesForUnmeasured() {
+        let vitals = VitalsSection(available: true, cpuPct: nil, ramPct: 90,
+                                   pingMs: 15, online: true)
+        let gauges = DashboardRules.gauges(vitals: vitals, power: PowerSection())
+        XCTAssertEqual(gauges.map(\.label), ["cpu", "ram", "net"])
+        XCTAssertEqual(gauges[0].value, "—")
+        XCTAssertNil(gauges[0].fill)
+        XCTAssertEqual(gauges[1].value, "90%")
+        XCTAssertTrue(gauges[1].hot)
+        XCTAssertEqual(gauges[2].value, "15 ms")
+        XCTAssertFalse(gauges[2].hot)
+    }
+
+    func testOfflineIsSaidAndHot() {
+        let vitals = VitalsSection(available: true, cpuPct: 10, ramPct: 10,
+                                   pingMs: nil, online: false)
+        let net = DashboardRules.gauges(vitals: vitals, power: PowerSection())[2]
+        XCTAssertEqual(net.value, "offline")
+        XCTAssertTrue(net.hot)
+    }
+
+    func testBatteryLowOnlyHotOffPower() throws {
+        var power = PowerSection()
+        power.available = true
+        power.present = true
+        power.percent = 10
+        power.source = "battery"
+        let bat = try XCTUnwrap(DashboardRules.gauges(vitals: VitalsSection(), power: power).first)
+        XCTAssertEqual(bat.label, "bat")
+        XCTAssertTrue(bat.hot)
+        power.source = "ac"
+        XCTAssertFalse(DashboardRules.gauges(vitals: VitalsSection(), power: power)[0].hot)
+    }
+
+    func testStagesCountAndWarn() {
+        let counts = DashboardRules.columnCounts(["prep", "backlog", "ready", "done"])
+        let stages = DashboardRules.stages(counts: counts, openCounts: nil, working: 0)
+        XCTAssertEqual(stages.map(\.count), [1, 2, 0, 1])
+        XCTAssertTrue(stages[2].warn, "nothing running while Backlog waits")
+        XCTAssertEqual(stages[2].note, "idle while Backlog waits")
+        XCTAssertTrue(stages[3].warn, "Done waits on a review")
+        XCTAssertFalse(DashboardRules.stages(counts: [:], openCounts: nil, working: 0)[2].warn)
+        XCTAssertEqual(stages.map(\.closed), [nil, nil, nil, nil])
+    }
+
+    /// The live figures of 6 Dec 2026: every card 244 / 112, the open
+    /// projects 160 / 70; the daemon's `ready` alias mirrors Backlog and is
+    /// never added to it.
+    func testStagesShowTheOpenProjectsAndSayWhatIsClosed() {
+        let counts = ["prep": 244, "backlog": 112, "in_progress": 0, "done": 13, "ready": 112]
+        let open = ["prep": 160, "backlog": 70, "in_progress": 0, "done": 13, "ready": 70]
+        let stages = DashboardRules.stages(counts: counts, openCounts: open, working: 0)
+        XCTAssertEqual(stages.map(\.count), [160, 70, 0, 13])
+        XCTAssertEqual(stages.map(\.closed), ["+84 in closed projects",
+                                              "+42 in closed projects", nil, nil])
+    }
+
+    func testEmptyOrAbsentOpenCountsCountEverything() {
+        let counts = ["prep": 5, "backlog": 2]
+        for open in [nil, [:]] as [[String: Int]?] {
+            let stages = DashboardRules.stages(counts: counts, openCounts: open, working: 0)
+            XCTAssertEqual(stages.map(\.count), [5, 2, 0, 0])
+            XCTAssertEqual(stages.compactMap(\.closed), [])
+        }
+    }
+
+    func testInProgressNote() {
+        let cases: [(running: Int, backlog: Int, working: Int, warn: Bool, note: String)] = [
+            (0, 3, 2, false, "2 sessions working off the board"),
+            (0, 3, 1, false, "1 session working off the board"),
+            (0, 0, 1, false, "1 session working off the board"),
+            (0, 3, 0, true, "idle while Backlog waits"),
+            (0, 0, 0, false, "nothing running"),
+            (2, 3, 5, false, "assistants on cards"),
+        ]
+        for c in cases {
+            let stage = DashboardRules.stages(
+                counts: ["in_progress": c.running, "backlog": c.backlog],
+                openCounts: nil, working: c.working)[2]
+            XCTAssertEqual(stage.warn, c.warn, c.note)
+            XCTAssertEqual(stage.note, c.note)
+        }
+    }
+
+    func testHelpersArePlural() {
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "1 helper · 2 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 0, idle: 0), "0 helpers · 0 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 3, idle: 1), "3 helpers · 1 idle")
+    }
+
+    func testSpendIsADashWhenUnmeasured() {
+        let spend = DashboardRules.spend(FleetFigures())
+        XCTAssertEqual(spend.value, "—")
+        XCTAssertEqual(spend.line, "not measured yet")
+        XCTAssertTrue(spend.empty)
+        XCTAssertEqual(spend.bars, [])
+    }
+
+    func testSpendTodayAtApiPrices() {
+        let days = [8.74, 34.21, 125.17, 383.59, 469.23].enumerated().map {
+            SpendSection.Day(day: "2026-12-0\($0.offset + 2)", costUsd: $0.element)
+        }
+        let section = SpendSection(available: true, todayUsd: 469.23, todayTurns: 7302, days: days)
+        var figures = FleetFigures()
+        figures.costUsd = 0.78
+        let spend = DashboardRules.spend(figures, section: section)
+        XCTAssertEqual(spend.value, "$469")
+        XCTAssertEqual(spend.line, "API-priced · 7.3k turns")
+        XCTAssertEqual(spend.bars, [8.74, 34.21, 125.17, 383.59, 469.23])
+        let small = SpendSection(available: true, todayUsd: 31.834, todayTurns: 820, days: [])
+        XCTAssertEqual(DashboardRules.spend(FleetFigures(), section: small).value, "$31.83")
+        XCTAssertEqual(DashboardRules.spend(FleetFigures(), section: small).line,
+                       "API-priced · 820 turns")
+    }
+
+    func testMoney() {
+        XCTAssertEqual(DashboardRules.money(100), "$100")
+        XCTAssertEqual(DashboardRules.money(99.999), "$100.00")
+        XCTAssertEqual(DashboardRules.money(0), "$0.00")
+        XCTAssertEqual(DashboardRules.money(1234.6), "$1235")
+    }
+
+    func testFallbackNeverSaysNotMeasuredUnderARealFigure() {
+        var figures = FleetFigures()
+        figures.costUsd = 0.78
+        // An older daemon, or a today nobody could price: the live figures.
+        for section in [SpendSection(),
+                        SpendSection(available: true, todayUsd: nil, todayTurns: 4, days: [])] {
+            let spend = DashboardRules.spend(figures, section: section)
+            XCTAssertEqual(spend.value, "$0.78")
+            XCTAssertNotEqual(spend.line, "not measured yet")
+            XCTAssertFalse(spend.empty)
+        }
+        figures.costUsdHour = 60
+        figures.tokensK = 1500
+        XCTAssertEqual(DashboardRules.spend(figures).line, "$60/h now · 1.5M tokens")
+    }
+
+    func testSpendSectionDecodesTolerantly() throws {
+        let empty = try JSONDecoder().decode(SpendSection.self, from: Data("{}".utf8))
+        XCTAssertFalse(empty.available)
+        XCTAssertNil(empty.todayUsd)
+        let full = try JSONDecoder().decode(SpendSection.self, from: Data("""
+        {"available": true, "today_usd": 469.23, "today_turns": 7302,
+         "days": [{"day": "2026-12-06", "cost_usd": 469.23}, {"day": "x"}], "priced": "api"}
+        """.utf8))
+        XCTAssertEqual(full.todayTurns, 7302)
+        XCTAssertEqual(full.days.map(\.costUsd), [469.23, 0])
+        XCTAssertEqual(full.priced, "api")
+    }
+
+    func testIconTone() {
+        XCTAssertEqual(DashboardRules.tone(warn: true, empty: true), .warn)
+        XCTAssertEqual(DashboardRules.tone(warn: false, empty: true), .empty)
+        XCTAssertEqual(DashboardRules.tone(warn: false, empty: false), .normal)
+    }
+
+    // MARK: - the machine panel
+
+    private func sample(_ ts: Double, cpu: Int? = 40, ram: Int? = 50, ping: Int? = 10,
+                        online: Bool = true, bat: Int? = nil, source: String = "") -> VitalsHistory.Sample {
+        VitalsHistory.Sample(ts: ts, cpuPct: cpu, ramPct: ram, pingMs: online ? ping : nil,
+                             online: online, percent: bat, source: source)
+    }
+
+    func testFewerThanTwoSamplesIsCollecting() {
+        XCTAssertTrue(MachineChartRules.collecting(VitalsHistory()))
+        XCTAssertTrue(MachineChartRules.collecting(VitalsHistory(samples: [sample(0)])))
+        XCTAssertFalse(MachineChartRules.collecting(VitalsHistory(samples: [sample(0), sample(15)])))
+        XCTAssertEqual(MachineChartRules.series(VitalsHistory()), [])
+    }
+
+    func testSeriesNotesPeakLowAndOffline() {
+        let samples = [
+            sample(0, cpu: 46, ram: 58, ping: 6, bat: 96, source: "battery"),
+            sample(15, cpu: 92, ram: 60, ping: 41, bat: 81, source: "battery"),
+            sample(30, online: false, bat: 82, source: "ac"),
+            sample(45, online: false, bat: 83, source: "ac"),
+            sample(60, cpu: 70, ram: 68, ping: 5, bat: 95, source: "ac"),
+        ]
+        let series = MachineChartRules.series(VitalsHistory(samples: samples))
+        XCTAssertEqual(series.map(\.label), ["cpu", "ram", "net round trip", "battery"])
+        XCTAssertEqual(series.map(\.now), ["70%", "68%", "5 ms", "95%"])
+        XCTAssertEqual(series[0].note, "peak 92%")
+        XCTAssertEqual(series[1].note, "peak 68%")
+        XCTAssertEqual(series[2].note, "peak 41 ms · offline 1m")
+        XCTAssertEqual(series[3].note, "low 81% · on power")
+        XCTAssertEqual(series[0].threshold, 85)
+        XCTAssertNil(series[2].threshold)
+        // The offline stretch is a gap in the net line and nowhere else.
+        XCTAssertEqual(series[2].runs.count, 2)
+        XCTAssertEqual(series[2].gaps.count, 1)
+        XCTAssertEqual(series[0].gaps, [])
+    }
+
+    func testOfflineNowAndNoBattery() {
+        let series = MachineChartRules.series(VitalsHistory(samples: [
+            sample(0), sample(15, online: false)]))
+        XCTAssertEqual(series[2].now, "offline")
+        XCTAssertEqual(series[2].note, "peak 10 ms · offline 1m")
+        XCTAssertEqual(series[3].now, "—")
+        XCTAssertEqual(series[3].note, "no battery")
+        XCTAssertEqual(series[3].runs, [])
+    }
+
+    func testRunsBreakOnNilAndOnALongSilence() {
+        let x = { (t: Double) in t }
+        let runs = MachineChartRules.runs([1, 2, nil, 4, 5, 6], ts: [0, 15, 30, 45, 60, 600],
+                                          x: x, breakAfter: 45)
+        XCTAssertEqual(runs.map { $0.map(\.y) }, [[1, 2], [4, 5], [6]])
+    }
+
+    func testOfflineGapsWidenByHalfAnInterval() {
+        let samples = [sample(0), sample(15, online: false), sample(30, online: false),
+                       sample(45)]
+        let gaps = MachineChartRules.offlineGaps(samples, x: { $0 }, interval: 15)
+        XCTAssertEqual(gaps, [7.5...37.5])
+    }
+
+    func testAboveSplitsAtTheThresholdCrossings() {
+        typealias P = MachineChartRules.Point
+        let run = [P(x: 0, y: 80), P(x: 1, y: 90), P(x: 2, y: 90), P(x: 3, y: 80)]
+        let hot = MachineChartRules.above(run, threshold: 85)
+        XCTAssertEqual(hot, [[P(x: 0.5, y: 85), P(x: 1, y: 90), P(x: 2, y: 90), P(x: 2.5, y: 85)]])
+        XCTAssertEqual(MachineChartRules.above([P(x: 0, y: 10), P(x: 1, y: 20)], threshold: 85), [])
+        // Starts above and stays: the whole run.
+        XCTAssertEqual(MachineChartRules.above([P(x: 0, y: 90), P(x: 1, y: 95)], threshold: 85).count, 1)
+    }
+
+    func testTheChartReachesBackOneHourFromTheNewest() {
+        let series = MachineChartRules.series(VitalsHistory(samples: [sample(1000), sample(4600)]))
+        XCTAssertEqual(series[0].runs.flatMap { $0 }.map(\.x), [0, 1])
+    }
+
+    // MARK: - the limits row
+
+    func testResetTextIsEnglishAndSaysResets() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Warsaw")!
+        calendar.locale = Locale(identifier: "pl_PL")
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 10))!
+        let later = calendar.date(from: DateComponents(year: 2026, month: 12, day: 6,
+                                                       hour: 19, minute: 20))!
+        let other = calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 1))!
+        XCTAssertEqual(UsageResetText.label(at: later, now: now, calendar: calendar), "resets 19:20")
+        XCTAssertEqual(UsageResetText.label(at: other, now: now, calendar: calendar),
+                       "resets 13 Dec, 01:00")
+    }
+
+    func testPulse() {
+        XCTAssertEqual(DashboardRules.pulse(connected: false, working: 3), .offline)
+        XCTAssertEqual(DashboardRules.pulse(connected: true, working: 3), .live)
+        XCTAssertEqual(DashboardRules.pulse(connected: true, working: 0), .quiet)
+    }
+
+    func testDashboardWinsTheBar() {
+        XCTAssertEqual(BrandBarRules.shown(terminals: true, page: nil, pages: [],
+                                           dashboard: true), .dashboard)
+        XCTAssertEqual(BrandBarRules.View.dashboard.path, "~/dashboard")
+    }
+
+    /// The working figure counts the listed rows' running ones only, so it
+    /// cannot exceed what the live-fleet panel shows.
+    func testWorkingCountIsTheListedRunningRows() {
+        XCTAssertEqual(DashboardRules.workingCount([]), 0)
+        XCTAssertEqual(DashboardRules.workingCount([.running, .waiting, .sleeping, .running]), 2)
+        XCTAssertEqual(DashboardRules.workingCount([.waiting, .sleeping]), 0)
+    }
+}

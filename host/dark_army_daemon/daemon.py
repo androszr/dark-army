@@ -3,6 +3,7 @@ the panel."""
 
 import asyncio
 import base64
+import datetime
 import functools
 import hashlib
 import hmac
@@ -69,6 +70,8 @@ from . import live_activity
 from . import mission
 from . import origin
 from . import power_source
+from . import machine_vitals
+from . import spend_today
 from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
@@ -78,6 +81,7 @@ from . import review_run
 from . import terminal_app
 from . import run_health
 from . import samples
+from . import scratch_sweep
 from . import session_registry
 from . import areas
 from . import identity
@@ -1229,6 +1233,22 @@ MULTI_SELECT_SUBMIT_KEYS = ("\x1b[A", "\x1b[6~", "\x1b[6~", "\x1b[B", "\r")
 GROK_END_REASONS = frozenset({"ended", "stopped", "cleared", "closed",
                               "no process"})
 
+# The removal reasons after which a session's scratch folder may be cleared
+# (`scratch_sweep.py`; `docs/session-state-contract.md`, *A finished session's
+# scratch folder*). The precedent is GROK_END_REASONS: a reason that means the
+# session is gone. Left out on purpose: "evicted" is wall-clock staleness — a
+# session quiet inside a five-minute build reaches it with its DerivedData
+# still being written; "cleared" is `/clear`, after which the same process
+# carries on (its folder waits for the idle sweep, or for a later real end);
+# "unenrolled" and "" are bookkeeping, not an end.
+SCRATCH_END_REASONS = frozenset({"ended", "stopped", "closed", "no process",
+                                 TERMINAL_CLOSED_REASON})
+
+#: Seconds between two passes of the scratch sweep. A timer, not a push: the
+#: moment a session is forgotten is not the moment its folder is free, and
+#: "untouched for 12 hours" has no event at all.
+SCRATCH_SWEEP_SECONDS = 300
+
 # Leader connect is a loop-owned watch, not a hook side-effect. Seconds,
 # not events — a failed connect backs off inside LeaderClient.
 LEADER_WATCH_SECONDS = 2.0
@@ -1933,6 +1953,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # Ground truth from `claude agents --json`, keyed by session id. Additive:
         # it enriches and extends what the hooks tell us, and never evicts.
         self._agent_records: dict[str, agents_poll.AgentRecord] = {}
+        # The scratch folders of sessions that really ended, cleared on a slow
+        # timer by a dedicated worker (`_scratch_sweeper`). Inert under pytest:
+        # `default_roots()` is None there, so no test reaches the real folders.
+        self._scratch = scratch_sweep.ScratchSweeper(
+            scratch_sweep.default_roots(), owner_alive=_still_our_process)
+        self._scratch_executor = None
+        self._scratch_task: Optional[asyncio.Task] = None
         # Live Grok sessions from ~/.grok/active_sessions.json. Same role as
         # _agent_records, without forking a CLI — the file is the roster.
         self._grok_records: dict[str, grok_roster.GrokRecord] = {}
@@ -2188,6 +2215,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._inbox_acks.load()
         # (session_id, opening request) the shop has just decided to name.
         self._title_queue: list[tuple[str, str]] = []
+        #: Sessions whose title is asked for in `mission.TITLE_WORDS` words
+        #: rather than six (Mission Control's rows). Drained by `_make_title`.
+        self._short_title_sids: set[str] = set()
         self._title_task = None
         # How important a new card is (card_priority.py). The filer's sibling
         # in every respect — one attempt per card ever, a queue filled on the
@@ -6876,6 +6906,34 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return False
         return now_mono - parked_at <= subagent_watch.STALE_SECONDS
 
+    @staticmethod
+    def _in_tool_call(state: dict) -> bool:
+        """A session whose transcript holds a tool call still waiting on its
+        result is at work, not gone (`background_watch.open_tool_call`).
+
+        Claude Code sends nothing while a foreground command runs, and a
+        `Bash` may run ten minutes before the harness moves it to the
+        background: the 300-second evictor forgot a Review & merge run
+        mid-`pytest` and the row read as finished (6 Dec 2026). Asked only
+        of a session already past the timeout, so one transcript tail per
+        candidate. Bounded by `background_watch.PARK_MAX_SECONDS` from the
+        call's own timestamp; a dead process is still caught by the
+        liveness check, which this does not consult.
+        """
+        if not isinstance(state, dict) or state.get("state") not in (
+                "working", "thinking"):
+            return False
+        path = str(state.get("transcript_path") or "")
+        if not path:
+            return False
+        try:
+            at = background_watch.open_tool_call(path)
+        except Exception:  # pragma: no cover - a reader must never raise here
+            logger.debug("open_tool_call failed", exc_info=True)
+            return False
+        return at is not None \
+            and time.time() - at <= background_watch.PARK_MAX_SECONDS
+
     def _evict_stale_sessions(self) -> None:
         """Forget every session that has said nothing for longer than the
         staleness timeout, unless its silence is expected.
@@ -6887,7 +6945,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         (`_waiting_on_human`, the same waiting bucket `categorize()` fills: a
         card, or `waiting` / `error`; `confused` only beside a card), since nobody at the desk
         means no events and a dead process is still caught by the liveness
-        check; and one parked on an async child (`_parked_on_async_child`).
+        check; one parked on an async child (`_parked_on_async_child`); and
+        one with a tool call still running (`_in_tool_call`).
         """
         now_mono = time.monotonic()
         limit = self._session_staleness_timeout
@@ -6896,7 +6955,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             quiet_for = now_mono - entry.get("last_event_monotonic", now_mono)
             return (quiet_for > limit
                     and not self._waiting_on_human(sid, entry)
-                    and not self._parked_on_async_child(entry, now_mono))
+                    and not self._parked_on_async_child(entry, now_mono)
+                    and not self._in_tool_call(entry))
 
         doomed = [sid for sid, entry in self._session_states.items() if expired(sid, entry)]
         for sid in doomed:
@@ -9407,6 +9467,95 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         executor rebinds, `{"available": False}` before the first read."""
         return dict(self.__dict__.get("_power") or power_source.unavailable())
 
+    def _vitals_refresh(self) -> dict:
+        """CPU, memory and the internet round trip, re-read at most once
+        per `machine_vitals.VITALS_INTERVAL`. Executor-only:
+        `machine_vitals.read()` spawns `ping`.
+
+        `_power_source_snapshot`'s shape: the memo is rebound, never
+        mutated; both clocks age it; a raising read keeps the last one."""
+        cache = self.__dict__.setdefault("_vitals",
+                                         machine_vitals.unavailable())
+        at = self.__dict__.setdefault("_vitals_at", None)
+        wall_at = self.__dict__.setdefault("_vitals_wall", None)
+        now = time.monotonic()
+        wall = time.time()
+        interval = machine_vitals.VITALS_INTERVAL
+        if (at is not None and wall_at is not None
+                and now - at < interval and 0 <= wall - wall_at < interval):
+            return cache
+        try:
+            reading = machine_vitals.read(first=at is None)
+        except Exception:
+            logger.debug("vitals read failed", exc_info=True)
+            return cache
+        self._vitals = dict(reading)
+        self._vitals_at = now
+        self._vitals_wall = wall
+        # One sample per read into the hour the dashboard charts, with the
+        # battery from the power memo this same hop just refreshed. Made on
+        # first use through `__dict__`, so a bare test object has one too.
+        self.__dict__.setdefault(
+            "_vitals_history", machine_vitals.VitalsHistory()).append(
+            machine_vitals.history_sample(
+                reading, self.__dict__.get("_power"), wall))
+        return self._vitals
+
+    def vitals_snapshot(self) -> dict:
+        """The `vitals` section of `/api/state`: `cpu_pct`, `ram_pct`,
+        `ping_ms`, `online`. On the loop; a copy of the executor's memo,
+        `{"available": False}` before the first read."""
+        return dict(self.__dict__.get("_vitals")
+                    or machine_vitals.unavailable())
+
+    def vitals_history_snapshot(self) -> dict:
+        """The loopback-only `GET /api/vitals-history` body: the last hour
+        of readings, oldest first (`machine_vitals.VitalsHistory`); an
+        empty hour before the first read. Never persisted."""
+        ring = self.__dict__.get("_vitals_history")
+        if ring is None:
+            return machine_vitals.VitalsHistory().snapshot()
+        return ring.snapshot()
+
+    def _spend_refresh(self) -> dict:
+        """Today's spend at API prices, re-composed at most once per
+        `spend_today.SPEND_MEMO_SECONDS`. Executor-only:
+        `daily_report` scans `history.db`.
+
+        `_vitals_refresh`'s shape: the memo is rebound, never mutated; a
+        raising report keeps the last section; no store yet is
+        `{"available": False}`."""
+        store = self.__dict__.get("_history")
+        if store is None:
+            self._spend = spend_today.unavailable()
+            return self._spend
+        cache = self.__dict__.get("_spend")
+        at = self.__dict__.get("_spend_at")
+        now = time.monotonic()
+        today = datetime.date.today()
+        if (cache is not None and cache.get("available") and at is not None
+                and 0 <= now - at < spend_today.SPEND_MEMO_SECONDS
+                and self.__dict__.get("_spend_day") == today):
+            return cache
+        try:
+            # One day past the window, so the oldest day is whole whatever
+            # the hour; `compose` keeps only the days it names.
+            daily = store.daily_report(spend_today.SPEND_DAYS + 1)
+        except Exception:
+            logger.debug("spend report failed", exc_info=True)
+            return cache if cache is not None else spend_today.unavailable()
+        self._spend = spend_today.compose(daily, today)
+        self._spend_at = now
+        self._spend_day = today
+        return self._spend
+
+    def spend_snapshot(self) -> dict:
+        """The `spend` section of `/api/state` (Mac panel only). On the
+        loop; a copy of the executor's memo, `{"available": False}` before
+        the store is ready or the first composition."""
+        return dict(self.__dict__.get("_spend")
+                    or spend_today.unavailable())
+
     def _registry_cached(self) -> dict:
         """`session_registry.read_registry()`, reused for up to
         `FULL_PUSH_INTERVAL_SECONDS`. Executor only (`_enrich_agent_stubs`);
@@ -9551,18 +9700,17 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         for stub, transcript, stats in parsed:
             sid = stub["session_id"]
             reg = registry.get(sid)
-            # Mission Control is always called Mission Control. It is one
-            # standing chat, so a title drawn from its latest question (or
-            # from the first message after a `/clear`) would rename it every
-            # few turns and hide it among the fleet. The origin stamp — live
-            # state first, then the tombstone's copy — is the same test the
-            # origin line below uses, and it also spares the title helper a
-            # call it would only have thrown away.
+            # Mission Control names itself by what it is on: `[MC]: ` and
+            # at most five words, drawn from the first thing a person asked
+            # since spawn or the last `/clear`, and `Mission Control - Ready`
+            # until then (`mission.row_name`). The origin stamp — live state
+            # first, then the tombstone's copy — is the same test the origin
+            # line below uses.
             origin_raw = _origin_raw(
                 (self._session_states.get(sid) or {}).get("origin")
                 or stub.get("origin") or "", stub, own_root)
             if origin.parse(origin_raw).get("by") == "mission":
-                name = mission.NAME
+                name = self._mission_row_name(sid, stub, transcript)
             else:
                 name = self._session_name(sid, stub, transcript, reg)
             entry = {k: v for k, v in stub.items()
@@ -10235,6 +10383,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # here so the one executor hop per push refreshes it.
         self._power_source_snapshot()
         self._decide_battery_buzz()
+        # CPU, memory and the internet round trip, on the same hop and
+        # the same side-effect shape (`vitals_snapshot`).
+        self._vitals_refresh()
+        # Today's spend at API prices, memoised (`spend_snapshot`).
+        self._spend_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:
@@ -10370,6 +10523,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                     self._compact_queue.append((sid, pid, provider))
         policy.forget(live)
 
+    def _mission_row_name(self, sid: str, stub: dict, transcript) -> str:
+        """Mission Control's row name (`mission.row_name`). The request is the
+        first turn a person typed — the spawn's `OPENING_PROMPT` is skipped —
+        and it is queued for a five-word title once, like any session's."""
+        request = ""
+        if transcript:
+            try:
+                request = first_user_prompt(
+                    transcript, skip_prefixes=(mission.OPENING_PROMPT,))
+            except Exception:                       # a transcript we cannot read
+                request = ""
+        if request:
+            self._short_title_sids.add(sid)
+            self._consider_title(sid, transcript, stub, request=request)
+        return mission.row_name(request, self._titles_shop.title_for(sid))
+
     def _consider_title(self, sid: str, transcript: str, stub: dict,
                         request: str = "") -> None:
         """Queue a session for naming, at most once, from the snapshot thread.
@@ -10427,6 +10596,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         A daemon that cannot find the CLI would otherwise fork one per session
         per snapshot, forever, to be told the same thing.
         """
+        words = mission.TITLE_WORDS if sid in self._short_title_sids else 0
+        self._short_title_sids.discard(sid)
         claude_bin = agents_poll.find_claude_binary()
         if not claude_bin:
             self._titles_shop.note_failed(sid)
@@ -10434,7 +10605,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
-                *session_title.argv(claude_bin, request),
+                *session_title.argv(claude_bin, request, words),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
                 # The state dir rather than the session's own directory: cwd is
@@ -13603,6 +13774,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._refinement_receipts.pop(sid, None)
         self._grok_origin_probed.pop(sid, None)
         state = self._session_states.pop(sid, None)
+        # One in-memory append, no I/O: the scratch sweep looks later.
+        if getattr(self, "_scratch", None) is not None:
+            self._note_scratch_end(sid, state, reason)
         is_grok = (state is not None and state.get("provider") == "grok") or sid in self._grok_records
         if is_grok and reason in GROK_END_REASONS:
             self._grok_ended.add(sid)
@@ -13655,6 +13829,61 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         store = getattr(self, "_inbox_acks", None)
         if store is not None:
             store.forget_session(sid)
+
+    def _note_scratch_end(self, sid: str, state, reason: str) -> None:
+        """Queue a session that really ended for the scratch sweep. A no-op
+        unless `reason` means gone (`SCRATCH_END_REASONS`) and there was hook
+        state to read the pid and transcript from. Constant time: this runs
+        inside `_forget_session`, which tight loops call."""
+        if reason not in SCRATCH_END_REASONS or not isinstance(state, dict):
+            return
+        self._scratch.note_ended(sid, state.get("pid"),
+                                 state.get("provider") or "",
+                                 state.get("transcript_path") or "", reason)
+
+    def _scratch_live_ids(self) -> frozenset:
+        """Every session id Dark Army holds as live, read on the loop."""
+        return frozenset(self._session_states) | frozenset(self._agent_records)
+
+    async def _scratch_live_ids_async(self) -> frozenset:
+        return self._scratch_live_ids()
+
+    def _scratch_pool(self):
+        """The scratch sweep's own one-worker executor, made on first use:
+        a multi-gigabyte delete must never sit on the shared default pool."""
+        if self._scratch_executor is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self._scratch_executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="scratch")
+        return self._scratch_executor
+
+    async def _scratch_sweeper(self) -> None:
+        """Every `SCRATCH_SWEEP_SECONDS`, one pass of the scratch sweep on its
+        worker. The worker re-asks the live ids from the loop before each
+        deletion (blocking itself, never the loop); a timeout or any failure
+        there means "do not delete". A failed pass is logged and the next one
+        still comes, as `_sweep_forever` promises its sweeps."""
+        loop = asyncio.get_running_loop()
+
+        def live_ids() -> frozenset:
+            future = asyncio.run_coroutine_threadsafe(
+                self._scratch_live_ids_async(), loop)
+            try:
+                return future.result(timeout=5)
+            except BaseException:
+                future.cancel()
+                raise
+
+        while self._running:
+            await asyncio.sleep(SCRATCH_SWEEP_SECONDS)
+            if not self._scratch.active:
+                continue
+            try:
+                await loop.run_in_executor(
+                    self._scratch_pool(), self._scratch.run_pass, live_ids)
+            except Exception:
+                logger.warning("The scratch sweep failed; trying again next pass",
+                               exc_info=True)
 
     def _record_finished(self, sid: str, state: dict, reason: str) -> None:
         """Freeze what we know about a session that just stopped, so the panel can
@@ -14265,7 +14494,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
     #: The loops `run` starts, stopped in this order by `_shutdown`. A name
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
-                         "_prune_task", "_scan_task")
+                         "_prune_task", "_scan_task", "_scratch_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -14294,6 +14523,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                          exc_info=True)
         self._running = False
         self._shutdown_event.set()
+        # The scratch worker checks this between folders and between a
+        # folder's children, so a quit waits for one child's delete at most.
+        scratch = getattr(self, "_scratch", None)
+        if scratch is not None:
+            scratch.stop()
 
         relay_stops = []
         if self._relay_socket is not None:
@@ -14308,6 +14542,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
 
         for name in self._BACKGROUND_TASKS:
             await self._cancel_and_wait(getattr(self, name, None))
+        pool = getattr(self, "_scratch_executor", None)
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+            self._scratch_executor = None
         # A call_later handle rather than a task: cancelling is all it needs.
         armed = self.__dict__.get("_hysteresis_timer")
         if armed is not None:
@@ -14408,6 +14646,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._staleness_task = asyncio.create_task(self._staleness_checker())
         self._liveness_task = asyncio.create_task(self._liveness_checker())
         self._refresh_task = asyncio.create_task(self._snapshot_refresher())
+        self._scratch_task = asyncio.create_task(self._scratch_sweeper())
         self._agents_poller.start()
 
         # History is opened here, not in __init__: constructing a BobDaemon must

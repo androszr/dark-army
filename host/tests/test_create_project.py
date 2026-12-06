@@ -107,13 +107,21 @@ def test_make_folder_with_no_folder_says_so(tmp_path):
 
 
 @pytest.fixture
-def ledger(enforce_enrolment, monkeypatch):
+def ledger(enforce_enrolment, monkeypatch, tmp_path):
     """The real enrolment gate over conftest's private ledger, and a git
-    identity so the first commit can be made in the sandbox."""
+    identity and config of the test's own so the first commit can be made in
+    the sandbox. CI's runner has no git identity and enrolment checks
+    `git config` for one; this Mac's global and system config (signing,
+    `useConfigOnly`, templates) must not reach the run either."""
     for key, value in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@t"),
                        ("GIT_COMMITTER_NAME", "t"),
                        ("GIT_COMMITTER_EMAIL", "t@t")):
         monkeypatch.setenv(key, value)
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text("[user]\n\tname = Dark Army Test\n"
+                         "\temail = test@example.invalid\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     return enforce_enrolment
 
 
@@ -153,12 +161,6 @@ class _PackOwner:
 async def test_mission_control_makes_an_enrolled_git_project(
         tmp_path, monkeypatch, ledger):
     daemon, store, base = _daemon(tmp_path, monkeypatch)
-    # CI's runner has no git identity, and enrolment checks `git config`
-    # for one before its first commit; this Mac has one. Give the run its own.
-    gitconfig = tmp_path / "gitconfig"
-    gitconfig.write_text("[user]\n\tname = Dark Army Test\n"
-                         "\temail = test@example.invalid\n")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
     owner = _PackOwner()
     daemon.add_observer(owner)
     try:

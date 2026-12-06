@@ -28,7 +28,6 @@ RECENTLY = PHONE / "RecentlyView.swift"
 REFRESH = PHONE / "BackgroundRefresh.swift"
 PUSH = PHONE / "Push.swift"
 WIDGET_DIR = ROOT / "ios" / "BobPhoneWidget"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 
 def _read(path: Path) -> str:
@@ -134,11 +133,3 @@ def test_the_view_routes_to_agents_and_cards():
     view = _read(RECENTLY)
     assert "sheets.show(.agent(agent, category))" in view
     assert "sheets.show(.card(card))" in view
-
-
-def test_the_file_is_in_all_four_project_slots():
-    pbx = _read(PBXPROJ)
-    lines = [l for l in pbx.splitlines() if "RecentlyView.swift" in l]
-    assert len(lines) == 4, lines
-    assert sum("PBXBuildFile" in l for l in lines) == 1
-    assert sum("PBXFileReference" in l for l in lines) == 1

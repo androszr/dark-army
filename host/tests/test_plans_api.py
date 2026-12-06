@@ -338,8 +338,6 @@ def test_neither_action_tuple_grew():
     for kind in ("plans", "plan"):
         assert kind not in ApiServer.LAN_ACTIONS
         assert kind not in ApiServer.REMOTE_ACTIONS
-    assert len(ApiServer.REMOTE_ACTIONS) <= len(ApiServer.LAN_ACTIONS)
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_every_board_shape_states_the_marker(setup):

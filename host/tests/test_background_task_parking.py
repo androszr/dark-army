@@ -17,6 +17,7 @@ task releases its session at the next card decision with no latch to expire.
 import asyncio
 import json
 import os
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -192,9 +193,25 @@ def test_a_fifo_at_that_name_cannot_hang_the_daemon(tmp_path):
     fifo = d / "bg1.output"
     os.mkfifo(fifo)
     tp = _transcript(tmp_path, _launch("bg1", str(fifo)), _stop())
-    started = time.monotonic()
-    assert background_watch.running_tasks(tp) == []
-    assert time.monotonic() - started < 2
+    done = threading.Event()
+    answer = []
+
+    def read():
+        answer.append(background_watch.running_tasks(tp))
+        done.set()
+
+    # On its own thread with an event, not a stopwatch: a read that blocks
+    # on the FIFO never returns, whatever the load.
+    threading.Thread(target=read, daemon=True).start()
+    finished = done.wait(30)
+    if not finished:
+        # Free the parked reader so the failure does not leak a thread.
+        try:
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass  # no reader waiting on it after all; nothing to free
+    assert finished, "reading the task list blocked on a FIFO"
+    assert answer == [[]]
 
 
 def test_a_missing_or_foreign_transcript_launches_nothing(tmp_path):
@@ -283,3 +300,136 @@ def test_a_parked_session_is_not_evicted_mid_task(tmp_path):
     asyncio.run(d._handle_message(_stop_hook("s")))
     d._evict_stale_sessions()
     assert "s" in d._session_states
+
+
+# --- 6 Dec 2026: the other two background sentences, and a call in flight ---
+#
+# A Review & merge run's `pytest` outlived the `Bash` timeout. For the five
+# minutes it ran in the foreground the session sent nothing, and the evictor
+# forgot it; when the harness moved it to the background the turn ended on
+# a sentence this reader did not know, and the Stop raised "Waiting for
+# input". Both made a running agent read as finished.
+
+def _moved(task_id, output, prefix="", stated=True, variant="timeout"):
+    if variant == "timeout":
+        text = (f"{prefix}Command did not complete within its 600s timeout "
+                f"and was moved to the background (ID: {task_id}). Output is "
+                f"being written to: {output}. You will be notified when it "
+                f"completes.")
+    else:
+        text = (f"Command was moved to the background (ID: {task_id}) so "
+                f"that a message that arrived while it was running can reach "
+                f"you; it was not interrupted. Output is being written to: "
+                f"{output}")
+    record = json.loads(_launch(task_id, output, content=text))
+    if stated:
+        record["toolUseResult"] = {"backgroundTaskId": task_id}
+    return json.dumps(record)
+
+
+def test_a_command_moved_to_the_background_on_its_timeout_is_running(tmp_path):
+    out = _output(tmp_path, "bg1")
+    tp = _transcript(tmp_path, _moved("bg1", out), _stop())
+    assert background_watch.running_tasks(tp) == ["bg1"]
+
+
+def test_a_command_moved_so_a_message_could_land_is_running(tmp_path):
+    out = _output(tmp_path, "bg1")
+    tp = _transcript(tmp_path, _moved("bg1", out, variant="message"), _stop())
+    assert background_watch.running_tasks(tp) == ["bg1"]
+
+
+def test_the_timeout_sentence_after_command_output_counts_when_stated(tmp_path):
+    out = _output(tmp_path, "bg1")
+    tp = _transcript(tmp_path, _moved("bg1", out, prefix="vite 8\nok\n"),
+                     _stop())
+    assert background_watch.running_tasks(tp) == ["bg1"]
+
+
+def test_a_printed_copy_of_the_sentence_announces_nothing(tmp_path):
+    """Mid-text and with no structured id behind it, the sentence is a
+    command's output quoting one — not the harness."""
+    out = _output(tmp_path, "bg1")
+    tp = _transcript(tmp_path, _moved("bg1", out, prefix="grep hit: ",
+                                      stated=False), _stop())
+    assert background_watch.launched(tp) == {}
+
+
+def test_a_timed_out_command_parks_the_stop(tmp_path):
+    out = _output(tmp_path, "bg1")
+    tp = _transcript(tmp_path, _moved("bg1", out), _stop())
+    d = _daemon()
+    d._session_states["s"] = _state(tp)
+    asyncio.run(d._handle_message(_stop_hook("s")))
+    assert "s" not in d._active_notifications
+    assert d._session_states["s"]["state"] == "working"
+
+
+def _call(tool_id="toolu_9", at=None, sidechain=False):
+    return json.dumps({
+        "type": "assistant", "timestamp": _iso(at or time.time()),
+        "isSidechain": sidechain,
+        "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": tool_id, "name": "Bash",
+             "input": {"command": "pytest -q"}}]}})
+
+
+def _result(tool_id="toolu_9"):
+    return json.dumps({
+        "type": "user", "timestamp": _iso(time.time()),
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tool_id, "content": "ok"}]}})
+
+
+def _prompt(text="go on"):
+    return json.dumps({"type": "user", "timestamp": _iso(time.time()),
+                       "message": {"role": "user", "content": text}})
+
+
+def test_an_unanswered_call_is_open(tmp_path):
+    at = time.time() - 400
+    tp = _transcript(tmp_path, _prompt(), _call(at=at))
+    assert abs(background_watch.open_tool_call(tp) - at) < 1
+
+
+def test_an_answered_call_is_not_open(tmp_path):
+    tp = _transcript(tmp_path, _prompt(), _call(), _result())
+    assert background_watch.open_tool_call(tp) is None
+
+
+def test_a_prompt_after_an_unanswered_call_abandons_it(tmp_path):
+    tp = _transcript(tmp_path, _call(), _prompt())
+    assert background_watch.open_tool_call(tp) is None
+
+
+def test_a_helpers_call_is_not_the_sessions(tmp_path):
+    tp = _transcript(tmp_path, _prompt(), _call(sidechain=True))
+    assert background_watch.open_tool_call(tp) is None
+
+
+def test_a_session_mid_command_is_not_evicted(tmp_path):
+    tp = _transcript(tmp_path, _prompt(), _call(at=time.time() - 400))
+    d = _daemon()
+    d._session_states["s"] = dict(
+        _state(tp), last_event_monotonic=time.monotonic() - 400)
+    d._evict_stale_sessions()
+    assert "s" in d._session_states
+
+
+def test_a_quiet_session_with_nothing_running_is_still_evicted(tmp_path):
+    tp = _transcript(tmp_path, _prompt(), _call(), _result())
+    d = _daemon()
+    d._session_states["s"] = dict(
+        _state(tp), last_event_monotonic=time.monotonic() - 400)
+    d._evict_stale_sessions()
+    assert "s" not in d._session_states
+
+
+def test_a_call_open_past_the_ceiling_no_longer_holds(tmp_path):
+    old = time.time() - background_watch.PARK_MAX_SECONDS - 60
+    tp = _transcript(tmp_path, _prompt(), _call(at=old))
+    d = _daemon()
+    d._session_states["s"] = dict(
+        _state(tp), last_event_monotonic=time.monotonic() - 400)
+    d._evict_stale_sessions()
+    assert "s" not in d._session_states

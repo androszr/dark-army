@@ -436,17 +436,41 @@ async def test_a_phone_resend_with_the_same_mark_types_once(world):
 
 
 @pytest.mark.asyncio
-async def test_a_resend_while_the_original_waits_joins_it(world):
+async def test_a_resend_while_the_original_waits_joins_it(world, monkeypatch):
     digest = steering.dedupe_digest("dev", "token-bbbbbbbb")
+    # The original is held mid-typing until the resend has joined it: the
+    # ordering is by events, never by a sleep that hopes it is in flight.
+    entered, release, two_waiting = (asyncio.Event(), asyncio.Event(),
+                                     asyncio.Event())
+
+    async def send(pid, tty, text, newline=True, **_kw):
+        entered.set()
+        await asyncio.wait_for(release.wait(), 30)
+        world.sent.append((pid, text, newline))
+        return world.result
+
+    monkeypatch.setattr(session_io, "send_text", send)
+    real_wait = world.d._steer_wait
+    waiters = []
+
+    async def counted(future):
+        waiters.append(future)
+        if len(waiters) == 2:
+            two_waiting.set()
+        return await real_wait(future)
+
+    monkeypatch.setattr(world.d, "_steer_wait", counted)
 
     async def press():
         with steering.calling(steering.Caller("phone", digest)):
             return await world.d.reply_to_session("s1", "once")
 
     a = asyncio.ensure_future(press())
-    await asyncio.sleep(0.02)
-    b = await press()
-    assert await a == b == (True, "")
+    await asyncio.wait_for(entered.wait(), 30)
+    b = asyncio.ensure_future(press())
+    await asyncio.wait_for(two_waiting.wait(), 30)
+    release.set()
+    assert await a == await b == (True, "")
     assert len(world.sent) == 1
 
 
@@ -494,17 +518,47 @@ async def test_the_grok_permission_key_rides_the_terminal_lane(world, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_shutdown_leaves_a_queued_row_on_disk(world):
+async def test_shutdown_leaves_a_queued_row_on_disk(world, monkeypatch):
     d = world.d
-    world.delay = 0.3
+    # The first is held mid-typing and the second is written down behind it
+    # before shutdown; the first then finishes inside the grace, so the one
+    # row left queued is the second's. Ordered by events, never by sleeps.
+    entered, release, queued = (asyncio.Event(), asyncio.Event(),
+                                asyncio.Event())
+
+    async def send(pid, tty, text, newline=True, **_kw):
+        entered.set()
+        await asyncio.wait_for(release.wait(), 30)
+        world.sent.append((pid, text, newline))
+        return world.result
+
+    monkeypatch.setattr(session_io, "send_text", send)
+    real_wait = d._steer_wait
+    waiters = []
+
+    async def counted(future):
+        # Each press waits only after its row is written down.
+        waiters.append(future)
+        if len(waiters) == 2:
+            queued.set()
+        return await real_wait(future)
+
+    monkeypatch.setattr(d, "_steer_wait", counted)
+    # A grace no load can outlast: `_stop_steering` reads it off `steering`
+    # at call time, and the stop returns as soon as the typing entry settles,
+    # so this costs nothing and leaves no wall-clock bound in the test.
+    monkeypatch.setattr(steering, "STEER_SHUTDOWN_GRACE_SECONDS", 30)
     first = asyncio.ensure_future(d.reply_to_session("s1", "one"))
-    await asyncio.sleep(0.02)
+    await asyncio.wait_for(entered.wait(), 30)
     second = asyncio.ensure_future(d.reply_to_session("s1", "two"))
-    await asyncio.sleep(0.02)
-    await d._stop_steering()
+    await asyncio.wait_for(queued.wait(), 30)
+    stop = asyncio.ensure_future(d._stop_steering())
+    await asyncio.sleep(0)          # the stop has dropped the queued entry
+    release.set()                   # the typing one finishes inside the grace
+    await asyncio.wait_for(stop, 30)
     await asyncio.gather(first, second, return_exceptions=True)
-    states = world.store.steer_counts()
-    assert states.get("queued", 0) >= 1
+    assert [t for _p, t, _n in world.sent] == ["\x15one"]
+    assert world.store.steer_counts() == {"typed": 1, "queued": 1}
 
 
 @pytest.mark.asyncio

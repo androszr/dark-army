@@ -14,12 +14,14 @@ phone's controls sit behind the Mac's markers and never in the poll
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.swift_source import (
+    block as _block, code as _code, read as _read, squashed as _squashed)
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -75,37 +77,6 @@ TABLE = (
 )
 
 
-def _read(path: Path) -> str:
-    assert path.is_file(), f"missing file: {path}"
-    text = path.read_text()
-    assert text.strip(), f"empty file: {path}"
-    return text
-
-
-def _block(text: str, start: str) -> str:
-    """The braces-balanced block that opens at the first `start`."""
-    assert start in text, f"missing block: {start!r}"
-    i = text.index(start)
-    depth = 0
-    for j in range(i, len(text)):
-        if text[j] == "{":
-            depth += 1
-        elif text[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return text[i : j + 1]
-    raise AssertionError(f"unbalanced block at {start!r}")
-
-
-def _code(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return "\n".join(line.split("//")[0] for line in text.splitlines())
-
-
-def _squashed(text: str) -> str:
-    return " ".join(_code(text).split())
-
-
 # --- the rule is pure and spelled the same on both sides ------------------------
 
 
@@ -142,13 +113,6 @@ def test_a_doctored_copy_is_noticed():
     doctored = panel.replace('"Merge"', '"Merge now"', 1)
     assert doctored != panel
     assert _squashed(doctored) != _squashed(panel)
-
-
-def test_the_phone_copy_is_in_the_project():
-    project = (ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
-    assert "path = CardMerge.swift;" in project  # the file reference
-    assert project.count("CardMerge.swift in Sources") == 2  # build file + phase
-    assert project.count("/* CardMerge.swift */,") == 1  # the group
 
 
 # --- the table, by running the rule -----------------------------------------------
