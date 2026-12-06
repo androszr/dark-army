@@ -417,6 +417,44 @@ def test_a_compaction_summary_is_a_note_not_the_persons_turn():
     assert turns[1].text == "carry on"
 
 
+def test_a_usage_limit_refusal_is_a_note_in_the_chat():
+    """6 Dec 2026: the plan's 5-hour limit refused Mission Control's turn and
+    only the terminal said so; the chat sat on the person's message. Claude
+    Code's synthetic limit line is one note, its words verbatim; any other
+    synthetic line stays out."""
+    prompt = {
+        "type": "user",
+        "timestamp": "2026-12-06T13:12:30Z",
+        "message": {"role": "user", "content": "introduce yourself"},
+    }
+    limit = {
+        "type": "assistant",
+        "timestamp": "2026-12-06T13:12:31Z",
+        "apiError": "usage_limit_reached",
+        "message": {"model": "<synthetic>", "role": "assistant", "content": [
+            {"type": "text",
+             "text": "You've hit your 5-hour limit · resets 2:20pm (Europe/Warsaw)"}]},
+    }
+    legacy = {
+        "type": "assistant",
+        "timestamp": "2026-11-15T10:34:50Z",
+        "message": {"model": "<synthetic>", "content": [
+            {"type": "text", "text": "You've hit your session limit · resets 1pm"}]},
+    }
+    other = {
+        "type": "assistant",
+        "timestamp": "2026-12-06T13:12:32Z",
+        "message": {"model": "<synthetic>", "content": [
+            {"type": "text", "text": "No response requested."}]},
+    }
+    turns = _fold(prompt, limit, legacy, other)
+    assert [t.kind for t in turns] == ["user", "note", "note"]
+    assert turns[1].text == "⚠ You've hit your 5-hour limit · resets 2:20pm (Europe/Warsaw)"
+    assert turns[2].text == "⚠ You've hit your session limit · resets 1pm"
+    wordless = dict(limit, message={"model": "<synthetic>", "content": []})
+    assert _fold(wordless)[0].text == "⚠ " + conversation.LIMIT_NOTE
+
+
 def test_the_phone_draws_a_typed_turn_through_the_markdown_renderer():
     view = CONV_VIEW.read_text()
     user = view[view.index('case "user":', view.index("private var rowBody")):
