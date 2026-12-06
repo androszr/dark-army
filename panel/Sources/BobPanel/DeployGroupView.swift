@@ -16,12 +16,14 @@ struct DeployGroupView: View {
     private var group: DeployGroup {
         var shown = feed.board.deploy
         shown.projects = shown.projects.filter { state.showsProject($0.project) }
+        shown.releases = shown.releases.filter { state.showsProject($0.project) }
         return shown
     }
     /// A card row's press: reveal that card on the board, when it is there.
     var onCard: (String) -> Void = { _ in }
 
     @State private var folded = false
+    @State private var showAllReleases = false
     @State private var armedRoot: String?
     /// The branch REVIEW & MERGE is armed on, `root\nbranch`.
     @State private var armedBranch: String?
@@ -34,13 +36,14 @@ struct DeployGroupView: View {
     @State private var openOther: Set<String> = []
 
     var body: some View {
-        if group.available && !group.projects.isEmpty {
+        if group.available && !(group.projects.isEmpty && group.releases.isEmpty) {
             VStack(alignment: .leading, spacing: 0) {
                 heading
                 if !folded {
                     ForEach(group.projects) { project in
                         projectBlock(project)
                     }
+                    releasesBlock
                 }
                 Rectangle().fill(Theme.hair).frame(height: 1)
             }
@@ -110,6 +113,51 @@ struct DeployGroupView: View {
         }
     }
 
+    /// Every finished deploy, newest first: its version, project, age and
+    /// the notes the run wrote. Five shown, the rest behind "show all".
+    @ViewBuilder
+    private var releasesBlock: some View {
+        if !group.releases.isEmpty {
+            let shown = showAllReleases ? group.releases
+                : Array(group.releases.prefix(DeployRules.releasesShown))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(DeployRules.releasesTitle.uppercased())
+                    .font(Theme.mono(10, weight: .semibold))
+                    .foregroundStyle(Theme.dim)
+                    .tracking(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(shown) { release in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(DeployRules.releaseLine(release,
+                                                     now: Date().timeIntervalSince1970))
+                            .font(Theme.mono(10, weight: .semibold))
+                            .foregroundStyle(Theme.phosphorBright)
+                        ForEach(Array(release.notes.enumerated()), id: \.offset) { _, note in
+                            Text("• " + note)
+                                .font(Theme.prose(10))
+                                .foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if group.releases.count > DeployRules.releasesShown {
+                    Button(showAllReleases ? "show fewer"
+                           : "show all \(group.releases.count)") {
+                        showAllReleases.toggle()
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.phosphor)
+                    .clickable()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     @ViewBuilder
     private func projectBlock(_ project: DeployProject) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -123,6 +171,15 @@ struct DeployGroupView: View {
                                      ? Theme.amber : Theme.faint)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                let version = DeployRules.versionLine(project)
+                if !version.isEmpty {
+                    Text(version)
+                        .font(Theme.mono(10, weight: .semibold))
+                        .foregroundStyle(Theme.phosphor)
+                        .padding(.horizontal, 4)
+                        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                        .lineLimit(1)
+                }
                 Spacer()
                 deployButton(project)
             }

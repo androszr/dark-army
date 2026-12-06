@@ -296,7 +296,8 @@ class ReviewVerbsMixin:
             if deploy is not None:
                 rec.update(mode=deploys.MODE,
                            remote=str(deploy.get("remote") or ""),
-                           visibility=str(deploy.get("visibility") or ""))
+                           visibility=str(deploy.get("visibility") or ""),
+                           release_version=str(deploy.get("version") or ""))
             elif merge is not None:
                 rec.update(mode=branch_merges.MODE,
                            branch=str(merge.get("branch") or ""),

@@ -124,7 +124,8 @@ TITLES = {'"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
           '"knowledge"', '"access log"', '"usage"', '"project"',
           '"scouting"', '"manual checks"', '"scout reports"', '"report"',
           '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
-          '"terminals"', '"files"', '"quick decisions"'}
+          '"terminals"', '"files"', '"quick decisions"',
+          '"needs you"'}
 
 #: Sheet subjects still appear in full in their content, with no bar title.
 SHEET_HEADERS = (

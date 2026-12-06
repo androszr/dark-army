@@ -152,6 +152,8 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # the machine's ~/.dark-army.
     monkeypatch.setattr(paths, "REVIEW_RUNS_PATH", tmp_path / "review-runs.json")
     monkeypatch.setattr(paths, "REVIEW_RUNS_DIR", tmp_path / "review-runs")
+    # Versioned deploys (releases.py): a finished deploy run records here.
+    monkeypatch.setattr(paths, "RELEASES_PATH", tmp_path / "releases.json")
 
 
 @pytest.fixture(autouse=True)

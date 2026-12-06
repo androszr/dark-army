@@ -11,8 +11,11 @@ import Foundation
 struct DeployGroup: Decodable, Equatable {
     var available = false
     var projects: [DeployProject] = []
+    /// Every finished deploy's version and its notes, newest first
+    /// (`releases.py`); empty from an older Mac.
+    var releases: [DeployRelease] = []
 
-    enum CodingKeys: String, CodingKey { case available, projects }
+    enum CodingKeys: String, CodingKey { case available, projects, releases }
 
     init(available: Bool = false, projects: [DeployProject] = []) {
         self.available = available
@@ -23,6 +26,7 @@ struct DeployGroup: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         available = c.value(.available, false)
         projects = c.value(.projects, [])
+        releases = c.value(.releases, [])
     }
 }
 
@@ -57,6 +61,9 @@ struct DeployProject: Decodable, Equatable, Identifiable {
     /// The finished run whose terminal is still open and so holds DEPLOY
     /// and REVIEW & MERGE off; empty when none does. Ending it frees both.
     var heldRun = ""
+    /// The version the next Deploy of this project will carry
+    /// (`releases.next_version`); empty from an older Mac.
+    var nextVersion = ""
 
     var id: String { root }
 
@@ -69,6 +76,7 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         case mergeReason = "merge_reason"
         case mergeRun = "merge_run"
         case heldRun = "held_run"
+        case nextVersion = "next_version"
     }
 
     init() {}
@@ -96,6 +104,7 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         mergeReason = c.value(.mergeReason, "")
         mergeRun = c.value(.mergeRun, DeployRun())
         heldRun = c.value(.heldRun, "")
+        nextVersion = c.value(.nextVersion, "")
     }
 }
 
@@ -168,9 +177,12 @@ struct DeployRun: Decodable, Equatable {
     var steps: [DeployStep] = []
     /// A merge run's branch; empty on a deploy run.
     var branch = ""
+    /// The version a deploy run releases; empty on a merge run or an
+    /// older Mac.
+    var version = ""
 
     enum CodingKeys: String, CodingKey {
-        case id, state, verdict, error, findings, steps, branch
+        case id, state, verdict, error, findings, steps, branch, version
     }
 
     init() {}
@@ -184,6 +196,39 @@ struct DeployRun: Decodable, Equatable {
         findings = c.value(.findings, 0)
         steps = c.value(.steps, [])
         branch = c.value(.branch, "")
+        version = c.value(.version, "")
+    }
+}
+
+/// One released version: the project, the version, when its push landed
+/// and the notes the deploy run wrote (`releases.py`).
+struct DeployRelease: Decodable, Equatable, Identifiable {
+    var project = ""
+    var root = ""
+    var version = ""
+    var at = 0.0
+    var notes: [String] = []
+
+    var id: String { root + "@" + version }
+
+    enum CodingKeys: String, CodingKey { case project, root, version, at, notes }
+
+    init(project: String = "", root: String = "", version: String = "",
+         at: Double = 0, notes: [String] = []) {
+        self.project = project
+        self.root = root
+        self.version = version
+        self.at = at
+        self.notes = notes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        project = c.value(.project, "")
+        root = c.value(.root, "")
+        version = c.value(.version, "")
+        at = c.value(.at, 0.0)
+        notes = c.value(.notes, [])
     }
 }
 
@@ -207,6 +252,43 @@ struct DeployStep: Decodable, Equatable, Identifiable {
 }
 
 enum DeployRules {
+    /// The releases section's heading.
+    static let releasesTitle = "Releases"
+
+    /// A version as drawn: `v0.4.0`; empty in, empty out.
+    static func versionTag(_ version: String) -> String {
+        version.isEmpty ? "" : "v" + version
+    }
+
+    /// The project row's version words: `next v0.4.0`, or the running
+    /// deploy's own `releasing v0.4.0`; empty with no version known.
+    static func versionLine(_ project: DeployProject) -> String {
+        if !project.run.version.isEmpty, !project.run.id.isEmpty {
+            return (project.run.state == "done" ? "released " : "releasing ")
+                + versionTag(project.run.version)
+        }
+        return project.nextVersion.isEmpty ? "" : "next " + versionTag(project.nextVersion)
+    }
+
+    /// One release's heading: `v0.4.0 · dark-army · 2h ago`.
+    static func releaseLine(_ r: DeployRelease, now: Double) -> String {
+        var parts = [versionTag(r.version)]
+        if !r.project.isEmpty { parts.append(r.project) }
+        if r.at > 0 { parts.append(ago(seconds: now - r.at)) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The newest releases shown before "show all".
+    static let releasesShown = 5
+
+    static func ago(seconds: Double) -> String {
+        let s = Int(max(0, seconds))
+        if s < 60 { return "just now" }
+        if s < 3600 { return "\(s / 60)m ago" }
+        if s < 86400 { return "\(s / 3600)h ago" }
+        return "\(s / 86400)d ago"
+    }
+
     /// How a run's line is coloured.
     enum Tone: Equatable { case working, good, bad, quiet }
 

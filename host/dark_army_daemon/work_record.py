@@ -182,6 +182,12 @@ def argv_ahead(root: str, upstream: str) -> list:
     return _git(root) + ["rev-list", "--count", f"{upstream}..HEAD"]
 
 
+def argv_version_tags(root: str) -> list:
+    """The project's `v<digit>…` tags, one per line — the base a versioned
+    deploy bumps from (`releases.next_version`)."""
+    return _git(root) + ["tag", "--list", "v[0-9]*"]
+
+
 def argv_status(root: str) -> list:
     """Every changed or untracked path, NUL-separated (`--porcelain -z`), for
     the review section's changed-file count."""

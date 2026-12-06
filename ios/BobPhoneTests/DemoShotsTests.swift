@@ -96,8 +96,9 @@ final class DemoShotsTests: XCTestCase {
         func wait(_ seconds: TimeInterval) {
             RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         }
-        // Past the Needs you decrypt, so the tabs draw settled.
+        // Past the Dashboard's decrypt, so the tabs draw settled.
         wait(DecryptMotion.screenDuration + DecryptMotion.finalHold + 0.6)
+        try write(window, to: out.appendingPathComponent("phone-dashboard.png"))
 
         func tab(_ destination: PhoneTab, named file: String) throws {
             PhoneRouter.shared.go(destination)

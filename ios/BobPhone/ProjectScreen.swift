@@ -136,7 +136,8 @@ struct ProjectScreen: View {
                     agent: row.agent, category: row.category,
                     cardLine: AgentDetailView.cardLine(
                         card: board.card(forSession: row.agent.sessionId),
-                        sessionId: row.agent.sessionId))
+                        sessionId: row.agent.sessionId),
+                    estimate: board.card(forSession: row.agent.sessionId)?.runEstimate)
             }
             .buttonStyle(.plain)
         }

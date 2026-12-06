@@ -31,6 +31,7 @@ from . import dispatch
 from . import enrollment
 from . import live_cards
 from . import paths
+from . import releases
 from . import review_run
 from . import work_record
 
@@ -102,6 +103,12 @@ class DeployVerbsMixin:
         **Blocking**; executor only. Never raises."""
         entry = self._deploy_push_reading_sync(canonical)
         try:
+            entry["next_version"] = self._release_next_sync(
+                canonical, bool(entry.get("cards")))
+        except Exception:
+            logger.debug("next version unavailable", exc_info=True)
+            entry["next_version"] = ""
+        try:
             entry.update(self._branch_reading_sync(
                 canonical, str(entry.get("branch") or "")))
         except Exception:
@@ -110,6 +117,75 @@ class DeployVerbsMixin:
                          merge_offered=False,
                          merge_reason=branch_merges.NO_TRUNK_REFUSAL)
         return entry
+
+    # --- versioned deploys (releases.py) ---------------------------------------
+
+    def _release_state(self) -> dict:
+        state = getattr(self, "_releases", None)
+        if not isinstance(state, dict):
+            state = releases.load(paths.RELEASES_PATH)
+            self._releases = state
+        return state
+
+    def _release_next_sync(self, canonical: str, has_cards: bool) -> str:
+        """The version the next deploy of `canonical` will carry: the last
+        recorded release and the project's own `vX.Y.Z` tags, bumped
+        (`releases.next_version`). **Blocking**; executor only."""
+        ok, out, _why = self._git_blocking(
+            work_record.argv_version_tags(canonical), canonical, truncate=True)
+        tags = out.decode("utf-8", "replace").split() if ok else []
+        return releases.next_version(
+            releases.last_version(self._release_state(), canonical),
+            tags, has_cards=has_cards)
+
+    def _release_note(self, runs: dict) -> bool:
+        """Record every deploy run whose push read done as a release, with
+        the notes it wrote to its run folder. **Executor only**; never
+        raises; never twice for one run."""
+        try:
+            found = [r for r in (runs or {}).values() if releases.released(r)]
+            if not found:
+                return False
+            changed = False
+            lock = self._deploy_lock_get()
+            with lock:
+                state = self._release_state()
+                for run in found:
+                    rid = str(run.get("id") or "")
+                    if releases.has_run(state, rid):
+                        continue
+                    notes = []
+                    folder = paths.REVIEW_RUNS_DIR / rid
+                    try:
+                        with open(folder / releases.NOTES_NAME, "r",
+                                  encoding="utf-8", errors="replace") as fh:
+                            notes = releases.parse_notes(fh.read(64 * 1024))
+                    except OSError:
+                        notes = []
+                    state, added = releases.record(
+                        state, root=dispatch.normalise_root(
+                            str(run.get("root") or "")),
+                        project=str(run.get("project") or ""),
+                        version=str(run.get("release_version") or ""),
+                        run_id=rid, notes=notes,
+                        at=float(run.get("finished_at") or 0.0) or None)
+                    changed |= added
+                if not changed:
+                    return False
+                self._releases = state
+            paths.atomic_write_json(paths.RELEASES_PATH, state)
+            return True
+        except Exception:
+            logger.warning("release note failed", exc_info=True)
+            return False
+
+    def releases_snapshot(self) -> dict:
+        """The board snapshot's `releases` key (`releases.section`)."""
+        try:
+            return releases.section(self._release_state())
+        except Exception:
+            logger.warning("releases snapshot failed", exc_info=True)
+            return {"available": True, "releases": []}
 
     def _branch_reading_sync(self, canonical: str, current: str) -> dict:
         """The project's local branches not yet in the trunk that no card on
@@ -401,6 +477,9 @@ class DeployVerbsMixin:
                 # Listed for its branches only: nothing to deploy is not news.
                 entry["reason"] = ""
             entry["run"] = deploys.run_line(run) if (live or recent) else {}
+            if entry["run"]:
+                entry["run"]["version"] = str(run.get("release_version") or "")
+            entry.setdefault("next_version", "")
             entry["merge_run"] = (branch_merges.run_line(mrun)
                                   if (mlive or mrecent) else {})
             if live or mlive:
@@ -423,6 +502,7 @@ class DeployVerbsMixin:
         projects = projects[:deploys.MAX_PROJECTS]
         section = {"available": True, "projects": projects}
         live_changed = self._live_note(fresh)
+        live_changed |= self._release_note(runs)
         with lock:
             changed = section != getattr(self, "_deploy_section", None)
             self._deploy_section = section
@@ -552,8 +632,11 @@ class DeployVerbsMixin:
         credential: every URL went through `deploys.redact_url`."""
         section = getattr(self, "_deploy_section", None)
         if not isinstance(section, dict):
-            return {"available": True, "projects": []}
-        return section
+            section = {"available": True, "projects": []}
+        # Versioned deploys ride the same key (docs/deploy.md, *Versions*):
+        # every finished deploy's version and notes, newest first.
+        return dict(section,
+                    releases=self.releases_snapshot().get("releases") or [])
 
     # --- the verbs -------------------------------------------------------------
 
@@ -572,13 +655,24 @@ class DeployVerbsMixin:
             None, self._deploy_reading_sync, canonical)
         if not reading.get("offered"):
             return False, reading.get("reason") or deploys.NOTHING_REFUSAL
+        steps = deploys.steps_for(remote=reading["remote"],
+                                  branch=reading["branch"],
+                                  vis=reading["visibility"],
+                                  tracked=bool(reading.get("tracked")))
+        # Every deploy is a numbered release (`releases.py`): the version is
+        # decided here, its notes written by the run ahead of the security
+        # check, so the check reads them and the commit carries them.
+        version = str(reading.get("next_version") or "")
+        if releases.parse_version(version) is not None:
+            day = time.strftime("%Y-%m-%d", time.localtime())
+            steps = [releases.step(version, day)] + steps
+        else:
+            version = ""
         plan = {
-            "steps": deploys.steps_for(remote=reading["remote"],
-                                       branch=reading["branch"],
-                                       vis=reading["visibility"],
-                                       tracked=bool(reading.get("tracked"))),
+            "steps": steps,
             "remote": reading["remote"],
             "visibility": reading["visibility"],
+            "version": version,
         }
         ok, detail = await self.start_review(canonical, DEPLOY_TOOL, [],
                                              deploy=plan)

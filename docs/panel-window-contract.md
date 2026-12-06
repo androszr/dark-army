@@ -695,3 +695,69 @@ and an average line, a bottom panel of a tapped day's cards (drawn in the view
 — `.sheet(` is capped at two in `test_phone_sheets.py`) and the costliest
 cards; its payload is sealed and carries no card title, so a card is named by
 its id.
+
+## The dashboard is live and follows the project rail
+
+`plans/2026-12-06-dashboard-live-control.md`, Phase 1. The dashboard
+(`DashboardView.swift`, `DashboardRules` in `DashboardModels.swift`) is a
+page to keep open: it shows the rail's project choice and keeps time.
+
+**The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
+hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
+call site keeps its pinned spelling. There is no scope control and no
+persisted key of the dashboard's own: the choice survives a relaunch because
+it is the rail's (`board_projects`). `DashboardRules.inScope` is the board's
+sentence — nothing chosen shows everything, so a nameless row shows only
+under All — and `scoped` filters Needs you, the live fleet and the cards,
+order kept. `PanelView`'s `inbox` and `liveRows` stay whole: the bar's count,
+the attention dwell and the rail read them, so the dashboard filters its own
+copy and never the source. The top bar's prompt names the scope as on the
+board, `~/dashboard/` + `ProjectScopeLabel`.
+
+**What stays fleet-wide, and says so.** The machine charts, the limits, the
+spend tile, Mission Control and the live pulse have no project on the wire
+(spend is priced store-wide, limits are per account). While a scope narrows
+the page (`DashboardRules.scopeLabel` is not "All projects") each carries
+the small words "all projects", and the pulse reads `live · N working across
+all projects`. The working tile counts the scoped rows; its helpers half is
+dropped (`workingLine(helpers: nil, …)`) because helpers carry no project.
+
+**The scoped pipeline counts the cards the panel holds.** Under All the
+pipeline is unchanged (`counts` / `open_counts`, "+N in closed projects").
+Under a scope it is `DashboardRules.scopedCounts` over `snapshot.board.cards`
+by the daemon's own column, Live cards taken off Done by id (`live.off_done`),
+Deploy and Live filtered by project. The stream asks for `done=review`, so a
+scoped Done means *awaiting review*, not every Done card; `counts` have no
+project dimension and are never summed.
+
+**Nothing waiting is hidden silently.** When the scope leaves Needs you
+entries out, Decide now ends with `DashboardRules.elsewhere` ("2 more waiting
+in other projects"), a press opening Inbox; an empty scoped list says
+"Nothing is waiting on you here." The needs-you tile counts the scope but
+stays amber while anything waits anywhere, and the bar's count stays
+fleet-wide.
+
+**The clock is a leaf.** Each wait (Decide now, from `InboxItem.since`; undated
+draws nothing), each running age (the fleet, from `Agent.startedAt`; undated
+draws the table's dash) and the headline's `DashboardRules.lastChange` stamp
+("last change 14:03:07 · 12s ago", `en_US_POSIX`, local time, from
+`Snapshot.generatedAt`, drawn only while connected) is one `Text` inside its
+own `TimelineView(Clocks.SecondHand())`, drawn only while `client.visible` —
+`TimelineView` keeps firing behind a hidden window — and a single `Date()`
+reading otherwise. Never a `ForEach`, a panel or `body`
+(`plans/2026-12-05-panel-redraw-speed.md`). Worded *last change*, never
+*updated*: a quiet fleet sends no frame.
+
+**Long lists open in place.** Decide now caps at 8 rows and the fleet at 10
+(`DashboardRules.shown`); the foot line is "show all N", then "show fewer".
+
+**Every press leaves a way back.** A press on the dashboard (a tile, a row,
+Mission Control, a pipeline box, a jump, the elsewhere line) sets
+`PanelView.backToDashboard`, the board and Inbox included, and the top bar
+draws a ‹ at its leading edge, after the traffic lights and before the mask,
+"Back to dashboard" on hover and to VoiceOver
+(`BrandBarRules.showsBackToDashboard`: came from the dashboard and the
+dashboard is not up). Its press is `returnToDashboard()`, the same path as
+Escape and each view's ‹ Dashboard. Any bar press ends the way back, and so
+does the board coming back by its own route — except the pane change the
+press itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).

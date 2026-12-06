@@ -72,9 +72,11 @@ struct RelaySheetView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { onClose() }
+                    .clickable()
                     .keyboardShortcut(.cancelAction)
                     .font(Theme.mono(12))
                 Button(saving ? "Saving…" : "Save") { save() }
+                    .clickable()
                     .keyboardShortcut(.defaultAction)
                     .font(Theme.mono(12))
                     .disabled(saving)

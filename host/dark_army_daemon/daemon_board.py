@@ -58,6 +58,7 @@ from . import new_project
 from . import origin
 from . import paths
 from . import plan_index
+from . import run_estimate
 from . import run_figures as run_figures_mod
 from . import run_health
 from . import scout_index
@@ -858,6 +859,10 @@ class BoardVerbsMixin:
             figure_parts = self._board.run_figures()
             ctx_by_session = self._live_ctx_by_session(
                 self._agents_snapshot_cache or {})
+            # The finished cards a running card's progress ring is judged
+            # against, with their working seconds off the same ledger read —
+            # one pool per frame (`run_estimate.py`).
+            estimate_pool = self._estimate_pool(figure_parts)
             # One read of the two run-health ledgers (attempts, returns)
             # and one memoised load of the frozen readings per frame, on
             # `run_heads`' argument: per card it would be thirty reads that
@@ -886,7 +891,8 @@ class BoardVerbsMixin:
                 run_figures=figure_parts, ctx_by_session=ctx_by_session,
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
-                batch_sizes=batch_sizes, dep_running_ids=dep_running)
+                batch_sizes=batch_sizes, dep_running_ids=dep_running,
+                estimate_pool=estimate_pool)
                 for c in cards]
             for card in cards:
                 card["thread_count"] = int(
@@ -1365,7 +1371,8 @@ class BoardVerbsMixin:
                                     dependents: Optional[dict] = None,
                                     batch_sizes: Optional[dict] = None,
                                     dep_running_ids=_RUNNING_FROM_FRAME,
-                                    worktree_cards=None
+                                    worktree_cards=None,
+                                    estimate_pool=None
                                     ) -> dict:
         """Derived fields the board draws: nickname, closer, queue words.
 
@@ -1530,6 +1537,21 @@ class BoardVerbsMixin:
                 ticking=bool(parts.get("ticking")),
                 ctx=ctx,
                 attempts=int(parts.get("attempts") or 0))
+            # How far along the run probably is, judged against similar
+            # finished cards (`run_estimate.py`). **Absent** unless the card
+            # is In progress with a live link and some working time, and
+            # absent where too little history resembles it — no ring is
+            # better than a ring drawn from one earlier run. Read off the
+            # minute-floored figure above, so it moves no more often than the
+            # working-minute line already buys a frame.
+            if (estimate_pool and str(out.get("column_name") or "") == "in_progress"
+                    and str(out.get("link_state") or "") == "live"
+                    and out["run_figures"].get("active_seconds") is not None):
+                est = run_estimate.estimate(
+                    out, self._plan_bytes(out.get("plan_path")),
+                    out["run_figures"]["active_seconds"], estimate_pool)
+                if est is not None:
+                    out["run_estimate"] = est
         # Who was on each observed stage. **Absent where there is none**, on
         # `work_record`'s own rule one line up: a card nobody has worked and a
         # card whose crew is empty must not become the same fact on the wire.
@@ -8314,6 +8336,51 @@ class BoardVerbsMixin:
         except Exception:
             logger.debug("run-figures drift check failed", exc_info=True)
             return False
+
+    def _estimate_pool(self, figure_parts: dict) -> list:
+        """`(card_row, plan_bytes, seconds)` per finished card with working
+        time — the benchmark `run_estimate` compares a running card against.
+
+        Built per frame from `BoardStore.benchmark_cards` (memoised on the
+        store's change counter) and the frame's own `run_figures` parts, so
+        working time is counted once. Every card that reaches Done is in the
+        next frame's pool: the benchmark grows as the work does. A failure
+        logs at debug and returns `[]` — no ring, never a lost frame.
+        """
+        try:
+            if self._board is None:
+                return []
+            pool = []
+            for row in self._board.benchmark_cards():
+                parts = (figure_parts or {}).get(str(row.get("id") or ""))
+                if not isinstance(parts, dict) or parts.get("seconds") is None:
+                    continue
+                pool.append((row, self._plan_bytes(row.get("plan_path")),
+                             parts.get("seconds")))
+            return pool
+        except Exception:
+            logger.debug("benchmark pool unavailable", exc_info=True)
+            return []
+
+    def _plan_bytes(self, plan_path) -> Optional[int]:
+        """A plan file's length in bytes, memoised by path and mtime — the
+        estimate's proxy for how big a piece of work is. None for no plan or
+        an unreadable one."""
+        path = str(plan_path or "").strip()
+        if not path:
+            return None
+        cache = self.__dict__.setdefault("_plan_bytes_cache", {})
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        hit = cache.get(path)
+        if hit is not None and hit[0] == st.st_mtime:
+            return hit[1]
+        if len(cache) > 2000:
+            cache.clear()
+        cache[path] = (st.st_mtime, int(st.st_size))
+        return int(st.st_size)
 
     @staticmethod
     def _live_ctx_by_session(snapshot: dict) -> dict:

@@ -112,7 +112,7 @@ def test_the_menu_tab_replaces_usage_and_comm():
 
 
 def test_old_names_are_read_through_the_stored_initialiser():
-    assert "PhoneTab(stored: d.tab) ?? .needs" in _read(OUTBOX)
+    assert "PhoneTab(stored: d.tab) ?? .dashboard" in _read(OUTBOX)
     router = _read(ROUTER)
     assert 'PhoneTab(stored: url.host ?? "")' in router
     assert 'pendingSection = MenuSection(rawValue: url.host ?? "")' in router
@@ -138,7 +138,8 @@ check(MenuSection(rawValue: "comm") == nil, "no comm section")
 check(PhoneTab(stored: "scouting") == .menu, "scouting")
 check(PhoneTab(stored: "menu") == .menu, "menu")
 check(PhoneTab(stored: "board") == .board, "board")
-check(PhoneTab(stored: "needs") == .needs, "needs")
+check(PhoneTab(stored: "needs") == .dashboard, "needs lands on the dashboard")
+check(PhoneTab(stored: "dashboard") == .dashboard, "dashboard")
 check(PhoneTab(stored: "nonsense") == nil, "nonsense")
 check(PhoneTab(stored: "") == nil, "empty")
 check(MenuSection(rawValue: "usage") == .usage, "section usage")
@@ -150,7 +151,7 @@ check(PhoneTab(stored: "plans") == .menu, "plans")
 check(MenuSection(rawValue: "worktrees") == nil, "no worktrees section")
 check(PhoneTab(stored: "worktrees") == .board, "worktrees lands on the board")
 check(MenuSection(rawValue: "review") == nil, "no review section")
-check(PhoneTab(stored: "review") == .needs, "review lands on needs you")
+check(PhoneTab(stored: "review") == .dashboard, "review lands on the dashboard")
 check(MenuSection(rawValue: "board") == nil, "section board")
 check(PhoneTab.allCases.count == 5, "five tabs")
 """,

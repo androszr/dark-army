@@ -193,23 +193,26 @@ struct SmallFleetView: View {
             HStack(spacing: 6) {
                 // The mark alone: 158pt would truncate a prompt mid-path.
                 WidgetBrandMark(size: 12)
-                Text("NEEDS YOU")
+                // With nobody waiting the big number is the workers.
+                Text(summary.heroIsNeedsYou ? "NEEDS YOU" : "WORKING")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(WidgetTheme.muted)
             }
-            Text("\(summary.needsYou)")
+            Text("\(summary.heroIsNeedsYou ? summary.needsYou : summary.working)")
                 .font(.system(size: 40, weight: .bold, design: .monospaced))
-                .foregroundStyle(summary.needsYou > 0
+                .foregroundStyle(summary.heroIsNeedsYou
                                  ? WidgetTheme.needsYou : WidgetTheme.text)
                 .privacySensitive()
                 // VoiceOver reads the header and the bare digit as two
                 // unrelated utterances; one sentence says what the number is.
-                .accessibilityLabel("\(summary.needsYou) need you")
-            Text("\(summary.working) working")
-                .font(.system(size: 11))
-                .foregroundStyle(WidgetTheme.text)
-                .privacySensitive()
-                .accessibilityLabel("\(summary.working) working")
+                .accessibilityLabel(summary.heroLine)
+            if summary.heroIsNeedsYou {
+                Text("\(summary.working) working")
+                    .font(.system(size: 11))
+                    .foregroundStyle(WidgetTheme.text)
+                    .privacySensitive()
+                    .accessibilityLabel("\(summary.working) working")
+            }
             Spacer(minLength: 0)
             AgeLine(summary: summary, stale: stale)
         }
@@ -243,12 +246,14 @@ struct MediumFleetView: View {
     var body: some View {
         HStack(alignment: .top, spacing: WidgetTheme.columnSpacing) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(summary.needsYou) need you")
+                // "0 need you" says nothing: with nobody waiting the hero
+                // counts the workers (`FleetSummary.heroLine`).
+                Text(summary.heroLine)
                     .font(.system(size: Self.heroSize, weight: .bold))
-                    .foregroundStyle(summary.needsYou > 0 && !stale
+                    .foregroundStyle(summary.heroIsNeedsYou && !stale
                                      ? WidgetTheme.needsYou : WidgetTheme.text)
                     .privacySensitive()
-                    .accessibilityLabel("\(summary.needsYou) need you")
+                    .accessibilityLabel(summary.heroLine)
                 who
                 Spacer(minLength: 0)
                 // Allow / Deny for the top ask, Dismiss for a waiting agent
@@ -264,7 +269,7 @@ struct MediumFleetView: View {
                         ForEach(summary.bars, id: \.provider) { bar in
                             ProviderMeter(bar: bar)
                         }
-                        Text("\(summary.working) working \u{00B7} \(summary.todo) to-do")
+                        Text(summary.countsLine)
                             .font(.system(size: 11))
                             .foregroundStyle(WidgetTheme.muted)
                             .privacySensitive()
