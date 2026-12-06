@@ -202,6 +202,23 @@ struct FleetSummary: Codable, Equatable {
     /// next reload the counts earn, or the freshness rung at the latest.
     var figures: (Int, Int, Int, [Bar]) { (needsYou, working, todo, bars) }
 
+    /// Whether the tile's hero names the waiters. "0 need you" says nothing
+    /// a person can act on, so with nobody waiting the hero counts the
+    /// working agents instead (`heroLine`), and the usage column's count
+    /// line drops its now-repeated working figure (`countsLine`).
+    var heroIsNeedsYou: Bool { needsYou > 0 }
+
+    /// The medium tile's hero sentence: the waiters, else the workers.
+    var heroLine: String {
+        heroIsNeedsYou ? "\(needsYou) need you" : "\(working) working"
+    }
+
+    /// The usage column's count line under the meters: never repeats the
+    /// figure the hero already says.
+    var countsLine: String {
+        heroIsNeedsYou ? "\(working) working \u{00B7} \(todo) to-do" : "\(todo) to-do"
+    }
+
     /// The top item **only while it carries a button**: what the tile's
     /// reload throttle also watches, because a tile that still offers Allow
     /// for an ask that is gone is worse than one a minute behind. An item

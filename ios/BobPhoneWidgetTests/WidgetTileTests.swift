@@ -182,6 +182,17 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertEqual(line("attention"), "needs you")
     }
 
+    func testWithNobodyWaitingTheHeroCountsTheWorkers() throws {
+        let idle = try summary(#"{"needsYou":0,"working":3,"todo":418}"#)
+        XCTAssertFalse(idle.heroIsNeedsYou)
+        XCTAssertEqual(idle.heroLine, "3 working")
+        XCTAssertEqual(idle.countsLine, "418 to-do")
+        let busy = try summary(#"{"needsYou":2,"working":3,"todo":418}"#)
+        XCTAssertTrue(busy.heroIsNeedsYou)
+        XCTAssertEqual(busy.heroLine, "2 need you")
+        XCTAssertEqual(busy.countsLine, "3 working \u{00B7} 418 to-do")
+    }
+
     func testTheTopItemCarriesTheWaiterAndAnOlderNoteHasNone() throws {
         let note = try summary("""
         {"needsYou":1,"top":{"kind":"permission","session_id":"s1","request_id":"r1",\
