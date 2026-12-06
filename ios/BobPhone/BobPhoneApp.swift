@@ -119,6 +119,9 @@ struct BobPhoneApp: App {
                         lock.lock()
                     }
                 case .background:
+                    // A held Allow / Deny goes now: the hold's timer would
+                    // pause here and leave the agent blocked until next open.
+                    VerdictHold.shared.flush()
                     // Strictly before the lock below, which tears the whole
                     // hierarchy down and takes the composer's `@State` with
                     // it. This ordering is the fix; the debounce is comfort.

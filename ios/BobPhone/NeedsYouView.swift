@@ -830,6 +830,8 @@ final class VerdictHold: ObservableObject {
 
     @Published private var held: [String: Held] = [:]
     private var seq = 0
+    /// Each held verdict's send, by its `seq`, so `flush` can send it early.
+    private var sends: [Int: @MainActor () -> Void] = [:]
 
     /// The behavior held for this ask, or nil.
     func behavior(for requestId: String) -> String? { held[requestId]?.behavior }
@@ -840,12 +842,23 @@ final class VerdictHold: ObservableObject {
         seq += 1
         let mine = Held(behavior: behavior, seq: seq)
         held[requestId] = mine
+        sends[mine.seq] = send
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(PhoneUndo.seconds * 1_000_000_000))
+            let due = self.sends.removeValue(forKey: mine.seq)
             guard self.held[requestId] == mine else { return }
             self.held[requestId] = nil
-            send()
+            due?()
         }
+    }
+
+    /// The app is leaving the foreground: iOS pauses the five-second timer
+    /// there, so every held verdict is sent now rather than when the app
+    /// next opens — the agent is blocked on it, and the person has answered.
+    func flush() {
+        let due = held.values.compactMap { sends.removeValue(forKey: $0.seq) }
+        held = [:]
+        for send in due { send() }
     }
 
     /// Undo: the held verdict is dropped unsent.

@@ -231,7 +231,10 @@ def test_the_verdict_is_held_on_the_row_and_aimed_by_request_id():
     assert "if held != behavior { verdicts.undo(requestId: requestId) }" in block
     hold = source.split("final class VerdictHold", 1)[1]
     assert "PhoneUndo.seconds * 1_000_000_000" in hold
-    assert hold.index("Task.sleep(") < hold.index("send()")
+    assert hold.index("Task.sleep(") < hold.index("due?()")
+    # Leaving the foreground sends what is held (the timer pauses there).
+    assert "func flush()" in hold
+    assert "VerdictHold.shared.flush()" in _read(PHONE / "BobPhoneApp.swift")
     assert "guard self.held[requestId] == mine else { return }" in hold
     assert "static let seconds: Double = 5" in source
     assert "verdicts.keep(only: ids)" in source
