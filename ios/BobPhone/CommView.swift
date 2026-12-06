@@ -381,6 +381,20 @@ struct CommView: View {
                             }
                         }
                     }
+                    // An extra terminal closes from its name too, through
+                    // the same confirmation as the page's own Close.
+                    if !terminalTab.isEmpty {
+                        let id = terminalTab
+                        DecryptButton(MissionTabRules.closeVerb, role: .destructive) {
+                            closingTab = id
+                            confirmClose = true
+                        }
+                    }
+                }
+                .accessibilityAction(named: MissionTabRules.closeVerb) {
+                    guard !terminalTab.isEmpty else { return }
+                    closingTab = terminalTab
+                    confirmClose = true
                 }
                 // Stacked, a spacer would grow the header down the screen.
                 if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
