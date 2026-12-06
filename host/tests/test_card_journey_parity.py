@@ -29,3 +29,49 @@ def test_a_doctored_copy_is_noticed():
 def test_the_opened_card_draws_the_rail():
     view = _read(ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardView.swift")
     assert "if face == .opened {\n                CardJourneyRail(client: client, card: card)" in view
+
+
+def test_the_run_rails_ride_inside_the_pinned_rule():
+    """The other runs' rails (Prep, Review & merge, Deploy) are part of the
+    one rule, so the byte-pin above covers every word of them."""
+    block = _block(_read(PANEL), START)
+    for needle in ('"PREP"', '"REVIEW & MERGE"', '"DEPLOY"',
+                   '["START", "INTERVIEW", "PLAN", "FILED"]',
+                   '["START", "REVIEW", "VERDICT", "MERGE", "MERGED"]',
+                   '["REVIEW", "FIX", "SECURITY", "COMMIT", "PUSH"]',
+                   "static func runRails(", "static func deployRail(runId:",
+                   "card.reviewMergePhase"):
+        assert needle in block, needle
+
+
+def test_a_doctored_rail_label_is_noticed():
+    panel = _block(_read(PANEL), START)
+    doctored = panel.replace('"VERDICT"', '"VERDICTS"', 1)
+    assert _squashed(doctored) != _squashed(panel)
+
+
+def test_every_surface_draws_the_run_rails():
+    """Mac: the opened tile and the card window through `CardJourneyRail`,
+    the agent detail through its `runRails`; phone: the agent screen and
+    the card screen."""
+    mac = ROOT / "panel" / "Sources" / "BobPanel"
+    assert "ForEach(CardJourney.runRails(" in _read(PANEL)
+    assert "CardJourneyRail(client: client, card: live, held: timeline, fetches: false)" \
+        in _read(mac / "BoardCardSheet.swift")
+    pane = _read(mac / "AgentDetailPane.swift")
+    assert "CardJourneyRail(client: client, card: card)" in pane
+    assert "CardJourney.deployRail(runId: agent.originCard" in pane
+    phone = _read(PHONE)
+    assert "CardJourney.runRails(" in phone
+    assert "CardJourney.deployRail(runId: agent.originCard" in phone
+    card_screen = _read(ROOT / "ios" / "BobPhone" / "CardDetailView.swift")
+    assert "ForEach(CardJourney.runRails(" in card_screen
+    assert "RunRailView(rail: rail)" in card_screen
+
+
+def test_both_clients_decode_the_review_merge_phase_tolerantly():
+    for path in (ROOT / "panel" / "Sources" / "BobPanel" / "BoardModels.swift",
+                 ROOT / "ios" / "BobPhone" / "Models.swift"):
+        text = _read(path)
+        assert 'case reviewMergePhase = "review_merge_phase"' in text
+        assert 'reviewMergePhase = c.value(.reviewMergePhase, "")' in text

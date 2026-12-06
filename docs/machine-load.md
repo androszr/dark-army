@@ -201,6 +201,25 @@ a changed count, the cached title equal to a fresh instance's, the bound).
 
 - **After the second trim:** (fill in after installing - see the manual check in the plan)
 
+**The enrich pass's helper reading (6 December 2026).** One corner of the
+executor workers, timed alone with `host/.venv` over the fifteen Claude
+transcripts written in the last hour (24.2 MB, thirteen async children
+pending): on a warm pass with nothing new, `StatsCache.get` cost 0.7 ms for
+all fifteen, but `BackgroundSpawns.running` cost 3.8 to 15.4 ms, because it
+re-read up to `TAIL_BYTES` (256 KiB) of every pending child's transcript on
+every enrich pass (about 3.3 MB per pass, up to four passes a second on a busy
+fleet), whether the child had moved or not. The trim:
+`host/dark_army_daemon/subagent_watch.py` keeps each pending child's last
+reading keyed on its identity, size and mtime (`_tail_unless_same`), still
+opening non-blocking and testing the descriptor on every look, and reads the
+child again only when that key changed; the park rung (`running_ids`) still
+reads fresh at every Stop. Pinned by `host/tests/test_background_helper_rows.py`
+(an unchanged child is read zero times, a moved one at once, a FIFO refused on
+every pass). The terminal-title signal that prompted the measurement was set
+aside: Dark Army takes the title pen from all three harnesses
+(`docs/context-host.md`, *`terminal_title.py`*), so the only title in a hosted
+terminal is its own badge, never a harness's busy spinner.
+
 ## Six steps, in order of measured CPU
 
 Each step is: why, the step, the check. Take `before.json` first, do one step,

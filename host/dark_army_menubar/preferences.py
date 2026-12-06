@@ -160,6 +160,14 @@ DEFAULTS = {
     # reads the key and `save_preferences`' read-modify-write keeps it.
     # **Never renamed.**
     "board_isolation_by_root": {},
+    # Quiet projects (`docs/session-state-contract.md`, *Alerts*):
+    # `{canonical project root: True}`. A quiet project's agents chime
+    # nothing, post no banner and buzz no phone, but still land in Needs you
+    # and still count on the strip and the Dock. Only quiet projects are
+    # stored; switching sound back on removes the row. Additive and
+    # downgrade-safe: an older build never reads the key and
+    # `save_preferences`' read-modify-write keeps it. **Never renamed.**
+    "alerts_quiet_by_root": {},
     # Where each project deploys to, and whether that remote is public
     # (`docs/deploy.md`): `{canonical project root: {"remote": <git remote
     # name or URL>, "public": bool}}`. Either key may be absent — no remote

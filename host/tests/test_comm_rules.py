@@ -347,14 +347,14 @@ def test_the_closed_tab_leads_with_one_open_button():
     assert "Try again" not in raw
     code = _code(raw)
     assert code.count('Text("Open Mission Control")') == 1
-    content = code[code.index("private var missionContent"):code.index("private var header")]
-    gate = content.index("CommRules.showsOpen(status: status)")
+    content = code[code.index("private func missionPage("):code.index("private func pageHeader(")]
+    gate = content.index("CommRules.showsOpen(status: status(for: id))")
     closed = content.index("closed")
     chat = content.index("CommChatView(")
     assert gate < closed < chat
-    view = code[code.index("private var closed"):code.index("static let olderMacSentence")]
+    view = code[code.index("private func closed("):code.index("static let olderMacSentence")]
     assert 'Text("Open Mission Control")' in view
-    controls = code[code.index("private var controls"):code.index("private func openIfNeeded")]
+    controls = code[code.index("private func controls("):code.index("private func openIfNeeded")]
     assert 'Text("Open Mission Control")' not in controls
 
 
@@ -397,9 +397,10 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     assert code.count('"bytes"') == 1
     press = code[code.index("private func press("):code.index("private func send(")]
     assert '"bytes"' in press and "CommRules.isKey(question) else { send(question)" in press
-    # The chat talks to the tab showing: main, or an extra terminal tab.
+    # Each page's chat talks to its own terminal; the dock sends to the page
+    # showing: main, or an extra terminal tab.
     assert "extraTab?.sessionId ?? mission.sessionId" in code
-    assert "CommChatView(client: client, session: activeSessionId" in code
+    assert "CommChatView(client: client, session: pageSession(id)" in code
     assert 'MicButton(id: "comm.ask", text: $draft, compact: true)' in code
     assert "arm.confirm(.missionEnd)" in code
     assert "openedThisVisit" in code, "one open per appearance"

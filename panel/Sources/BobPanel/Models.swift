@@ -619,6 +619,12 @@ struct Agent: Decodable, Identifiable, Equatable {
     var areaLine = ""
     var project = ""
     var branch = ""
+    /// The session's working folder, as the daemon's stub carries it, read
+    /// verbatim: a file dropped on its terminal or its chat from inside this
+    /// folder is typed relative (`TerminalDrop.named`). Absent on an older
+    /// daemon and on a stub row, and decodes as `""` — every path then
+    /// stays as it is.
+    var cwd = ""
     var currentTool = ""
     var agentActivity = ""
     var kind = ""
@@ -786,6 +792,7 @@ struct Agent: Decodable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case sessionId = "session_id"
         case nickname, name, project, branch, subagents, pid, address
+        case cwd
         case addressable, alive, stats, metrics, trend, signals, kind, provider
         case channel
         case replyVia = "reply_via"
@@ -848,6 +855,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         areaLine = c.value(.areaLine, "")
         project = c.value(.project, "")
         branch = c.value(.branch, "")
+        cwd = c.value(.cwd, "")
         currentTool = c.value(.currentTool, "")
         agentActivity = c.value(.agentActivity, "")
         kind = c.value(.kind, "")

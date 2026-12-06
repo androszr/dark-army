@@ -19,6 +19,24 @@ final class TerminalTabsTests: XCTestCase {
         XCTAssertEqual(kept.map(\.sessionId), ["c", "a", "b", "x"])
     }
 
+    func testEachStateDrawsItsOwnMark() {
+        XCTAssertEqual(TerminalTabs.State.waiting.glyph, "!")
+        XCTAssertEqual(TerminalTabs.State.working.glyph, "▸")
+        XCTAssertEqual(TerminalTabs.State.idle.glyph, "◦")
+        let marks = [TerminalTabs.State.waiting, .working, .idle].map(\.glyph)
+        XCTAssertEqual(Set(marks).count, 3, "the three marks must differ by shape")
+    }
+
+    func testAnUnknownBucketStaysIdle() {
+        // The mark follows the fleet's bucket; nothing outside the three live
+        // buckets earns a mark of its own.
+        XCTAssertEqual(TerminalTabs.State(bucket: "finished"), .idle)
+        XCTAssertEqual(TerminalTabs.State(bucket: "abandoned"), .idle)
+        XCTAssertEqual(TerminalTabs.State(bucket: ""), .idle)
+        XCTAssertEqual(TerminalTabs.State(bucket: "waiting").glyph, "!")
+        XCTAssertEqual(TerminalTabs.State(bucket: "running").glyph, "▸")
+    }
+
     func testProjectsCountTerminalsAndWaiters() {
         let rows = TerminalTabs.entries([
             entry("a", "trains", bucket: "waiting"), entry("b", "trains"),

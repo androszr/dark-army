@@ -84,8 +84,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   `trend`. `session_stats.py` streams a transcript once to roll up models,
   tokens, duration, turns, per-tool counts and files touched, memoised by
   mtime in a `StatsCache`. A card surfacing plays an `afplay` chime (0.5s
-  debounce), muted by `notification_sound`, read when the timer *fires*
-  rather than when it is armed. `power_source.py`: battery, `docs/phone-contract.md`.
+  debounce), muted by `notification_sound` (read when the timer *fires*)
+  and for a quiet project's session. `power_source.py`: battery, `docs/phone-contract.md`.
 
   **`ptyhost.py` and `pty_broker.py` keep a hosted terminal across a
   restart**, stated in `docs/pty-broker-contract.md`; what must hold: **a child
