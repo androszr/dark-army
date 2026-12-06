@@ -52,6 +52,16 @@ both writers idempotent through `didSet`. The occluded edge closes the gate afte
 `OcclusionGrace.seconds` (4 s), cancelled by any seen edge, the fire
 recomputing the union; hide, close and quit stay immediate. Appearance stays `.darkAqua`.
 
+**The Dock icon carries the Needs you number** (`DockBadge.swift`, the only
+writer of `NSApp.dockTile.badgeLabel`): the strip's own figure,
+`_activity_counts()["attention"]`, never `snapshot` and never the brand
+bar's inbox length (which also lists ended work and hand-checks, and freezes
+while `hide()` has stopped the SSE client). The menu bar sends it over stdin
+as `badge` from `on_activity_change`'s `callAfter` hop
+(`PanelProcess.set_badge`: `alive()` + `_enqueue`, never `_send`, so a dead
+panel is skipped, not respawned) and as `dock_badge` on every context push,
+so it stays current with the window closed; blank at zero, `99+` above 99.
+
 ## A frame per screen
 
 `Placement.swift` holds **a frame per screen** and the board's tick/fold sets:
@@ -380,24 +390,56 @@ on its own queue; it is still one socket and still no drain wait. Bracketed
 paste survives a reattach because `Screen.paint()` re-emits `\x1b[?2004h`.
 
 **A dropped file types its path**, as in Terminal.app and VS Code's
-terminal. `PaneTerminalView` registers for file URLs and plain text, and a
-drop on any hosted terminal (a session's Terminal tab, a card's run, the
-Comm chat) asks `TerminalDrop.text`: each path backslash-escaped outside
-`[A-Za-z0-9/._-+,:@%]` and non-ASCII letters, single-quoted whole when it
-holds a control character, several joined by a space, one trailing space;
-dropped text that is not a file is typed as it is. The bytes are wrapped in
-bracketed-paste markers when the program turned bracketed paste on — how
-Claude Code recognises a dragged image path — and go through the pane's own
-`send`, so chunking, the reconnect note and the exited guard all apply.
-A dropped regular file inside a folder macOS guards per app (Desktop,
-Documents, Downloads, Pictures, Movies, Music, iCloud Drive) is typed as a
-**copy**: the assistant runs under Dark Army's terminal host, which holds no
-grant to those folders, so the original path reaches it as "Operation not
-permitted". On the drop (never the hover) the panel, which may read what the
-person dropped on it, copies the file to `dark-army-drops/<uuid>/` in its
-own temporary folder and types that path; a folder, a file over 200 MB or a
-failed copy types the original path; copies older than a day are swept on
-the next drop. `TerminalDropTests` tables it.
+terminal, by **one rule on both routes**: a hosted terminal
+(`PaneTerminalView`: a session's Terminal tab, a card's run, Mission
+Control) and the Comm chat's input (`CyberNSTextView` and the dock around
+it, through `CommDrop`, which asks `TerminalDrop` for every step). Each path
+is backslash-escaped outside `[A-Za-z0-9/._-+,:@%]` and non-ASCII letters
+(`TerminalDrop.escaped`), single-quoted whole when it holds a control
+character, several joined by a space. **A file inside the session's own
+folder is named relative to it** (`TerminalDrop.named`, against the agent
+row's `cwd`, decoded verbatim and `""` when absent): `src/a.swift`, with
+`./` before a name starting with `-` or `+`. Everything else keeps its full path:
+no folder known, the folder itself, a sibling sharing only the start of its
+name, a file anywhere else (a card run's folder is its worktree, so the main
+checkout's copy is *outside* it) and **a picture** (`png`, `jpg`, `jpeg`,
+`gif`, `webp`), so a Claude session attaches it. The terminal types one
+trailing space; dropped text that is not a file is typed as it is. Picture
+data with no file behind it (out of a browser or a preview window) is
+written as a PNG among the drop copies below (`TerminalDrop.stageImage`) —
+on the drop, never the hover — and typed by its full path.
+The bytes are wrapped in bracketed-paste markers when the program turned
+bracketed paste on — how Claude Code recognises a dragged image path — and
+go through the pane's own `send`, so chunking, the reconnect note and the
+exited guard all apply. **A drop never presses Enter**:
+`TerminalDrop.bytes` returns `nil`, and nothing is typed, when the text holds
+an `ESC` (it could close the fence early) or, while the program reads
+unfenced keys, any control character but tab (a line break is Enter; the
+daemon's `TERMINAL_CONTROL_REFUSAL` rule) — so multi-line text dropped on
+such a program types nothing at all. A dropped regular file
+inside a folder macOS guards per app (Desktop, Documents, Downloads,
+Pictures, Movies, Music, iCloud Drive) is typed as a **copy**: the assistant
+runs under Dark Army's terminal host, which holds no grant to those folders,
+so the original path reaches it as "Operation not permitted". On the drop
+(never the hover) the panel, which may read what the person dropped on it,
+copies the file to `dark-army-drops/<uuid>/` (`0o700`) in its own temporary
+folder and types that path, which keeps its full path; a file in a git work
+tree under such a folder is not copied, so its edits land in the real file.
+A folder, a file over 25 MiB (`TerminalDrop.stageMaxBytes`) or a failed copy
+types the original path; copies older than a day are swept on the next
+drop. **The chat differs in one thing, for the phone**: a picture is copied
+into Dark Army's attachments folder instead (`CommDrop.pictureExtensions`,
+the image kinds cards may carry), which the phone's thumbnails are served
+from; every other file is named in place, never copied there. Over the
+field a drop lands at the drop point; anywhere else on the dock it lands at
+the caret the field last had (`CommDrop.inserting`, the end when it has had
+none), a space either side where a word would touch it (`CommDrop.spaced`).
+The chat's drop only edits the draft; only the person's Send leaves the
+panel. **The card window's file rows drag as files**: its attachments and
+its Referenced files offer the file's URL (`PanelFileDrag.provider`; an
+empty provider for an empty or missing path), so they drop on a terminal or
+the chat exactly as from Finder. `TerminalDropTests`,
+`CommComposerSupportTests` and `PanelFileDragTests` table it.
 
 ## The user sizes the window; content scrolls inside it
 
@@ -452,7 +494,9 @@ the footer's `dispatchError`, once. Pinned by
 `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
 the board's place, the rail kept — project tabs on top, one tab per session
 under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
-with the phone's `TerminalsView`, `test_terminal_tabs.py`), the chosen
+with the phone's `TerminalsView`, `test_terminal_tabs.py`) beside a mark in
+the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, the bucket's
+own, on Mission Control's tabs too) — the chosen
 session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`

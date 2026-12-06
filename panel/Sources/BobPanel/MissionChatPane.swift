@@ -407,6 +407,7 @@ struct MissionChatPane: View {
                 askCard
             }
             CommComposerMac(client: client, session: session, name: name, canAsk: canAsk,
+                            folder: row?.0.cwd ?? "",
                             busy: running,
                             chips: chips,
                             placeholder: canAsk ? placeholder : unavailable,
@@ -864,6 +865,9 @@ private struct CommComposerMac: View {
     let session: String
     let name: String
     let canAsk: Bool
+    /// The session's working folder (`Agent.cwd`, verbatim): a dropped file
+    /// inside it is named relative, by the terminal's rule (`CommDrop`).
+    let folder: String
     let busy: Bool
     let chips: Bool
     let placeholder: String
@@ -874,14 +878,20 @@ private struct CommComposerMac: View {
     @State private var draft: String
     /// A drop is being held over the dock.
     @State private var dropping = false
+    /// Where the field's caret last was. A reference box, so a caret move
+    /// redraws nothing; the dock's drop reads it to land at the caret.
+    private final class CaretBox { var at: Int? }
+    @State private var caret = CaretBox()
 
-    init(client: DaemonClient, session: String, name: String, canAsk: Bool, busy: Bool,
+    init(client: DaemonClient, session: String, name: String, canAsk: Bool,
+         folder: String = "", busy: Bool,
          chips: Bool, placeholder: String, onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool) {
         self.client = client
         self.session = session
         self.name = name
         self.canAsk = canAsk
+        self.folder = folder
         self.busy = busy
         self.chips = chips
         self.placeholder = placeholder
@@ -917,7 +927,9 @@ private struct CommComposerMac: View {
                                       placeholderColor: NSColor(Theme.faint),
                                       fill: NSColor(Theme.well),
                                       accessibilityLabel: "Message for \(name)",
-                                      onSubmit: { submit() })
+                                      dropFolder: folder,
+                                      onSubmit: { submit() },
+                                      onCaret: { [caret] at in caret.at = at })
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -961,13 +973,14 @@ private struct CommComposerMac: View {
             draft = CommDrafts.text(session)
         }
         // Files, screenshots and images dropped anywhere on the dock land as
-        // paths at the end of the draft (`CommDrop`); over the field itself
-        // the text view takes them at the drop point.
+        // paths at the caret the field last had (`CommDrop.inserting`; the
+        // end when it has had none); over the field itself the text view
+        // takes them at the drop point. A drop only edits the draft.
         .onDrop(of: CommDrop.dropTypes, isTargeted: $dropping) { providers in
             Task { @MainActor in
-                let text = await CommDrop.text(from: providers)
+                let text = await CommDrop.text(from: providers, folder: folder)
                 guard !text.isEmpty else { return }
-                draft = CommDrop.appending(text, to: draft)
+                draft = CommDrop.inserting(text, into: draft, at: caret.at)
                 focused = true
             }
             return true

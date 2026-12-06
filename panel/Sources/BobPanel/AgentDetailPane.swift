@@ -171,6 +171,7 @@ struct AgentDetailPane: View {
                 if let boardCard {
                     CardBriefBand(card: boardCard, onShowCard: onShowCard)
                 }
+                runRails
                 CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId),
                                   helperFocus: collaborationHelper,
                                   onSession: onCollaborationSession, onCard: onCollaborationCard)
@@ -185,6 +186,30 @@ struct AgentDetailPane: View {
             applyTerminalRequest()
         }
         .onChange(of: terminalRequest) { _, _ in applyTerminalRequest() }
+    }
+
+    /// The card's journey and the rail of the run this session is doing,
+    /// labelled by kind (`CardJourney.runRails`): the bound or refining
+    /// card's, else the card a Review & merge helper was started for, else
+    /// — a deploy run's terminal, whose origin names the run — the Deploy
+    /// rail alone. Absent where the session is on none of these.
+    @ViewBuilder private var runRails: some View {
+        let board = client.boardFeed.board
+        let origin = agent.originBy.hasPrefix("card-") && !agent.originCard.isEmpty
+            ? board.cards.first { $0.id == agent.originCard } : nil
+        if let card = boardCard ?? origin {
+            CardJourneyRail(client: client, card: card)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        } else if agent.originBy == "review",
+                  let rail = CardJourney.deployRail(runId: agent.originCard,
+                                                    deploy: board.deploy) {
+            RunRailFace(rail: rail)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
     }
 
     /// A Jump lands on the live screen; a plain open keeps the tab this

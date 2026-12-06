@@ -22,10 +22,19 @@ import SwiftUI
 /// is re-read from the snapshot by `mission.sessionId` on every body pass,
 /// so a `/clear` successor follows.
 ///
-/// **Tabs.** Mission Control's terminals (main, #2…, +) lead the tab, each
-/// with its state dot, as on the Mac; while Mission Control has helpers
-/// running, a second strip names them (`CommHelperTabs`). A helper's tab is
-/// its own conversation, read-only (`HelperConversationPane`).
+/// **Pages.** Each of Mission Control's terminals is a page, swiped sideways:
+/// main first, then each extra tab in the Mac's order (`MissionPages`, tagged
+/// by tab id, never by index). A small header names the showing terminal
+/// with its state dot, one dot per page (none with one page; a tap jumps),
+/// and + to open another; press and hold the name for Rename… / Reset name.
+/// Each page keeps its own unsent words and photos (`MissionPages.swap`), so
+/// nothing typed for one terminal is sent to another; the typing dock stays
+/// put under the pager and swaps its text. A newly opened terminal shows once
+/// the Mac lists it (`pendingTab`); a vanished one falls back to main
+/// (`MissionTabRules.selection`). Only the showing page's chat holds the
+/// watched conversation. While Mission Control has helpers running, a strip
+/// on the main page names them (`CommHelperTabs`); a helper's tab is its own
+/// conversation, read-only (`HelperConversationPane`).
 ///
 /// Every word of state is `CommRules`' (byte-pinned to the Mac); every write
 /// rides `client.post` — the receipt token, home-sealed or relay-first —
@@ -52,6 +61,15 @@ struct CommView: View {
     /// The terminal tab showing: `""` is the main Mission Control, else an
     /// extra tab's id (`MissionTabRules`).
     @State private var terminalTab = ""
+    /// A terminal opened with + that the Mac has not listed yet: it becomes
+    /// the showing page once listed (`MissionPages.arrive`), never before —
+    /// a pager handed an id that is not a page shows a blank one.
+    @State private var pendingTab = ""
+    /// The terminal Close terminal was pressed on, kept for the confirmation.
+    @State private var closingTab = ""
+    /// Every other page's unsent words and photos, by tab id; the showing
+    /// page's live in `draft` / `staged` / `stagingId`.
+    @State private var parked: [String: MissionPages.Parked] = [:]
     @State private var addingTab = false
     /// Long-press Rename…: the tab being named (`""` is main) and the field.
     @State private var renaming = false
@@ -74,10 +92,16 @@ struct CommView: View {
     @State private var showingPhotos = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var staged: [String] = []
-    @State private var uploading = false
+    /// The staging folders with a photo still on its way to the Mac. The
+    /// dock says "sending photo" and holds Send only on the page whose
+    /// folder it is.
+    @State private var uploadingOwners: Set<String> = []
     @State private var stagingId = UUID().uuidString.lowercased()
 
     private var mission: MissionSection { client.snapshot.mission }
+
+    /// A photo for the showing page's message is still on its way.
+    private var uploading: Bool { uploadingOwners.contains(stagingId) }
 
     /// The extra tab showing, or nil on main.
     private var extraTab: MissionTab? {
@@ -93,19 +117,29 @@ struct CommView: View {
         client.snapshot.agents.row(session: activeSessionId)
     }
 
-    private var status: String {
+    /// The showing page's status: what the dock and the chips read.
+    private var status: String { status(for: terminalTab) }
+
+    /// One page's status word, `CommRules`' own: main's, or that extra tab's.
+    private func status(for id: String) -> String {
         if opening { return "starting" }
-        if let extra = extraTab {
+        let extra = id.isEmpty ? nil : mission.tabs.first { $0.id == id }
+        let rowState = client.snapshot.agents.row(
+            session: extra?.sessionId ?? mission.sessionId)?.1 ?? ""
+        if let extra {
             return CommRules.status(
                 available: mission.available, alive: extra.alive,
                 exited: false, sessionId: extra.sessionId,
-                rowState: row?.1 ?? "")
+                rowState: rowState)
         }
         return CommRules.status(
             available: mission.available, alive: mission.alive,
             exited: mission.exited, sessionId: mission.sessionId,
-            rowState: row?.1 ?? "")
+            rowState: rowState)
     }
+
+    /// The extra tabs' ids, in the Mac's order.
+    private var extraIds: [String] { mission.tabs.map(\.id) }
 
     private var helperTabs: [CommHelperTabs.Tab] {
         let live = (row?.0.subagentRows ?? []).map { (id: $0.agentId, label: $0.label) }
@@ -119,19 +153,19 @@ struct CommView: View {
         row?.0.subagentRows.first { $0.agentId == helper }
     }
 
-    /// The echoes still to draw for the session showing.
-    private var shownEchoes: [CommChat.Echo] {
-        let turns = client.conversationCache.turns(activeSessionId).map {
+    /// The echoes still to draw for one page's session.
+    private func echoes(for session: String) -> [CommChat.Echo] {
+        let turns = client.conversationCache.turns(session).map {
             CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
         }
-        return CommChat.pending(echoes[activeSessionId] ?? [], turns: turns,
+        return CommChat.pending(echoes[session] ?? [], turns: turns,
                                 now: Date().timeIntervalSince1970)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if mission.available, mission.alive || !mission.tabs.isEmpty {
-                terminalTabStrip
+                terminalHeader
             }
             let tabs = helperTabs
             if !tabs.isEmpty {
@@ -147,7 +181,22 @@ struct CommView: View {
                     selected: selected)
                     .id(helper)
             } else {
-                missionContent
+                // One page per terminal, tagged by tab id so a tab closing in
+                // front of the showing one never moves the person; a swipe
+                // writes `terminalTab` straight through the binding, so every
+                // side effect of a page change lives in its `.onChange`.
+                TabView(selection: $terminalTab) {
+                    ForEach(MissionPages.ids(extra: extraIds), id: \.self) { id in
+                        missionPage(id).tag(id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The dock stays put under the pager — one typing field —
+                // and swaps its words with the page.
+                if mission.available, !CommRules.showsOpen(status: status) {
+                    dock
+                }
             }
         }
         .background(Theme.bg)
@@ -165,9 +214,42 @@ struct CommView: View {
             }
         }
         .onDisappear { arm.disarm() }
-        .onChange(of: mission.tabs.map(\.id)) { _, _ in
-            let next = MissionTabRules.selection(terminalTab, tabs: mission.tabs)
-            if next != terminalTab { terminalTab = next }
+        .onChange(of: mission.tabs.map(\.id)) { _, ids in
+            // The vanish rule first (byte-pinned), then a terminal opened
+            // with + becomes the showing page once the Mac lists it. An
+            // ordinary update moves nobody.
+            let kept = MissionTabRules.selection(terminalTab, tabs: mission.tabs)
+            let next = MissionPages.arrive(kept: kept, pending: pendingTab, extra: ids)
+            if next.pending != pendingTab { pendingTab = next.pending }
+            if next.shown != terminalTab { terminalTab = next.shown }
+            parked = MissionPages.prune(parked, extra: ids)
+        }
+        .onChange(of: terminalTab) { old, new in
+            // Every page change — a swipe, a dot, VoiceOver, the vanish rule
+            // or a promotion — lands here.
+            helper = ""
+            helperLabel = ""
+            arm.disarm()
+            composerFocused = false
+            note = ""
+            if !pendingTab.isEmpty, pendingTab != new { pendingTab = "" }
+            // Dictation writes into the dock's text from a base frozen when
+            // it started: left running, it would carry the leaving page's
+            // words into the arriving page's message. Only Comm's own mic —
+            // a field elsewhere keeps listening.
+            if DictationEngine.shared.isListening("comm.ask") {
+                DictationEngine.shared.stop()
+            }
+            let next = MissionPages.swap(
+                current: MissionPages.Parked(draft: draft, staged: staged,
+                                             stagingId: stagingId),
+                parked: parked, leaving: old, arriving: new,
+                fresh: UUID().uuidString.lowercased(),
+                uploading: uploadingOwners.contains(stagingId))
+            draft = next.current.draft
+            staged = next.current.staged
+            stagingId = next.current.stagingId
+            parked = MissionPages.prune(next.parked, extra: extraIds)
         }
         .alert("Rename terminal", isPresented: $renaming) {
             TextField("Name", text: $renameText)
@@ -224,14 +306,14 @@ struct CommView: View {
         }
     }
 
-    /// One terminal tab's session: main's, or that extra tab's.
-    private func tabSession(_ id: String) -> String {
+    /// One page's session: main's, or that extra tab's.
+    private func pageSession(_ id: String) -> String {
         id.isEmpty ? mission.sessionId : (mission.tabs.first { $0.id == id }?.sessionId ?? "")
     }
 
     /// The tab's state dot, the Mac's colours: needs you, working, idle.
     private func tabDot(_ id: String) -> Color {
-        switch client.snapshot.agents.row(session: tabSession(id))?.1 ?? "" {
+        switch client.snapshot.agents.row(session: pageSession(id))?.1 ?? "" {
         case "running": return CommPhoneLook.cyber
         case "waiting": return Theme.attention
         case "": return Theme.faint
@@ -239,49 +321,77 @@ struct CommView: View {
         }
     }
 
-    /// Mission Control's terminals: main, each extra tab, then +. The
-    /// showing one is bright and underlined; each carries its state dot;
-    /// the strip scrolls sideways.
-    private var terminalTabStrip: some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach([""] + mission.tabs.map(\.id), id: \.self) { id in
-                        let on = id == terminalTab
-                        DecryptButton(action: { chooseTerminal(id) }) {
-                            VStack(spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Circle().fill(tabDot(id))
-                                        .frame(width: 7, height: 7)
-                                        .accessibilityHidden(true)
-                                    Text(MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName))
-                                        .font(Theme.mono(12, weight: on ? .semibold : .regular))
-                                        .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                                }
-                                Rectangle()
-                                    .fill(on ? Theme.phosphorBright : Color.clear)
-                                    .frame(height: 2)
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+    /// The pages' header: the showing terminal's state dot and name, one dot
+    /// per page (none with one page; a tap jumps), then + to open another.
+    /// The name is one VoiceOver element that says where it stands and
+    /// steps between pages on a swipe up or down; press and hold it for
+    /// Rename… / Reset name.
+    private var terminalHeader: some View {
+        let extra = extraIds
+        let label = MissionTabRules.label(terminalTab, tabs: mission.tabs,
+                                          mainName: mission.mainName)
+        return VStack(spacing: 0) {
+            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle().fill(tabDot(terminalTab))
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(label)
+                        .font(Theme.mono(13, weight: .semibold))
+                        .foregroundStyle(Theme.phosphorBright)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(MissionPages.spoken(
+                    label: label, position: MissionPages.position(of: terminalTab, extra: extra)))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment:
+                        if let next = MissionPages.neighbour(of: terminalTab, extra: extra,
+                                                             forward: true) {
+                            chooseTerminal(next)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Mission Control terminal \(MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName))")
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                        .contextMenu {
-                            if client.snapshot.board.parityVerbsWritable {
-                                DecryptButton(PhoneTabRename.renameLabel) {
-                                    renameText = tabName(id)
-                                    renamingTab = id
-                                    renaming = true
-                                }
-                                if !tabName(id).isEmpty {
-                                    DecryptButton(PhoneTabRename.resetLabel) {
-                                        renameTab(id, to: "")
-                                    }
-                                }
+                    case .decrement:
+                        if let next = MissionPages.neighbour(of: terminalTab, extra: extra,
+                                                             forward: false) {
+                            chooseTerminal(next)
+                        }
+                    @unknown default:
+                        break
+                    }
+                }
+                .contextMenu {
+                    if client.snapshot.board.parityVerbsWritable {
+                        let id = terminalTab
+                        DecryptButton(PhoneTabRename.renameLabel) {
+                            renameText = tabName(id)
+                            renamingTab = id
+                            renaming = true
+                        }
+                        if !tabName(id).isEmpty {
+                            DecryptButton(PhoneTabRename.resetLabel) {
+                                renameTab(id, to: "")
                             }
+                        }
+                    }
+                }
+                // Stacked, a spacer would grow the header down the screen.
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                HStack(spacing: 0) {
+                    if MissionPages.showsDots(extra: extra) {
+                        ForEach(MissionPages.ids(extra: extra), id: \.self) { id in
+                            DecryptButton(action: { chooseTerminal(id) }) {
+                                Circle()
+                                    .fill(id == terminalTab ? Theme.phosphorBright : Theme.faint)
+                                    .frame(width: 7, height: 7)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            // The name's adjustable action covers the dots.
+                            .accessibilityHidden(true)
                         }
                     }
                     DecryptButton(action: { addTab() }) {
@@ -296,8 +406,8 @@ struct CommView: View {
                     .disabled(addingTab)
                     .accessibilityLabel("Open another Mission Control terminal")
                 }
-                .padding(.horizontal, 10)
             }
+            .padding(.horizontal, 10)
             Rectangle().fill(Theme.hair).frame(height: 1)
         }
     }
@@ -312,48 +422,58 @@ struct CommView: View {
     private func renameTab(_ id: String, to name: String) {
         guard PhoneTabRename.changes(current: tabName(id), to: name) else { return }
         note = ""
+        let page = terminalTab
         Task { @MainActor in
             let result = await client.post(
                 action: PhoneActions.missionTabRename,
                 fields: PhoneTabRename.fields(tab: id, name: name))
-            if !result.ok { note = result.detail }
+            if !result.ok { say(result.detail, for: page) }
         }
     }
 
+    /// A dot or VoiceOver's step. The page change's side effects (disarm,
+    /// focus, the draft swap) run in `.onChange(of: terminalTab)`, the one
+    /// place a swipe reaches too.
     private func chooseTerminal(_ id: String) {
         terminalTab = id
-        helper = ""
-        helperLabel = ""
-        arm.disarm()
     }
 
     private func addTab() {
         guard !addingTab else { return }
         addingTab = true
         note = ""
+        let page = terminalTab
         Task { @MainActor in
             let result = await client.post(action: PhoneActions.missionTabOpen)
             addingTab = false
             if result.ok {
-                // The new tab shows once the Mac lists it.
-                terminalTab = result.detail
+                // The new terminal shows once the Mac lists it — which may
+                // already have happened in the post's own refresh.
+                pendingTab = result.detail
+                let next = MissionPages.arrive(kept: terminalTab, pending: pendingTab,
+                                               extra: extraIds)
+                if next.pending != pendingTab { pendingTab = next.pending }
+                if next.shown != terminalTab { terminalTab = next.shown }
             } else {
-                note = result.detail
+                say(result.detail, for: page)
             }
         }
     }
 
+    /// Closes the terminal Close terminal was pressed on — not whichever page
+    /// shows by the time the confirmation is answered.
     private func closeTab() {
-        let id = terminalTab
+        let id = closingTab
         guard !id.isEmpty else { return }
         note = ""
+        let page = terminalTab
         Task { @MainActor in
             let result = await client.post(action: PhoneActions.missionTabClose,
                                            fields: ["tab": id])
             if result.ok {
-                terminalTab = ""
+                if terminalTab == id { terminalTab = "" }
             } else {
-                note = result.detail
+                say(result.detail, for: page)
             }
         }
     }
@@ -364,39 +484,47 @@ struct CommView: View {
         composerFocused = false
     }
 
-    /// The tab's body for Mission Control itself: the header, the chat (or,
-    /// off or ended, Open Mission Control), then the composer.
-    private var missionContent: some View {
+    /// One terminal's page: its header, then its chat (or, off or ended,
+    /// Open Mission Control). Only the showing page's chat is `selected`, so
+    /// a neighbour mounted beside it never takes the watched conversation.
+    private func missionPage(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
+            pageHeader(id)
             Rectangle().fill(Theme.hair).frame(height: 1)
-            if CommRules.showsOpen(status: status) || !mission.available {
-                closed
+            if CommRules.showsOpen(status: status(for: id)) || !mission.available {
+                closed(id)
             } else {
-                CommChatView(client: client, session: activeSessionId,
-                             selected: selected, status: status,
-                             echoes: shownEchoes)
+                CommChatView(client: client, session: pageSession(id),
+                             selected: selected && id == terminalTab, status: status(for: id),
+                             echoes: echoes(for: pageSession(id)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             }
-            if mission.available, !CommRules.showsOpen(status: status) {
-                refusal
-                    .padding(.horizontal, 14)
-                stagedStrip
-                    .padding(.horizontal, 14)
-                chipRow
-                    .padding(.top, 6)
-                composer
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The typing dock under the pager: the refusal, the staged photos, the
+    /// suggested questions and the composer — the showing page's.
+    private var dock: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            refusal
+                .padding(.horizontal, 14)
+            stagedStrip
+                .padding(.horizontal, 14)
+            chipRow
+                .padding(.top, 6)
+            composer
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
         }
     }
 
-    /// Who the chat is with and how it is: the mark, the name, the status
-    /// with its dot, and End (or Close on an extra terminal).
-    private var header: some View {
-        HStack(spacing: 10) {
+    /// Who the page's chat is with and how it is: the mark, the name, the
+    /// status with its dot, and End (or Close on an extra terminal).
+    private func pageHeader(_ id: String) -> some View {
+        let pageStatus = status(for: id)
+        return HStack(spacing: 10) {
             CommPhoneBadge(size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(CommChat.title)
@@ -404,26 +532,27 @@ struct CommView: View {
                     .foregroundStyle(Theme.phosphorBright)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
-                    Circle().fill(status == "thinking" ? CommPhoneLook.cyber
-                                  : CommRules.canAsk(status: status) ? Theme.accent : Theme.faint)
+                    Circle().fill(pageStatus == "thinking" ? CommPhoneLook.cyber
+                                  : CommRules.canAsk(status: pageStatus) ? Theme.accent : Theme.faint)
                         .frame(width: 6, height: 6)
                         .accessibilityHidden(true)
-                    Text(CommChat.headline(status: status))
+                    Text(CommChat.headline(status: pageStatus))
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.dim)
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Mission Control status: \(status)")
+            .accessibilityLabel("Mission Control status: \(pageStatus)")
             Spacer(minLength: 0)
-            controls
+            controls(for: id)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
     }
 
-    /// Off or ended: one Open leads the tab, the Mac's refusal under it.
-    private var closed: some View {
+    /// Off or ended: one Open leads the page, the Mac's refusal under it on
+    /// the page showing.
+    private func closed(_ id: String) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if client.refreshing {
@@ -441,7 +570,7 @@ struct CommView: View {
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Mission Control is \(status). Open it to ask what the agents are doing.")
+                    Text("Mission Control is \(status(for: id)). Open it to ask what the agents are doing.")
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
@@ -451,7 +580,7 @@ struct CommView: View {
                             .frame(minHeight: 44)
                     }
                     .disabled(opening)
-                    refusal
+                    if id == terminalTab { refusal }
                 }
             }
             .padding(.horizontal, 14)
@@ -612,48 +741,82 @@ struct CommView: View {
     }
 
     /// Each photo goes to the Mac the moment it is picked, into this
-    /// message's staging folder — home Wi-Fi only, as everywhere else.
+    /// message's staging folder — home Wi-Fi only, as everywhere else. The
+    /// page and its folder are taken at the pick: a swipe while a photo is
+    /// still on its way never carries it to another terminal's message.
     private func upload(_ items: [PhotosPickerItem]) async {
-        guard !uploading else { return }
-        uploading = true
-        defer { uploading = false; picked = [] }
+        let owner = stagingId
+        let page = terminalTab
+        guard !uploadingOwners.contains(owner) else { return }
+        uploadingOwners.insert(owner)
+        // The picker is free again at once: another page may pick its own.
+        picked = []
+        defer { uploadingOwners.remove(owner) }
         note = ""
+        var count = staged.count
         for item in items {
-            guard staged.count < CommAttach.maxPhotos else { break }
+            guard count < CommAttach.maxPhotos else { break }
             guard let data = try? await item.loadTransferable(type: Data.self),
                   !data.isEmpty else {
-                note = "that photo could not be read"
+                say("that photo could not be read", for: page)
                 continue
             }
             guard data.count <= CommAttach.maxBytes else {
-                note = "that file is larger than 20 MB"
+                say("that file is larger than 20 MB", for: page)
                 continue
             }
             let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-            let result = await client.upload(stagingId: stagingId,
-                                             name: "photo-\(staged.count + 1).\(ext)",
+            let result = await client.upload(stagingId: owner,
+                                             name: "photo-\(count + 1).\(ext)",
                                              data: data)
             if result.ok, !result.detail.isEmpty {
-                staged.append(result.detail)
+                count += 1
+                keepPhoto(result.detail, owner: owner, page: page)
             } else {
-                note = result.detail.isEmpty ? "that photo did not reach the Mac" : result.detail
+                say(result.detail.isEmpty ? "that photo did not reach the Mac" : result.detail,
+                    for: page)
             }
+        }
+    }
+
+    /// An uploaded photo joins the message it was picked for: the showing
+    /// one while its folder is still the dock's, else the parked message in
+    /// that folder, else the page it was picked on (parked, if the person
+    /// has swiped away; dropped if the Mac has closed that terminal).
+    private func keepPhoto(_ path: String, owner: String, page: String) {
+        if stagingId == owner {
+            staged.append(path)
+        } else if let key = parked.first(where: { $0.value.stagingId == owner })?.key {
+            parked[key]?.staged.append(path)
+        } else if page != terminalTab {
+            guard MissionPages.ids(extra: extraIds).contains(page) else { return }
+            var entry = parked[page]
+                ?? MissionPages.Parked(draft: "", staged: [], stagingId: owner)
+            entry.staged.append(path)
+            parked[page] = entry
+        } else {
+            staged.append(path)
         }
     }
 
     // MARK: the controls (End, or Close on an extra terminal tab)
 
-    private var controls: some View {
+    /// The page's own control: Close on an extra terminal (that terminal,
+    /// whichever page shows when the confirmation is answered), End on main.
+    private func controls(for id: String) -> some View {
         AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
-            if extraTab != nil {
-                DecryptButton(role: .destructive, action: { confirmClose = true }) {
+            if !id.isEmpty {
+                DecryptButton(role: .destructive, action: {
+                    closingTab = id
+                    confirmClose = true
+                }) {
                     Text(MissionTabRules.closeVerb)
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.dim)
                         .frame(minHeight: 44)
                 }
                 .accessibilityLabel("Close this Mission Control terminal")
-            } else if CommRules.showsEnd(status: status) {
+            } else if CommRules.showsEnd(status: status(for: id)) {
                 let armed = arm.missionEnd != nil
                 DecryptButton(role: armed ? .destructive : nil, action: { end() }) {
                     Text(armed ? "Really end?" : "End")
@@ -681,10 +844,11 @@ struct CommView: View {
         }
         opening = true
         note = ""
+        let page = terminalTab
         Task { @MainActor in
             let result = await client.post(action: PhoneActions.missionOpen)
             opening = false
-            if !result.ok { note = result.detail }
+            if !result.ok { say(result.detail, for: page) }
         }
     }
 
@@ -695,12 +859,13 @@ struct CommView: View {
         let sid = activeSessionId
         guard !sid.isEmpty, CommRules.canAsk(status: status) else { return }
         Haptics.light()
+        let page = terminalTab
         Task { @MainActor in
             let result = await client.post(
                 action: PhoneActions.terminalInput,
                 fields: ["session_id": sid,
                          "bytes": Data(question.utf8).base64EncodedString()])
-            if !result.ok { note = result.detail }
+            if !result.ok { say(result.detail, for: page) }
         }
     }
 
@@ -774,10 +939,18 @@ struct CommView: View {
             return
         }
         note = ""
+        let page = terminalTab
         Task { @MainActor in
             let result = await client.post(action: PhoneActions.missionEnd)
-            if !result.ok { note = result.detail }
+            if !result.ok { say(result.detail, for: page) }
         }
+    }
+
+    /// The Mac's words for a press, drawn only while the page it was made on
+    /// still shows: a refusal that lands after a swipe never sits under
+    /// another terminal's dock.
+    private func say(_ words: String, for page: String) {
+        if page == terminalTab { note = words }
     }
 }
 

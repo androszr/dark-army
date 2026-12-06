@@ -42,7 +42,7 @@ def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
 def test_mission_tabs_are_drawn_like_the_agents_terminal_tabs():
     """30 Nov 2026: Mission Control's terminals wore a smaller strip under
     an extra header line. They now match an agent's terminal tab in the
-    Terminals view: state dot, name over state word, outlined card, 40pt."""
+    Terminals view: state mark, name over state word, outlined card, 40pt."""
     strip = _strip()
     assert "TerminalsPane<EmptyView, EmptyView>.colour(state)" in strip
     assert "Theme.mono(11, weight: on ? .semibold : .regular)" in strip

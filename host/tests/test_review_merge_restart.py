@@ -84,6 +84,27 @@ async def test_pending_merge_and_waiting_press_come_back(daemon, repo):
     assert _running(d, store, cid)
 
 
+@pytest.mark.asyncio
+async def test_the_line_keeps_its_order_across_a_restart(daemon, repo):
+    """The file is written with sorted keys, so the order is the press time
+    (`since`), never the card id."""
+    d, store = daemon
+    root = repo
+    d._card_press_waiting = {
+        "zzz": {"verb": "review_merge", "since": 1.0, "why": "queued",
+                "root": root},
+        "aaa": {"verb": "review_merge", "since": 2.0, "why": "queued",
+                "root": root},
+        # From an older build: no root, still counted in the line.
+        "mmm": {"verb": "review_merge", "since": 3.0, "why": "queued"},
+    }
+    await d._save_review_merge_state()
+    _forget(d)
+    d._restore_review_merge_state()
+    assert d._review_merge_line(root) == ["zzz", "aaa", "mmm"]
+    assert d._review_merge_place({"id": "aaa", "root": root}) == 2
+
+
 def test_a_restored_reviewer_is_not_dropped_before_the_fleet_lists_it(daemon):
     d, _store = daemon
     d._restore_review_merge_state({"consults": {"c1": {
