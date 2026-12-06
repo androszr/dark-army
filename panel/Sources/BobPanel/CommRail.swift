@@ -389,12 +389,14 @@ struct MissionTerminalColumn: View {
                         closeArmed = false
                     } label: {
                         // The agents' terminal tab, drawn the same way
-                        // (`TerminalsPane.sessionTab`): a state dot, the
+                        // (`TerminalsPane.sessionTab`): a state mark, the
                         // name, the state word, an outlined card.
                         let state = tabState(id)
                         HStack(spacing: 6) {
-                            Circle().fill(TerminalsPane<EmptyView, EmptyView>.colour(state))
-                                .frame(width: 7, height: 7)
+                            Text(state.glyph)
+                                .font(Theme.mono(11, weight: .bold))
+                                .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
+                                .frame(width: 10)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(tabLabel(id))

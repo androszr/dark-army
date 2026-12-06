@@ -1110,3 +1110,86 @@ def test_a_malformed_run_is_ignored():
     out = AlertPolicy().evaluate(snap(), {}, 100,
                                  review_runs=["x", {"state": "picks"}, None])
     assert out == []
+
+
+# ── a quiet project: muted by its folder, every bucket untouched ─────────────
+
+def test_a_quiet_projects_card_raises_nothing_while_another_still_speaks():
+    """`set_project_quiet` mutes the sessions the daemon found in a quiet
+    project, the per-session mute's rule; a neighbour in the same snapshot
+    still gets its banner (and so its phone buzz, the same pending list)."""
+    policy = AlertPolicy()
+    policy.set_project_quiet({"s1"})
+    cards = {"s1": {"message": "Ship it?"}, "s2": {"message": "Merge it?"}}
+    out = policy.evaluate(
+        snap(waiting=[agent(signals=[WAITING]), agent(sid="s2", signals=[WAITING])]),
+        cards, now=100)
+    assert [a.session_id for a in out] == ["s2"]
+
+
+def test_a_quiet_projects_permission_prompt_is_silent():
+    policy = AlertPolicy()
+    policy.set_project_quiet({"s1"})
+    assert policy.evaluate(snap(waiting=[agent()]), {}, now=100,
+                           prompts={"s1": prompt()}) == []
+
+
+def test_a_report_seen_while_quiet_is_not_bannered_after_sound_returns():
+    policy = AlertPolicy()
+    policy.set_project_quiet({"s1"})
+    assert policy.evaluate(snap(sleeping=[reported()]), {}, now=100) == []
+    policy.set_project_quiet(set())
+    assert policy.evaluate(snap(sleeping=[reported()]), {}, now=105) == []
+
+
+def test_is_muted_follows_the_quiet_set_and_is_replaced_whole():
+    policy = AlertPolicy()
+    policy.set_project_quiet({"s1", ""})
+    assert policy.is_muted("s1") and not policy.is_muted("s2")
+    assert not policy.is_muted("")
+    policy.set_project_quiet(set())
+    assert not policy.is_muted("s1")
+    # The person's own mute is a separate thing and outlives the quiet set.
+    policy.mute("s2")
+    policy.set_project_quiet({"s1"})
+    policy.set_project_quiet(())
+    assert policy.is_muted("s2") and not policy.is_muted("s1")
+
+
+def test_a_quiet_session_speaks_again_once_its_project_is_not_quiet():
+    """A card that first arrives after sound is back is news."""
+    policy = AlertPolicy()
+    policy.set_project_quiet({"s1"})
+    assert policy.evaluate(snap(running=[agent()]), {}, now=100) == []
+    policy.set_project_quiet(set())
+    cards = {"s1": {"message": "Ship it?"}}
+    out = policy.evaluate(snap(waiting=[agent(signals=[WAITING])]), cards, now=101)
+    assert [a.rule for a in out] == ["card"]
+
+
+def test_a_card_withheld_while_quiet_is_not_bannered_when_sound_returns():
+    """Withheld, not postponed: turning the project back to sound does not
+    banner every card still open; a fresh card after it clears still does."""
+    policy = AlertPolicy()
+    cards = {"s1": {"message": "Ship it?"}}
+    state = snap(waiting=[agent(signals=[WAITING])])
+    policy.set_project_quiet({"s1"})
+    assert policy.evaluate(state, cards, now=100) == []
+    policy.set_project_quiet(set())
+    assert policy.evaluate(state, cards, now=100 + PER_SESSION_COOLDOWN + 1) == []
+    # The card and the signal go; a new ask later is news again.
+    gone = snap(sleeping=[agent()])
+    clear_resolved(policy, gone, {})
+    later = 100 + 3 * PER_SESSION_COOLDOWN
+    assert [a.rule for a in policy.evaluate(state, cards, now=later)] == ["card"]
+
+
+def test_a_prompt_withheld_while_quiet_is_not_bannered_when_sound_returns():
+    policy = AlertPolicy()
+    state = snap(waiting=[agent()])
+    policy.set_project_quiet({"s1"})
+    assert policy.evaluate(state, {}, now=100, prompts={"s1": prompt()}) == []
+    policy.set_project_quiet(set())
+    assert policy.evaluate(state, {}, now=101, prompts={"s1": prompt()}) == []
+    assert len(policy.evaluate(state, {}, now=102,
+                               prompts={"s1": prompt(rid="req-2")})) == 1
