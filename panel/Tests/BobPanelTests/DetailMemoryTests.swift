@@ -162,12 +162,13 @@ final class DetailMemoryTests: XCTestCase {
     func testTheChordWordsAreTheTabBarsLabels() {
         XCTAssertEqual(TriageKeys.detailChords.map(\.word),
                        DetailTab.allCases.map { DetailTabBar.label($0).lowercased() })
-        XCTAssertEqual(TriageKeys.detailChords.map(\.intent), [.showSummary, .showTerminal])
+        XCTAssertEqual(TriageKeys.detailChords.map(\.intent), [.showSummary, .showCard, .showTerminal])
     }
 
     func testTheTooltipNamesTheTabAndItsKey() {
         XCTAssertEqual(DetailTabBar.shortcut(.details), "⌥⌘1")
-        XCTAssertEqual(DetailTabBar.shortcut(.terminal), "⌥⌘2")
+        XCTAssertEqual(DetailTabBar.shortcut(.card), "⌥⌘2")
+        XCTAssertEqual(DetailTabBar.shortcut(.terminal), "⌥⌘3")
         for item in DetailTab.allCases {
             let tip = DetailTabBar.tooltip(item)
             XCTAssertTrue(tip.contains(DetailTabBar.label(item)), tip)
@@ -178,10 +179,11 @@ final class DetailMemoryTests: XCTestCase {
     func testTheLegendListsBothChords() {
         let line = TriageLegend.line
         XCTAssertTrue(line.contains("⌥⌘1 summary"), line)
-        XCTAssertTrue(line.contains("⌥⌘2 terminal"), line)
+        XCTAssertTrue(line.contains("⌥⌘2 card"), line)
+        XCTAssertTrue(line.contains("⌥⌘3 terminal"), line)
     }
 
-    /// ⌘ and ⌥ down, ⌃ and ⇧ up; key codes 18 and 19, nothing else.
+    /// ⌘ and ⌥ down, ⌃ and ⇧ up; key codes 18, 19 and 20, nothing else.
     func testTheChordIsMatchedByKeyCodeWithCommandAndOptionAlone() {
         func chord(_ code: UInt16, command: Bool = true, option: Bool = true,
                    control: Bool = false, shift: Bool = false) -> TriageIntent? {
@@ -189,8 +191,9 @@ final class DetailMemoryTests: XCTestCase {
                                    control: control, shift: shift)
         }
         XCTAssertEqual(chord(18), .showSummary)
-        XCTAssertEqual(chord(19), .showTerminal)
-        XCTAssertNil(chord(20))                       // ⌥⌘3
+        XCTAssertEqual(chord(19), .showCard)
+        XCTAssertEqual(chord(20), .showTerminal)
+        XCTAssertNil(chord(21))                       // ⌥⌘4
         XCTAssertNil(chord(18, option: false))        // ⌘1, the rail's
         XCTAssertNil(chord(18, command: false))       // ⌥1 composes
         XCTAssertNil(chord(18, control: true))        // ⌃⌥⌘1

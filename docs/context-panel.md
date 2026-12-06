@@ -103,13 +103,21 @@ leads with the newest live helper's role before the parent's task, so the
 working stage is visible without opening the detail. A row carries the parent's
 origin card as a **second** field (`card_title`, read as
 `SubagentRow.qualified`), never folded into `label`, which keys
-`liveStageNames`: folding it in stops a card highlighting its stage. **A session on a terminal Dark Army hosts has two tabs under that band and
-a row in an editor has none**: `DetailTab` (`DetailTab.swift`, copied
-byte-equal into `ios/BobPhone/AgentDetailView.swift`) is four pure rules —
-`defaultTab`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
-read and neither re-derives, tabled in `DetailTabTests.swift`. **Details**
-is the plain pane (`StdoutPane`, `messageHidden: false`), where a session
-with nothing remembered lands; each reopens on the tab and Terminal view it
+`liveStageNames`: folding it in stops a card highlighting its stage. **The detail has up to three tabs — Summary, Card where the session is on
+a board card, Terminal where Dark Army hosts it — and a row with only
+Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`, copied
+byte-equal into `ios/BobPhone/AgentDetailView.swift`) is five pure rules —
+`defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
+read and neither re-derives, tabled in `DetailTabTests.swift`. **Summary**
+(the `details` case) is what a decision reads, most urgent first: a compact
+header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
+message hidden) when the session waits on a person, `AgentProgressBand` (the
+card's `run_estimate` ring and bar, the Now line, the journey rail), the last
+message (`StdoutPane`, `messageHidden: false`, `barsAbove` when the band took
+the asks), a vitals row (`AgentFacts.vitals`) and the card's footnote; it is
+where a session with nothing remembered lands. **Card** holds the long
+reading: `CardBriefBand`, the journey, every fact tile, the origin and area
+lines and the collaboration map; each reopens on the tab and Terminal view it
 was left on (`DetailMemory`, panel memory, pruned with the snapshot). **Terminal** is the live screen, `TerminalPane` filling what is
 left, with permission, question, reply, wrap-up and low-priority bars kept
 above it as a compact strip when they have something to show
@@ -120,7 +128,7 @@ the socket and sends `panel_terminal` empty, so `_panel_focused_sessions()`
 empties and the pty's width goes to the phone; returning re-attaches and
 every connection opens with `Screen.paint()`, so nothing is lost by
 leaving. `alerts.py` re-arms this session's banners while Details shows,
-because the screen is not on screen. ⌥⌘1 / ⌥⌘2 switch tabs
+because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
 (`docs/panel-window-contract.md`).
 **The pane is one socket, not
 requests** (`terminal_stream.py`, `TerminalStream.swift`): `GET
@@ -347,7 +355,7 @@ combination** and the monitor deriving nothing —
 `TerminalKeys.verdict(keyCode:flags:characters:)`: `.type` bytes at the pty
 (⌘⌫/⌘⌦/⌘←/⌘→/fn-⌫/⌘K, and ⇧⏎/⌥⏎ as **ESC CR**, since nothing on the pty
 answers `CSI ? u` and kitty is never negotiated), `.app` (⌘C/⌘V/⌘A),
-`.nobody` (⌘⌥O), `.triage` (⌥⌘1/⌥⌘2), `.swiftTerm` otherwise; **Option composes, it is
+`.nobody` (⌘⌥O), `.triage` (⌥⌘1/⌥⌘2/⌥⌘3), `.swiftTerm` otherwise; **Option composes, it is
 not Meta** (`optionAsMetaKey = false`, ⌥←/⌥→/⌥⌫/⌥⌦ restored by name, **no
 preference key**); **a click claims the caret** (`PaneTerminalView`,
 `TerminalKeys.claimsCaret`) and `DictationFocus.promote` refuses
