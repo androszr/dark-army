@@ -416,6 +416,10 @@ IGNORE_SITES = {
         (1, "the agent sheet's journey rail — five drawn stops with no press "
             "anywhere in it, spoken as one sentence (`CardJourney.spoken`) "
             "rather than fifteen fragments"),
+    ("AgentDetailView.swift", "RunRailView"):
+        (1, "a run's own rail (Prep, Review & merge, Deploy) — drawn stops "
+            "with no press anywhere in it, spoken as one sentence "
+            "(`CardJourney.spoken(rail)`) rather than fifteen fragments"),
     ("NeedsYouView.swift", "NeedsYouView"):
         (1, "the orphan permission entry — a published prompt with no agent "
             "row behind it, so nothing to open: a text-only row spoken as "

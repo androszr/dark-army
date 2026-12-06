@@ -121,3 +121,153 @@ def test_keep_only_forgets_other_transcripts(tmp_path):
     spawns.running(path)
     spawns.keep_only([])
     assert spawns._seen == {}
+
+
+# --- A child whose log has not changed is not read again (6 Dec 2026) -----
+#
+# The enrich pass calls `running` on every push. It used to re-read up to
+# `TAIL_BYTES` of every pending child's transcript each time; it now reads a
+# child again only when its identity, size or mtime moved. The seam is a
+# counting wrapper on `os.read`, recording which descriptor's file was read.
+
+def _count_reads(monkeypatch) -> list:
+    """Every `os.read` from here on, as the real path of the descriptor."""
+    reads: list = []
+    real_read = os.read
+
+    def counting(fd, n):
+        try:
+            reads.append(_fd_path(fd))
+        except OSError:
+            reads.append(None)
+        return real_read(fd, n)
+
+    monkeypatch.setattr(w.os, "read", counting)
+    return reads
+
+
+def _fd_path(fd: int):
+    """The file behind `fd` (macOS `F_GETPATH`)."""
+    import fcntl
+
+    raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+    return os.path.realpath(raw.split(b"\0", 1)[0].decode())
+
+
+def _child(tmp_path: Path, aid: str) -> Path:
+    return tmp_path / "sess" / "subagents" / f"agent-{aid}.jsonl"
+
+
+def test_an_unchanged_child_is_not_read_again(tmp_path, monkeypatch):
+    path = _setup(tmp_path, [_launch("a1")], {"a1": WORKING})
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1"]
+    reads = _count_reads(monkeypatch)
+    assert spawns.running(path) == ["a1"]
+    child = os.path.realpath(_child(tmp_path, "a1"))
+    assert child not in reads
+    # The parent's size did not move either, so nothing at all was read.
+    assert reads == []
+
+
+def test_a_child_that_moved_is_read_again(tmp_path, monkeypatch):
+    path = _setup(tmp_path, [_launch("a1"), _launch("a2")],
+                  {"a1": WORKING, "a2": WORKING})
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1", "a2"]
+    with open(_child(tmp_path, "a1"), "a") as fh:
+        fh.write(ENDED + "\n")
+    assert spawns.running(path) == ["a2"]
+
+    # A child that grows without a marker stays shown, judged on its fresh
+    # mtime: first age it past the stale line (dropped), then let it write.
+    a2 = _child(tmp_path, "a2")
+    then = time.time() - w.STALE_SECONDS - 60
+    os.utime(a2, (then, then))
+    assert spawns.running(path) == []
+    reads = _count_reads(monkeypatch)
+    with open(a2, "a") as fh:
+        fh.write(WORKING + "\n")
+    assert spawns.running(path) == ["a2"]
+    assert os.path.realpath(a2) in reads
+
+
+def test_a_fifo_child_is_refused_on_every_pass(tmp_path):
+    path = _setup(tmp_path, [_launch("a1")], {"a1": WORKING})
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1"]
+    child = _child(tmp_path, "a1")
+    child.unlink()
+    os.mkfifo(child)
+    # Would block for ever on a blocking open or a remembered answer.
+    assert spawns.running(path) == []
+    assert spawns.running(path) == []
+    assert "a1" not in spawns._tails.get(path, {})
+    child.unlink()
+    child.write_text(WORKING + "\n")
+    assert spawns.running(path) == ["a1"]
+
+
+def test_keep_only_forgets_the_tail_memo_too(tmp_path, monkeypatch):
+    path = _setup(tmp_path, [_launch("a1")], {"a1": WORKING})
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1"]
+    assert spawns._tails
+    spawns.keep_only([])
+    assert spawns._tails == {}
+    reads = _count_reads(monkeypatch)
+    assert spawns.running(path) == ["a1"]
+    assert os.path.realpath(_child(tmp_path, "a1")) in reads
+
+
+# A helper that ends its turn while its own shells run sends an interim
+# notification (6 Dec 2026): it stays on screen until its real return.
+def _parked(aid: str) -> str:
+    return json.dumps({
+        "type": "user",
+        "message": {"role": "user", "content": (
+            f"<task-notification>\n<task-id>{aid}</task-id>\n"
+            "<status>completed</status>\n<summary>Agent \"Re-verify\" is "
+            "waiting on its own background work</summary>\n<note>This agent "
+            "stopped with background work of its own still running. It may "
+            "resume on its own.</note>\n</task-notification>")},
+    })
+
+
+def test_a_child_parked_on_its_own_shells_stays_shown(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _launch("a2"), _parked("a1"),
+                             _parked("a2")],
+                  {"a1": ENDED, "a2": ENDED})
+    child = tmp_path / "sess" / "subagents" / "agent-a2.jsonl"
+    quiet = time.time() - 40 * 60          # silent past STALE_SECONDS
+    os.utime(child, (quiet, quiet))
+    assert w.BackgroundSpawns().running(path) == ["a1", "a2"]
+
+
+def test_a_parked_child_goes_on_its_real_return(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _parked("a1")], {"a1": ENDED})
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1"]
+    with open(path, "a") as fh:
+        fh.write(_notified("a1") + "\n")
+    assert spawns.running(path) == []
+    # A later record quoting the interim note again does not bring it back.
+    with open(path, "a") as fh:
+        fh.write(_parked("a1") + "\n")
+    assert spawns.running(path) == []
+
+
+def test_a_parked_child_silent_for_hours_is_let_go(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _parked("a1")], {"a1": ENDED})
+    child = tmp_path / "sess" / "subagents" / "agent-a1.jsonl"
+    dead = time.time() - w.PARKED_STALE_SECONDS - 60
+    os.utime(child, (dead, dead))
+    assert w.BackgroundSpawns().running(path) == []
+
+
+def test_interim_and_final_on_one_record_settle_in_order(tmp_path):
+    both = json.dumps({"type": "api-request-blob", "content": (
+        json.loads(_parked("a1"))["message"]["content"]
+        + json.loads(_notified("a1"))["message"]["content"])})
+    path = _setup(tmp_path, [_launch("a1"), both], {"a1": ENDED})
+    assert w.BackgroundSpawns().running(path) == []

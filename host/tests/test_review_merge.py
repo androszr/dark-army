@@ -650,38 +650,112 @@ async def test_three_presses_in_one_project_each_start_in_turn(
     started: list = []
     for _round in range(3):
         await d._flush_card_press_waiting()
-        # The helper that just started binds, freeing the project.
+        # One at a time: a bound helper still holds the project's turn.
         for cid, entry in d._consults.items():
             if not entry.get("session_id"):
                 entry["session_id"] = f"bound-{cid[:4]}"
                 started.append(cid)
-    assert len(opened) == 3
-    assert sorted(started) == sorted(c["id"] for c in cards)
+        assert len(opened) == len(started) == _round + 1
+        await d._flush_card_press_waiting()
+        assert len(opened) == _round + 1
+        # The helper answers STOP and retires: the next may start.
+        d._consults.pop(started[-1])
+    assert started == [c["id"] for c in cards]   # first come, first served
     assert not d._card_press_waiting
     for card in cards:
         assert store.get(card["id"])["merge_state"] in ("", None)
 
 
 @pytest.mark.asyncio
-async def test_a_queued_review_says_so_and_gives_up_after_the_limit(
+async def test_a_queued_review_says_its_place_and_never_times_out(
         daemon, repo, monkeypatch):
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, repo, opened)
     first = await _done_card(d, store, repo, title="one", file="a.txt")
     second = await _done_card(d, store, repo, title="two", file="b.txt")
+    third = await _done_card(d, store, repo, title="three", file="c.txt")
     assert (await d.review_merge_card(first["id"]))[0] is True
-    ok, detail = await d.review_merge_card(second["id"])
-    assert (ok, detail) == (True, merges.REVIEW_MERGE_QUEUED_NOTE)
-    snap = _snap(d, store, second["id"])
-    assert snap["merge_line"] == merges.REVIEW_MERGE_QUEUED_LINE
+    for card in (second, third):
+        ok, detail = await d.review_merge_card(card["id"])
+        assert (ok, detail) == (True, merges.REVIEW_MERGE_QUEUED_NOTE)
+    snap = _snap(d, store, third["id"])
+    assert snap["merge_line"] == merges.REVIEW_MERGE_PLACE_LINE.format("2nd")
+    assert snap["review_merge_place"] == 2
     assert snap["review_merge_running"] is True
-    d._card_press_waiting[second["id"]]["since"] = (
-        time.time() - merges.REVIEW_MERGE_WAIT_SECONDS - 1)
+    assert _snap(d, store, second["id"])["review_merge_place"] == 1
+    assert "review_merge_place" not in _snap(d, store, first["id"])
+    # A long first run (bound, so no launch holds the project) does not
+    # drop the cards behind it, however long it takes.
+    d._consults[first["id"]]["session_id"] = "rm-1"
+    for card in (second, third):
+        d._card_press_waiting[card["id"]]["since"] -= (
+            merges.REVIEW_MERGE_WAIT_SECONDS + 60)
     await d._flush_card_press_waiting()
-    assert not d._card_press_waiting
-    assert store.get(second["id"])["merge_state"] == "blocked"
+    assert set(d._card_press_waiting) == {second["id"], third["id"]}
+    assert store.get(second["id"])["merge_state"] in ("", None)
     assert len(opened) == 1
+    # A merge of the project under way is a wait too, never a stop.
+    d._consults.pop(first["id"])
+    d._merging = {first["id"]: {"root": dispatch.normalise_root(
+        first["root"]), "since": time.time(), "token": "t"}}
+    await d._flush_card_press_waiting()
+    assert set(d._card_press_waiting) == {second["id"], third["id"]}
+    assert len(opened) == 1
+    # The person takes the head out; the next moves up and starts.
+    ok, detail = await d.unqueue_card(second["id"])
+    assert (ok, detail) == (True, merges.REVIEW_MERGE_UNQUEUED_NOTE)
+    assert _snap(d, store, third["id"])["review_merge_place"] == 1
+    d._merging = {}
+    await d._flush_card_press_waiting()
+    assert len(opened) == 2 and third["id"] in d._consults
+    assert not d._card_press_waiting
+    assert second["id"] not in d._consults
+
+
+
+@pytest.mark.asyncio
+async def test_a_head_held_by_its_own_blocker_does_not_freeze_the_line(
+        daemon, repo, monkeypatch):
+    """The head of the line kept from starting by something of its own (a
+    terminal in its worktree) waits `CLOSING_FINISHED_WAIT_SECONDS` from
+    when it first blocked, then stops with words, and the next card starts.
+    Only another card's turn is an untimed wait."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    first = await _done_card(d, store, repo, title="one", file="a.txt")
+    second = await _done_card(d, store, repo, title="two", file="b.txt")
+    third = await _done_card(d, store, repo, title="three", file="c.txt")
+    assert (await d.review_merge_card(first["id"]))[0] is True
+    for card in (second, third):
+        assert (await d.review_merge_card(card["id"]))[0] is True
+    d._consults.pop(first["id"])
+    real_gate = d._merge_gate_sync
+
+    def gate(card, **kw):
+        if card["id"] == second["id"]:
+            return merges.CARD_LIVE_REFUSAL, "", "", ""
+        return real_gate(card, **kw)
+    monkeypatch.setattr(d, "_merge_gate_sync", gate)
+    # Long in line already: the clock starts at the block, not the press.
+    d._card_press_waiting[second["id"]]["since"] -= 10_000
+    await d._flush_card_press_waiting()
+    assert set(d._card_press_waiting) == {second["id"], third["id"]}
+    assert len(opened) == 1
+    d._card_press_waiting[second["id"]]["held_since"] -= (
+        merges.CLOSING_FINISHED_WAIT_SECONDS + 1)
+    await d._flush_card_press_waiting()
+    assert second["id"] not in d._card_press_waiting
+    assert store.get(second["id"])["merge_state"] == "blocked"
+    await d._flush_card_press_waiting()
+    assert third["id"] in d._consults and len(opened) == 2
+
+
+def test_ordinal_words():
+    assert [merges.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22)] \
+        == ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st",
+            "22nd"]
 
 
 @pytest.mark.asyncio
