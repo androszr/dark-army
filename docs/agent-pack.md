@@ -341,3 +341,13 @@ this project, ~/.dark-army and your scratch folder*; an older build never
 reads the file. Pinned by `host/tests/test_search_scope.py` (the file, the
 round trip, no secret, the four carriers), `test_notify_script.py` (the
 printed hint) and `test_hooks_install.py` (the Grok rules).
+
+- **Build output** rides three of these carriers: `BUILD_SCRATCH_HINT` in
+  `NOTIFY_SCRIPT` (after the search-scope hint), `## Build output` in
+  `GROK_RULES_TEXT` and `## Build output` in the pack's `template/AGENTS.md`
+  (this checkout's `CLAUDE.md` says it in *Close out afterwards*): keep
+  DerivedData, `--scratch-path` and project copies in a folder named `build`
+  (`$SCRATCH`, Claude scratch, else git-ignored), never `/tmp`. The pack's
+  `close-out.sh` empties `$SCRATCH/build` before the hand-off, only when the
+  scratch folder resolves inside `/private/tmp/claude-<uid>` and `build` is
+  no link, silently. Pinned by `host/tests/test_build_output_rule.py`.

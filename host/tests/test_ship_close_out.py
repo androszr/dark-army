@@ -15,6 +15,7 @@ never turned into `wrap_up` / `/clear`. A lost reply is the SIGHUP race — the
 daemon disposes the tab before answering — and nothing follows it. Codex must
 match one exact row and have an attachment receipt on the daemon.
 """
+import contextlib
 import json
 import os
 import shlex
@@ -806,3 +807,90 @@ def test_a_baseline_whose_scratch_folder_is_gone_is_still_deregistered(
     after = subprocess.run([*git, "worktree", "list", "--porcelain"],
                            capture_output=True, text=True).stdout
     assert "prunable" not in after
+
+
+# ── the run's build folder is emptied ───────────────────────────────────────
+# `$SCRATCH/build` holds a run's DerivedData and project copies. Close-out
+# empties it only when the scratch folder resolves strictly inside this
+# user's /private/tmp/claude-<uid>, never through a link, silently. Each case
+# runs a lone copy of the script (no gate.sh beside it, cwd outside any
+# checkout) so the one printed line is the whole of the output.
+
+
+def _lone_close_out(tmp_path, scratch, extra_env=None):
+    bin_dir = tmp_path / "lone-bin"
+    bin_dir.mkdir(exist_ok=True)
+    shutil.copy(REPO_SCRIPT, bin_dir / "close-out.sh")
+    home = tmp_path / "lone-home"
+    home.mkdir(exist_ok=True)
+    env = dict(os.environ, HOME=str(home), SCRATCH=str(scratch))
+    for name in ("GROK_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
+                 "BOB_CLOSE_OUT_SHIM"):
+        env.pop(name, None)
+    env.update(extra_env or {})
+    return subprocess.run(["bash", str(bin_dir / "close-out.sh")], env=env,
+                          cwd=str(home), capture_output=True, text=True,
+                          timeout=60)
+
+
+@pytest.fixture
+def real_scratch():
+    """A uniquely named folder under the real /private/tmp/claude-<uid>,
+    removed again whatever the test did."""
+    import uuid
+    root = Path("/private/tmp/claude-%d" % os.getuid())
+    made_root = not root.exists()
+    root.mkdir(mode=0o700, exist_ok=True)
+    scratch = root / ("close-out-test-" + uuid.uuid4().hex)
+    scratch.mkdir()
+    try:
+        yield scratch
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+        if made_root:
+            with contextlib.suppress(OSError):
+                root.rmdir()
+
+
+def _build_in(scratch):
+    (scratch / "build" / "dd" / "Build").mkdir(parents=True)
+    (scratch / "build" / "dd" / "Build" / "out.o").write_bytes(b"x" * 64)
+    (scratch / "notes.md").write_text("kept")
+
+
+def test_close_out_empties_the_runs_build_folder(tmp_path, real_scratch):
+    _build_in(real_scratch)
+    done = _lone_close_out(tmp_path, real_scratch)
+    assert done.returncode == 0
+    assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert not (real_scratch / "build").exists()
+    assert (real_scratch / "notes.md").read_text() == "kept"
+
+
+def test_close_out_leaves_a_build_folder_outside_the_scratch_root(tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    _build_in(scratch)
+    done = _lone_close_out(tmp_path, scratch)
+    assert done.returncode == 0
+    assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert (scratch / "build" / "dd" / "Build" / "out.o").exists()
+
+
+def test_close_out_never_follows_a_build_link(tmp_path, real_scratch):
+    sentinel = tmp_path / "sentinel"
+    sentinel.mkdir()
+    (sentinel / "precious").write_text("keep")
+    (real_scratch / "build").symlink_to(sentinel, target_is_directory=True)
+    done = _lone_close_out(tmp_path, real_scratch)
+    assert done.returncode == 0
+    assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert (real_scratch / "build").is_symlink()
+    assert (sentinel / "precious").read_text() == "keep"
+
+
+def test_the_shim_never_empties_the_build_folder(tmp_path, real_scratch):
+    _build_in(real_scratch)
+    done = _lone_close_out(tmp_path, real_scratch, {"BOB_CLOSE_OUT_SHIM": "1"})
+    assert done.returncode == 0
+    assert (real_scratch / "build" / "dd" / "Build" / "out.o").exists()

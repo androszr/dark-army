@@ -278,7 +278,8 @@ follow:
   `<!-- bob-actions -->` on that last message; both mean "somebody is waiting
   on you", and nobody is.
 - **Close out afterwards** — `bash .claude/skills/buildidea/close-out.sh` frees
-  the run's baseline worktree (pass `SCRATCH`). A plan run ends on `--plan`,
+  the run's baseline worktree and empties `$SCRATCH/build`, where build
+  output goes, never `/tmp` (pass `SCRATCH`). A plan run ends on `--plan`,
   closing its own tab once the board names it a card's planning run. Other
   runs leave the tab: bare, it prints `close-out: terminal left open; …`,
   filing the row under Idle, not *Needs you*. The person closes it in Dark
