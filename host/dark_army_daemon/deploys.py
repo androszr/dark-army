@@ -41,6 +41,11 @@ MAX_PROJECTS = 24
 MAX_REMOTE_CHARS = 512
 #: How long a project's reading is reused before git is asked again.
 REFRESH_SECONDS = 20.0
+#: How long a timed refresh may reuse a reading whose repository has not
+#: moved (`git_fingerprint`) and whose uncommitted count is unchanged; past
+#: this, git is asked in full regardless — the reading also names board
+#: cards, and those are not in the fingerprint.
+REUSE_MAX_SECONDS = 300.0
 #: How long a finished deploy keeps its project in the group with nothing
 #: left to push, so the person sees how it ended.
 SHOW_FINISHED_SECONDS = 15 * 60.0
