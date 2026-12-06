@@ -75,7 +75,8 @@ page's `branch_tip` as `expected_tip` (`PhoneCardAck.mergeFields`); **Run
 review** is one press (`.reviewRun`). They are drawn only where the shared rule
 (`CardMerge`, byte-pinned with the panel by `test_card_merge_rule.py`) offers
 them (the rule includes the Mac's `merge_offered` on the card: a Failed or
-open hand-check offers none of the three, an older Mac's absent key reads false)
+open hand-check offers none of the three, an older Mac's absent key reads false;
+Fix also answers `unsaved` and `folder_dirty`, uncommitted work in the card's folder)
 **and** the Mac's marker is true (`merge_writable`, `review_run_writable`,
 `card_changes_supported`); an older Mac publishes none and the phone shows
 none. The card's line (`merge_line`, `merge_state`, `review_verdict`,
