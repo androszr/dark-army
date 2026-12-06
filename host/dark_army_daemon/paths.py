@@ -171,6 +171,13 @@ REBUILD_STAMP_PATH = STATE_DIR / "rebuild-stamp.json"
 # the shunt ledger. Nothing under a project is ever written for a review.
 REVIEW_RUNS_PATH = STATE_DIR / "review-runs.json"
 REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
+# The board's daily copies (backups.py, contract in docs/backups.md): one
+# folder per local day holding board.db.gz, preferences.json and a
+# manifest.json, the last seven kept, plus the `before-restore-*` folders a
+# restore moves the replaced files into. A directory, so narrowed to 0700 in
+# ensure_state_dir() and **not** in _PRIVATE_FILES (that tuple chmods to 0600,
+# which would make a directory unusable); every file inside is written 0600.
+BACKUPS_DIR = STATE_DIR / "backups"
 # The statusLine command we displaced, if the user already had one. Our script
 # shells out to it and prints its output verbatim, so installing Dark Army never costs
 # someone the status line they built.
@@ -421,4 +428,6 @@ def ensure_state_dir() -> Path:
             _restrict(SHUNT_LEDGER_DIR, 0o700)
         if REVIEW_RUNS_DIR.exists():
             _restrict(REVIEW_RUNS_DIR, 0o700)
+        if BACKUPS_DIR.exists():
+            _restrict(BACKUPS_DIR, 0o700)
     return STATE_DIR

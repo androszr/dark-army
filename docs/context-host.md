@@ -430,6 +430,11 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     chore on Dark Army's own pty, the ticked steps the only authorised ones,
     nothing written under a project: `docs/review-runs.md`.
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
+  - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
+    gzipped copy of `board.db` (with `preferences.json`) a local day in
+    `~/.dark-army/backups/`, seven kept, on its own one-worker executor;
+    a restore only while the daemon lock is free, never bringing back a
+    consent switch: `docs/backups.md`.
   - **`event_log.py`** — the Mac's diary, for the phone to read *later*: a
     bounded, append-only JSONL journal (`~/.dark-army/event-log.jsonl`,
     in `paths._PRIVATE_FILES`, ≤ 500 lines, 24 h) of session starts and ends,
