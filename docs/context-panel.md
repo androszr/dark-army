@@ -640,7 +640,8 @@ snapshots it** — its entire involvement is `card-drafts.json` in
 
 **A `.md` file is drawn as a document, not as its bytes** (`Markdown.swift`).
 `AttributedString(markdown:)` handles inline text; the local parser handles
-blocks line by line. Links become labels; only `.md` is rendered; list-item
+blocks line by line. `http`/`https` links, written or bare, are live and
+open in the default browser; any other scheme becomes its label; only `.md` is rendered; list-item
 hanging indents fold into the item; a single newline is not a line break.
 `Markdown.tableRows` drops table alignment rows and renders a `Grid` of inline
 cells; code spans are tinted. The phone copy from `enum Markdown {` down is

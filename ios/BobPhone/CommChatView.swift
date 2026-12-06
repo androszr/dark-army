@@ -180,12 +180,12 @@ struct CommChatView: View {
         .background(Theme.bg)
         .onAppear { take() }
         .onDisappear {
-            client.followConversation(false)
+            setFollow(false)
             client.watchConversation(nil, ifWatching: session)
         }
         .onChange(of: selected) { _, isSelected in
             if isSelected { take() } else {
-                client.followConversation(false)
+                setFollow(false)
                 client.watchConversation(nil, ifWatching: session)
             }
         }
@@ -205,8 +205,10 @@ struct CommChatView: View {
         .onChange(of: caughtUp) { _, _ in noteArrivals() }
         .task(id: "\(session)|\(following)") {
             // The quick follow: at home a small page about every second;
-            // away, the Mac's pushed picture asks instead.
-            client.followConversation(following)
+            // away, the Mac's pushed picture asks instead. Only the showing
+            // page writes the flag here: a neighbour mounting beside it
+            // touches nothing.
+            if selected { setFollow(following) }
             guard following else { return }
             while !Task.isCancelled {
                 if !client.knowsItIsAway { await client.followConversationOnce() }
@@ -215,9 +217,22 @@ struct CommChatView: View {
         }
     }
 
+    /// The client's one follow flag, written only by the chat that holds
+    /// the watched conversation (or while nobody does): the Comm tab's pages
+    /// mount neighbours beside the showing one, and a neighbour's `false`
+    /// must never switch the showing page's quick follow off.
+    private func setFollow(_ on: Bool) {
+        guard on || client.conversationWatching == session
+                || client.conversationWatching == nil else { return }
+        client.followConversation(on)
+    }
+
     private func take() {
         guard selected, !session.isEmpty else { return }
         client.watchConversation(session)
+        // The watch is this page's now, and so is the follow flag: a page
+        // that let go after this one took over could not switch it off.
+        setFollow(following)
         let own = session
         Task { await client.catchUpConversation(own) }
     }

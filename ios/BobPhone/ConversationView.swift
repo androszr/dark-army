@@ -22,6 +22,10 @@ struct ConversationScreen<Header: View>: View {
     /// Opens the raw emulator full screen; nil where Dark Army hosts no
     /// terminal for this session, and then no press is drawn.
     var onRaw: (() -> Void)? = nil
+    /// Close terminal, beside the raw press, so ending the agent needs no
+    /// trip back to Main; nil where the row cannot be closed. The press
+    /// arms first and fires on the second (`AgentDetailView.press`).
+    var close: ConversationClose? = nil
     /// Drawn above the turns, inside the one page. Empty at every call
     /// site today.
     private let header: Header
@@ -59,6 +63,7 @@ struct ConversationScreen<Header: View>: View {
          now: String = "",
          typing: Bool = false,
          onRaw: (() -> Void)? = nil,
+         close: ConversationClose? = nil,
          @ViewBuilder header: () -> Header) {
         self.agent = agent
         self.stopped = stopped
@@ -69,6 +74,7 @@ struct ConversationScreen<Header: View>: View {
         self.running = running
         self.now = now
         self.onRaw = onRaw
+        self.close = close
         self.header = header()
         self._expanded = State(initialValue: [])
         self._openRuns = State(initialValue: [])
@@ -188,7 +194,7 @@ struct ConversationScreen<Header: View>: View {
     /// The raw-terminal press, when there is one, above the scrolling page.
     private var page: some View {
         VStack(spacing: 0) {
-            if let onRaw { rawBar(onRaw) }
+            if onRaw != nil || close != nil { rawBar }
             scrollPage
         }
     }
@@ -410,20 +416,48 @@ struct ConversationScreen<Header: View>: View {
         client.snapshot.permissions.filter { $0.sessionId == agent.sessionId }
     }
 
-    /// The raw emulator, one press away, above the chat.
-    private func rawBar(_ open: @escaping () -> Void) -> some View {
-        HStack {
-            Spacer()
-            DecryptButton(action: open) {
-                Text("⌨ raw terminal")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+    /// Close terminal on the left, the raw emulator on the right, one
+    /// press away above the chat. An armed Close says, under the bar, that
+    /// there is no undo.
+    private var rawBar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                if let close {
+                    DecryptButton(action: close.press) {
+                        Text(close.label)
+                            .font(Theme.mono(12))
+                            .foregroundStyle(close.armed ? Theme.alarm : Theme.dim)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(close.busy)
+                    .accessibilityLabel(Verbs.closeTerminal.spoken(armed: close.armed))
+                    .accessibilityHint("Closes the terminal tab and ends the session")
+                }
+                Spacer()
+                if let onRaw {
+                    DecryptButton(action: onRaw) {
+                        Text("⌨ raw terminal")
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.dim)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open the raw terminal")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open the raw terminal")
+            if let close, close.armed, let line = Verbs.closeTerminal.noUndo {
+                Text(line)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.alarm)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+            }
         }
         .padding(.horizontal, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
@@ -474,12 +508,23 @@ extension ConversationScreen where Header == EmptyView {
     init(agent: Agent, stopped: Bool, client: PhoneClient,
          retainedReply: PhoneReplyDraft? = nil, ask: String = "",
          running: Bool = false, now: String = "", typing: Bool = false,
-         onRaw: (() -> Void)? = nil) {
+         onRaw: (() -> Void)? = nil, close: ConversationClose? = nil) {
         self.init(agent: agent, stopped: stopped, client: client,
                   retainedReply: retainedReply, ask: ask,
                   running: running, now: now, typing: typing, onRaw: onRaw,
-                  header: { EmptyView() })
+                  close: close, header: { EmptyView() })
     }
+}
+
+/// Close terminal as the chat draws it: the label the detail screen chose
+/// (plain, armed or in flight), whether it is armed, whether a press is
+/// already out, and the press itself — the detail's own `press(.close…)`,
+/// so the arm, the `by_person` field and the settling are Main's exactly.
+struct ConversationClose {
+    let label: String
+    let armed: Bool
+    let busy: Bool
+    let press: () -> Void
 }
 
 /// A message the person just sent, drawn as their turn is (`> words`) but
