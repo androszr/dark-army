@@ -328,8 +328,13 @@ struct CommView: View {
     /// Rename… / Reset name.
     private var terminalHeader: some View {
         let extra = extraIds
-        let label = MissionTabRules.label(terminalTab, tabs: mission.tabs,
-                                          mainName: mission.mainName)
+        let agents = client.snapshot.agents
+        let label = MissionTabRules.label(
+            terminalTab, tabs: mission.tabs, mainName: mission.mainName,
+            titles: MissionTabRules.titles(mainSession: mission.sessionId,
+                                           tabs: mission.tabs) {
+                agents.row(session: $0)?.0.name
+            })
         return VStack(spacing: 0) {
             AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
                 HStack(spacing: 6) {
