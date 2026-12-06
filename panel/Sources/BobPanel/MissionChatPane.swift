@@ -274,7 +274,6 @@ struct CommChatClock: View {
                 Text(Self.format.string(from: date))
                     .font(Theme.mono(10))
                     .foregroundStyle(mine ? Theme.faint.opacity(0.7) : CommChatLook.cyber.opacity(0.45))
-                    .help(Self.full.string(from: date))
                     .accessibilityLabel(Self.full.string(from: date))
             } else {
                 Text(" ").font(Theme.mono(10)).accessibilityHidden(true)
