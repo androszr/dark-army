@@ -885,6 +885,9 @@ struct Counts: Decodable {
     var idle = 0
     var attention = 0
     var subagents = 0
+    /// The working number every surface shows: working agents and their
+    /// helpers together (the menu-bar strip's rule, `_compose_strip`).
+    var workingWithHelpers: Int { max(0, working) + max(0, subagents) }
 
     enum CodingKeys: String, CodingKey {
         case working, idle, attention, subagents
@@ -2856,6 +2859,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// no run** — `workRecord`'s rule: a card nobody has ever run sends no
     /// key and draws no line, not a zero and not a dash.
     var runFigures: RunFigures.Figures?
+    /// How far along the run probably is (`run_estimate.py`); nil where
+    /// the card is not running or too little similar work has finished.
+    var runEstimate: RunEstimate.Estimate?
     /// How the run is going — the Mac's own reading, drawn verbatim by
     /// `RunHealthLine`. **nil is no run**, `workRecord`'s rule: a card
     /// nobody has started sends no key and draws no line.
@@ -3043,6 +3049,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reportRecommendation = "report_recommendation"
         case workRecord = "work_record"
         case runFigures = "run_figures"
+        case runEstimate = "run_estimate"
         case runHealth = "run_health"
         case batch
         case batchRank = "batch_rank"
@@ -3131,6 +3138,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // would draw as a run that changed nothing.
         workRecord = c.maybe(.workRecord)
         runFigures = c.maybe(.runFigures)
+        runEstimate = c.maybe(.runEstimate)
         runHealth = c.maybe(.runHealth)
         // Absent is no batch, malformed is no batch.
         batch = c.maybe(.batch)

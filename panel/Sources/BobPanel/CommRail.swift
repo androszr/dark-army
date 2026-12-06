@@ -149,12 +149,14 @@ struct CommRail: View {
     private var controls: some View {
         HStack(spacing: 8) {
             Button("Send") { send(draft) }
+                .clickable()
                 .disabled(CommRules.line(from: draft).isEmpty
                           || !CommRules.canAsk(status: status) || working)
                 .accessibilityLabel("Send the question to Mission Control")
             if CommRules.showsOpen(status: status) {
                 Button("Open Mission Control") { open() }
                     .disabled(working)
+                    .clickable()
             }
             Spacer(minLength: 0)
             if CommRules.showsEnd(status: status) {
@@ -617,6 +619,7 @@ struct MissionTerminalColumn: View {
                             .fixedSize(horizontal: false, vertical: true)
                         if mission.available, CommRules.showsOpen(status: status) || mission.sessionId.isEmpty {
                             Button("Open Mission Control") { open() }
+                                .clickable()
                                 .controlSize(.small)
                                 .buttonStyle(.bordered)
                                 .disabled(opening || mission.alive)

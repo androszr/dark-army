@@ -229,6 +229,9 @@ struct Counts: Decodable {
     var idle = 0
     var attention = 0
     var subagents = 0
+    /// The working number every surface shows: working agents and their
+    /// helpers together (the menu-bar strip's rule, `_compose_strip`).
+    var workingWithHelpers: Int { max(0, working) + max(0, subagents) }
 
     enum CodingKeys: String, CodingKey { case working, idle, attention, subagents }
 

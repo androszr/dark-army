@@ -28,6 +28,7 @@ struct EnrolButton: View {
                     error = result.ok ? "" : result.detail
                 }
             }
+            .clickable()
             .disabled(working)
             .font(.caption)
             if !error.isEmpty {

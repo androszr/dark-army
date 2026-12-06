@@ -371,6 +371,9 @@ RECORD_DEFAULTS = {
     # A deploy run (`deploys.MODE`) skips the picks pause; `""` is a review.
     # The remote and its visibility ride the prompt and the Deploy group.
     "mode": "", "remote": "", "visibility": "",
+    # The version a deploy run releases (`releases.py`); `""` for a run
+    # started before versioned deploys, or any other mode.
+    "release_version": "",
     # A merge run (`branch_merges.MODE`) reviews one branch with no card,
     # fixes it and merges it into the trunk; never pushes.
     "branch": "", "trunk": "", "worktree": "",

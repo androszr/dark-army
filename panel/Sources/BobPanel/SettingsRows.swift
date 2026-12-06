@@ -386,6 +386,7 @@ struct SettingsToggleRow: View {
             Toggle("", isOn: Binding(
                 get: { actions.toggleIsOn(action: action, model: modelOn) },
                 set: { actions.sendToggle(action: action, wanted: $0) }))
+                .clickable(!row.disabled)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .tint(Theme.accent)
@@ -471,6 +472,7 @@ struct SettingsPopUp: View {
         }
         .labelsHidden()
         .pickerStyle(.menu)
+        .clickable()
         .frame(minWidth: SettingsModelsGridMetrics.cellMinWidth,
                maxWidth: SettingsModelsGridMetrics.cellMaxWidth)
         .help(spoken)

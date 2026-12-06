@@ -166,10 +166,15 @@ struct DashboardView: View {
     /// lists — Mission Control and its tabs left out (`FleetFold.live`), so
     /// the tile and the list cannot disagree.
     /// The pulse's count stays fleet-wide — it is the connection's light.
-    private var working: Int { DashboardRules.workingCount(live.map(\.category)) }
+    private var working: Int {
+        DashboardRules.workingCount(live.map(\.category), helpers: live.map(\.agent.subagents))
+    }
 
     /// The working tile's count: the scoped rows, so tile and list agree.
-    private var scopedWorking: Int { DashboardRules.workingCount(shownLive.map(\.category)) }
+    private var scopedWorking: Int {
+        DashboardRules.workingCount(shownLive.map(\.category),
+                                    helpers: shownLive.map(\.agent.subagents))
+    }
 
     private var pulseWords: String {
         guard client.connected else { return "offline — Dark Army is not answering" }
@@ -397,6 +402,7 @@ struct DashboardView: View {
                                 .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
+                            estimate(for: row.agent)
                             runClock(startedAt: row.agent.startedAt)
                             if let ctx = row.agent.metrics.ctxUsedPct {
                                 Text("\(Int(ctx.rounded()))%")
@@ -425,6 +431,25 @@ struct DashboardView: View {
         if !agent.cardTitle.isEmpty { return agent.cardTitle }
         if !agent.name.isEmpty { return agent.name }
         return agent.agentActivity
+    }
+
+    /// The bound card's estimated-progress ring and figure — the session
+    /// row's own (`ProcessRow.estimateSlot`), here with its percent beside
+    /// it. Nothing where the card is not running or has too little history.
+    @ViewBuilder
+    private func estimate(for agent: Agent) -> some View {
+        if let est = snapshot.board.card(forSession: agent.sessionId)?.runEstimate {
+            HStack(spacing: 4) {
+                EstimateRing(fraction: RunEstimate.fraction(est), over: est.over,
+                             size: ProcessRow.estimateSize)
+                Text(est.over ? "over" : RunEstimate.percent(est))
+                    .font(Theme.mono(10).monospacedDigit())
+                    .foregroundStyle(est.over ? Theme.amber : Theme.dim)
+            }
+            .help(RunEstimate.line(est) ?? "")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(RunEstimate.spoken(est))
+        }
     }
 
     // MARK: - Mission Control (its own sessions, left out of the fleet)

@@ -613,6 +613,14 @@ real columns and to what the prompt builders send.
   (`test_run_figures.py`), drawn on the card face, in the card window and
   on the phone's card screen — never on the process table or the strip.
 
+  **Estimated progress** (`run_estimate.py`): a live In-progress card
+  carries `run_estimate`, judged by weighted similarity against the newest
+  400 Done cards' `run_figures` seconds — no new table, so every Done card
+  is benchmark on the next frame. It is absent under three usable runs. It
+  fills to 0.8 at the median and 0.95 by p90, then reads `over`. Session
+  rows and both dashboards draw `EstimateRing`; the words are
+  `enum RunEstimate` in the `RunFigures.swift` pair.
+
   **How the run is going is one line on the card, and the daemon decides
   every word of it** (`run_health.py`). Every card with a bound or past
   implementation session carries `run_health` on the snapshot — `class`

@@ -1604,6 +1604,7 @@ struct BoardCardSheet: View {
                     Text(project.name).tag(project.root)
                 }
             }
+            .clickable()
             .labelsHidden()
             .font(.system(size: 12))
             // Gated on the revert slot, not on `offer`: while the
@@ -1686,6 +1687,7 @@ struct BoardCardSheet: View {
                         Text(Board.modelLabel(model)).tag(model)
                     }
                 }
+                .clickable()
                 .labelsHidden()
                 .font(.system(size: 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1714,6 +1716,7 @@ struct BoardCardSheet: View {
                         Text(level).tag(level)
                     }
                 }
+                .clickable()
                 .labelsHidden()
                 .font(.system(size: 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3425,6 +3428,7 @@ struct BoardCardSheet: View {
                             DictateButton(focus: { messageFocused = true })
                         }
                         Button(askLabel) { ask() }
+                            .clickable()
                             .controlSize(.small)
                             .disabled(sending || message.trimmingCharacters(
                                 in: .whitespacesAndNewlines).isEmpty)
@@ -3469,6 +3473,7 @@ struct BoardCardSheet: View {
                     DictateButton(focus: { messageFocused = true })
                 }
                 Button("Send") { sendToTerminal() }
+                    .clickable()
                     .controlSize(.small)
                     .disabled(sending || message.trimmingCharacters(
                         in: .whitespacesAndNewlines).isEmpty)
@@ -3477,6 +3482,7 @@ struct BoardCardSheet: View {
                     sendNote = ""
                     messageOpen = false
                 }
+                .clickable()
                 .controlSize(.small)
             }
             Text("Typed straight onto that terminal's input line — the same "
@@ -3488,6 +3494,7 @@ struct BoardCardSheet: View {
                 sendNote = ""
                 messageOpen = true
             }
+            .clickable()
             .controlSize(.small)
             Text("Typed straight onto that terminal's input line — the same "
                  + "as typing it there yourself.")
