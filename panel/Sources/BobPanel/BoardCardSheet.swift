@@ -269,6 +269,9 @@ struct BoardCardSheet: View {
             message = ""
             sendNote = ""
             openedSections = []
+            // An armed Delete belongs to the card it was armed on; left up,
+            // its bar (which names no card) would delete the next one.
+            deleteArmed = false
         }
         // A card that moves to another column while its window is up starts
         // back at the rule for where it is now.
