@@ -777,6 +777,13 @@ struct BoardCardSheet: View {
                         .contains(live.mergeState) ? Theme.amber : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if live.reviewMergePlace > 0 {
+                // Waiting its turn for Review & merge: the same unarmed,
+                // clear-never-set verb as a Backlog card's queue.
+                Button("Take out of the line") { unqueue(live.id) }
+                    .controlSize(.small)
+                    .clickable()
+            }
             if let verdict = CardMerge.verdictLine(
                 verdict: live.reviewVerdict, running: live.reviewRunning,
                 current: changes?.review.current ?? true) {
@@ -785,6 +792,11 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // The journey and each other run's own rail (Prep, Review &
+            // merge, Deploy), the opened tile's drawing, timed off the
+            // timeline this window already read; its open line is drawn
+            // in the TIMELINE section, so the rail reads nothing itself.
+            CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
             // The card face's cost-and-time line, under the status here:
             // `RunFigures.line`, absent where the card has never run.
             if live.isScout {
