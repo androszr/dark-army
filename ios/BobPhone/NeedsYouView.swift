@@ -518,11 +518,14 @@ struct NeedsYouView: View {
         let seq = dismissSeq
         heldDismisses.insert(item.id)
         dismissUndo = (item.id, seq)
+        // Stamped at the press: what the person dismissed, not what is live
+        // five seconds later (a newer question stays shown).
+        let fields = ackFields(item)
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(PhoneUndo.seconds * 1_000_000_000))
             if dismissUndo?.seq == seq { dismissUndo = nil }
             if cancelledDismisses.remove(seq) != nil { return }
-            sendDismiss(item)
+            sendDismiss(item, fields: fields)
             // Hidden until the refreshed list drops it; a refused row comes
             // back with the Mac's words under it.
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -554,10 +557,10 @@ struct NeedsYouView: View {
     }
 
     /// The queued `inbox_ack` itself, once the hold is up.
-    private func sendDismiss(_ item: PhoneInboxItem) {
+    private func sendDismiss(_ item: PhoneInboxItem, fields: [String: String]) {
         Task {
             let result = await client.enqueue(
-                action: PhoneActions.inboxAck, fields: ackFields(item),
+                action: PhoneActions.inboxAck, fields: fields,
                 scope: scope(item))
             notes[item.id] = result.ok ? "" : result.detail
         }
