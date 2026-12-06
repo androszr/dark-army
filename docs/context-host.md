@@ -221,7 +221,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/sealed-reads-contract.md`'s, *`bearings` is a sealed read*.
 
     **A frame that says nothing is not sent.** `_broadcast` is a
-    **trailing-edge limiter**: `BROADCAST_MIN_INTERVAL` (200ms) floors any
+    **trailing-edge limiter**: `BROADCAST_MIN_INTERVAL` (1s, measured by the CPU ledger) floors any
     two frames; one whose `_news()` (`_CLOCK_FIELDS` stripped) matches the
     last waits `BROADCAST_QUIET_INTERVAL` (1s), then goes to full clients
     only; one moving a `_POLL_ECHO_FIELDS` stamp alone waits

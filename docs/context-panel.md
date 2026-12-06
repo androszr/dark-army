@@ -26,8 +26,10 @@ rail**: Decide now, the fleet, the tiles and the pipeline keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
 limits, spend, Mission Control and the pulse stay fleet-wide ("all
-projects"). Waits, ages and "last change" ride `Clocks.SecondHand` as leaf
-`TimelineView`s gated on `client.visible`. It decides nothing itself
+projects"). Waits, ages and "last change" ride `DashboardAgeClock` (each second while
+an age is under a minute, then near each minute or hour edge) as leaf
+`TimelineView`s gated on `client.visible`; stages and the session → card map
+are cached per input (`DashboardCardCache`, `DashboardRedrawTests`). It decides nothing itself
 (`DashboardRules`, `MachineChartRules`) and opens nothing its own way:
 every press goes through `PanelView`'s navigation and leaves a ‹ at the
 bar's leading edge back to it (`BrandBarRules.showsBackToDashboard`).

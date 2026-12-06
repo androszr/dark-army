@@ -231,8 +231,11 @@ HEARTBEAT_SECONDS = 20.0
 REVEAL_TIMEOUT = 12.0
 
 # The floor between two SSE frames, and the wider floor when a frame carries
-# nothing but moving clocks. See `_broadcast`.
-BROADCAST_MIN_INTERVAL = 0.2
+# nothing but moving clocks. See `_broadcast`. One second, not 0.2 s: the CPU
+# ledger (`cpu_watch.py`) measured ~96 frames a minute on a busy fleet, ~22 ms
+# of loop time each, and the panel re-laying out on every one of them (its
+# steady ~27% CPU). News is at most a second late; nothing is dropped.
+BROADCAST_MIN_INTERVAL = 1.0
 BROADCAST_QUIET_INTERVAL = 1.0
 # How long after a bot grant's end the lapse frame is sent, so the grant
 # has certainly read as off when the frame is built.

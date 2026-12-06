@@ -38,41 +38,76 @@ struct DashboardView: View {
     /// "show all" pressed on Decide now / the live fleet.
     @State private var inboxExpanded = false
     @State private var fleetExpanded = false
+    /// The pipeline and the session → card map, worked out once per change
+    /// of the cards and the scope rather than on every body evaluation.
+    @State private var cardCache = DashboardCardCache()
 
-    private var snapshot: Snapshot { client.snapshot }
+    /// Everything the page derives from its inputs, worked out once per
+    /// body evaluation and handed to each box — never re-derived per box.
+    private struct Figures {
+        let snapshot: Snapshot
+        /// Needs you and the live fleet under the rail's choice. `inbox`
+        /// and `live` stay whole: the bar's count and the rail read them too.
+        let shownInbox: [InboxItem]
+        let shownLive: [SectionRow]
+        /// The scope narrows the page: the boxes with no project dimension
+        /// say they still cover every project.
+        let narrowed: Bool
+        /// Sessions working, counted from the same rows the live-fleet panel
+        /// lists — Mission Control and its tabs left out (`FleetFold.live`),
+        /// so the tile and the list cannot disagree. Fleet-wide: it is the
+        /// connection's light.
+        let working: Int
+        /// The working tile's count: the scoped rows, so tile and list agree.
+        let scopedWorking: Int
+        let stages: [DashboardRules.Stage]
+    }
 
-    /// Needs you and the live fleet under the rail's choice. `inbox` and
-    /// `live` stay whole: the bar's count and the rail read them too.
-    private var shownInbox: [InboxItem] { DashboardRules.scoped(inbox, selected: scope) }
-    private var shownLive: [SectionRow] { DashboardRules.scoped(live, selected: scope) }
-
-    /// The scope narrows the page: the boxes with no project dimension say
-    /// they still cover every project.
-    private var narrowed: Bool {
-        DashboardRules.scopeLabel(selected: scope, allNames: projectNames) != "All projects"
+    private func figures() -> Figures {
+        let snap = client.snapshot
+        // Under All the scoped lists are the whole lists (`inScope` keeps
+        // everything when nothing is chosen), so they are not copied.
+        let shownInbox = scope.isEmpty ? inbox : DashboardRules.scoped(inbox, selected: scope)
+        let shownLive = scope.isEmpty ? live : DashboardRules.scoped(live, selected: scope)
+        let working = DashboardRules.workingCount(live.map(\.category),
+                                                  helpers: live.map(\.agent.subagents))
+        let scopedWorking = scope.isEmpty ? working
+            : DashboardRules.workingCount(shownLive.map(\.category),
+                                          helpers: shownLive.map(\.agent.subagents))
+        return Figures(
+            snapshot: snap,
+            shownInbox: shownInbox,
+            shownLive: shownLive,
+            narrowed: DashboardRules.scopeLabel(selected: scope, allNames: projectNames)
+                != "All projects",
+            working: working,
+            scopedWorking: scopedWorking,
+            stages: cardCache.stages(board: snap.board, scope: scope, working: working,
+                                     scopedWorking: scopedWorking))
     }
 
     var body: some View {
+        let f = figures()
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                headline
-                machine
-                tiles
+                headline(f)
+                machine(f)
+                tiles(f)
                 // What needs a person and what is running share the left
                 // column; Mission Control and the limits sit on the right.
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 14) {
-                        decisions
-                        fleet
+                        decisions(f)
+                        fleet(f)
                     }
                     .frame(minWidth: 0, maxWidth: .infinity)
                     VStack(spacing: 14) {
-                        missionControl
-                        limits
+                        missionControl(f)
+                        limits(f)
                     }
                     .frame(minWidth: 0, maxWidth: .infinity)
                 }
-                pipeline
+                pipeline(f)
                 jumps
             }
             .padding(16)
@@ -94,29 +129,29 @@ struct DashboardView: View {
 
     // MARK: - headline: the live light
 
-    private var headline: some View {
+    private func headline(_ f: Figures) -> some View {
         HStack(spacing: 14) {
             LivePulse(state: DashboardRules.pulse(connected: client.connected,
-                                                  working: working))
-            Text(pulseWords)
+                                                  working: f.working))
+            Text(pulseWords(f))
                 .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(client.connected ? Theme.phosphor : Theme.alarm)
             Spacer(minLength: 8)
             // The scope itself is named in the top bar's prompt
             // (`~/dashboard/` + `ProjectScopeLabel`), as on the board.
             if client.connected {
-                lastChangeStamp
+                lastChangeStamp(f.snapshot.generatedAt)
             }
         }
     }
 
-    /// When the picture last changed, ticking its "ago" each second — a
-    /// leaf clock, drawn only while the window can be seen.
+    /// When the picture last changed, its "ago" ticking whenever its words
+    /// change (`DashboardAgeClock`) — a leaf clock, drawn only while the
+    /// window can be seen.
     @ViewBuilder
-    private var lastChangeStamp: some View {
-        let stamp = snapshot.generatedAt
+    private func lastChangeStamp(_ stamp: Double) -> some View {
         if client.visible {
-            TimelineView(Clocks.SecondHand()) { context in
+            TimelineView(DashboardAgeClock(since: stamp)) { context in
                 lastChangeText(stamp, now: context.date.timeIntervalSince1970)
             }
         } else {
@@ -136,9 +171,10 @@ struct DashboardView: View {
 
     // MARK: - machine: the last hour
 
-    private var machine: some View {
-        DashPanel(title: "machine · last hour", symbol: "waveform.path.ecg",
-                  ink: Theme.phosphor, tag: narrowed ? "all projects" : nil,
+    private func machine(_ f: Figures) -> some View {
+        let snapshot = f.snapshot
+        return DashPanel(title: "machine · last hour", symbol: "waveform.path.ecg",
+                  ink: Theme.phosphor, tag: f.narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
             if MachineChartRules.collecting(history) {
                 // Just restarted, or an older daemon with no history: the
@@ -162,63 +198,26 @@ struct DashboardView: View {
         }
     }
 
-    /// Sessions working, counted from the same rows the live-fleet panel
-    /// lists — Mission Control and its tabs left out (`FleetFold.live`), so
-    /// the tile and the list cannot disagree.
-    /// The pulse's count stays fleet-wide — it is the connection's light.
-    private var working: Int {
-        DashboardRules.workingCount(live.map(\.category), helpers: live.map(\.agent.subagents))
-    }
-
-    /// The working tile's count: the scoped rows, so tile and list agree.
-    private var scopedWorking: Int {
-        DashboardRules.workingCount(shownLive.map(\.category),
-                                    helpers: shownLive.map(\.agent.subagents))
-    }
-
-    private var pulseWords: String {
+    private func pulseWords(_ f: Figures) -> String {
         guard client.connected else { return "offline — Dark Army is not answering" }
-        let across = narrowed ? " across all projects" : ""
-        return working > 0 ? "live · \(working) working" + across : "live · quiet" + across
+        let across = f.narrowed ? " across all projects" : ""
+        return f.working > 0 ? "live · \(f.working) working" + across : "live · quiet" + across
     }
 
     // MARK: - headline figures
+    //
+    // The pipeline's stages: `DashboardCardCache.stages`, once per change.
 
-    /// All: today's store-wide counts, untouched. A scope: counted from the
-    /// scoped cards the panel holds (`done=review`, so Done there means
-    /// "awaiting review"), the Live cards taken off Done by id.
-    private var stages: [DashboardRules.Stage] {
-        let board = snapshot.board
-        guard !scope.isEmpty else {
-            return DashboardRules.stages(
-                counts: board.counts.isEmpty
-                    ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts,
-                openCounts: board.openCounts,
-                working: working,
-                deploy: board.deploy.projects.reduce(0) { $0 + $1.cards.count },
-                live: board.live.cards.count,
-                liveDone: board.live.doneRecorded)
-        }
-        let offDone = Set(board.live.offDone)
-        let deployed = board.deploy.projects
-            .filter { DashboardRules.inScope($0.project, selected: scope) }
-        return DashboardRules.stages(
-            counts: DashboardRules.scopedCounts(
-                cards: board.cards.filter { !offDone.contains($0.id) }, selected: scope),
-            openCounts: nil,
-            working: scopedWorking,
-            deploy: deployed.reduce(0) { $0 + $1.cards.count },
-            live: board.live.cards
-                .filter { DashboardRules.inScope($0.project, selected: scope) }.count)
-    }
-
-    private var tiles: some View {
+    private func tiles(_ f: Figures) -> some View {
+        let snapshot = f.snapshot
+        let scopedWorking = f.scopedWorking
+        let narrowed = f.narrowed
         let spend = DashboardRules.spend(snapshot.fleetFigures, section: snapshot.spend)
-        let done = stages.first { $0.column == "done" }?.count ?? 0
-        let waiting = shownInbox.count
+        let done = f.stages.first { $0.column == "done" }?.count ?? 0
+        let waiting = f.shownInbox.count
         let elsewhere = DashboardRules.elsewhere(total: inbox.count, shown: waiting)
         let idle = scope.isEmpty ? snapshot.counts.idle
-            : shownLive.filter { $0.category == .sleeping }.count
+            : f.shownLive.filter { $0.category == .sleeping }.count
         return HStack(alignment: .top, spacing: 10) {
             Tile(label: "needs you", value: "\(waiting)",
                  line: elsewhere ?? (waiting == 0 ? "nothing waiting" : "oldest first below"),
@@ -248,8 +247,8 @@ struct DashboardView: View {
 
     // MARK: - decide now (the Inbox tab, wide)
 
-    private var decisions: some View {
-        let items = shownInbox
+    private func decisions(_ f: Figures) -> some View {
+        let items = f.shownInbox
         let cut = DashboardRules.shown(count: items.count, cap: 8, expanded: inboxExpanded)
         let elsewhere = DashboardRules.elsewhere(total: inbox.count, shown: items.count)
         return DashPanel(title: "decide now", symbol: "signpost.right",
@@ -311,12 +310,14 @@ struct DashboardView: View {
 
     /// How long a Decide now entry has waited, `12s` / `5m` / `1h` on the
     /// fleet's own clock (`InboxView.waitedText`'s shape). A leaf: only this
-    /// `Text` rides the second hand, and only while the window can be seen
-    /// (`TimelineView` keeps firing behind a hidden one).
+    /// `Text` rides the clock — on the second hand while under a minute,
+    /// then only when its words change (`DashboardAgeClock`) — and only
+    /// while the window can be seen (`TimelineView` keeps firing behind a
+    /// hidden one).
     @ViewBuilder
     private func waitClock(since: Double) -> some View {
         if client.visible {
-            TimelineView(Clocks.SecondHand()) { context in
+            TimelineView(DashboardAgeClock(since: since)) { context in
                 ageText(FleetAge.text(startedAt: since, now: context.date.timeIntervalSince1970))
             }
         } else {
@@ -329,7 +330,7 @@ struct DashboardView: View {
     @ViewBuilder
     private func runClock(startedAt: Double?) -> some View {
         if let start = startedAt, start > 0, client.visible {
-            TimelineView(Clocks.SecondHand()) { context in
+            TimelineView(DashboardAgeClock(since: start)) { context in
                 ageText(FleetAge.text(startedAt: start, now: context.date.timeIntervalSince1970))
             }
         } else if let start = startedAt, start > 0 {
@@ -371,8 +372,8 @@ struct DashboardView: View {
 
     // MARK: - live fleet (the Agents tab, all projects)
 
-    private var fleet: some View {
-        let rows = shownLive
+    private func fleet(_ f: Figures) -> some View {
+        let rows = f.shownLive
         let cut = DashboardRules.shown(count: rows.count, cap: 10, expanded: fleetExpanded)
         return DashPanel(title: "live fleet", symbol: "terminal", ink: Theme.phosphor,
               trailing: "terminals", onTrailing: onTerminals) {
@@ -402,7 +403,7 @@ struct DashboardView: View {
                                 .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
-                            estimate(for: row.agent)
+                            estimate(for: row.agent, board: f.snapshot.board)
                             runClock(startedAt: row.agent.startedAt)
                             if let ctx = row.agent.metrics.ctxUsedPct {
                                 Text("\(Int(ctx.rounded()))%")
@@ -437,8 +438,8 @@ struct DashboardView: View {
     /// row's own (`ProcessRow.estimateSlot`), here with its percent beside
     /// it. Nothing where the card is not running or has too little history.
     @ViewBuilder
-    private func estimate(for agent: Agent) -> some View {
-        if let est = snapshot.board.card(forSession: agent.sessionId)?.runEstimate {
+    private func estimate(for agent: Agent, board: Board) -> some View {
+        if let est = cardCache.card(forSession: agent.sessionId, board: board)?.runEstimate {
             HStack(spacing: 4) {
                 EstimateRing(fraction: RunEstimate.fraction(est), over: est.over,
                              size: ProcessRow.estimateSize)
@@ -454,8 +455,9 @@ struct DashboardView: View {
 
     // MARK: - Mission Control (its own sessions, left out of the fleet)
 
-    private var missionControl: some View {
-        let mission = snapshot.mission
+    private func missionControl(_ f: Figures) -> some View {
+        let mission = f.snapshot.mission
+        let narrowed = f.narrowed
         return DashPanel(title: "mission control · "
                             + DashboardRules.missionCount(missions.count),
                          symbol: "dot.radiowaves.left.and.right", ink: Theme.phosphor,
@@ -501,9 +503,9 @@ struct DashboardView: View {
 
     // MARK: - budgets (the rail's usage band)
 
-    private var limits: some View {
+    private func limits(_ f: Figures) -> some View {
         DashPanel(title: "limits", symbol: "gauge.with.needle", ink: Theme.phosphor,
-                  tag: narrowed ? "all projects" : nil,
+                  tag: f.narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
             UsageRow(client: client).padding(12)
         }
@@ -511,11 +513,11 @@ struct DashboardView: View {
 
     // MARK: - pipeline
 
-    private var pipeline: some View {
+    private func pipeline(_ f: Figures) -> some View {
         DashPanel(title: "pipeline", symbol: "arrow.triangle.branch", ink: Theme.phosphor,
                   trailing: "board", onTrailing: onBoard) {
             HStack(alignment: .top, spacing: 8) {
-                ForEach(stages, id: \.column) { stage in
+                ForEach(f.stages, id: \.column) { stage in
                     Button(action: onBoard) {
                         HStack(alignment: .center, spacing: 12) {
                             IconBadge(symbol: Self.stageSymbol(stage.column),
@@ -581,6 +583,42 @@ struct DashboardView: View {
             JumpButton(title: "history", action: { onPage(.history) })
             Spacer()
         }
+    }
+}
+
+/// The dashboard's age clocks (`FleetAge.text`: `12s` / `5m` / `1h`) on
+/// `Clocks.SecondHand`'s whole-second beat, but waking only when the words
+/// can have changed: every second under a minute, then near each minute,
+/// then near each hour, since `since`. Every entry is a whole second, so
+/// each drawn value is the one the second hand would have drawn at that
+/// instant; the seconds between them would have drawn the same words.
+struct DashboardAgeClock: TimelineSchedule {
+    /// The start being aged, seconds since 1970.
+    let since: Double
+
+    func entries(from start: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        var last: Date?
+        let since = self.since
+        return AnyIterator {
+            let next = last.map { Self.nextTick(after: $0, since: since) } ?? start
+            last = next
+            return next
+        }
+    }
+
+    /// The next whole second after `last` at which the age's words may
+    /// change. Up to two seconds early at a minute or hour edge (then each
+    /// second until it turns), never late: a missed edge would hold a stale
+    /// "4m" for a minute.
+    static func nextTick(after last: Date, since: Double) -> Date {
+        let oneSecond = Clocks.wholeSecond(after: last)
+        let elapsed = last.timeIntervalSince1970 - since
+        guard elapsed >= 60 else { return oneSecond }
+        let s = Int(elapsed)
+        let edge = s < 3600 ? since + Double((s / 60 + 1) * 60)
+                            : since + Double((s / 3600 + 1) * 3600)
+        let early = Clocks.wholeSecond(after: Date(timeIntervalSince1970: edge - 2))
+        return max(early, oneSecond)
     }
 }
 

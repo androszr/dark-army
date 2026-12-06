@@ -9185,6 +9185,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._samples.keep_only(categories.keys())
         stubs: list[dict] = []
         seen: set[str] = set()
+        enrolled_memo: dict[str, str] = {}
+
+        def enrolled(cwd: str) -> str:
+            # One answer per folder per snapshot: many rows share a folder and
+            # each answer is a realpath walk on the loop (measured by the CPU
+            # ledger). Never kept across snapshots, so enrolment is as fresh
+            # as before; the module attribute is read per call, so a test's
+            # patch of `enrollment.root_enrolled` still applies.
+            hit = enrolled_memo.get(cwd)
+            if hit is None:
+                hit = enrolled_memo[cwd] = enrollment.root_enrolled(cwd)
+            return hit
 
         def emit(stub: dict) -> None:
             # One run, one row. First source wins: hook → roster → Grok →
@@ -9240,7 +9252,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             # Empty cwd is kept: the stub has not named a folder, and the
             # sweep at the end of this function keeps that case for the
             # same reason (a row whose folder is not resolved yet).
-            if rec.cwd and not enrollment.root_enrolled(rec.cwd):
+            if rec.cwd and not enrolled(rec.cwd):
                 continue
             emit({
                 "session_id": sid,
@@ -9345,7 +9357,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # folder has not been resolved yet. Only a stub that names a folder and
         # names an unenrolled one is dropped.
         stubs = [st for st in stubs
-                 if not st.get("cwd") or enrollment.root_enrolled(st["cwd"])]
+                 if not st.get("cwd") or enrolled(st["cwd"])]
         # What waits to be typed into each session and what was not delivered
         # (`docs/steering-queue.md`, *What the agent detail shows*): composed
         # here, on the loop, so `Lanes` is never read from the executor. A

@@ -26,9 +26,11 @@ from types import MappingProxyType
 from typing import Optional
 
 from . import branch_merges
+from . import cpu_watch
 from . import deploys
 from . import dispatch
 from . import enrollment
+from . import git_fingerprint
 from . import live_cards
 from . import paths
 from . import releases
@@ -243,6 +245,49 @@ class DeployVerbsMixin:
                     merge_offered=bool(rows) and not reason,
                     merge_reason=reason)
 
+    def _deploy_note_print(self, canonical: str, reading, read_at: float,
+                           printed=None) -> None:
+        """Remember the `.git` fingerprint a full reading was taken under,
+        taken *before* the reading would be racy — so it is taken again
+        after; a move in between leaves no print and the next pass reads in
+        full."""
+        prints = getattr(self, "_deploy_prints", None)
+        if not isinstance(prints, dict):
+            prints = self._deploy_prints = {}
+        after = git_fingerprint.fingerprint(canonical)
+        if after is None or printed != after:
+            prints.pop(canonical, None)
+            return
+        changed = reading.get("changed") if isinstance(reading, dict) else None
+        prints[canonical] = (after, changed, read_at)
+
+    def _deploy_reuse_sync(self, canonical: str, last: dict,
+                           now: float) -> Optional[dict]:
+        """The last full reading of `canonical`, if it still holds: the same
+        `.git` fingerprint as when it was read, the same uncommitted count,
+        and younger than `deploys.REUSE_MAX_SECONDS`. None means read in
+        full. **Blocking**; executor only."""
+        prints = getattr(self, "_deploy_prints", None)
+        held = prints.get(canonical) if isinstance(prints, dict) else None
+        if held is None:
+            return None
+        printed, changed, read_at = held
+        if now - read_at > deploys.REUSE_MAX_SECONDS:
+            return None
+        if git_fingerprint.fingerprint(canonical) != printed:
+            return None
+        ok, raw, _why = self._git_blocking(
+            work_record.argv_status(canonical), canonical)
+        if not ok:
+            return None
+        from .daemon_review import _porcelain_count
+        if _porcelain_count(raw) != changed:
+            return None
+        if git_fingerprint.fingerprint(canonical) != printed:
+            return None
+        cpu_watch.count("deploy.reading_reused")
+        return last
+
     def _deploy_push_reading_sync(self, canonical: str) -> dict:
         """One project's unpushed reading. **Blocking**; executor only. Never
         raises: a git read that fails is a refusal in words."""
@@ -435,7 +480,18 @@ class DeployVerbsMixin:
                 cache[root] = (now, None)
             else:
                 read_at = time.time()
-                reading = self._deploy_reading_sync(root)
+                hit = cache.get(root)
+                reading = None
+                if _at > 0 and hit is not None and hit[1] is not None:
+                    # A timed refresh, nothing asked for it: reuse the last
+                    # reading when nothing under `.git` moved and the dirty
+                    # count is unchanged — one `git status` instead of ~ten.
+                    reading = self._deploy_reuse_sync(root, hit[1], read_at)
+                if reading is None:
+                    before = git_fingerprint.fingerprint(root)
+                    reading = self._deploy_reading_sync(root)
+                    self._deploy_note_print(root, reading, read_at,
+                                            printed=before)
                 cache[root] = (now, reading)
                 fresh.append((read_at, reading))
             seen_runs[root] = self._deploy_run_key(runs.get(root),
