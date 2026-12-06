@@ -317,7 +317,7 @@ so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).
 
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
-Fleet, Board and Worktrees alike (`ProjectChipFacts`, `FleetView.swift`): a
+Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): a
 **red count** of sessions waiting on a person and a **phosphor dot** while one
 works, both from `Snapshot.projectChipFacts` with Mission Control's rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
@@ -336,7 +336,7 @@ only where the Mac sets `project_show_writable`, absent against an older Mac
 `PhoneProjectChoice` (`ProjectChoice.swift`, 1 Dec 2026) is the one stored
 choice, `""` for ALL, kept under one `UserDefaults` key across a relaunch and
 injected from `ContentView` into every tab and the sheet frame. Fleet, Board,
-Worktrees, Terminals, Review and the card sheet's swipe lane read it; none keeps
+Terminals and the card sheet's swipe lane read it; none keeps
 a `@SceneStorage("…project")` of its own. **Names are the board's open
 projects** (`Board.projects`, the Mac rail's own list) on every tab. A live
 session in a folder not on that list is drawn under ALL only, as on the Mac
@@ -861,7 +861,7 @@ Pinned by `host/tests/test_phone_terminal.py` and
 
 ## The Menu tab gathers Usage, Scouting and Manual checks
 
-A **Review** tile (`MenuSection.review`; `ReviewView`, `ReviewRunView`) is lit by `review_supported`; a `review_picks` Needs you entry opens it and posts nothing: `docs/review-runs.md`, `test_phone_review.py`. Runs list above the form (folded behind "New review"), the terminal stays a full-screen cover (the one-sheet rule), and Clear finished is view state.
+The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on Needs you and the Board tab, never on a Menu page (`test_phone_menu.py`).
 
 Five tabs (1 Dec 2026): Needs you, Fleet, Board, **Comm** (`CommView.swift`,
 below), **Menu** (`MenuView.swift`), a grid four
@@ -987,8 +987,6 @@ starts or deletes a plan. The list and the body are the sealed `plans` /
 `plan` reads (`docs/sealed-reads-contract.md`), relay first when away. An
 older Mac leaves the tile dim and the page that says so. Pinned by
 `host/tests/test_phone_plans.py`.
-
-**Worktrees** (`MenuSection.worktrees`, appended after Review; `ios/BobPhone/WorktreesView.swift`, `WorktreeRows.swift`) lists every card's side folder with the daemon's own status word and line, drawn verbatim. The sealed `worktrees` read is made when the screen appears, on pull and when a listed card's merge state moves, never on the poll, the background refresh or the widget. A row ticks only where the daemon calls it `mergeable` and `CardMerge.offered` holds over the live card; up to `WorktreeRows.maximum` (8). MERGE is armed on `Arm.Slot.mergeBatch` (the joined ordered ids), then sent by `client.post` as `board_merge_batch` with `card_ids` and `expected_tips`, never `enqueue`: it happens at the press or not at all. The Mac's report is drawn under the button (amber, ticks kept, on a refusal). Fix per row is the card screen's own `board_merge_fix` route. The shared strip (the one project choice, *One project choice across every tab*) hides other projects' rows and the batch sends visible ticks only; a branch with nothing ahead of main is never ticked and sits in the folded Already merged group; DELETE (`board_worktree_remove`, own `Arm.Slot.worktreeRemove`, `worktree_remove_writable`) shows on rows the Mac marks `removable`. The row's detail line is the Mac tab's `WorktreesPane.detailLine` word for word — `n behind main` after the commit count where `behind > 0`; absent or −1 draws nothing (`WorktreesView.detailLine(row:severalProjects:)`, bodies byte-pinned by `test_phone_worktrees.py`). Two markers, `worktrees_supported` and `merge_batch_writable`, dim the tile and hide MERGE against an older Mac (`docs/card-worktrees.md`, *Several finished cards merge one after another*). Since 5 Dec 2026: "read Ns ago" and Refresh sit under the prompt; a row press only ticks (OPEN AGENT is its own button); **Review & merge** shows on a row where `CardMerge.reviewMergeOffered` holds (`board_review_merge` through `enqueue`, `Arm.Slot.reviewMerge`, two presses); **DELETE ALL N** (two presses on `Arm.Slot.worktreeRemove` keyed `all:` + the joined ids) posts the one-folder `board_worktree_remove` serially over the leftover rows in view and stops at the first refusal, saying so in the Mac's words. No batch action exists on either allow-list.
 
 ## The Comm tab talks to Mission Control
 
@@ -1134,7 +1132,7 @@ stays poll-fed. While a terminal is on screen the phone instead asks the
 same sealed `terminal` read on its own loop every 4 s
 (`PhoneLiveRefresh.awayTerminalSeconds`, `restartTerminalFollow`), one hop
 per ask with a single ask in flight, only while the pane listens, the phone is
-away and the app is in front. Worktrees, History, Plans and Scouting re-read
+away and the app is in front. History, Plans and Scouting re-read
 every 30 s while showing and the app is active (`rereadWhileShowing`); a
 hidden screen never polls.
 
@@ -1871,11 +1869,11 @@ is in flight. Pinned by `host/tests/test_phone_reconnect_display.py`;
 `status`, `lastError`, `via`; `setUsage` for the bars and attribution the
 short line carries; Combine publishes equal values too). What changes every
 poll by design lives on `LinkClock` (`client.clock`): `lastHeard`,
-`pictureAsOf` (a held review run needs it to keep moving), the check-in's
+`pictureAsOf`, the check-in's
 `phase` and the widget note's `widgetWriteReport`. `client.lastHeard` etc. are
 forwarding reads, and only `LinkBanners`, `ClockReader` (the connecting
 view, `ReconnectBar`, the profile's widget rows), `ProfileView`,
-`CatchUpView` and `ReviewView` watch the clock; `LinkBanners` re-evaluates
+`CatchUpView` watch the clock; `LinkBanners` re-evaluates
 its stale gate on each tick of it. `noteAttempt()` writes each `link.` field
 only on a change and stamps `nextAttemptAt` only while `status != .live` (a
 countdown drawn while live must restamp). The Board tab filters once per
@@ -1975,10 +1973,9 @@ run's (`ReviewRules.coveredStates`). Moving on to the buzz that raises it:
 
 **The card's tap** is `widgetURL(FleetLinks.waiter(...))`: the review link
 `bobphone://review?run=<id>` for a `picks` state with a `runId`, the agent link
-otherwise. `PhoneRouter.open` keeps `?run=` only under `LockScreenActions.idOK`
-in the one review-run slot (`pendingReviewRun`), and `ReviewView` takes it on
-appear and when the router's `signal` moves, behind the gate; a run the phone
-does not list opens the section and stops.
+otherwise. The phone has no review screen: `PhoneTab.retired` lands the
+review link on Needs you, behind the gate, where the run's entry is listed,
+and the banner's **Open review** button does the same.
 
 **The one agent at the top of Needs you is a Live Activity** — a card on
 the Lock Screen and, on phones that have one, in the Dynamic Island: the
@@ -2206,9 +2203,26 @@ section is news only when the battery moved. `MacPower.line`
 (`FleetView.swift`) owns the words — charging, on battery, charged, on
 power, on power, not charging, finishing charge — drawn as one label
 between the refresh notice and **Catch up across projects**, spoken the
-same. A desktop (`present` false) or an older Mac draws nothing; the panel
-does not decode it. Pinned by `test_power_source.py` and
-`test_phone_mac_power.py`.
+same. A desktop (`present` false) or an older Mac draws nothing. The
+panel decodes it since 6 Dec 2026 for the dashboard's machine strip.
+Pinned by `test_power_source.py` and `test_phone_mac_power.py`.
+
+## The Fleet tab names the Mac's vitals
+
+`machine_vitals.py` reads CPU and memory (psutil) and one ICMP echo to
+`1.1.1.1` (`/sbin/ping`, one second's wait) on the snapshot executor,
+memoised `VITALS_INTERVAL` (15s) on both clocks, and publishes the omittable
+`vitals` section beside `power`: `available`, `cpu_pct` (rounded to 5),
+`ram_pct` (whole), `ping_ms` (5 ms steps under 100, 10 above) and `online`.
+**Quantised and clock-free** so it is news only when a figure moves; the
+first CPU reading after start measures nothing and is `null`. The echo is
+the only outbound traffic: a few dozen bytes every 15 seconds. `MacVitals.line`
+(`FleetView.swift`) owns the phone's words — `mac cpu 35% · ram 64% · net
+15 ms`, or `net offline` — drawn as a label under the battery line; an
+unmeasured figure is left out, never said as zero, and an older Mac draws
+nothing. The Mac panel draws the same section on the dashboard
+(`DashboardRules.gauges`). Pinned by `test_machine_vitals.py` and
+`DashboardRulesTests`.
 
 ## Deliberate interactions have finite decrypt decoration
 
@@ -2275,7 +2289,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   The Board's one `.sensoryFeedback(.selection, …)` stays its only SwiftUI one.
   `Haptics` is a no-op where UIKit is absent, because the host suite compiles
   `Arm.swift` and `Receipts.swift` alone with `swiftc`.
-- **Pull to refresh and RETRY.** Comm, Terminals, Review, a Review run,
+- **Pull to refresh and RETRY.** Comm, Terminals,
   Checks, Plans, Scout reports, Knowledge, Rebuild, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
   state asks the client to poll now; Plans, Scouting and Knowledge re-ask
@@ -2287,20 +2301,18 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 - **Row actions without opening the row.** A Fleet row swipes (trailing,
   `allowsFullSwipe: false`) to Close terminal and More, and long-presses to
   Open, Open card and the agent's own verbs (`AgentRowActions`); Needs you
-  rows, Terminals rows and Worktrees rows long-press to their own verbs. The
+  rows and Terminals rows long-press to their own verbs. The
   verbs are `InboxAgentVerb.offered(for:)` — the same `can_*`-gated set Needs
   you swipes — queued through `client.enqueue` under the agent. Every
   destructive item **arms**: a menu or swipe item only opens the confirmation
-  dialog (or, on Worktrees, arms the row's own two-press button), and the
-  second press sends. Board card lines have no context menu: a long hold there
+  dialog, and the second press sends. Board card lines have no context menu: a long hold there
   is select mode (`CardHold.swift`).
-- **Search on the long lists.** Fleet, Needs you, Terminals, Worktrees and
-  Review runs carry the Board's `>` line (`ListSearchLine`), filtering live
+- **Search on the long lists.** Fleet, Needs you and Terminals carry the
+  Board's `>` line (`ListSearchLine`), filtering live
   over what the row shows through `ListSearch` — trimmed, case- and
   diacritic-insensitive, an empty line matches everything — and saying
   `“…” matches nothing in this list.` when the filter leaves nothing. The
-  filter runs over the rows already held and sends no request; on Worktrees it
-  narrows only what is drawn, never the ticks or the MERGE batch.
+  filter runs over the rows already held and sends no request.
 - **Type floor.** `Theme.mono` and `Theme.prose` take `max(size, 11)` before
   Dynamic Type scales it, so the 10pt captions read at 11; still no ceiling.
 

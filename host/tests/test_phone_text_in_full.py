@@ -124,7 +124,6 @@ TITLES = {'"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
           '"knowledge"', '"access log"', '"usage"', '"project"',
           '"scouting"', '"manual checks"', '"scout reports"', '"report"',
           '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
-          '"review"', '"review run"', '"worktrees"',
           '"terminals"', '"files"', '"quick decisions"'}
 
 #: Sheet subjects still appear in full in their content, with no bar title.

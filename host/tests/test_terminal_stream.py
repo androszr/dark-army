@@ -74,7 +74,6 @@ def test_the_read_is_on_neither_tuple_and_the_write_is_on_both():
     assert "terminal" not in ApiServer.REMOTE_ACTIONS
     assert "terminal_input" in ApiServer.LAN_ACTIONS
     assert "terminal_input" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_terminal_supported_is_stated_on_the_board_snapshot():

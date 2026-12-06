@@ -133,7 +133,7 @@ straight to `fixing` when the findings land, or when step lines appear
 without a parseable report, and keeps following the findings file while it
 grows. So a deploy never raises the `review_picks` Needs you entry or the
 picks buzz. `done` and `exited` are the review run's own rules. The run is
-listed on the Review tab like any other, with `mode` published.
+published in the snapshot's `review` section like any other, with `mode`.
 
 **The press is the permission.** DEPLOY is armed then confirmed on both
 clients, and the confirmation names what happens ("Review, commit and

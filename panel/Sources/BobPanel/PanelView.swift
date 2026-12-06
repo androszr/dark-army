@@ -46,10 +46,6 @@ struct PanelView: View {
         /// drawn on it too. Its own tab since 30 Nov 2026 — Agents is the
         /// table alone, with no Table | Map switch.
         case map = "Map"
-        /// Pick a project, a provider and the after-steps, read the findings
-        /// as a checklist and tick the fixes: the form in the rail and the
-        /// open run in the wide pane (`ReviewRail`, `ReviewPane`).
-        case review = "Review"
         /// The desk-only report over `history.db`. Back on 20 Sep 2026 after
         /// a same-day removal; the phone never had it and still does not.
         case history = "History"
@@ -57,14 +53,9 @@ struct PanelView: View {
         /// as a document — the wide pane (`ScoutReportsPane`); the rail
         /// holds the search and the project rows (`ScoutReportsRail`).
         case reports = "Reports"
-        /// Every card's side folder and branch per project, with a status
-        /// word, one MERGE for several finished cards and a confirmed
-        /// DELETE for a leftover folder: the wide pane (`WorktreesPane`);
-        /// the rail holds the tally and Refresh (`WorktreesRail`).
-        case worktrees = "Worktrees"
 
-        /// The tabs drawn on the strip itself. Reports, Review, History and
-        /// Worktrees are whole pages opened now and then, so they are chips
+        /// The tabs drawn on the strip itself. Reports and History are whole
+        /// pages opened now and then, so they are chips
         /// on the window's top bar instead (`tucked`, `BrandBar`) — still one
         /// press and ⌃Tab away, never removed. Comm is no tab: talking to
         /// Mission Control is its own group in the Terminals view
@@ -74,7 +65,7 @@ struct PanelView: View {
         /// The tabs that list the fleet — the table and the map share the
         /// project tabs, the selection and the detail pane.
         var showsFleet: Bool { self == .agents || self == .map }
-        static let tucked: [Tab] = [.reports, .review, .history, .worktrees]
+        static let tucked: [Tab] = [.reports, .history]
     }
 
     /// The rail's tab — always one of `Tab.primary`. A tucked page never
@@ -84,13 +75,20 @@ struct PanelView: View {
     /// page draws its own controls in a column at its left edge; the right
     /// rail is not touched (5 Dec 2026).
     @State private var page: Tab?
+    /// The dashboard (`DashboardView`) covering both the wide pane and the
+    /// rail. Not a `Tab`: it is neither a rail tab nor a wide-pane page,
+    /// and every other view takes it away (`showBoard`, `openPage`, `toggleTerminals`). The
+    /// board and the rail stay mounted underneath, covered.
+    @State private var dashboardOpen = false
+    /// The view covering the board was opened from the dashboard, so its
+    /// way back (‹ Dashboard, Escape, the Terminals view's close) returns
+    /// there rather than to the board. Cleared by any bar press and
+    /// whenever the board itself comes back.
+    @State private var backToDashboard = false
+    /// The back button's words for the view covering the board.
+    private var backTitle: String { backToDashboard ? "Dashboard" : "Board" }
     /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
     private var shownTab: Tab { page ?? tab }
-    /// The Review tab's form and open run, held across rail rebuilds.
-    @StateObject private var review = ReviewState()
-    /// The Worktrees tab's list, ticks and armed presses, held across rail
-    /// rebuilds.
-    @StateObject private var worktrees = WorktreesState()
     /// The one-line shortcut legend under the brand bar, opened by the
     /// **keys** chip or `?` (`TriageLegend`, drawn from `TriageKeys`).
     @State private var keysLegendShown = false
@@ -438,15 +436,14 @@ struct PanelView: View {
             }
             showCard(card: card)
         case .review(let id):
-            // A run waiting on picks opens in the Review tab's wide pane.
-            guard snapshot.review.run(id: id) != nil else {
+            // A run waiting on picks opens its own terminal's row, where its
+            // assistant is; the panel has no review page.
+            guard let run = snapshot.review.run(id: id),
+                  let row = focusableRow(run.sessionId) else {
                 Trace.log("inbox — review gone \(id.prefix(8))")
                 return
             }
-            selected = nil
-            page = .review
-            review.open(runId: id)
-            syncKeyFlags()
+            show(row)
         }
     }
 
@@ -662,7 +659,9 @@ struct PanelView: View {
                      shownPage: page,
                      onPage: { openPage($0) },
                      onBoard: { showBoard() },
-                     onStatus: { openInbox() })
+                     onStatus: { openInbox() },
+                     dashboardShown: dashboardOpen,
+                     onDashboard: { toggleDashboard() })
             .onChange(of: boardMirror.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
             }
@@ -710,19 +709,40 @@ struct PanelView: View {
                 // sheet up when a banner tap opens
                 // a detail would stay modal with every button, Cancel
                 // included, greyed out: a wedge only Quit recovers.
-                widePane
-                Rectangle()
-                    .fill(Theme.rule)
-                    .frame(width: 1)
-                AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
-                    rail(inbox: inbox)
+                HStack(spacing: 0) {
+                    widePane
+                    Rectangle()
+                        .fill(Theme.rule)
+                        .frame(width: 1)
+                    AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
+                        rail(inbox: inbox)
+                    }
+                        .frame(width: PanelMetrics.width)
+                        .frame(maxHeight: .infinity, alignment: .top)
                 }
-                    .frame(width: PanelMetrics.width)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                // Covered, never unmounted — the same rule as the board
+                // under a detail: opacity, no hits, no VoiceOver.
+                .opacity(dashboardOpen ? 0 : 1)
+                .allowsHitTesting(!dashboardOpen)
+                .accessibilityHidden(dashboardOpen)
+                // Its hands off too: the covered rail and detail kept their
+                // tracking areas live, so the pointer over a dashboard
+                // button was answered by whatever lay underneath it.
+                .cursorAffordances(!dashboardOpen)
+                .overlay {
+                    if dashboardOpen {
+                        dashboard(inbox: inbox)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        // The board back by any route (a row's second click, a project
+        // tab): nothing covers it, so no way back leads to the dashboard.
+        .onChange(of: workspacePane) { _, pane in
+            if pane == .board { backToDashboard = false }
+        }
         // The window's content runs under its hidden title row and the
         // brand bar is drawn there (`BrandBar`, `fullSizeContentView`).
         .ignoresSafeArea(.container, edges: .top)
@@ -998,6 +1018,7 @@ struct PanelView: View {
         case .back:
             popDrill()
         case .deselect:
+            if returnToDashboard() { break }
             deselect()
         case .closeHistoryRun:
             history.run = ""
@@ -1006,20 +1027,16 @@ struct PanelView: View {
             history.day = ""
             syncKeyFlags()
         case .leaveHistory:
+            if returnToDashboard() { break }
             leaveHistory()
         case .closeReport:
             openReportPath = ""
             syncKeyFlags()
         case .leaveReports:
+            if returnToDashboard() { break }
             leaveReports()
-        case .closeReviewRun:
-            review.close()
-            syncKeyFlags()
-        case .leaveReview:
-            leaveReview()
-        case .leaveWorktrees:
-            leaveWorktrees()
         case .closeTerminals:
+            if returnToDashboard() { break }
             if terminalsOpen { toggleTerminals() }
         case .showSummary:
             if let shown = shownDetail() { shown.memory.setTab(.details, for: shown.session) }
@@ -1156,8 +1173,8 @@ struct PanelView: View {
         }
     }
 
-    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Review, History,
-    /// Reports, Worktrees — in order, wrapping, exactly as pressing the tab would. A
+    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Map, History,
+    /// Reports — in order, wrapping, exactly as pressing the tab would. A
     /// plain Tab is AppKit's since 25 Sep 2026 and walks the drawn buttons;
     /// a project tab is one of those buttons.
     private func cycleRailTab(_ step: Int) {
@@ -1214,9 +1231,6 @@ struct PanelView: View {
         keys.historyOpen = page == .history
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.reportsOpen = page == .reports
-        keys.reviewRunOpen = page == .review && !review.openRunId.isEmpty
-        keys.reviewOpen = page == .review
-        keys.worktreesOpen = page == .worktrees
         keys.terminalsOpen = terminalsOpen
         keys.detailTabsShown = shownDetail() != nil
     }
@@ -1263,23 +1277,6 @@ struct PanelView: View {
         syncKeyFlags()
     }
 
-    /// Leave the Review tab the way Reports is left: the board comes back
-    /// and the open run closes. The form is kept, so a return finds it as it
-    /// was.
-    private func leaveReview() {
-        review.close()
-        page = nil
-        syncKeyFlags()
-    }
-
-    /// Leave the Worktrees tab the way Review is left: the board comes back.
-    /// The page and the ticks are kept, so a return finds them as they were.
-    private func leaveWorktrees() {
-        worktrees.disarm()
-        page = nil
-        syncKeyFlags()
-    }
-
     /// The key that reloads the report list: the tab shown, the board's set
     /// of attached reports (a scout attaching one moves it) and Refresh.
     private var reportsLoadKey: String {
@@ -1314,7 +1311,9 @@ struct PanelView: View {
                 .opacity(boardCovered ? 0 : 1)
                 .allowsHitTesting(!boardCovered)
                 .accessibilityHidden(boardCovered)
-                .cursorAffordances(!boardCovered)
+                // Under the dashboard too: a covered card's hand would fight
+                // the dashboard's own over the same pixels.
+                .cursorAffordances(!boardCovered && !dashboardOpen)
                 // Out of the focus chain too, and claiming nothing: Return
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
@@ -1331,7 +1330,11 @@ struct PanelView: View {
                     ScoutReportsRail(page: reports,
                                      onEditing: setStripEditing,
                                      onRefresh: { reportsReload += 1 },
-                                     onBoard: leaveReports)
+                                     onBoard: {
+                                         if returnToDashboard() { return }
+                                         leaveReports()
+                                     },
+                                     boardTitle: backTitle)
                 } pane: {
                     ScoutReportsPane(client: client, page: reports,
                                      openPath: $openReportPath,
@@ -1348,28 +1351,6 @@ struct PanelView: View {
                         .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
                 }
             }
-            if case .review = workspacePane {
-                pageWithColumn {
-                    ReviewRail(client: client, state: review, onBoard: leaveReview)
-                } pane: {
-                    ReviewPane(client: client, state: review,
-                               onInputFocus: { setStripEditing($0) },
-                               onTerminalFocus: { keys.terminalFocused = $0 })
-                        // Escape's run rung follows the open run.
-                        .onChange(of: review.openRunId) { _, _ in syncKeyFlags() }
-                }
-            }
-            if case .worktrees = workspacePane {
-                pageWithColumn {
-                    WorktreesRail(state: worktrees, board: board,
-                                  showing: client.visible || client.boardOpen,
-                                  client: client, onBoard: leaveWorktrees)
-                } pane: {
-                    WorktreesPane(client: client, board: board, state: worktrees,
-                                  showing: page == .worktrees
-                                      && (client.visible || client.boardOpen))
-                }
-            }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
                               project: $terminalsProject,
@@ -1381,7 +1362,10 @@ struct PanelView: View {
                                   snapshot.board.openProjectRoots,
                                   selected: boardMirror.projectFilter),
                               client: client,
-                              onClose: { toggleTerminals() },
+                              onClose: {
+                                  if returnToDashboard() { return }
+                                  toggleTerminals()
+                              },
                               mission: {
                                   // The terminal alone, full width: the
                                   // composer rail beside it is gone (30 Nov
@@ -1468,6 +1452,8 @@ struct PanelView: View {
 
     private func toggleTerminals() {
         terminalsOpen.toggle()
+        backToDashboard = false
+        if terminalsOpen { dashboardOpen = false }
         // Closed, the view forgets Mission Control: the brand bar's
         // Terminals opens on the projects' terminals, the rail's tile on
         // Mission Control's.
@@ -1481,16 +1467,14 @@ struct PanelView: View {
         syncKeyFlags()
     }
 
-    /// Turn Terminals, Reports, History and Review to the rail's choice
-    /// (`ProjectRailRules.follow`); Worktrees reads the board's filter
-    /// itself. An open report or review run from another project closes,
-    /// so the page shows the project the rail names.
+    /// Turn Terminals, Reports and History to the rail's choice
+    /// (`ProjectRailRules.follow`). An open report from another project
+    /// closes, so the page shows the project the rail names.
     private func followRail(_ chosen: Set<String>) {
         let follow = ProjectRailRules.follow(
             selected: chosen,
             projects: snapshot.board.projects,
-            terminalProjects: TerminalTabs.projects(terminalEntries).map(\.name),
-            reviewRoots: AdhocSpawn.candidates(snapshot.enrollment.enrolled).map(\.root))
+            terminalProjects: TerminalTabs.projects(terminalEntries).map(\.name))
         // Any project choice on the rail leaves Mission Control's terminals
         // for the projects' own.
         terminalsMission = false
@@ -1507,13 +1491,6 @@ struct PanelView: View {
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
             history.run = ""
-        }
-        if let root = follow.reviewRoot, root != review.root {
-            review.root = root
-            if !review.openRunId.isEmpty,
-               snapshot.review.run(id: review.openRunId)?.root != root {
-                review.close()
-            }
         }
     }
 
@@ -1558,7 +1535,11 @@ struct PanelView: View {
                         let path = flagged.manualCheckPath
                         return { board.onOpenManualCheck?(path) }
                     },
-                    onBack: { if terminal { toggleTerminals() } else { deselect() } },
+                    onBack: {
+                        if returnToDashboard() { return }
+                        if terminal { toggleTerminals() } else { deselect() }
+                    },
+                    backTitle: backTitle,
                     collaborationHelper: collaborationHelper,
                     onCollaborationSession: { provider, sid, helper in
                         showCollaboration(provider: provider, session: sid, helper: helper)
@@ -1604,7 +1585,7 @@ struct PanelView: View {
     private var boardCovered: Bool {
         switch workspacePane {
         case .detail, .history: return true
-        case .reports, .review, .worktrees, .terminals: return true
+        case .reports, .terminals: return true
         case .board: return false
         }
     }
@@ -2751,6 +2732,8 @@ struct PanelView: View {
     /// toggles. The rail keeps its tab either way.
     private func openPage(_ page: Tab) {
         actions.disarm()
+        dashboardOpen = false
+        backToDashboard = false
         selected = nil
         // The bar lights one view at a time: a page opened over the
         // Terminals view takes its place rather than hiding under it.
@@ -2759,10 +2742,74 @@ struct PanelView: View {
         syncKeyFlags()
     }
 
+    /// The dashboard across both halves, with every press routed through
+    /// the panel's own navigation so it opens nothing its own way.
+    private func dashboard(inbox: [InboxItem]) -> some View {
+        DashboardView(
+            client: client, inbox: inbox,
+            live: liveRows,
+            onOpenItem: { item in leaveDashboard(); open(item: item); markCameFromDashboard() },
+            onOpenAgent: { row in leaveDashboard(); show(row); markCameFromDashboard() },
+            onBoard: { leaveDashboard(); showBoard() },
+            onInbox: { leaveDashboard(); openInbox() },
+            onTerminals: {
+                leaveDashboard()
+                if !terminalsOpen { toggleTerminals() }
+                markCameFromDashboard()
+            },
+            onPage: { target in
+                leaveDashboard()
+                if Tab.tucked.contains(target) {
+                    if page != target { openPage(target) }
+                } else {
+                    showBoard()
+                    tab = target
+                    syncKeyFlags()
+                }
+                markCameFromDashboard()
+            })
+    }
+
+    /// The bar's **dashboard** segment: open it over everything, or close
+    /// it when it is already up.
+    private func toggleDashboard() {
+        actions.disarm()
+        backToDashboard = false
+        dashboardOpen.toggle()
+    }
+
+    /// After a dashboard press has opened its target: the way back from it
+    /// leads to the dashboard — only when something now covers the board
+    /// (a press that lands on the board itself has no way back to show).
+    private func markCameFromDashboard() {
+        backToDashboard = boardCovered
+    }
+
+    /// The way back from a view the dashboard opened: everything covering
+    /// the board goes, as the bar's board does, and the dashboard comes up
+    /// again. False, and nothing done, when the view was not opened from
+    /// the dashboard.
+    private func returnToDashboard() -> Bool {
+        guard backToDashboard, !dashboardOpen else { return false }
+        if page == .history { history.run = ""; history.day = ""; history.person = "" }
+        if page == .reports { openReportPath = "" }
+        showBoard()
+        deselect()
+        dashboardOpen = true
+        return true
+    }
+
+    /// Any other view's press takes the dashboard away first.
+    private func leaveDashboard() {
+        dashboardOpen = false
+    }
+
     /// The bar's **board** segment: whatever covers the board goes — the
     /// Terminals view, a tucked page and a selected row's detail.
     private func showBoard() {
         actions.disarm()
+        dashboardOpen = false
+        backToDashboard = false
         selected = nil
         if terminalsOpen { terminalsOpen = false; terminalsMission = false }
         page = nil

@@ -18,6 +18,9 @@ struct PageColumnHeader: View {
     var onRefresh: (() -> Void)? = nil
     /// ‹ Board's press: leave the page, the board comes back.
     var onBoard: (() -> Void)? = nil
+    /// Where that press lands: "Board", or "Dashboard" when the dashboard
+    /// opened the page.
+    var boardTitle = "Board"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -58,7 +61,7 @@ struct PageColumnHeader: View {
                 }
                 if let onBoard {
                     Button(action: onBoard) {
-                        Text("‹ Board")
+                        Text("‹ \(boardTitle)")
                             .font(Theme.mono(10, weight: .semibold))
                             .foregroundStyle(Theme.phosphor)
                             .padding(.horizontal, 8)
@@ -70,7 +73,7 @@ struct PageColumnHeader: View {
                     .buttonStyle(.plain)
                     .clickable()
                     .reportsKeyboardFocus()
-                    .accessibilityLabel("Back to the board")
+                    .accessibilityLabel("Back to the \(boardTitle.lowercased())")
                 }
             }
         }

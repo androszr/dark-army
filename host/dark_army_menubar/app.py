@@ -37,6 +37,7 @@ from .preferences import load_preferences, save_preferences
 from .version import get_version
 
 from .panel_process import PanelProcess
+from . import strip_art
 
 logger = logging.getLogger("dark-army.menubar")
 
@@ -310,43 +311,30 @@ _ICON_EXISTS: dict[str, bool] = {}
 MAX_FACES = {"work": 1, "idle": 0, "attn": 1}
 GAP_FACE = 5.0           # between faces of one category — closer than GAP_GROUP,
                          # because they are one group rather than two.
-# Categories may differ in frame count — each list is indexed independently
-# (mod its own length), so the 8-frame working cycle and the 4-frame attention
-# one coexist. Working is longer because it carries a sway, a nod and a blink.
+# The faces are the Crisp Cipher figure, drawn as vector by `strip_art` — no
+# PNG frames. A frame is a name (`strip_art.frame_name`), so `sig` still names
+# exactly what is on screen and a still face still skips its repaint. Every
+# name carries the bar's appearance: the figure is drawn in the bar's own ink,
+# and attachments are never tinted.
+#
+# Working types three terminal lines over a 24-frame cycle (three 1.6s typing
+# loops, a blink in the third); waiting and idle are one pose each.
 ICON_STRIP_FRAMES = {
-    "work": [f"dark-army-work-{i}" for i in range(8)],
-    "attn": ["dark-army-attn-0", "dark-army-attn-1", "dark-army-attn-2", "dark-army-attn-3"],
-}
-# The sleeping face's "Zzz" must contrast with the bar: black on a light menu
-# bar, white on a dark one. The character is unchanged either way; only the Zzz
-# differs, so we bake two variants and pick by the current menu-bar appearance.
-ICON_IDLE_FRAMES = {
-    "light": ["dark-army-idle-light-0", "dark-army-idle-light-1", "dark-army-idle-light-2", "dark-army-idle-light-3"],
-    "dark": ["dark-army-idle-dark-0", "dark-army-idle-dark-1", "dark-army-idle-dark-2", "dark-army-idle-dark-3"],
+    "work": list(range(strip_art.WORK_FRAMES)),
+    "attn": [0],
+    "idle": [0],
 }
 # Which single frame a still category holds. Motion on the strip means one
 # thing — somebody is working — so a resting face and a waiting face are
-# states, not activity, and hold one picture. The index is per category
-# because the pose that *says* the state is not in the same place in the two
-# cycles: the sleeping face's Zzz is only fully drawn in the last slot, and
-# the waiting face's red is in the first half alone (dark-army-attn-2 carries no
-# red at all). A category absent from this table animates.
-STILL_FRAMES = {"idle": -1, "attn": 0}
-# Offline glyph. Rendered through the strip like every other category — never as
-# the button's *image*. The button can carry an image and an attributed title at
-# the same time, so mixing the two mechanisms left the stale strip visible
-# underneath the offline icon (two faces, no counts). One path only.
-#
-# Two variants, for the same reason as ICON_IDLE_FRAMES. This glyph is pure black
-# ink, and it used to be legible on a dark bar only because it was set through
-# rumps' template mode, which hands the image to AppKit for tinting. The strip
-# draws frames as NSTextAttachments instead, and attachments are never tinted —
-# so the black-on-black would vanish exactly when the daemon is down. The dark
-# variant is the same silhouette with the ink inverted to white.
-ICON_DISCONNECTED = {
-    "light": "dark-army-disconnected",
-    "dark": "dark-army-disconnected-dark",
-}
+# states, not activity, and hold one picture. A category absent from this
+# table animates.
+STILL_FRAMES = {"idle": 0, "attn": 0}
+# Offline glyph: the hood's faint outline, struck through. Rendered through the
+# strip like every other category — never as the button's *image*. The button
+# can carry an image and an attributed title at the same time, so mixing the
+# two mechanisms left the stale strip visible underneath the offline icon. One
+# path only.
+ICON_DISCONNECTED = "off"
 # Animation tick, in seconds. This is the most expensive number in the app, and
 # worth knowing the price of before touching it: a per-thread reading of the
 # running process put 91% of its CPU (2.07% of a core, continuously) on the UI
@@ -368,8 +356,8 @@ ICON_DISCONNECTED = {
 # (`_strip_animating`, read off STILL_FRAMES) the strip's own timer runs at
 # ICON_TICK_REST instead, so a quiet Mac stops waking the processor five times a
 # second to build a strip it will not repaint. A slow tick rather than a stopped
-# one, deliberately: six inputs land on the instance without any wake — the
-# counts, the to-do count, the faces, the usage limits, the menu bar's
+# one, deliberately: five inputs land on the instance without any wake — the
+# counts, the faces, the usage limits, the menu bar's
 # appearance and a dead daemon thread (the offline glyph) — and one second at
 # rest keeps each of them within a second. The one that means motion does not
 # wait: `on_activity_change` pokes the strip (`_strip_wake`) on a count change,
@@ -378,17 +366,10 @@ ICON_DISCONNECTED = {
 ICON_TICK = 0.2
 ICON_TICK_REST = 1.0
 STRIP_ICON_PT = 20.0     # displayed height of each face in the menu bar (points)
-                         # The status bar is 22pt (NSStatusBar.thickness), so 17
-                         # left three points unused above and below. The other
-                         # half of the win is in the art: icons are cropped tight
-                         # to each state now, where a shared per-character canvas
-                         # sized for the tallest pose had one working figure
-                         # filling 60% of its box and another 64%, against 97–98%
-                         # for the tightest-drawn. One drew at 10.2pt beside a
-                         # 16.6pt neighbour; every face is 20pt now. The strip
-                         # keeps hand-drawn pixel art at this size on purpose —
-                         # the panel and the phone draw photographs, and a
-                         # photograph at 20pt is a smudge.
+                         # The status bar is 22pt (NSStatusBar.thickness). The
+                         # figure is vector (`strip_art`), so 20pt is sharp at
+                         # every backing scale — the pixel art it replaced was
+                         # resampled to ~1.1 device px per art px and smeared.
 
 # Counts are set a point smaller than the menu-bar default and a weight heavier:
 # 12pt Medium sits denser and more deliberate against a 17pt sprite than 13pt
@@ -408,66 +389,25 @@ GAP_FROG = 5.0           # face → its own count. 3pt is the textbook figure an
                          # was a point too tight here: the working face's laptop
                          # reaches the sprite's right edge and touched the digit.
 GAP_GROUP = 12.0          # a count → the next category's face
-GAP_TODO = 12.0          # the last count → the to-do card. The count's own
-                         # category gap: the card is a count of work too.
-GAP_USAGE = 14.0         # the to-do card (or last count) → the usage stack. One
-                         # object now, not three clusters with rules between,
-                         # but still the largest gap on the strip: the stack is
-                         # not a session number, and says so by standing apart.
+GAP_USAGE = 14.0         # the last count → the usage ring. The largest gap on
+                         # the strip: the ring is not a session number, and
+                         # says so by standing apart.
 
-# The usage stack at the right-hand end: up to three thin meters stacked
-# vertically, one per provider, each led by its mark. No digits — the
+# The usage ring at the right-hand end (`strip_art.ring_image`): one concentric
+# arc per provider, Claude outside, Grok, then Codex. No digits — the
 # percentages are spoken on the tooltip and the accessibility label instead.
-USAGE_STACK_MARK_PT = 6.0   # a row's provider mark; also the row's height. Six
-                            # points is the smallest the burst, slash and
-                            # blossom stay three different silhouettes.
-USAGE_STACK_MARK_GAP = 2.5  # mark → its meter. Tight: they are one row.
-USAGE_STACK_TRACK_PT = 28.0 # every meter's track, the same for all rows so the
-                            # three lengths compare at a glance
-USAGE_STACK_ROW_GAP = 1.0   # between rows. Three 6pt rows must clear 20pt; the
-                            # mockup's 2.5pt came to 23pt, which AppKit clips.
-USAGE_BAR_PT = 2.0          # a meter's height
-USAGE_STACK_CACHE_MAX = 16  # drawn stacks kept; the cache is cleared past this
+USAGE_RING_CACHE_MAX = 16   # drawn rings kept; the cache is cleared past this
 STRIP_TITLE_CACHE_MAX = 64  # assembled strip titles kept, one per `sig`; cleared past this
-
-# Cards sitting in the board's Prep and Backlog columns (to-do): the digits
-# printed inside an outlined card, a second card peeking out behind it up and to
-# the right. Smaller and lighter than the counts — the card outline carries the
-# "this is a count of cards" that the full-size digits and a mark used to.
-TODO_PT = 9.0
-TODO_CARD_STROKE = 1.0   # the front card's outline
-TODO_CARD_RADIUS = 2.5
-TODO_CARD_PAD_X = 3.0    # digits → the card's side edges
-TODO_CARD_PAD_Y = 2.0    # cap height → the card's top and bottom edges
-TODO_CARD_OFFSET = 2.0   # the back card, up and to the right
 
 # macOS gives a status item no signal that its neighbours are crowding it, so the
 # strip measures itself against a fixed budget and steps down this ladder until
 # it fits. Each rung drops the least actionable thing still on screen: the
-# subagent footnote, then the usage stack as a whole, then the to-do card. The
-# to-do count is last — two faces plus their numbers were not enough to keep it
-# on screen while it was the first concession, and the narrower strip exists so
-# the backlog stays visible. The floor is faces and counts.
+# subagent footnote, then the usage ring. The floor is faces and counts.
 #
-# The usage stack goes in one rung, not one provider at a time: its rows share a
-# single track width, so dropping a row buys height and no width at all, and
-# height is not what runs out.
-# Raised from 170 when the strip gained a face per agent and honest margins, and
-# from 280 when a third provider's cluster (Codex) tipped today's full reading —
-# two faces, two counts, the to-do count and three usage clusters, ~290pt — past
-# the budget and the ladder threw away all three percentages at once.
-# 170 was set for a strip of three frogs and two numbers; the figure was always a
-# self-imposed safety net rather than a system limit, and the ladder — not this
-# constant — is what actually keeps the strip from crowding its neighbours. 300
-# buys ~10pt of headroom over that reading, at the cost of a status item up to
-# 20pt wider at its fullest, crowding the user's other menu-bar items by that
-# much. That trade is a judgement, not a calculation.
-# Raised again from 300 when the to-do count reached three digits: at 100 cards
-# the same full reading measures 300.2pt — the third digit is 8pt — and the
-# ladder dropped the Codex cluster for a fifth of a point. 310 restores the
-# ~10pt of headroom over the widest everyday reading (three-digit to-do count).
-# Since the usage stack and the to-do card, that reading is ~177pt; the budget
-# was left where it was, so the ladder now fires only on a genuinely crowded bar.
+# The board's to-do count is no longer on the strip at all: the panel's board
+# shows it, and on the bar it was a number nobody could read without the
+# tooltip. The full reading (two faces, two counts, the ring) is ~85pt, so the
+# budget is a safety net that fires only on a genuinely crowded bar.
 STRIP_BUDGET_PT = 310.0
 
 
@@ -483,21 +423,16 @@ class StripRung(NamedTuple):
     a named-field pin, not another bool."""
 
     suffix: bool          # the subagent footnote
-    usage: bool           # the usage stack, all of its rows at once
-    todo: bool            # the to-do card
+    usage: bool           # the usage ring, all of its lanes at once
 
 
 STRIP_LADDER = (
     # Every column is monotonically non-increasing: no rung re-enables anything,
-    # or the width search would oscillate rather than settle.
-    #
-    # The usage stack goes whole (see the comment above STRIP_BUDGET_PT). To-do
-    # is the *last* thing of all: a face each had been crowding it off, and the
-    # point of capping faces is that the backlog stays on the bar.
-    StripRung(True,  True,  True),     # everything
-    StripRung(False, True,  True),     # - subagent suffix
-    StripRung(False, False, True),     # - the usage stack
-    StripRung(False, False, False),    # - to-do (the floor)
+    # or the width search would oscillate rather than settle. The usage ring
+    # goes whole: its lanes share one circle, so dropping a lane buys no width.
+    StripRung(True,  True),      # everything
+    StripRung(False, True),      # - subagent suffix
+    StripRung(False, False),     # - the usage ring (the floor)
 )
 
 # What the emergency menu's Restart row says once it has been clicked. The
@@ -671,11 +606,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._idle_count = 0
         self._attention_count = 0
         self._subagent_count = 0
-        # Cards sitting in the board's Prep and Backlog columns (to-do): a card
-        # waiting to be refined is still on the user's plate. A pure board fact
-        # with no session in it, which is why it is a separate scalar rather
-        # than a fifth thing `on_activity_change` counts.
-        self._todo_count = 0
         # Menu-bar strip animation state (see _animate_icon)
         self._anim_i = 0
         # The strip's own clock, owned by the instance so `_animate_icon` can
@@ -683,8 +613,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # Constructing a rumps.Timer allocates no NSTimer; `main()` starts it.
         self._strip_timer = rumps.Timer(self._animate_icon, ICON_TICK)
         self._frame_cache: dict = {}                 # name -> NSImage
-        self._usage_cache: dict = {}                 # usage stack rows -> (NSImage, baseline)
-        self._todo_cache: dict = {}                   # (count, dark) -> (NSImage, baseline)
+        self._usage_cache: dict = {}                 # usage ring lanes -> (NSImage, baseline)
         # Which rung of STRIP_LADDER the strip settled on, and the reading it was
         # measured against. Remembered so the width search runs when the numbers
         # change rather than five times a second.
@@ -1106,35 +1035,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if attention_count != previous_attention:
             callAfter(self._badge_wake)
 
-    def on_board_change(self, board: dict) -> None:
-        """The Kanban board changed. One scalar write, off the main thread.
-
-        Safe without a hop: `_animate_icon` is a `rumps.Timer` on the AppKit
-        main thread and reads the attribute on its next tick, within
-        ICON_TICK_REST at rest (only a count change in `on_activity_change`
-        pokes the strip at once). Nothing here touches AppKit, so nothing
-        here has to hop."""
-        # Open projects only (`open_counts`): a project with no live session
-        # is not waiting on anybody here. Empty — none open, or a daemon one
-        # generation behind — falls back to the whole store.
-        counts = ((board or {}).get("open_counts")
-                  or (board or {}).get("counts") or {})
-        raw = counts.get("backlog")
-        if raw is None:
-            raw = counts.get("ready")
-        # Prep + Backlog: both are written-down work nobody has started, and a
-        # card waiting to be refined must still count. `prep` is simply absent
-        # from a daemon one generation behind (as `ready` is one ahead), so
-        # each term is parsed on its own — one junk value must not zero the
-        # other.
-        total = 0
-        for value in (raw, counts.get("prep")):
-            try:
-                total += int(value or 0)
-            except (TypeError, ValueError):
-                continue
-        self._todo_count = total
-
     def on_agents_change(self, snapshot: dict) -> None:
         """Latest rich agent snapshot from the daemon (called off the main
         thread). Just cache it — the panel reads the same snapshot from the
@@ -1468,7 +1368,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         working group.
 
         `level` indexes STRIP_LADDER, whose rungs are `StripRung`s with named
-        fields — `suffix`, `usage`, `todo`. This reads the first of them by
+        fields — `suffix`, `usage`. This reads the first of them by
         name."""
         keep_suffix = STRIP_LADDER[min(level, len(STRIP_LADDER) - 1)].suffix
         faces = faces or {}
@@ -1564,8 +1464,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                    self._subagent_count, menu_format.usage_text(self._limits),
                    menu_format.grok_usage_text(getattr(self, "_grok_limits", {}) or {}),
                    menu_format.codex_usage_text(getattr(self, "_codex_limits", {}) or {}),
-                   tuple(faces.get("work", ())), tuple(faces.get("attn", ())),
-                   getattr(self, "_todo_count", 0))
+                   tuple(faces.get("work", ())), tuple(faces.get("attn", ())))
             searching = key != self._strip_key
             if searching:
                 self._strip_key = key
@@ -1579,7 +1478,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                         self._attention_count, self._subagent_count, level, faces,
                     ),
                     show_usage=STRIP_LADDER[level].usage,
-                    show_todo=STRIP_LADDER[level].todo,
                     measure=False,
                 )
                 return
@@ -1592,8 +1490,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 )
                 width = self._render_strip(
                     groups,
-                    show_usage=STRIP_LADDER[level].usage,
-                    show_todo=STRIP_LADDER[level].todo)
+                    show_usage=STRIP_LADDER[level].usage)
                 if (width is None or width <= STRIP_BUDGET_PT
                         or level + 1 >= len(STRIP_LADDER)):
                     break
@@ -1668,36 +1565,27 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     @staticmethod
     def _frames_for(key: str, dark: bool = False):
-        """Frame list for a strip group.
+        """Frame names for a strip group (`strip_art.frame_name`).
 
-        Three shapes of key. `work`/`idle`/`attn` draw the default character in
-        aggregate; `off` is the single-frame offline glyph; and
-        `cast:<character>:<category>` is one named agent wearing its own face.
-        An unknown character falls back to the aggregate art rather than to
-        nothing.
+        Three shapes of key. `work`/`idle`/`attn` draw the Cipher figure in
+        that pose; `off` is the single-frame offline glyph; and
+        `cast:<character>:<category>` — one named agent — draws its
+        category's pose, since the figure *is* the cast's one character.
 
-        Every face is baked per appearance, not just the sleeping one: each
-        carries a state rule beneath it and a neutral rule baked once would be
-        invisible on one of the two bars, since attachments are never tinted.
+        Every name carries the bar's appearance: the figure is drawn in the
+        bar's own ink and attachments are never tinted.
 
         Every return goes through `_held`, so `STILL_FRAMES` freezes the quiet
-        categories on the aggregate glyphs and on the named cast faces alike:
-        only the working category comes back as a whole cycle.
+        categories: only the working category comes back as a whole cycle.
         """
-        variant = "dark" if dark else "light"
         if key.startswith("cast:"):
-            _, character, category = key.split(":", 2)
-            slots = len(ICON_STRIP_FRAMES.get(category, ICON_IDLE_FRAMES[variant]))
-            frames = [f"cast-{character}-{category}-{variant}-{i}"
-                      for i in range(slots)]
-            if _icon_exists(frames[0]):
-                return _held(category, frames)
-            key = category
-        if key == "idle":
-            return _held("idle", ICON_IDLE_FRAMES[variant])
+            key = key.rsplit(":", 1)[-1]
         if key == "off":
-            return [ICON_DISCONNECTED[variant]]  # single frame: offline doesn't animate
-        return _held(key, ICON_STRIP_FRAMES[key])
+            return [strip_art.frame_name(ICON_DISCONNECTED, 0, dark)]
+        if key not in ICON_STRIP_FRAMES:
+            key = "idle"
+        return [strip_art.frame_name(key, i, dark)
+                for i in _held(key, ICON_STRIP_FRAMES[key])]
 
     def _strip_fonts(self):
         """The strip's three fonts, built once. They take constant arguments, and
@@ -1718,24 +1606,28 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         return self._fonts
 
     def _frame_image(self, name: str):
+        """The drawn face a frame name stands for, built once per name. The
+        image is vector (a drawing handler), so AppKit redraws it at the
+        screen's own scale; the cache only saves rebuilding the paths."""
         img = self._frame_cache.get(name)
         if img is None:
-            from AppKit import NSImage
-            img = NSImage.alloc().initByReferencingFile_(self._icon_path(name))
+            pose, frame, dark = strip_art.parse_frame_name(name) or ("idle", 0, False)
+            img = strip_art.cipher_image(
+                pose, frame, dark, STRIP_ICON_PT, self._strip_inks(dark))
             self._frame_cache[name] = img
         return img
 
     def _render_strip(self, groups, show_usage: bool = True,
-                      show_todo: bool = True, measure: bool = True):
+                      measure: bool = True):
         """Compose the animated multi-face strip as the status button's attributed
         title: an image attachment (current animation frame) + count per category,
-        then the to-do card and the usage stack. Returns the composed width in
+        then the usage ring. Returns the composed width in
         points (or None if there is no button yet) so the caller can walk the
         collapse ladder.
 
         The same readings are also spelled out in words
         (`menu_format.strip_words`) on the button's tooltip and accessibility
-        label, set only when the sentence changes. The stack carries no digits,
+        label, set only when the sentence changes. The ring carries no digits,
         so the words are where the percentages are read; and an accessibility
         label *replaces* the title for VoiceOver, so the words carry the counts
         too, not only the percentages.
@@ -1784,12 +1676,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             grok_percent = None
         codex_percent = (menu_format.codex_limit_percent(codex_limits)
                          if codex_usage else None)
-        # `getattr` for the reason `_grok_limits` above uses it: the strip is
-        # rendered by hand-built objects in the tests, and a new scalar must
-        # not make every one of them a construction problem.
-        todo = getattr(self, "_todo_count", 0) if show_todo else 0
         sig = (tuple(groups), tuple(frame_names), dark, usage, percent,
-               grok_usage, grok_percent, codex_usage, codex_percent, todo)
+               grok_usage, grok_percent, codex_usage, codex_percent)
         if sig == self._strip_sig and (self._strip_width is not None or not measure):
             # Byte-identical to what the button already shows. Rebuilding the
             # attributed string would allocate a dozen ObjC objects and dirty the
@@ -1805,7 +1693,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if strip is None:
             runs = self._strip_runs(
                 groups, frame_names, dark, usage, percent, grok_usage,
-                grok_percent, codex_usage, codex_percent, todo,
+                grok_percent, codex_usage, codex_percent,
                 count_font, attn_font, suffix_font)
             strip = self._assemble_strip(runs, count_font)
             if len(title_cache) >= STRIP_TITLE_CACHE_MAX:
@@ -1819,13 +1707,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             button.setImage_(None)
         button.setAttributedTitle_(strip)
         self._strip_sig = sig
-        self._speak_strip(button, groups, todo, spoken)
+        self._speak_strip(button, groups, spoken)
         # Only the ladder consults the width, and only while it is searching.
         self._strip_width = strip.size().width if measure else None
         return self._strip_width
 
     def _strip_runs(self, groups, frame_names, dark, usage, percent, grok_usage,
-                    grok_percent, codex_usage, codex_percent, todo,
+                    grok_percent, codex_usage, codex_percent,
                     count_font, attn_font, suffix_font) -> list:
         """The strip's runs (payload, attributes, trailing gap) for one `sig`.
         Moved out of `_render_strip` whole so a title already built for the same
@@ -1896,30 +1784,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                         and key.rsplit(":", 1)[-1] == nxt.rsplit(":", 1)[-1])
                 gap(GAP_FACE if same else GAP_GROUP)
 
-        # Cards waiting to be started, then the usage stack. Pushed through
-        # `push`/`gap` like everything else, so the attachment-spacer fix in the
-        # assembly loop below applies without being restated here.
-        #
-        # Both are images rather than text runs, unlike the category counts: a
-        # number printed inside a drawn card, and meters stacked under one
-        # another, are not expressible as text attributes. The cost is that
-        # neither inverts when the item is clicked — acceptable for two things
-        # that are not session numbers.
+        # The usage ring. Pushed through `push`/`gap` like everything else, so
+        # the attachment-spacer fix in the assembly loop below applies without
+        # being restated here. An image rather than a text run: arcs are not
+        # expressible as text attributes.
         online = bool(groups) and groups[0][0] != "off"
-        if online and todo > 0:
-            img, baseline = self._todo_image(todo, dark)
-            sz = img.size()
-            att = NSTextAttachment.alloc().init()
-            att.setImage_(img)
-            att.setBounds_(NSMakeRect(0, -baseline, sz.width, sz.height))
-            gap(GAP_TODO)
-            push(att, {})
 
-        # One stack, Claude on top, then Grok, then Codex, only the providers
-        # with a label. Built from the labels, which `sig` and `_strip_key`
-        # both carry — rows from anything else would freeze a stale stack.
-        # A stale label is a row whose percent is None: its mark over an
-        # empty track, where the bare dash used to be.
+        # One lane per provider with a label — Claude outside, Grok, then
+        # Codex inside. Built from the labels, which `sig` and `_strip_key`
+        # both carry — lanes from anything else would freeze a stale ring.
+        # A stale label is a lane whose percent is None: a dashed track.
         rows = tuple(
             (brand, None if label == menu_format.USAGE_UNKNOWN else pct)
             for brand, label, pct in (("claude", usage, percent),
@@ -1927,7 +1801,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                                       ("codex", codex_usage, codex_percent))
             if label)
         if online and rows:
-            img, baseline = self._usage_stack_image(rows, dark)
+            img, baseline = self._usage_ring_image(rows, dark)
             sz = img.size()
             att = NSTextAttachment.alloc().init()
             att.setImage_(img)
@@ -1991,7 +1865,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
         return strip
 
-    def _speak_strip(self, button, groups, todo: int, readings) -> None:
+    def _speak_strip(self, button, groups, readings) -> None:
         """Put the strip's readings in words on the button's tooltip and its
         accessibility label. Main thread, called by `_render_strip` only.
 
@@ -2000,7 +1874,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         animates. `getattr` on the setters because a missing or stand-in button
         must not make a repaint a crash."""
         words = menu_format.strip_words(
-            groups, todo, [(brand, label) for brand, label in readings if label])
+            groups, [(brand, label) for brand, label in readings if label])
         if words == getattr(self, "_strip_words", None):
             return
         set_tip = getattr(button, "setToolTip_", None)
@@ -2041,131 +1915,21 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "crit": crit,
         }
 
-    def _todo_image(self, count: int, dark: bool):
-        """The board's to-do count — work written down and not started: the
-        digits printed inside an outlined card, with a second card peeking out
-        behind it up and to the right. `(NSImage, baseline)`, the same shape
-        `_usage_stack_image` returns, so `_render_strip` sits both on the
-        strip's one vertical register.
-
-        The front card is an outline with **no fill**: the menu bar shows
-        through it, so the number reads as printed on a card rather than as a
-        button. The back card is filled, but only its peeking crescent — it is
-        filled under a clip of "the image minus the front card" (the image rect
-        and the front card, even-odd), so no wash ever sits under the digits.
-
-        **Every ink is resolved by hand from `dark`** (`_strip_inks`).
-        Deliberately monochrome: the strip's one coloured number is the
-        attention count. Never colour-alone: the digits state the number and
-        the card says what they are counting.
-
-        Cached per (count, appearance): the strip repaints five times a second
-        and this changes when somebody writes a card.
-        """
-        key = (int(count), bool(dark))
-        hit = self._todo_cache.get(key)
-        if hit is not None:
-            return hit
-
-        from AppKit import (
-            NSImage, NSBezierPath, NSAttributedString, NSFont, NSMakeRect,
-            NSFontAttributeName, NSForegroundColorAttributeName,
-            NSFontWeightSemibold, NSEvenOddWindingRule, NSGraphicsContext,
-        )
-        from Foundation import NSMakeSize, NSMakePoint
-
-        base = self._strip_inks(dark)["base"]
-        # Matched to what `labelColor` actually weighs on a menu bar, so the
-        # card reads as a peer of the counts rather than heavier than them.
-        ink = base.colorWithAlphaComponent_(0.85)
-
-        font = NSFont.monospacedDigitSystemFontOfSize_weight_(
-            TODO_PT, NSFontWeightSemibold)
-        text = NSAttributedString.alloc().initWithString_attributes_(
-            str(int(count)), {NSFontAttributeName: font,
-                              NSForegroundColorAttributeName: ink})
-        tw = text.size().width
-
-        card_w = tw + 2.0 * TODO_CARD_PAD_X
-        card_h = font.capHeight() + 2.0 * TODO_CARD_PAD_Y
-        # The back card is inset, so the image is the union of the two cards:
-        # the front at the origin, the back offset up-right and 0.6pt smaller
-        # on every side. Not rounded up to whole points — a whole point of
-        # empty margin per axis is width the strip exists to save.
-        inset = 0.6
-        w = card_w + TODO_CARD_OFFSET - inset
-        h = card_h + TODO_CARD_OFFSET - inset
-        # The outline is stroked centred on its path, so the front card is
-        # inset by half a stroke to keep its outer edge inside the image.
-        half = TODO_CARD_STROKE / 2.0
-        front_rect = NSMakeRect(half, half, card_w - TODO_CARD_STROKE,
-                                card_h - TODO_CARD_STROKE)
-        back_rect = NSMakeRect(TODO_CARD_OFFSET + inset, TODO_CARD_OFFSET + inset,
-                               card_w - 2.0 * inset, card_h - 2.0 * inset)
-
-        img = NSImage.alloc().initWithSize_(NSMakeSize(w, h))
-        img.lockFocus()
-        # Back card first, with the whole front card cut out of it: clip to
-        # "the image minus the front card" (the image rect and the front card
-        # filled even-odd leave exactly the outside), then fill the back card.
-        # Filling the back card and the front card together even-odd would
-        # ink their *difference both ways* — the front card's own interior
-        # outside the overlap included.
-        NSGraphicsContext.saveGraphicsState()
-        outside = NSBezierPath.bezierPathWithRect_(NSMakeRect(0, 0, w, h))
-        outside.appendBezierPath_(NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            NSMakeRect(0, 0, card_w, card_h), TODO_CARD_RADIUS, TODO_CARD_RADIUS))
-        outside.setWindingRule_(NSEvenOddWindingRule)
-        outside.addClip()
-        base.colorWithAlphaComponent_(0.45).setFill()
-        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            back_rect, TODO_CARD_RADIUS, TODO_CARD_RADIUS).fill()
-        NSGraphicsContext.restoreGraphicsState()
-        front = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            front_rect, TODO_CARD_RADIUS, TODO_CARD_RADIUS)
-        front.setLineWidth_(TODO_CARD_STROKE)
-        ink.setStroke()
-        front.stroke()
-        # drawAtPoint_ puts the line's bottom edge at y, and the baseline sits
-        # -descender above that; place the baseline TODO_CARD_PAD_Y above the
-        # card's bottom so the cap height is centred in the card.
-        text.drawAtPoint_(NSMakePoint(
-            TODO_CARD_PAD_X,
-            (card_h - font.capHeight()) / 2.0 + font.descender()))
-        img.unlockFocus()
-
-        # Centred on the counts' cap height, as the faces are.
-        count_font = self._strip_fonts()[0]
-        result = (img, (h - count_font.capHeight()) / 2.0)
-        self._todo_cache[key] = result
-        return result
-
-    def _usage_stack_image(self, rows, dark: bool):
-        """The usage stack: one meter per provider, stacked top to bottom in the
-        order given (the caller fixes Claude, Grok, Codex), each led by its
-        provider's mark. `rows` is a tuple of `(brand, percent_or_None)`; None
-        is a stale reading — its mark over an empty track, where a bare dash
-        used to hold the slot. Returns `(NSImage, baseline)`.
+    def _usage_ring_image(self, rows, dark: bool):
+        """The usage ring (`strip_art.ring_image`): one arc per provider in a
+        fixed lane, Claude outside, then Grok, then Codex. `rows` is a tuple of
+        `(brand, percent_or_None)`; None is a stale reading, a dashed lane.
+        Returns `(NSImage, baseline)`.
 
         No digits. The percentages are spoken instead, on the tooltip and the
         accessibility label (`_speak_strip`), so no reading is colour- or
-        length-alone.
+        length-alone. Colour is an *exception* signal: neutral ink up to
+        `USAGE_WARN_PERCENT`, amber to `USAGE_CRIT_PERCENT`, red above.
 
-        Colour is an *exception* signal, not decoration. The fill is neutral
-        ink up to `USAGE_WARN_PERCENT`, amber to `USAGE_CRIT_PERCENT`, red above,
-        and at red the mark turns red too. A menu bar that is green whenever
-        things are fine has nothing left to say when they aren't; the steps are
-        abrupt on purpose.
+        Every ink is resolved by hand from `dark` (`_strip_inks`).
 
-        Every meter shares one track width, so the three lengths compare at a
-        glance — and so a missing provider shortens the stack but never narrows
-        it, which is why the ladder gives the stack up whole.
-
-        Every ink is resolved by hand from `dark` (`_strip_inks`), and the marks
-        take their ink as an argument (`_draw_brand_mark`).
-
-        Cached per (rows at whole percent, appearance): the strip repaints five
-        times a second and the readings change at most twice a minute."""
+        Cached per (lanes at whole percent, appearance): the strip repaints
+        five times a second and the readings change at most twice a minute."""
         norm = []
         for brand, percent in rows:
             stale = not isinstance(percent, (int, float))
@@ -2181,147 +1945,18 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if hit is not None:
             return hit
 
-        from AppKit import NSImage, NSBezierPath, NSMakeRect
-        from Foundation import NSMakeSize
-
-        inks = self._strip_inks(dark)
-        n = len(norm)
-        row_h = USAGE_STACK_MARK_PT
-        w = USAGE_STACK_MARK_PT + USAGE_STACK_MARK_GAP + USAGE_STACK_TRACK_PT
-        h = row_h * n + USAGE_STACK_ROW_GAP * max(0, n - 1)
-        track_x = USAGE_STACK_MARK_PT + USAGE_STACK_MARK_GAP
-        radius = USAGE_BAR_PT / 2.0
-
-        img = NSImage.alloc().initWithSize_(NSMakeSize(w, max(h, 1.0)))
-        img.lockFocus()
-        for i, (brand, pct) in enumerate(norm):
-            # Top to bottom in an unflipped context: row 0 is the highest.
-            y = h - (i + 1) * row_h - i * USAGE_STACK_ROW_GAP
-            tier = menu_format.usage_tier(pct)
-            bar_y = y + (row_h - USAGE_BAR_PT) / 2.0
-            # Without the track, a short fill and a missing one look alike.
-            inks["track"].setFill()
-            NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                NSMakeRect(track_x, bar_y, USAGE_STACK_TRACK_PT, USAGE_BAR_PT),
-                radius, radius).fill()
-            # Never rounded away to nothing: at 1% the fill is a dot, but
-            # "some" and "none" must not render identically.
-            fill_w = (max(USAGE_BAR_PT, USAGE_STACK_TRACK_PT * pct / 100.0)
-                      if pct else 0.0)
-            if fill_w:
-                (inks["crit"] if tier == "crit"
-                 else inks["warn"] if tier == "warn" else inks["fill"]).setFill()
-                NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                    NSMakeRect(track_x, bar_y, fill_w, USAGE_BAR_PT),
-                    radius, radius).fill()
-            mark_ink = (inks["ink3"] if pct is None
-                        else inks["crit"] if tier == "crit" else inks["ink2"])
-            self._draw_brand_mark(brand, NSMakeRect(0, y, row_h, row_h), mark_ink)
-        img.unlockFocus()
-
+        img = strip_art.ring_image(tuple(norm), dark, self._strip_inks(dark),
+                                   menu_format.usage_tier)
         # Centred on the counts' cap height, as the faces are.
         count_font = self._strip_fonts()[0]
+        h = strip_art.RING_PT
         result = (img, (h - count_font.capHeight()) / 2.0)
         # Keyed by three readings together, so over a long life the distinct
         # keys never stop coming; only the current one is ever drawn again.
-        if len(self._usage_cache) >= USAGE_STACK_CACHE_MAX:
+        if len(self._usage_cache) >= USAGE_RING_CACHE_MAX:
             self._usage_cache.clear()
         self._usage_cache[key] = result
         return result
-
-    @staticmethod
-    def _draw_brand_mark(brand: str, rect, ink) -> None:
-        """Draw a provider's mark inside `rect` in `ink`.
-
-        The colour is a parameter and is set on the *stroke*, which is the whole
-        lesson of this method: these marks are stroked paths, and a path stroked
-        without `setStroke_` uses black — so the first version came out invisible
-        on a dark menu bar while the digits beside it were correctly light. That
-        is the third time this file has been caught by ink not resolving itself
-        (see ICON_DISCONNECTED and the old usage cluster), and it will not be the last
-        unless every drawn thing takes its colour as an argument.
-
-        Claude is the radiating burst its own mark is built from; Grok is the
-        angular slash; Codex uses the six-loop OpenAI blossom silhouette. They
-        are drawn at whatever size they are given and neither
-        is traced from official artwork — a nine-point mark is a silhouette, and
-        the only job it can actually do is tell you which of the two accounts the
-        number beside it belongs to.
-        """
-        import math as _math
-        from AppKit import NSBezierPath
-        from Foundation import NSMakePoint
-
-        x, y = rect.origin.x, rect.origin.y
-        size = min(rect.size.width, rect.size.height)
-        cx, cy = x + size / 2.0, y + size / 2.0
-        path = NSBezierPath.bezierPath()
-        ink.setStroke()
-        ink.setFill()
-
-        if brand == "grok":
-            # A slanted X of two full strokes. The first attempt broke them into
-            # three segments with gaps, which at eight points stopped reading as
-            # an X and started reading as an arrow — detail below the size of the
-            # mark is not detail, it is noise.
-            path.setLineWidth_(max(1.0, size * 0.20))
-            path.setLineCapStyle_(0)                      # butt: keeps it angular
-            inset = size * 0.12
-            slant = size * 0.10                           # italic lean, like the mark
-            path.moveToPoint_(NSMakePoint(x + inset, y + inset))
-            path.lineToPoint_(NSMakePoint(x + size - inset + slant, y + size - inset))
-            path.moveToPoint_(NSMakePoint(x + size - inset, y + inset))
-            path.lineToPoint_(NSMakePoint(x + inset + slant, y + size - inset))
-            path.stroke()
-            return
-
-        if brand == "codex":
-            # Six rounded links around a clear centre. At nine points the full
-            # wordmark geometry would alias into a blob; this preserves the
-            # OpenAI blossom's unmistakable outer rhythm and central aperture.
-            path.setLineWidth_(max(1.0, size * 0.16))
-            path.setLineCapStyle_(1)
-            outer = size * 0.39
-            inner = size * 0.17
-            for i in range(6):
-                a0 = _math.pi * 2 * i / 6 - _math.pi / 6
-                a1 = a0 + _math.pi / 3
-                path.moveToPoint_(NSMakePoint(cx + _math.cos(a0) * inner,
-                                               cy + _math.sin(a0) * inner))
-                path.curveToPoint_controlPoint1_controlPoint2_(
-                    NSMakePoint(cx + _math.cos(a1) * inner,
-                                cy + _math.sin(a1) * inner),
-                    NSMakePoint(cx + _math.cos(a0) * outer,
-                                cy + _math.sin(a0) * outer),
-                    NSMakePoint(cx + _math.cos(a1) * outer,
-                                cy + _math.sin(a1) * outer))
-            path.stroke()
-            return
-
-        # Claude: an eight-ray burst. Rays rather than a filled star because a
-        # star's points close up into a blob once it is under ten pixels.
-        path.setLineWidth_(max(1.0, size * 0.17))
-        path.setLineCapStyle_(1)                          # round: softer at 9pt
-        outer = size * 0.46
-        inner = size * 0.13
-        for i in range(8):
-            angle = _math.pi * 2 * i / 8 + _math.pi / 8
-            dx, dy = _math.cos(angle), _math.sin(angle)
-            path.moveToPoint_(NSMakePoint(cx + dx * inner, cy + dy * inner))
-            path.lineToPoint_(NSMakePoint(cx + dx * outer, cy + dy * outer))
-        path.stroke()
-
-    def _icon_path(self, name: str) -> Optional[str]:
-        """A real file path for `icons/<name>.png` in this package, or None
-        where the package's resources are not on disk as files (or cannot be
-        located at all) and the caller falls back to no image."""
-        import importlib.resources
-        try:
-            icon = importlib.resources.files("dark_army_menubar").joinpath(
-                "icons", f"{name}.png")
-        except Exception:  # any failure to locate resources means "no icon"
-            return None
-        return os.fspath(icon) if hasattr(icon, "__fspath__") else None
 
     # --- Settings, driven from the panel ---
     #

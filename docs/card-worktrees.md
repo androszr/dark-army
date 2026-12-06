@@ -42,7 +42,11 @@ after every gate has passed and the executable is resolved:
 
 1. **Reuses** the worktree recorded on the head card when it is still under
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
-   a reset or a second Start keeps the folder and the branch.
+   a reset or a second Start keeps the folder and the branch. When the
+   reused folder holds earlier work — commits the trunk lacks, or anything
+   `git status` lists — the Start prompt ends with `dispatch.resume_block`,
+   telling the session to read that work and continue it, never redo or
+   discard it (`_resume_note`; a fresh folder adds nothing).
 2. Otherwise, if the head is already being prepared, refuses in
    `dispatch.WORKTREE_PREPARING_REFUSAL`'s words. That constant is
    **transient**: a queued replay holds rather than being dequeued.
@@ -403,7 +407,7 @@ and **carries what is there into the main checkout**
 byte-identical twin is left alone, and then the side copies are deleted so
 a non-forced remove no longer refuses an untracked check. A twin that
 **differs** is never overwritten — the folder is kept, with the same note —
-as it is when git cannot say. **The Worktrees tab's Delete resolves the
+as it is when git cannot say. **DELETE (`board_worktree_remove`) resolves the
 clash instead** (`resolve=True`): main's copy stays when it is newer, a newer
 side copy is saved beside it as `<stem>.from-<folder><ext>`, and the folder
 goes. A review, Review & merge or Fix helper that
@@ -538,17 +542,18 @@ An older build reads past the six columns (`SELECT *` into a dict) and never
 removes a worktree or lands a branch: the folders and branches stay until the
 newer build returns. A card finished on the newer build keeps its branch name in
 `worktree_branch`, which the older build ignores; a phone paired with an older
-Mac sees none of the merge controls (no marker, no keys), and the Worktrees tile
-is dim (neither `worktrees_supported` nor `merge_batch_writable` is published). `preferences.json` gains one dict key an older build ignores.
+Mac sees none of the merge controls (no marker, no keys). `preferences.json` gains one dict key an older build ignores.
 
 ## Committing on the card branch, and what is not yet done
 
 - **The crew commits on the card branch** (the person's decision of 28 Sep
   2026, made project-wide): a `/buildidea` session whose `HEAD` is a `card/` or
   `batch/` branch inside `.worktrees/` commits its work there at Phase 7,
-  before `close-out.sh` — never on `main`, never a push, merge, tag,
-  install or release (the ship references, Dark Army's and the pack's;
-  `CLAUDE.md`'s invariant). Both `settings.json` files allow `git add` and
+  before `close-out.sh` — never a push, merge, tag, install or release (the
+  ship references, Dark Army's and the pack's; `CLAUDE.md`'s invariant).
+  Since 6 Dec 2026 the commit follows a successful close to Done, a manual
+  check left or not, and a run on `main` commits too — staging by path only
+  its own delta, never `-A`. Both `settings.json` files allow `git add` and
   `git commit` for it. A folder with anything left uncommitted is still
   kept at release (`KEPT_NOTE`).
 - **What is not yet done**: pushing the branch and opening a pull request
@@ -906,11 +911,12 @@ a once-a-minute containment look while some queued card is held by it
 
 ## Several finished cards merge one after another
 
-The phone's Menu and the Mac panel each have a **Worktrees** screen
-(`ios/BobPhone/WorktreesView.swift`; `panel/Sources/BobPanel/WorktreesPane.swift`)
-that lists every card's side folder across the enrolled projects with a plain
-status, and one MERGE that lands several finished cards on main in a row
-(3 Oct 2026, `plans/2026-10-03-phone-worktrees-batch-merge.md`). **There is no
+The daemon lists every card's side folder across the enrolled projects with a
+plain status (the `worktrees` read) and has one verb that lands several
+finished cards on main in a row (`board_merge_batch`, 3 Oct 2026). Neither
+client has a Worktrees page: the phone's project screen draws its
+project's rows from the read, and no client sends the batch or DELETE; both
+verbs stay on the API. **There is no
 second merge engine.** The batch calls `_merge_start`, the gate-and-record half
 split out of `merge_card` (which stays byte-identical in behaviour), and awaits
 `_merge_card_task` inline: every folder, merge commit, check, fast-forward and
@@ -961,21 +967,16 @@ card, merging, queued, merged, conflict / checks failed / merge stopped,
 working (not Done, live, or a dirty folder), waiting (the gate's own words),
 nothing to merge, work done. `mergeable` needs a clean folder, a tip and no
 gate refusal. Rows are bounded by `MAX_ROWS` and `PAGE_MAX_BYTES`; `folder` is
-relative, so no absolute path rides the page. A card that landed within the last 24 hours (`MERGED_LISTED_SECONDS`) stays listed as Merged, with no git call and no tick, though its folder and branch are cleared; a row whose trunk, tip or count could not be read is `unreadable` ("Could not read", the failure words as its line, `ahead` -1, never mergeable). A recorded branch that no longer exists is not a failed read: with its merge commit on the trunk (`Merge card/<id8>:` or git's `Merge branch '<branch>'`, `merges.argv_landed`) the row is Merged, merged by hand (`LANDED_LINE`); otherwise it is `gone`, "Nothing left to merge". The phone groups rows by what can be done — Ready to merge, Needs a fix, Not ready yet, and a folded Already merged or gone — and gives every row a next step. A read asked for while one runs waits for ONE follow-up read shared by everyone who arrived meanwhile, so no page predates its caller's change and at most one thread waits on the lock. The phone ticks a row only where
-`mergeable` **and** `CardMerge.offered` hold over the live card
-(`WorktreeRows.tickable`). **Already merged is never offered** (15 Nov 2026). `ahead == 0` with a
+relative, so no absolute path rides the page. A card that landed within the last 24 hours (`MERGED_LISTED_SECONDS`) stays listed as Merged, with no git call and no tick, though its folder and branch are cleared; a row whose trunk, tip or count could not be read is `unreadable` ("Could not read", the failure words as its line, `ahead` -1, never mergeable). A recorded branch that no longer exists is not a failed read: with its merge commit on the trunk (`Merge card/<id8>:` or git's `Merge branch '<branch>'`, `merges.argv_landed`) the row is Merged, merged by hand (`LANDED_LINE`); otherwise it is `gone`, "Nothing left to merge". A read asked for while one runs waits for ONE follow-up read shared by everyone who arrived meanwhile, so no page predates its caller's change and at most one thread waits on the lock. **Already merged is never offered** (15 Nov 2026). `ahead == 0` with a
 readable tip is `nothing`, which is not in `worktree_list.MERGEABLE`: the row
-is never `mergeable` and the phone folds it under *Already merged or gone*
-(`WorktreeRows.group`, not the view). The read hands such a card to
+is never `mergeable`. The read hands such a card to
 `_record_nothing_to_merge`, which — on the loop, card re-read, still Done,
 no merge state, no hold, branch tip equal to the one read — records it
 `merged` with `ALREADY_MERGED_NOTE`, the branch backfill's own path, so the
 card stops offering MERGE and Review & merge. The batch gate
 (`merge_cards`) refuses such a card in words (`NOTHING_TO_MERGE_REFUSAL`) and
 records it the same way. Rows carry `removable` and `behind` (commits the
-trunk has that the branch lacks; -1 where not read; both clients draw it as
-`n behind main` only above zero, one body byte-pinned across them by
-`test_phone_worktrees.py`).
+trunk has that the branch lacks; -1 where not read).
 
 **DELETE a leftover folder** (`board_worktree_remove` on `BOARD_ACTIONS`, both
 phone tuples and `_LAN_BOARD`; marker `worktree_remove_writable`; keyed on
@@ -993,38 +994,4 @@ safeguards, then `_release_still_safe`. `git worktree remove` runs **without
 folder stays. Afterwards the branch goes only when contained in the trunk
 (`_merge_delete_branch`: old-value-guarded `update-ref -d`, nothing has it
 checked out), then `clear_worktree(branch=True)`; an orphan's branch is never
-touched. The phone draws DELETE on `removable` rows, armed on its own
-`Arm.Slot.worktreeRemove` and sent by `post`, then re-reads. The screen has the
-Board's project strip (`@SceneStorage("worktrees.project")`); hidden rows are
-neither drawn nor sent by the batch MERGE.
-
-**The Mac's Worktrees tab** (29 Nov 2026, `plans/2026-11-29-mac-worktrees-tab.md`)
-is the last tab of the panel's row and draws this page in the wide pane
-(`WorktreesPane`, the rail `WorktreesRail`; held state `WorktreesState`). It
-reads `GET /api/worktrees` with the desk token (`worktreesPage()`), when the tab
-opens, on Refresh and once more every few seconds while a shown row reads
-`merging` or `queued` and the pane is on screen: those two are snapshot-only,
-so the board's own cards do not move until the merge lands. Nothing polls. Rows
-follow the board's project picker (`showsProject`); the batch sends shown ticks
-only. A tick is the shared `WorktreeRows.tickable` (byte-pinned with the
-phone's by `test_panel_worktrees.py`) with `mergeWritable` true, because the
-panel decodes no markers. `board_merge_batch` and `board_worktree_remove` go
-through `postReporting`, because `postAny` drops the detail of a 200 and both
-verbs answer their report there. MERGE and DELETE arm on the pane's own slots
-(`armedKey`, `removeArmed`), exclusive with each other and with the board's
-arms; the daemon decides again as DELETE fires and never forces. CARD opens the
-card window; REVIEW & MERGE and Fix are the tile's own routes. Escape leaves
-the tab after a text box and before the detail.
-
-Since 5 Dec 2026 (`plans/2026-12-05-pages-usability.md`, W1 to W6) the Mac's
-column, not the pane, holds MERGE and the rest of the desk: the shared
-`PageColumnHeader` (read time, Refresh, ‹ Board), the tally words as status
-filters, the column's own project choice (default: the board's picker, never
-written back), Tick all mergeable (capped at 8 with a visible line) and
-**DELETE ALL N**. DELETE ALL is two presses (`deleteAllArmed`, keyed on the
-joined leftover ids), then the existing one-folder `board_worktree_remove`
-once per leftover row in view, serially, stopping at the first refusal and
-saying how far it got; no batch verb exists or is added. A row click only
-ticks, and the phone mirrors DELETE ALL, freshness and Review & merge
-(`board_review_merge`, armed then sent) with the same words
-(`WorktreeRows.deleteAllVerb` / `deleteAllReport`, byte-pinned).
+touched.

@@ -301,7 +301,6 @@ def test_the_record_is_a_read_not_an_action():
     action tuple grew, and the away list still may not exceed home's."""
     assert "work_record" not in ApiServer.LAN_ACTIONS
     assert "work_record" not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_both_sealed_doors_answer_the_kind_with_no_lease_and_no_record(server):

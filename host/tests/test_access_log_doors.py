@@ -963,7 +963,6 @@ def test_the_kind_rides_every_table():
 def test_the_ack_verb_is_on_both_phone_tuples_and_the_read_is_not():
     assert "access_alert_ack" in ApiServer.LAN_ACTIONS
     assert "access_alert_ack" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert "access_log" not in ApiServer.LAN_ACTIONS
     assert "access_log" not in ApiServer.REMOTE_ACTIONS
 

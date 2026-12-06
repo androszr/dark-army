@@ -100,6 +100,15 @@ struct Snapshot: Decodable {
     /// daemon). Absent from an older daemon, which decodes
     /// `available == false` and leaves the map with nothing to draw.
     var fleetActivity = FleetActivitySection()
+    /// The host Mac's battery (`power_snapshot`), for the dashboard's
+    /// machine strip. Absent from an older daemon: `available == false`.
+    var power = PowerSection()
+    /// The host Mac's CPU, memory and internet round trip
+    /// (`vitals_snapshot`). Absent from an older daemon: draws nothing.
+    var vitals = VitalsSection()
+    /// Spend across the fleet. Rides every frame like the clock, so it
+    /// keeps the tolerant helper; absent decodes as unmeasured.
+    var fleetFigures = FleetFigures()
 
     /// The top-level sections a slim frame may omit — `_OMITTABLE_SECTIONS`
     /// in `api_server.py`, in the same order, minus `mesh`: the daemon still
@@ -114,6 +123,8 @@ struct Snapshot: Decodable {
         case inbox
         case security
         case mission
+        case power
+        case vitals
         case review
         case fleetActivity
     }
@@ -122,7 +133,9 @@ struct Snapshot: Decodable {
         case generatedAt = "generated_at"
         case counts, agents, notifications, signals, collaboration, permissions, board
         case enrollment, devices, inbox, security, mission, review
+        case power, vitals
         case fleetActivity = "fleet_activity"
+        case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
     }
@@ -135,6 +148,7 @@ struct Snapshot: Decodable {
         generatedAt = c.value(.generatedAt, 0)
         reconcilerAvailable = c.maybe(.reconcilerAvailable)
         reconcilerError = c.value(.reconcilerError, "")
+        fleetFigures = c.value(.fleetFigures, FleetFigures())
         // Every section is absent-able, and none is defaulted: a slim frame
         // legitimately carries no key for a section that has not changed, and
         // only a *present* key may change what that section shows.
@@ -183,6 +197,12 @@ struct Snapshot: Decodable {
         if c.contains(.mission) {
             mission = try c.decode(MissionSection.self, forKey: .mission)
         } else { carried.insert(.mission) }
+        if c.contains(.power) {
+            power = try c.decode(PowerSection.self, forKey: .power)
+        } else { carried.insert(.power) }
+        if c.contains(.vitals) {
+            vitals = try c.decode(VitalsSection.self, forKey: .vitals)
+        } else { carried.insert(.vitals) }
         if c.contains(.review) {
             review = try c.decode(ReviewSection.self, forKey: .review)
         } else { carried.insert(.review) }

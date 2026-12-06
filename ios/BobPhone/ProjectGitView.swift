@@ -70,16 +70,19 @@ struct ProjectGitView: View {
                     fileRow(file)
                         .listRowBackground(Theme.bg)
                 }
-                if !page.commits.isEmpty {
-                    Text("LAST COMMITS")
+                let groups = ProjectGitRules.commitGroups(
+                    page.commits, pushed: { $0.pushed }, upstream: page.upstream)
+                ForEach(groups, id: \.title) { group in
+                    let local = group.commits.first?.pushed == false
+                    Text(group.title)
                         .font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(Theme.faint)
+                        .foregroundStyle(local ? Theme.amber : Theme.faint)
                         .accessibilityAddTraits(.isHeader)
                         .listRowBackground(Theme.bg)
-                    ForEach(page.commits) { commit in
+                    ForEach(group.commits) { commit in
                         Text("\(commit.sha)  \(commit.subject)")
                             .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
+                            .foregroundStyle(local ? Theme.phosphor : Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                             .listRowBackground(Theme.bg)
                     }
