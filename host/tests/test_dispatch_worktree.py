@@ -313,6 +313,45 @@ async def test_a_recorded_worktree_that_still_exists_is_reused(
     assert ok and detail != worktrees.PREPARING_NOTE
     assert opened[0]["kw"]["cwd"] == path
     assert not _worktree_calls(calls, "add")
+    # A clean folder at the trunk holds no earlier work: no resume note.
+    assert not any(dispatch.RESUME_BLOCK_HEAD.strip() in a
+                   for a in opened[0]["argv"])
+
+
+@pytest.mark.asyncio
+async def test_a_restart_on_a_folder_holding_earlier_work_says_to_continue_it(
+        daemon, repo, monkeypatch):
+    """A card moved back to Backlog and started again reopens its folder;
+    the new session is told the earlier run's commits and edits are there,
+    so it continues rather than building the plan again from the top."""
+    d, store = daemon
+    opened: list = []
+    _stub(d, monkeypatch, repo, opened)
+    card = _make(store, repo)
+    path = worktrees.worktree_dir(repo, card["id"])
+    branch = worktrees.branch_name(card)
+    _git(repo, "worktree", "add", "-q", "-b", branch, path, "main")
+    _git(path, "config", "user.email", "t@example.com")
+    _git(path, "config", "user.name", "t")
+    with open(os.path.join(path, "b.txt"), "w") as fh:
+        fh.write("committed by the first run\n")
+    _git(path, "add", "b.txt")
+    _git(path, "commit", "-q", "-m", "first run")
+    with open(os.path.join(path, "a.txt"), "a") as fh:
+        fh.write("edited, not committed\n")
+    with open(os.path.join(path, "c.txt"), "w") as fh:
+        fh.write("new, not committed\n")
+    store.record_worktree(card["id"], path, branch)
+
+    ok, _detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok
+    prompt = next(a for a in opened[0]["argv"]
+                  if dispatch.RESUME_BLOCK_HEAD.strip() in a)
+    assert f"1 commit on branch {branch}" in prompt
+    assert "2 uncommitted files" in prompt
+    assert "Pick up where it left off" in prompt
+    # The work is untouched by the Start itself.
+    assert _git(path, "status", "--porcelain").count("\n") == 2
 
 
 # --- a batch shares the head's folder --------------------------------------------------

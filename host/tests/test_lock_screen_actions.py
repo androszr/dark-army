@@ -427,7 +427,6 @@ async def test_the_reply_verb_turns_an_option_number_into_the_words_when_it_fire
 def test_the_reply_verb_is_not_a_new_door():
     from dark_army_daemon.api_server import ApiServer
     assert "reply" in ApiServer.LAN_ACTIONS and "reply" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio

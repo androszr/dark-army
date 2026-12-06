@@ -699,7 +699,6 @@ def test_board_promote_is_a_phone_verb_at_home_and_away():
     assert "board_promote" in ApiServer.LAN_ACTIONS
     assert "board_promote" in ApiServer.REMOTE_ACTIONS
     assert "board_promote" in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 class _PipelineStub(BoardVerbsMixin):

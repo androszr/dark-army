@@ -18,7 +18,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PHONE = REPO / "ios" / "BobPhone"
-PROJECT = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum ManualCheckRules {"
 
 
@@ -56,14 +55,6 @@ def test_the_models_are_byte_equal_and_tolerant():
     decodes = re.findall(r"^\s+(\w+) = c\.value\(\.(\w+), ", text, re.M)
     assert len(decodes) == 6 + 13 + 4
     assert "try c.decode(" not in text
-
-
-def test_the_phone_project_compiles_all_three_new_files():
-    project = PROJECT.read_text()
-    for name in ("ManualCheckRules.swift", "ManualCheckModels.swift",
-                 "ManualChecksView.swift"):
-        assert f"/* {name} in Sources */," in project, name
-        assert f"path = {name};" in project, name
 
 
 def test_the_phone_screen_clips_no_prose_and_titles_are_literal():

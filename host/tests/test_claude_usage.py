@@ -395,24 +395,31 @@ def test_the_lock_is_never_held_across_the_fetch():
 
     def slow_fetch(token):
         entered.set()
-        assert release.wait(5), "the second caller never arrived"
+        assert release.wait(60), "the second caller never arrived"
         return _payload(_scoped())
 
     def first():
         claude_usage.get_snapshot(now=NOW, fetch=slow_fetch,
                                   read_token=lambda: "tok")
 
-    worker = threading.Thread(target=first)
-    worker.start()
-    assert entered.wait(5)
-    started = time.monotonic()
-    seen["snap"] = claude_usage.get_snapshot(
-        now=NOW, fetch=_stub(_payload(_scoped()), []), read_token=lambda: "tok")
-    elapsed = time.monotonic() - started
-    release.set()
-    worker.join(5)
+    def second():
+        seen["snap"] = claude_usage.get_snapshot(
+            now=NOW, fetch=_stub(_payload(_scoped()), []),
+            read_token=lambda: "tok")
+        done.set()
 
-    assert elapsed < 1.0, "the second caller waited on the first's network call"
+    done = threading.Event()
+    worker = threading.Thread(target=first, daemon=True)
+    worker.start()
+    assert entered.wait(30)
+    threading.Thread(target=second, daemon=True).start()
+    # Ordered by events, not a stopwatch: the second caller finishes while
+    # the first is provably still parked inside its fetch (release unset).
+    finished = done.wait(30)
+    release.set()
+    worker.join(30)
+
+    assert finished, "the second caller waited on the first's network call"
     assert seen["snap"] == {}, "the second caller should get the (empty) held reading"
 
 

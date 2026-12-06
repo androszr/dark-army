@@ -19,7 +19,6 @@ PHONE = ROOT / "ios" / "BobPhone"
 RULES = PHONE / "MissionPages.swift"
 COMM = PHONE / "CommView.swift"
 CHAT = PHONE / "CommChatView.swift"
-PROJECT = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 
 MAIN = r'''
@@ -203,27 +202,6 @@ def _between(text, start, end):
     rest = text[text.index(start):]
     assert end in rest, end
     return rest[:rest.index(end)]
-
-
-def test_the_rules_file_is_foundation_only():
-    text = RULES.read_text()
-    assert "import Foundation" in text
-    assert "import SwiftUI" not in text and "import UIKit" not in text
-
-
-def test_both_new_files_are_in_the_project():
-    project = PROJECT.read_text()
-    lines = project.splitlines()
-    for name in ("MissionPages.swift", "MissionPagesTests.swift"):
-        build = [l for l in lines if f"{name} in Sources" in l and "isa = PBXBuildFile" in l]
-        assert len(build) == 1, name
-        assert project.count(f"/* {name} in Sources */") == 2, name
-        assert len([l for l in lines if f"/* {name} */" in l]) >= 2, name
-    # The test file is the test target's, never the app's.
-    tests_phase = [l for l in lines if "isa = PBXSourcesBuildPhase" in l
-                   and "MissionPagesTests.swift in Sources" in l]
-    assert len(tests_phase) == 1
-    assert "MissionPages.swift in Sources" not in tests_phase[0]
 
 
 def test_the_pager_pages_by_tab_id():

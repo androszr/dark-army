@@ -83,7 +83,10 @@ paragraph as `3171734ffe6d`).
 > `TLDR_HINT` and `WORK_REPORT_HINT` on stdout, unconditionally; a third,
 > `NEXT_STEP_HINT` (the `<!-- dark-army-next: rebuild -->` marker, parsed by
 > `session_stats._NEXT_RE`), and a fourth, `SEARCH_SCOPE_HINT`, which lists
-> `search-scope.json`'s folders (`docs/agent-pack.md`), follow them. `bob-tldr`
+> `search-scope.json`'s folders (`docs/agent-pack.md`), follow them; a fifth,
+> `BUILD_SCRATCH_HINT`, comes last: build output goes in a folder named
+> `build` in the session's own scratch folder, never bare `/tmp`
+> (`docs/session-state-contract.md`, *A finished session's scratch folder*). `bob-tldr`
 > / `bob-actions` mark a turn that is **waiting on somebody** and are
 > parsed by `session_stats._TLDR_RE` / `_parse_actions`; the `## Work done`
 > report marks a turn waiting on **nobody**; `work_report` parses it for

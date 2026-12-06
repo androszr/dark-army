@@ -35,6 +35,9 @@ struct ProjectGitPage: Decodable, Equatable {
         var subject = ""
         var at: Double = 0
         var author = ""
+        /// `true`: the upstream holds it; `false`: local only, not pushed;
+        /// `nil`: the branch has no upstream (or an older daemon).
+        var pushed: Bool?
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -42,9 +45,10 @@ struct ProjectGitPage: Decodable, Equatable {
             subject = (try? c.decodeIfPresent(String.self, forKey: .subject)) ?? ""
             at = (try? c.decodeIfPresent(Double.self, forKey: .at)) ?? 0
             author = (try? c.decodeIfPresent(String.self, forKey: .author)) ?? ""
+            pushed = try? c.decodeIfPresent(Bool.self, forKey: .pushed)
         }
 
-        enum CodingKeys: String, CodingKey { case sha, subject, at, author }
+        enum CodingKeys: String, CodingKey { case sha, subject, at, author, pushed }
     }
 
     var available = false

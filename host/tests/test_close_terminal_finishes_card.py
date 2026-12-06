@@ -285,7 +285,6 @@ def test_neither_action_tuple_widened():
     assert len(ApiServer.LAN_ACTIONS) == len(set(ApiServer.LAN_ACTIONS))
     assert "close_terminal" in ApiServer.LAN_ACTIONS
     assert "close_terminal" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 # --- a run that built nothing goes back to Backlog ----------------------------

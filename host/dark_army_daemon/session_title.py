@@ -89,21 +89,24 @@ TIMEOUT_SECONDS = 45.0
 #: Titles kept on disk. One line each, and a session id is never reused.
 MAX_TITLES = 512
 
-PROMPT_HEAD = (
-    "Name this work session. Answer with a title of at most six words, in the "
+PROMPT_TEMPLATE = (
+    "Name this work session. Answer with a title of at most {words} words, in the "
     "language of the request, no quotes, no trailing period, nothing else. "
     "Do not use any tools. Do not answer the request itself.\n\nREQUEST:\n"
 )
+PROMPT_HEAD = PROMPT_TEMPLATE.format(words="six")
 
 
-def prompt_for(request: str) -> str:
+def prompt_for(request: str, words: int = 0) -> str:
     """The whole `-p` argument: the instruction, then the person's own opening
-    words, cut to `REQUEST_CHARS`."""
+    words, cut to `REQUEST_CHARS`. `words` asks for a shorter title than the
+    default six (Mission Control's rows ask for five)."""
     text = " ".join((request or "").split())[:REQUEST_CHARS]
-    return PROMPT_HEAD + text
+    head = PROMPT_TEMPLATE.format(words=words) if words else PROMPT_HEAD
+    return head + text
 
 
-def argv(claude_bin: str, request: str) -> list[str]:
+def argv(claude_bin: str, request: str, words: int = 0) -> list[str]:
     """The command line, in one place so the test and the daemon cannot drift.
 
     Each flag is argued for in the module docstring; none of them is optional
@@ -111,7 +114,7 @@ def argv(claude_bin: str, request: str) -> list[str]:
     on somebody's screen."""
     return [
         claude_bin,
-        "-p", prompt_for(request),
+        "-p", prompt_for(request, words),
         "--model", MODEL,
         "--no-session-persistence",
         "--strict-mcp-config",
@@ -234,5 +237,5 @@ class TitleShop:
 
 
 __all__ = ["TitleShop", "ASK", "PASS", "MODEL", "MAX_CHARS", "MAX_WORDS",
-           "REQUEST_CHARS", "TIMEOUT_SECONDS", "PROMPT_HEAD", "argv",
+           "REQUEST_CHARS", "TIMEOUT_SECONDS", "PROMPT_HEAD", "PROMPT_TEMPLATE", "argv",
            "prompt_for", "clean"]

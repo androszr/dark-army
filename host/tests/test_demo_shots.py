@@ -28,7 +28,6 @@ REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools" / "demo_shots.py"
 FIXTURE = REPO / "panel" / "Tests" / "Fixtures" / "demo-shots.json"
 IMAGES = REPO / "docs" / "images"
-PBXPROJ = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 OCR = REPO / "tools" / "ocr_text.swift"
 
 EXPECTED_SHOTS = {"menubar-strip.png", "agent-question.png", "board.png", "first-run.png"}
@@ -125,17 +124,16 @@ def test_every_nickname_is_on_the_roster(tool, day):
 
 def test_the_strip_counts_are_the_frames_own_buckets(tool, day):
     """The live strip reads `_activity_counts()`; the demo strip reads these,
-    so they must be the frame's buckets and its Prep + Backlog count."""
+    so they must be the frame's buckets. The board's to-do count is no longer
+    on the strip, so it is no longer checked."""
     assert tool.strip_findings(day) == []
     agents = day["frames"]["main"]["agents"]
-    cards = day["frames"]["main"]["board"]["cards"]
     strip = day["strip"]
     assert strip["working"] == len(agents["running"])
     assert strip["attention"] == len(agents["waiting"])
     assert strip["idle"] == len(agents["sleeping"])
-    assert strip["todo"] == sum(c["column_name"] in ("prep", "backlog") for c in cards)
     bad = copy.deepcopy(day)
-    bad["strip"]["todo"] = 4
+    bad["strip"]["working"] = strip["working"] + 4
     assert tool.strip_findings(bad)
 
 
@@ -270,18 +268,6 @@ def test_the_tool_cannot_reach_the_running_app():
     ]
     for pattern in forbidden:
         assert not re.search(pattern, text), pattern
-
-
-def test_the_phone_decode_test_is_in_the_test_target():
-    project = PBXPROJ.read_text()
-    ref = re.search(r"(\w+) /\* DemoShotsTests\.swift \*/ = \{isa = PBXFileReference;"
-                    r"[^}]*path = BobPhoneTests/DemoShotsTests\.swift;", project)
-    assert ref, "no file reference for BobPhoneTests/DemoShotsTests.swift"
-    build = re.search(r"(\w+) /\* DemoShotsTests\.swift in Sources \*/ = "
-                      r"\{isa = PBXBuildFile; fileRef = " + ref.group(1), project)
-    assert build, "no build file for DemoShotsTests.swift"
-    sources = re.search(r"isa = PBXSourcesBuildPhase;[^}]*" + build.group(1), project)
-    assert sources, "DemoShotsTests.swift is not in a Sources phase"
 
 
 def test_the_strip_draws_a_real_picture_at_the_top_rung(tmp_path):

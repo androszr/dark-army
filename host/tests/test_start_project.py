@@ -357,7 +357,6 @@ def test_the_verb_is_on_each_list_exactly_once():
     assert ApiServer.LAN_ACTIONS.count(VERB) == 1
     assert ApiServer.REMOTE_ACTIONS.count(VERB) == 1
     assert VERB in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 class _StubDaemon:

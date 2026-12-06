@@ -226,9 +226,6 @@ def test_decoration_has_no_sensitive_input_or_rendering_engine():
     assert ".accessibilityHidden(true)" in ui and ".allowsHitTesting(false)" in ui
     assert "viewDidAppear" in ui and "viewDidDisappear" in ui
     assert 'return "OPEN"' in motion and 'return "INPUT"' in motion and 'return "REFRESH"' in motion
-    project = (ROOT / "ios/BobPhone.xcodeproj/project.pbxproj").read_text()
-    for name in ["DecryptMotion", "DecryptFeedback", "DecryptMotionTests", "DecryptFeedbackTests"]:
-        assert f"{name}.swift in Sources" in project
 
 
 def test_every_navigation_link_has_an_inventoried_destination():

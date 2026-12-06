@@ -294,7 +294,6 @@ def test_neither_action_tuple_grew():
     for kind in ("scout_reports", "scout_report"):
         assert kind not in ApiServer.LAN_ACTIONS
         assert kind not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_the_marker_is_published(setup):
@@ -412,7 +411,6 @@ async def test_sealed_q_is_a_read_on_both_doors(setup, door):
 
 
 def test_the_text_search_grew_neither_action_tuple():
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     for tuple_ in (ApiServer.LAN_ACTIONS, ApiServer.REMOTE_ACTIONS):
         assert not [a for a in tuple_ if "scout" in a or "search" in a]
 

@@ -154,8 +154,13 @@ def _strip_leading_refs(text: str) -> str:
         text = stripped
 
 
-def _first_user_prompt(transcript_path: str, limit: int = MAX_PROMPT_CHARS) -> str:
+def _first_user_prompt(transcript_path: str, limit: int = MAX_PROMPT_CHARS,
+                       skip_prefixes: tuple = ()) -> str:
     """The instruction the person opened with, as the session's name.
+
+    `skip_prefixes` passes over turns Dark Army itself typed at spawn
+    (Mission Control's `OPENING_PROMPT`), so the first turn a *person* wrote
+    is the one returned.
 
     **The display cut does not live here.** It was 40 (a menu row's width),
     then 200, and both were the same mistake in different sizes: the fold
@@ -198,6 +203,8 @@ def _first_user_prompt(transcript_path: str, limit: int = MAX_PROMPT_CHARS) -> s
                 # meant is in one of the turns after it.
                 text = _strip_leading_refs(text)
                 if not text:
+                    continue
+                if skip_prefixes and text.startswith(skip_prefixes):
                     continue
                 return text[:limit] + ("…" if len(text) > limit else "")
     except OSError:

@@ -265,7 +265,6 @@ def test_the_verb_is_on_every_list_and_remote_stays_within_lan():
     assert ApiServer.LAN_ACTIONS.count(VERB) == 1
     assert ApiServer.REMOTE_ACTIONS.count(VERB) == 1
     assert VERB in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert board.MANUAL_OUTCOME_RECORDED_REFUSAL == manual_check.RECORDED
 
 

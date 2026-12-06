@@ -321,3 +321,22 @@ def test_both_chats_window_and_open_on_the_newest():
     # The phone jumps, unanimated, while it is still catching up.
     assert "if baseline < 0 || old == nil {" in phone
     assert ".onChange(of: baseline)" in phone
+
+
+def test_the_chat_stack_is_eager_so_a_typed_reply_never_blanks_it():
+    """6 Dec 2026: a lazy stack kept the first height of a reply that types
+    itself out; held at the bottom, the scroll landed past the content and
+    the chat went dark. The messages stack is `CommChatStack`: a plain
+    `VStack` on macOS 15 and later, lazy only before 15, where the foot
+    row's appearing is the only at-bottom signal."""
+    src = (Path(__file__).resolve().parents[2] / "panel" / "Sources"
+           / "BobPanel" / "MissionChatPane.swift").read_text()
+    body = src.split("private func messages(", 1)[1].split("// MARK:", 1)[0]
+    assert "LazyVStack" not in body
+    assert "CommChatStack {" in body
+    stack = src.split("private struct CommChatStack", 1)[1].split("// MARK:", 1)[0]
+    eager, _, older = stack.partition("} else {")
+    assert "if #available(macOS 15, *) {" in eager
+    assert "VStack(alignment: .leading, spacing: 10) { content }" in eager
+    assert "LazyVStack" not in eager
+    assert "LazyVStack" in older

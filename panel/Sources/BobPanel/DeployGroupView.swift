@@ -23,6 +23,8 @@ struct DeployGroupView: View {
 
     @State private var folded = false
     @State private var armedRoot: String?
+    /// The branch REVIEW & MERGE is armed on, `root\nbranch`.
+    @State private var armedBranch: String?
     @State private var allArmed = false
     @State private var sending = false
     @State private var report = ""
@@ -44,6 +46,7 @@ struct DeployGroupView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .onChange(of: DeployRules.signature(group)) { _, _ in
                 armedRoot = nil
+                armedBranch = nil
                 allArmed = false
                 refusals = [:]
             }
@@ -81,7 +84,7 @@ struct DeployGroupView: View {
                 ArmedPress(title: DeployRules.allLabel(count: offered.count, armed: allArmed),
                            armed: allArmed, disabled: sending,
                            onPress: {
-                               if allArmed { deployAll() } else { allArmed = true; armedRoot = nil }
+                               if allArmed { deployAll() } else { allArmed = true; armedRoot = nil; armedBranch = nil }
                            },
                            onCancel: { allArmed = false })
                 .padding(.top, 10)
@@ -183,6 +186,9 @@ struct DeployGroupView: View {
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !project.branches.isEmpty {
+                branchesBlock(project)
+            }
             if let refusal = refusals[project.root], !refusal.isEmpty {
                 Text(refusal)
                     .font(Theme.mono(10))
@@ -198,13 +204,91 @@ struct DeployGroupView: View {
     }
 
     @ViewBuilder
+    private func branchesBlock(_ project: DeployProject) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(DeployRules.branchesHeading(project))
+                .font(Theme.prose(11, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .padding(.top, 6)
+            ForEach(project.branches) { branch in
+                let key = project.root + "\n" + branch.name
+                let armed = armedBranch == key
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(String(branch.sha.prefix(7)))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.faint)
+                        Text(branch.name)
+                            .font(Theme.mono(12, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        if project.mergeOffered {
+                            ArmedPress(title: DeployRules.mergeLabel(armed: armed),
+                                       armed: armed, disabled: sending,
+                                       onPress: {
+                                           if armed { merge(project.root, branch.name) }
+                                           else { armedBranch = key; armedRoot = nil; allArmed = false }
+                                       },
+                                       onCancel: { armedBranch = nil })
+                        }
+                    }
+                    Text(DeployRules.branchDetail(branch))
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .lineLimit(1)
+                        .padding(.leading, 56)
+                    if let line = DeployRules.mergeRunLine(project.mergeRun, branch: branch.name) {
+                        Text(line)
+                            .font(Theme.mono(10, weight: .medium))
+                            .foregroundStyle(color(DeployRules.mergeRunTone(project.mergeRun)))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 56)
+                    }
+                    if let refusal = refusals[key], !refusal.isEmpty {
+                        Text(refusal)
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.alarm)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 56)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Branch \(branch.name), not merged, \(DeployRules.branchDetail(branch))")
+            }
+            if project.branchesMore > 0 {
+                Text("and \(project.branchesMore) more")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+            }
+            // A merged branch's run line stays while its row is gone.
+            if !project.mergeRun.id.isEmpty,
+               !project.branches.contains(where: { $0.name == project.mergeRun.branch }),
+               let line = DeployRules.mergeRunLine(project.mergeRun, branch: project.mergeRun.branch) {
+                Text("\(project.mergeRun.branch): \(line)")
+                    .font(Theme.mono(10, weight: .medium))
+                    .foregroundStyle(color(DeployRules.mergeRunTone(project.mergeRun)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !project.mergeOffered && !project.mergeReason.isEmpty
+                && !DeployRules.running(project.mergeRun) {
+                Text(project.mergeReason)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func deployButton(_ project: DeployProject) -> some View {
         if project.offered {
             let armed = armedRoot == project.root
             ArmedPress(title: DeployRules.label(armed: armed), armed: armed,
                        disabled: sending,
                        onPress: {
-                           if armed { deploy(project.root) } else { armedRoot = project.root; allArmed = false }
+                           if armed { deploy(project.root) } else { armedRoot = project.root; allArmed = false; armedBranch = nil }
                        },
                        onCancel: { armedRoot = nil })
         }
@@ -227,6 +311,19 @@ struct DeployGroupView: View {
             let result = await client.deployStart(root: root)
             sending = false
             if !result.ok { refusals[root] = result.detail }
+            await client.refresh()
+        }
+    }
+
+    private func merge(_ root: String, _ branch: String) {
+        let key = root + "\n" + branch
+        armedBranch = nil
+        sending = true
+        refusals[key] = ""
+        Task { @MainActor in
+            let result = await client.branchMergeStart(root: root, branch: branch)
+            sending = false
+            if !result.ok { refusals[key] = result.detail }
             await client.refresh()
         }
     }

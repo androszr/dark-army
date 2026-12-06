@@ -153,12 +153,21 @@ def test_a_blocked_stdin_does_not_block_send():
     stdin = _Stdin()
     stdin.gate.clear()                      # the panel stops draining
     panel = _wired(stdin)
-    began = time.monotonic()
-    for i in range(8):
-        assert panel.set_context(n=i)
-    assert time.monotonic() - began < 1.0
+    queued = threading.Event()
+    answers = []
+
+    def push():
+        answers.extend(panel.set_context(n=i) for i in range(8))
+        queued.set()
+
+    threading.Thread(target=push, daemon=True).start()
+    # All eight returned while the panel is still wedged: `_send` never
+    # waited on the write. An event, not a stopwatch, so load cannot fail it.
+    assert queued.wait(30)
+    assert not stdin.gate.is_set()
+    assert answers == [True] * 8
     stdin.gate.set()                        # it recovers; the lines drain
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 30.0
     while len(stdin.lines) < 8 and time.monotonic() < deadline:
         time.sleep(0.01)
     assert [json.loads(l)["n"] for l in stdin.lines] == list(range(8))

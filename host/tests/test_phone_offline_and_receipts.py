@@ -42,13 +42,7 @@ def test_the_cache_and_the_ledger_exist_and_are_in_the_project():
     assert (PHONE / "CardCache.swift").is_file()
     assert (PHONE / "Receipts.swift").is_file()
     assert (IOS / "BobPhoneTests" / "OfflineCacheTests.swift").is_file()
-    project = (IOS / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
-    # Four slots each: build file, file reference, group children, Sources —
-    # counted as *lines*, which is what the acceptance grep counts too.
-    lines = project.splitlines()
-    assert len([l for l in lines if "CardCache.swift" in l]) == 4
-    assert len([l for l in lines if "Receipts.swift" in l]) == 4
-    assert "OfflineCacheTests.swift" in project
+    # Membership is `test_phone_xcode_membership.py`'s PINNED_MEMBERS rows.
 
 
 # --- the delta read -----------------------------------------------------------

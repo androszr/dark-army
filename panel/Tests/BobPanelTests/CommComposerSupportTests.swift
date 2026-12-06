@@ -17,6 +17,7 @@ final class CommComposerSupportTests: XCTestCase {
         CommDrafts.set("a", "half a thought\nsecond line")
         CommDrafts.set("b", "other")
         XCTAssertEqual(CommDrafts.text("a"), "half a thought\nsecond line")
+        CommDrafts.flush()  // the pause, or the panel's exit
         CommDrafts.reset()  // a relaunch reads the defaults again
         XCTAssertEqual(CommDrafts.text("a"), "half a thought\nsecond line")
         XCTAssertEqual(CommDrafts.text("b"), "other")
@@ -28,9 +29,48 @@ final class CommComposerSupportTests: XCTestCase {
         CommDrafts.restore("r", "older")
         XCTAssertEqual(CommDrafts.text("r"), "older\nrefused words")
         for i in 0..<(CommDrafts.limit + 5) { CommDrafts.set("s\(i)", "x") }
+        CommDrafts.flush()
         CommDrafts.reset()
         XCTAssertEqual(CommDrafts.text("b"), "", "only the newest drafts are kept")
         XCTAssertEqual(CommDrafts.text("s\(CommDrafts.limit + 4)"), "x")
+    }
+
+    /// A burst of keystrokes reaches the disk once, after the pause; a
+    /// restore (a refused send's words) is written at once.
+    @MainActor
+    func testADraftIsWrittenOncePerPauseAndAtOnceOnRestore() throws {
+        let suite = "comm-drafts-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        CommDrafts.defaults = defaults
+        CommDrafts.reset()
+        defer { CommDrafts.defaults = .standard; CommDrafts.reset() }
+        #if DEBUG
+        CommDrafts.writes = 0
+        #endif
+        var typed = ""
+        for letter in "a quick burst" {
+            typed.append(letter)
+            CommDrafts.set("s", typed)
+        }
+        XCTAssertEqual(CommDrafts.text("s"), "a quick burst", "held at once")
+        XCTAssertNil(defaults.data(forKey: CommDrafts.key), "nothing on disk before the pause")
+        RunLoop.main.run(until: Date().addingTimeInterval(CommDrafts.persistDelay + 0.3))
+        #if DEBUG
+        XCTAssertEqual(CommDrafts.writes, 1, "one write for the whole burst")
+        #endif
+        CommDrafts.reset()
+        XCTAssertEqual(CommDrafts.text("s"), "a quick burst", "on disk after the pause")
+        CommDrafts.flush()
+        #if DEBUG
+        XCTAssertEqual(CommDrafts.writes, 1, "a flush with nothing new writes nothing")
+        #endif
+        CommDrafts.restore("r", "refused words")
+        #if DEBUG
+        XCTAssertEqual(CommDrafts.writes, 2, "a restore writes at once")
+        #endif
+        CommDrafts.reset()
+        XCTAssertEqual(CommDrafts.text("r"), "refused words")
     }
 
     func testPathsAreEscapedAsTerminalEscapesADrag() {

@@ -135,9 +135,24 @@ struct CyberTextFieldMac: NSViewRepresentable {
         return view
     }
 
+    #if DEBUG
+    /// Tests: how many times SwiftUI updated the field (`CommChatRedrawTests`).
+    @MainActor static var updates = 0
+    #endif
+
     func updateNSView(_ view: CyberFieldNSView, context: Context) {
+        #if DEBUG
+        Self.updates += 1
+        #endif
         let coordinator = context.coordinator
         coordinator.parent = self
+        // What the placeholder and the overlay draw from: when none of it
+        // moved — a frame that re-ran the composer for nothing it shows —
+        // neither is touched (the overlay's own timer keeps the caret
+        // breathing).
+        let seen = Coordinator.Seen(text: text, focused: focused, busy: busy, sentAt: sentAt)
+        let moved = coordinator.seen != seen
+        coordinator.seen = seen
         apply(to: view, context: context)
         if sentAt != coordinator.lastSentAt {
             coordinator.lastSentAt = sentAt
@@ -149,7 +164,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
             view.overlay.typed(old: old, new: text)
             view.invalidateIntrinsicContentSize()
         }
-        view.refreshPlaceholder()
+        if moved { view.refreshPlaceholder() }
         // Push the binding to AppKit only when the binding itself moved. A
         // click makes the text view first responder at once but reaches the
         // binding a runloop later (`onFocus`); an update in between saw
@@ -165,7 +180,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
                 DispatchQueue.main.async { window.makeFirstResponder(nil) }
             }
         }
-        view.overlay.wake()
+        if moved { view.overlay.wake() }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: CyberFieldNSView,
@@ -187,8 +202,8 @@ struct CyberTextFieldMac: NSViewRepresentable {
         // Setting the colour re-attributes and re-lays the whole text, so
         // only when it changed — not on every keystroke's update.
         if tv.textColor != textColor { tv.textColor = textColor }
-        tv.insertionPointColor = .clear
-        tv.setAccessibilityLabel(accessibilityLabel)
+        if tv.insertionPointColor != .clear { tv.insertionPointColor = .clear }
+        if tv.accessibilityLabel() != accessibilityLabel { tv.setAccessibilityLabel(accessibilityLabel) }
         tv.dropFolder = dropFolder
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
         tv.onChange = { [weak coordinator = context.coordinator] in coordinator?.edited() }
@@ -219,6 +234,15 @@ struct CyberTextFieldMac: NSViewRepresentable {
         /// The binding's focus as the last update saw it: AppKit is told
         /// only when the binding itself moves, never because it lags.
         var lastFocused: Bool
+        /// The inputs the placeholder and the overlay draw from, as the last
+        /// update saw them; nil before the first.
+        struct Seen: Equatable {
+            var text: String
+            var focused: Bool
+            var busy: Bool
+            var sentAt: Double?
+        }
+        var seen: Seen?
 
         init(_ parent: CyberTextFieldMac) {
             self.parent = parent
@@ -386,18 +410,73 @@ final class CyberFieldNSView: NSView {
 
     var hasCaret: Bool { window?.firstResponder === textView && window?.isKeyWindow == true }
 
+    /// The window whose key changes this field follows. The caret is drawn
+    /// only in the key window (`hasCaret`), and the field holds the first
+    /// responder across a Cmd-Tab or another window taking key — so no
+    /// focus change and no SwiftUI update (the composer is skipped when
+    /// nothing about it moved) would ever restart the caret's breath or
+    /// move the placeholder back. The window's own key changes do.
+    private weak var keyWatched: NSWindow?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window !== keyWatched else { return }
+        let center = NotificationCenter.default
+        if let old = keyWatched {
+            center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: old)
+            center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: old)
+        }
+        keyWatched = window
+        if let now = window {
+            center.addObserver(self, selector: #selector(keyChanged),
+                               name: NSWindow.didBecomeKeyNotification, object: now)
+            center.addObserver(self, selector: #selector(keyChanged),
+                               name: NSWindow.didResignKeyNotification, object: now)
+        }
+    }
+
+    /// The window took or gave up key: the caret appears or goes, so the
+    /// placeholder shifts and the overlay starts or stops its clock.
+    @objc private func keyChanged() {
+        refreshPlaceholder()
+        overlay.wake()
+    }
+
     func refreshPlaceholder() {
         placeholder.isHidden = !textView.string.isEmpty || overlay.scattering
         let shift = hasCaret ? cell.width + 4 : 0
         placeholder.frame = NSRect(x: shift, y: 0, width: max(0, bounds.width - shift), height: lineHeight)
     }
 
+    /// Each letter's UTF-16 range in `text`, in order, walked once per text
+    /// and remembered: a letter's box is then found without counting from
+    /// the start of the words (which made a send's scatter and every
+    /// decrypting frame quadratic in the message's length).
+    func letterRanges(_ text: String) -> [NSRange] {
+        if let held = letters, held.text == text { return held.ranges }
+        var ranges: [NSRange] = []
+        var at = 0
+        for letter in text {
+            let length = letter.utf16.count
+            ranges.append(NSRange(location: at, length: length))
+            at += length
+        }
+        letters = (text, ranges)
+        return ranges
+    }
+
+    private var letters: (text: String, ranges: [NSRange])?
+
     /// A letter's box in the overlay's coordinates.
     func rect(ofCharacter index: Int, in text: String) -> CGRect? {
-        guard index >= 0, index < text.count, let lm = textView.layoutManager,
-              let tc = textView.textContainer else { return nil }
-        let start = text.index(text.startIndex, offsetBy: index)
-        let range = NSRange(start..<text.index(after: start), in: text)
+        let ranges = letterRanges(text)
+        guard index >= 0, index < ranges.count else { return nil }
+        return rect(of: ranges[index])
+    }
+
+    /// The box of a UTF-16 range (one letter) in the overlay's coordinates.
+    func rect(of range: NSRange) -> CGRect? {
+        guard let lm = textView.layoutManager, let tc = textView.textContainer else { return nil }
         let glyphs = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         guard glyphs.length > 0 else { return nil }
         var r = lm.boundingRect(forGlyphRange: glyphs, in: tc)
@@ -469,14 +548,21 @@ final class CyberFieldOverlay: NSView {
 
     func scatter(at start: Double) {
         guard !reduced, let host else { return }
-        let text = host.textView.string
-        scatterRects = (0..<text.count).compactMap { host.rect(ofCharacter: $0, in: text) }
+        scatterRects = host.letterRanges(host.textView.string).compactMap { host.rect(of: $0) }
         scatterStart = start
         decodes = []
         wake()
     }
 
+    #if DEBUG
+    /// Tests: how many times the overlay was woken (`CommChatRedrawTests`).
+    @MainActor static var wakes = 0
+    #endif
+
     func wake() {
+        #if DEBUG
+        Self.wakes += 1
+        #endif
         let now = CyberClockMac.now
         decodes.removeAll { $0.end <= now }
         if let s = scatterStart, now - s >= CyberField.scatterTime {
@@ -505,6 +591,12 @@ final class CyberFieldOverlay: NSView {
         if window == nil { timer?.invalidate(); timer = nil } else { wake() }
     }
 
+    #if DEBUG
+    /// Tests: whether the overlay's clock is running (the caret breathing,
+    /// letters decrypting).
+    var ticking: Bool { timer != nil }
+    #endif
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext, let host else { return }
         let now = CyberClockMac.now
@@ -521,9 +613,10 @@ final class CyberFieldOverlay: NSView {
             }
             return
         }
-        let text = host.textView.string
+        let letters = host.letterRanges(host.textView.string)
         for d in decodes where d.end > now {
-            guard let r = host.rect(ofCharacter: d.index, in: text) else { continue }
+            guard d.index >= 0, d.index < letters.count,
+                  let r = host.rect(of: letters[d.index]) else { continue }
             ctx.setFillColor(fill.cgColor)
             ctx.fill(r)
             CyberGlyph.draw(CyberField.decodeGlyph(d, now: now),

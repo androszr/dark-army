@@ -1387,6 +1387,9 @@ struct Board: Decodable, Equatable {
     var cardsDelta = false
     var cardOrder: [String] = []
     var counts: [String: Int] = [:]
+    /// `counts` over the projects with an open window only (`open_counts`).
+    /// Nil when absent; empty means "no window is open — count everything".
+    var openCounts: [String: Int]? = nil
     /// Exact store-wide Done membership. Empty from an older daemon, which
     /// keeps the destructive control hidden instead of degrading to count-only
     /// protection.
@@ -1668,6 +1671,7 @@ struct Board: Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case cards, counts, available, tools, installed, models, efforts, projects
+        case openCounts = "open_counts"
         case addableProjects = "addable_projects"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
@@ -1692,6 +1696,7 @@ struct Board: Decodable, Equatable {
         cardsDelta = c.value(.cardsDelta, false)
         cardOrder = c.value(.cardOrder, [])
         counts = c.value(.counts, [:])
+        openCounts = c.maybe(.openCounts)
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
         dispatchEnabled = c.value(.dispatchEnabled, false)

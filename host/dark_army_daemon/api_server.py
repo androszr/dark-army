@@ -330,11 +330,12 @@ _OMITTABLE_SECTIONS = (
     "counts", "notifications", "agents", "signals", "mesh",
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
-    "power", "rebuild", "review", "fleet_activity",
+    "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
-# carries. `phone_picture` is the one seam both phone sites call.
-_LOOPBACK_ONLY_SECTIONS = ("fleet_activity",)
+# carries. `phone_picture` is the one seam both phone sites call. `spend` is
+# the dashboard's day at API prices; the phone keeps `fleet_figures`.
+_LOOPBACK_ONLY_SECTIONS = ("fleet_activity", "spend")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope
@@ -1068,10 +1069,20 @@ class ApiServer:
             # phone's two picture sites go through `phone_picture`.
             "fleet_activity": self._daemon.fleet_activity_snapshot()
             if hasattr(self._daemon, "fleet_activity_snapshot") else {},
+            # Today's spend at API prices for the panel's dashboard
+            # (`spend_today.py`), composed on the executor and memoised.
+            # `available` is stated; loopback-only, like `fleet_activity`.
+            "spend": self._daemon.spend_snapshot()
+            if hasattr(self._daemon, "spend_snapshot") else {},
             # The host Mac's power source for the phone's Fleet tab.
             # `available` is stated; no clock and no secret ride here.
             "power": self._daemon.power_snapshot()
             if hasattr(self._daemon, "power_snapshot") else {},
+            # The host Mac's CPU, memory and internet round trip, for the
+            # panel's dashboard and the phone's Fleet tab. Quantised; no
+            # clock, no address and no process name ride here.
+            "vitals": self._daemon.vitals_snapshot()
+            if hasattr(self._daemon, "vitals_snapshot") else {},
             # Rebuild & restart for the phone's Menu tab: whether this Mac can
             # rebuild, the button's label, whether one is running and how the
             # last one ended. No path or key rides here; the error is a
@@ -1981,9 +1992,23 @@ class ApiServer:
             return False
         return True
 
+    def _vitals_history(self) -> dict:
+        """`/api/vitals-history`'s body; an empty hour from a daemon that
+        keeps none."""
+        if hasattr(self._daemon, "vitals_history_snapshot"):
+            return self._daemon.vitals_history_snapshot()
+        return {"interval_s": 15, "samples": []}
+
     def _route(self, request: _Request):
         if request.path == "/api/state" and request.method == "GET":
             return 200, "application/json", json.dumps(self.state()).encode()
+        if request.path == "/api/vitals-history" and request.method == "GET":
+            # The dashboard's last hour of machine readings. An ungated
+            # loopback read like `/api/state` (whose `vitals` it extends);
+            # `_route` is reached only past `_loopback_host`, and no sealed
+            # door or action list names it.
+            return 200, "application/json", json.dumps(
+                self._vitals_history()).encode()
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Mission Control's
@@ -2526,6 +2551,9 @@ class ApiServer:
     #: The Deploy group's two presses (docs/deploy.md): each opens a review
     #: run in deploy mode, so they share the review verbs' route.
     DEPLOY_ACTIONS = ("deploy_start", "deploy_all")
+    #: The Deploy group's REVIEW & MERGE on a branch no card owns (a review
+    #: run in merge mode). Loopback only: on neither phone tuple.
+    BRANCH_MERGE_ACTIONS = ("branch_merge_start",)
     #: The review steps that rebuild or replace the installed app: refused
     #: on every door but home, because the person chose the Rebuild & restart
     #: press, not a review run ticking it.
@@ -2543,7 +2571,8 @@ class ApiServer:
         payload = request.json()
         action = payload.get("action")
         if action not in self.REVIEW_ACTIONS \
-                and action not in self.DEPLOY_ACTIONS:
+                and action not in self.DEPLOY_ACTIONS \
+                and action not in self.BRANCH_MERGE_ACTIONS:
             return None
         return str(action), payload
 
@@ -2600,6 +2629,12 @@ class ApiServer:
                 return 404, "application/json", b'{"error":"not found"}'
             ok, detail = await self._daemon.start_deploy(
                 str(payload.get("root") or ""))
+        elif action == "branch_merge_start":
+            if not hasattr(self._daemon, "start_branch_merge"):
+                return 404, "application/json", b'{"error":"not found"}'
+            ok, detail = await self._daemon.start_branch_merge(
+                str(payload.get("root") or ""),
+                str(payload.get("branch") or ""))
         elif action == "deploy_all":
             if not hasattr(self._daemon, "deploy_all"):
                 return 404, "application/json", b'{"error":"not found"}'

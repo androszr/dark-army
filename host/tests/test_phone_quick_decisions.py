@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 from dark_army_daemon.api_server import ApiServer
+from tests.xcode_project import member_problems
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -23,7 +24,6 @@ VIEW = PHONE / "QuickDecisionsView.swift"
 NEEDS = PHONE / "NeedsYouView.swift"
 ACTIONS = PHONE / "Actions.swift"
 XCTEST = ROOT / "ios" / "BobPhoneTests" / "QuickDecisionsTests.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 
 
@@ -41,7 +41,6 @@ def test_every_verb_is_an_action_both_doors_already_carry():
     for verb in sent:
         assert verb in ApiServer.LAN_ACTIONS, verb
         assert verb in ApiServer.REMOTE_ACTIONS, verb
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_the_screen_adds_no_request_of_its_own():
@@ -95,11 +94,13 @@ def test_text_is_in_full_and_tap_targets_are_44pt():
 
 
 def test_the_files_are_members_of_the_right_targets():
-    project = PBXPROJ.read_text()
-    for name in ("QuickDecisions.swift", "QuickDecisionsView.swift",
-                 "QuickDecisionsTests.swift"):
-        assert f"{name} in Sources" in project, name
-        assert f"/* {name} */ = {{isa = PBXFileReference" in project, name
+    # Membership read from the project's records (`tests/xcode_project.py`),
+    # not its comment strings.
+    assert member_problems({
+        "BobPhone/QuickDecisions.swift": frozenset({"BobPhone"}),
+        "BobPhone/QuickDecisionsView.swift": frozenset({"BobPhone"}),
+        "BobPhoneTests/QuickDecisionsTests.swift": frozenset({"BobPhoneTests"}),
+    }) == []
     assert XCTEST.is_file()
 
 

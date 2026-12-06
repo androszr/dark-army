@@ -1395,6 +1395,33 @@ def test_the_requested_marker_is_the_one_the_daemon_parses():
     assert found[0] in ss.NEXT_STEPS
 
 
+# --- The build-output hint: the fifth standing instruction --------------------
+# Build output goes in a folder named build in the session's own scratch
+# folder, never bare /tmp, where nothing cleans it up (scratch_sweep.py).
+
+
+def test_session_start_prints_the_build_output_hint_once_after_the_search_scope(tmp_path):
+    hint = _script_namespace()["BUILD_SCRATCH_HINT"]
+    out = _run_script_stdout(dict(_START, cwd=str(tmp_path)), _free_port(), tmp_path)
+    assert out.count(hint) == 1
+    assert out.index("Where you may search") < out.index(hint)
+
+
+def test_the_build_output_hint_is_claude_only(tmp_path):
+    out = _run_script_stdout(
+        {"hookEventName": "session_start", "sessionId": "g1", "cwd": str(tmp_path)},
+        _free_port(), tmp_path, grok=True)
+    assert "Where build output goes" not in out
+
+
+def test_the_build_output_hint_carries_no_marker_and_no_brace():
+    hint = _script_namespace()["BUILD_SCRATCH_HINT"]
+    assert "<!-- bob-tldr" not in hint
+    assert "<!-- bob-actions" not in hint
+    assert "{" not in hint and "}" not in hint
+    assert "folder named build" in hint
+
+
 # --- Mission Control's brief reaches a running session -----------------------
 # The brief rides `--agents` once, at spawn; a terminal opened before the brief
 # changed answered from the old one across /clear (5 Dec 2026). The hook prints
