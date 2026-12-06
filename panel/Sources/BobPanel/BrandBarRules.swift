@@ -75,4 +75,23 @@ enum BrandBarRules {
     /// physical points; the bar divides by the panel's scale so the gap stays
     /// the same on screen at every size.
     static let trafficLightsInset: CGFloat = 78
+
+    /// The ‹ back arrow at the bar's leading edge, after the traffic lights
+    /// and before the mask: drawn only while a view reached by a press on
+    /// the dashboard is up (`cameFromDashboard`, `PanelView.backToDashboard`)
+    /// and the dashboard itself is not — one place, whatever the press led to.
+    static func showsBackToDashboard(cameFromDashboard: Bool, dashboardShown: Bool) -> Bool {
+        cameFromDashboard && !dashboardShown
+    }
+
+    /// Whether the way back survives the wide pane changing. The board
+    /// coming back by its own route (a row's second click, Escape) ends it;
+    /// the pane a dashboard press itself landed on (`landing`) does not —
+    /// that change is the press, not the person moving on.
+    static func keepsBackToDashboard(paneIsBoard: Bool, isLandingPane: Bool) -> Bool {
+        isLandingPane || !paneIsBoard
+    }
+
+    /// The arrow's words, for its tooltip and VoiceOver.
+    static let backToDashboardLabel = "Back to dashboard"
 }

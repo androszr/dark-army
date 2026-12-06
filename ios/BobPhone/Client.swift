@@ -3811,7 +3811,7 @@ final class PhoneClient: ObservableObject {
         let counts = snapshot.board.counts
         let summary = FleetSummary(
             needsYou: snapshot.counts.attention,
-            working: snapshot.counts.working,
+            working: snapshot.counts.workingWithHelpers,
             todo: (counts["prep"] ?? 0) + (counts["backlog"] ?? 0),
             generatedAt: Date().timeIntervalSince1970,
             dimAfter: BackgroundRefresh.dimAfterSeconds,

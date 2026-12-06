@@ -34,11 +34,13 @@ struct OutcomeEditor: View {
                 TextField("Later check (YYYY-MM-DD, optional)", text: $editor.draft.outcome.checkOn)
                 if report.card?.accepted == true && hasObjectiveEdits {
                     Toggle("Confirm objective change and remove current acceptance", isOn: $editor.draft.confirmOutcomeScopeChange)
+                        .clickable()
                 }
                 Text("Save the objective before recording a decision. Done and Reviewed do not accept an outcome.").font(.caption)
                 OutcomeReadView(report: report)
                 if let next = report.nextOffset {
                     Button("Earlier decisions") { Task { await load(offset: next) } }
+                        .clickable()
                 }
                 if !draftMatches {
                     Text("The outcome changed. Your draft is preserved. Review the current objective and evidence above.").foregroundStyle(Theme.attention)
@@ -46,12 +48,15 @@ struct OutcomeEditor: View {
                         if let revision = report.card?.revision { editor.draft.outcomeRevision = revision }
                         key = UUID().uuidString
                     }
+                    .clickable()
                 }
                 TextField("Evidence of success (required to accept)", text: $evidence, axis: .vertical)
                 Button("Accept outcome") { Task { await decide(accept: true) } }
+                    .clickable()
                     .disabled(evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
                 TextField("Reason for revision (required)", text: $reason, axis: .vertical)
                 Button("Request revision") { Task { await decide(accept: false) } }
+                    .clickable()
                     .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
                 Text("These decisions change no column and start no work.").font(.caption)
             } else { Text("Outcome information unavailable").foregroundStyle(Theme.attention) }
@@ -122,6 +127,7 @@ struct MacOutcomeProjects: View {
                     Text(project.name).tag(project.root)
                 }
             }
+            .clickable()
             if let report { OutcomeSummaryView(report: report) }
         }
         .padding(8)

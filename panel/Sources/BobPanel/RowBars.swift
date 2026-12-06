@@ -33,9 +33,11 @@ struct PermissionBar: View {
                 Button { answer(allow: true) } label: {
                     Label("Allow", systemImage: "checkmark")
                 }
+                .clickable()
                 Button { answer(allow: false) } label: {
                     Label("Deny", systemImage: "xmark")
                 }
+                .clickable()
                 Spacer(minLength: 0)
                 Text("or answer in the terminal")
                     .font(.system(size: 10))
@@ -130,6 +132,7 @@ struct ReplyBar: View {
                 }
             } else {
                 Button("Send", action: send)
+                    .clickable()
                     .disabled(typed.isEmpty)
                     .help(Self.sendHelp(replyVia: agent.replyVia))
             }
@@ -310,6 +313,7 @@ struct WrapUpBar: View {
             Label(Self.button,
                   systemImage: armed ? "exclamationmark.triangle" : "xmark.circle")
         }
+        .clickable()
         .controlSize(.small)
         .tint(armed ? Theme.danger : nil)
         .disabled(busy)
@@ -360,6 +364,7 @@ struct LowPriorityBar: View {
                     Label(armed ? Self.armedButton : Self.button,
                           systemImage: armed ? "exclamationmark.triangle" : "tortoise")
                 }
+                .clickable()
                 .controlSize(.small)
                 .tint(armed ? Theme.danger : nil)
                 .reportsKeyboardFocus()
@@ -408,6 +413,7 @@ struct RebuildBar: View {
                 Button { Panel.send(action: "rebuild") } label: {
                     Label(title, systemImage: "arrow.triangle.2.circlepath")
                 }
+                .clickable()
                 .controlSize(.small)
                 .disabled(client.context.settings.rebuilding)
                 .reportsKeyboardFocus()

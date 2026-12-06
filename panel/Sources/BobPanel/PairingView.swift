@@ -56,6 +56,7 @@ struct PairingView: View {
                 .frame(maxWidth: 280)
             Toggle("This phone can't scan — allow typing the address",
                    isOn: typingBinding)
+                .clickable()
                 .toggleStyle(.checkbox)
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.dim)
@@ -75,6 +76,7 @@ struct PairingView: View {
                     .frame(maxWidth: 280)
             }
             Button("Close") { onClose() }
+                .clickable()
                 .keyboardShortcut(.cancelAction)
                 .font(Theme.mono(12))
         }

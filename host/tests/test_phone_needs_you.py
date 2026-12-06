@@ -63,17 +63,23 @@ def test_the_tab_draws_the_projected_decision_list():
     assert "UserDefaults" not in _read(PHONE / "Inbox.swift")
 
 
-def test_the_tab_is_first_in_the_bar_and_badged():
+def test_the_dashboard_tab_is_first_in_the_bar_and_badged():
+    """The Dashboard took Needs you's place in the bar on 6 Dec 2026; it
+    carries the Needs you badge and pushes the full list on its own stack."""
     source = _read(APP)
-    assert 'Label("Needs you"' in source
+    assert 'Label("Dashboard"' in source
+    assert 'Label("Needs you"' not in source
     assert ".badge(client.needsYouCount)" in source
-    assert "NeedsYouView(client: client)" in source
+    assert "DashboardView(client: client)" in source
+    dashboard = _read(PHONE / "DashboardView.swift")
+    assert "NeedsYouView(client: client)" in dashboard
+    assert ".navigationDestination(isPresented: $showingInbox)" in dashboard
     # First: it must appear before the fleet tab in the same TabView. Matched
     # on the bare type name — the view took a `selection:` binding when a
     # resumed draft needed to bring its own tab forward.
     assert "TabView" in source
     body = source.split("TabView", 1)[1]
-    assert body.index('Label("Needs you"') < body.index('Label("Fleet"')
+    assert body.index('Label("Dashboard"') < body.index('Label("Fleet"')
 
 
 def test_agent_question_decodes_every_key_the_daemon_publishes():

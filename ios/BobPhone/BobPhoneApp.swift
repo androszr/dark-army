@@ -405,10 +405,12 @@ struct LockedView: View {
 
 /// The five tabs, named so a banked draft can say which one it was written
 /// on. Raw values are persisted in `draft.json`; a value an older build does
-/// not know reads back as `.needs`. Five is the tab bar's ceiling: a sixth
-/// would fold into More.
+/// not know reads back as its first tab. Five is the tab bar's ceiling: a
+/// sixth would fold into More. The Dashboard took Needs you's place on
+/// 6 Dec 2026; the Needs you list is one press inside it, and `needs` —
+/// a stored draft's tab, the widget's link, a buzz — lands on it.
 enum PhoneTab: String, CaseIterable, Hashable {
-    case needs, fleet, board, comm, menu
+    case dashboard, fleet, board, comm, menu
 
     /// A tab as a draft or a deep link spells it. `PhoneTab(rawValue:)` is
     /// tried first, so `comm` lands on the Comm tab and never the Menu. Usage
@@ -432,7 +434,8 @@ enum PhoneTab: String, CaseIterable, Hashable {
     /// Lock Screen card's `bobphone://review?run=` link (a run waiting on
     /// picks, listed under Needs you) and the `worktrees` buzz (a card's
     /// merge stopped on a conflict, drawn on its Done card).
-    static let retired: [String: PhoneTab] = ["review": .needs, "worktrees": .board]
+    static let retired: [String: PhoneTab] = ["needs": .dashboard, "review": .dashboard,
+                                              "worktrees": .board]
 }
 
 struct ContentView: View {
@@ -447,7 +450,7 @@ struct ContentView: View {
     @ObservedObject private var place = PhonePlaceStore.shared
 
     /// Bound so a resumed draft can bring its own tab to the front.
-    @State private var selectedTab: PhoneTab = .needs
+    @State private var selectedTab: PhoneTab = .dashboard
     /// The section open on the Menu tab, `nil` for the grid itself. Held
     /// here so a deep link can open one after bringing the tab forward.
     @State private var menuOpen: MenuSection?
@@ -469,18 +472,19 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            // First, and badged: the whole point of the app is the walk to
-            // the desk it saves, and this is the tab that saves it.
+            // First, and badged: the centre of the app and its gateway —
+            // Decide now at its top, the full Needs you list one press in
+            // (`DashboardView.swift`), every other place a jump away.
             NavigationStack {
-                PhoneTabRoot(path: "~/needs", tab: .needs, client: client, pairing: pairing,
+                PhoneTabRoot(path: "~/dashboard", tab: .dashboard, client: client, pairing: pairing,
                              outbox: outbox, onForget: forget) {
-                    NeedsYouView(client: client)
+                    DashboardView(client: client)
                 }
             }
-            .tabItem { Label("Needs you", systemImage: "exclamationmark.bubble") }
+            .tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
             .badge(client.needsYouCount)
-            .tag(PhoneTab.needs)
-            .environment(\.decryptActive, selectedTab == .needs && sheets.top == nil)
+            .tag(PhoneTab.dashboard)
+            .environment(\.decryptActive, selectedTab == .dashboard && sheets.top == nil)
 
             NavigationStack {
                 PhoneTabRoot(path: "~/fleet", tab: .fleet, client: client, pairing: pairing,
@@ -578,7 +582,7 @@ struct ContentView: View {
             return
         }
         guard let saved = place.take() else { return }
-        selectedTab = PhoneTab(stored: saved.tab) ?? .needs
+        selectedTab = PhoneTab(stored: saved.tab) ?? .dashboard
         // A place saved on the old Usage screen lands on the grid: Usage
         // is the top bar's sheet now, never a pushed section.
         menuOpen = MenuSection(rawValue: saved.menuSection).flatMap { $0 == .usage ? nil : $0 }
