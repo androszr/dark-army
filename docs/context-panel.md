@@ -25,8 +25,8 @@ offline, still under Reduce Motion), **machine · last hour** (four line
 charts polled every 15 s from `GET /api/vitals-history` while shown, a
 dashed 85% line, offline gaps; under two samples the `vitals`/`power`
 strip and "collecting"), the headline tiles (spend is the `spend`
-section's day at API prices, else `fleet_figures`), Decide now (the Inbox
-list, wide), the live fleet, the usage row ("resets 19:20", `en_US_POSIX`),
+section's day at API prices, else `fleet_figures`), Decide now over the
+live fleet (left column), the usage row ("resets 19:20", `en_US_POSIX`),
 the pipeline (`open_counts` when sent, "+N in closed projects") and quick
 jumps, each box with a circled SF Symbol (`IconBadge`). It decides
 nothing itself (`DashboardRules`, `MachineChartRules`,
