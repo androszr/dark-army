@@ -15,9 +15,12 @@ percent, the round trip to 5 ms under 100 ms and 10 ms above. No clock rides
 the result.
 
 **CPU and memory** come from psutil, already a dependency
-(`codex_rollouts`). `cpu_percent(interval=None)` measures since its previous
-call, so the first reading after start is `None` (drawn as nothing), never a
-false 0%.
+(`codex_rollouts`). CPU is the busy share of the `cpu_times()` delta since
+this module's previous reading (`_last_times`), never psutil's own
+`cpu_percent(interval=None)`: that one keeps its last sample per *thread*,
+and the snapshot executor runs each read on whichever worker is free, so it
+answered 0% on a busy Mac (6 Dec 2026). The first reading after start is
+`None` (drawn as nothing), never a false 0%.
 
 **The round trip** is one ICMP echo by `/sbin/ping` (setuid on macOS, no
 root needed) to `PING_HOST`, with a one-second wait: the whole of the
@@ -126,13 +129,38 @@ def read_ping(run=None) -> float | None:
     return parse_ping(getattr(done, "stdout", "") or "")
 
 
+#: The previous `cpu_times()` reading; module-wide, so every executor
+#: thread measures against the same sample.
+_last_times = None
+
+
+def busy_percent(before, after) -> float | None:
+    """The busy share of the time between two `cpu_times()` readings, or
+    None when no time passed. Idle (and iowait where there is one) is the
+    only time not counted busy."""
+    try:
+        total = sum(after) - sum(before)
+        idle = (getattr(after, "idle", 0) - getattr(before, "idle", 0)
+                + getattr(after, "iowait", 0) - getattr(before, "iowait", 0))
+    except Exception:
+        return None
+    if total <= 0:
+        return None
+    return max(0.0, min(100.0, 100.0 * (total - idle) / total))
+
+
 def read_cpu() -> float | None:
+    global _last_times
     if psutil is None:
         return None
     try:
-        return psutil.cpu_percent(interval=None)
+        now = psutil.cpu_times()
     except Exception:
         return None
+    before, _last_times = _last_times, now
+    if before is None:
+        return None
+    return busy_percent(before, now)
 
 
 def read_ram() -> float | None:
