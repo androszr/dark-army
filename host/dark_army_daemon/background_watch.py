@@ -83,6 +83,23 @@ PARK_MAX_SECONDS = 60 * 60
 LAUNCH = re.compile(
     r"Command running in background with ID: ([A-Za-z0-9_-]+)\. "
     r"Output is being written to: (\S+?)\.?(?:\s|$)")
+# The other two ways the harness puts a running `Bash` in the background,
+# both measured 6 Dec 2026 on Claude Code 2.1.337 (72 of them in this
+# machine's transcripts): a foreground command that outlives its timeout —
+# "Command did not complete within its 600s timeout and was moved to the
+# background (ID: …). Output is being written to: …" — and one moved so a
+# message could reach the session ("Command was moved to the background
+# (ID: …) so that a message … it was not interrupted. Output is being
+# written to: …"). Missing them left a ten-minute test run looking
+# finished. The timed-out sentence follows whatever the command had
+# printed, so it is not always at the start of the block: a match off the
+# start counts only when the record's own `toolUseResult.backgroundTaskId`
+# — the harness's structured field, not text a command could print — names
+# the same task.
+MOVED = re.compile(
+    r"Command (?:did not complete within its \d+s timeout and was|was) "
+    r"moved to the background \(ID: ([A-Za-z0-9_-]+)\)[^\n]*?\. "
+    r"Output is being written to: (\S+?)\.?(?:\s|$)")
 NOTIFIED = re.compile(rb"<task-id>([A-Za-z0-9_-]+)</task-id>")
 
 # The harness's own closing line on a finished task's output.
@@ -191,10 +208,18 @@ def _launches(line: bytes):
     if not isinstance(record, dict):
         return
     at = _stamp(record)
+    structured = record.get("toolUseResult")
+    stated = (str(structured.get("backgroundTaskId") or "")
+              if isinstance(structured, dict) else "")
     for text in _result_texts(record):
         m = LAUNCH.match(text)
         if m:
             yield m.group(1), m.group(2), at
+            continue
+        for m in MOVED.finditer(text):
+            if m.start() == 0 or m.group(1) == stated:
+                yield m.group(1), m.group(2), at
+                break
 
 
 def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
@@ -211,7 +236,7 @@ def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
         return {}
     out: "dict[str, tuple[str, Optional[float]]]" = {}
     for line in tail.split(b"\n"):
-        if b"running in background" in line:
+        if b"in background" in line or b"to the background" in line:
             for task_id, path, at in _launches(line):
                 out[task_id] = (path, at)
         if b"task-id>" in line:
@@ -250,3 +275,57 @@ def running_tasks(transcript_path: str,
         for task_id, (claimed, at) in launched(transcript_path).items()
         if still_running(task_id, claimed, at, now)
     ]
+
+
+def open_tool_call(transcript_path: str) -> Optional[float]:
+    """When the newest tool call still waiting on its result was made, or
+    None when every call in the tail has been answered.
+
+    **A tool in flight is a session at work, however quiet.** Claude Code
+    sends no hook while a foreground command runs — Dark Army registers
+    PostToolUse for the ask tools only — so a ten-minute test run is ten
+    minutes of silence, and the 300-second evictor forgot a working
+    Review & merge run mid-`pytest` (6 Dec 2026). The transcript says it
+    plainly: the assistant record carrying the `tool_use` is written when
+    the call is made, its `tool_result` when it returns.
+
+    A user record that answers nothing — a typed prompt, a notification —
+    abandons every call still open before it (an interrupted turn writes
+    no result); a meta record (a reminder the harness slipped in) is
+    neither. Sidechain records are a helper's, not this session's. Any
+    doubt is None, which is the evictor's old behaviour exactly.
+    """
+    if not transcript_path or "\x00" in transcript_path:
+        return None
+    tail = _read_tail(transcript_path, TAIL_BYTES)
+    if not tail:
+        return None
+    open_calls: "dict[str, Optional[float]]" = {}
+    for line in tail.split(b"\n"):
+        if b"tool_use" not in line and b'"user"' not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("isSidechain") \
+                or record.get("isMeta"):
+            continue
+        kind = record.get("type")
+        content = (record.get("message") or {}).get("content")
+        if kind == "assistant" and isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_use" \
+                        and isinstance(block.get("id"), str):
+                    open_calls[block["id"]] = _stamp(record)
+        elif kind == "user":
+            answered = [b.get("tool_use_id") for b in content
+                        if isinstance(b, dict)
+                        and b.get("type") == "tool_result"] \
+                if isinstance(content, list) else []
+            if not answered:
+                open_calls.clear()
+            for tid in answered:
+                open_calls.pop(tid, None)
+    stamps = [at for at in open_calls.values() if at is not None]
+    return max(stamps) if stamps else None
