@@ -1686,6 +1686,9 @@ struct BoardCardSheet: View {
                                 .clickable()
                             Spacer()
                         }
+                        // Dragged onto a terminal or the chat, the row is
+                        // the file, as from Finder.
+                        .onDrag { PanelFileDrag.provider(for: path) }
                     } else {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Dark Army could not find this file.")
@@ -2751,6 +2754,9 @@ struct BoardCardSheet: View {
                             .clickable()
                         Spacer()
                     }
+                    // Dragged onto a terminal or the chat, the row is the
+                    // file, as from Finder.
+                    .onDrag { PanelFileDrag.provider(for: path) }
                 }
                 if let openedPath {
                     VStack(alignment: .leading, spacing: 4) {
