@@ -254,7 +254,7 @@ struct PhoneCardDetailView: View {
         case start, startHere, done, refine, delete, move, tool, model, effort
         case save, approve, message, startWhenPlanned
         case manualClear, manualOutcome, review, promote, dependencies
-        case merge, mergeFix, reviewRun, reviewMerge
+        case merge, mergeFix, reviewRun, reviewMerge, leaveLine
     }
 
     /// The CHANGES page (`card_changes`), fetched when its fold row opens and
@@ -959,6 +959,17 @@ struct PhoneCardDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(card.mergeLine)
         }
+        if card.reviewMergePlace > 0 {
+            // Waiting its turn in the project's Review & merge line: the
+            // Mac's own unarmed, clear-never-set verb (`board_unqueue`).
+            DecryptButton(pressed == .leaveLine ? mark : "TAKE OUT OF THE LINE") {
+                pressLeaveLine()
+            }
+            .font(Theme.mono(12))
+            .foregroundStyle(Theme.dim)
+            .disabled(sending)
+            .accessibilityLabel("Take this card out of the Review & merge line")
+        }
         if board.reviewRunWritable, let verdict = CardMerge.verdictLine(
             verdict: card.reviewVerdict, running: card.reviewRunning,
             current: changes?.review.current ?? true) {
@@ -989,6 +1000,19 @@ struct PhoneCardDetailView: View {
                 .foregroundStyle(health.attention ? Theme.amber : Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(RunHealthLine.spoken(health))
+        }
+        // The agent sheet's journey rail, and under it each other run the
+        // card is going through as its own rail, labelled by kind
+        // (`CardJourney.runRails`: Prep, Review & merge, Deploy). Timed off
+        // the on-open read's timeline where this Mac sends one; its open
+        // line is the TIMELINE section's, so the rail draws none here.
+        JourneyRail(steps: CardJourney.steps(card: card, report: cardFull?.timeline),
+                    caption: nil)
+        ForEach(CardJourney.runRails(
+            card: card,
+            planner: Specialists.parse(card.agentTrail).contains("bc-planner"),
+            report: cardFull?.timeline, deploy: board.deploy)) { rail in
+            RunRailView(rail: rail)
         }
         terminalLink
         // The Mac's cost-and-time line (`RunFigures.line`, byte-equal with
@@ -1501,6 +1525,16 @@ struct PhoneCardDetailView: View {
             }
         } else {
             arm.arm(.reviewMerge, id: card.id)
+        }
+    }
+
+    /// One press, no arm: leaving the Review & merge line starts and
+    /// destroys nothing; the undo is pressing Review & merge again.
+    private func pressLeaveLine() {
+        Task {
+            let result = await send(PhoneActions.boardUnqueue,
+                                    ["card_id": card.id], as: .leaveLine)
+            apply(result)
         }
     }
 

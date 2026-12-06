@@ -20,7 +20,7 @@ final class BoardMergeVerbTests: XCTestCase {
     /// MERGE is offered only on a Done card with a recorded branch, no
     /// hand-check due, and a merge state of nothing or a stop.
     func testOfferedTable() {
-        for state in ["", "blocked", "unsaved", "conflict", "checks_failed"] {
+        for state in ["", "blocked", "unsaved", "folder_dirty", "conflict", "checks_failed"] {
             XCTAssertTrue(CardMerge.offered(column: "done", branch: "card/x",
                                             mergeState: state, manualDue: false, daemonOffers: true), state)
         }
@@ -47,7 +47,16 @@ final class BoardMergeVerbTests: XCTestCase {
         XCTAssertFalse(CardMerge.fixOffered(mergeState: "unsaved", daemonOffers: true,
                                             fixRunning: true))
         XCTAssertEqual(CardMerge.statusWord(mergeState: "unsaved"), "UNSAVED ON MAIN")
-        XCTAssertEqual(CardMerge.stopStates, ["blocked", "unsaved", "conflict", "checks_failed"])
+        // Uncommitted work in the card's own folder: Fix has the card's
+        // assistant commit it on the card's branch; MERGE stays offered.
+        XCTAssertTrue(CardMerge.fixOffered(mergeState: "folder_dirty", daemonOffers: true))
+        XCTAssertFalse(CardMerge.fixOffered(mergeState: "folder_dirty", daemonOffers: false))
+        XCTAssertFalse(CardMerge.fixOffered(mergeState: "folder_dirty", daemonOffers: true,
+                                            fixRunning: true))
+        XCTAssertTrue(CardMerge.openStates.contains("folder_dirty"))
+        XCTAssertEqual(CardMerge.statusWord(mergeState: "folder_dirty"), "UNCOMMITTED IN FOLDER")
+        XCTAssertEqual(CardMerge.stopStates,
+                       ["blocked", "unsaved", "folder_dirty", "conflict", "checks_failed"])
         for state in ["", "blocked", "merging", "merged"] {
             XCTAssertFalse(CardMerge.fixOffered(mergeState: state, daemonOffers: true), state)
         }

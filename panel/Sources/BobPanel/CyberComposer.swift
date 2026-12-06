@@ -23,6 +23,9 @@ final class CyberNSTextView: NSTextView {
     /// so the binding stayed empty and the next SwiftUI update wrote the
     /// empty draft back over the typed words.
     var onChange: () -> Void = {}
+    /// The session's working folder (`Agent.cwd`): a dropped or pasted file
+    /// inside it is named relative, by the terminal's rule.
+    var dropFolder = ""
 
     override func didChangeText() {
         super.didChangeText()
@@ -56,7 +59,7 @@ final class CyberNSTextView: NSTextView {
         let at = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
         window?.makeFirstResponder(self)
         Task { @MainActor in
-            let text = await CommDrop.text(from: pb)
+            let text = await CommDrop.text(from: pb, folder: self.dropFolder)
             guard !text.isEmpty else { return }
             self.insertPath(text, at: at)
         }
@@ -72,27 +75,26 @@ final class CyberNSTextView: NSTextView {
         }
         let at = selectedRange()
         Task { @MainActor in
-            let text = await CommDrop.text(from: pb)
+            let text = await CommDrop.text(from: pb, folder: self.dropFolder)
             guard !text.isEmpty else { return }
             self.insertPath(text, at: at.location, replacing: at.length)
         }
     }
 
-    /// Put `text` at `at`, a space either side where a word would touch it.
+    /// Put `text` at `at`, a space either side where a word would touch it
+    /// (`CommDrop.spaced`, the rule the dock's drop uses too).
     func insertPath(_ text: String, at: Int, replacing: Int = 0) {
         let whole = string as NSString
         let at = min(max(0, at), whole.length)
         let length = min(replacing, whole.length - at)
-        var piece = text
-        if at > 0,
-           !Character(whole.substring(with: NSRange(location: at - 1, length: 1))).isWhitespace {
-            piece = " " + piece
-        }
         let end = at + length
-        if end < whole.length,
-           !Character(whole.substring(with: NSRange(location: end, length: 1))).isWhitespace {
-            piece += " "
-        }
+        let before = at > 0
+            ? Character(whole.substring(with: whole.rangeOfComposedCharacterSequence(at: at - 1)))
+            : nil
+        let after = end < whole.length
+            ? Character(whole.substring(with: whole.rangeOfComposedCharacterSequence(at: end)))
+            : nil
+        let piece = CommDrop.spaced(text, before: before, after: after)
         insertText(piece, replacementRange: NSRange(location: at, length: length))
     }
 
@@ -115,7 +117,12 @@ struct CyberTextFieldMac: NSViewRepresentable {
     var fill: NSColor = .textBackgroundColor
     var maxLines: Int = 8
     var accessibilityLabel: String = "Message"
+    /// The session's working folder, for drops and pastes (`CommDrop`).
+    var dropFolder: String = ""
     var onSubmit: () -> Void = {}
+    /// Where the caret is, as a UTF-16 offset, on every selection change —
+    /// so a drop beside the field can land there (`CommDrop.inserting`).
+    var onCaret: (Int) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -182,6 +189,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
         if tv.textColor != textColor { tv.textColor = textColor }
         tv.insertionPointColor = .clear
         tv.setAccessibilityLabel(accessibilityLabel)
+        tv.dropFolder = dropFolder
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
         tv.onChange = { [weak coordinator = context.coordinator] in coordinator?.edited() }
         tv.onFocus = { isFocused in
@@ -230,8 +238,12 @@ struct CyberTextFieldMac: NSViewRepresentable {
             view.revealCaret()
         }
 
-        func textViewDidChangeSelection(_ notification: Notification) {
+        // `System.Notification`, never bare `Notification`: this module has
+        // its own `Notification` model, and a delegate method declared
+        // against it compiles and is never called.
+        func textViewDidChangeSelection(_ notification: System.Notification) {
             view?.overlay.needsDisplay = true
+            if let tv = view?.textView { parent.onCaret(tv.selectedRange().location) }
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
