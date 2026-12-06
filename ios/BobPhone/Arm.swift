@@ -56,20 +56,6 @@ final class Arm: ObservableObject {
         /// Rebuild & restart, on the Menu screen and on an agent's screen. Its
         /// own slot, so nothing else armed can confirm a Mac restart.
         case rebuild
-        /// Continue on a Review run: the second deliberate press. Its own
-        /// slot, armed on the run id.
-        case reviewContinue
-        /// End on a Review run: closes that run's terminal.
-        case reviewEnd
-        /// The Worktrees screen's batch MERGE. Its own slot, so a MERGE armed
-        /// on a card screen can never confirm a batch, nor the reverse; armed
-        /// on the joined ordered id list, so a tick changed between the two
-        /// presses re-arms rather than fires.
-        case mergeBatch
-        /// DELETE on a Worktrees row: removes one leftover folder. Its own
-        /// slot, armed on the row's id, so nothing else armed on the screen
-        /// can confirm it and a MERGE tick can never fire it.
-        case worktreeRemove
         /// The Done page's Review & merge all. Its own slot, so a Review &
         /// merge armed on one card can never confirm the batch, nor the
         /// reverse; armed on the joined id list, so a card offered or
@@ -113,10 +99,6 @@ final class Arm: ObservableObject {
     @Published private(set) var refineBatch: String?
     @Published private(set) var startBatch: String?
     @Published private(set) var rebuild: String?
-    @Published private(set) var reviewContinue: String?
-    @Published private(set) var reviewEnd: String?
-    @Published private(set) var mergeBatch: String?
-    @Published private(set) var worktreeRemove: String?
     @Published private(set) var reviewMergeAll: String?
     @Published private(set) var projectHide: String?
     @Published private(set) var spawnTerminal: String?
@@ -154,10 +136,6 @@ final class Arm: ObservableObject {
         refineBatch = nil
         startBatch = nil
         rebuild = nil
-        reviewContinue = nil
-        reviewEnd = nil
-        mergeBatch = nil
-        worktreeRemove = nil
         reviewMergeAll = nil
         projectHide = nil
         spawnTerminal = nil
@@ -186,10 +164,6 @@ final class Arm: ObservableObject {
         case .refineBatch: refineBatch = id
         case .startBatch: startBatch = id
         case .rebuild: rebuild = id
-        case .reviewContinue: reviewContinue = id
-        case .reviewEnd: reviewEnd = id
-        case .mergeBatch: mergeBatch = id
-        case .worktreeRemove: worktreeRemove = id
         case .reviewMergeAll: reviewMergeAll = id
         case .projectHide: projectHide = id
         case .spawnTerminal: spawnTerminal = id
@@ -239,10 +213,6 @@ final class Arm: ObservableObject {
         case .refineBatch: armed = refineBatch
         case .startBatch: armed = startBatch
         case .rebuild: armed = rebuild
-        case .reviewContinue: armed = reviewContinue
-        case .reviewEnd: armed = reviewEnd
-        case .mergeBatch: armed = mergeBatch
-        case .worktreeRemove: armed = worktreeRemove
         case .reviewMergeAll: armed = reviewMergeAll
         case .projectHide: armed = projectHide
         case .spawnTerminal: armed = spawnTerminal
@@ -282,10 +252,6 @@ final class Arm: ObservableObject {
         refineBatch = nil
         startBatch = nil
         rebuild = nil
-        reviewContinue = nil
-        reviewEnd = nil
-        mergeBatch = nil
-        worktreeRemove = nil
         reviewMergeAll = nil
         projectHide = nil
         spawnTerminal = nil

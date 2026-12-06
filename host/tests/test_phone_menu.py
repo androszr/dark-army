@@ -42,13 +42,12 @@ def test_the_grid_holds_sections_in_order():
     menu = _enum(_read(MENU), "MenuSection")
     assert "case usage, history, scouting, checks, plans, rebuild, designSystem" in menu
     for title in ('"Usage"', '"History"', '"Scouting"', '"Manual checks"',
-                  '"Plans"', '"Rebuild & restart"', '"Design system"', '"Review"',
-                  '"Worktrees"'):
+                  '"Plans"', '"Rebuild & restart"', '"Design system"'):
         assert f"return {title}" in menu, title
-    # Review is appended after the sections already there, never inserted.
-    assert "designSystem, review" in menu
-    # Worktrees is appended after Review, never inserted.
-    assert "designSystem, review, worktrees" in menu
+    # Review and Worktrees have no section: their words land on a tab
+    # (`PhoneTab.retired`), never on a Menu page.
+    assert "designSystem, terminals, files" in menu
+    assert '"Review"' not in menu and '"Worktrees"' not in menu
 
 
 def test_the_grid_is_four_columns_and_two_at_accessibility_sizes():
@@ -78,8 +77,6 @@ def test_a_tile_pushes_onto_the_tab_stack_with_a_back_button():
 def test_the_unbuilt_sections_say_so():
     view = _read(MENU)
     assert "case .scouting, .checks, .plans, .history, .rebuild: return false" in view
-    # Review is built: it lights through its own marker, never `built`'s false.
-    assert ".review" not in view.split("case .scouting, .checks, .plans, .history, .rebuild: return false")[0].split("var built: Bool")[1].split("return true")[1]
     assert "MenuNotYet(" in view
     assert '"Not built yet"' in view
 
@@ -128,8 +125,10 @@ check(MenuSection(rawValue: "history") == .history, "section history")
 check(MenuSection(rawValue: "rebuild") == .rebuild, "section rebuild")
 check(PhoneTab(stored: "history") == .menu, "history")
 check(PhoneTab(stored: "plans") == .menu, "plans")
-check(MenuSection(rawValue: "worktrees") == .worktrees, "section worktrees")
-check(PhoneTab(stored: "worktrees") == .menu, "worktrees")
+check(MenuSection(rawValue: "worktrees") == nil, "no worktrees section")
+check(PhoneTab(stored: "worktrees") == .board, "worktrees lands on the board")
+check(MenuSection(rawValue: "review") == nil, "no review section")
+check(PhoneTab(stored: "review") == .needs, "review lands on needs you")
 check(MenuSection(rawValue: "board") == nil, "section board")
 check(PhoneTab.allCases.count == 5, "five tabs")
 """,

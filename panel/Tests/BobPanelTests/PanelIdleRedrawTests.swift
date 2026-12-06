@@ -40,7 +40,7 @@ final class PanelIdleRedrawTests: XCTestCase {
         var count = 0
         let bag = keys.objectWillChange.sink { count += 1 }
         keys.historyOpen = false
-        keys.worktreesOpen = false
+        keys.reportsOpen = false
         XCTAssertEqual(count, 0)
         keys.historyOpen = true
         XCTAssertEqual(count, 1)

@@ -411,16 +411,25 @@ enum PhoneTab: String, CaseIterable, Hashable {
     /// tried first, so `comm` lands on the Comm tab and never the Menu. Usage
     /// was a tab of its own until the Menu gathered it, so the widget's
     /// `bobphone://usage` still lands — on the Menu — and any other menu
-    /// section's name does too. Anything else is `nil`.
+    /// section's name does too, and a retired section's name lands on the
+    /// tab that now holds what it named (`retired`). Anything else is `nil`.
     init?(stored raw: String) {
         if let tab = PhoneTab(rawValue: raw) {
             self = tab
+        } else if let home = Self.retired[raw] {
+            self = home
         } else if MenuSection(rawValue: raw) != nil {
             self = .menu
         } else {
             return nil
         }
     }
+
+    /// Menu sections that are gone but whose words a Mac still sends: the
+    /// Lock Screen card's `bobphone://review?run=` link (a run waiting on
+    /// picks, listed under Needs you) and the `worktrees` buzz (a card's
+    /// merge stopped on a conflict, drawn on its Done card).
+    static let retired: [String: PhoneTab] = ["review": .needs, "worktrees": .board]
 }
 
 struct ContentView: View {

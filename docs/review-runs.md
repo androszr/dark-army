@@ -1,11 +1,12 @@
 # Review runs
 
-The Review section is a chore, not a card: pick a project, a provider and the
-after-steps, press Start, read the findings as a checklist, tick the fixes,
-press Continue, and one terminal fixes exactly those and then performs exactly
-the ticked steps, reporting each. The Mac panel has a **Review** tab between
-Comm and History; the phone has a **Review** tile on its Menu tab. This is the
-long-form contract; `docs/context-host.md`, `docs/context-panel.md`,
+A review run is a chore, not a card: a project, a provider and the
+after-steps start it (`review_start`), the findings come back as a checklist,
+the ticked fixes go back (`review_continue`), and one terminal fixes exactly
+those and then performs exactly the ticked steps, reporting each. Deploy
+(`docs/deploy.md`) is the run's other mode. Neither client draws a Review
+page; the daemon's verbs, reads and the `review` section serve Deploy, the
+API and the Needs you entry. This is the long-form contract; `docs/context-host.md`, `docs/context-panel.md`,
 `docs/phone-contract.md`, `docs/sealed-reads-contract.md` and
 `docs/agent-pack.md` point here.
 
@@ -148,10 +149,11 @@ Continue, the ledger and End all work by handle.
   Away, a `review_start` ticking `rebuild` or `restart` is 403
   `REVIEW_HOME_ONLY_REFUSAL`: the person chose the Rebuild & restart press, not a review run ticking those steps. Any door but home refuses.
 - Reads: loopback `GET /api/review?root=` and the sealed `review_offer` kind
-  (`root` in the body, never a query string).
+  (`root` in the body, never a query string); no client asks either.
 - Markers on `_pipeline_writable()`: `review_supported` (the section and the
-  read) and `review_section_writable` (the three actions). `review_writable`
-  already meant "Mark reviewed" and is untouched.
+  read) and `review_section_writable` (the three actions), published and read
+  by no client. `review_writable` already meant "Mark reviewed" and is
+  untouched.
 - The inbox kind `review_picks`, key `r:<run id>`, fingerprint
   `inbox_ack.review_picks_material(run_id, findings_at)` — the run id and the
   whole second its findings landed, spelled the same on both clients
@@ -161,25 +163,17 @@ Continue, the ledger and End all work by handle.
 
 ## What each client draws
 
-Both clients draw the daemon's words verbatim and derive nothing:
-`ReviewRules` (Foundation-only, byte-pinned between `panel/Sources/BobPanel/`
-and `ios/BobPhone/` from `enum ReviewRules {` down, `test_review_rules.py`)
-holds the state words, the enabling rules, the lines and the Needs you entry.
-The Mac's rail and pane are `ReviewRail` and `ReviewPane`; the phone's are
-`ReviewView` and `ReviewRunView`. Start and Continue are two deliberate
-presses; End is armed then confirmed. The terminal is drawn only on its own
-screen so one pane states `panel_terminal` for that session at a time.
-
-**Usability (5 Dec 2026, `plans/2026-12-05-pages-usability.md`, V1-V5).** Run
-rows say when, the verdict and the findings count (`ReviewRules.runSummary`);
-Clear finished hides finished runs as view state only (no verb). The checklist
-has All BLOCK / All FIX / None (`gradePicks`, tickable findings only). Start's
-disabled reason is `startDisabledReason`, in words, on both clients. Continue
-reads `continueLabel` ("Continue with N fixes", "Finish without fixes" at
-zero) and its confirm is neutral, never End's red. The Mac column opens with
-`PageColumnHeader` (‹ Board); the Mac terminal folds to a bar inside
-`ReviewPane` (remembered for the panel session); the phone lists runs above
-the form (folded behind "New review") and opens the terminal as its full-screen cover.
+Neither client has a Review page. Both draw a run only as its Needs you
+entry, in the daemon's words: `ReviewRules` (Foundation-only, byte-pinned
+between `panel/Sources/BobPanel/` and `ios/BobPhone/` from `enum ReviewRules {`
+down, `test_review_rules.py`) holds the entry, its fingerprint material and
+which fleet rows the entry covers. Pressing the entry opens the run's own
+terminal row on the Mac and its agent sheet on the phone; a run whose
+terminal is not in the fleet opens nothing. The phone's
+`bobphone://review?run=` link (the Lock Screen card) and the banner's
+**Open review** button land on Needs you (`PhoneTab.retired`). The phone
+still names `review_start`, `review_continue` and `review_end` in
+`Actions.swift` (every LAN action is named there) and sends none of them.
 
 ## The picks state buzzes the phone
 

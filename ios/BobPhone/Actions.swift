@@ -231,37 +231,15 @@ enum PhoneActions {
     /// is the person's "checked, passed"). Armed then confirmed. Drawn only
     /// against a Mac whose card says `review_merge_offered`.
     static let boardReviewMerge = "board_review_merge"
-    /// Route: `BobDaemon.merge_cards` — land several finished cards on the
-    /// local main line one after another, each through the single card's
-    /// merge, nothing pushed. `card_ids` and `expected_tips` are comma-joined
-    /// in the same order. Armed then confirmed, sent by `post` and never
-    /// banked: a batch moves main up to eight times, so it happens at the
-    /// press or not at all. Drawn only against a Mac whose board says
-    /// `merge_batch_writable`.
+    /// Named, not sent: the Mac still takes these from a phone, but no
+    /// phone screen draws them since the Review and Worktrees screens went
+    /// (every LAN action is named here, `test_phone_writes`). The batch
+    /// merge, one folder's delete, and a review run's start, continue and
+    /// end (`docs/review-runs.md`).
     static let boardMergeBatch = "board_merge_batch"
-    /// Route: `BobDaemon.remove_worktree` — delete one leftover card folder
-    /// (and its branch only when it is already on the main line). `card_id`,
-    /// or `folder` and `project` for a folder no card names. Armed then
-    /// confirmed, sent by `post` and never banked. Drawn only against a Mac
-    /// whose board says `worktree_remove_writable`.
     static let boardWorktreeRemove = "board_worktree_remove"
-    /// Route: `BobDaemon.start_review` — open the chosen assistant on the
-    /// Mac to review what is not yet on the project's remote, with the
-    /// ticked after-steps as the only authorised ones. `root`, `tool` and
-    /// `steps` (comma-joined, in the order drawn). The Mac re-runs the
-    /// launcher switch, the folder, the cooldown and the launch bounds, and
-    /// answers a refusal in its own words. Queued, not awaited. Drawn only
-    /// where the board says `review_section_writable`.
     static let reviewStart = "review_start"
-    /// Route: `BobDaemon.continue_review` — the second deliberate press:
-    /// `run_id` and the ticked finding numbers, comma-joined in `fix`. The
-    /// Mac checks each is on the run's list, writes the picks beside the
-    /// findings and types one line into that run's terminal. Armed then
-    /// confirmed here.
     static let reviewContinue = "review_continue"
-    /// Route: `BobDaemon.end_review` — close that run's terminal and
-    /// nothing else, guarded by identity at the moment it fires. Armed then
-    /// confirmed; a second End is refused in words.
     static let reviewEnd = "review_end"
     /// Route: `BobDaemon.start_deploy` — the board's Deploy group: open a
     /// review run in deploy mode on one project (`root`), which reviews

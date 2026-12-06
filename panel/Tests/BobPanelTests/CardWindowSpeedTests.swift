@@ -114,22 +114,4 @@ final class CardWindowSpeedTests: XCTestCase {
                        formatter.string(from: Date(timeIntervalSince1970: at)))
         XCTAssertEqual(CardTimeline.when(at), CardTimeline.when(at))
     }
-
-    // MARK: item 10, the worktrees grouping
-
-    func testWorktreesGroupByProjectInFirstSeenOrderAndKeepRowOrder() {
-        func row(_ project: String, _ folder: String) -> WorktreeRow {
-            var r = WorktreeRow()
-            r.project = project
-            r.folder = folder
-            return r
-        }
-        let rows = [row("b", "1"), row("a", "2"), row("b", "3"), row("a", "4")]
-        let groups = WorktreesPane.grouped(rows)
-        XCTAssertEqual(groups.map(\.project), WorktreesPane.projects(of: rows))
-        XCTAssertEqual(groups.map(\.project), ["b", "a"])
-        XCTAssertEqual(groups[0].rows.map(\.folder), ["1", "3"])
-        XCTAssertEqual(groups[1].rows.map(\.folder), ["2", "4"])
-        XCTAssertTrue(WorktreesPane.grouped([]).isEmpty)
-    }
 }
