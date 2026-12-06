@@ -11,8 +11,8 @@ import SwiftUI
 /// `panel/Sources/BobPanel/Markdown.swift`. Only this header may differ, and
 /// any change to the renderer must land on both sides in one commit.
 ///
-/// The design rationale — a parser rather than a library, links stripped to
-/// their labels, only `.md` rendered — is stated once, in the panel's own
+/// The design rationale — a parser rather than a library, only web links
+/// live, only `.md` rendered — is stated once, in the panel's own
 /// header, and is not restated here. The consequence of the byte pin is that
 /// the comments below speak in the Mac panel's terms ("the rail", "the stdout
 /// pane"); rewriting them for the phone would break the pin that keeps the two
@@ -309,11 +309,16 @@ enum Markdown {
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         else { return AttributedString(text) }
-        // See the type comment: the label stays, the destination goes.
+        // See the type comment: a web link stays live and opens in the
+        // default browser; any other destination is stripped to its label.
         for run in attributed.runs where run.link != nil {
-            attributed[run.range].link = nil
+            if !isWebLink(run.link) { attributed[run.range].link = nil }
             attributed[run.range].foregroundColor = .accentColor
         }
+        // A bare `https://…` in prose is a link too — an agent pasting an
+        // address writes it plain far more often than as `[label](url)`.
+        // Code spans keep their text: a URL inside backticks is quoted.
+        autolinkBareURLs(&attributed)
         // A code span in a pane that is already monospaced is invisible
         // without a tint: `HEAD` and HEAD drew the same. The platform keeps
         // the monospaced face; this adds the ground.
@@ -322,6 +327,42 @@ enum Markdown {
             attributed[run.range].backgroundColor = Color.secondary.opacity(0.18)
         }
         return attributed
+    }
+
+    // MARK: - Links
+
+    /// Only `http` and `https` may be live: a click hands the address to the
+    /// default browser, and nothing else — `file:`, `x-apple…`, an app's own
+    /// scheme — can be aimed by text an agent wrote.
+    static func isWebLink(_ url: URL?) -> Bool {
+        guard let scheme = url?.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    private static let linkDetector = try? NSDataDetector(
+        types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// Finds bare web addresses in the plain (not code, not already linked)
+    /// runs and makes them live links.
+    static func autolinkBareURLs(_ attributed: inout AttributedString) {
+        guard let detector = linkDetector else { return }
+        let plain = String(attributed.characters)
+        guard plain.contains("://") else { return }
+        let ns = plain as NSString
+        for match in detector.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+            guard let url = match.url, isWebLink(url),
+                  let textRange = Range(match.range, in: plain),
+                  let lower = AttributedString.Index(textRange.lowerBound, within: attributed),
+                  let upper = AttributedString.Index(textRange.upperBound, within: attributed)
+            else { continue }
+            let range = lower..<upper
+            let untouched = attributed[range].runs.allSatisfy {
+                $0.link == nil && $0.inlinePresentationIntent?.contains(.code) != true
+            }
+            guard untouched else { continue }
+            attributed[range].link = url
+            attributed[range].foregroundColor = .accentColor
+        }
     }
 
     // MARK: - Tables

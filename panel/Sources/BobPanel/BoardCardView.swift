@@ -1472,6 +1472,11 @@ struct BoardCardView: View {
             } else if reviewMergeRunningShown {
                 Text(CardMerge.reviewMergeLabel(running: true, armed: false))
                     .foregroundStyle(Theme.dim)
+                if card.reviewMergePlace > 0 {
+                    // Waiting its turn in the project's line: unarmed and
+                    // clear-never-set (`board_unqueue`), a Backlog queue's rule.
+                    dimVerb("Take out", armed: false) { leaveReviewMergeLine() }
+                }
             }
             if mergeOffered {
                 dimVerb(CardMerge.mergeLabel(mergeState: card.mergeState,
@@ -1958,6 +1963,19 @@ struct BoardCardView: View {
     private func fixMerge() {
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardMergeFix(card.id)
+        }
+    }
+
+    /// Take a card out of its project's Review & merge line. Unarmed: it
+    /// starts and destroys nothing, and the undo is pressing Review & merge
+    /// again (at the back of the line).
+    private func leaveReviewMergeLine() {
+        state.disarm()
+        state.refusals[card.id] = ""
+        Task { @MainActor in
+            let result = await client.boardUnqueue(card.id)
+            if !result.ok { state.refusals[card.id] = result.detail }
+            await client.refresh()
         }
     }
 
