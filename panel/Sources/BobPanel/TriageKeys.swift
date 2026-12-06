@@ -34,14 +34,15 @@ enum TriageKeys {
         (glyph: "⎋", word: "back"),
     ]
 
-    /// The agent detail's two tabs, by key code: 18 and 19 are the 1 and 2
+    /// The agent detail's three tabs, by key code: 18, 19 and 20 are the 1, 2 and 3
     /// keys wherever the layout puts the digits (some need Shift, and
     /// `charactersIgnoringModifiers` keeps Shift). The words are the tab
     /// bar's own (`DetailTabBar.label`), lowercased; a Swift test holds the
     /// two lists together, since this file may not name the view.
     static let detailChords: [(keyCode: UInt16, intent: TriageIntent, glyph: String, word: String)] = [
         (keyCode: 18, intent: .showSummary, glyph: "⌥⌘1", word: "summary"),
-        (keyCode: 19, intent: .showTerminal, glyph: "⌥⌘2", word: "terminal"),
+        (keyCode: 19, intent: .showCard, glyph: "⌥⌘2", word: "card"),
+        (keyCode: 20, intent: .showTerminal, glyph: "⌥⌘3", word: "terminal"),
     ]
 
     /// The tab a press shows, or nil where it is not one of the two chords.

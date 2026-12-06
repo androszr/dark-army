@@ -130,10 +130,12 @@ def _callers(tree: Path, skip: tuple[str, ...] = ()) -> set:
 
 
 def test_the_mac_draws_a_quote_only_on_its_large_portraits():
-    """The detail header (76pt) and the two quiet screens, and nothing else:
-    no row, tile, badge, inbox entry, crew band, area grid or card."""
+    """The two quiet screens, and nothing else: no row, tile, badge, inbox
+    entry, crew band, area grid or card. The agent detail's header dropped
+    its quote in the Summary rework (6 Dec 2026): Summary keeps only what a
+    decision reads."""
     assert _callers(ROOT / "panel" / "Sources" / "BobPanel") == {
-        "Cast.swift", "AgentDetailPane.swift", "PanelView.swift"}
+        "Cast.swift", "PanelView.swift"}
 
 
 def test_the_phone_draws_a_quote_only_on_its_agent_page():

@@ -1078,6 +1078,8 @@ struct PanelView: View {
             if terminalsOpen { toggleTerminals() }
         case .showSummary:
             if let shown = shownDetail() { shown.memory.setTab(.details, for: shown.session) }
+        case .showCard:
+            if let shown = shownDetail() { shown.memory.setTab(.card, for: shown.session) }
         case .showTerminal:
             if let shown = shownDetail() { shown.memory.setTab(.terminal, for: shown.session) }
         case .open:

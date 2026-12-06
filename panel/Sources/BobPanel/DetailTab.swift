@@ -17,20 +17,29 @@ import Foundation
 /// socket. Nothing on the daemon changes.
 enum DetailTab: String, CaseIterable {
     case details = "Details"
+    case card = "Card"
     case terminal = "Terminal"
 
     /// What a fresh open lands on, always.
     static let defaultTab: DetailTab = .details
 
-    /// Only a hosted row has anywhere to switch to; a row running in an
-    /// editor draws exactly today's layout, with no tab bar at all.
-    static func showsTabBar(hosted: Bool) -> Bool { hosted }
+    /// The tabs a row offers, in order: Details always, Card where the
+    /// session is on a board card, Terminal where Dark Army hosts it.
+    static func tabs(hosted: Bool, carded: Bool) -> [DetailTab] {
+        allCases.filter { $0 == .details || ($0 == .card && carded) || ($0 == .terminal && hosted) }
+    }
+
+    /// A row with only Details has nowhere to switch to and draws no tab
+    /// bar at all.
+    static func showsTabBar(hosted: Bool, carded: Bool = false) -> Bool {
+        tabs(hosted: hosted, carded: carded).count > 1
+    }
 
     /// The tab actually drawn. A row that *stops* being hosted mid-view
-    /// cannot leave a dead Terminal tab selected: without a terminal there
-    /// is only one pane, and it is Details.
-    static func pane(hosted: Bool, tab: DetailTab) -> DetailTab {
-        hosted ? tab : .details
+    /// cannot leave a dead Terminal tab selected, nor a row that leaves its
+    /// card a dead Card tab: the pane falls back to Details.
+    static func pane(hosted: Bool, tab: DetailTab, carded: Bool = true) -> DetailTab {
+        tabs(hosted: hosted, carded: carded).contains(tab) ? tab : .details
     }
 
     /// Whether the live screen is on show — and so whether the stream is

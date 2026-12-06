@@ -40,10 +40,12 @@ def test_the_rules_are_pure_and_live_in_their_own_file():
     src = _read(TAB)
     block = _code(_block(src, ENUM))
     for needle in ("case details = \"Details\"",
+                   "case card = \"Card\"",
                    "case terminal = \"Terminal\"",
                    "static let defaultTab: DetailTab = .details",
-                   "static func showsTabBar(hosted: Bool) -> Bool",
-                   "static func pane(hosted: Bool, tab: DetailTab) -> DetailTab",
+                   "static func tabs(hosted: Bool, carded: Bool) -> [DetailTab]",
+                   "static func showsTabBar(hosted: Bool, carded: Bool = false) -> Bool",
+                   "static func pane(hosted: Bool, tab: DetailTab, carded: Bool = true) -> DetailTab",
                    "static func terminalAttached(hosted: Bool, tab: DetailTab) -> Bool"):
         assert needle in block, needle
     # Rules, not views: this file has never imported SwiftUI and must not
@@ -63,7 +65,7 @@ def test_the_rules_are_tabled_in_swift():
     src = _read(SWIFT_TESTS)
     for needle in ("DetailTab.pane(hosted: false, tab: .terminal)",
                    "DetailTab.terminalAttached(hosted: false, tab: .terminal)",
-                   "DetailTab.allCases.count, 2",
+                   "DetailTab.allCases.count, 3",
                    "DetailTab.defaultTab, .details"):
         assert needle in src, needle
 
@@ -74,12 +76,13 @@ def test_the_rules_are_tabled_in_swift():
 def test_the_panel_draws_the_tab_bar_and_reads_the_rules():
     src = _read(DETAIL)
     pane = _code(_block(src, "struct AgentDetailPane"))
-    assert "DetailTab.showsTabBar(hosted: agent.ownTerminal)" in pane
+    assert "DetailTab.showsTabBar(hosted: agent.ownTerminal, carded: boardCard != nil)" in pane
     assert pane.count("DetailTab.terminalAttached(") == 1
     # The tab is read from the per-session memory, never held in `@State`
     # (`plans/2026-12-06-remember-detail-tab.md`): a copy restored in an
     # `onChange` would draw one frame of the new row on the old row's tab.
-    assert "DetailTabBar(tab: tabBinding)" in pane
+    assert "DetailTabBar(tab: tabBinding," in pane
+    assert "tabs: DetailTab.tabs(hosted: agent.ownTerminal, carded: boardCard != nil)" in pane
     assert "memory.place(for: agent.sessionId)" in pane
     assert "@ObservedObject var memory: DetailMemory" in pane
     assert "@State private var tab" not in pane
@@ -97,7 +100,8 @@ def test_the_panel_draws_the_tab_bar_and_reads_the_rules():
     assert "Summary" in _code(_block(src, "struct DetailTabBar: View"))
     bar = _code(_block(src, "struct DetailTabBar: View"))
     assert "@Binding var tab: DetailTab" in bar
-    assert "ForEach(DetailTab.allCases" in bar
+    assert "ForEach(tabs" in bar
+    assert "var tabs: [DetailTab] = DetailTab.allCases" in bar
     # Form as well as colour: the selected cell is filled.
     assert "background(tab == item ? Theme.well : Color.clear)" in bar
     assert ".clickable()" in bar
@@ -136,17 +140,40 @@ def test_each_row_reopens_where_it_was_left_and_nothing_is_persisted():
             assert needle not in source, needle
 
 
-def test_a_row_in_an_editor_kept_todays_layout_on_the_panel():
+def test_a_row_in_an_editor_kept_its_band_on_the_panel():
+    """A row whose terminal is elsewhere keeps the band that raises its own
+    window on Summary; a hosted row draws no terminal band there since the
+    Summary rework (6 Dec 2026) — the Terminal tab sits right above it."""
     pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
     assert "ElsewhereTerminalBand(agent: agent, category: category," in pane
-    assert "if agent.ownTerminal {" in pane
-    # A hosted row's Summary draws the band whose jump opens the Terminal
-    # tab; every other row keeps the band that raises its own window. Both
-    # sit in the detached branch, hosted first.
-    guard = pane.index("if agent.ownTerminal {")
+    guard = pane.index("if !agent.ownTerminal {")
     assert pane.index("DetailTab.terminalAttached(") < guard
-    assert guard < pane.index("HostedTerminalBand(") < pane.index("} else {", guard)
-    assert pane.index("} else {", guard) < pane.index("ElsewhereTerminalBand(")
+    assert guard < pane.index("ElsewhereTerminalBand(")
+    assert "HostedTerminalBand(" not in pane
+
+
+def test_summary_leads_with_needs_you_then_progress_and_the_card_tab_holds_the_rest():
+    """The Summary rework: the amber Needs you band first (the asks drawn
+    by the stdout pane with its message hidden), then the progress band
+    with the board's estimate, then the last message with its bars handed
+    up, the vitals row and the card's footnote. The Card tab holds the brief,
+    every figure and the collaboration map."""
+    pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
+    body = _block(pane, "var body: some View")
+    card_tab = body.index("== .card,")
+    summary = body.index("} else {", card_tab)
+    card_branch = body[card_tab:summary]
+    for needle in ("CardBriefBand(", "AgentFactsGrid(", "CollaborationView(", "runRails"):
+        assert needle in card_branch, needle
+    rest = body[summary:]
+    order = [rest.index(n) for n in ("part: .hero", "NeedsYouBand(", "AgentProgressBand(",
+                                      "stdout(messageHidden: false, barsAbove: needsYou)",
+                                      "only: AgentFacts.vitals", "CardFootnote(")]
+    assert order == sorted(order)
+    assert "CollaborationView(" not in rest
+    assert "CardBriefBand(" not in rest
+    gate = _block(pane, "private var needsYou: Bool")
+    assert "guard showsActions else { return false }" in gate
 
 
 def test_escape_is_unchanged_and_the_tabs_ride_one_chord_rung():
@@ -182,10 +209,12 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
     raw_branch = body[raw:detached]
     assert "if showsActions {" in raw_branch
     assert raw_branch.index("if showsActions {") < raw_branch.index("stdout(messageHidden: true")
-    # Details draws the whole pane, with no test in front of it.
+    # Summary draws the asks in the Needs you band when there are any,
+    # and otherwise leaves them in the whole pane beneath.
     details = body[detached:]
-    assert "stdout(messageHidden: false)" in details
-    assert "showsActions" not in details
+    assert "stdout(messageHidden: false, barsAbove: needsYou)" in details
+    assert "if needsYou {" in details
+    assert "stdout(messageHidden: true, chrome: false)" in details
     gate = _block(pane, "private var showsActions: Bool")
     first = gate[gate.index("{") + 1:].strip().splitlines()[0].strip()
     assert first == "if prompt != nil { return true }"
