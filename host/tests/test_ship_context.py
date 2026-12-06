@@ -5,9 +5,9 @@ the old→new preservation map resolves, every reference exists and escapes
 nothing, every role loads the compact core, a mode change loads the right
 reference, uncertainty widens, a new or unmapped path never selects an empty
 set, and the generated packs carry references that resolve. The root's byte
-ceiling is `test_claude_md_size.py`'s; the load budget is measured here
-against the recorded post-reliability baseline — a target the tool enforces
-(`inventory --check`), not a runtime observation.
+ceiling is `test_claude_md_size.py`'s; each role's load budget
+(`ROLE_BUDGETS`, the parent's per mode) is measured here — a ceiling the
+tool enforces (`inventory --check`), not a runtime observation.
 
 Stdlib + pytest, plus `pack_render` for the rendered profiles. The tool under
 test is `tools/ship_efficiency.py`, loaded by path because `tools/` is not a
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import re
 import subprocess
 import sys
@@ -434,14 +435,87 @@ def test_the_compact_root_is_under_its_ceiling(inventory):
     assert inventory["documents"]["CLAUDE.md"]["bytes"] <= se.ROOT_CEILING
 
 
-# The floor is `se.LOAD_REDUCTION` (0.24 since 6 Dec 2026, 0.25 from 5 Dec 2026, 0.26 from 1 Dec 2026, 0.27 from 12 Nov 2026, 0.28 from 21 Sep 2026; `docs/ship-efficiency.md`).
-def test_scenario_loads_shrink_by_at_least_the_floor(inventory, baseline_inventory):
-    before = baseline_inventory["aggregate_bytes"]
-    after = inventory["aggregate_bytes"]
-    assert baseline_inventory["rule"] == "legacy" and inventory["rule"] == "mapped"
-    assert after <= before * (1 - se.LOAD_REDUCTION), (before, after)
-    for name in ("plan-only", "python-only", "cross-surface"):
-        assert inventory["scenarios"][name]["bytes"] < baseline_inventory["scenarios"][name]["bytes"], name
+# --- per-role budgets (6 Dec 2026: they replaced the aggregate floor) -------------
+
+
+def test_every_role_is_inside_its_own_budget(inventory):
+    loads = se.role_loads(inventory)
+    over = {who: (n, se.ROLE_BUDGETS.get(who)) for who, n in loads.items()
+            if who in se.ROLE_BUDGETS and n > se.ROLE_BUDGETS[who]}
+    assert not over, over
+
+
+def test_every_budget_leaves_headroom_and_covers_exactly_the_measured_roles(inventory):
+    loads = se.role_loads(inventory)
+    expected = {"parent/plan", "parent/implement", *ROLES}
+    assert set(loads) == set(se.ROLE_BUDGETS) == set(se.ROLE_BUDGET_BASIS) == expected
+    assert se.BUDGET_HEADROOM == 0.10
+    for who, budget in se.ROLE_BUDGETS.items():
+        # A budget quietly reset to the current size is the old floor again,
+        # so each budget is held to the rule against the figure it was SET
+        # FROM (`ROLE_BUDGET_BASIS`), never the live tree: growth inside a
+        # budget answers to `test_every_role_is_inside_its_own_budget` and
+        # `inventory --check` alone, which agree.
+        basis = se.ROLE_BUDGET_BASIS[who]
+        assert budget == math.ceil(basis * (1 + se.BUDGET_HEADROOM) / 1000) * 1000, (who, basis, budget)
+        assert budget >= basis * 1.05, (who, basis, budget)
+
+
+def test_a_two_kilobyte_subject_document_paragraph_stays_inside_every_budget(monkeypatch):
+    real_doc = se._doc
+
+    def grown(root, rel):
+        out = real_doc(root, rel)
+        if rel == "docs/context-host.md":
+            out = dict(out, bytes=out["bytes"] + 2_000)
+        return out
+
+    monkeypatch.setattr(se, "_doc", grown)
+    inv = se.inventory(ROOT)
+    assert inv["documents"]["docs/context-host.md"]["bytes"] == real_doc(ROOT, "docs/context-host.md")["bytes"] + 2_000
+    baseline_inv = json.loads((FIXTURES / "baseline-inventory.json").read_text(encoding="utf-8"))
+    problems = se.check_inventory(ROOT, inv, baseline_inv)
+    assert not [p for p in problems if "budget" in p], problems
+
+
+def test_one_role_over_its_budget_is_named(inventory, baseline_inventory, monkeypatch):
+    measured = se.role_loads(inventory)["bc-verifier"]
+    monkeypatch.setitem(se.ROLE_BUDGETS, "bc-verifier", measured - 1)
+    problems = [p for p in se.check_inventory(ROOT, inventory, baseline_inventory) if "budget" in p]
+    assert problems == [f"bc-verifier loads {measured:,} bytes, over its {measured - 1:,}-byte budget"]
+
+
+def test_a_missing_or_stray_budget_is_a_problem(inventory):
+    budgets = dict(se.ROLE_BUDGETS)
+    del budgets["bc-planner"]
+    budgets["bc-ghost"] = 1_000
+    problems = se.budget_problems(inventory, budgets)
+    assert "bc-planner has no budget in ROLE_BUDGETS" in problems
+    assert "ROLE_BUDGETS names bc-ghost, which no scenario measures" in problems
+    assert len(problems) == 2
+    assert se.budget_problems(inventory) == []
+
+
+def test_role_loads_take_the_largest_scenario_and_key_the_parent_by_mode():
+    inv = {"scenarios": {
+        "a": {"mode": "plan", "roles": {"parent": {"bytes": 5}, "bc-planner": {"bytes": 7}}},
+        "b": {"mode": "implement", "roles": {"parent": {"bytes": 9}, "bc-verifier": {"bytes": 3}}},
+        "c": {"mode": "implement", "roles": {"parent": {"bytes": 4}, "bc-verifier": {"bytes": 8}}},
+    }}
+    assert se.role_loads(inv) == {"parent/plan": 5, "bc-planner": 7, "parent/implement": 9, "bc-verifier": 8}
+
+
+def test_inventory_check_prints_every_budget_and_the_aggregate_as_information():
+    proc = subprocess.run([sys.executable, str(ROOT / "tools" / "ship_efficiency.py"), "inventory",
+                           "--root", str(ROOT), "--check"], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    lines = proc.stdout.splitlines()
+    budget_lines = [line for line in lines if line.startswith("budget ")]
+    assert len(budget_lines) == 8, budget_lines
+    for who in se.ROLE_BUDGETS:
+        assert any(line.startswith(f"budget {who}: ") and "tokens est." in line and line.endswith(" left")
+                   for line in budget_lines), who
+    assert sum("information, not a gate" in line for line in lines) == 1
 
 
 def test_the_baseline_fixture_records_the_legacy_rule_and_no_home_path(baseline_inventory):
@@ -473,9 +547,16 @@ def test_inventory_check_names_a_missing_baseline_and_an_oversized_root(inventor
     problems = se.check_inventory(ROOT, fat, None)
     assert any("compact ceiling" in p for p in problems)
     assert any("no recorded baseline" in p for p in problems)
+    # The aggregate is information now; an inflated role is what is named.
     small = json.loads(json.dumps(baseline_inventory))
     small["aggregate_bytes"] = inventory["aggregate_bytes"]
-    assert any(f"not {int(se.LOAD_REDUCTION * 100)}% smaller" in p for p in se.check_inventory(ROOT, inventory, small))
+    assert se.check_inventory(ROOT, inventory, small) == []
+    inflated = json.loads(json.dumps(inventory))
+    inflated["scenarios"]["cross-surface"]["roles"]["bc-security-reviewer"]["bytes"] = \
+        se.ROLE_BUDGETS["bc-security-reviewer"] + 1
+    assert [p for p in se.check_inventory(ROOT, inflated, baseline_inventory) if "budget" in p] == [
+        f"bc-security-reviewer loads {se.ROLE_BUDGETS['bc-security-reviewer'] + 1:,} bytes, "
+        f"over its {se.ROLE_BUDGETS['bc-security-reviewer']:,}-byte budget"]
 
 
 # --- the rendered packs --------------------------------------------------------
