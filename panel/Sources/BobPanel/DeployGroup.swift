@@ -54,6 +54,9 @@ struct DeployProject: Decodable, Equatable, Identifiable {
     var mergeReason = ""
     /// The project's newest merge run; `id` empty when there is none.
     var mergeRun = DeployRun()
+    /// The finished run whose terminal is still open and so holds DEPLOY
+    /// and REVIEW & MERGE off; empty when none does. Ending it frees both.
+    var heldRun = ""
 
     var id: String { root }
 
@@ -65,6 +68,7 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         case mergeOffered = "merge_offered"
         case mergeReason = "merge_reason"
         case mergeRun = "merge_run"
+        case heldRun = "held_run"
     }
 
     init() {}
@@ -91,6 +95,7 @@ struct DeployProject: Decodable, Equatable, Identifiable {
         mergeOffered = c.value(.mergeOffered, false)
         mergeReason = c.value(.mergeReason, "")
         mergeRun = c.value(.mergeRun, DeployRun())
+        heldRun = c.value(.heldRun, "")
     }
 }
 
@@ -234,7 +239,7 @@ enum DeployRules {
     static func signature(_ group: DeployGroup) -> [String] {
         group.projects.map {
             "\($0.root)|\($0.offered)|\($0.ahead)|\($0.changed)|\($0.run.id)|\($0.run.state)"
-                + "|\($0.mergeOffered)|\($0.mergeRun.id)|\($0.mergeRun.state)|"
+                + "|\($0.mergeOffered)|\($0.mergeRun.id)|\($0.mergeRun.state)|\($0.heldRun)|"
                 + $0.branches.map { "\($0.name)@\($0.sha)" }.joined(separator: ",")
         }
     }
@@ -354,6 +359,12 @@ enum DeployRules {
         let n = project.branches.count + project.branchesMore
         let trunk = project.trunk.isEmpty ? "main" : project.trunk
         return "Not merged into \(trunk) — \(n) \(n == 1 ? "branch" : "branches") with no card"
+    }
+
+    /// The press beside "still has its terminal open": ends the run that
+    /// holds it, so the project's own press can start it again.
+    static func endHeldLabel(armed: Bool) -> String {
+        armed ? "Close its terminal?" : "End that run"
     }
 
     static func mergeLabel(armed: Bool) -> String {

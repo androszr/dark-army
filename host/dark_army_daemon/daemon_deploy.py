@@ -21,6 +21,8 @@ import functools
 import logging
 import threading
 import time
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Optional
 
 from . import branch_merges
@@ -263,24 +265,27 @@ class DeployVerbsMixin:
         """**Loop only.** Which projects' newest run is `done` with its
         terminal still open: `start_review` refuses those as busy, so the
         group must not offer them. Read here because the pty table is the
-        loop's; the executor pass reads the frozen set."""
-        opened = set()
+        loop's; the executor pass reads the frozen map, `{root: run id}`, so
+        the row can offer End on the run that holds the terminal."""
+        opened: dict = {}
         try:
             for root, rec in self._deploy_runs_by_root().items():
                 if rec.get("state") == "done" and self._review_terminal_open(rec):
-                    opened.add(root)
+                    opened[root] = str(rec.get("id") or "")
             lock = getattr(self, "_review_lock", None)
             if lock is not None:
                 with lock:
                     others = [dict(r) for r in getattr(self, "_review_runs", [])
                               or [] if r.get("mode") != deploys.MODE
                               and r.get("state") == "done"]
-                for rec in others:
+                for rec in sorted(others, key=lambda r: float(
+                        r.get("started_at") or 0)):
                     if self._review_terminal_open(rec):
-                        opened.add(str(rec.get("root") or ""))
+                        opened.setdefault(str(rec.get("root") or ""),
+                                          str(rec.get("id") or ""))
         except Exception:
             logger.debug("deploy terminal check failed", exc_info=True)
-        self._deploy_open_terms = frozenset(opened)
+        self._deploy_open_terms = MappingProxyType(dict(opened))
 
     def _deploy_refused(self, root: str, detail: str) -> None:
         """Keep a refusal a detached start met, so the row says it."""
@@ -327,7 +332,9 @@ class DeployVerbsMixin:
         runs = self._deploy_runs_by_root()
         merge_runs = self._deploy_runs_by_root(branch_merges.MODE)
         seen_runs = dict(getattr(self, "_deploy_run_seen", None) or {})
-        opened = getattr(self, "_deploy_open_terms", None) or frozenset()
+        opened = getattr(self, "_deploy_open_terms", None) or {}
+        if not isinstance(opened, Mapping):
+            opened = {}
         now = time.time()
         stale = []
         for root in roots:
@@ -379,6 +386,7 @@ class DeployVerbsMixin:
             entry.setdefault("trunk", "")
             entry.setdefault("merge_offered", False)
             entry.setdefault("merge_reason", "")
+            entry["held_run"] = ""
             if not (deploys.has_news(entry) or entry["branches"]
                     or live or recent or mlive or mrecent):
                 continue
@@ -395,12 +403,14 @@ class DeployVerbsMixin:
             elif root in opened and entry.get("merge_offered"):
                 entry["merge_offered"] = False
                 entry["merge_reason"] = deploys.TERMINAL_OPEN_REFUSAL
+                entry["held_run"] = opened[root]
             if live or mlive:
                 entry["offered"] = False
                 entry["reason"] = deploys.BUSY_REFUSAL
             elif root in opened and entry.get("offered"):
                 entry["offered"] = False
                 entry["reason"] = deploys.TERMINAL_OPEN_REFUSAL
+                entry["held_run"] = opened[root]
             elif refusals.get(root) and entry.get("offered"):
                 entry["reason"] = refusals[root]
             projects.append(entry)

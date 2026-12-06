@@ -26,6 +26,8 @@ struct DeployGroupView: View {
     /// The branch REVIEW & MERGE is armed on, `root\nbranch`.
     @State private var armedBranch: String?
     @State private var allArmed = false
+    /// The root whose "End that run" is armed.
+    @State private var armedEnd: String?
     @State private var sending = false
     @State private var report = ""
     @State private var refusals: [String: String] = [:]
@@ -48,6 +50,7 @@ struct DeployGroupView: View {
                 armedRoot = nil
                 armedBranch = nil
                 allArmed = false
+                armedEnd = nil
                 refusals = [:]
             }
         }
@@ -84,7 +87,7 @@ struct DeployGroupView: View {
                 ArmedPress(title: DeployRules.allLabel(count: offered.count, armed: allArmed),
                            armed: allArmed, disabled: sending,
                            onPress: {
-                               if allArmed { deployAll() } else { allArmed = true; armedRoot = nil; armedBranch = nil }
+                               if allArmed { deployAll() } else { allArmed = true; armedRoot = nil; armedBranch = nil; armedEnd = nil }
                            },
                            onCancel: { allArmed = false })
                 .padding(.top, 10)
@@ -186,6 +189,9 @@ struct DeployGroupView: View {
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !project.heldRun.isEmpty {
+                endHeldButton(project)
+            }
             if !project.branches.isEmpty {
                 branchesBlock(project)
             }
@@ -229,7 +235,7 @@ struct DeployGroupView: View {
                                        armed: armed, disabled: sending,
                                        onPress: {
                                            if armed { merge(project.root, branch.name) }
-                                           else { armedBranch = key; armedRoot = nil; allArmed = false }
+                                           else { armedBranch = key; armedRoot = nil; allArmed = false; armedEnd = nil }
                                        },
                                        onCancel: { armedBranch = nil })
                         }
@@ -281,6 +287,32 @@ struct DeployGroupView: View {
         }
     }
 
+    /// Ends the finished run whose open terminal holds the project's
+    /// presses off; the next reading offers them again.
+    private func endHeldButton(_ project: DeployProject) -> some View {
+        let armed = armedEnd == project.root
+        return ArmedPress(title: DeployRules.endHeldLabel(armed: armed),
+                          armed: armed, disabled: sending,
+                          onPress: {
+                              if armed { endHeld(project) }
+                              else { armedEnd = project.root; armedRoot = nil; armedBranch = nil; allArmed = false }
+                          },
+                          onCancel: { armedEnd = nil })
+    }
+
+    private func endHeld(_ project: DeployProject) {
+        armedEnd = nil
+        sending = true
+        refusals[project.root] = ""
+        let runId = project.heldRun
+        Task { @MainActor in
+            let result = await client.reviewEnd(runId: runId)
+            sending = false
+            if !result.ok { refusals[project.root] = result.detail }
+            await client.refresh()
+        }
+    }
+
     @ViewBuilder
     private func deployButton(_ project: DeployProject) -> some View {
         if project.offered {
@@ -288,7 +320,7 @@ struct DeployGroupView: View {
             ArmedPress(title: DeployRules.label(armed: armed), armed: armed,
                        disabled: sending,
                        onPress: {
-                           if armed { deploy(project.root) } else { armedRoot = project.root; allArmed = false; armedBranch = nil }
+                           if armed { deploy(project.root) } else { armedRoot = project.root; allArmed = false; armedBranch = nil; armedEnd = nil }
                        },
                        onCancel: { armedRoot = nil })
         }

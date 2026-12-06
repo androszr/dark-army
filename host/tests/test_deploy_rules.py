@@ -47,7 +47,10 @@ for p in group.projects {
         print("BRUN " + (DeployRules.mergeRunLine(p.mergeRun, branch: b.name) ?? "-"))
     }
     print("MTONE \\(DeployRules.mergeRunTone(p.mergeRun))")
+    print("HELD " + (p.heldRun.isEmpty ? "-" : p.heldRun))
 }
+print("END " + DeployRules.endHeldLabel(armed: false))
+print("ENDARMED " + DeployRules.endHeldLabel(armed: true))
 print("MERGE " + DeployRules.mergeLabel(armed: false))
 print("MERGEARMED " + DeployRules.mergeLabel(armed: true))
 '''
@@ -114,8 +117,9 @@ def test_the_group_words(rules_bin):
     assert got["ALL"] == ["Deploy all (2)"]
     assert got["ALLARMED"] == ["Deploy all 1 project to their remotes?"]
     assert got["ONE"] == ["Deploy"]  # sentence case (UI audit F6)
-    assert got["SIG"] == ["/p|true|3|2|||false|||,"
-                          "/q|false|3|0|r1|fixing|false|||"]
+    assert got["SIG"] == ["/p|true|3|2|||false||||,"
+                          "/q|false|3|0|r1|fixing|false||||"]
+    assert got["HELD"] == ["-", "-"]      # an older daemon sends no held_run
     assert got["REMOTE"] == ["→ origin · main · private",
                              "→ origin · main · not marked — checked as public"]
     assert got["OTHER"] == ["Other changes: 1 other commit, 1 more commit, "
@@ -213,5 +217,19 @@ def test_the_branch_words(rules_bin):
     assert got["MTONE"] == ["good"]
     assert got["MERGE"] == ["REVIEW & MERGE"]
     assert got["MERGEARMED"] == ["Review, fix and merge?"]
-    assert got["SIG"] == ["/p|false|0|0|||true|m1|done|"
+    assert got["SIG"] == ["/p|false|0|0|||true|m1|done||"
                           "idea/one@abcdef012345,solo@1234567890ab"]
+
+
+def test_a_held_run_is_named_and_ended_by_words(rules_bin):
+    """A finished run with its terminal open holds the presses off; the row
+    names it, the press ends it, and the signature changes when it goes."""
+    got = _run(rules_bin, {"available": True, "projects": [
+        _project(offered=False, held_run="4630047b",
+                 reason="the last deploy or review of this project still has "
+                        "its terminal open — End that run to start again"),
+    ]})
+    assert got["HELD"] == ["4630047b"]
+    assert got["END"] == ["End that run"]
+    assert got["ENDARMED"] == ["Close its terminal?"]
+    assert got["SIG"][0].startswith("/p|false|3|2|||false|||4630047b|")
