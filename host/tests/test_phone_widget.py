@@ -622,24 +622,20 @@ APP_INFO = ROOT / "ios" / "BobPhone" / "Info.plist"
 
 def test_the_picks_card_links_to_the_review():
     """(success criterion) The Lock Screen card for a review waiting on
-    picks links to the review run; the banner's Open review button routes
-    to the same router slot."""
+    picks links to the review run. The phone has no review screen, so the
+    link and the banner's Open review button both land on Needs you, where
+    the run's entry is listed."""
     summary = _read(SUMMARY)
     assert "static func review(_ runId: String)" in summary
     assert 'parts.host = "review"' in summary
     assert 'URLQueryItem(name: "run"' in summary
     assert "static func waiter(" in summary and 'kind == "picks"' in summary
+    app = (ROOT / "ios" / "BobPhone" / "BobPhoneApp.swift").read_text()
+    assert '["review": .needs, "worktrees": .board]' in app
     router = (ROOT / "ios" / "BobPhone" / "Router.swift").read_text()
-    assert '$0.name == "run"' in router and "LockScreenActions.idOK(run)" in router
-    assert "func takeReviewRun()" in router and "func openReview(runId:" in router
-    assert "guard LockScreenActions.idOK(runId)" in router
-    review = (ROOT / "ios" / "BobPhone" / "ReviewView.swift").read_text()
-    assert "HeldReviewRun.decide(" in review and "pictureAsOf > heldAt" in review
-    assert ".onDisappear { heldRun = \"\" }" in review
-    assert review.count("takeReviewRun()") == 1       # one consumer ...
-    assert ".onChange(of: router.signal)" in review   # ... on appear and on signal
+    assert "openReview" not in router and "takeReviewRun" not in router
     push = (ROOT / "ios" / "BobPhone" / "Push.swift").read_text()
-    assert "LockScreenActions.opens(" in push and "PhoneRouter.shared.openReview(runId:" in push
+    assert "LockScreenActions.opens(" in push and "PhoneRouter.shared.go(.needs)" in push
 
 
 def test_the_activity_views_render_only_and_clip_nothing():

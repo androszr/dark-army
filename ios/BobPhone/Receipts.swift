@@ -265,9 +265,6 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.boardMergeFix: return "Fix a card's merge"
         case PhoneActions.boardReviewRun: return "Review a card's branch"
         case PhoneActions.boardReviewMerge: return "Review and merge a card"
-        case PhoneActions.reviewStart: return "Start a review"
-        case PhoneActions.reviewContinue: return "Continue a review"
-        case PhoneActions.reviewEnd: return "End a review"
         case PhoneActions.deployStart: return "Deploy a project"
         case PhoneActions.deployAll: return "Deploy every project"
         default: return action

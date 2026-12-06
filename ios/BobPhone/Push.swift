@@ -65,11 +65,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
     ) async {
         let info = response.notification.request.content.userInfo
         // Open review: a foreground button that writes nothing. Banked like
-        // a tap, then the router's slot takes the run behind the gate.
-        if let runId = LockScreenActions.opens(actionIdentifier: response.actionIdentifier,
-                                               userInfo: info) {
+        // a tap, then Needs you comes forward behind the gate, where the
+        // run's entry is listed.
+        if LockScreenActions.opens(actionIdentifier: response.actionIdentifier,
+                                   userInfo: info) != nil {
             await PushRegistrar.shared.bank(response.notification, tapped: true)
-            await MainActor.run { PhoneRouter.shared.openReview(runId: runId) }
+            await MainActor.run { PhoneRouter.shared.go(.needs) }
             return
         }
         // A button on the banner: one write, then done — the app is not

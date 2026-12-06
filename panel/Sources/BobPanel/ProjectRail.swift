@@ -114,17 +114,14 @@ enum ProjectRailRules {
         var reportsProject: String?
         /// History's project; "" is All.
         var historyRoot: String?
-        /// The Review tab's chosen project.
-        var reviewRoot: String?
     }
 
     /// One project chosen turns every view that has it to it; ALL turns the
     /// views that have an "all" back to it; several leave everything be —
     /// none of those views shows a set. A view never turns to a project it
-    /// cannot show: Terminals needs a hosted session there, Review an
-    /// enrolled folder.
+    /// cannot show: Terminals needs a hosted session there.
     static func follow(selected: Set<String>, projects: [BoardProject],
-                       terminalProjects: [String], reviewRoots: [String]) -> Follow {
+                       terminalProjects: [String]) -> Follow {
         if selected.isEmpty {
             return Follow(reportsProject: "", historyRoot: "")
         }
@@ -133,8 +130,7 @@ enum ProjectRailRules {
         return Follow(
             terminalsProject: terminalProjects.contains(name) ? name : nil,
             reportsProject: name,
-            historyRoot: root.isEmpty ? nil : root,
-            reviewRoot: !root.isEmpty && reviewRoots.contains(root) ? root : nil)
+            historyRoot: root.isEmpty ? nil : root)
     }
 
     /// The terminals the Terminals view lists under a rail choice (1 Dec

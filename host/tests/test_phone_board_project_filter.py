@@ -90,8 +90,8 @@ def test_every_tab_reads_the_one_shared_choice():
     for path in PHONE.glob("*.swift"):
         text = _code(_read(path))
         assert not re.search(r'@SceneStorage\("[a-z.]*project"\)', text), path.name
-    for name in ("FleetView.swift", "BoardView.swift", "WorktreesView.swift",
-                 "TerminalsView.swift", "ReviewView.swift", "PhoneSheetHost.swift"):
+    for name in ("FleetView.swift", "BoardView.swift",
+                 "TerminalsView.swift", "PhoneSheetHost.swift"):
         text = _code(_read(PHONE / name))
         assert "@EnvironmentObject private var choice: PhoneProjectChoice" in text \
             or "@EnvironmentObject var choice: PhoneProjectChoice" in text, name
@@ -318,9 +318,9 @@ print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .
 
 
 def test_every_strip_carries_the_live_marks():
-    """The Mac rail's tile marks on every phone strip (1 Dec 2026): Fleet,
-    Board and Worktrees all hand the strip the same snapshot facts."""
-    for path in (FLEET, BOARD, PHONE / "WorktreesView.swift"):
+    """The Mac rail's tile marks on every phone strip (1 Dec 2026): Fleet
+    and Board both hand the strip the same snapshot facts."""
+    for path in (FLEET, BOARD):
         # Fleet's strip is a function of the per-body fold; the others are vars.
         head = "private func projectStrip" if path == FLEET else "private var projectStrip"
         block = _block(_code(_read(path)), head)

@@ -1,9 +1,8 @@
 import Foundation
 
-/// The Review section of `/api/state` (`BobDaemon.review_snapshot`) and the
-/// offer `GET /api/review` answers. `MissionSection`'s shape: `available` is
-/// stated by the daemon and decodes false when the section is absent (an
-/// older daemon); every other key goes through the tolerant helpers, and an
+/// The Review section of `/api/state` (`BobDaemon.review_snapshot`).
+/// `MissionSection`'s shape: `available` is stated by the daemon and decodes
+/// false when the section is absent (an older daemon); every other key goes through the tolerant helpers, and an
 /// array decodes element by element, so one malformed finding drops that
 /// finding and never the frame. Never a handle, a digest or a folder path.
 struct ReviewSection: Decodable, Equatable {
@@ -154,40 +153,6 @@ struct ReviewLedgerLine: Decodable, Equatable, Identifiable {
         id = c.value(.id, "")
         status = c.value(.status, "")
         words = c.value(.words, "")
-    }
-}
-
-/// What a review of one project would cover and what it may do afterwards
-/// (`BobDaemon.review_offer`): the scope sentence in the daemon's own words
-/// and the after-steps this project offers.
-struct ReviewOffer: Decodable, Equatable {
-    var available = false
-    var root = ""
-    var project = ""
-    var scope = ""
-    var scopeLine = ""
-    var upstream = ""
-    var reason = ""
-    var steps: [ReviewStep] = []
-
-    enum CodingKeys: String, CodingKey {
-        case available, root, project, scope, upstream, reason, steps
-        case scopeLine = "scope_line"
-    }
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        available = c.value(.available, false)
-        root = c.value(.root, "")
-        project = c.value(.project, "")
-        scope = c.value(.scope, "")
-        scopeLine = c.value(.scopeLine, "")
-        upstream = c.value(.upstream, "")
-        reason = c.value(.reason, "")
-        let rows: [ReviewLossy<ReviewStep>] = c.value(.steps, [])
-        steps = rows.compactMap(\.value)
     }
 }
 

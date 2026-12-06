@@ -558,7 +558,7 @@ def test_the_away_terminal_follows_on_its_own_faster_loop_and_reads_nothing_new(
     assert "static let listSeconds: Double = 30" in rules
     # No new relay frame kind and no held-open route: the read is the same.
     assert 'kind: "terminal"' in client
-    for name in ("WorktreesView", "PlansView", "ScoutReportsView", "HistoryWeekView"):
+    for name in ("PlansView", "ScoutReportsView", "HistoryWeekView"):
         assert ".rereadWhileShowing" in _read(PHONE / f"{name}.swift"), name
     live = _read(PHONE / "LiveReread.swift")
     assert "content.task(id: phase)" in live and "phase == .active" in live

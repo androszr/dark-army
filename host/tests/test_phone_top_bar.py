@@ -232,10 +232,11 @@ def test_no_manual_poll_button_appeared():
     # Twenty since 3 Dec 2026: the new-terminal screen looks for the agent it
     # just started with `client.refreshNow()`; still no button.
     # Twenty-one since 5 Dec 2026: Comm's chat pulls to refresh on its own
-    # scroll view; still no button.
+    # scroll view; still no button. Nineteen once the Review and Review run
+    # screens left the phone with their two pulls.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 21, f"refreshNow appears {count} times; the frozen count is 21"
+    assert count == 19, f"refreshNow appears {count} times; the frozen count is 19"
