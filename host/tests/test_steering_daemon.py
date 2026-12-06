@@ -451,6 +451,21 @@ async def test_a_resend_while_the_original_waits_joins_it(world):
 
 
 @pytest.mark.asyncio
+async def test_two_presses_inside_the_store_write_type_once(world):
+    # Both presses ask the store before either is written down — the store
+    # alone cannot see the twin; the lane's own record must.
+    digest = steering.dedupe_digest("dev", "token-cccccccc")
+
+    async def press():
+        with steering.calling(steering.Caller("phone", digest)):
+            return await world.d.reply_to_session("s1", "once")
+
+    a, b = await asyncio.gather(press(), press())
+    assert a == b == (True, "")
+    assert len(world.sent) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_store_that_cannot_be_written_still_types(world, monkeypatch):
     world.delay = 0
 

@@ -249,11 +249,45 @@ enum ImageLinks {
         pattern: #"(?<![A-Za-z0-9_./~@+\-:\\])((?:~/|/)?(?:\.{1,2}/)*(?:[A-Za-z0-9_@+\-][A-Za-z0-9_.@+\-]*/)*[A-Za-z0-9_@+\-][A-Za-z0-9_.@+\-]*\.(?:png|jpe?g|gif|svg|webp|heic))(?![A-Za-z0-9_\-]|\.[A-Za-z0-9])"#,
         options: [.caseInsensitive])
 
+    /// The person's own photos, which the Mac appends to a sent line as
+    /// `(attached: /…/.dark-army/attachments/…)`: absolute paths inside a
+    /// hidden folder the pattern above skips, and the one hidden folder the
+    /// Mac shows (`image_preview.attachment`).
+    private static let attachedPattern: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"(?:~|/[^\s,()]+?)/\.dark-army/attachments/[^\s,()]+?\.(?:png|jpe?g|gif|webp|heic)(?=[\s,)]|$)"#,
+        options: [.caseInsensitive])
+
+    /// The attached photos a message carries, in the order written.
+    static func attached(in text: String) -> [String] {
+        guard let attachedPattern, !text.isEmpty else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        return attachedPattern.matches(in: text, range: range).compactMap {
+            Range($0.range, in: text).map { String(text[$0]) }
+        }
+    }
+
+    /// The message's words without the `(attached: …)` tail: the photos
+    /// show as pictures under it, so their paths are not read out twice.
+    static func withoutAttachedTail(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix(")"),
+              let open = trimmed.range(of: "(attached: ", options: .backwards),
+              !attached(in: String(trimmed[open.lowerBound...])).isEmpty
+        else { return text }
+        return String(trimmed[..<open.lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func paths(in text: String) -> [String] {
         guard let pattern, !text.isEmpty else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         var out: [String] = []
         var seen = Set<String>()
+        for path in attached(in: text) where !seen.contains(path) {
+            seen.insert(path)
+            out.append(path)
+            if out.count == limit { return out }
+        }
         var folder = ""
         var folderExtension = ""
         var lastEnd = 0
