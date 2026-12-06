@@ -215,7 +215,8 @@ struct BoardView: View {
                     // The Deploy group under Done (docs/deploy.md): merged
                     // to main, not yet on the remote. Not a column; absent
                     // when nothing is unpushed or the Mac sends no group.
-                    PhoneDeployGroupView(client: client, onCard: openDeployCard)
+                    PhoneDeployGroupView(client: client, activeProject: activeProject,
+                                         onCard: openDeployCard)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)

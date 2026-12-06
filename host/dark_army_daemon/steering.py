@@ -417,6 +417,26 @@ class Lanes:
         self._holds[key] = max(self._holds.get(key, 0.0), float(deadline))
         self._ensure_worker(key)
 
+    def find_dedupe(self, dedupe: str, since: float) -> Optional[Entry]:
+        """An entry in any lane — queued, running or recently finished —
+        carrying this phone press's one-time mark and created at or after
+        `since`. The store answers the same question only once the entry is
+        written down; this answers it from the moment the place is taken, so
+        two presses arriving inside that write never both type."""
+        if not dedupe:
+            return None
+        for key in set(self._queues) | set(self._running) | set(self._recent):
+            pool = list(self._queues.get(key, ()))
+            running = self._running.get(key)
+            if running is not None:
+                pool.append(running)
+            pool.extend(self._recent.get(key, ()))
+            for entry in pool:
+                if (entry.dedupe == dedupe and entry.future is not None
+                        and entry.created_at >= since):
+                    return entry
+        return None
+
     def find_replay_twin(self, key: str, kind: str, payload: dict,
                          source: str, now: float) -> Optional[Entry]:
         """A queued or recently finished entry of this lane that was replayed

@@ -85,7 +85,10 @@ replayed `card_ask` re-checks a live Claude channel and refuses otherwise: it
 token))`; the loopback door tags nothing (`mac`). The digest (32 hex of SHA-256,
 never the token) is kept on the row, so a resend after a restart returns the
 recorded answer (or the interrupted refusal, or joins the entry still queued)
-and types nothing more. A Mac press that repeats what Dark Army is already
+and types nothing more. The lanes are asked first (`find_dedupe`), and again
+with nothing awaited before the place is taken, so a twin press arriving
+while the first is still being written down joins it rather than typing
+twice. A Mac press that repeats what Dark Army is already
 replaying joins the replayed entry (`find_replay_twin`: replayed, same kind and
 words, from the Mac, within 120 s); two deliberate identical live presses are
 both typed.

@@ -93,9 +93,18 @@ class SteeringMixin:
         durable = (kd.durable and work is None
                    and getattr(self, "_board", None) is not None)
         if durable and caller.dedupe:
+            since = now - steering.STEER_RETENTION_SECONDS
+            live = lanes.find_dedupe(caller.dedupe, since)
+            if live is not None:
+                return await self._steer_wait(live.future)
             seen = await self._steer_seen(lanes, caller.dedupe, now)
             if seen is not None:
                 return seen
+            # Checked again with nothing awaited between here and `reserve`:
+            # a twin press may have taken its place while the store answered.
+            live = lanes.find_dedupe(caller.dedupe, since)
+            if live is not None:
+                return await self._steer_wait(live.future)
         twin = lanes.find_replay_twin(key, kind, payload, caller.source, now)
         if twin is not None and twin.future is not None:
             return await self._steer_wait(twin.future)

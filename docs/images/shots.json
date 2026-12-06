@@ -2,11 +2,11 @@
  "menubar-strip.png": {
   "alt": "The menu-bar strip: three agents working, one waiting on you in red, five cards to do, and three usage meters.",
   "shows": "The strip alone: working glyph 3 +2, Cipher's face with a red 1, to-do 5, Claude / Grok / Codex meters.",
-  "width_px": 700,
+  "width_px": 434,
   "height_px": 128,
   "scale": 2,
-  "display_width": 350,
-  "bytes": 13917,
+  "display_width": 217,
+  "bytes": 8044,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
   "rung": 0
  },
@@ -17,7 +17,7 @@
   "height_px": 1624,
   "scale": 2,
   "display_width": 880,
-  "bytes": 287968,
+  "bytes": 331166,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
   "window_pt": [
    1180,
@@ -31,7 +31,7 @@
   "height_px": 2128,
   "scale": 2,
   "display_width": 880,
-  "bytes": 407355,
+  "bytes": 431907,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
   "window_pt": [
    1640,
@@ -45,7 +45,7 @@
   "height_px": 722,
   "scale": 2,
   "display_width": 584,
-  "bytes": 84898,
+  "bytes": 68693,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22"
  }
 }

@@ -270,6 +270,18 @@ final class ImageLinksTests: XCTestCase {
     }
 }
 
+final class ImageLinksAttachedTests: XCTestCase {
+    func testThePersonsPhotosAreFoundAndTheTailDropped() {
+        let line = "what is this? (attached: /Users/you/.dark-army/attachments/0275100b-6305/IMG_1.jpg, /Users/you/.dark-army/attachments/pasted.png)"
+        XCTAssertEqual(ImageLinks.paths(in: line), [
+            "/Users/you/.dark-army/attachments/0275100b-6305/IMG_1.jpg",
+            "/Users/you/.dark-army/attachments/pasted.png"])
+        XCTAssertEqual(ImageLinks.withoutAttachedTail(line), "what is this?")
+        XCTAssertEqual(ImageLinks.withoutAttachedTail("no photos (here)"), "no photos (here)")
+        XCTAssertEqual(ImageLinks.paths(in: "/Users/you/.dark-army/key.png"), [])
+    }
+}
+
 final class ImageLinksBorrowTests: XCTestCase {
     func testAFarAwayBareNameKeepsItsOwnSpelling() {
         let text = "I wrote `assets/hero.png` and then, after a long while of other work, also `logo.png`."
