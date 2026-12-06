@@ -545,9 +545,11 @@ Mac sees none of the merge controls (no marker, no keys). `preferences.json` gai
 - **The crew commits on the card branch** (the person's decision of 28 Sep
   2026, made project-wide): a `/buildidea` session whose `HEAD` is a `card/` or
   `batch/` branch inside `.worktrees/` commits its work there at Phase 7,
-  before `close-out.sh` — never on `main`, never a push, merge, tag,
-  install or release (the ship references, Dark Army's and the pack's;
-  `CLAUDE.md`'s invariant). Both `settings.json` files allow `git add` and
+  before `close-out.sh` — never a push, merge, tag, install or release (the
+  ship references, Dark Army's and the pack's; `CLAUDE.md`'s invariant).
+  Since 6 Dec 2026 the commit follows a successful close to Done, a manual
+  check left or not, and a run on `main` commits too — staging by path only
+  its own delta, never `-A`. Both `settings.json` files allow `git add` and
   `git commit` for it. A folder with anything left uncommitted is still
   kept at release (`KEPT_NOTE`).
 - **What is not yet done**: pushing the branch and opening a pull request

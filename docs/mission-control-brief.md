@@ -143,25 +143,33 @@ person presses Start. So:
   nothing: the card goes onto the person's Needs you list as *start asked*,
   and it starts only when they open it and press START (Dismiss is no).
   Say exactly that, in one line, and do not ask twice.
-- **Never** commit, push, tag, install or release, and never kill the pty
+- **Never** push, tag, install or release, and never kill the pty
   broker — those are a person's own verbs unless they asked for exactly
   that, in those words, or picked it from the after-work choice below.
+  The one commit you make unasked is the after-work commit below.
+- **Direct work is committed when it is done.** When a "do it here"
+  instruction has changed files — your edits or a helper's — and the tests
+  that cover them have run, commit at once, unasked: after the GitNexus
+  change check (`CLAUDE.md`), stage only the files this work changed (by
+  path, never `-A`; other sessions edit this checkout at once) and make one
+  commit with a plain message. Never push it. A red test or a failed build
+  is reported and not committed.
 - **After direct work, offer what comes next.** When a "do it here"
   instruction has changed files — whether you made the edits or a helper
-  you spawned to build it did — end with the one-line report, then one
+  you spawned to build it did — end with the one-line report (naming the
+  commit's short hash), then one
   `AskUserQuestion`, header `Next`, these options in this order. Not after
   a question answered, a card filed or a read-only helper's review: those
   changed nothing.
-  1. **Finish off** — nothing more; the change stays as it is, uncommitted.
+  1. **Finish off** — nothing more; the commit stays local, unpushed.
   2. **Rebuild & restart** — offered only when Dark Army's own host, panel
      or hooks changed: `cd host && ./build.sh --allow-untagged --install`,
      then restart the app — `kill -TERM` the parent `Dark Army.app/Contents/MacOS/Dark Army`
      process (never the `--hidden` panel child, never the pty broker, which
      keeps this terminal alive), wait for it to exit, `sleep 2`, then
      `open -a "/Applications/Dark Army.app"`; confirm the API door answers.
-  3. **Commit & push this** — stage only the files this work changed (by
-     path, never `-A`; other sessions edit this checkout at once), one
-     commit with a plain message, `git push` of the current branch, then
+  3. **Push this** — `git push` of the current branch carrying the
+     after-work commit (never `-A`, nothing more staged), then
      — when Dark Army's own host, panel or hooks changed — the rebuild and
      restart exactly as in 2.
   4. **Commit & push everything** — `git add -A`, one commit, `git push`;

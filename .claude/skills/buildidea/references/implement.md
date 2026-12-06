@@ -378,7 +378,7 @@ all-changes check on this checkout. `partial`, `truncated`, unavailable and
 `UNKNOWN` results are unresolved: do not commit on any of them. Resolve the
 failure and rerun; report incomplete if a complete result cannot be obtained.
 Commit, push, install and release still require explicit authorization,
-but for the commits on a card worktree's own branch (Phase 7).
+but for the one commit of a card closed to Done (Phase 7).
 
 ## Phase 7: handoff
 
@@ -412,11 +412,15 @@ Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_writ
 or the subject document; follow-ups are Prep cards. Installation and
 release remain separate explicit decisions.
 
-**On a card branch, commit before close-out.** When `HEAD` is a `card/` or
-`batch/` branch inside a `.worktrees/` folder (Phase 0 step 1), after the GitNexus change check below, run
-`git add -A` and `git commit` with a real message — what changed and why.
-In a batch, one commit per card, after that card's `## Work done`. Never
-push, merge or tag; the person merges the branch.
+**A card that closes to Done commits its work, manual check or not.** After
+`dark_army_close_card` succeeds (Phase 7b), and after the GitNexus change check
+below, commit with a real message — what changed and why. On a `card/` or
+`batch/` branch inside a `.worktrees/` folder (Phase 0 step 1), `git add -A`.
+Anywhere else, `main` included, stage **by path** only this run's delta —
+`$SCRATCH/ship-delta-paths.txt` plus the plan and the check file — never `-A`:
+other sessions edit the same checkout at once. In a batch, one commit per
+card, after that card's close. A run left open commits nothing. Never push,
+merge or tag; the person merges the branch.
 
 Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
 baseline worktree; the terminal stays open.
@@ -542,12 +546,11 @@ upgraded keeps the tool list it was given at startup. Report the missing tool an
 Closing a card is not authorization to push or release. The rule below is
 unchanged but for its one exception.
 
-**Never commit on `main` or outside a card worktree; never push.** Outside a
-card worktree, leave the working tree for the user to review. Pressing Start
-on a card authorises the *work* in that card's plan and, inside the card
-worktree Dark Army made for it, the commits on its card branch (Phase 7) —
-nothing else: not a push, a merge, or anything the plan does not name. Ask
-separately.
+**Commit only a card closed to Done; never push.** Pressing Start on a card
+authorises the *work* in that card's plan and, once the card closes to Done,
+one commit of that work (Phase 7) — on its card branch, or by path on the
+checkout it ran in — nothing else: not a push, a merge, or anything the plan
+does not name. Ask separately.
 
 ## Phase 8: install and release (only when the user explicitly asks)
 
@@ -579,10 +582,10 @@ order, one at a time:
    k's work is pre-existing to card k+1's review), its own six-dispatch
    ledger, lane, panel and check file.
 2. Print that card's `## Work done` **first** — Dark Army records it as
-   that card's report when you move on — commit that card's work on the
-   batch's branch (Phase 7), then close as Phase 7b says:
+   that card's report when you move on — then close as Phase 7b says:
    `dark_army_needs_manual_check` where a check is left, **then**
-   `dark_army_close_card`, then `dark_army_next_card`. Never flag after the
+   `dark_army_close_card`, then commit that card's work on the batch's
+   branch (Phase 7), then `dark_army_next_card`. Never flag after the
    next call: it would land on the next card.
 3. A run that stops short (a spent budget answered `stop`, `hand back`, a
    missing role, an `ESCALATE` answered `stop`) prints its report with
