@@ -101,7 +101,7 @@ final class NotificationRoutingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let router = PhoneRouter(storageURL: url)
         router.open(try XCTUnwrap(URL(string: "bobphone://review?run=r-1")))
-        XCTAssertEqual(router.take(), .needs)
+        XCTAssertEqual(router.take(), .dashboard)
         XCTAssertNil(router.takeSection())
         router.open(try XCTUnwrap(URL(string: "bobphone://worktrees")))
         XCTAssertEqual(router.take(), .board)

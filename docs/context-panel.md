@@ -292,7 +292,7 @@ is refused as unknown). Acknowledge, Clear all and the phone's
 swipe-to-delete are gone; snooze stays absent. **Every entry draws the
 agent's own face** (`inboxFace(for:)`; never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
-`Inbox.items(now:)`; undated draws no clock. The phone's Needs you tab is
+`Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (pushed from its Dashboard tab) is
 the same list as **compact rows** (`InboxRow`; a card entry is undated),
 **Catch up across projects** sits on the Fleet tab
 (`docs/phone-contract.md`), and its session entries come from the live

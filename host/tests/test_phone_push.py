@@ -114,7 +114,7 @@ def test_a_tap_routes_through_the_router_never_past_the_lock():
     never navigate directly."""
     push = _read(PUSH)
     did_receive = push.split("didReceive")[1].split("\n    }")[0]
-    assert "PhoneRouter.shared.go(.needs)" in did_receive
+    assert "PhoneRouter.shared.go(.dashboard)" in did_receive
     router = _read(ROUTER)
     assert "func take()" in router
     app = _read(APP)

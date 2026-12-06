@@ -198,13 +198,13 @@ def test_the_fleet_keys_are_the_same_seven_strings_at_every_end():
 
 def test_the_phone_reads_nothing_off_the_payload():
     """`aps.sound` is the phone's whole part in this: no kind is parsed, the
-    foreground stays quiet and a tap still lands on Needs you."""
+    foreground stays quiet and a tap still lands on the Dashboard, Decide now at its top."""
     text = PUSH_SWIFT.read_text()
     assert "willPresent" in text
     present = text.split("willPresent")[1].split("\n    }")[0]
     assert "return []" in present
     receive = text.split("didReceive")[1].split("\n    }")[0]
-    assert "PhoneRouter.shared.go(.needs)" in receive
+    assert "PhoneRouter.shared.go(.dashboard)" in receive
     # The delegate parses no kind and names no sound of its own: `.sound` is
     # the authorization option list, and the file it plays is Apple's to pick.
     assert '"kind"' not in text
