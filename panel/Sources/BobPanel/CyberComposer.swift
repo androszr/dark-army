@@ -26,6 +26,7 @@ final class CyberNSTextView: NSTextView {
     /// The session's working folder (`Agent.cwd`): a dropped or pasted file
     /// inside it is named relative, by the terminal's rule.
     var dropFolder = ""
+    var dropScope: String?
 
     override func didChangeText() {
         super.didChangeText()
@@ -59,7 +60,8 @@ final class CyberNSTextView: NSTextView {
         let at = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
         window?.makeFirstResponder(self)
         Task { @MainActor in
-            let text = await CommDrop.text(from: pb, folder: self.dropFolder)
+            let text = await CommDrop.text(from: pb, folder: self.dropFolder,
+                                           scope: self.dropScope)
             guard !text.isEmpty else { return }
             self.insertPath(text, at: at)
         }
@@ -75,7 +77,8 @@ final class CyberNSTextView: NSTextView {
         }
         let at = selectedRange()
         Task { @MainActor in
-            let text = await CommDrop.text(from: pb, folder: self.dropFolder)
+            let text = await CommDrop.text(from: pb, folder: self.dropFolder,
+                                           scope: self.dropScope)
             guard !text.isEmpty else { return }
             self.insertPath(text, at: at.location, replacing: at.length)
         }
@@ -119,6 +122,9 @@ struct CyberTextFieldMac: NSViewRepresentable {
     var accessibilityLabel: String = "Message"
     /// The session's working folder, for drops and pastes (`CommDrop`).
     var dropFolder: String = ""
+    /// The chat a dropped picture's `[image-N]` token belongs to
+    /// (`CommImageRefs`); nil types the path itself.
+    var dropScope: String? = nil
     var onSubmit: () -> Void = {}
     /// Where the caret is, as a UTF-16 offset, on every selection change —
     /// so a drop beside the field can land there (`CommDrop.inserting`).
@@ -205,6 +211,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
         if tv.insertionPointColor != .clear { tv.insertionPointColor = .clear }
         if tv.accessibilityLabel() != accessibilityLabel { tv.setAccessibilityLabel(accessibilityLabel) }
         tv.dropFolder = dropFolder
+        tv.dropScope = dropScope
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
         tv.onChange = { [weak coordinator = context.coordinator] in coordinator?.edited() }
         tv.onFocus = { isFocused in

@@ -784,6 +784,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// How far along the run probably is (`run_estimate.py`); nil where
     /// the card is not running or too little similar work has finished.
     var runEstimate: RunEstimate.Estimate?
+    /// How far the running Review & merge probably is, against earlier
+    /// Review & merge runs (`review_merge_estimate`); nil unless reviewing
+    /// with enough history.
+    var reviewMergeEstimate: RunEstimate.Estimate?
     /// How the run is going — the daemon's own reading, drawn verbatim by
     /// `RunHealthLine`. **nil is no run**, `workRecord`'s rule: a card
     /// nobody has started sends no key and draws no line.
@@ -1055,6 +1059,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case workRecordFull = "work_record_full"
         case runFigures = "run_figures"
         case runEstimate = "run_estimate"
+        case reviewMergeEstimate = "review_merge_estimate"
         case runHealth = "run_health"
         case batch
         case batchRank = "batch_rank"
@@ -1200,6 +1205,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         workRecordFull = c.maybe(.workRecordFull)
         runFigures = c.maybe(.runFigures)
         runEstimate = c.maybe(.runEstimate)
+        reviewMergeEstimate = c.maybe(.reviewMergeEstimate)
         runHealth = c.maybe(.runHealth)
         // `maybe`, never `decode`: absent is no batch, and a malformed value
         // (`"batch": 3`) is nil rather than a thrown frame.

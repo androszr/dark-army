@@ -181,23 +181,27 @@ enum CommDrop {
 
     /// The paths for whatever the pasteboard holds, `""` for nothing usable.
     /// `folder` is the session's working folder (`Agent.cwd`).
+    /// With `scope` (the chat's session id), each picture reads as its
+    /// `[image-N]` token (`CommImageRefs`), its path given back on send.
     @MainActor
-    static func text(from pb: NSPasteboard, folder: String = "") async -> String {
+    static func text(from pb: NSPasteboard, folder: String = "",
+                     scope: String? = nil) async -> String {
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL],
            !urls.isEmpty {
-            return await paths(for: urls, folder: folder)
+            return await paths(for: urls, folder: folder, scope: scope)
         }
         if let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
            let url = writeImage(data) {
-            return await paths(for: [url], folder: folder)
+            return await paths(for: [url], folder: folder, scope: scope)
         }
         return ""
     }
 
     /// The paths for a SwiftUI drop's providers.
     @MainActor
-    static func text(from providers: [NSItemProvider], folder: String = "") async -> String {
+    static func text(from providers: [NSItemProvider], folder: String = "",
+                     scope: String? = nil) async -> String {
         var urls: [URL] = []
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
@@ -207,12 +211,15 @@ enum CommDrop {
                 urls.append(url)
             }
         }
-        return urls.isEmpty ? "" : await paths(for: urls, folder: folder)
+        return urls.isEmpty ? "" : await paths(for: urls, folder: folder, scope: scope)
     }
 
     /// Copy the pictures into the attachments folder, name every other file
-    /// by the terminal's rule against `folder`, then escape as it does.
-    static func paths(for urls: [URL], root: URL? = nil, folder: String = "") async -> String {
+    /// by the terminal's rule against `folder`, then escape as it does. With
+    /// `scope`, a copied picture is its `[image-N]` token instead of its path.
+    @MainActor
+    static func paths(for urls: [URL], root: URL? = nil, folder: String = "",
+                      scope: String? = nil) async -> String {
         let copyable = urls.filter {
             pictureExtensions.contains($0.pathExtension.lowercased())
         }
@@ -233,7 +240,11 @@ enum CommDrop {
         }
         let home = NSHomeDirectory()
         return urls.map { url -> String in
-            if let copy = stored[url] { return TerminalDrop.escaped(copy) }
+            if let copy = stored[url] {
+                let typed = TerminalDrop.escaped(copy)
+                guard let scope else { return typed }
+                return CommImageRefs.token(for: typed, scope: scope)
+            }
             let typed = TerminalDrop.typedPaths(
                 [url.path], home: home,
                 inProject: { TerminalDrop.inProject($0, home: home) },

@@ -101,6 +101,36 @@ enum CardMerge {
         return armed ? "Review and merge into main?" : "Review & merge"
     }
 
+    /// A running press's dim words: `Queued · 2nd in line` while it waits
+    /// its turn behind another card of the project (`review_merge_place`
+    /// above 0), `Reviewing…` once its own helper has the turn. Without it a
+    /// second card pressed at once read as running when it was only queued.
+    static func reviewMergeRunningLabel(place: Int) -> String {
+        guard place > 0 else { return reviewMergeLabel(running: true, armed: false) }
+        let tens = place % 100
+        let suffix: String
+        if (11...13).contains(tens) {
+            suffix = "th"
+        } else {
+            switch place % 10 {
+            case 1: suffix = "st"
+            case 2: suffix = "nd"
+            case 3: suffix = "rd"
+            default: suffix = "th"
+            }
+        }
+        return "Queued · \(place)\(suffix) in line"
+    }
+
+    /// The running words with the review's time-left guess after them
+    /// (`RunEstimate.timeLeft` of `review_merge_estimate`): `Reviewing… ·
+    /// ~6 min left`. A queued press, or no guess, keeps the plain words.
+    static func reviewMergeRunningLabel(place: Int, timeLeft: String?) -> String {
+        let base = reviewMergeRunningLabel(place: place)
+        guard place <= 0, let timeLeft, !timeLeft.isEmpty else { return base }
+        return base + " · " + timeLeft
+    }
+
     /// The Merge button's words: inert `Merging…` while the daemon works,
     /// the confirming question once armed.
     static func mergeLabel(mergeState: String, armed: Bool) -> String {
