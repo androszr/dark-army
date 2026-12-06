@@ -14,13 +14,48 @@ enum MissionTabRules {
     static let closeVerb = "Close terminal"
 
     /// The name a person gave the tab on the Mac (right-click Rename) when
-    /// there is one; else `main`, then `#2`, `#3`… in the order the Mac
-    /// lists them. `mainName` is the section's `main_name`.
-    static func label(_ id: String, tabs: [MissionTab], mainName: String = "") -> String {
-        if id.isEmpty { return mainName.isEmpty ? mainLabel : mainName }
+    /// there is one; else what its session is on, in the few words of the
+    /// session's own title (`topic`); else `main`, then `#2`, `#3`… in the
+    /// order the Mac lists them. `mainName` is the section's `main_name`;
+    /// `titles` maps a tab id (`""` for main) to its session row's name.
+    static func label(_ id: String, tabs: [MissionTab], mainName: String = "",
+                      titles: [String: String] = [:]) -> String {
+        let topic = Self.topic(titles[id] ?? "")
+        if id.isEmpty {
+            if !mainName.isEmpty { return mainName }
+            return topic.isEmpty ? mainLabel : topic
+        }
         guard let at = tabs.firstIndex(where: { $0.id == id }) else { return "#?" }
         let name = tabs[at].name
-        return name.isEmpty ? "#\(at + 2)" : name
+        if !name.isEmpty { return name }
+        return topic.isEmpty ? "#\(at + 2)" : topic
+    }
+
+    /// What a Mission Control session is on, from its title: the `[MC]:`
+    /// prefix the title hook adds taken off, and `""` for the placeholder
+    /// titles a session wears before its first request ("Mission Control",
+    /// "Mission Control - Ready").
+    static func topic(_ title: String) -> String {
+        var text = title.trimmingCharacters(in: .whitespaces)
+        for prefix in ["[MC]:", "[MC]"] where text.hasPrefix(prefix) {
+            text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+            break
+        }
+        let placeholders = ["Mission Control", "Mission Control - Ready",
+                            "Mission Control \u{2014} Ready"]
+        return placeholders.contains(text) ? "" : text
+    }
+
+    /// `label`'s `titles`: each tab id (`""` for main) to the name on its
+    /// session's row, looked up by `row` (the snapshot's own lookup).
+    static func titles(mainSession: String, tabs: [MissionTab],
+                       row: (String) -> String?) -> [String: String] {
+        var out: [String: String] = [:]
+        if !mainSession.isEmpty, let name = row(mainSession) { out[""] = name }
+        for tab in tabs where !tab.sessionId.isEmpty {
+            if let name = row(tab.sessionId) { out[tab.id] = name }
+        }
+        return out
     }
 
     /// The numbered default alone, whatever the tab is named — what Rename

@@ -276,7 +276,16 @@ struct MissionTerminalColumn: View {
         if let pending = pendingNames[id] {
             return pending.isEmpty ? MissionTabRules.defaultLabel(id, tabs: mission.tabs) : pending
         }
-        return MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName)
+        return MissionTabRules.label(id, tabs: mission.tabs, mainName: mission.mainName,
+                                     titles: sessionTitles)
+    }
+
+    /// Each tab's session title, so an unnamed tab says what it is on.
+    private var sessionTitles: [String: String] {
+        let snapshot = client.snapshot
+        return MissionTabRules.titles(mainSession: mission.sessionId, tabs: mission.tabs) {
+            snapshot.agents.row(session: $0)?.0.name
+        }
     }
 
     private func startRename(_ id: String) {

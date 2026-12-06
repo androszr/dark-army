@@ -17,6 +17,29 @@ final class MissionTabNamesTests: XCTestCase {
         XCTAssertEqual(MissionTabRules.defaultLabel("t1", tabs: tabs), "#2")
     }
 
+    /// An unnamed tab says what its session is on, from the session's own
+    /// title; a person's name still wins, and a placeholder title keeps the
+    /// numbered label.
+    func testUnnamedTabsTakeTheirSessionsTopic() {
+        let titles = MissionTabRules.titles(mainSession: "m", tabs: tabs) { id in
+            ["m": "[MC]: Button padding fix", "s1": "[MC]: Audit",
+             "s2": "Mission Control - Ready"][id]
+        }
+        XCTAssertEqual(titles, ["": "[MC]: Button padding fix", "t1": "[MC]: Audit",
+                                "t2": "Mission Control - Ready"])
+        XCTAssertEqual(MissionTabRules.label("", tabs: tabs, titles: titles),
+                       "Button padding fix")
+        XCTAssertEqual(MissionTabRules.label("", tabs: tabs, mainName: "chief",
+                                             titles: titles), "chief")
+        XCTAssertEqual(MissionTabRules.label("t1", tabs: tabs, titles: titles), "review")
+        XCTAssertEqual(MissionTabRules.label("t2", tabs: tabs, titles: titles), "#3")
+        let plain = [MissionTab(id: "t3", sessionId: "s3", alive: true)]
+        XCTAssertEqual(MissionTabRules.label("t3", tabs: plain,
+                                             titles: ["t3": "Dashboard plan"]),
+                       "Dashboard plan")
+        XCTAssertEqual(MissionTabRules.topic("[MC] Mission Control"), "")
+    }
+
     func testTheSnapshotCarriesTheNames() throws {
         let section = try JSONDecoder().decode(MissionSection.self, from: Data(#"""
             {"available": true, "main_name": "chief",
