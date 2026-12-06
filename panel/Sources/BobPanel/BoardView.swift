@@ -558,6 +558,15 @@ struct BoardView: View {
                                         reveal(card)
                                     }
                                 })
+                // The Live group under Deploy (docs/deploy.md, *Live*): the
+                // road's last stage — deployed cards for a week, or until
+                // Clear. A row opens the card.
+                LiveGroupView(client: client, feed: feed, state: state,
+                              onCard: { id in
+                                  if let card = board.cards.first(where: { $0.id == id }) {
+                                      state.openEditor(card, client: client)
+                                  }
+                              })
             }
             // A scrolled lazy stack retains offscreen section heights when
             // their bodies disappear. Recreate its layout on effective fold
@@ -669,7 +678,7 @@ struct BoardView: View {
         // `BoardVisible.headingCount`: the row's visible cards, and the
         // store-wide Done count only while nothing narrows the board.
         let counted = visible.headingCount(
-            column, storeDone: doneCount,
+            column, storeDone: board.doneShownCount,
             archiveReady: doneArchive.state == .ready)
         let displayedCount = counted.map(String.init) ?? "…"
         // The heading and the tiles are one row to the eye, so either

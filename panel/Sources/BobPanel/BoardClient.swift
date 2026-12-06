@@ -309,6 +309,11 @@ extension DaemonClient {
         return await post(body)
     }
 
+    /// The Live group's Clear: retire every card it shows (loopback only).
+    func clearLive() async -> ActionResult {
+        await post(["action": "live_clear"])
+    }
+
     /// Dispatch a *planning* session onto a Prep card — the Refine button.
     /// The daemon guards it exactly as a dispatch (same preference, same
     /// bounds), and the card does not move: `refine_state` is what changes.

@@ -2554,6 +2554,9 @@ class ApiServer:
     #: The Deploy group's REVIEW & MERGE on a branch no card owns (a review
     #: run in merge mode). Loopback only: on neither phone tuple.
     BRANCH_MERGE_ACTIONS = ("branch_merge_start",)
+    #: The Live group's Clear (docs/deploy.md, *Live*): retires every card
+    #: shown. Loopback only: on neither phone tuple.
+    LIVE_ACTIONS = ("live_clear",)
     #: The review steps that rebuild or replace the installed app: refused
     #: on every door but home, because the person chose the Rebuild & restart
     #: press, not a review run ticking it.
@@ -2572,7 +2575,8 @@ class ApiServer:
         action = payload.get("action")
         if action not in self.REVIEW_ACTIONS \
                 and action not in self.DEPLOY_ACTIONS \
-                and action not in self.BRANCH_MERGE_ACTIONS:
+                and action not in self.BRANCH_MERGE_ACTIONS \
+                and action not in self.LIVE_ACTIONS:
             return None
         return str(action), payload
 
@@ -2635,6 +2639,10 @@ class ApiServer:
             ok, detail = await self._daemon.start_branch_merge(
                 str(payload.get("root") or ""),
                 str(payload.get("branch") or ""))
+        elif action == "live_clear":
+            if not hasattr(self._daemon, "clear_live"):
+                return 404, "application/json", b'{"error":"not found"}'
+            ok, detail = await self._daemon.clear_live()
         elif action == "deploy_all":
             if not hasattr(self._daemon, "deploy_all"):
                 return 404, "application/json", b'{"error":"not found"}'

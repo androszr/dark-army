@@ -1010,6 +1010,12 @@ class BoardVerbsMixin:
             # nothing is computed here and no URL carries a credential.
             "deploy": self.deploy_snapshot()
             if hasattr(self, "deploy_snapshot") else {},
+            # The Live group (docs/deploy.md, *Live*): cards whose merge is
+            # on the remote, for seven days or until Clear, and which of
+            # this snapshot's cards the clients leave off Done's rows.
+            "live": self.live_snapshot(
+                [c.get("id") for c in cards if isinstance(c, dict)])
+            if hasattr(self, "live_snapshot") else {},
         }
 
     def _pipeline_writable(self) -> dict:

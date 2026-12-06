@@ -150,6 +150,48 @@ lasting one is kept (`_deploy_refusals`) and shown as that row's reason until
 the project is next started. One away press therefore reaches several
 projects, each through the same start verb and its guards.
 
+## Live (`live_cards.py`)
+
+Built 6 Dec 2026 at the person's word (no plan file). **Live** is the road's
+last stage, drawn under Deploy on the Mac's board: a merged Done card whose
+merge reached the remote lands here, stays `LIVE_SECONDS` (7 days) and then
+drops out on its own. **Clear all** (armed, then confirmed) retires every card
+shown at once. Nothing is deleted: the card stays in the Done column of
+`board.db`, in the archive like any old Done card.
+
+**The record.** `paths.LIVE_CARDS_PATH` (`live-cards.json`, private ring):
+`{cards: {id: {at, title, project, cleared}}}`, tolerant on read, pruned at
+`KEEP_SECONDS` (60 days) and `MAX_RECORDS` (500). A card is recorded once;
+its first moment stands, and a cleared or expired card is never re-added.
+
+**Detection.** `_live_note`, on the executor inside `_reconcile_deploy`, over
+the readings this pass took afresh. Only a trustworthy reading judges: a
+remote with a tracking ref, the trunk checked out (`main`/`master` when the
+trunk is unknown) and `more == 0`. Its candidates are
+`BoardStore.merged_done_since` (Done, `merge_state == "merged"`, finished
+within `CANDIDATE_SECONDS`, 7 days) of the reading's project (label or root);
+a candidate is deployed when it is not in the reading's unpushed `cards` and
+was last written **before** the reading began (a merge recorded after the git
+read could be absent from it for that reason alone). So a push by Deploy, by
+hand or by anybody else is noticed the same way, and the first pass after
+this build moves every recent merged card already on the remote.
+
+**The wire.** `board.live`: `{available, days, cards [{id, title, project,
+deployed_at}], off_done, done_recorded}`. `off_done` is the snapshot's own
+cards that are recorded at all (shown or retired), which the Mac leaves off
+Done's rows (`BoardVisible.compute`); `done_recorded` is how many cards in
+the whole Done column are recorded (`done_count_among`), which the Done
+heading (`Board.doneShownCount`) and the dashboard pipeline take off Done's
+count. `counts.done` itself is unchanged: it is Clear Done's confirmed scope.
+`live_clear {}` on `/api/action` (`ApiServer.LIVE_ACTIONS`, loopback only, on
+neither phone tuple) calls `clear_live`.
+
+**The dashboard.** The pipeline reads Prep → Backlog → In progress → Done →
+Deploy (the unpushed cards in `board.deploy`) → Live (`board.live.cards`).
+
+**Not yet.** The phone decodes neither key: its Done rows still list a
+deployed card and it draws no Live group.
+
 ## Branches not merged (`branch_merges.py`)
 
 Built 6 Dec 2026 at the person's word (no plan file). Each project's reading

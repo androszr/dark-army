@@ -29,6 +29,8 @@ from . import branch_merges
 from . import deploys
 from . import dispatch
 from . import enrollment
+from . import live_cards
+from . import paths
 from . import review_run
 from . import work_record
 
@@ -351,11 +353,15 @@ class DeployVerbsMixin:
         picked = stale if full else stale[:MAX_REFRESH_PER_PASS]
         left = {root for _at, root in stale[len(picked):] if _at < 0}
         checkout = getattr(self, "_git_checkout", None)
+        fresh = []
         for _at, root in picked:
             if checkout is not None and not checkout(root):
                 cache[root] = (now, None)
             else:
-                cache[root] = (now, self._deploy_reading_sync(root))
+                read_at = time.time()
+                reading = self._deploy_reading_sync(root)
+                cache[root] = (now, reading)
+                fresh.append((read_at, reading))
             seen_runs[root] = self._deploy_run_key(runs.get(root),
                                                    merge_runs.get(root))
         if left:
@@ -416,10 +422,110 @@ class DeployVerbsMixin:
             projects.append(entry)
         projects = projects[:deploys.MAX_PROJECTS]
         section = {"available": True, "projects": projects}
+        live_changed = self._live_note(fresh)
         with lock:
             changed = section != getattr(self, "_deploy_section", None)
             self._deploy_section = section
-        return changed
+        return changed or live_changed
+
+    # --- the Live group (live_cards.py) ----------------------------------------
+
+    def _live_state(self) -> dict:
+        state = getattr(self, "_live_cards", None)
+        if not isinstance(state, dict):
+            state = live_cards.load(paths.LIVE_CARDS_PATH)
+            self._live_cards = state
+        return state
+
+    def _live_note(self, fresh) -> bool:
+        """Record as deployed every recent merged Done card a fresh reading
+        proves is on the remote. **Executor only**; never raises. Only a
+        trustworthy reading judges: a tracked remote, the trunk checked out
+        and the whole unpushed list read (`more == 0`)."""
+        store = getattr(self, "_board", None)
+        if store is None or not fresh:
+            return False
+        try:
+            now = time.time()
+            found = []
+            candidates = None
+            for read_at, reading in fresh:
+                if not isinstance(reading, dict):
+                    continue
+                branch = str(reading.get("branch") or "")
+                trunk = str(reading.get("trunk") or "")
+                if not (branch and reading.get("remote")
+                        and reading.get("tracked")
+                        and int(reading.get("more") or 0) == 0):
+                    continue
+                if (trunk and branch != trunk) or \
+                        (not trunk and branch not in ("main", "master")):
+                    continue
+                if candidates is None:
+                    candidates = store.merged_done_since(
+                        now - live_cards.CANDIDATE_SECONDS)
+                label = str(reading.get("project") or "")
+                root = dispatch.normalise_root(str(reading.get("root") or ""))
+                mine = [c for c in candidates
+                        if str(c.get("project") or "") == label
+                        or dispatch.normalise_root(
+                            str(c.get("project") or "")) == root]
+                unpushed = [c.get("id") for c in reading.get("cards") or ()]
+                found.extend(live_cards.deployed_candidates(
+                    mine, unpushed, read_at))
+            if not found:
+                return False
+            lock = self._deploy_lock_get()
+            with lock:
+                state, changed = live_cards.mark(self._live_state(), found, now)
+                if not changed:
+                    return False
+                state = live_cards.prune(state, now)
+                self._live_cards = state
+            paths.atomic_write_json(paths.LIVE_CARDS_PATH, state)
+            return True
+        except Exception:
+            logger.warning("live cards note failed", exc_info=True)
+            return False
+
+    def live_snapshot(self, board_ids=()) -> dict:
+        """The board snapshot's `live` key (`live_cards.section`)."""
+        try:
+            state = self._live_state()
+            done_recorded = 0
+            store = getattr(self, "_board", None)
+            ids = list((state.get("cards") or {}).keys())
+            if store is not None and ids:
+                done_recorded = store.done_count_among(ids)
+            return live_cards.section(state, time.time(), board_ids,
+                                      done_recorded)
+        except Exception:
+            logger.warning("live snapshot failed", exc_info=True)
+            return {"available": True, "days": 7, "cards": [], "off_done": [],
+                    "done_recorded": 0}
+
+    async def clear_live(self) -> tuple:
+        """Clear: retire every card the Live group shows. `(ok, detail)`."""
+        loop = asyncio.get_running_loop()
+
+        def work():
+            lock = self._deploy_lock_get()
+            with lock:
+                state, n = live_cards.clear(self._live_state(), time.time())
+                if not n:
+                    return 0
+                paths.atomic_write_json(paths.LIVE_CARDS_PATH, state)
+                self._live_cards = state
+                return n
+        try:
+            n = await loop.run_in_executor(None, work)
+        except Exception:
+            logger.warning("live clear failed", exc_info=True)
+            return False, "Dark Army could not save that change"
+        if not n:
+            return False, live_cards.NOTHING_TO_CLEAR
+        await self._publish_board()
+        return True, live_cards.CLEARED_NOTE.format(n=n)
 
     @staticmethod
     def _deploy_run_key(run, mrun) -> Optional[tuple]:
