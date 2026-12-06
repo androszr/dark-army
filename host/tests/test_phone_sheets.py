@@ -255,10 +255,12 @@ def test_an_in_progress_card_leads_with_the_band():
     pinned sections; the order reads the column through the table's own rule."""
     src = _code((PHONE / "CardDetailView.swift").read_text())
     body = _block(src, "var body: some View {")
-    assert body.index("if !statusFirst {") < body.index("ForEach(CardSections.order")
-    loop = _block(body, "ForEach(CardSections.order(for: stage), id: \\.self) { s in")
-    assert loop.index("if s == .status, showsDoneClose {") < loop.index(
-        "if s == .dependencies, statusFirst {")
+    assert body.index("if !statusFirst {") < body.index("statusPanel")
+    assert body.index("statusPanel") < body.index("if statusFirst {")
+    assert body.index("if statusFirst {") < body.index("tabBar")
+    panel = _block(src, "private var statusPanel: some View {")
+    assert "ForEach(CardSections.aboveTabs, id: \\.self) { s in" in panel
+    assert "if s == .status, showsDoneClose {" in panel
     assert body.count("identityLead") == 2
     lead = _block(src, "private var identityLead: some View {")
     for needle in ("sheetFace", "card.title", "fullSummary", "metaLine",

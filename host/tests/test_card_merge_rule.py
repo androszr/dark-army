@@ -231,7 +231,7 @@ def test_the_changes_page_is_fetched_on_open_and_never_on_the_poll():
     assert view.count("client.fetchCardChanges(") == 1
     assert "client.fetchCardChangeDiff(" in view
     key = _block(view, "private var changesFetchKey: String {")
-    assert "openedSections.contains(.changes)" in key and '"closed"' in key
+    assert "shownTab == .work" in key and '"closed"' in key
     client = _read(PHONE / "Client.swift")
     assert "func fetchCardChanges(" in client
     assert 'kind: "card_changes"' in client

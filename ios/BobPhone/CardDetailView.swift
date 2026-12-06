@@ -247,7 +247,7 @@ struct PhoneCardDetailView: View {
     /// open by default per stage and this holds only the presses on top of
     /// it, cleared on a card swap and on a stage change so every open starts
     /// back at the rule. Never cached, never sent.
-    @State private var openedSections: Set<CardSections.Section> = []
+    @State private var pickedTab: CardSections.Tab?
 
     /// The acting controls on this screen, one slot each.
     private enum Pressed {
@@ -447,6 +447,7 @@ struct PhoneCardDetailView: View {
 
     var body: some View {
         ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
             VStack(alignment: .leading, spacing: 14) {
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
@@ -455,31 +456,19 @@ struct PhoneCardDetailView: View {
                 }
                 // The lead first — the portrait and the card's name, its
                 // summary, the meta line and the assistant row — then where
-                // it stands and the one next action, then its sections in
-                // the order `CardSections` gives this stage: one MORE row
-                // with everything else behind it, Delete last. A card in In
-                // progress is answered from half height, so its lead sits
-                // under the pinned sections instead (`statusFirst`, the
-                // sheet table's own rule): the status and the message box
-                // are the first screen. The order follows the column, never
-                // the detent, so nothing reshuffles under a drag. The
-                // refusal lines stay under the list whatever the stage.
+                // it stands and the one next action (`CardSections.aboveTabs`),
+                // then the tab bar and the picked tab's sections in the order
+                // `CardSections` gives this stage. A card in In progress is
+                // answered from half height, so its lead sits under the
+                // status instead (`statusFirst`, the sheet table's own rule):
+                // the status and the message box are the first screen. The
+                // refusal lines stay over the tabs whatever the tab.
                 if !statusFirst {
                     identityLead
                 }
-                ForEach(CardSections.order(for: stage), id: \.self) { s in
-                    foldedSection(s)
-                    // Under the status and its run figures, above every
-                    // fold: the one press that ends a finished run.
-                    if s == .status, showsDoneClose {
-                        doneCloseButton
-                    }
-                    // After the last pinned section (WAITS ON, in every
-                    // order), above MORE: the lead of a card being
-                    // answered from half height.
-                    if s == .dependencies, statusFirst {
-                        identityLead
-                    }
+                statusPanel
+                if statusFirst {
+                    identityLead
                 }
                 if !note.isEmpty {
                     Text(note)
@@ -493,8 +482,15 @@ struct PhoneCardDetailView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            Section {
+                tabBody
+            } header: {
+                tabBar
+            }
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         // The one next action, in a 48pt bar pinned to the bottom of the
@@ -556,7 +552,7 @@ struct PhoneCardDetailView: View {
             pendingTool = nil
             pendingModel = nil
             pendingEffort = nil
-            openedSections = []
+            pickedTab = nil
             changes = nil
             changesFailed = false
             openChangeFile = nil
@@ -564,7 +560,7 @@ struct PhoneCardDetailView: View {
         }
         // A card that moves column while its screen is up starts back at the
         // rule for where it is now.
-        .onChange(of: stage) { _, _ in openedSections = [] }
+        .onChange(of: stage) { _, _ in pickedTab = nil }
         .task(id: seed.id) { await loadFull() }
         // The branch against the main line, read when CHANGES opens and
         // again only when a merge or a review moves the card — never from
@@ -657,32 +653,93 @@ struct PhoneCardDetailView: View {
         }
     }
 
-    /// The fold row and, when open, the section under it. A section the rule
-    /// opens — pinned or a lead for this stage — draws its body with no row:
-    /// a chevron is a promise that a press folds something, and
-    /// `CardSections.isOpen` keeps those open whatever is pressed. Everything
-    /// else is a labelled row behind the one MORE row (`CardSections.shown`);
-    /// MORE's own open state rides `openedSections` like any section's, so
-    /// the card-swap and stage-change resets cover it.
-    @ViewBuilder
-    private func foldedSection(_ s: CardSections.Section) -> some View {
-        if hasContent(s) {
-            if CardSections.isOpen(s, stage: stage, opened: []) {
-                section(s)
-            } else if CardSections.shown(s, stage: stage, opened: openedSections) {
-                let open = CardSections.isOpen(s, stage: stage, opened: openedSections)
-                PhoneCardFoldRow(label: CardSections.rowText(s, facts: foldFacts),
-                                 open: open) {
-                    if open {
-                        openedSections.remove(s)
-                    } else {
-                        openedSections.insert(s)
-                    }
-                }
-                if open, s != .more {
+    // MARK: - Tabs
+
+    /// The tabs with something to show on this card, from each section's
+    /// own presence gate — a tab is never a press that opens nothing.
+    private var availableTabs: Set<CardSections.Tab> {
+        Set(CardSections.Tab.allCases.filter { tab in
+            CardSections.sections(in: tab, stage: stage).contains { hasContent($0) }
+        })
+    }
+
+    /// The tab on screen: the pick while it has content, else the stage's
+    /// first tab that does.
+    private var shownTab: CardSections.Tab? {
+        CardSections.shownTab(picked: pickedTab, stage: stage, available: availableTabs)
+    }
+
+    /// Sections whose body already draws its own heading.
+    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .crew, .plan]
+
+    /// Where the card stands, DONE & CLOSE where a run has finished, and the
+    /// message box while it is worked — in one raised panel over the tabs.
+    private var statusPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(CardSections.aboveTabs, id: \.self) { s in
+                if hasContent(s) {
                     section(s)
                 }
+                if s == .status, showsDoneClose {
+                    doneCloseButton
+                }
             }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hair, lineWidth: 1))
+    }
+
+    /// The tab bar, a row of pills that scrolls sideways and pins to the
+    /// top of the screen once it reaches it.
+    private var tabBar: some View {
+        let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
+        let current = shownTab
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(tabs, id: \.self) { tab in
+                    PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
+                                 selected: tab == current) {
+                        pickedTab = tab
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.bg)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    /// The tab's sections, in the stage's order, each under its heading
+    /// where its body draws none and the tab holds more than one.
+    @ViewBuilder
+    private var tabBody: some View {
+        if let tab = shownTab {
+            let list = CardSections.sections(in: tab, stage: stage).filter { hasContent($0) }
+            VStack(alignment: .leading, spacing: 20) {
+                ForEach(list, id: \.self) { s in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if list.count > 1, !Self.selfTitled.contains(s) {
+                            Text(CardSections.rowText(s, facts: foldFacts))
+                                .font(Theme.Text.micro.mono())
+                                .tracking(0.8)
+                                .foregroundStyle(Theme.phosphor)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        section(s)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(tab)
         }
     }
 
@@ -1557,7 +1614,7 @@ struct PhoneCardDetailView: View {
     /// stale (a merge landing, a verdict arriving). `"closed"` while the row
     /// is shut, so nothing is read for a card nobody is looking at.
     private var changesFetchKey: String {
-        guard openedSections.contains(.changes), cardIsLive,
+        guard shownTab == .work, cardIsLive,
               board.cardChangesSupported else { return "closed" }
         return "\(card.id)-\(card.mergeState)-\(card.reviewVerdict)-\(card.reviewRunning)"
     }
@@ -2242,11 +2299,10 @@ struct PhoneCardDetailView: View {
         }
     }
 
-    /// Whether OTHER ACTIONS is open on screen — MORE pressed and the row
-    /// pressed — so an armed press made *there* is confirmed there.
+    /// Whether OTHER ACTIONS is on screen — its tab is the one shown — so
+    /// an armed press made *there* is confirmed there.
     private var otherVerbsOnScreen: Bool {
-        CardSections.shown(.otherVerbs, stage: stage, opened: openedSections)
-            && CardSections.isOpen(.otherVerbs, stage: stage, opened: openedSections)
+        shownTab == CardSections.tab(for: .otherVerbs)
     }
 
     /// An arm this card holds whose confirming button is not the band's
@@ -3314,36 +3370,29 @@ struct PhoneCardDetailView: View {
     }
 }
 
-/// One folded section's closed row at touch measure: a chevron, the label
-/// and, where the card already knows it, a count or a word
-/// (`CardSections.rowText`). The plan's `TECHNICAL DETAIL` idiom lifted to a
-/// type so every section draws it the same; a header for VoiceOver with the
-/// open state as its value.
-struct PhoneCardFoldRow: View {
+/// One tab of the card screen at touch measure: a pill, filled phosphor
+/// when it is the one on screen. Spoken as a selected or unselected tab.
+struct PhoneCardTab: View {
     let label: String
-    let open: Bool
-    let toggle: () -> Void
+    let selected: Bool
+    let pick: () -> Void
 
     var body: some View {
-        DecryptButton(action: toggle) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(Theme.Text.micro.mono())
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .accessibilityHidden(true)
-                Text(label)
-                    .font(Theme.Text.micro.mono())
-                    .tracking(0.8)
-            }
-            .foregroundStyle(Theme.phosphor)
-            .frame(minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+        DecryptButton(action: pick) {
+            Text(label)
+                .font(Theme.Text.meta.prose(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.bg : Theme.muted)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(selected ? Theme.phosphor : Theme.card))
+                .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.hair,
+                                                lineWidth: 1))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .accessibilityValue(open ? "shown" : "hidden")
-        .accessibilityHint(open ? "Hides this section" : "Shows this section")
-        .accessibilityAddTraits(.isHeader)
+        .accessibilityHint("Shows this tab")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
@@ -3658,6 +3707,83 @@ enum CardSections {
     static func rowText(_ s: Section, facts: Facts) -> String {
         let tail = summary(s, facts: facts)
         return tail.isEmpty ? s.rawValue : s.rawValue + " · " + tail
+    }
+
+    // MARK: Tabs
+
+    /// The card screen's tabs (6 Dec 2026), which replace the MORE row and
+    /// its chevrons on both screens. The sections in `aboveTabs` are drawn
+    /// over the tab bar on every tab; every other section lives in exactly
+    /// one tab, in the stage's own `order`. The raw value is the tab's label.
+    /// `pinned`, `leads`, `isOpen`, `shown` and `hidden` stay tabled for the
+    /// stage's emphasis; the screens draw through the tabs.
+    enum Tab: String, CaseIterable {
+        case overview = "Overview"
+        case work = "Work"
+        case plan = "Plan"
+        case messages = "Messages"
+        case edit = "Edit"
+    }
+
+    /// Over the tab bar on every tab: where the card stands, the box of the
+    /// one next action, and the queued line.
+    static let aboveTabs: [Section] = [.status, .verbs, .queue]
+
+    /// The one tab a section lives in; nil for the sections over the bar
+    /// and for MORE, which the tabs replace.
+    static func tab(for s: Section) -> Tab? {
+        switch s {
+        case .status, .verbs, .queue, .more: return nil
+        case .manualCheck, .closeSignature, .report, .objective,
+             .dependencies, .otherVerbs:
+            return .overview
+        case .workRecord, .changes, .run, .session, .collaboration, .timeline:
+            return .work
+        case .plan, .instructions, .crew, .documents, .attachments: return .plan
+        case .thread: return .messages
+        case .editor, .danger: return .edit
+        }
+    }
+
+    /// The tab bar's order at this stage: Overview first always, then what
+    /// the stage is about — the plan before a run, the work during and after.
+    /// Five tabs, no more: the timeline is part of Work, the edit form and
+    /// Delete share Edit.
+    static func tabs(for stage: Stage) -> [Tab] {
+        switch stage {
+        case .prep, .backlog:
+            return [.overview, .plan, .messages, .work, .edit]
+        case .running:
+            return [.overview, .work, .messages, .plan, .edit]
+        case .manualCheck, .ended, .done:
+            return [.overview, .work, .plan, .messages, .edit]
+        }
+    }
+
+    /// One tab's sections, in the stage's order.
+    static func sections(in tab: Tab, stage: Stage) -> [Section] {
+        order(for: stage).filter { self.tab(for: $0) == tab }
+    }
+
+    /// The tab on screen: the one picked while it still has something to
+    /// show, else the first tab in the stage's order that does. nil only
+    /// when no tab has anything.
+    static func shownTab(picked: Tab?, stage: Stage, available: Set<Tab>) -> Tab? {
+        if let picked, available.contains(picked) { return picked }
+        return tabs(for: stage).first { available.contains($0) }
+    }
+
+    /// The tab's label with a count where the card already knows one:
+    /// `"Messages · 3"`, `"Work · 4"`, or the bare label.
+    static func tabText(_ t: Tab, facts: Facts) -> String {
+        var tail = ""
+        switch t {
+        case .messages: tail = facts.messages > 0 ? "\(facts.messages)" : ""
+        case .work: tail = facts.filesTotal > 0 ? "\(facts.filesTotal)" : ""
+        case .plan: tail = facts.planMissing ? "missing" : (facts.planApproved ? "approved" : "")
+        default: tail = ""
+        }
+        return tail.isEmpty ? t.rawValue : t.rawValue + " · " + tail
     }
 }
 
