@@ -212,8 +212,9 @@ stated in full, with its reasons, in the subject document named.
   (`docs/session-state-contract.md`).
 - **Never commit, push, tag, install or release from an agent run** unless
   the person asked for exactly that; releases go through
-  `.claude/skills/releasing/SKILL.md`. The one exception: a run inside a
-  card worktree commits to its own card branch, and still never pushes,
+  `.claude/skills/releasing/SKILL.md`. The one exception: a card run whose
+  card closes to Done (a manual check left or not) commits its work once —
+  `-A` on its own card branch, by path on `main` — and still never pushes,
   merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
   unsaved edits on main also commits those edits on main, once, at the
   person's press. Never kill

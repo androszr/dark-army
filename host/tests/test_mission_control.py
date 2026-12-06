@@ -1434,9 +1434,14 @@ def test_direct_work_ends_on_the_next_step_choice():
     at = text.index("**After direct work, offer what comes next.**")
     block = text[at:text.index("## The shape of an answer")]
     order = [block.index(f"**{o}**") for o in (
-        "Finish off", "Rebuild & restart", "Commit & push this",
+        "Finish off", "Rebuild & restart", "Push this",
         "Commit & push everything")]
     assert order == sorted(order)
+    # The work is committed by path the moment it is done, unasked, and
+    # never pushed without the person's pick.
+    commit = text[text.index("**Direct work is committed when it is done.**"):at]
+    assert "stage only the files this work changed" in commit
+    assert "never `-A`" in commit and "Never push it" in commit
     assert "AskUserQuestion" in block and "header `Next`" in block
     assert "./build.sh --allow-untagged --install" in block
     assert "never the pty broker" in block
@@ -1447,7 +1452,7 @@ def test_direct_work_ends_on_the_next_step_choice():
     assert "ask `Next` again with the options not yet done" in block
     assert "back to the person as a manual step" in block
     # Both commit choices end on the rebuild and restart when one is due.
-    for option, nxt in (("Commit & push this", "Commit & push everything"),
+    for option, nxt in (("Push this", "Commit & push everything"),
                         ("Commit & push everything", "The pick is")):
         body = block[block.index(f"**{option}**"):block.index(nxt, block.index(f"**{option}**") + 2)]
         assert "rebuild and\n     restart exactly as in 2" in body or \
