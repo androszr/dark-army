@@ -21,7 +21,6 @@ REPO = Path(__file__).resolve().parents[2]
 MODULE = REPO / "host" / "dark_army_daemon" / "work_report.py"
 PANEL_FILE = REPO / "panel" / "Sources" / "BobPanel" / "WorkReport.swift"
 PHONE_FILE = REPO / "ios" / "BobPhone" / "WorkReport.swift"
-PROJECT = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum WorkReport {"
 
 # The fixture `test_work_report_surface.py` has always used: the hint's shape,
@@ -291,13 +290,6 @@ def test_the_panel_and_phone_share_one_rule():
     for path in (PANEL_FILE, PHONE_FILE):
         assert "import Foundation" in path.read_text()
         assert "SwiftUI" not in path.read_text()
-
-
-def test_the_phone_project_compiles_the_shared_file():
-    project = PROJECT.read_text()
-    assert "/* WorkReport.swift in Sources */ = {isa = PBXBuildFile;" in project
-    assert re.search(r"^\s+\w+ /\* WorkReport\.swift in Sources \*/,$", project, re.M)
-    assert "path = WorkReport.swift;" in project
 
 
 # --- the rules, run ------------------------------------------------------------

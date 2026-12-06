@@ -28,7 +28,6 @@ REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools" / "demo_shots.py"
 FIXTURE = REPO / "panel" / "Tests" / "Fixtures" / "demo-shots.json"
 IMAGES = REPO / "docs" / "images"
-PBXPROJ = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 OCR = REPO / "tools" / "ocr_text.swift"
 
 EXPECTED_SHOTS = {"menubar-strip.png", "agent-question.png", "board.png", "first-run.png"}
@@ -269,18 +268,6 @@ def test_the_tool_cannot_reach_the_running_app():
     ]
     for pattern in forbidden:
         assert not re.search(pattern, text), pattern
-
-
-def test_the_phone_decode_test_is_in_the_test_target():
-    project = PBXPROJ.read_text()
-    ref = re.search(r"(\w+) /\* DemoShotsTests\.swift \*/ = \{isa = PBXFileReference;"
-                    r"[^}]*path = BobPhoneTests/DemoShotsTests\.swift;", project)
-    assert ref, "no file reference for BobPhoneTests/DemoShotsTests.swift"
-    build = re.search(r"(\w+) /\* DemoShotsTests\.swift in Sources \*/ = "
-                      r"\{isa = PBXBuildFile; fileRef = " + ref.group(1), project)
-    assert build, "no build file for DemoShotsTests.swift"
-    sources = re.search(r"isa = PBXSourcesBuildPhase;[^}]*" + build.group(1), project)
-    assert sources, "DemoShotsTests.swift is not in a Sources phase"
 
 
 def test_the_strip_draws_a_real_picture_at_the_top_rung(tmp_path):

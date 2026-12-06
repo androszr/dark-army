@@ -17,12 +17,13 @@ from pathlib import Path
 
 import pytest
 
+from tests.xcode_project import member_problems
+
 REPO = Path(__file__).resolve().parents[2]
 PANEL_FILE = REPO / "panel" / "Sources" / "BobPanel" / "CommRules.swift"
 PHONE_FILE = REPO / "ios" / "BobPhone" / "CommRules.swift"
 COMM_VIEW = REPO / "ios" / "BobPhone" / "CommView.swift"
 APP = REPO / "ios" / "BobPhone" / "BobPhoneApp.swift"
-PROJECT = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum CommRules {"
 
 
@@ -56,19 +57,25 @@ def test_the_panel_and_phone_share_one_rule():
 
 
 def test_the_phone_project_compiles_both_new_files():
-    project = PROJECT.read_text()
-    assert "CommRules.swift in Sources" in project
-    assert "CommView.swift in Sources" in project
+    # Membership read from the project's records (`tests/xcode_project.py`),
+    # not its comment strings.
+    assert member_problems({
+        "BobPhone/CommRules.swift": frozenset({"BobPhone"}),
+        "BobPhone/CommView.swift": frozenset({"BobPhone"}),
+    }) == []
 
 
 def test_the_phone_project_compiles_the_three_new_files():
     """The pbxproj has no synchronised group: a file not listed four times
     (build file, reference, group child, Sources phase) parses under the
     floor and never ships."""
-    project = PROJECT.read_text()
-    for name in ("ProjectChoice.swift", "ProjectScreen.swift", "ProjectChoiceTests.swift"):
-        assert project.count(name) >= 4, name
-        assert f"{name} in Sources" in project, name
+    # Membership read from the project's records (`tests/xcode_project.py`),
+    # not its comment strings.
+    assert member_problems({
+        "BobPhone/ProjectChoice.swift": frozenset({"BobPhone"}),
+        "BobPhone/ProjectScreen.swift": frozenset({"BobPhone"}),
+        "BobPhoneTests/ProjectChoiceTests.swift": frozenset({"BobPhoneTests"}),
+    }) == []
 
 
 # --- the rules, run ------------------------------------------------------------

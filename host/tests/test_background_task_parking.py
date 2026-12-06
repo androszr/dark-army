@@ -17,6 +17,7 @@ task releases its session at the next card decision with no latch to expire.
 import asyncio
 import json
 import os
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -192,9 +193,25 @@ def test_a_fifo_at_that_name_cannot_hang_the_daemon(tmp_path):
     fifo = d / "bg1.output"
     os.mkfifo(fifo)
     tp = _transcript(tmp_path, _launch("bg1", str(fifo)), _stop())
-    started = time.monotonic()
-    assert background_watch.running_tasks(tp) == []
-    assert time.monotonic() - started < 2
+    done = threading.Event()
+    answer = []
+
+    def read():
+        answer.append(background_watch.running_tasks(tp))
+        done.set()
+
+    # On its own thread with an event, not a stopwatch: a read that blocks
+    # on the FIFO never returns, whatever the load.
+    threading.Thread(target=read, daemon=True).start()
+    finished = done.wait(30)
+    if not finished:
+        # Free the parked reader so the failure does not leak a thread.
+        try:
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass  # no reader waiting on it after all; nothing to free
+    assert finished, "reading the task list blocked on a FIFO"
+    assert answer == [[]]
 
 
 def test_a_missing_or_foreign_transcript_launches_nothing(tmp_path):

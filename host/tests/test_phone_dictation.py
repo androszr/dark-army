@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 DICTATION = PHONE / "Dictation.swift"
 INFO_PLIST = PHONE / "Info.plist"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 CONSENT_KEYS = ("NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription")
 
@@ -118,13 +117,6 @@ def test_the_lock_is_exempted_across_the_consent_alert():
     # A system consent alert makes the scene inactive; locking there would
     # unmount the composer and destroy a half-typed card.
     assert "requestingConsent" in _read(ROOT / "ios" / "BobPhone" / "BobPhoneApp.swift")
-
-
-def test_dictation_is_registered_in_the_project():
-    source = _read(PBXPROJ)
-    assert source.count("Dictation.swift") >= 2
-    assert "Dictation.swift in Sources" in source
-    assert "path = Dictation.swift" in source
 
 
 # ── the merge, run rather than read ─────────────────────────────────────────

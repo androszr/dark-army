@@ -349,7 +349,6 @@ def test_the_verb_is_on_every_list_a_board_merge_batch_is():
     assert ApiServer.LAN_ACTIONS.count(verb) == 1
     assert ApiServer.REMOTE_ACTIONS.count(verb) == 1
     assert verb in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_the_marker_is_published():

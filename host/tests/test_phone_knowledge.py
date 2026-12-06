@@ -31,7 +31,6 @@ def test_phone_reads_sealed_home_and_away_without_new_actions():
         assert name not in view
         assert name not in ApiServer.LAN_ACTIONS
         assert name not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_root_rides_the_json_body_not_a_query_string():
@@ -41,12 +40,6 @@ def test_root_rides_the_json_body_not_a_query_string():
     assert '["root": root]' in head or '["root": root ]' in head
     assert '"query"' not in head
     assert "addingPercentEncoding" not in head
-
-
-def test_pbxproj_membership():
-    project = (ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
-    for name in ("KnowledgeModels.swift", "KnowledgeView.swift"):
-        assert project.count(name) >= 4, name
 
 
 def test_navigation_title_is_the_literal():

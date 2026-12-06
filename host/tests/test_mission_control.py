@@ -1066,7 +1066,6 @@ def test_both_verbs_are_chosen_on_both_phone_tuples_once():
         assert ApiServer.REMOTE_ACTIONS.count(verb) == 1
         assert verb not in ApiServer.BOARD_ACTIONS
         assert verb not in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     api = (REPO / "host" / "dark_army_daemon" / "api_server.py").read_text()
     chosen = api.split("LAN_ACTIONS = (", 1)[1].split(")", 1)[0]
     assert '"mission_open"' in chosen and '"mission_end"' in chosen

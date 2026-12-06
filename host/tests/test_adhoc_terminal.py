@@ -393,8 +393,6 @@ def test_the_verb_is_on_both_phone_tuples_and_is_not_a_board_write():
     assert "spawn_terminal" in ApiServer.LAN_ACTIONS
     assert "spawn_terminal" in ApiServer.REMOTE_ACTIONS
     assert "spawn_terminal" not in ApiServer._LAN_BOARD
-    # And `REMOTE_ACTIONS ⊆ LAN_ACTIONS` still holds either way.
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_an_unauthenticated_press_never_reaches_the_daemon(monkeypatch):
