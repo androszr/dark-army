@@ -881,9 +881,24 @@ Pinned by `host/tests/test_phone_terminal.py` and
 
 ## The Menu tab gathers Usage, Scouting and Manual checks
 
-The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on Needs you and the Board tab, never on a Menu page (`test_phone_menu.py`).
+The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
-Five tabs (1 Dec 2026): Needs you, Fleet, Board, **Comm** (`CommView.swift`,
+**The Dashboard is the first tab** (6 Dec 2026, `DashboardView.swift`), in
+Needs you's place and wearing its badge: the panel's dashboard on a phone's
+width and the app's gateway — the live headline and last-change clock, the
+Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
+now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
+the live fleet (Mission Control left out, `FleetView.rows`), Mission Control's
+own sessions, the limits, the pipeline and a jump grid onto every tab, the
+Needs you list, New card, Catch up and every lit Menu section. It follows the
+shared project choice (`DashboardRules.inScope`) and says "N more waiting in
+other projects" rather than hide a waiting person. The **full Needs you list**
+is pushed on the Dashboard's own stack ("needs you ›", the needs-you tile);
+a buzz or `bobphone://needs` lands on the Dashboard, Decide now at its top.
+It decides nothing itself (`DashboardRules`, `DashboardRulesTests`) and the
+limits box opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`).
+
+Five tabs (1 Dec 2026; Dashboard first since 6 Dec): Dashboard, Fleet, Board, **Comm** (`CommView.swift`,
 below), **Menu** (`MenuView.swift`), a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
 restart, Terminals, Files — with no Comm, Usage or Design system tile (the

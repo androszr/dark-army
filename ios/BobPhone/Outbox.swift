@@ -597,7 +597,7 @@ final class OutboxStore: ObservableObject {
         pendingResumeTab = nil
         resumeTab = nil
         guard let d = draft, d.open, d.worthKeeping else { return }
-        let tab = PhoneTab(stored: d.tab) ?? .needs
+        let tab = PhoneTab(stored: d.tab) ?? .dashboard
         pendingResumeTab = tab
         resumeTab = tab
         resumeSignal &+= 1

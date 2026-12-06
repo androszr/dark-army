@@ -650,11 +650,11 @@ def test_the_picks_card_links_to_the_review():
     assert 'URLQueryItem(name: "run"' in summary
     assert "static func waiter(" in summary and 'kind == "picks"' in summary
     app = (ROOT / "ios" / "BobPhone" / "BobPhoneApp.swift").read_text()
-    assert '["review": .needs, "worktrees": .board]' in app
+    assert '"review": .dashboard' in app
     router = (ROOT / "ios" / "BobPhone" / "Router.swift").read_text()
     assert "openReview" not in router and "takeReviewRun" not in router
     push = (ROOT / "ios" / "BobPhone" / "Push.swift").read_text()
-    assert "LockScreenActions.opens(" in push and "PhoneRouter.shared.go(.needs)" in push
+    assert "LockScreenActions.opens(" in push and "PhoneRouter.shared.go(.dashboard)" in push
 
 
 def test_the_activity_views_render_only_and_clip_nothing():
