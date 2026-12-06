@@ -217,18 +217,20 @@ def test_stopbar_and_deletebar_are_drawn_over_the_same_gate():
         assert "AlarmOutline(variant: .danger" in block
         assert ".clickable(" in block
         assert ".accessibilityLabel(Verbs." in block
-    # The confirming press is never on the arming spot (UI audit B2): armed,
-    # the strip and Close terminal draw the question, then `[Cancel] [Verb]`
-    # on their own leading line; unarmed, the verb sits trailing after a
-    # Spacer. A double click on the trailing verb lands on nothing.
+    # The confirming press is never on the arming spot (UI audit B2), and the
+    # pair does not jump across the pane: armed, the strip and Close terminal
+    # keep the question's line, trailing `[Verb] [Cancel]` after a Spacer, so
+    # Cancel takes the arming spot and a double click lands on Cancel.
+    # Unarmed, the verb sits trailing after the same Spacer.
     for name in ("struct ArmedVerbStrip<Control: View>: View {",
                  "struct WrapUpBar: View {"):
         strip = _block(bars, name)
         armed_branch, unarmed_branch = strip.split("} else {", 1)
-        assert "VStack(alignment: .leading, spacing: 6)" in armed_branch, name
+        assert "HStack(alignment: .firstTextBaseline, spacing: 8)" in armed_branch, name
+        assert "VStack(alignment: .leading" not in armed_branch, name
         verb = "control()" if "control()" in armed_branch else "closeButton(armed: true"
-        assert armed_branch.index('Button("Cancel"') < armed_branch.index(verb), name
-        assert "Spacer(" not in armed_branch, name
+        assert armed_branch.index("Spacer(minLength: 8)") < armed_branch.index(verb), name
+        assert armed_branch.index(verb) < armed_branch.index('Button("Cancel"'), name
         assert "Spacer(minLength: 8)" in unarmed_branch, name
         assert '"Cancel"' not in unarmed_branch, name
     pane = _code(_block(_read(PROCESS_TABLE), "struct StdoutPane: View {"))
