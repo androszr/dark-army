@@ -50,9 +50,13 @@ def test_the_grid_holds_sections_in_order():
     assert '"Review"' not in menu and '"Worktrees"' not in menu
 
 
-def test_the_grid_is_four_columns_and_two_at_accessibility_sizes():
+def test_the_grid_is_two_columns_at_every_size():
+    # UI audit Q11: two across, so every tile name fits at the default size
+    # and wraps cleanly at an accessibility size.
     view = _read(MENU)
-    assert "dynamicTypeSize.isAccessibilitySize ? 2 : 4" in view
+    assert "dynamicTypeSize.isAccessibilitySize ? 2 : 4" not in view
+    cols = view.split("private var columns: [GridItem] {", 1)[1].split("\n    }\n", 1)[0]
+    assert "count: 2)" in cols
     assert "LazyVGrid(columns: columns" in view
 
 
@@ -75,15 +79,33 @@ def test_a_tile_pushes_onto_the_tab_stack_with_a_back_button():
 
 
 def test_the_unbuilt_sections_say_so():
+    # UI audit Q11: an unavailable tile is hidden, never dimmed — the grid
+    # draws only the sections this Mac lights. A link naming a hidden one
+    # still lands on the page that says what the Mac lacks.
     view = _read(MENU)
     assert "case .scouting, .checks, .plans, .history, .rebuild: return false" in view
     assert "MenuNotYet(" in view
-    assert '"Not built yet"' in view
+    assert "MenuSection.onGrid.filter(lit)" in view
+    assert "ForEach(visible) { section in" in view
+    assert '"Not built yet"' not in view
+    assert "lit ? Theme.phosphor : Theme.faint" not in view
+
+
+def test_design_system_lives_behind_profile():
+    # UI audit Q11: a reference page, not a daily tile.
+    menu = _read(MENU)
+    assert "allCases.filter { $0 != .usage && $0 != .designSystem }" in menu
+    profile = _read(PHONE / "ProfileView.swift")
+    assert "MenuSectionScreen(section: .designSystem, client: client" in profile
 
 
 def test_the_menu_tab_replaces_usage_and_comm():
     app = _read(APP)
-    assert 'Label("Menu", systemImage: "square.grid.3x3")' in app
+    # The tab bar's own icons say what each tab is: three lanes for the
+    # board, the plain hamburger for the menu (no two grids side by side).
+    assert 'Label("Menu", systemImage: "line.3.horizontal")' in app
+    assert 'Label("Board", systemImage: "rectangle.split.3x1")' in app
+    assert "square.grid.3x3" not in app
     assert 'PhoneTabRoot(path: "~/menu", tab: .menu' in app
     assert "MenuView(client: client, open: $menuOpen," in app
     assert "if let section = router.takeSection() { menuOpen = section }" in app

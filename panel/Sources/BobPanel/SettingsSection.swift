@@ -126,10 +126,14 @@ struct BrandBar: View {
     /// that disagreed with the section would flash red over a list that
     /// had not moved.
     let attention: Int
-    /// Whether the shortcut legend is open under the bar.
+    /// Whether the grouped shortcut sheet is open.
     var keysShown: Bool = false
     /// The **?** button's press; nil draws no button.
     var onKeys: (() -> Void)? = nil
+    /// Whether the fleet rail is hidden (⌥⌘0, `FleetRailLayout`).
+    var railHidden: Bool = false
+    /// The rail button's press; nil draws no button.
+    var onRail: (() -> Void)? = nil
     /// Whether the Terminals view is covering the board.
     var terminalsShown: Bool = false
     /// The **terminals** segment's press; nil draws no segment.
@@ -183,7 +187,7 @@ struct BrandBar: View {
             / PanelScale.factor(client.context.settings.panelScale)
     }
 
-    private var ruleColor: Color { needsYou ? .red : Theme.phosphor }
+    private var ruleColor: Color { needsYou ? Theme.needsYou : Theme.phosphor }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -195,16 +199,16 @@ struct BrandBar: View {
                 if shown == .board, snapshotBoard.available {
                     // On the board the path names the projects shown. It is
                     // read-only: the project is chosen on the rail.
+                    // Q7: the path alone, `~/board/<scope>` — the host and
+                    // the `$` were a shell costume the bar has no room for.
                     HStack(spacing: 0) {
-                        PromptLine(path: shown.path + "/", size: 12, closes: false)
+                        PromptLine(path: shown.path + "/", size: 12, closes: false,
+                                   host: false)
                             .layoutPriority(-1)
                         ProjectScopeLabel(client: client, board: board, size: 12)
-                        Text("$")
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.phosphor)
                     }
                 } else {
-                    PromptLine(path: shown.path, size: 12)
+                    PromptLine(path: shown.path, size: 12, closes: false, host: false)
                 }
                 statusTally
                 Spacer(minLength: 8)
@@ -213,19 +217,38 @@ struct BrandBar: View {
                     // VoiceOver: the bar is too busy for a faint sentence.
                     Text("can't start sessions")
                         .font(Theme.mono(10))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.danger)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .overlay(RoundedRectangle(cornerRadius: 3)
-                            .stroke(Color.red.opacity(0.6), lineWidth: 1))
+                            .stroke(Theme.danger.opacity(0.6), lineWidth: 1))
                         .accessibilityLabel("Dark Army is not allowed to start sessions")
                 }
                 if showsRebuild {
                     RebuildButton(client: client)
                 }
+                if let onRail {
+                    // The fleet rail's toggle, ⌥⌘0's twin: the rail's own
+                    // glyph, lit while the rail is drawn.
+                    Button(action: onRail) {
+                        Image(systemName: "sidebar.right")
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(railHidden ? Theme.dim : Theme.phosphor)
+                            .frame(width: SettingsButton.hit, height: SettingsButton.hit)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .quietHover()
+                    .clickable()
+                    .help(FleetRailLayout.tooltip(hidden: railHidden))
+                    .accessibilityLabel("Fleet rail")
+                    .accessibilityValue(railHidden ? "hidden" : "shown")
+                    .accessibilityHint(FleetRailLayout.tooltip(hidden: railHidden))
+                    .reportsKeyboardFocus()
+                }
                 if let onKeys {
-                    // The shortcut legend, one press away: the letter verbs
-                    // are otherwise told to nobody. A view, not a tooltip —
+                    // The shortcut sheet, one press away: the letter verbs
+                    // are otherwise told to nobody. A sheet, not a tooltip —
                     // `?` is the key that opens it and the glyph that says so.
                     Button("?", action: onKeys)
                         .buttonStyle(AlarmOutline(color: keysShown ? Theme.phosphor : Theme.dim,
@@ -236,7 +259,7 @@ struct BrandBar: View {
                         .accessibilityValue(keysShown ? "shown" : "hidden")
                 }
                 SettingsButton(client: client)
-                    .frame(width: 20, height: 18)
+                    .frame(width: SettingsButton.hit, height: SettingsButton.hit)
                     .fixedSize()
             }
             .padding(.leading, leadingInset)
@@ -259,7 +282,7 @@ struct BrandBar: View {
                 if index > 0 {
                     Text(" · ").foregroundStyle(Theme.faint)
                 }
-                Text(part.text).foregroundStyle(part.alarm ? Color.red : Theme.dim)
+                Text(part.text).foregroundStyle(part.alarm ? Theme.needsYou : Theme.dim)
             }
         }
         .font(Theme.mono(11))
@@ -309,7 +332,7 @@ struct BrandBar: View {
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 5)
-            .stroke(Theme.dim.opacity(0.55), lineWidth: 1))
+            .stroke(Theme.control, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 5))
         .fixedSize()
     }
@@ -331,10 +354,10 @@ struct BrandBar: View {
                         .background(Capsule().fill(Theme.dim.opacity(0.25)))
                 }
             }
-            .font(Theme.mono(10))
+            .font(Theme.mono(BrandBarRules.segmentType))
             .foregroundStyle(lit ? Theme.phosphor : Theme.dim)
-            .padding(.horizontal, 9)
-            .frame(height: 22)
+            .padding(.horizontal, 10)
+            .frame(height: BrandBarRules.segmentHeight)
             .background(lit ? Theme.phosphor.opacity(0.14) : Color.clear)
             .contentShape(Rectangle())
         }
@@ -410,8 +433,8 @@ struct RebuildButton: View {
 
     private var tint: Color {
         if rebuilding { return Theme.faint }
-        if failed { return .red }
-        if client.context.buildStale { return .orange }
+        if failed { return Theme.danger }
+        if client.context.buildStale { return Theme.attention }
         return Theme.dim
     }
 
@@ -439,14 +462,17 @@ struct RebuildButton: View {
 struct SettingsButton: View {
     @ObservedObject var client: DaemonClient
 
+    /// The press's square (Q7): 28×28, never the glyph's own 20×18.
+    static let hit: CGFloat = 28
+
     var body: some View {
         Button {
             NotificationCenter.default.post(name: .panelOpenSettings, object: nil)
         } label: {
             Image(systemName: "ellipsis.circle")
                 .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(client.context.buildStale ? Color.orange : Theme.dim)
-                .frame(width: 20, height: 18)
+                .foregroundStyle(client.context.buildStale ? Theme.attention : Theme.dim)
+                .frame(width: Self.hit, height: Self.hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -552,7 +578,7 @@ private struct UsageChip: View {
     /// because a 3pt bar is not where you put the news.
     private var tint: Color {
         guard let percent = bar.percent, !bar.stale else { return Theme.faint }
-        return percent >= 90 ? .red : percent >= 75 ? .orange : Theme.phosphor
+        return percent >= 90 ? Theme.danger : percent >= 75 ? Theme.attention : Theme.phosphor
     }
 
     private var critical: Bool {
@@ -591,7 +617,7 @@ private struct UsageChip: View {
 
             Text(resetLabel)
                 .font(.system(size: 9).monospacedDigit())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Theme.subtle)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }

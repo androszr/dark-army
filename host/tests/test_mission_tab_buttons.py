@@ -1,5 +1,5 @@
-"""The Comm column's tab verbs on the Mac: + sits on the right beside close,
-in close's outline, and neither may be pressed again while either is in
+"""The Comm column's tab verbs on the Mac: + sits on the right beside Close,
+in Close's outline, and neither may be pressed again while either is in
 flight — until the snapshot shows the tab arrived or left."""
 
 from pathlib import Path
@@ -17,7 +17,7 @@ def test_plus_sits_right_of_the_spacer_in_close_style():
     strip = _strip()
     spacer = strip.index("Spacer(minLength: 4)")
     plus = strip.index("MissionTabRules.addLabel")
-    close = strip.index('"close"')
+    close = strip.index('"Close"')
     assert spacer < plus < close, "+ is on the right, just before close"
     plus_block = strip[plus:close]
     assert "AlarmOutline(" in plus_block, "+ wears close's outline"
@@ -51,3 +51,45 @@ def test_mission_tabs_are_drawn_like_the_agents_terminal_tabs():
     body = RAIL.read_text()
     body = body[body.index("struct MissionTerminalColumn"):]
     assert '"# mission control · ' not in body
+
+
+def test_end_and_close_confirm_with_an_inline_pair_away_from_the_arming_spot():
+    """UI audit B2 (6 Dec 2026): End and an extra tab's Close cannot be
+    undone, so each arms on its press and the confirm is `[Cancel] [Verb]`
+    on its own leading line (`ArmedVerbStrip`, `StopBar`'s strip) — never a
+    second press on the same button ("Really end?", "close? yes"). The tab
+    verb reads "Close"."""
+    code = RAIL.read_text()
+    assert "Really end?" not in code and "close? yes" not in code
+    assert '"close"' not in code
+    strip = _strip()
+    assert 'Button(closing != nil ? "closing…" : "Close") { closeArmed = true }' in strip
+    assert "closeTab()" not in strip
+    confirm = code[code.index("private var closeConfirm: some View {"):
+                   code.index("private func closeTab()")]
+    assert "ArmedVerbStrip(prompt: MissionTabRules.closeQuestion, armed: true" in confirm
+    assert "cancel: { closeArmed = false }" in confirm
+    assert 'Button("Close") { closeTab() }' in confirm
+    assert "AlarmOutline(variant: .danger, size: 10)" in confirm
+    close = code[code.index("private func closeTab()"):]
+    assert "guard !busy, closeArmed, let extra else { return }" in close
+    body = code[code.index("struct MissionTerminalColumn"):]
+    assert body.index("tabStrip\n") < body.index("closeConfirm\n") < body.index(
+        "Rectangle().fill(Theme.hair).frame(height: 1)", body.index("closeConfirm\n"))
+    # End: the trailing button arms, the pair below confirms.
+    rail = code[code.index("struct CommRail: View"):code.index("struct MissionTerminalColumn")]
+    controls = rail[rail.index("private var controls: some View"):rail.index("private var endConfirm")]
+    assert "Button(CommRules.endVerb) { endArmed = true }" in controls
+    assert ".disabled(working || endArmed)" in controls
+    assert "end()" not in controls
+    confirm = rail[rail.index("private var endConfirm: some View {"):]
+    confirm = confirm[:confirm.index("\n    }\n")]
+    assert "ArmedVerbStrip(prompt: CommRules.endQuestion, armed: true" in confirm
+    assert "cancel: { endArmed = false }" in confirm
+    assert "Button(CommRules.endVerb) { end() }" in confirm
+    assert "AlarmOutline(variant: .danger, size: 10)" in confirm
+    assert rail.index("controls\n") < rail.index("endConfirm\n")
+    end = rail[rail.index("private func end() {"):]
+    assert "guard !working, endArmed else { return }" in end[:end.index("\n    }\n")]
+    bars = (RAIL.parent / "RowBars.swift").read_text()
+    assert "\nstruct ArmedVerbStrip<Control: View>: View {" in bars

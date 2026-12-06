@@ -221,8 +221,8 @@ def test_admits_refuses_a_second_root_and_accepts_the_same_one(rule_bin):
 
 def test_the_verb_and_the_armed_verb_carry_the_count(rule_bin):
     out = _run(rule_bin, {"selected": ["a", "b", "c"]})
-    assert out["VERB"] == "REFINE 3 TOGETHER"
-    assert out["ARMED"] == "Really refine 3?"
+    assert out["VERB"] == "Refine 3 together"
+    assert out["ARMED"] == "Refine 3 cards?"
     assert out["MINIMUM"] == "2"
     assert out["SCOPE"] == "batch:refine"
 
@@ -351,10 +351,15 @@ def test_select_is_drawn_only_where_the_mac_says_so():
     board = _read(BOARD)
     control = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var batchButton", 1)[0]
-    assert "board.refineBatchSupported" in control
-    assert 'PhoneRowSelection.offersSelect("prep", cards: all.visible(in: "prep")' in control
-    assert 'DecryptButton("SELECT")' in control
-    assert 'DecryptButton("CANCEL")' in control
+    # UI audit B6: Select… is the heading's `⋯`, gated by `offersSelect`;
+    # the row's control keeps Cancel alone.
+    offers = board.split("private func offersSelect(_ id: String", 1)[1].split("\n    }\n", 1)[0]
+    assert "board.refineBatchSupported" in offers
+    assert 'PhoneRowSelection.offersSelect("prep", cards: all.visible(in: "prep")' in offers
+    menu = board.split("private func rowMenu(for id: String", 1)[1].split("\n    }\n", 1)[0]
+    assert 'DecryptButton("Select…") { enterSelect(id) }' in menu
+    assert 'DecryptButton("SELECT")' not in board
+    assert 'DecryptButton("Cancel")' in control
     # The assistant row moved to the bar above the tab bar.
     assert "batchAssistantRow" not in control
     # Pruned against the whole row — a search or a project filter hides a
@@ -372,9 +377,9 @@ def test_cancel_stays_enabled_while_the_press_is_out_and_select_hides():
     board = _read(BOARD)
     control = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var batchButton", 1)[0]
-    select = control.split('DecryptButton("SELECT")', 1)[0]
-    assert "batchMark == nil" in select
-    cancel = control.split('DecryptButton("CANCEL")', 1)[1].split(
+    offers = board.split("private func offersSelect(_ id: String", 1)[1].split("\n    }\n", 1)[0]
+    assert "batchMark == nil" in offers
+    cancel = control.split('DecryptButton("Cancel")', 1)[1].split(
         ".accessibilityLabel(", 1)[0]
     assert ".disabled(" not in cancel
     assert '{ leaveSelectMode() }' in control

@@ -395,7 +395,7 @@ enum Markdown {
         // the monospaced face; this adds the ground.
         for run in attributed.runs
         where run.inlinePresentationIntent?.contains(.code) == true {
-            attributed[run.range].backgroundColor = Color.secondary.opacity(0.18)
+            attributed[run.range].backgroundColor = Theme.muted.opacity(0.18)
         }
         return attributed
     }
@@ -522,7 +522,7 @@ struct MarkdownText: View, Equatable {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(marker)
                     .font(face(base))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .monospacedDigit()
                 Text(Markdown.inline(block.text))
                     .font(face(base))
@@ -545,7 +545,7 @@ struct MarkdownText: View, Equatable {
                     .padding(6)
             }
             .background(RoundedRectangle(cornerRadius: 4)
-                .fill(Color.secondary.opacity(0.10)))
+                .fill(Theme.muted.opacity(0.10)))
         case .table:
             // A grid, not a scroll: a cell wraps rather than the row running
             // off the pane, which is the trade a table can make and a code
@@ -570,15 +570,15 @@ struct MarkdownText: View, Equatable {
             .padding(6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 4)
-                .fill(Color.secondary.opacity(0.10)))
+                .fill(Theme.muted.opacity(0.10)))
         case .quote:
             HStack(alignment: .top, spacing: 7) {
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(Color.secondary.opacity(0.45))
+                    .fill(Theme.muted.opacity(0.45))
                     .frame(width: 2)
                 Text(Markdown.inline(block.text))
                     .font(face(base))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .rule:

@@ -34,22 +34,16 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         }
     }
 
-    /// One line under the heading saying what putting a card here *means*. Kept
-    /// on screen rather than in a help sheet: the question this board could not
-    /// answer was "what is the difference between these two columns", and a
-    /// board that needs a manual to be read has already failed.
-    ///
-    /// Done's line used to promise that a person was the only thing that ever
-    /// put a card in this column, which stopped being true the day an assistant
-    /// could declare its own card finished. The promise the caption still has to
-    /// keep is the honest half: a card gets here because *somebody said so*, and
-    /// the card itself names who.
+    /// The one line under an **empty** row's heading (UI audit B6, 6 Dec
+    /// 2026): what fills the row, in the words of the button that does it.
+    /// An occupied row explains itself and draws no caption. The phone copies
+    /// these verbatim except In progress (`test_phone_theme_drift.py`).
     var caption: String {
         switch self {
-        case .prep: return "just written — refine it into a plan before anything starts"
-        case .backlog: return "planned, nobody working on it yet"
-        case .inProgress: return "drop here to start the assistant"
-        case .done: return "finished — an assistant's close waits at the top until you press Reviewed"
+        case .prep: return "Nothing to refine yet — new cards land here"
+        case .backlog: return "Nothing planned yet — a refined card lands here"
+        case .inProgress: return "Press Start, or drop a card here"
+        case .done: return "Nothing finished yet"
         }
     }
 

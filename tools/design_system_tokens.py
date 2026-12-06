@@ -16,23 +16,38 @@ OUTPUTS = (
 )
 WEB = ROOT / "design-system/workshop"
 COLORS = (
-    "canvas", "surface", "raised", "well", "text", "muted", "accent",
-    "accentInk", "line", "control", "attention", "danger",
+    "canvas", "surface", "raised", "well", "text", "muted", "subtle", "accent",
+    "accentInk", "line", "control", "attention", "danger", "needsYou",
+    "onNeedsYou",
 )
 NUMBERS = {
     "spacing": ("xs", "sm", "md", "lg", "xl", "xxl"),
     "radii": ("control", "card"),
-    "type": ("desktopBody", "phoneBody", "desktopMeta", "phoneMeta"),
+    # The six type roles, per platform: micro, meta, body, title, heading,
+    # display. `Theme.Text` exposes them; the phone scales them with
+    # Dynamic Type through `Theme.prose` / `Theme.mono`.
+    "type": (
+        "desktopMicro", "desktopMeta", "desktopBody",
+        "desktopTitle", "desktopHeading", "desktopDisplay",
+        "phoneMicro", "phoneMeta", "phoneBody",
+        "phoneTitle", "phoneHeading", "phoneDisplay",
+    ),
     "size": ("desktopControl", "phoneControl", "phoneTarget"),
 }
 TEXT_PAIRS = (
     ("text", "canvas"), ("text", "surface"), ("text", "raised"),
     ("muted", "canvas"), ("muted", "surface"), ("muted", "raised"),
+    ("subtle", "canvas"), ("subtle", "surface"), ("subtle", "raised"),
     ("accent", "canvas"), ("accent", "raised"),
     ("attention", "surface"), ("attention", "raised"),
     ("danger", "surface"), ("danger", "raised"),
-    ("accentInk", "accent"),
+    ("needsYou", "surface"), ("needsYou", "raised"),
+    ("accentInk", "accent"), ("onNeedsYou", "needsYou"),
 )
+#: The one alarm colour is louder than body text: 5:1 on the canvas it most
+#: often sits on, so a red dot or word never reads as a smudge.
+ALARM_PAIRS = (("needsYou", "canvas"),)
+ALARM_FLOOR = 5.0
 #: A divider is not text, but it must still read as a line: 2:1 on the two
 #: grounds a rule is drawn on, and the only edge an unfilled chip has.
 LINE_PAIRS = (("line", "canvas"), ("line", "surface"))
@@ -63,6 +78,9 @@ def validate(value: object) -> dict:
     for foreground, background in TEXT_PAIRS:
         if contrast(colors[foreground], colors[background]) < 4.5:
             raise ValueError(f"insufficient contrast: {foreground} on {background}")
+    for foreground, background in ALARM_PAIRS:
+        if contrast(colors[foreground], colors[background]) < ALARM_FLOOR:
+            raise ValueError(f"alarm too quiet: {foreground} on {background}")
     for foreground, background in LINE_PAIRS:
         if contrast(colors[foreground], colors[background]) < LINE_FLOOR:
             raise ValueError(f"divider too faint: {foreground} on {background}")

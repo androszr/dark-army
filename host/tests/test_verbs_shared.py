@@ -125,14 +125,20 @@ def test_each_surface_draws_the_shared_words():
                    "static let armedButton = Verbs.closeTerminal.armedLabel",
                    "static let button = Verbs.lowPriority.label",
                    "static let armedButton = Verbs.lowPriority.armedLabel",
-                   "Verbs.stop.armedLabel : Verbs.stop.label",
-                   "Verbs.delete.armedLabel : Verbs.delete.label"):
+                   # UI audit B2: armed, the strip asks the armed label and
+                   # the inline pair confirms with the plain verb.
+                   'Verbs.stop.armedLabel + " " + Self.armedPrompt',
+                   "Button(Verbs.stop.label)",
+                   'Verbs.delete.armedLabel + " " + Self.armedPrompt',
+                   "Button(Verbs.delete.label)"):
         assert needle in bars, needle
     detail = _code(_read(PHONE / "AgentDetailView.swift"))
-    for needle in ("Verbs.stop.armedLabel : Verbs.stop.label",
-                   "Verbs.delete.armedLabel : Verbs.delete.label",
-                   "Verbs.lowPriority.armedLabel", "Verbs.closeTerminal.armedLabel",
-                   "Verbs.hide.label"):
+    # UI audit B2: Stop, Delete and Close terminal are confirmed by the
+    # inline pair (`quietAsk`), whose question is the armed label.
+    for needle in ('Verbs.stop.armedLabel + " The agent ends at once."',
+                   'Verbs.delete.armedLabel + " The transcript is kept."',
+                   "question: Verbs.closeTerminal.armedLabel",
+                   "Verbs.lowPriority.armedLabel", "Verbs.hide.label"):
         assert needle in detail, needle
     needs = _code(_read(PHONE / "NeedsYouView.swift"))
     verbs = needs.split("enum InboxAgentVerb", 1)[1]

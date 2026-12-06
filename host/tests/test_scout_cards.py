@@ -920,7 +920,7 @@ def test_composer_hides_refine_for_a_scout_draft():
     assert footer.index('editor.draft.kind != "scout"') < footer.index(
         'Button("Add & Refine")')
     assert footer.index('editor.draft.kind != "scout"') < footer.index(
-        "editor.draft.startWhenPlanned.toggle()")
+        "isOn: $editor.draft.startWhenPlanned")
 
 
 # --- the phone composer -------------------------------------------------------

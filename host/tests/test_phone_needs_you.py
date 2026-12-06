@@ -199,23 +199,43 @@ def test_a_blocked_row_names_the_tool_and_what_it_wants_to_touch():
     assert "snapshot.permissions.filter" not in source
 
 
-def test_the_verdict_is_armed_on_the_row_and_aimed_by_request_id():
-    """A permission ask answers on its own row (14 Nov 2026): armed, then
-    confirmed on an id that names the request, and sent as the one write the
-    agent screen and the banner already send. The words and the arm identity
-    are one table shared with the agent screen. The verdict is never a swipe."""
+def test_the_verdict_is_held_on_the_row_and_aimed_by_request_id():
+    """A permission ask answers on its own row (14 Nov 2026), and since the
+    UI audit's one confirmation rule (B2, 6 Dec 2026) the press fires: it is
+    held five seconds client-side behind an Undo (`VerdictHold`, keyed by
+    request id, shared with Comm) and only then sent as the one write the
+    agent screen and the banner already send. The agent screen holds its
+    verdict on the same `VerdictHold` (no arm, no "Really allow?" second
+    press). The verdict is never a swipe."""
     source = _read(NEEDS)
     detail = _read(DETAIL)
     inbox = _read(PHONE / "Inbox.swift")
-    assert "arm.confirm(.permission, id:" in source
-    assert "arm.arm(.permission, id:" in source
+    assert "arm.confirm(.permission" not in source
+    assert "@ObservedObject private var verdicts = VerdictHold.shared" in source
     block = source.split("private func pressVerdict(", 1)[1].split("\n    }\n", 1)[0]
-    assert '"request_id": item.requestId' in block
+    assert '"request_id": requestId' in block
     assert "scope: scope(item)" in block
+    # The send sits inside the hold's closure; a press while the other half
+    # is held is that half's Undo, and never a second verdict.
+    assert block.index("verdicts.hold(requestId: requestId") < block.index(
+        "PhoneActions.permissionVerdict")
+    assert "if held != behavior { verdicts.undo(requestId: requestId) }" in block
+    hold = source.split("final class VerdictHold", 1)[1]
+    assert "PhoneUndo.seconds * 1_000_000_000" in hold
+    assert hold.index("Task.sleep(") < hold.index("due?()")
+    # Leaving the foreground sends what is held (the timer pauses there).
+    assert "func flush()" in hold
+    assert "VerdictHold.shared.flush()" in _read(PHONE / "BobPhoneApp.swift")
+    assert "guard self.held[requestId] == mine else { return }" in hold
+    assert "static let seconds: Double = 5" in source
+    assert "verdicts.keep(only: ids)" in source
+    button = source.split("private func verdictButton(", 1)[1].split("\n    }\n", 1)[0]
+    assert ".disabled(inPlay != nil || held == behavior)" in button
     assert "PhoneInboxVerdict.offered(item)" in source
-    assert "PhoneInboxVerdict.armId(" in source
-    assert "PhoneInboxVerdict.armId(" in detail
-    assert '"Really allow?"' in inbox
+    assert "VerdictHold.shared" in detail
+    assert "PhoneInboxVerdict.armId(" not in detail
+    assert '"Allowing…"' in inbox and '"Denying…"' in inbox
+    assert '"Really allow?"' not in inbox
     assert '"Really allow?"' not in source
     assert '"Really allow?"' not in detail
     mod = source.split("private struct InboxSwipeModifier", 1)[1].split("\n}\n", 1)[0]
@@ -253,14 +273,14 @@ def test_cards_read_the_published_flag_and_keep_the_empty_state_honest():
 
 def test_the_list_moves_no_card_and_arms_only_the_permission_verdict():
     """Mark done and Send back are the card screen's (20 Sep 2026): the
-    list names neither board verb and scopes no card confirmation. Its one
-    arm (14 Nov 2026) is the `permission` slot, keyed by request id."""
+    list names neither board verb and scopes no card confirmation. Since
+    the UI audit (B2) it arms nothing: the verdict is held behind an Undo."""
     source = _read(NEEDS)
     for gone in ("PhoneActions.boardUpdate", "PhoneActions.boardReset",
                  '"column_name": "done"', "scope: card.id"):
         assert gone not in source, gone
     arms = re.findall(r"arm\.(?:confirm|arm)\((\.\w+)", source)
-    assert arms and set(arms) == {".permission"}, arms
+    assert not arms, arms
     detail = _read(PHONE / "CardDetailView.swift")
     assert '["card_id": card.id, "column_name": "done"]' in detail
     assert "PhoneActions.boardReset" in detail

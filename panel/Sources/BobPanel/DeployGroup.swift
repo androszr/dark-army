@@ -241,11 +241,11 @@ enum DeployRules {
 
     static func allLabel(count: Int, armed: Bool) -> String {
         armed ? "Deploy all \(count) \(count == 1 ? "project" : "projects") to their remotes?"
-              : "DEPLOY ALL (\(count))"
+              : "Deploy all (\(count))"
     }
 
     static func label(armed: Bool) -> String {
-        armed ? "Review, commit and push?" : "DEPLOY"
+        armed ? "Review, commit and push?" : "Deploy"
     }
 
     /// `→ origin · main · private`, with the visibility in words.

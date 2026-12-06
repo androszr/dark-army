@@ -70,10 +70,11 @@ def test_the_well_is_built_from_existing_tokens():
     text = _read(PHONE_THEME)
     body = text.split("struct FieldWell: ViewModifier", 1)[1]
     assert len(body) >= 400, "parsed too little of the FieldWell body"
-    # The resting edge is `Theme.faint` since 25 Sep 2026: `hair` measures
-    # 2.43:1 on the ground, under the 3:1 a control's only boundary needs
-    # (`plans/2026-09-25-usability-accessibility-pass.md`, C3).
-    assert "focused ? Theme.phosphor : Theme.faint" in body, (
+    # The resting edge is `Theme.control` since 6 Dec 2026 (UI audit F3:
+    # interactive edges at rest use `control`, `line` only for dividers);
+    # `hair` measures 2.43:1 on the ground, under the 3:1 a control's only
+    # boundary needs (`plans/2026-09-25-usability-accessibility-pass.md`, C3).
+    assert "focused ? Theme.phosphor : Theme.control" in body, (
         "the focused edge is what makes the active field visible")
     assert ".background(Theme.well)" in body, "the well's fill is Theme.well"
     assert ".contentShape(Rectangle())" in body, (
@@ -143,10 +144,12 @@ def test_the_reply_keeps_its_microphone_at_the_top_and_commits_with_send():
     assert "HStack(alignment: .top" in free, (
         "a centred mic drifts down the screen as the well grows")
     assert "MicButton(id: micField" in free, "the reply lost its microphone"
-    # The commit button says SEND — except while its own press is in play,
-    # when it wears the queue's mark (`mark`: QUEUED / SENDING… / SENT;
+    # The commit button says Send — sentence case, like every verb (UI
+    # audit F6) — except while its own press is in play, when it wears the
+    # queue's mark (`mark`: QUEUED / SENDING… / SENT;
     # test_phone_action_feedback.py pins that half). What this pin refuses
-    # is a SAVE/PAIR-style relabel.
-    assert text.count('Button(sending("send") ? mark : "SEND")') == 1, (
-        "the reply's commit action is written like SAVE and PAIR")
-    assert '"Send"' not in text, "the old mixed-case label survives"
+    # is a second spelling of the verb.
+    assert text.count('Button(sending("send") ? mark : "Send")') == 1, (
+        "the reply's commit action is written like Save and Pair")
+    assert text.count('"Send"') == 1, "a second spelling of the verb survives"
+    assert '"SEND"' not in text, "the old all-caps label survives"

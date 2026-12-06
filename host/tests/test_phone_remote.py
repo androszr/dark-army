@@ -508,3 +508,46 @@ def test_the_client_opens_the_socket_on_screen_and_away_only():
     assert 'kind: "push"' in push and "LinkTimingRoute.socket" in push
     assert "@Published var socket: String" in client
     assert 'row(label: "socket", value: away.socket)' in _read(PHONE / "ProfileView.swift")
+
+
+# --- the pairing screen (UI audit Q8) -----------------------------------------
+
+
+def test_the_pairing_screen_scrolls_and_says_where_the_code_is():
+    text = PAIRING.read_text()
+    view = text[text.index("struct PairingView: View {"):text.index("struct ScannerView")]
+    assert "ScrollView {" in view
+    # The one line names the panel's real route to the QR — the settings
+    # window's Devices page, whose `Pair a device…` row shows only while
+    # Phone access is on (`SettingsMenuModel.deviceRows`).
+    assert "Text(PairingWords.whereOnMac)" in view
+    assert ('"On your Mac: Dark Army › Settings… (⌘,) › Devices › "\n'
+            '        + "turn on Phone access, then Pair a device…"') in text
+    rows = (PAIRING.parents[2] / "panel" / "Sources" / "BobPanel"
+            / "SettingsDeviceRows.swift").read_text()
+    assert 'title: "Pair a device…"' in rows
+    assert '"Phone access"' in rows
+    sections = (PAIRING.parents[2] / "panel" / "Sources" / "BobPanel"
+                / "SettingsSections.swift").read_text()
+    assert 'case .devices: return "Devices"' in sections
+
+
+def test_a_camera_that_is_off_says_so_and_offers_settings():
+    text = PAIRING.read_text()
+    assert 'static let cameraOff = "Camera is off"' in text
+    assert 'static let openSettings = "Open Settings"' in text
+    assert "AVCaptureDevice.default(for: .video) != nil else { return .missing }" in text
+    assert "AVCaptureDevice.authorizationStatus(for: .video)" in text
+    view = text[text.index("private var viewfinder: some View {"):]
+    assert "case .denied, .missing:" in view
+    assert "DecryptButton(PairingWords.openSettings, action: openSettings)" in view
+    assert "UIApplication.openSettingsURLString" in text
+    # Back from Settings, the screen reads the switch again.
+    assert "if phase == .active { checkCamera(ask: false) }" in text
+
+
+def test_every_pairing_field_is_a_fingertip_tall():
+    text = PAIRING.read_text()
+    assert "static let fieldMinHeight: CGFloat = 44" in text
+    assert "Self.fieldMinHeight - 2 * FieldWell.vPad" in text
+    assert text.count(".frame(minHeight: innerMinHeight)") == 3

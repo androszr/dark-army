@@ -75,7 +75,7 @@ struct CodexReviewOutput: View {
     var truncated = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if truncated { Text("Partial review — output truncated").foregroundStyle(.orange) }
+            if truncated { Text("Partial review — output truncated").foregroundStyle(Theme.attention) }
             switch CodexReview.presentation(source, truncated: truncated) {
             case .review(let review):
                 ForEach(Array(review.findings.enumerated()), id: \.offset) { _, finding in

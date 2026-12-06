@@ -137,13 +137,12 @@ struct StartProjectButton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Button(action: fire) {
-                Text("START PROJECT")
-                    .font(Theme.mono(10, weight: .semibold))
-                    .tracking(0.8)
+                Text("Start project")
+                    .font(Theme.Text.meta.prose(.semibold))
                     .foregroundStyle(Theme.phosphor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -179,6 +178,9 @@ struct RowBatchControl: View {
     let refusal: String
     let onSelect: () -> Void
     let onCancel: () -> Void
+    /// Takes back an armed batch verb without leaving select mode — the
+    /// inline pair's Cancel (UI audit B2).
+    var onDisarm: () -> Void = {}
     let onFire: () -> Void
     /// The row's batch verb has been pressed once and waits for its
     /// confirmation (Backlog). The label then says what a second press does
@@ -189,9 +191,13 @@ struct RowBatchControl: View {
     private var ready: Bool { count >= RowSelection.minimum }
 
     private var fireLabel: String {
-        let confirm = RowSelection.confirm(column, count: count)
-        return armed && !confirm.isEmpty ? confirm
-                                         : RowSelection.verb(column, count: count)
+        RowSelection.verb(column, count: count)
+    }
+
+    /// The armed question, drawn beside the inline pair; empty where the
+    /// row does not arm.
+    private var question: String {
+        armed ? RowSelection.confirm(column, count: count) : ""
     }
 
     private var fireHint: String {
@@ -209,7 +215,24 @@ struct RowBatchControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                if selecting {
+                if selecting && !question.isEmpty {
+                    // Armed: the question, then Cancel, then the verb — the
+                    // confirm is never where the first press was (B2).
+                    Text(question)
+                        .font(Theme.Text.meta.prose(.medium))
+                        .foregroundStyle(Theme.attention)
+                    Button(action: onDisarm) {
+                        Self.label("Cancel", lit: false)
+                    }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    Button(action: onFire) {
+                        Self.label(fireLabel, lit: true)
+                    }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .accessibilityHint(fireHint)
+                } else if selecting {
                     Button(action: onFire) {
                         Self.label(fireLabel, lit: ready)
                     }
@@ -218,7 +241,7 @@ struct RowBatchControl: View {
                     .clickable(ready)
                     .accessibilityHint(fireHint)
                     Button(action: onCancel) {
-                        Self.label("CANCEL", lit: false)
+                        Self.label("Cancel", lit: false)
                     }
                     .buttonStyle(.plain)
                     .clickable()
@@ -236,7 +259,7 @@ struct RowBatchControl: View {
                     }
                 } else {
                     Button(action: onSelect) {
-                        Self.label("SELECT", lit: true)
+                        Self.label("Select…", lit: true)
                     }
                     .buttonStyle(.plain)
                     .clickable()
@@ -246,7 +269,7 @@ struct RowBatchControl: View {
             if selecting && !refusal.isEmpty {
                 Text(refusal)
                     .font(Theme.mono(10))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -255,12 +278,11 @@ struct RowBatchControl: View {
 
     private static func label(_ text: String, lit: Bool) -> some View {
         Text(text)
-            .font(Theme.mono(10, weight: .semibold))
-            .tracking(0.8)
+            .font(Theme.Text.meta.prose(.semibold))
             .foregroundStyle(lit ? Theme.phosphor : Theme.dim)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+            .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
             .contentShape(Rectangle())
     }
 }

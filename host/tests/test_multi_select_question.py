@@ -539,8 +539,8 @@ def test_the_panel_picker_holds_sets_and_draws_boxes():
     # The singular wording at one question, the plural literal kept above.
     assert '"SEND THIS ANSWER?"' in source
     assert "SEND THESE \\(questions.count) ANSWERS?" in source
-    assert '"ANSWER"' in source
-    assert "ANSWER ALL \\(questions.count)" in source
+    assert '"Answer"' in source  # sentence case (UI audit F6)
+    assert "Answer all \\(questions.count)" in source
     assert "actions.answerQuestions(agent, choices: ordered" in source
 
 

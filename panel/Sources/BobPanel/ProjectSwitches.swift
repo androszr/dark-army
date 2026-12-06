@@ -45,7 +45,7 @@ struct ProjectSwitchChip: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.corner)
-                .stroke(on ? Theme.hair : Theme.rule)
+                .stroke(on ? Theme.accent : Theme.control)
         )
         .foregroundStyle(on ? Theme.phosphor : Theme.faint)
     }

@@ -119,6 +119,9 @@ struct BobPhoneApp: App {
                         lock.lock()
                     }
                 case .background:
+                    // A held Allow / Deny goes now: the hold's timer would
+                    // pause here and leave the agent blocked until next open.
+                    VerdictHold.shared.flush()
                     // Strictly before the lock below, which tears the whole
                     // hierarchy down and takes the composer's `@State` with
                     // it. This ordering is the fix; the debounce is comfort.
@@ -385,7 +388,7 @@ struct LockedView: View {
                     .foregroundStyle(Theme.alarm)
                     .multilineTextAlignment(.center)
             }
-            DecryptButton(busy ? "WAITING…" : "UNLOCK") { retry() }
+            DecryptButton(busy ? "WAITING…" : "Unlock") { retry() }
                 .disabled(busy)
                 .buttonStyle(AlarmOutline())
                 // Mid-press the words on it are "WAITING…" alone.
@@ -495,7 +498,7 @@ struct ContentView: View {
                     BoardView(client: client, outbox: outbox)
                 }
             }
-            .tabItem { Label("Board", systemImage: "square.grid.2x2") }
+            .tabItem { Label("Board", systemImage: "rectangle.split.3x1") }
             .tag(PhoneTab.board)
             .environment(\.decryptActive, selectedTab == .board && sheets.top == nil)
 
@@ -520,7 +523,7 @@ struct ContentView: View {
                              selected: selectedTab == .menu)
                 }
             }
-            .tabItem { Label("Menu", systemImage: "square.grid.3x3") }
+            .tabItem { Label("Menu", systemImage: "line.3.horizontal") }
             .tag(PhoneTab.menu)
             .environment(\.decryptActive, selectedTab == .menu && sheets.top == nil)
         }
@@ -744,7 +747,8 @@ struct PhoneTabRoot<Content: View>: View {
                         link: client.link,
                         sentence: client.lastError.isEmpty
                             ? "Could not reach the Mac." : client.lastError,
-                        phase: client.phase)
+                        phase: client.phase,
+                        onRetry: retryNow)
                 }
             } else {
                 content()
@@ -788,7 +792,8 @@ struct PhoneTabRoot<Content: View>: View {
                 // The two clocks a quiet check-in moves live on `client.clock`;
                 // only this small view watches them, so the tab root does not
                 // re-evaluate on a timestamp.
-                LinkBanners(client: client, clock: client.clock)
+                LinkBanners(client: client, clock: client.clock,
+                            onRetry: retryNow)
             }
         }
         .safeAreaInset(edge: .bottom) { statusBar }
@@ -821,17 +826,21 @@ struct PhoneTabRoot<Content: View>: View {
             && client.snapshot.generatedAt == 0
     }
 
+    /// `Retry now` on every connectivity banner: one check-in at once. The
+    /// poll loop keeps its own schedule; this only spends one extra poll.
+    private func retryNow() {
+        Task { await client.refreshNow() }
+    }
+
     @ViewBuilder
     private var statusBar: some View {
         if client.status == .unpaired {
             // The client's own sentence where it has one — `pairAgain` for a
-            // record with no home key — else today's literal.
-            Text(client.lastError.isEmpty ? "no longer paired" : client.lastError)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.alarm)
-                .padding(8)
-                .frame(maxWidth: .infinity)
-                .background(Color.red.opacity(0.12))
+            // record with no home key — else today's literal. `Pair again`
+            // forgets the dead record, which brings the pairing screen back.
+            UnpairedBanner(
+                message: client.lastError.isEmpty ? "no longer paired" : client.lastError,
+                onPairAgain: onForget)
         } else if client.status == .unreachable {
             // The sentence is the Mac's or the relay's own, verbatim; the
             // bar adds the standing of the retry beside it and invents
@@ -841,7 +850,8 @@ struct PhoneTabRoot<Content: View>: View {
                     sentence: client.lastError.isEmpty
                         ? "Could not reach the Mac." : client.lastError,
                     link: client.link,
-                    phase: client.phase)
+                    phase: client.phase,
+                    onRetry: retryNow)
             }
         }
     }
@@ -853,20 +863,23 @@ struct PhoneTabRoot<Content: View>: View {
 struct LinkBanners: View {
     @ObservedObject var client: PhoneClient
     @ObservedObject var clock: LinkClock
+    /// `Retry now`, handed down from the tab root.
+    var onRetry: (() -> Void)? = nil
 
     /// Three missed polls. Below that a single slow response would cry wolf.
     private static var staleAfter: TimeInterval { 12 }
 
     var body: some View {
         if let heard = staleSince {
-            StaleBanner(lastHeard: heard)
+            StaleBanner(lastHeard: heard, onRetry: onRetry)
         }
         // A picture drawn while the Mac is out of reach says how old
         // it is; `StaleBanner` and `ReconnectBar` are untouched and
         // this line sits beside them, never in their place.
         if let asOf = heldSince {
             HeldPictureBanner(asOf: asOf,
-                              reaching: client.status != .unreachable)
+                              reaching: client.status != .unreachable,
+                              onRetry: onRetry)
         }
     }
 

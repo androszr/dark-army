@@ -47,11 +47,11 @@ final class FleetMapRulesTests: XCTestCase {
 
     func testCtxRingUsesTheRowsThresholds() throws {
         XCTAssertEqual(ProcessRow.ctxColor(try metrics(#"{"ctx_used_pct":74}"#)), Theme.dim)
-        XCTAssertEqual(ProcessRow.ctxColor(try metrics(#"{"ctx_used_pct":75}"#)), .orange)
-        XCTAssertEqual(ProcessRow.ctxColor(try metrics(#"{"ctx_used_pct":84}"#)), .orange)
-        XCTAssertEqual(ProcessRow.ctxColor(try metrics(#"{"ctx_used_pct":85}"#)), .red)
+        XCTAssertEqual(ProcessRow.ctxColor(try metrics(#"{"ctx_used_pct":75}"#)), Theme.attention)
+        XCTAssertEqual(ProcessRow.ctxColor(try metrics(#"{"ctx_used_pct":84}"#)), Theme.attention)
+        XCTAssertEqual(ProcessRow.ctxColor(try metrics(#"{"ctx_used_pct":85}"#)), Theme.danger)
         XCTAssertEqual(ProcessRow.ctxColor(
-            try metrics(#"{"ctx_used_pct":10,"exceeds_200k":true}"#)), .red)
+            try metrics(#"{"ctx_used_pct":10,"exceeds_200k":true}"#)), Theme.danger)
         XCTAssertEqual(ProcessRow.ctxColor(try metrics("{}")), Theme.faint)
     }
 

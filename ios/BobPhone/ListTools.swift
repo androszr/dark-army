@@ -58,7 +58,7 @@ struct RetryButton: View {
 
     var body: some View {
         DecryptButton(action: action) {
-            Text("RETRY")
+            Text("Retry")
                 .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
                 .frame(minWidth: 44, minHeight: 44, alignment: .leading)
@@ -173,7 +173,18 @@ struct AgentRowActions: ViewModifier {
             ) {
                 ForEach(others) { verb in
                     DecryptButton(verb.label, role: verb.destructive ? .destructive : nil) {
-                        press(verb)
+                        // One confirmation rule (UI audit B2): Stop and Wrap
+                        // up cannot be taken back, so picking one here asks
+                        // its own question (the dialog above) once this one
+                        // has gone; Hide and Low priority send at once.
+                        if verb.destructive {
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 350_000_000)
+                                pending = verb
+                            }
+                        } else {
+                            press(verb)
+                        }
                     }
                 }
                 DecryptButton("Cancel", role: .cancel) {}

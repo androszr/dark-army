@@ -133,6 +133,9 @@ struct AgentDetailView: View {
     var targetRequestId: String? = nil
     @Environment(\.dismiss) private var dismiss
     @StateObject private var arm = Arm()
+    /// Allow and Deny held five seconds behind Undo, one instance with
+    /// Needs you and Comm (UI audit B2).
+    @ObservedObject private var verdicts = VerdictHold.shared
     @State private var note = ""
     /// When this screen last sent Rebuild & restart (epoch seconds), so
     /// `RebuildRules` claims "Rebuilt at" only for a finish after it.
@@ -317,9 +320,10 @@ struct AgentDetailView: View {
                         ? { openRaw() } : nil,
                     close: agent.canClose
                         ? ConversationClose(label: closeLabel,
-                                            armed: arm.close != nil,
+                                            armed: arm.close != nil && !closeInPlay,
                                             busy: busy,
-                                            press: pressClose)
+                                            press: pressClose,
+                                            cancel: { arm.disarm() })
                         : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .details:
@@ -356,6 +360,11 @@ struct AgentDetailView: View {
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             leaveHiddenDetail()
             leaveDeletedDetail()
+        }
+        .onChange(of: client.snapshot.permissions.map(\.requestId)) { _, ids in
+            // An ask answered elsewhere (the Mac, the Lock Screen) drops its
+            // held verdict unsent rather than sending it into a refusal.
+            verdicts.keep(only: ids)
         }
         .onChange(of: settlingHere) { _, settling in
             if !settling { leaveHiddenDetail() }
@@ -1026,7 +1035,7 @@ struct AgentDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text("·").foregroundStyle(Theme.faint)
             Text(liveCategory.rawValue)
-                .foregroundStyle(liveCategory == .waiting ? Color.red : Theme.dim)
+                .foregroundStyle(liveCategory == .waiting ? Theme.needsYou : Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(Theme.mono(11))
@@ -1241,7 +1250,7 @@ struct AgentDetailView: View {
         if !note.isEmpty {
             Text(note)
                 .font(Theme.mono(12))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.attention)
         }
         ForEach(cards) { card in
             if !card.message.isEmpty {
@@ -1269,17 +1278,14 @@ struct AgentDetailView: View {
                         .foregroundStyle(Theme.dim)
                 }
                 if prompt.answerable {
-                HStack(spacing: 8) {
-                    DecryptButton(permissionLabel("allow", requestId: prompt.requestId)) {
-                        pressPermission("allow", requestId: prompt.requestId)
-                    }
-                    .buttonStyle(AlarmOutline())
-                    .disabled(busy)
-                    DecryptButton(permissionLabel("deny", requestId: prompt.requestId)) {
-                        pressPermission("deny", requestId: prompt.requestId)
-                    }
-                    .buttonStyle(AlarmOutline(color: Theme.alarm))
-                    .disabled(busy)
+                // Needs you's and Comm's pair (UI audit Q2): Deny leading,
+                // Allow trailing, equal halves, 48pt, 12pt apart; the press
+                // holds the verdict five seconds behind Undo (B2).
+                HStack(spacing: PermissionVerdictRow.spacing) {
+                    permissionButton("deny", requestId: prompt.requestId)
+                        .buttonStyle(AlarmOutline(variant: .danger))
+                    permissionButton("allow", requestId: prompt.requestId)
+                        .buttonStyle(AlarmOutline(variant: .primary))
                 }
                 } else {
                     Text(prompt.answerNote)
@@ -1336,9 +1342,7 @@ struct AgentDetailView: View {
            let mark = client.queueMark(for: card.id) {
             return mark
         }
-        return arm.reviewMerge != nil
-            ? PhoneCardLine.armedLabel(PhoneCardSwipe.reviewMergeLabel)
-            : PhoneCardSwipe.reviewMergeLabel
+        return PhoneCardSwipe.reviewMergeLabel
     }
 
     /// Armed then confirmed, in its own slot on the card's id: it ends in a
@@ -1358,22 +1362,27 @@ struct AgentDetailView: View {
         }
     }
 
-    /// Close, Hide, Stop and Delete as one row of small buttons, each still
-    /// armed before it fires ("Really …?"). A button's sentence is drawn
+    /// Close, Hide, Stop and Delete as one row of small buttons. An
+    /// irreversible one — Close terminal, Wrap up, Stop, Delete, Review &
+    /// merge — arms on its press, and the inline pair (`quietAsk`: the
+    /// question, Cancel, then the verb) takes the row's place until it is
+    /// confirmed or cancelled (UI audit B2), never a second press on the
+    /// spot that armed it. Hide fires at once. A button's sentence is drawn
     /// only while that button is armed or its press is in play, so a
     /// finished agent's verbs take one line rather than a stacked block.
     @ViewBuilder
     private var quietVerbs: some View {
         if hasQuietVerbs {
             VStack(alignment: .leading, spacing: 8) {
+                if let ask = quietAsk {
+                    quietConfirm(ask)
+                } else {
                 AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
                     if let card = reviewMergeCard {
                         DecryptButton(reviewMergeLabel(card)) { pressReviewMerge(card) }
                             .buttonStyle(AlarmOutline(size: 12))
                             .disabled(busy)
-                            .accessibilityLabel(arm.reviewMerge != nil
-                                ? "Review and merge, press again to confirm"
-                                : PhoneCardSwipe.reviewMergeSpoken)
+                            .accessibilityLabel(PhoneCardSwipe.reviewMergeSpoken)
                             .accessibilityHint("Reviews this card's work and merges it into main")
                     } else if reviewMergeRunningHere {
                         Text(PhoneCardSwipe.reviewMergeRunningLabel)
@@ -1436,6 +1445,7 @@ struct AgentDetailView: View {
                         .disabled(busy)
                     }
                 }
+                }
                 if agent.canClose {
                     closeBox
                 }
@@ -1452,12 +1462,12 @@ struct AgentDetailView: View {
         if outAction == PhoneActions.stopSession || settlingHere {
             return outAction == PhoneActions.stopSession ? mark : "SENDING…"
         }
-        return arm.stop != nil ? Verbs.stop.armedLabel : Verbs.stop.label
+        return Verbs.stop.label
     }
 
     private var deleteLabel: String {
         if outAction == PhoneActions.deleteAgent { return mark }
-        return arm.deleteAgent != nil ? Verbs.delete.armedLabel : Verbs.delete.label
+        return Verbs.delete.label
     }
 
     private var lowPriorityLabel: String {
@@ -1469,7 +1479,7 @@ struct AgentDetailView: View {
 
     private var wrapUpLabel: String {
         if outAction == PhoneActions.wrapUp { return mark }
-        return arm.wrapUp != nil ? PhoneWrapUp.armedLabel : PhoneWrapUp.label
+        return PhoneWrapUp.label
     }
 
     /// Close terminal, from Main's quiet row or the Terminal tab's bar.
@@ -1485,19 +1495,102 @@ struct AgentDetailView: View {
         if outAction == PhoneActions.closeTerminal || settlingHere {
             return outAction == PhoneActions.closeTerminal ? mark : "SENDING…"
         }
-        return arm.close != nil
-            ? Verbs.closeTerminal.armedLabel
-            : Verbs.closeTerminal.label
+        return Verbs.closeTerminal.label
     }
 
-    private func permissionLabel(_ behavior: String, requestId: String) -> String {
-        if outAction == PhoneActions.permissionVerdict,
-           sendingBehavior == behavior {
-            return mark
+    /// An armed irreversible quiet verb: its question, the confirming word
+    /// and the press that confirms (the same `press`, which now confirms).
+    private struct QuietAsk {
+        let question: String
+        let verb: String
+        let danger: Bool
+        let act: () -> Void
+    }
+
+    /// The one armed quiet verb on this screen, if any (UI audit B2). Not
+    /// while its press is out: the row then wears the queue's mark.
+    private var quietAsk: QuietAsk? {
+        if arm.close != nil && !closeInPlay {
+            return QuietAsk(question: Verbs.closeTerminal.armedLabel,
+                            verb: Verbs.closeTerminal.label, danger: true) { pressClose() }
         }
-        let armed = arm.permission
-            == PhoneInboxVerdict.armId(requestId: requestId, behavior: behavior)
-        return PhoneInboxVerdict.label(behavior, armed: armed)
+        if arm.wrapUp != nil && outAction != PhoneActions.wrapUp {
+            return QuietAsk(question: PhoneWrapUp.question(nickname),
+                            verb: PhoneWrapUp.label, danger: true) {
+                press(.wrapUp, action: PhoneActions.wrapUp,
+                      fields: ["session_id": agent.sessionId, "by_person": "1"])
+            }
+        }
+        if arm.stop != nil && outAction != PhoneActions.stopSession && !settlingHere {
+            return QuietAsk(question: Verbs.stop.armedLabel + " The agent ends at once.",
+                            verb: Verbs.stop.label, danger: true) {
+                press(.stop, action: PhoneActions.stopSession,
+                      fields: ["session_id": agent.sessionId])
+            }
+        }
+        if arm.deleteAgent != nil && outAction != PhoneActions.deleteAgent {
+            return QuietAsk(question: Verbs.delete.armedLabel + " The transcript is kept.",
+                            verb: Verbs.delete.label, danger: true) {
+                press(.deleteAgent, action: PhoneActions.deleteAgent,
+                      fields: ["session_id": agent.sessionId], pop: true)
+            }
+        }
+        if arm.reviewMerge != nil, let card = reviewMergeCard {
+            return QuietAsk(question: CardMerge.reviewMergeLabel(running: false, armed: true),
+                            verb: PhoneCardSwipe.reviewMergeLabel, danger: false) {
+                pressReviewMerge(card)
+            }
+        }
+        return nil
+    }
+
+    /// The inline confirmation: the question, then Cancel and the verb side
+    /// by side — the card screen's `armPair`.
+    private func quietConfirm(_ ask: QuietAsk) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ask.question)
+                .font(Theme.Text.body.prose(.medium))
+                .foregroundStyle(Theme.attention)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                DecryptButton("Cancel") { arm.disarm() }
+                    .buttonStyle(AlarmOutline(variant: .quiet))
+                    .frame(maxWidth: .infinity)
+                DecryptButton(ask.verb, action: ask.act)
+                    .buttonStyle(AlarmOutline(variant: ask.danger ? .danger : .primary))
+                    .frame(maxWidth: .infinity)
+                    .disabled(busy)
+            }
+        }
+    }
+
+    /// One half of the verdict pair, Needs you's half word for word:
+    /// unheld it is the verdict; while a verdict is held (`VerdictHold`,
+    /// shared with Needs you and Comm, so the ask wears one held face
+    /// wherever it is drawn) the pressed half says so and goes inert and the
+    /// other half is Undo; in the queue, the pressed half wears the mark.
+    private func permissionButton(_ behavior: String, requestId: String) -> some View {
+        let held = verdicts.behavior(for: requestId)
+        let inPlay = outAction == PhoneActions.permissionVerdict ? sendingBehavior : nil
+        let label: String
+        let spoken: String
+        if inPlay == behavior {
+            label = mark
+            spoken = spokenMark
+        } else if let held {
+            label = held == behavior ? PhoneInboxVerdict.heldLabel(behavior)
+                : PhoneInboxVerdict.undoLabel
+            spoken = held == behavior ? PhoneInboxVerdict.heldSpoken(behavior)
+                : PhoneInboxVerdict.undoSpoken(held)
+        } else {
+            label = PhoneInboxVerdict.pressLabel(behavior)
+            spoken = PhoneInboxVerdict.pressSpoken(behavior)
+        }
+        return DecryptButton(action: { pressPermission(behavior, requestId: requestId) }) {
+            Text(label).frame(maxWidth: .infinity)
+        }
+        .disabled(busy || inPlay != nil || held == behavior)
+        .accessibilityLabel(spoken)
     }
 
     /// The bucket the *current* snapshot holds this agent in, falling back
@@ -1659,10 +1752,16 @@ struct AgentDetailView: View {
         }
     }
 
+    /// A press holds the verdict five seconds (`VerdictHold`, UI audit B2),
+    /// then sends the one `permission_verdict` Needs you and Comm send.
+    /// Pressed while the other half is held, it is that half's Undo, never
+    /// a second verdict.
     private func pressPermission(_ behavior: String, requestId: String) {
-        let armId = PhoneInboxVerdict.armId(requestId: requestId, behavior: behavior)
-        if arm.permission == armId {
-            guard arm.confirm(.permission, id: armId) else { return }
+        if let held = verdicts.behavior(for: requestId) {
+            if held != behavior { verdicts.undo(requestId: requestId) }
+            return
+        }
+        verdicts.hold(requestId: requestId, behavior: behavior) {
             Task {
                 // Held until the verdict leaves the queue, so the pressed
                 // button — not both — wears the mark for as long as the
@@ -1674,8 +1773,6 @@ struct AgentDetailView: View {
                     sendingBehavior = nil
                 }
             }
-        } else {
-            arm.arm(.permission, id: armId)
         }
     }
 
@@ -1771,7 +1868,7 @@ struct PhoneAgentScreenBar: View {
                 // A floor, never a cap: the label's own text grows past it.
                 .frame(minHeight: 44)
                 .background(Rectangle().fill(on ? Theme.card : Color.clear))
-                .overlay(Rectangle().stroke(on ? Theme.hair : Theme.rule))
+                .overlay(Rectangle().stroke(on ? Theme.accent : Theme.control))
                 .foregroundStyle(on ? Theme.phosphor : Theme.faint)
                 .contentShape(Rectangle())
         }

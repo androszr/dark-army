@@ -271,8 +271,10 @@ def test_fleet_chip_order_and_size_are_unchanged():
     assert text.count("minHeight: 44") == 1
     assert text.count("padding(.vertical, 6)") == 2
     # The waiting mark is the Mac rail's red count, the working mark its
-    # phosphor dot (1 Dec 2026).
-    assert "Capsule().fill(Color.red)" in text
+    # phosphor dot (1 Dec 2026); the red is the one alarm colour, with its
+    # own ink (UI audit F1, 6 Dec 2026).
+    assert "Capsule().fill(Theme.needsYou)" in text
+    assert ".foregroundStyle(Theme.onNeedsYou)" in text
     assert "Circle().fill(Theme.phosphor)" in text
 
 

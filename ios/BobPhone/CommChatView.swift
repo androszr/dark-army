@@ -103,7 +103,7 @@ struct CommChatView: View {
                         }
                     } else if let first = turns.first, first.seq > 0 {
                         Text("— earlier messages are not kept on this phone —")
-                            .font(Theme.mono(10))
+                            .font(Theme.Text.micro.mono())
                             .foregroundStyle(Theme.faint)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -264,12 +264,12 @@ struct CommChatView: View {
         VStack(spacing: 12) {
             CommPhoneBadge(size: 44)
             Text(CommChat.emptyTitle)
-                .font(Theme.mono(15, weight: .semibold))
+                .font(Theme.Text.body.mono(.semibold))
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Text(emptyHint)
-                .font(Theme.mono(12))
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -318,7 +318,7 @@ struct CommChatView: View {
             .padding(.top, opens ? 6 : 0)
         case .note:
             Text(bubble.text)
-                .font(Theme.mono(10))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -362,7 +362,7 @@ struct CommChatView: View {
             if open {
                 ForEach(Array(zip(bubble.tools, bubble.briefs).enumerated()), id: \.offset) { _, pair in
                     Text(pair.1.isEmpty ? pair.0 : "\(pair.0) · \(pair.1)")
-                        .font(Theme.mono(10))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -384,13 +384,13 @@ struct CommChatView: View {
     private var askBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(CommChat.askLead.uppercased())
-                .font(Theme.mono(10, weight: .semibold))
+                .font(Theme.Text.micro.mono(.semibold))
                 .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if !ask.isEmpty {
                 Text(ask)
-                    .font(Theme.prose(15, weight: .medium))
+                    .font(Theme.Text.body.prose(.medium))
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -406,7 +406,7 @@ struct CommChatView: View {
     private func earlierButton(hidden: Int, action: @escaping () -> Void) -> some View {
         DecryptButton(action: action) {
             Text(CommChat.earlierLabel(hidden: hidden))
-                .font(Theme.mono(11, weight: .semibold))
+                .font(Theme.Text.micro.mono(.semibold))
                 .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
@@ -421,7 +421,7 @@ struct CommChatView: View {
     private var newPill: some View {
         DecryptButton(action: { jump += 1 }) {
             Text("↓ \(unseen) new")
-                .font(Theme.mono(11, weight: .semibold))
+                .font(Theme.Text.micro.mono(.semibold))
                 .foregroundStyle(Theme.accentInk)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
@@ -512,7 +512,7 @@ struct CommPhoneTyping: View {
                 (Text(frame.shown).foregroundStyle(Theme.text)
                     + Text(frame.tail).foregroundStyle(CommPhoneLook.cyber)
                     + Text("▍").foregroundStyle(CommPhoneLook.cyber))
-                    .font(Theme.mono(13))
+                    .font(Theme.Text.meta.mono())
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityLabel(text)
@@ -541,8 +541,11 @@ struct ChatPersonBubble: View {
         HStack {
             Spacer(minLength: 44)
             VStack(alignment: .trailing, spacing: 4) {
+                // A person's words are sentences: prose at body size, the
+                // Claude app's own bubble (UI audit Q6). Mono stays for the
+                // agent's replies, which quote paths and commands.
                 Text(text)
-                    .font(Theme.mono(13))
+                    .font(Theme.Text.body.prose())
                     .foregroundStyle(Theme.text.opacity(pending ? 0.7 : 1))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -555,7 +558,7 @@ struct ChatPersonBubble: View {
                                 style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 if !mark.isEmpty {
                     Text(mark)
-                        .font(Theme.mono(10))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(refused ? Theme.attention : Theme.faint)
                         .multilineTextAlignment(.trailing)
                         .fixedSize(horizontal: false, vertical: true)
@@ -576,11 +579,11 @@ struct ChatAgentHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             Text("✻")
-                .font(Theme.mono(13, weight: .bold))
+                .font(Theme.Text.meta.mono(.bold))
                 .foregroundStyle(CommPhoneLook.cyber)
                 .accessibilityHidden(true)
             Text(name)
-                .font(Theme.mono(12, weight: .semibold))
+                .font(Theme.Text.meta.mono(.semibold))
                 .foregroundStyle(Theme.dim)
         }
     }
@@ -601,12 +604,12 @@ struct ChatHelperLine: View {
                 HStack(spacing: 8) {
                     CommPhoneCaret()
                     Text(CommChat.helperLine(helper))
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(CommPhoneLook.cyber.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     Text(open ? "▾" : "▸")
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                 }
                 .frame(minHeight: 44, alignment: .leading)
@@ -621,11 +624,11 @@ struct ChatHelperLine: View {
                     ForEach(Array(CommChat.helperFacts(helper).enumerated()), id: \.offset) { _, fact in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(fact.first ?? "")
-                                .font(Theme.mono(10))
+                                .font(Theme.Text.micro.mono())
                                 .foregroundStyle(Theme.faint)
                                 .frame(width: 74, alignment: .leading)
                             Text(fact.last ?? "")
-                                .font(Theme.mono(10))
+                                .font(Theme.Text.micro.mono())
                                 .foregroundStyle(Theme.dim)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -651,11 +654,11 @@ struct ChatStepsPill: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(line)
-                .font(Theme.mono(11))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             Text(open ? "▾" : "▸")
-                .font(Theme.mono(11))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
         }
         .padding(.horizontal, 12)
@@ -687,73 +690,94 @@ extension View {
 }
 
 /// A permission ask inside the chat: what the agent wants to run, and Allow
-/// and Deny — first press arms, the second sends the one
+/// and Deny — the press holds the verdict five seconds behind an Undo
+/// (`VerdictHold`, shared with Needs you, UI audit B2), then sends the one
 /// `permission_verdict` the agent screen and Needs you send — or the Mac's
 /// note where the phone cannot answer it (a Codex approval; a Grok terminal
 /// Dark Army does not host).
 struct ChatPermissionCard: View {
     let prompt: PermissionPrompt
     @ObservedObject var client: PhoneClient
-    @StateObject private var arm = Arm()
+    @ObservedObject private var verdicts = VerdictHold.shared
     @State private var inPlay: String?
     @State private var note = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("wants to run \(prompt.toolName.isEmpty ? "a tool" : prompt.toolName)")
-                .font(Theme.mono(12, weight: .semibold))
+                .font(Theme.Text.meta.mono(.semibold))
                 .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
             if !prompt.detail.isEmpty {
                 Text(prompt.detail)
-                    .font(Theme.mono(12))
+                    .font(Theme.Text.meta.mono())
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if prompt.answerable {
-                HStack(spacing: 8) {
-                    button("allow").buttonStyle(AlarmOutline())
-                    button("deny").buttonStyle(AlarmOutline(color: Theme.alarm))
+                // Needs you's pair, byte for byte (UI audit Q2): Deny
+                // leading, Allow trailing, equal halves, 48pt, 12pt apart.
+                HStack(spacing: PermissionVerdictRow.spacing) {
+                    button("deny").buttonStyle(AlarmOutline(variant: .danger))
+                    button("allow").buttonStyle(AlarmOutline(variant: .primary))
                 }
             } else if !prompt.answerNote.isEmpty {
                 Text(prompt.answerNote)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !note.isEmpty {
                 Text(note)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(.orange)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .chatAskCard()
     }
 
+    /// Needs you's half, word for word: unheld the verdict; held, the
+    /// pressed half says so (inert) and the other half is Undo.
     private func button(_ behavior: String) -> some View {
-        let id = PhoneInboxVerdict.armId(requestId: prompt.requestId, behavior: behavior)
-        let armed = arm.permission == id
-        return DecryptButton(inPlay == behavior
-                             ? (client.queueMark(for: prompt.sessionId) ?? "SENDING…")
-                             : PhoneInboxVerdict.label(behavior, armed: armed)) {
-            guard arm.confirm(.permission, id: id) else {
-                arm.arm(.permission, id: id)
+        let requestId = prompt.requestId
+        let held = verdicts.behavior(for: requestId)
+        let label: String
+        let spoken: String
+        if inPlay == behavior {
+            label = client.queueMark(for: prompt.sessionId) ?? "SENDING…"
+            spoken = label
+        } else if let held {
+            label = held == behavior ? PhoneInboxVerdict.heldLabel(behavior)
+                : PhoneInboxVerdict.undoLabel
+            spoken = held == behavior ? PhoneInboxVerdict.heldSpoken(behavior)
+                : PhoneInboxVerdict.undoSpoken(held)
+        } else {
+            label = PhoneInboxVerdict.pressLabel(behavior)
+            spoken = PhoneInboxVerdict.pressSpoken(behavior)
+        }
+        return DecryptButton(action: {
+            if let held {
+                if held != behavior { verdicts.undo(requestId: requestId) }
                 return
             }
-            inPlay = behavior
-            Task {
-                let result = await client.enqueue(
-                    action: PhoneActions.permissionVerdict,
-                    fields: ["request_id": prompt.requestId, "behavior": behavior],
-                    scope: prompt.sessionId)
-                if result.ok { note = "" } else { inPlay = nil; note = result.detail }
+            verdicts.hold(requestId: requestId, behavior: behavior) {
+                inPlay = behavior
+                Task {
+                    let result = await client.enqueue(
+                        action: PhoneActions.permissionVerdict,
+                        fields: ["request_id": requestId, "behavior": behavior],
+                        scope: prompt.sessionId)
+                    if result.ok { note = "" } else { inPlay = nil; note = result.detail }
+                }
             }
+        }) {
+            Text(label).frame(maxWidth: .infinity)
         }
-        .disabled(inPlay != nil)
+        .disabled(inPlay != nil || held == behavior)
         .frame(minHeight: 44)
-        .accessibilityLabel(PhoneInboxVerdict.spoken(behavior, armed: armed))
+        .accessibilityLabel(spoken)
     }
 }
 

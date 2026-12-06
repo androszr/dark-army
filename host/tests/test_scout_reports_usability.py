@@ -91,6 +91,12 @@ def test_the_phone_reader_opens_the_card_promotes_and_files_through_existing_ver
     assert '"column_name": "prep"' in reader
     assert ".refreshable" in reader
     assert "ScoutFollowUp.press(" in reader
+    # UI audit B2: File as card arms, and an inline `[Cancel] [File]` pair
+    # under the line files it; the arming button goes inert meanwhile.
+    assert '"Press again to file"' not in reader
+    assert "|| armedFollowUp == line.value)" in reader
+    pair = reader.split("private func followUpConfirm(", 1)[1]
+    assert pair.index('DecryptButton("Cancel")') < pair.index('DecryptButton("File")')
     assert ".lineLimit(" not in reader
     assert '.navigationTitle("report")' in reader
     lst = _read(PHONE / "ScoutReportsView.swift")

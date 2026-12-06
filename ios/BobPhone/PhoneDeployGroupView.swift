@@ -199,7 +199,7 @@ struct PhoneDeployGroupView: View {
             if let refusal = refusals[project.root], !refusal.isEmpty {
                 Text(refusal)
                     .font(Theme.mono(12))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

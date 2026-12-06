@@ -51,6 +51,10 @@ ALLOWED = {
     # over it would promise a destination it does not have. Shared with the
     # phone byte-for-byte, where `.clickable()` does not exist anyway.
     ("AgentChatter.swift", ".onTapGesture { skipped = true }"),
+    # The fleet rail divider's double click back to the standard width
+    # (UI audit B4). A divider is dragged, not pressed: it wears the
+    # left-right resize arrows (`.resizableHorizontally()`), never a hand.
+    ("FleetRailLayout.swift", ".onTapGesture(count: 2) {"),
 }
 
 
@@ -168,8 +172,14 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`plans/2026-12-05-pages-usability.md`): the shared page column header
     # (Refresh, ‹ Board), Review's grade ticks, terminal fold and ‹ Board,
     # Reports' Open card and Worktrees' project menu took a tree at 177 to
-    # 183: 190.
-    assert 80 <= count <= 190, (
+    # 183: 190. 2026-12-06 the UI audit (`plans/2026-12-06-ui-audit-pass.md`):
+    # the inline `[Cancel] [Verb]` confirmation pair and the 5-second Undo on
+    # the board tile (B2), the `Start ▾` menu (F6), the heading's `+` and
+    # `⋯` (B6), the card window's `⋯` and the empty-state action took a tree
+    # at 183 to 192: 200. The audit's repair drew Mission Control's End and
+    # extra-tab Close as inline pairs (two confirming verbs, each owed its
+    # hand), taking a tree at 200 to 202: 210.
+    assert 80 <= count <= 210, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

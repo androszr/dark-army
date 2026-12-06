@@ -587,7 +587,7 @@ final class FirstRunChecklistTests: XCTestCase {
 
     func testSetupCompleteNamesTheFirstCard() {
         XCTAssertTrue(FirstRunChecklist.completeLine.contains("write your first card"))
-        XCTAssertTrue(FirstRunChecklist.completeLine.contains("START"))
+        XCTAssertTrue(FirstRunChecklist.completeLine.contains("press Start"))
         XCTAssertEqual(FirstRunChecklist.firstCardAction, "Write your first card")
     }
 }

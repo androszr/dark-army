@@ -816,7 +816,7 @@ BadDeviceToken. `relay/api/push.js` keys the leg on
 `{aps: {timestamp, event, "stale-date": timestamp + ACTIVITY_STALE_SECONDS
 (1800), "content-state": {nickname, slug, kind, work, since, session_id,
 [run_id,] updated_at}}}` (`end` adds `"dismissal-date": timestamp`) in the file, so
-nothing a caller sends beyond those six (seven with `run_id`, eight with a `permission` card's `request_id`, each only when present and in `ID_SHAPE`; an out-of-shape or unknown-to-an-old-relay `request_id` is dropped, never a refusal — `docs/phone-contract.md`, *Buttons without opening the app*) reaches Apple — `updated_at` is the
+nothing a caller sends beyond those six (seven with `run_id`, eight with a `permission` card's `request_id`, each only when present and in `ID_SHAPE`; an out-of-shape or unknown-to-an-old-relay `request_id` is dropped, never a refusal — `docs/phone-contract.md`, *Buttons without opening the app*; nine with a `permission` card's `tool_class`, below) reaches Apple — `updated_at` is the
 relay's own `timestamp`, never a caller field, and is what the card's
 "N min ago" counts from (the app stamps its own local refreshes the same
 way; an unstamped state draws a dash); `apnsSend` wears
@@ -825,6 +825,8 @@ way; an unstamped state draws a dash); `apnsSend` wears
 `apns-collapse-id`** (an update and an end must both land, in order). The
 alert leg is byte-identical to before. The card's title on a locked screen stands on the buzz subtitle's footing (`work`, 2026-09-06, no preference key), confirmed by `bc-security-reviewer` on 20 Sep 2026 (the *live activity needs you* plan): the same field at the same clamp as the buzz subtitle, bounded by the 1800 s stale date, the dismissal date on end and iOS's own "Allow Access When Locked → Live Activities" switch; `work` stays on the wire. The verdict was graded WARN: the `work` line still lacks `.privacySensitive()` (a Prep card is filed).
 Pinned by `test_live_activity.py`, `test_relay_push_box.py`, `test_phone_buzz_kinds.py` and `relay/tests/push-destination.test.mjs`.
+
+**A permission card says what kind of thing is asked (UI audit B3, 6 Dec 2026).** One more optional key, `tool_class` (`live_activity.ASK_KEYS`, `relay_client.ACTIVITY_ASK_KEYS`): one word of the closed set `bash` / `edit` / `write` / `web` / `mcp` / `other` (`TOOL_CLASSES`, `ACTIVITY_TOOL_CLASSES`, `push.js`'s `TOOL_CLASSES`), classed on the Mac by `live_activity.tool_class` from the prompt's **tool name alone** — never `input_preview`, `description` or a path; an unknown or empty name is `other`, and whatever the name held, only the word leaves. It rides only on a `permission` card (`waiters` sets it from the session's oldest open prompt; `content_state` and `fleet_state` carry it only from the set), the connector and `push.js` join it only from the set and only on `permission` (off the set it is dropped, never a 400), and `live_activity.same` compares it. An older relay drops it and an older phone ignores it; an older Mac omits it and the phone reads "wants permission". The wire stays short fields of closed shape. Pinned by `test_live_activity_tool_class.py` and `relay/tests/push-destination.test.mjs`.
 
 **A route buzz opens a page** (`route_push.py`, 2026-12-05): a scout report
 attaching to a card sends `route: "scouting"`, a merge that stops on a conflict

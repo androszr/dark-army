@@ -68,7 +68,9 @@ struct CyberTextField: UIViewRepresentable {
     /// When the last message went out (`CyberClock`), nil at rest: the
     /// words in the field scramble away from that moment.
     var sentAt: Double? = nil
-    var font: UIFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    /// Scaled with Dynamic Type (`scaledMono`), and the text view follows a
+    /// size change live (`adjustsFontForContentSizeCategory`).
+    var font: UIFont = CyberTextField.scaledMono(13)
     var textColor: UIColor = .label
     var placeholderColor: UIColor = .secondaryLabel
     /// The well behind the text: a decrypting letter is hidden behind it.
@@ -76,13 +78,29 @@ struct CyberTextField: UIViewRepresentable {
     var maxLines: Int = 6
     var accessibilityLabel: String = "Message"
 
+    /// The UIKit face of `Theme.mono`: a monospaced font at `size` for the
+    /// system's default text size, scaled through `UIFontMetrics` like every
+    /// SwiftUI role (13pt rides `.footnote`, `Theme`'s nearest style), with
+    /// no ceiling. A font built here is one UIKit can rescale itself, which
+    /// is what `adjustsFontForContentSizeCategory` needs.
+    static func scaledMono(_ size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
+        let style: UIFont.TextStyle = size < 14 ? .footnote : (size < 16 ? .subheadline : .body)
+        return UIFontMetrics(forTextStyle: style)
+            .scaledFont(for: UIFont.monospacedSystemFont(ofSize: size, weight: weight))
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> CyberFieldView {
         let view = CyberFieldView()
         view.textView.delegate = context.coordinator
         context.coordinator.view = view
-        apply(to: view)
+        // Follow a Dynamic Type change live; `apply` sets the font only
+        // when the caller hands in a different one, so UIKit's own
+        // rescale is never undone on the next update.
+        view.textView.adjustsFontForContentSizeCategory = true
+        view.placeholder.adjustsFontForContentSizeCategory = true
+        apply(to: view, coordinator: context.coordinator)
         view.textView.text = text
         return view
     }
@@ -90,7 +108,7 @@ struct CyberTextField: UIViewRepresentable {
     func updateUIView(_ view: CyberFieldView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        apply(to: view)
+        apply(to: view, coordinator: coordinator)
         // A send first: the words still in the field are captured before
         // the cleared draft replaces them, so they can scramble away.
         if sentAt != coordinator.lastSentAt {
@@ -119,14 +137,17 @@ struct CyberTextField: UIViewRepresentable {
         return CGSize(width: width, height: view.fittingHeight(width: width))
     }
 
-    private func apply(to view: CyberFieldView) {
+    private func apply(to view: CyberFieldView, coordinator: Coordinator) {
         let tv = view.textView
-        if tv.font != font { tv.font = font }
+        if coordinator.appliedFont != font {
+            coordinator.appliedFont = font
+            tv.font = font
+            view.placeholder.font = font
+        }
         tv.textColor = textColor
         tv.tintColor = CyberInk.cursor
         tv.accessibilityLabel = accessibilityLabel
         view.placeholder.text = placeholder
-        view.placeholder.font = font
         view.placeholder.textColor = placeholderColor
         view.maxLines = maxLines
         view.layer2.busy = busy
@@ -137,6 +158,9 @@ struct CyberTextField: UIViewRepresentable {
         var parent: CyberTextField
         weak var view: CyberFieldView?
         var lastSentAt: Double?
+        /// The font last handed in, so a re-render does not overwrite the
+        /// size UIKit rescaled the text view to.
+        var appliedFont: UIFont?
 
         init(_ parent: CyberTextField) {
             self.parent = parent

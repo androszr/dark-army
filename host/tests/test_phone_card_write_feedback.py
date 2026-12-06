@@ -229,7 +229,10 @@ def test_every_acting_control_dims_and_the_pressed_one_relabels():
     # (`effortPicker`) and dims with the rest.
     # 26 on 15 Nov 2026: REVIEW & MERGE on a Done card joined beside MERGE
     # and dims with the rest.
-    assert text.count(".disabled(sending)") == 27
+    # 28 on 6 Dec 2026 (UI audit B1, B2): the bar's Start menu, and the
+    # inline pair's confirm, dim with the rest; Done & clear's own button
+    # became that pair.
+    assert text.count(".disabled(sending)") == 28
     assert "private var sending: Bool { settlingHere }" in text
     assert text.count(".disabled(settlingHere)") == 1
     assert "pendingStartWhenPlanned = nil" in text, (
@@ -253,7 +256,8 @@ def test_a_write_disarms_whatever_was_armed():
 
 
 @pytest.mark.parametrize(
-    "label", ["startLabel", "doneLabel", "refineLabel", "deleteLabel"])
+    # Done & clear has no label of its own since the inline pair (B2).
+    "label", ["startLabel", "refineLabel", "deleteLabel"])
 def test_sending_wins_over_the_armed_wording(label):
     """The armed copy is a question waiting for a second press; the queue's
     mark (`mark`: QUEUED / SENDING… / SENT, since 20 Sep 2026) is a tap

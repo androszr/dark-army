@@ -84,11 +84,14 @@ struct CommRail: View {
                     chips
                     composer
                     controls
+                    if endArmed, CommRules.showsEnd(status: status) {
+                        endConfirm
+                    }
                 }
                 if !note.isEmpty {
                     Text(note)
                         .font(Theme.mono(11))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Dark Army says: \(note)")
                 }
@@ -113,7 +116,7 @@ struct CommRail: View {
                         .foregroundStyle(Theme.phosphor)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                        .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(!CommRules.canAsk(status: status)
@@ -155,15 +158,30 @@ struct CommRail: View {
             }
             Spacer(minLength: 0)
             if CommRules.showsEnd(status: status) {
-                Button(endArmed ? "Really end?" : "End") { end() }
-                    .tint(endArmed ? Color.red : nil)
-                    .disabled(working)
-                    .accessibilityLabel(endArmed ? "Confirm end Mission Control"
-                                        : "End Mission Control")
+                // End arms only; the confirm is `endConfirm`'s pair on its
+                // own line below (UI audit B2). Armed, this button rests
+                // inert, so a double click lands on nothing.
+                Button(CommRules.endVerb) { endArmed = true }
+                    .disabled(working || endArmed)
+                    .accessibilityLabel("End Mission Control")
             }
         }
         .controlSize(.small)
         .buttonStyle(.bordered)
+    }
+
+    /// End's inline confirmation (UI audit B2): the question, then
+    /// `[Cancel] [End]` at the leading edge on its own line, away from the
+    /// trailing spot that armed it — `StopBar`'s `ArmedVerbStrip`.
+    private var endConfirm: some View {
+        ArmedVerbStrip(prompt: CommRules.endQuestion, armed: true, inset: 0,
+                       cancel: { endArmed = false }) {
+            Button(CommRules.endVerb) { end() }
+                .buttonStyle(AlarmOutline(variant: .danger, size: 10))
+                .disabled(working)
+                .clickable(!working)
+                .accessibilityLabel("Confirm end Mission Control")
+        }
     }
 
     /// Type one line into the mission session; the daemon's refusal is
@@ -211,13 +229,9 @@ struct CommRail: View {
         }
     }
 
-    /// Armed then confirmed — `RowActions`' idiom for a destructive verb.
+    /// The pair's End: the one press that ends Mission Control.
     private func end() {
-        guard !working else { return }
-        if !endArmed {
-            endArmed = true
-            return
-        }
+        guard !working, endArmed else { return }
         endArmed = false
         working = true
         note = ""
@@ -354,8 +368,8 @@ struct MissionTerminalColumn: View {
             ?? Agent.stub(sessionId: activeSession)
     }
 
-    /// Main, each extra tab, then +; the close verb (armed, then confirmed)
-    /// on an extra tab. Absent until Mission Control is up.
+    /// Main, each extra tab, then +; Close on an extra tab arms, and the
+    /// confirm is `closeConfirm`'s inline pair under the strip. Absent until Mission Control is up.
     private var tabStrip: some View {
         HStack(spacing: 4) {
             ForEach([""] + mission.tabs.map(\.id), id: \.self) { id in
@@ -405,7 +419,7 @@ struct MissionTerminalColumn: View {
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                 Text(tabWord(id))
-                                    .font(Theme.mono(9))
+                                    .font(Theme.Text.micro.mono())
                                     .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
                                     .lineLimit(1)
                             }
@@ -446,14 +460,16 @@ struct MissionTerminalColumn: View {
                 .clickable(!busy)
                 .accessibilityLabel("Open another Mission Control terminal")
             if extra != nil || closing != nil {
-                Button(closing != nil ? "closing…" : closeArmed ? "close? yes" : "close") { closeTab() }
-                    .buttonStyle(AlarmOutline(color: closeArmed ? .orange : Theme.dim, size: 10))
+                // Close arms only; the confirm is `closeConfirm`'s pair on
+                // its own line under the strip (UI audit B2). Armed, this
+                // button rests inert, so a double click lands on nothing.
+                Button(closing != nil ? "closing…" : "Close") { closeArmed = true }
+                    .buttonStyle(AlarmOutline(color: closeArmed ? Theme.attention : Theme.dim, size: 10))
                     .disabled(busy)
                     .opacity(busy ? 0.45 : 1)
-                    .clickable(!busy)
-                    .accessibilityLabel(closeArmed
-                        ? MissionTabRules.closeQuestion + " Press again to close."
-                        : MissionTabRules.closeVerb)
+                    .clickable(!busy && !closeArmed)
+                    .allowsHitTesting(!closeArmed)
+                    .accessibilityLabel(MissionTabRules.closeVerb)
             }
         }
         .padding(.horizontal, 12)
@@ -515,10 +531,22 @@ struct MissionTerminalColumn: View {
         }
     }
 
-    /// Armed, then confirmed: the first press asks, the second closes.
+    /// The extra tab's inline confirmation (UI audit B2): the question,
+    /// then `[Cancel] [Close]` at the leading edge on its own line under the
+    /// strip, away from the trailing spot that armed it.
+    private var closeConfirm: some View {
+        ArmedVerbStrip(prompt: MissionTabRules.closeQuestion, armed: true, inset: 12,
+                       cancel: { closeArmed = false }) {
+            Button("Close") { closeTab() }
+                .buttonStyle(AlarmOutline(variant: .danger, size: 10))
+                .clickable()
+                .accessibilityLabel("Confirm close this Mission Control terminal")
+        }
+    }
+
+    /// The pair's Close: the one press that closes the extra tab.
     private func closeTab() {
-        guard !busy, let extra else { return }
-        guard closeArmed else { closeArmed = true; return }
+        guard !busy, closeArmed, let extra else { return }
         closeArmed = false
         closing = extra.id
         note = ""
@@ -542,11 +570,14 @@ struct MissionTerminalColumn: View {
                 if mission.available, mission.alive || !mission.tabs.isEmpty {
                     tabStrip
                         .onAppear { moveLocalNames() }
+                    if closeArmed, extra != nil, closing == nil {
+                        closeConfirm
+                    }
                     Rectangle().fill(Theme.hair).frame(height: 1)
                     if extra != nil, !note.isEmpty {
                         Text(note)
                             .font(Theme.mono(11))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                             .padding(.horizontal, 12)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -584,7 +615,7 @@ struct MissionTerminalColumn: View {
                         if !note.isEmpty {
                             Text(note)
                                 .font(Theme.mono(11))
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Theme.attention)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }

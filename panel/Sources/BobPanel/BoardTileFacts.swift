@@ -32,6 +32,9 @@ struct BoardTileFacts: Equatable {
     var dropTargeted = false
     /// The daemon's words for this card's last refusal; empty for none.
     var refusal = ""
+    /// The words of a 5-second Undo standing on this card (`BoardState.undoOffer`);
+    /// empty for none.
+    var undoWords = ""
     /// The row in select mode, when it is this card's row; nil otherwise.
     var selectingRow: BoardColumn?
     var ticked = false
@@ -58,6 +61,7 @@ struct BoardTileFacts: Equatable {
         revealed = state.revealedCard == id
         if case .card(let target) = state.drag.dropTarget { dropTargeted = target == id }
         refusal = state.refusals[id] ?? ""
+        if let offer = state.undoOffer, offer.cardId == id { undoWords = offer.words }
         if let row = state.selectingRow, row.rawValue == card.column {
             selectingRow = row
             ticked = state.rowSelection.contains(id)

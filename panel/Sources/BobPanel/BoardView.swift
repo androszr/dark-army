@@ -349,53 +349,32 @@ struct BoardView: View {
         }
     }
 
+    /// The one empty state (Q9, `Blankslate`), with the log one press away:
+    /// the log is where the reason is.
     private var unavailable: some View {
-        VStack(spacing: 6) {
-            Text("The board is not open.")
-                .font(Theme.prose(15, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-            Text("Dark Army could not open board.db. The rest of Dark Army is unaffected; "
-                 + "see the log for why.")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
-        .background(Theme.well)
-        .overlay { ScanlineOverlay() }
+        Blankslate(mark: .symbol("exclamationmark.triangle"),
+                   heading: BlankslateCopy.boardUnavailableHeading,
+                   line: BlankslateCopy.boardUnavailableLine,
+                   action: BlankslateAction(title: BlankslateCopy.boardUnavailableAction) {
+                       Panel.send(action: "open_log")
+                   })
+            .background(Theme.well)
     }
 
+    /// The one empty state (Q9). The absence is explained rather than left
+    /// mysterious: Codex and Grok have no channel, so they cannot author
+    /// cards and there is no second route. Never drawn while nothing is
+    /// enrolled — the first-run checklist covers the board then (B5).
     private var empty: some View {
-        VStack(spacing: 8) {
-            Text("Nothing queued yet.")
-                .font(Theme.prose(15, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-            // The absence is explained rather than left mysterious: Codex and
-            // Grok have no channel, so they cannot author cards and there is no
-            // second route.
-            Text("Write a card here, or ask a session running Dark Army's channel to "
-                 + "add one. Nothing starts until you drag a card into "
-                 + "In progress yourself.")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
-            Button {
-                state.openComposer(defaultProject: defaultProject,
-                                   defaultRoot: defaultRoot,
-                                   offeredTools: board.tools)
-            } label: {
-                Text("+ NEW CARD")
-            }
-            .buttonStyle(AlarmOutline())
-            .clickable()
-            .padding(.top, 4)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
-        .background(Theme.well)
-        .overlay { ScanlineOverlay() }
+        Blankslate(mark: .symbol("rectangle.split.3x1"),
+                   heading: BlankslateCopy.boardEmptyHeading,
+                   line: BlankslateCopy.boardEmptyLine,
+                   action: BlankslateAction(title: BlankslateCopy.boardEmptyAction) {
+                       state.openComposer(defaultProject: defaultProject,
+                                          defaultRoot: defaultRoot,
+                                          offeredTools: board.tools)
+                   })
+            .background(Theme.well)
     }
 
     /// The title the `#card` phrase currently names, or nil where the query
@@ -470,7 +449,7 @@ struct BoardView: View {
                                    defaultRoot: defaultRoot,
                                    offeredTools: board.tools)
             } label: {
-                Text("+ NEW CARD")
+                Text("+ New card")
             }
             .buttonStyle(AlarmOutline())
             .clickable()
@@ -480,7 +459,7 @@ struct BoardView: View {
                 Button {
                     showingDrafts = true
                 } label: {
-                    Text("DRAFTS (\(state.drafts.count))")
+                    Text("Drafts (\(state.drafts.count))")
                 }
                 .buttonStyle(AlarmOutline())
                 .clickable()
@@ -650,10 +629,8 @@ struct BoardView: View {
     private var doneEmptyLine: some View {
         switch doneArchive.state {
         case .loading:
-            Text("Reading the \(doneCount) finished items…")
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
+            LoadingLine(text: "Reading the \(doneCount) finished items…",
+                        font: Theme.mono(10), color: Theme.faint)
         case .failed:
             VStack(alignment: .leading, spacing: 2) {
                 Text("Could not read the finished items.")
@@ -706,28 +683,40 @@ struct BoardView: View {
                 // "open" in words, and a spoken "chevron down" beside it
                 // would be the state said twice, once as a picture.
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(folded ? -90 : 0))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
                     .accessibilityHidden(true)
-                Text("\(column.title)  \(displayedCount)")
-                    .font(Theme.prose(11, weight: .semibold))
+                // Name, then the count in a pill (UI audit B6).
+                Text(column.title)
+                    .font(Theme.Text.body.prose(.semibold))
                     .foregroundStyle(Theme.text)
                     .accessibilityHidden(true)
+                // Full ink, not `muted`: a lone digit on the `raised` pill
+                // must read at a glance, at the `meta` size (and to the heading
+                // redraw test, which reads it back off the pixels).
+                Text(displayedCount)
+                    .font(Theme.Text.meta.mono(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Theme.raised))
+                    .accessibilityHidden(true)
                 Spacer()
+                if column == .prep { newCardButton }
+                rowMenu(column)
             }
-            // The caption every row carries. It is the answer to the
-            // question this board could not answer before — what is the
-            // difference between these two piles — and it is on the board
-            // rather than in a tooltip because the person asking it is
-            // looking at the board.
-            Text(column.caption)
-                .font(Theme.prose(10))
-                .foregroundStyle(Theme.muted)
+            // The caption shows only while the row is empty, and says what
+            // the button does (UI audit B6): an occupied row explains itself.
+            if visible.cards(column).isEmpty {
+                Text(column.caption)
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.muted)
+            }
             if !folded { projectControl(column) }
             // A selecting row keeps its batch control when folded: the
-            // ticks survive the fold, so the count and CANCEL must too.
-            if !folded || state.selectingRow == column {
+            // ticks survive the fold, so the count and Cancel must too.
+            if state.selectingRow == column {
                 rowBatchControl(column)
             }
             if column == .done && !folded {
@@ -784,7 +773,77 @@ struct BoardView: View {
         }
     }
 
-    /// The row's select mode — SELECT, then REFINE n TOGETHER / CANCEL — for
+    /// `+` on the Prep heading: the composer, whose card lands in Prep.
+    private var newCardButton: some View {
+        Button {
+            state.openComposer(defaultProject: defaultProject,
+                               defaultRoot: defaultRoot,
+                               offeredTools: board.tools)
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.phosphor)
+        .quietHover()
+        .clickable()
+        .accessibilityLabel("New card")
+    }
+
+    /// Whether the row offers Select at all — Dark Army may start sessions
+    /// and two of its drawn cards could be ticked. Absent, never inert.
+    private func offersSelect(_ column: BoardColumn, chrome: BoardChrome) -> Bool {
+        !RowSelection.verb(column, count: 0).isEmpty && chrome.dispatchEnabled
+            && RowSelection.offersSelect(column, cards: visible.cards(column),
+                                         chrome: chrome)
+    }
+
+    /// The heading's `⋯` (UI audit B6): Select…, Review & merge all and
+    /// Clear done…, each only where it can act; the menu is absent when
+    /// none can. Each item is the first press of its control, which draws
+    /// its own confirmation under the heading.
+    @ViewBuilder
+    private func rowMenu(_ column: BoardColumn) -> some View {
+        let canSelect = offersSelect(column, chrome: feed.chrome)
+            && state.selectingRow != column
+        let mergeAll = column == .done && state.reviewMergeAllBatch.isEmpty
+            && !ReviewMergeAll.ids(board.cards).isEmpty
+        let clearDone = column == .done && doneCount > 0
+            && board.hasSafeDoneClearToken && state.clearDoneGate == .idle
+        if canSelect || mergeAll || clearDone {
+            Menu {
+                if canSelect {
+                    Button("Select…") { state.enterRowSelection(column) }
+                }
+                if mergeAll {
+                    Button("Review & merge all") {
+                        state.disarm()
+                        state.reviewMergeAllArmed = true
+                        if state.rowFolded(column) { state.toggleRowFold(column) }
+                    }
+                }
+                if clearDone {
+                    Button("Clear done…") {
+                        state.armClearDone(scope: doneScope)
+                        if state.rowFolded(column) { state.toggleRowFold(column) }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 24, height: 24)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .clickable()
+            .accessibilityLabel("\(column.title) actions")
+        }
+    }
+
+    /// The row's select mode — Select…, then Refine n together / Cancel — for
     /// the rows `RowSelection` gives a verb (Prep, here). Drawn while that
     /// row is selecting, and otherwise only where Dark Army may start
     /// sessions and the row shows at least two cards that could be ticked:
@@ -796,10 +855,7 @@ struct BoardView: View {
         let selecting = state.selectingRow == column
         if RowSelection.verb(column, count: 0).isEmpty {
             EmptyView()
-        } else if selecting || (chrome.dispatchEnabled
-                                && RowSelection.offersSelect(
-                                    column, cards: visible.cards(column),
-                                    chrome: chrome)) {
+        } else if selecting || offersSelect(column, chrome: chrome) {
             // Another row's SELECT stays drawn while one row selects: taking
             // it away shortened that heading and moved every card below it
             // (28 Sep 2026). Pressing it moves select mode to that row, which
@@ -811,6 +867,7 @@ struct BoardView: View {
                 refusal: state.rowBatchRefusal,
                 onSelect: { state.enterRowSelection(column) },
                 onCancel: { state.exitRowSelection() },
+                onDisarm: { state.rowBatchArmed = false },
                 onFire: {
                     // Backlog arms first and fires on the second press — a
                     // batch Start opens a terminal, the single START's
@@ -1048,7 +1105,8 @@ struct BoardView: View {
         let progress = ReviewMergeAll.progress(
             batch: state.reviewMergeAllBatch, cards: board.cards,
             seenBusy: state.reviewMergeAllSeenBusy, refused: state.reviewMergeAllRefusedIds)
-        if !ids.isEmpty || inFlight || !state.reviewMergeAllRefusals.isEmpty {
+        if (!ids.isEmpty && state.reviewMergeAllArmed) || inFlight
+            || !state.reviewMergeAllRefusals.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
                 if inFlight {
                     // Pressed: the button stays, dimmed and inert, and the
@@ -1062,24 +1120,20 @@ struct BoardView: View {
                                                      total: progress.total))
                         .font(Theme.mono(11, weight: .medium))
                         .foregroundStyle(Theme.faint)
-                } else if !ids.isEmpty {
+                } else if !ids.isEmpty && state.reviewMergeAllArmed {
+                    // Armed from the heading's `⋯`: the inline pair (B2).
                     HStack(spacing: 8) {
-                        Button(ReviewMergeAll.label(
-                                count: ids.count, armed: state.reviewMergeAllArmed)) {
-                            if state.reviewMergeAllArmed {
-                                reviewMergeAll(ids)
-                            } else {
-                                state.reviewMergeAllArmed = true
-                            }
+                        Text(ReviewMergeAll.label(count: ids.count, armed: true))
+                            .font(Theme.Text.meta.prose(.medium))
+                            .foregroundStyle(Theme.attention)
+                        Button("Cancel") { state.reviewMergeAllArmed = false }
+                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                            .clickable()
+                        Button("Review & merge \(ids.count)") {
+                            reviewMergeAll(ids)
                         }
-                        .buttonStyle(AlarmOutline(color: Theme.accent))
+                        .buttonStyle(AlarmOutline(variant: .primary, size: 11))
                         .clickable()
-                        if state.reviewMergeAllArmed {
-                            Button("Cancel") { state.reviewMergeAllArmed = false }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(Theme.faint)
-                                .clickable()
-                        }
                     }
                 }
                 ForEach(state.reviewMergeAllRefusals, id: \.self) { line in
@@ -1164,13 +1218,8 @@ struct BoardView: View {
             } else {
                 switch state.clearDoneGate {
                 case .idle:
-                    Button {
-                        state.armClearDone(scope: scope)
-                    } label: {
-                        Text("Clear all done items")
-                    }
-                    .buttonStyle(AlarmOutline(color: Theme.danger))
-                    .clickable()
+                    // The first press is the heading's `⋯` ▸ Clear done…
+                    EmptyView()
 
                 case .firstConfirmation:
                     Text("This includes all \(scope.count) Done items across "
@@ -1180,15 +1229,14 @@ struct BoardView: View {
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
+                        Button("Keep done items") { state.cancelClearDone() }
+                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                            .clickable()
                         Button("Confirm clear all") {
                             state.advanceClearDone(currentScope: scope)
                         }
                         .buttonStyle(AlarmOutline(color: Theme.danger))
                         .clickable()
-                        Button("Keep done items") { state.cancelClearDone() }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Theme.faint)
-                            .clickable()
                     }
 
                 case .finalConfirmation:
@@ -1199,16 +1247,18 @@ struct BoardView: View {
                         .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.alarm)
                         .fixedSize(horizontal: false, vertical: true)
+                    // The final confirm sits one place further right than
+                    // the first, so the two presses never land on one spot.
                     HStack(spacing: 8) {
+                        Button("Keep done items") { state.cancelClearDone() }
+                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                            .clickable()
+                        Spacer().frame(width: 24)
                         Button("Clear all \(scope.count) now") {
                             clearAllDone(currentScope: scope)
                         }
                         .buttonStyle(AlarmOutline(color: Theme.danger))
                         .clickable()
-                        Button("Keep done items") { state.cancelClearDone() }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Theme.faint)
-                            .clickable()
                     }
                 case .requesting, .awaitingSnapshot:
                     EmptyView()

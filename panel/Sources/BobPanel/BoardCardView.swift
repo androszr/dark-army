@@ -291,7 +291,7 @@ struct BoardCardView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(lineMarks, id: \.text) { mark in
                         Text(mark.text)
-                            .font(Theme.mono(9, weight: .medium))
+                            .font(Theme.Text.micro.mono(.medium))
                             .foregroundStyle(mark.color)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -299,7 +299,7 @@ struct BoardCardView: View {
                             .fixedSize()
                     }
                     Text(card.area.isEmpty ? "" : Areas.name(card.area))
-                        .font(Theme.mono(9, weight: .medium))
+                        .font(Theme.Text.micro.mono(.medium))
                         .foregroundStyle(Theme.phosphor)
                         .lineLimit(1)
                         .frame(width: 66, alignment: .leading)
@@ -312,7 +312,7 @@ struct BoardCardView: View {
                             .frame(width: 104, alignment: .leading)
                     }
                     Text(card.tool.isEmpty ? "assign\u{2026}" : card.tool)
-                        .font(Theme.mono(9, weight: .medium))
+                        .font(Theme.Text.micro.mono(.medium))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
                         .frame(width: 52, alignment: .leading)
@@ -365,31 +365,33 @@ struct BoardCardView: View {
     /// Refine never arms (`refineButton`).
     @ViewBuilder
     private var lineVerb: some View {
+        if let ask = pendingConfirm {
+            // An armed irreversible verb is confirmed by its inline pair,
+            // never by a second press on the same spot (UI audit B2).
+            confirmBar(ask)
+        } else if !facts.undoWords.isEmpty {
+            undoBar
+        } else {
+            lineVerbButton
+        }
+    }
+
+    @ViewBuilder
+    private var lineVerbButton: some View {
         switch CardActionWeight.primary(column: card.column, kind: card.kind,
                                         reviewMergeOffered: reviewMergeShown,
                                         fixOffered: fixOffered) {
         case .fix:
-            lineBox(isFixArmed ? CardMerge.fixLabel(armed: true)
-                               : CardMerge.fixLabel(armed: false).uppercased(),
-                    armed: isFixArmed, enabled: !isVerbPressed) {
-                if isFixArmed {
-                    state.disarm()
-                    fixMerge()
-                } else {
-                    state.armFix(card.id)
-                }
+            lineBox(CardMerge.fixLabel(armed: false),
+                    armed: false, enabled: !isVerbPressed) {
+                state.armFix(card.id)
             }
         case .start:
             if canStart { lineStartButton }
         case .reviewMerge:
-            lineBox(CardMerge.reviewMergeLabel(running: false, armed: isReviewMergeArmed),
-                    armed: isReviewMergeArmed, enabled: !isVerbPressed) {
-                if isReviewMergeArmed {
-                    state.disarm()
-                    reviewAndMerge()
-                } else {
-                    state.armReviewMerge(card.id)
-                }
+            lineBox(CardMerge.reviewMergeLabel(running: false, armed: false),
+                    armed: false, enabled: !isVerbPressed) {
+                state.armReviewMerge(card.id)
             }
         case .refine:
             if canRefine {
@@ -399,14 +401,8 @@ struct BoardCardView: View {
                 }
             }
         case .done:
-            lineBox(isDoneArmed ? "Done & clear?" : "Done", armed: isDoneArmed,
-                    enabled: !isVerbPressed) {
-                if doneClears && !isDoneArmed {
-                    state.armDone(card.id)
-                } else {
-                    state.disarm()
-                    move(to: .done)
-                }
+            lineBox("Done", armed: false, enabled: !isVerbPressed) {
+                pressDone()
             }
         default:
             if card.mergeFixRunning {
@@ -424,14 +420,8 @@ struct BoardCardView: View {
                 // A Done card with nothing left to land (merged, reviewed):
                 // the line's one verb is clearing it off the board —
                 // the tile's own Delete, armed then confirmed.
-                lineBox(isDeleteArmed ? "Really delete?" : "DELETE",
-                        armed: isDeleteArmed) {
-                    if isDeleteArmed {
-                        state.disarm()
-                        delete()
-                    } else {
-                        state.armDelete(card.id)
-                    }
+                lineBox("Delete", armed: false) {
+                    state.armDelete(card.id)
                 }
             } else {
                 EmptyView()
@@ -439,32 +429,24 @@ struct BoardCardView: View {
         }
     }
 
-    /// START on a line: the tile's verb and its arm-then-confirm
+    /// Start on a line: the tile's verb and its confirmation rule
     /// (`startButton`), in a box that fits the line. The tile's filled
     /// outline is taller than a line, and forty of them stacked read as
     /// one green column rather than forty verbs; here it is the outline
     /// alone, which is still the only outlined thing on the line.
     private var lineStartButton: some View {
-        lineBox(isArmed ? (startsUnplanned ? "Start unplanned?" : "Really start?")
-                        : "START",
-                armed: isArmed, enabled: !isStarting) {
-            if isArmed {
-                state.disarm()
-                start(skipPlanGate: startsUnplanned)
-            } else {
-                state.arm(card.id)
-            }
+        lineBox("Start", armed: false, enabled: !isStarting) {
+            pressStart(ownTerminal: false)
         }
     }
 
     /// A line's verb: the outline alone, orange while armed.
     private func lineBox(_ title: String, armed: Bool, enabled: Bool = true,
                          _ action: @escaping () -> Void) -> some View {
-        let ink = armed ? Color.orange : Theme.phosphor
+        let ink = armed ? Theme.attention : Theme.phosphor
         return Button(action: action) {
             Text(title)
-                .font(Theme.mono(10, weight: .bold))
-                .tracking(0.6)
+                .font(Theme.prose(11, weight: .semibold))
                 .foregroundStyle(ink)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -544,7 +526,7 @@ struct BoardCardView: View {
         } else {
             Image(systemName: "chevron.right")
                 .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Theme.subtle)
                 .frame(width: 12)
                 .accessibilityHidden(true)
         }
@@ -575,8 +557,8 @@ struct BoardCardView: View {
             case "MANUAL CHECK", "CONFLICT", "CHECKS FAILED", "MERGE STOPPED":
                 return (word, Theme.amber)
             case "MERGED", "FIXING…", "MERGING…": return (word, Theme.phosphor)
-            case "REFUSED", "ENDED": return (word, Color.orange)
-            case "NEEDS YOU": return (word, Color.red)
+            case "REFUSED", "ENDED": return (word, Theme.attention)
+            case "NEEDS YOU": return (word, Theme.needsYou)
             case "ATTENTION": return (word, Theme.amber)
             case "REVIEW", "WORKING": return (word, Theme.phosphor)
             default: return (word, Theme.dim)
@@ -818,7 +800,7 @@ struct BoardCardView: View {
             // card nobody has started shows nothing here.
             if let health = card.runHealth {
                 Text(RunHealthLine.text(health))
-                    .font(Theme.mono(9))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(health.attention ? Theme.amber : Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(RunHealthLine.spoken(health))
@@ -880,7 +862,7 @@ struct BoardCardView: View {
             if case let refusal = facts.refusal, !refusal.isEmpty {
                 Text(refusal)
                     .font(.system(size: 10))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.batchLine.isEmpty {
@@ -984,7 +966,7 @@ struct BoardCardView: View {
                 HStack(spacing: 4) {
                     Text(card.dispatchError)
                         .font(.system(size: 10))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Clear") { clearError() }
                         .buttonStyle(.link)
@@ -1135,7 +1117,7 @@ struct BoardCardView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Rectangle().fill(Color.red.opacity(0.18)))
+                .background(Rectangle().fill(Theme.danger.opacity(0.18)))
                 .accessibilityLabel("Session ended with no report")
         }
     }
@@ -1166,8 +1148,8 @@ struct BoardCardView: View {
     /// the button's own label is what says which.
     private var stroke: Color {
         if isDropTarget { return Theme.phosphor }
-        if isDeleteArmed { return .red }
-        if isArmed || isArmedHere || isDoneArmed { return .orange }
+        if isDeleteArmed { return Theme.danger }
+        if isArmed || isArmedHere || isDoneArmed { return Theme.attention }
         // Ticked for a batch: the whole card says so, not only its corner.
         if facts.ticked { return Theme.phosphor }
         if isLive { return Theme.phosphor }
@@ -1181,7 +1163,7 @@ struct BoardCardView: View {
             PixelMark(character: Cast.character(forNickname: name),
                       state: .sleep, size: 16)
             Text("\(prefix) \(name)")
-                .font(Theme.mono(9))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
             if let target = jumpTarget, target.isJumpable {
                 Spacer(minLength: 4)
@@ -1205,7 +1187,7 @@ struct BoardCardView: View {
                 .foregroundStyle(lit ? Theme.phosphorBright : Theme.faint)
                 .frame(width: 16, height: 16)
                 .background(Theme.phosphor.opacity(lit ? 0.16 : 0.08))
-                .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .clickable()
@@ -1411,7 +1393,7 @@ struct BoardCardView: View {
                           size: 16)
                 Text(liveLabel(row, bucket))
                     .font(Theme.mono(10))
-                    .foregroundStyle(bucket == "waiting" ? Color.red : Theme.faint)
+                    .foregroundStyle(bucket == "waiting" ? Theme.needsYou : Theme.faint)
                 if row.isJumpable {
                     Spacer(minLength: 4)
                     jumpChip(to: row,
@@ -1442,8 +1424,21 @@ struct BoardCardView: View {
         Cast.state(forBucket: bucket)
     }
 
+    /// The card's verbs, or — while an irreversible verb is armed — its
+    /// inline confirmation pair in their place (UI audit B2). A standing
+    /// Undo sits above the verbs for its 5 seconds.
     @ViewBuilder
     private var actions: some View {
+        if let ask = pendingConfirm {
+            confirmBar(ask)
+        } else {
+            if !facts.undoWords.isEmpty { undoBar }
+            verbRows
+        }
+    }
+
+    @ViewBuilder
+    private var verbRows: some View {
         if (BoardColumn(rawValue: card.column) ?? .backlog) == .prep {
             prepActions
         } else if mergeOffered || fixOffered || reviewOffered || isMerging
@@ -1480,14 +1475,9 @@ struct BoardCardView: View {
             }
             if mergeOffered {
                 dimVerb(CardMerge.mergeLabel(mergeState: card.mergeState,
-                                             armed: isMergeArmed),
-                        armed: isMergeArmed) {
-                    if isMergeArmed {
-                        state.disarm()
-                        merge()
-                    } else {
-                        state.armMerge(card.id)
-                    }
+                                             armed: false),
+                        armed: false) {
+                    state.armMerge(card.id)
                 }
             } else if isMerging {
                 Text(CardMerge.mergeLabel(mergeState: "merging", armed: false))
@@ -1496,14 +1486,9 @@ struct BoardCardView: View {
             if fixOffered {
                 // Fix is the Done card's outlined verb while a merge stands
                 // stopped (`CardActionWeight`), a dim word otherwise.
-                weighted(.fix, armed: isFixArmed) {
-                    Button(CardMerge.fixLabel(armed: isFixArmed)) {
-                        if isFixArmed {
-                            state.disarm()
-                            fixMerge()
-                        } else {
-                            state.armFix(card.id)
-                        }
+                weighted(.fix) {
+                    Button(CardMerge.fixLabel(armed: false)) {
+                        state.armFix(card.id)
                     }
                 }
             } else if card.mergeFixRunning {
@@ -1524,16 +1509,12 @@ struct BoardCardView: View {
         .opacity(isVerbPressed ? 0.45 : 1)
     }
 
-    /// REVIEW & MERGE: armed, then confirmed — it ends in a merge onto main.
+    /// Review & merge: armed, then confirmed by the inline pair — it ends
+    /// in a merge onto main.
     private var reviewMergeButton: some View {
-        weighted(.reviewMerge, armed: isReviewMergeArmed) {
-            Button(CardMerge.reviewMergeLabel(running: false, armed: isReviewMergeArmed)) {
-                if isReviewMergeArmed {
-                    state.disarm()
-                    reviewAndMerge()
-                } else {
-                    state.armReviewMerge(card.id)
-                }
+        weighted(.reviewMerge, enabled: !isVerbPressed) {
+            Button(CardMerge.reviewMergeLabel(running: false, armed: false)) {
+                state.armReviewMerge(card.id)
             }
         }
     }
@@ -1547,9 +1528,9 @@ struct BoardCardView: View {
             Button(title, action: action)
                 .buttonStyle(.plain)
                 .controlSize(.small)
-                .foregroundStyle(armed ? Color.orange : Theme.dim)
+                .foregroundStyle(armed ? Theme.attention : Theme.dim)
                 .underline(hovered || focused,
-                           color: armed ? Color.orange : Theme.dim)
+                           color: armed ? Theme.attention : Theme.dim)
                 .clickable()
         }
     }
@@ -1565,12 +1546,11 @@ struct BoardCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Refine leads: it is the column's own verb, and the one
-                // `CardActionWeight` outlines here. Start and HERE survive
-                // beside it as dim words because the gate is a confirmation,
-                // not a wall — the armed label says what a press would skip.
+                // `CardActionWeight` outlines here. Start ▾ survives beside
+                // it as dim words because the gate is a confirmation, not a
+                // wall — the inline pair says what a press would skip.
                 if canRefine { refineButton }
-                if canStart { startButton }
-                if canSpawnHere { startHereButton }
+                if canStart { startSplit }
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -1582,7 +1562,7 @@ struct BoardCardView: View {
                 if canRefine {
                     startWhenPlannedTick
                 }
-                if card.holdsBatchMark { small("LEAVE BATCH") { leaveBatch() } }
+                if card.holdsBatchMark { small("Leave batch") { leaveBatch() } }
                 Spacer(minLength: 0)
                 deleteButton
             }
@@ -1599,8 +1579,7 @@ struct BoardCardView: View {
             case .prep:
                 EmptyView()
             case .backlog:
-                if canStart { startButton }
-                if canSpawnHere { startHereButton }
+                if canStart { startSplit }
                 // LEAVE BATCH is drawn below the switch, for every column.
             case .inProgress:
                 // Done is the row's outlined verb, so it leads; Back keeps
@@ -1612,8 +1591,7 @@ struct BoardCardView: View {
                 // sent back. Without this the only way to start it is to drag
                 // it out and drag it in again, which reads as the board having
                 // forgotten how.
-                if canStart { startButton }
-                if canSpawnHere { startHereButton }
+                if canStart { startSplit }
             case .done:
                 small("Reopen") { move(to: .backlog) }
                 if canPromote { small("Promote") { promote() } }
@@ -1622,7 +1600,7 @@ struct BoardCardView: View {
             // own, in whatever column a drag left it: its one way to a
             // Start of its own is leaving the batch (`board_reset`, which
             // clears the mark) — the words the daemon's refusal names.
-            if card.holdsBatchMark { small("LEAVE BATCH") { leaveBatch() } }
+            if card.holdsBatchMark { small("Leave batch") { leaveBatch() } }
             deleteButton
         }
         .font(Theme.mono(10))
@@ -1673,69 +1651,78 @@ struct BoardCardView: View {
     /// The armed label says what it will do rather than "Really?", because the
     /// half a person needs warning about is the half the button does not name.
     private var doneButton: some View {
-        weighted(.done, armed: isDoneArmed, enabled: !isVerbPressed) {
-            if doneClears {
-                Button(isDoneArmed ? "Done & clear?" : "Done") {
-                    if isDoneArmed {
-                        state.disarm()
-                        move(to: .done)
-                    } else {
-                        state.armDone(card.id)
-                    }
-                }
-            } else {
-                Button("Done") {
-                    state.disarm()
-                    move(to: .done)
-                }
-            }
+        weighted(.done, enabled: !isVerbPressed) {
+            Button("Done") { pressDone() }
         }
     }
 
-    /// Armed, then confirmed — the gate Stop, Retire and Wrap up already use, and
-    /// for their reason plus one: this spends money and opens a window on the
-    /// screen. The armed state lives in `BoardState`, not here, so there is one
-    /// copy of it.
-    ///
-    /// The drag into In progress does the same thing without arming, and that is
-    /// not an inconsistency: carrying a card across the window *is* a deliberate
-    /// gesture, where a single click is the one thing a slipped hand produces.
+    /// Done's one press. Where it would type `/clear` into a live session it
+    /// arms, and the inline pair confirms (`pendingConfirm`); otherwise it
+    /// moves the card at once and leaves a 5-second Undo that moves it back
+    /// to In progress — a plain update, the link kept (UI audit B2).
+    private func pressDone() {
+        if doneClears {
+            state.armDone(card.id)
+            return
+        }
+        state.disarm()
+        move(to: .done)
+        let moved = card
+        state.offerUndo(card.id, words: "Moved to Done") { [state, client] in
+            state.moveCard(moved, to: .inProgress, client: client)
+        }
+    }
+
+    /// Start, sentence case (UI audit F6). One confirmation rule (B2): a
+    /// planned card starts at once — the expected verb, and the drag's own
+    /// rule; an unplanned one skips the plan gate, which cannot be taken
+    /// back, so it arms and the inline pair confirms with the skip flag.
+    /// The armed state lives in `BoardState`, not here, so there is one copy.
     private var startButton: some View {
-        weighted(.start, armed: isArmed, enabled: !isStarting) {
-            Button(isArmed ? (startsUnplanned ? "Start unplanned?" : "Really start?")
-                           : "START") {
-                if isArmed {
-                    state.disarm()
-                    // The confirmed press *is* the plan gate's confirmation on
-                    // this route, so it carries the flag — no popup stacked on
-                    // an arm; two gates in a row is ceremony, not safety.
-                    start(skipPlanGate: startsUnplanned)
-                } else {
-                    state.arm(card.id)
-                }
-            }
+        weighted(.start, enabled: !isStarting) {
+            Button("Start") { pressStart(ownTerminal: false) }
         }
     }
 
-    /// Spawn a terminal Dark Army itself opens, on a card that has none
-    /// connected. Same arm-then-confirm as Start — it spends money and
-    /// opens a window — and a separate slot so arming Start cannot fire
-    /// this, or the other way around.
-    private var startHereButton: some View {
-        weighted(.startHere, armed: isArmedHere, enabled: !isStarting) {
-            Button(isArmedHere
-                   ? (startsUnplanned ? "Start unplanned here?" : "Really here?")
-                   : "HERE") {
-                if isArmedHere {
-                    state.disarm()
-                    start(skipPlanGate: startsUnplanned, ownTerminal: true)
-                } else {
-                    state.armHere(card.id)
-                }
-            }
-            .help("Start this assistant on a terminal Dark Army itself opens")
-            .accessibilityLabel("Start on Dark Army's own terminal")
+    /// `Start ▾`: Start, and beside it the menu holding Start in a new tab
+    /// where that differs from Start (`canSpawnHere`).
+    private var startSplit: some View {
+        HStack(spacing: 2) {
+            startButton
+            if canSpawnHere { startHereButton }
         }
+    }
+
+    /// The split half of `Start ▾`: a menu whose one item, Start in a new
+    /// tab, spawns a terminal Dark Army itself opens (the old HERE). Its own
+    /// arm slot, so arming Start cannot fire this or the other way around.
+    /// Never the outlined verb.
+    private var startHereButton: some View {
+        weighted(.startHere, enabled: !isStarting) {
+            Menu {
+                Button("Start in a new tab") { pressStart(ownTerminal: true) }
+                    .accessibilityLabel("Start on Dark Army's own terminal")
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .clickable()
+            .help("Start this assistant on a terminal Dark Army itself opens")
+            .accessibilityLabel("More ways to start")
+            .accessibilityHint("Start in a new tab: a terminal Dark Army itself opens")
+        }
+    }
+
+    private func pressStart(ownTerminal: Bool) {
+        if startsUnplanned {
+            if ownTerminal { state.armHere(card.id) } else { state.arm(card.id) }
+            return
+        }
+        state.disarm()
+        start(ownTerminal: ownTerminal)
     }
 
     /// The Prep column's verb: open a planning session on this card. It is
@@ -1752,15 +1739,24 @@ struct BoardCardView: View {
         }
     }
 
-    /// "Start the work by itself the moment the plan lands." Unarmed: setting
-    /// it destroys nothing and the undo is pressing it again. It arms Dark Army to
+    /// "Start the work by itself the moment the plan lands." A real
+    /// checkbox labelled Start when planned (UI audit F6). Unarmed: setting
+    /// it destroys nothing and the undo is unticking it. It arms Dark Army to
     /// take the *ordinary* Start route later — every guard that route runs
     /// still runs — and it is spent on that attempt, so it clears itself once
     /// Dark Army has acted.
     private var startWhenPlannedTick: some View {
-        small(card.startWhenPlanned ? "[x] auto" : "[ ] auto") {
-            setStartWhenPlanned(!card.startWhenPlanned)
-        }
+        Toggle("Start when planned", isOn: Binding(
+            get: { card.startWhenPlanned },
+            set: { on in
+                state.disarm()
+                setStartWhenPlanned(on)
+            }))
+            .toggleStyle(.checkbox)
+            .controlSize(.small)
+            .font(Theme.prose(11))
+            .foregroundStyle(Theme.dim)
+            .clickable()
     }
 
     private func setStartWhenPlanned(_ on: Bool) {
@@ -1774,24 +1770,110 @@ struct BoardCardView: View {
 
     /// The only irreversible thing on this board: the store archives nothing, so
     /// a deleted card is gone and whatever somebody typed into it is gone with
-    /// it. Hence the same arm-then-confirm the destructive session verbs use,
-    /// and hence red rather than the neutral row of small buttons beside it.
+    /// it. Hence it always arms, and the inline `Delete card? [Cancel]
+    /// [Delete]` pair confirms (UI audit B2), and hence `danger` ink rather
+    /// than the neutral row of small buttons beside it.
     private var deleteButton: some View {
-        Button(isDeleteArmed
-               ? "Really delete?"
-               : "Delete") {
-            if isDeleteArmed {
-                state.disarm()
-                delete()
-            } else {
-                state.armDelete(card.id)
-            }
+        Button("Delete") {
+            state.armDelete(card.id)
         }
         .buttonStyle(.plain)
         .controlSize(.small)
-        .foregroundStyle(isDeleteArmed ? Color.red : Theme.dim)
+        .foregroundStyle(Theme.danger)
+        .quietHover()
         .clickable()
         .reportsKeyboardFocus()
+    }
+
+    /// An armed irreversible verb: the question, the confirming word, and
+    /// what the confirm does.
+    private struct ConfirmAsk {
+        let question: String
+        let verb: String
+        let danger: Bool
+        let act: () -> Void
+    }
+
+    /// The one armed irreversible verb on this card, if any (UI audit B2:
+    /// Delete, Done that clears a session, Start unplanned, Merge, Fix,
+    /// Review & merge). `nil` draws the verbs as usual.
+    private var pendingConfirm: ConfirmAsk? {
+        if isDeleteArmed {
+            return ConfirmAsk(question: "Delete card?", verb: "Delete", danger: true) {
+                delete()
+            }
+        }
+        if isDoneArmed {
+            return ConfirmAsk(question: "Done, and clear its session?",
+                              verb: "Done & clear", danger: true) {
+                move(to: .done)
+            }
+        }
+        if isArmed {
+            return ConfirmAsk(question: "Start without a plan?",
+                              verb: "Start unplanned", danger: false) {
+                start(skipPlanGate: true)
+            }
+        }
+        if isArmedHere {
+            return ConfirmAsk(question: "Start in a new tab without a plan?",
+                              verb: "Start unplanned", danger: false) {
+                start(skipPlanGate: true, ownTerminal: true)
+            }
+        }
+        if isMergeArmed {
+            return ConfirmAsk(question: CardMerge.mergeLabel(mergeState: "", armed: true),
+                              verb: "Merge", danger: false) { merge() }
+        }
+        if isFixArmed {
+            return ConfirmAsk(question: CardMerge.fixLabel(armed: true),
+                              verb: "Fix", danger: false) { fixMerge() }
+        }
+        if isReviewMergeArmed {
+            return ConfirmAsk(question: CardMerge.reviewMergeLabel(running: false, armed: true),
+                              verb: "Review & merge", danger: false) { reviewAndMerge() }
+        }
+        return nil
+    }
+
+    /// The inline confirmation: the question, then Cancel, then the verb —
+    /// the confirming press is never where the arming press was.
+    private func confirmBar(_ ask: ConfirmAsk) -> some View {
+        HStack(spacing: 8) {
+            Text(ask.question)
+                .font(Theme.prose(11, weight: .medium))
+                .foregroundStyle(Theme.attention)
+                .lineLimit(1)
+            Button("Cancel") { state.disarm() }
+                .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                .clickable()
+                .reportsKeyboardFocus()
+            Button(ask.verb) {
+                state.disarm()
+                ask.act()
+            }
+            .buttonStyle(AlarmOutline(variant: ask.danger ? .danger : .primary, size: 11))
+            .clickable()
+            .reportsKeyboardFocus()
+        }
+    }
+
+    /// A reversible verb's 5-second Undo (`BoardState.offerUndo`).
+    private var undoBar: some View {
+        HStack(spacing: 8) {
+            Text(facts.undoWords)
+                .font(Theme.prose(11))
+                .foregroundStyle(Theme.dim)
+                .lineLimit(1)
+            Button("Undo") { state.pressUndo() }
+                .buttonStyle(.plain)
+                .font(Theme.prose(11, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 3)
+                .quietHover()
+                .clickable()
+                .reportsKeyboardFocus()
+        }
     }
 
     private func chip(_ text: String, muted: Bool = false) -> some View {
@@ -1800,7 +1882,7 @@ struct BoardCardView: View {
             .foregroundStyle(muted ? Theme.faint : Theme.phosphor)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
+            .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
     }
 
     private func small(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -1811,6 +1893,8 @@ struct BoardCardView: View {
         .buttonStyle(.plain)
         .controlSize(.small)
         .foregroundStyle(Theme.faint)
+        .padding(.horizontal, 3)
+        .quietHover()
         .clickable()
         .reportsKeyboardFocus()
     }
@@ -1845,8 +1929,10 @@ struct BoardCardView: View {
                 verb
                     .buttonStyle(.plain)
                     .controlSize(.small)
-                    .foregroundStyle(armed ? Color.orange : Theme.dim)
-                    .underline(hovered || focused, color: armed ? Color.orange : Theme.dim)
+                    .foregroundStyle(armed ? Theme.attention : Theme.dim)
+                    .underline(hovered || focused, color: armed ? Theme.attention : Theme.dim)
+                    .padding(.horizontal, 3)
+                    .quietHover()
                     .disabled(!enabled)
                     .clickable(enabled)
             }
@@ -1928,10 +2014,15 @@ struct BoardCardView: View {
     private func review() {
         state.disarm()
         state.refusals[card.id] = ""
-        Task { @MainActor in
-            let result = await client.boardReview(card.id)
-            if !result.ok { state.refusals[card.id] = result.detail }
-            await client.refresh()
+        // No verb un-reviews a card, so the press is held 5 seconds
+        // client-side and Undo cancels it (UI audit B2).
+        let id = card.id
+        state.hold(id, words: "Marked reviewed") { [state, client] in
+            Task { @MainActor in
+                let result = await client.boardReview(id)
+                if !result.ok { state.refusals[id] = result.detail }
+                await client.refresh()
+            }
         }
     }
 

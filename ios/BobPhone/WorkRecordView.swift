@@ -86,7 +86,7 @@ struct PhoneWorkRecordSection: View {
             }
             Text(WorkRecordFormat.summary(record))
                 .font(Theme.mono(12))
-                .foregroundStyle(record.filesAvailable ? Theme.dim : .orange)
+                .foregroundStyle(record.filesAvailable ? Theme.dim : Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
             // What the shunt helper did — the Mac's own sentence
             // (`shuntWords`), drawn verbatim and only where something
@@ -191,7 +191,7 @@ struct PhoneWorkRecordFileView: View {
                     } else {
                         Text(diff.reason)
                             .font(Theme.mono(12))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else if failed {

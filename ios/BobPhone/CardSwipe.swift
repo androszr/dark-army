@@ -54,18 +54,18 @@ enum PhoneCardSwipe {
         case finish
     }
 
-    static let fixLabel = "FIX"
+    static let fixLabel = "Fix"
     static let fixShort = "Fix"
     static let fixSpoken = "Fix the merge"
 
     /// Whether a Done card offers Review & merge is `CardMerge.reviewMergeOffered`
     /// (the Mac's own fact; a manual check still open does not hide it).
-    static let reviewMergeLabel = "REVIEW & MERGE"
+    static let reviewMergeLabel = "Review & merge"
     static let reviewMergeShort = "Review & merge"
     static let reviewMergeSpoken = "Review and merge"
     static let reviewMergeRunningLabel = "Reviewing…"
 
-    static let finishLabel = "CLEAR"
+    static let finishLabel = "Clear"
     static let finishShort = "Clear"
     static let finishSpoken = "Close the terminal and clear this card from Done"
     static let finishIcon = "xmark.bin"
@@ -99,10 +99,14 @@ enum PhoneCardSwipe {
 
     // MARK: - Words
 
-    /// The swipe's buttons send on the first press (4 Oct 2026): a person who
-    /// slid the card aside and pressed a verb has already said it twice. The
-    /// card screen keeps its own armed confirmations.
-    static let startLabel = "START"
+    /// The swipe's verb sends on the first press (4 Oct 2026): a person who
+    /// slid the card aside and pressed a verb has already said it twice.
+    /// Delete is the exception (UI audit B2, 6 Dec 2026): irreversible, so
+    /// its press arms and the inline `[Cancel] [Delete]` pair confirms.
+    /// Sentence case, the card screen's words (F6).
+    static let startLabel = "Start"
+    static let deleteQuestion = "Delete card?"
+    static let cancelLabel = "Cancel"
     static let refineLabel = "Refine"
     static let deleteLabel = "Delete"
     static let deleteSpoken = "Delete card"

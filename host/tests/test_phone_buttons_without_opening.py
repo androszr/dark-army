@@ -170,7 +170,8 @@ def test_the_relay_builds_its_state_from_known_keys_so_an_old_one_ignores_the_id
 def test_the_phones_state_decodes_the_same_key():
     swift = (IOS / "Shared" / "NeedsYouActivity.swift").read_text()
     assert 'case requestId = "request_id"' in swift
-    assert "sixteen keys" in swift
+    # Seventeen since the ask's `tool_class` joined (UI audit B3).
+    assert "seventeen keys" in swift
     assert "request_id" in "".join(ACTIVITY_ACTION_KEYS)
 
 

@@ -11,8 +11,8 @@ enum TriageIntent: Equatable {
     case nextTab, prevTab
     case back
     case open, jump, dismiss, stop, retire, wrapUp, focusFilter, clearFilter
-    /// Show or hide the one-line shortcut legend under the brand bar —
-    /// the `?` key and the **keys** chip (`TriageKeys`, `TriageLegend`).
+    /// Open or close the grouped shortcut sheet — the `?` key and the
+    /// brand bar's **?** button (`TriageKeys`, `TriageLegend.groups`).
     case toggleKeys
     /// Give up a focused reply field. Distinct from `clearFilter`, which is
     /// about the filter and only ever cleared that: with a reply field focused
@@ -41,6 +41,10 @@ enum TriageIntent: Equatable {
     /// is compiled on its own beside `TriageKeys.swift` by
     /// `test_panel_keyboard_reach.py`.
     case showSummary, showTerminal
+    /// The window's two chords (`TriageKeys.windowChords`): ⌘K opens the
+    /// command palette, ⌥⌘0 hides or shows the fleet rail. Never ⌘J — the
+    /// jump list is its own card.
+    case openPalette, toggleFleetRail
 }
 
 /// One press. The sequence number is what makes two identical presses in a row

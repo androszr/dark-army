@@ -81,7 +81,7 @@ struct NewTerminalSheet: View {
                 if !refusal.isEmpty {
                     Text(refusal)
                         .font(Theme.mono(12))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Dark Army says: \(refusal)")
                 }

@@ -108,7 +108,7 @@ struct DependencyEditor: View {
             } else if ids.isEmpty, !emptyNote.isEmpty {
                 Text(emptyNote)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
         }
     }

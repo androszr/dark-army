@@ -103,13 +103,13 @@ final class BoardMergeVerbTests: XCTestCase {
     // MARK: - The words
 
     func testTheLabels() {
-        XCTAssertEqual(CardMerge.mergeLabel(mergeState: "", armed: false), "MERGE")
+        XCTAssertEqual(CardMerge.mergeLabel(mergeState: "", armed: false), "Merge")
         XCTAssertEqual(CardMerge.mergeLabel(mergeState: "", armed: true),
                        "Merge into main?")
         XCTAssertEqual(CardMerge.mergeLabel(mergeState: "merging", armed: false),
-                       "MERGING…")
+                       "Merging…")
         XCTAssertEqual(CardMerge.mergeLabel(mergeState: "merging", armed: true),
-                       "MERGING…")
+                       "Merging…")
         XCTAssertEqual(CardMerge.fixLabel(armed: false), "Fix")
         XCTAssertEqual(CardMerge.fixLabel(armed: true), "Fix the merge?")
     }
@@ -155,7 +155,7 @@ final class BoardMergeVerbTests: XCTestCase {
 
     func testReviewMergeLabels() {
         XCTAssertEqual(CardMerge.reviewMergeLabel(running: false, armed: false),
-                       "REVIEW & MERGE")
+                       "Review & merge")
         XCTAssertEqual(CardMerge.reviewMergeLabel(running: false, armed: true),
                        "Review and merge into main?")
         XCTAssertEqual(CardMerge.reviewMergeLabel(running: true, armed: true),

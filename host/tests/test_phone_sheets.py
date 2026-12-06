@@ -67,10 +67,11 @@ def test_one_sheet_and_one_full_screen_terminal():
     # button. The Comm tab has none since 1 Dec 2026: Mission Control's
     # terminal is the tab's main view.
     assert sorted(covers) == ["AgentDetailView.swift"]
-    # Profile links to the knowledge notes and to the phone doors' access log.
+    # Profile links to the knowledge notes, to the phone doors' access log
+    # and to the bundled Design system (UI audit Q11, off the Menu grid).
     # The composer links to Profile ("Add a key under Profile").
     assert Counter(links) == Counter({"BoardView.swift": 1, "UsageView.swift": 2,
-                                      "ProfileView.swift": 2,
+                                      "ProfileView.swift": 3,
                                       "ComposerView.swift": 1})
 
 
@@ -99,7 +100,8 @@ def test_frame_reaims_and_grows_without_collapsing_on_keyboard_hide():
                    ".onChange(of: router.topState?.id)", ".onChange(of: dynamicTypeSize)",
                    ".id(router.topState?.id)", "PhoneSheet.initialDetent(", "PhoneSheet.detents(",
                    "PhoneSheet.initialDetent(kind, column,", "PhoneSheet.detents(kind, column,",
-                   "detent = PhoneSheet.onKeyboard(detent)", "Back to ", "Text(\"Close\")"]:
+                   "detent = PhoneSheet.onKeyboard(detent)", "Back to ", "Image(systemName: \"xmark\")",
+                   ".accessibilityLabel(\"Close\")"]:
         assert needle in frame, needle
     assert "guard !router.terminalPresented else { return }" in frame
     assert "offeredDetents" in frame

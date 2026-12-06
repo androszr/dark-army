@@ -248,3 +248,20 @@ def test_the_tool_forwards_the_card_id_and_never_a_session():
     assert sent[0]["card_id"] == "abc"
     assert "session_id" not in sent[0]
     assert server._call_request_start({})["isError"] is True
+
+
+def test_the_start_asked_words_name_the_verb_in_sentence_case():
+    """UI audit F6: the verb a person presses is `Start`, so every sentence
+    that tells them to press it says so — the Mac's and the phone's Needs you
+    detail (word for word), the first-run checklist and the tool's words."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    detail = '"Mission Control asks to start this. Open it and press Start, or Dismiss."'
+    for path in ("panel/Sources/BobPanel/Inbox.swift", "ios/BobPhone/Inbox.swift"):
+        text = (root / path).read_text()
+        assert detail in text, path
+        assert "press START" not in text, path
+    checklist = (root / "panel/Sources/BobPanel/FirstRunChecklist.swift").read_text()
+    assert "press Start in Backlog" in checklist
+    assert "press START" not in Path(cs.__file__).read_text()
