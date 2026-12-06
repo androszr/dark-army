@@ -177,4 +177,52 @@ final class MarkdownContractTests: XCTestCase {
         XCTAssertNotEqual(MarkdownText(source: "a", base: 11, mono: true),
                           MarkdownText(source: "a", base: 11, mono: false))
     }
+
+    /// The memo: a second read of the same source parses nothing — neither
+    /// the blocks nor any block's inline runs. A source never seen before
+    /// parses once.
+    func testASecondParseOfTheSameSourceIsAMemoHit() {
+        let u = UUID().uuidString
+        let source = "## memo \(u)\n\n- one **bold** item \(u)\n- see https://example.com/\(u)"
+        #if DEBUG
+        let parses = Markdown.parses
+        let inlines = Markdown.inlines
+        #endif
+        let first = Markdown.blocks(source)
+        _ = first.map { Markdown.inline($0.text) }
+        #if DEBUG
+        XCTAssertEqual(Markdown.parses, parses + 1, "a new source parses once")
+        XCTAssertEqual(Markdown.inlines, inlines + first.count, "each new block's runs parse once")
+        #endif
+        let second = Markdown.blocks(source)
+        _ = second.map { Markdown.inline($0.text) }
+        #if DEBUG
+        XCTAssertEqual(Markdown.parses, parses + 1, "the second read was parsed again")
+        XCTAssertEqual(Markdown.inlines, inlines + first.count,
+                       "the second read's inline runs were parsed again")
+        #endif
+    }
+
+    /// The memo gives the same answer the parse gave: the same blocks, and
+    /// the same runs — link, code tint and all.
+    func testTheMemoReturnsTheSameBlocksAndRuns() {
+        let source = "# Title \(UUID().uuidString)\n\nrun `HEAD` at [docs](https://example.com/d) "
+            + "or https://example.com/bare\n\n| a | b |\n|---|---|\n| `x` | y |"
+        func shape(_ blocks: [Markdown.Block]) -> [String] {
+            blocks.map { "\($0.id)|\(String(describing: $0.kind))|\($0.text)" }
+        }
+        let first = Markdown.blocks(source)
+        let again = Markdown.blocks(source)
+        XCTAssertEqual(shape(first), shape(again))
+        XCTAssertEqual(first.count, 3)
+        for block in first {
+            let a = Markdown.inline(block.text)
+            let b = Markdown.inline(block.text)
+            XCTAssertEqual(a, b, "the memo changed \(block.text)")
+        }
+        let prose = Markdown.inline("run `HEAD` at [docs](https://example.com/d) or https://example.com/bare")
+        let links = prose.runs.compactMap(\.link).map(\.absoluteString)
+        XCTAssertEqual(links, ["https://example.com/d", "https://example.com/bare"])
+        XCTAssertTrue(prose.runs.contains { $0.backgroundColor != nil }, "the code span keeps its tint")
+    }
 }
