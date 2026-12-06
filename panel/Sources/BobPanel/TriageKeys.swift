@@ -34,6 +34,25 @@ enum TriageKeys {
         (glyph: "⎋", word: "back"),
     ]
 
+    /// The agent detail's two tabs, by key code: 18 and 19 are the 1 and 2
+    /// keys wherever the layout puts the digits (some need Shift, and
+    /// `charactersIgnoringModifiers` keeps Shift). The words are the tab
+    /// bar's own (`DetailTabBar.label`), lowercased; a Swift test holds the
+    /// two lists together, since this file may not name the view.
+    static let detailChords: [(keyCode: UInt16, intent: TriageIntent, glyph: String, word: String)] = [
+        (keyCode: 18, intent: .showSummary, glyph: "⌥⌘1", word: "summary"),
+        (keyCode: 19, intent: .showTerminal, glyph: "⌥⌘2", word: "terminal"),
+    ]
+
+    /// The tab a press shows, or nil where it is not one of the two chords.
+    /// ⌘ and ⌥ down, ⌃ and ⇧ up: ⌘1 / ⌘2 are the project rail's, ⌥ alone
+    /// composes a character, and ⌃ digits reach a pty as control bytes.
+    static func detailChord(keyCode: UInt16, command: Bool, option: Bool,
+                            control: Bool, shift: Bool) -> TriageIntent? {
+        guard command, option, !control, !shift else { return nil }
+        return detailChords.first { $0.keyCode == keyCode }?.intent
+    }
+
     /// The intent a typed character sends, or nil where it is not a triage
     /// key — nil is the monitor handing the press back to AppKit.
     static func intent(for character: String) -> TriageIntent? {
@@ -81,6 +100,7 @@ enum TriageLegend {
     static var line: String {
         let parts = TriageKeys.leading.map { "\($0.glyph) \($0.word)" }
             + TriageKeys.table.map { "\(TriageKeys.glyph(for: $0.key)) \($0.word)" }
+            + TriageKeys.detailChords.map { "\($0.glyph) \($0.word)" }
             + TriageKeys.trailing.map { "\($0.glyph) \($0.word)" }
         return parts.joined(separator: " · ")
     }

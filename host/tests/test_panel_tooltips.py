@@ -1,4 +1,4 @@
-"""The panel's tooltip allowlist: twenty-six keepers, named files, spoken replacements.
+"""The panel's tooltip allowlist: twenty-seven keepers, named files, spoken replacements.
 
 Text pins in `test_inbox_surface.py`'s shape: the panel is another language,
 so the only cross-language guard available is to read the Swift off disk.
@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 
 EXPECTED = {
+    "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "DraftsSheet.swift": 2,
     "BoardProjectControls.swift": 2,
@@ -43,10 +44,11 @@ def test_tooltip_allowlist_is_exactly_the_named_survivors():
     # 25 since 3 Oct 2026: the brand bar's Rebuild button names its failure
     # (or that the build is older than the source) in its tooltip. 26 since
     # 5 Dec 2026: Terminals' session tabs are one width, so a cut title is
-    # whole on hover.
-    assert sum(EXPECTED.values()) == 26
-    assert sum(counts.values()) == 26, (
-        f"whole-tree {HELP} count is {sum(counts.values())}, not 26: {counts}"
+    # whole on hover. 27 since 6 Dec 2026: each agent-detail tab names its
+    # key, ⌥⌘1 / ⌥⌘2 (`plans/2026-12-06-remember-detail-tab.md`).
+    assert sum(EXPECTED.values()) == 27
+    assert sum(counts.values()) == 27, (
+        f"whole-tree {HELP} count is {sum(counts.values())}, not 27: {counts}"
     )
     assert counts == EXPECTED, (
         f"{HELP} sites drifted from the allowlist.\n"
@@ -106,6 +108,12 @@ def test_each_keeper_still_carries_its_text():
     drafts = _read("DraftsSheet.swift")
     assert "Throw away every draft here, and the files they " in drafts
     assert "Throw this draft away, and the files attached to it." in drafts
+
+    # The detail's tab cells: the tab's word and its key, from the key
+    # monitor's own chord list (`DetailTabBar.tooltip`).
+    detail = _read("AgentDetailPane.swift")
+    assert ".help(Self.tooltip(item))" in detail
+    assert "TriageKeys.detailChords" in detail
 
     inbox = _read("InboxView.swift")
     assert "Hide every entry here until it changes. " in inbox

@@ -16,7 +16,8 @@ extension SettingsMenuModel {
                                     packArmed: String?,
                                     stopSyncArmed: String?,
                                     agentModels: DaemonClient.AgentModels = DaemonClient.AgentModels(),
-                                    deployRemotes: [String: DeployRemoteSetting] = [:]
+                                    deployRemotes: [String: DeployRemoteSetting] = [:],
+                                    quietRoots: Set<String> = []
     ) -> [SettingsRow] {
         var rows: [SettingsRow] = []
         if !enrollment.available {
@@ -58,6 +59,9 @@ extension SettingsMenuModel {
                     rows: deployRows(root: project.root,
                                      setting: deployRemotes[project.root]
                                         ?? DeployRemoteSetting())))
+                nested.append(divider("quiet:\(project.root)"))
+                nested.append(contentsOf: quietRows(
+                    root: project.root, quiet: quietRoots.contains(project.root)))
                 nested.append(divider("unenrol:\(project.root)"))
                 nested.append(SettingsRow(
                     id: "custom:unenrol:\(project.root)",
@@ -75,6 +79,21 @@ extension SettingsMenuModel {
             title: "Enrol a folder…",
             kind: .custom(.enrolFolder)))
         return rows
+    }
+
+    /// The project's quiet switch: sound and banners, or quiet — no chime,
+    /// no banner, no phone buzz. A quiet project's agents still land in
+    /// Needs you and still count on the strip and the Dock.
+    static func quietRows(root: String, quiet: Bool) -> [SettingsRow] {
+        let action = "set_alerts_quiet_root"
+        return [
+            pick("Sound and banners", action: action,
+                 value: .map(["root": root, "quiet": "false"]),
+                 selected: !quiet),
+            pick("Quiet — no sound, banner or phone buzz", action: action,
+                 value: .map(["root": root, "quiet": "true"]),
+                 selected: quiet),
+        ]
     }
 
     /// The project's Deploy page: the remote, the press that changes it,

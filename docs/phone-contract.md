@@ -75,7 +75,8 @@ page's `branch_tip` as `expected_tip` (`PhoneCardAck.mergeFields`); **Run
 review** is one press (`.reviewRun`). They are drawn only where the shared rule
 (`CardMerge`, byte-pinned with the panel by `test_card_merge_rule.py`) offers
 them (the rule includes the Mac's `merge_offered` on the card: a Failed or
-open hand-check offers none of the three, an older Mac's absent key reads false)
+open hand-check offers none of the three, an older Mac's absent key reads false;
+Fix also answers `unsaved` and `folder_dirty`, uncommitted work in the card's folder)
 **and** the Mac's marker is true (`merge_writable`, `review_run_writable`,
 `card_changes_supported`); an older Mac publishes none and the phone shows
 none. The card's line (`merge_line`, `merge_state`, `review_verdict`,
@@ -1014,9 +1015,28 @@ no *thinking* row. A send is `terminal_input`'s **text** route through
 (`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
 offers the four **chips**; the header carries the status
 (`CommChat.headline`) and **End** (the `Arm` slot `missionEnd`) or Close.
-Mission Control's terminals (main, #2…, +, long-press Rename…) lead the tab
-with the Mac's state dots. `mission_open` / `mission_end` ride `post` and
-are in no `settlingActions` set.
+`mission_open` / `mission_end` ride `post` and are in no `settlingActions`
+set.
+
+**Mission Control's terminals are pages** (5 Dec 2026, `MissionPages`): a
+paged `TabView` swiped sideways, main first, then each `mission.tabs` entry
+in the Mac's order, tagged by **tab id**, never by index. A compact header
+replaces the old strip: the showing terminal's state dot and
+`MissionTabRules.label`, one dot per page (none with one page; a tap jumps)
+and **+** (`mission_tab_open`); VoiceOver reads it as *Mission Control
+terminal #2, 2 of 3* and steps pages on swipe up or down; press and hold the
+name for Rename…. Close terminal stays in each page's own header and closes
+that page's terminal. Each page keeps its own unsent words and photos
+(`MissionPages.swap`, memory only): the typing dock stays put under the
+pager and swaps its text, so nothing typed for one terminal is sent to
+another, and a photo still uploading lands on the page it was picked on. A
+vanished page falls back to main (`MissionTabRules.selection`); a terminal
+opened with + becomes the showing page once the Mac lists it, never before
+(`pendingTab`); an ordinary update moves nobody. Only the showing page's
+chat is `selected`, takes the watched conversation and writes the follow
+flag — a neighbour mounted beside it never switches that follow off
+(`CommChatView.setFollow`). Helpers stay on the main page.
+`test_phone_mission_pages.py` and `MissionPagesTests.swift` hold the rules.
 
 Open Mission Control takes the chat's place when status is `off` or
 `ended`, one press of the same `mission_open`, and a refusal is drawn under
@@ -1086,7 +1106,7 @@ pin them.
   the same priority, because the store orders by priority first. Sent by
   `post`, unarmed: a move is undone by the other button, and a banked move
   replayed later would land against an order that has changed.
-- **`mission_tab_rename`** — long-press a Mission Control tab on the Comm tab:
+- **`mission_tab_rename`** — long-press the terminal's name in the Comm tab's header:
   **Rename…** (an alert with a field, at most 24 characters, the Mac cleans
   and caps again) and **Reset name**. A label, unarmed, by `post`.
 
@@ -1423,8 +1443,9 @@ the next fresh open of that same agent or card (`takeOrphanDraft`, on Main);
 a tap arriving after a restore still wins. **The Terminal page comes back
 as Details**: the cover is a live socket claiming the pty's width and is
 never re-attached by an unlock. A fresh open still lands on Main; the rung
-remembers its page for Back and for the place, which is the one exception
-to the Mac's "every open lands" rule. Scroll positions are not kept. The
+remembers its page for Back and for the place. That memory is the phone's
+own and separate from the Mac's per-session tab memory, which it does not
+share. Scroll positions are not kept. The
 widget and `BackgroundRefresh` never name the store. Pinned by
 `test_phone_place.py` and `PhonePlaceTests.swift`.
 

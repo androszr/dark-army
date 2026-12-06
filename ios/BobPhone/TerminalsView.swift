@@ -188,14 +188,19 @@ enum TerminalSwitcher {
         return TerminalTabs.entries(rows, mission: snapshot.mission.sessionId)
     }
 
-    /// Open the agent on its live terminal. `replacing` swaps the top rung
-    /// (a jump from one terminal to the next) rather than stacking another.
+    /// Open the agent on its Terminal tab — the chat, with the raw screen
+    /// one press away — or, with `raw`, straight onto the live emulator
+    /// (the switcher inside the raw screen keeps a person on raw).
+    /// `replacing` swaps the top rung (a jump from one terminal to the
+    /// next) rather than stacking another.
     @MainActor
     static func open(_ sessionId: String, client: PhoneClient,
-                     sheets: PhoneSheetRouter, replacing: Bool = false) {
+                     sheets: PhoneSheetRouter, replacing: Bool = false,
+                     raw: Bool = false) {
         guard let (agent, bucket) = client.snapshot.agents.row(session: sessionId) else { return }
         let entry = PhoneSheet.agent(agent, Category(rawValue: bucket) ?? .running)
         sheets.terminalRequest = sessionId
+        sheets.terminalRequestRaw = raw
         if replacing { sheets.replaceTop(entry) } else { sheets.show(entry) }
     }
 

@@ -146,7 +146,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
-from . import goals
+from . import goals, merges
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -1298,15 +1298,89 @@ def _merge_fix_unsaved_orders(*, branch: str, trunk: str,
         "press MERGE again, or `## Merge needs you` with what is left.")
 
 
+#: The dirty-folder Fix's lead: the card's own assistant commits the work
+#: it left uncommitted in the card's folder, on the card's branch — the
+#: existing card-branch exception, no new one.
+MERGE_FIX_FOLDER_PREAMBLE = (
+    "You are fixing the merge of one Dark Army board card's branch into the "
+    "project's main line. The merge stopped because the card's folder holds "
+    "work nobody committed. The person pressed Fix to have the card's own "
+    "leftover work committed on the card's branch, in the card's folder. "
+    "Delete, stash or reset nothing.\n\n"
+)
+
+
+def _merge_fix_folder_orders(*, branch: str, trunk: str,
+                             with_main: bool = False) -> str:
+    """The dirty-folder Fix's orders. `with_main`: the main checkout clashes
+    too, so these are step (0) and the unsaved Fix's orders follow
+    verbatim; otherwise they stand alone and keep off the main checkout."""
+    lead = ("Orders, in this order. (0) In this folder" if with_main
+            else "Orders: in this folder")
+    main = ("" if with_main else "never touch the main checkout, ")
+    text = (
+        f"{lead} run `git status`. `git add` by name only the files that are "
+        "plainly part of this card's work — never `git add -A` or "
+        "`git add .` — and commit them on the card branch "
+        f"({branch}) with a real message describing them. Leave build "
+        "output, anything the project's check script left behind and "
+        "anything that is not plainly this card's work exactly where it is, "
+        "and list it under `## Merge needs you`. Never delete, stash, "
+        "`git reset --hard`, `git checkout` or restore a file, never switch "
+        f"to {trunk}, {main}never merge into {trunk}, never push, tag, "
+        "install, release or delete a branch.")
+    if with_main:
+        return text
+    return text + (
+        " Use no bob-tldr or bob-actions blocks. End your last message with "
+        "the heading `## Merge ready` when the folder is clean and the "
+        "branch is ready for the person to press MERGE again, or "
+        "`## Merge needs you` with what is left.")
+
+
 def merge_fix_prompt(card: dict, *, branch: str, worktree: str, trunk: str,
                      state: str, detail: str, log: str = "",
-                     main_checkout: str = "") -> str:
+                     main_checkout: str = "", unsaved_files=()) -> str:
     """The prompt the Fix helper opens with. Preamble first; the card's words
     after; the standing orders repeat last so a long note cannot bury them.
     `state` `unsaved` (the main checkout's edits clash) takes its own
-    preamble and orders and needs `main_checkout`."""
+    preamble and orders and needs `main_checkout`. `state` `folder_dirty`
+    (uncommitted work in the card's folder) takes its own too; when
+    `unsaved_files` names main-checkout edits that also clash (and
+    `main_checkout` is given) the unsaved orders follow the folder's."""
     card = card or {}
     title = str(card.get("title") or "").strip()
+    if state == "folder_dirty":
+        files = [str(f) for f in unsaved_files or () if str(f)]
+        with_main = bool(files) and bool(main_checkout)
+        parts = [MERGE_FIX_FOLDER_PREAMBLE.rstrip(), ""]
+        if title:
+            parts.append("Card title: " + title)
+        parts.append("Card branch: " + str(branch))
+        parts.append("Folder: " + str(worktree))
+        parts.append("Main line: " + str(trunk))
+        if with_main:
+            parts.append("Main checkout: " + str(main_checkout))
+        parts.append("What happened: the card's folder has changes that "
+                     "were not committed, so the merge stopped.")
+        if with_main:
+            parts.append("Files that clash on main: "
+                         + merges.listed(files))
+            parts.append("The main checkout also has edits nobody committed "
+                         "that the merge would change.")
+        if detail:
+            parts.append("Dark Army's note: " + str(detail) + (
+                " The merge would also change files you have not saved in "
+                "the main checkout: " + merges.listed(files) + "."
+                if with_main else ""))
+        parts.append("")
+        parts.append(_merge_fix_folder_orders(branch=branch, trunk=trunk,
+                                              with_main=with_main))
+        if with_main:
+            parts.append("")
+            parts.append(_merge_fix_unsaved_orders(
+                branch=branch, trunk=trunk, main_checkout=main_checkout))
+        return "\n".join(parts)
     unsaved = state == "unsaved" and bool(main_checkout)
     parts = [(MERGE_FIX_UNSAVED_PREAMBLE if unsaved
               else MERGE_FIX_PREAMBLE).rstrip(), ""]

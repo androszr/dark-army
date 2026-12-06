@@ -2319,6 +2319,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # `_isolation_for` on the executor and replaced, never mutated, by
         # the panel reader thread, `board_parallel_overrides`' rule.
         self.board_isolation_overrides: dict = {}
+        # Quiet projects (`alerts_quiet_by_root`): the canonical roots whose
+        # agents chime nothing, post no banner and buzz no phone. A
+        # `frozenset`, replaced and never mutated by the panel reader thread
+        # (`set_alerts_quiet_root`), read once per decision by the alert block
+        # on the executor and the chime on the loop.
+        self.alerts_quiet_roots: frozenset = frozenset()
         # Head card id → `{"project", "root", "since"}` while Dark Army is
         # preparing that card's worktree (the fetch, the add, the setup
         # script). Created and popped on the loop, **replaced, never
@@ -3854,6 +3860,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             try:
                 await asyncio.sleep(NOTIFICATION_SOUND_DEBOUNCE_SECONDS)
                 survivors = self._pending_sound_sessions & self._active_notifications.keys()
+                # A quiet project's card chimes nothing; it still lands in
+                # Needs you. Read here, when the timer fires, like the
+                # sound switch below.
+                survivors = set(survivors) - self._quiet_session_ids(survivors)
                 if survivors and self.notification_sound_enabled:
                     _play_notification_sound()
             finally:
@@ -10192,6 +10202,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # to say how long after the previous alert about this session the
         # new one came (`cooldown_gap`). Same thread, no other reader.
         before = dict(policy._last_per_session)
+        # A quiet project's agents are muted for this evaluation, the
+        # per-session mute's rule: no banner, no phone buzz, every bucket and
+        # count untouched. Replaced whole each tick.
+        policy.set_project_quiet(self._quiet_session_ids(out))
         raised = policy.evaluate(out, cards, time.time(),
                                  suppressed=self._alert_suppressed(out),
                                  prompts=prompt_facts,
@@ -13243,6 +13257,86 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         except (TypeError, ValueError):
             level = 0
         self.battery_buzz_percent = max(0, min(100, level))
+
+    # --- Quiet projects (docs/session-state-contract.md, *Alerts*) ---
+
+    def set_alerts_quiet_root(self, root: str, quiet) -> None:
+        """One project's quiet switch. Thread-safe by replacement,
+        `set_board_isolation_override`'s shape: `True` adds the root, anything
+        else removes it — back to the default, which is sound and banners."""
+        key = dispatch.normalise_root(str(root or ""))
+        if not key:
+            logger.info("ignoring a quiet switch with no project")
+            return
+        current = set(getattr(self, "alerts_quiet_roots", None) or ())
+        if quiet is True:
+            current.add(key)
+        else:
+            current.discard(key)
+        self.alerts_quiet_roots = frozenset(current)
+        logger.info("Project %s is %s", key,
+                    "quiet" if quiet is True else "back to sound and banners")
+
+    def set_alerts_quiet_roots(self, mapping) -> None:
+        """The whole stored map at once — the startup feed. Only a real
+        `True` is an entry; anything else is dropped rather than failing the
+        lot. One assignment."""
+        built = set()
+        if isinstance(mapping, dict):
+            for root, value in mapping.items():
+                key = dispatch.normalise_root(str(root or ""))
+                if key and value is True:
+                    built.add(key)
+        self.alerts_quiet_roots = frozenset(built)
+        if built:
+            logger.info("%d project(s) are quiet", len(built))
+
+    def _quiet_session_ids(self, sessions) -> set:
+        """The sessions, of those given, working in a quiet project.
+
+        `sessions` is the agents snapshot (`{bucket: [row, ...]}`), a list of
+        rows, or plain session ids. A row's own `cwd` is used where it has
+        one, else `_session_place(sid)`; the folder is resolved to its
+        enrolled root (`enrollment.root_enrolled`), never the display name,
+        since two projects can share a basename. An empty `cwd` or a root no
+        longer enrolled is **not quiet**: the doubt falls towards sound. Read
+        once per decision; nothing is cached."""
+        quiet_roots = getattr(self, "alerts_quiet_roots", None) or frozenset()
+        if not quiet_roots or not sessions:
+            return set()
+        pairs: list = []
+        if isinstance(sessions, dict):
+            for bucket in sessions.values():
+                if not isinstance(bucket, list):
+                    continue
+                for row in bucket:
+                    if isinstance(row, dict) and row.get("session_id"):
+                        pairs.append((str(row["session_id"]),
+                                      str(row.get("cwd") or "")))
+        else:
+            for item in sessions:
+                if isinstance(item, dict):
+                    if item.get("session_id"):
+                        pairs.append((str(item["session_id"]),
+                                      str(item.get("cwd") or "")))
+                elif item:
+                    pairs.append((str(item), ""))
+        quiet: set = set()
+        for sid, cwd in pairs:
+            if sid in quiet:
+                continue
+            if not cwd:
+                try:
+                    cwd = str(self._session_place(sid)[0] or "")
+                except Exception:
+                    logger.debug("no place for %s", sid[:12], exc_info=True)
+                    cwd = ""
+            if not cwd:
+                continue
+            root = enrollment.root_enrolled(cwd)
+            if root and dispatch.normalise_root(root) in quiet_roots:
+                quiet.add(sid)
+        return quiet
 
     def mute_session_alerts(self, session_id: str) -> None:
         """Silence one agent's interruptions for as long as it is around.

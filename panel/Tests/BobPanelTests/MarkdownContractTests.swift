@@ -1,19 +1,38 @@
 import XCTest
 @testable import BobPanel
 
-/// The three pane rules `Markdown.swift` states, pinned: links are stripped
-/// to their label, a single newline is not a line break, and a list item's
+/// The three pane rules `Markdown.swift` states, pinned: only web links are
+/// live, a single newline is not a line break, and a list item's
 /// hanging indent is folded back into the item.
 final class MarkdownContractTests: XCTestCase {
 
-    /// A link's label stays; the destination — a capability an agent-written
-    /// document could aim — goes.
-    func testLinksAreStrippedToTheirLabel() {
-        let inline = Markdown.inline("see [the plan](https://evil.example/x)")
-        XCTAssertEqual(String(inline.characters), "see the plan")
-        for run in inline.runs {
-            XCTAssertNil(run.link, "no live .link may survive the strip")
+    /// A web link stays live (it opens in the default browser); any other
+    /// scheme — a capability an agent-written document could aim — is
+    /// stripped to its label.
+    func testOnlyWebLinksStayLive() {
+        let web = Markdown.inline("see [the plan](https://example.com/x)")
+        XCTAssertEqual(String(web.characters), "see the plan")
+        XCTAssertEqual(web.runs.compactMap(\.link), [URL(string: "https://example.com/x")!])
+
+        let local = Markdown.inline("see [the key](file:///etc/passwd) and [app](x-app://do)")
+        XCTAssertEqual(String(local.characters), "see the key and app")
+        for run in local.runs {
+            XCTAssertNil(run.link, "no non-web .link may survive the strip")
         }
+    }
+
+    /// A bare address in prose becomes a live link; one inside a code span
+    /// stays text.
+    func testBareWebAddressesAreLinked() {
+        let bare = Markdown.inline("page: https://claude.ai/artifact/3XqJ8 done")
+        XCTAssertEqual(String(bare.characters), "page: https://claude.ai/artifact/3XqJ8 done")
+        XCTAssertEqual(bare.runs.compactMap(\.link), [URL(string: "https://claude.ai/artifact/3XqJ8")!])
+
+        let quoted = Markdown.inline("run `curl https://example.com/x`")
+        XCTAssertTrue(quoted.runs.allSatisfy { $0.link == nil })
+
+        let file = Markdown.inline("open file:///etc/passwd")
+        XCTAssertTrue(file.runs.allSatisfy { $0.link == nil })
     }
 
     /// Two source lines with no blank line between them are one paragraph —

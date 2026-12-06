@@ -5,9 +5,11 @@ import Foundation
 ///
 /// A session on a terminal Dark Army hosts has two things worth reading — the
 /// live screen and everything the pane showed before hosted terminals arrived
-/// — and one pane to draw them in. These are the tabs. **Details is the
-/// default on every open**: there is no persistence here and no per-session
-/// memory, only `defaultTab`.
+/// — and one pane to draw them in. These are the tabs. **`defaultTab` is
+/// where a session with no memory lands** — a "fresh open" below means
+/// exactly that. On the Mac each session reopens on the tab it was left on
+/// (`DetailMemory.swift`, Mac-only, never persisted); those rules live
+/// there and not here, because this enum is byte-pinned with the phone.
 ///
 /// `terminalAttached` is the whole of the stream's lifetime, because not
 /// drawing `TerminalPane` *is* the disconnect: its `.onDisappear` hands the

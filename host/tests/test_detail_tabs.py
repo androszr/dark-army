@@ -21,6 +21,7 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 DETAIL = PANEL / "AgentDetailPane.swift"
 LAYOUT = PANEL / "RailLayout.swift"
 TAB = PANEL / "DetailTab.swift"
+MEMORY = PANEL / "DetailMemory.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
 SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "DetailTabTests.swift"
 
@@ -107,8 +108,15 @@ def test_the_panel_draws_the_tab_bar_and_reads_the_rules():
     pane = _code(_block(src, "struct AgentDetailPane"))
     assert "DetailTab.showsTabBar(hosted: agent.ownTerminal)" in pane
     assert pane.count("DetailTab.terminalAttached(") == 1
-    assert "DetailTabBar(tab: $tab)" in pane
-    assert "@State private var tab: DetailTab = DetailTab.defaultTab" in pane
+    # The tab is read from the per-session memory, never held in `@State`
+    # (`plans/2026-12-06-remember-detail-tab.md`): a copy restored in an
+    # `onChange` would draw one frame of the new row on the old row's tab.
+    assert "DetailTabBar(tab: tabBinding)" in pane
+    assert "memory.place(for: agent.sessionId)" in pane
+    assert "@ObservedObject var memory: DetailMemory" in pane
+    assert "@State private var tab" not in pane
+    assert "@State private var chatFlipped" not in pane
+    assert "chatFlipped" not in pane
     # The tab bar sits at the top, under the navigation row (the `card ⌗` /
     # `jump ↗` chips stay reachable from both tabs) and above the hero: the
     # hero belongs to Summary, so Terminal gets the pane's full height.
@@ -143,13 +151,21 @@ def test_the_panel_counted_literals_did_not_move():
     assert brief.count(".lineLimit(") == 1
 
 
-def test_a_fresh_row_lands_on_details_on_the_panel():
+def test_each_row_reopens_where_it_was_left_and_nothing_is_persisted():
+    """A moved selection no longer resets the tab: the place is derived from
+    the session id. A session with nothing remembered still lands on
+    `DetailTab.defaultTab` (`DetailPlace`'s default), and the memory is the
+    panel process's alone — nothing in the pane or the memory reaches a
+    preference, a file or the disk."""
     pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
     change = _block(pane, ".onChange(of: agent.sessionId)")
-    assert "tab = DetailTab.defaultTab" in change
-    # No memory of any kind: not per session, not across launches.
-    assert "@AppStorage" not in pane
-    assert "UserDefaults" not in pane
+    assert "DetailTab.defaultTab" not in change
+    assert "applyTerminalRequest()" in change
+    memory = _read(MEMORY)
+    assert "var tab: DetailTab = DetailTab.defaultTab" in _code(memory)
+    for source in (pane, memory):
+        for needle in ("@AppStorage", "UserDefaults", "FileManager", "write(to"):
+            assert needle not in source, needle
 
 
 def test_a_row_in_an_editor_kept_todays_layout_on_the_panel():
@@ -165,7 +181,9 @@ def test_a_row_in_an_editor_kept_todays_layout_on_the_panel():
     assert pane.index("} else {", guard) < pane.index("ElsewhereTerminalBand(")
 
 
-def test_escape_and_the_key_router_gained_no_rung():
+def test_escape_is_unchanged_and_the_tabs_ride_one_chord_rung():
+    """⌥⌘1 / ⌥⌘2 switch the tabs; Escape's rungs did not move, and the
+    monitor reads the chord from one place."""
     main = _code(_read(PANEL / "main.swift"))
     monitor = _code(_read(PANEL / "KeyMonitor.swift"))
     assert "DetailTab" not in main
@@ -173,6 +191,43 @@ def test_escape_and_the_key_router_gained_no_rung():
     triage = _code(_read(PANEL / "Triage.swift"))
     assert "DetailTab" not in triage
     assert "RailLayout.escapeRung(" in monitor
+    assert monitor.count("TriageKeys.detailChord(") == 1
+    assert monitor.index("TriageKeys.detailChord(") < monitor.index("RailLayout.escapeRung(")
+
+
+def test_a_waiting_ask_is_drawn_on_every_tab():
+    """Whatever tab a session reopens on, its question or permission request
+    is on screen: Details draws the full pane outside any `showsActions`
+    test, both Terminal drawings carry the answer strip under it, and
+    `showsActions` says yes first for an open permission prompt."""
+    pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
+    body = _block(pane, "var body: some View")
+    chat = body.index("if terminalUp && showsChat {")
+    raw = body.index("} else if terminalUp {")
+    detached = body.index("} else {", raw)
+    # The chat hands the strip over as its answers, under `showsActions`.
+    chat_branch = body[chat:raw]
+    assert "answers: showsActions" in chat_branch
+    assert "stdout(messageHidden: true" in chat_branch
+    assert chat_branch.index("answers: showsActions") < chat_branch.index("stdout(messageHidden: true")
+    # The raw terminal draws the strip above the screen, under `showsActions`.
+    raw_branch = body[raw:detached]
+    assert "if showsActions {" in raw_branch
+    assert raw_branch.index("if showsActions {") < raw_branch.index("stdout(messageHidden: true")
+    # Details draws the whole pane, with no test in front of it.
+    details = body[detached:]
+    assert "stdout(messageHidden: false)" in details
+    assert "showsActions" not in details
+    gate = _block(pane, "private var showsActions: Bool")
+    first = gate[gate.index("{") + 1:].strip().splitlines()[0].strip()
+    assert first == "if prompt != nil { return true }"
+
+
+def test_each_tab_names_its_key_on_its_tooltip():
+    bar = _code(_block(_read(DETAIL), "struct DetailTabBar: View"))
+    assert ".help(Self.tooltip(item))" in bar
+    assert 'accessibilityHint("Shortcut \\(Self.shortcut(item))")' in bar
+    assert "TriageKeys.detailChords" in bar
 
 
 # --- the phone ---------------------------------------------------------------

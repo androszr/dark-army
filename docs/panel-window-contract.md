@@ -52,6 +52,16 @@ both writers idempotent through `didSet`. The occluded edge closes the gate afte
 `OcclusionGrace.seconds` (4 s), cancelled by any seen edge, the fire
 recomputing the union; hide, close and quit stay immediate. Appearance stays `.darkAqua`.
 
+**The Dock icon carries the Needs you number** (`DockBadge.swift`, the only
+writer of `NSApp.dockTile.badgeLabel`): the strip's own figure,
+`_activity_counts()["attention"]`, never `snapshot` and never the brand
+bar's inbox length (which also lists ended work and hand-checks, and freezes
+while `hide()` has stopped the SSE client). The menu bar sends it over stdin
+as `badge` from `on_activity_change`'s `callAfter` hop
+(`PanelProcess.set_badge`: `alive()` + `_enqueue`, never `_send`, so a dead
+panel is skipped, not respawned) and as `dock_badge` on every context push,
+so it stays current with the window closed; blank at zero, `99+` above 99.
+
 ## A frame per screen
 
 `Placement.swift` holds **a frame per screen** and the board's tick/fold sets:
@@ -170,6 +180,47 @@ this platform Return presses the default button, never a focused one, and a
 child's Return never bubbles into its parent. Pinned by
 `test_panel_keyboard_reach.py`.
 
+**The detail remembers its tab, and ⌥⌘1 / ⌥⌘2 switch it** (6 Dec 2026,
+`plans/2026-12-06-remember-detail-tab.md`). Each session reopens on the tab
+(Summary or Terminal) and the Terminal view (chat or raw) it was last left
+on. The memory is `DetailMemory` (`DetailMemory.swift`): keyed by session
+id, held in the panel process only — never a preference, a file or a
+snapshot key — and pruned when the snapshot stops listing the session, so a
+restart or a `/clear` (a new id) lands on Summary, `DetailTab.defaultTab`,
+which keeps its byte-pinned meaning: where a session with no memory lands.
+The view is stored as the one chosen by hand, not as a flip, so a session
+left raw stays raw when `comm_chat` changes. `PanelView` keeps **two**: the
+Agents detail's and the Terminals view's, whose constant Jump puts every
+session it shows on Terminal and would otherwise rewrite the Agents memory.
+Both are held in `@State` and not observed — a tab press redraws the pane,
+not the panel — and every write assigns only on a change, so a snapshot
+that prunes nothing publishes nothing. The place is derived from the
+session id on every pass, never copied into `@State`, so no frame draws one
+row on another's tab. A Jump still wins (`AgentDetailPane.landing`).
+
+The old rule — every open lands on Details, nothing remembered, no key —
+had three reasons, and each still holds. Details is where reading starts:
+it still is for every session the person has not left on Terminal. Drawing
+`TerminalPane` *is* the stream and the Mac's claim on the pty's width: it
+still is, and selecting a session left on Terminal now attaches at once and
+quiets its banners while drawn — the consequence of the person's own
+earlier press, intended. Banners follow what is drawn: unchanged. And a
+waiting ask is on every drawing — Details draws the whole `StdoutPane`, both
+Terminal views the answer strip under `showsActions`, which says yes first
+for an open prompt (`test_detail_tabs.py::test_a_waiting_ask_is_drawn_on_every_tab`).
+
+The keys are **⌥⌘1** (Summary) and **⌥⌘2** (Terminal), `TriageKeys.detailChords`,
+matched by **key code** (18, 19) with ⌘ and ⌥ down and ⌃ and ⇧ up — a
+layout with Shifted digits still works, and `charactersIgnoringModifiers`
+keeps Shift. Not ⌘1 / ⌘2: those are the project rail's (`ProjectRail.numberShortcuts`)
+and the settings window's sections. Not ⌃ digits, which reach a pty as
+control bytes, nor ⌥ digits, which compose. ⌥⌘ together types nothing, so
+the rung sits below the switcher guard and above Escape and the caret
+guards, gated on `KeyRouter.detailTabsShown`, and works with the caret in a
+reply box; inside the terminal branch it is the fifth verdict, `.triage`.
+The tab cells' tooltips and the `?` legend are drawn from the same list.
+An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
+
 A local `NSEvent` monitor (`installKeyMonitor`, `KeyMonitor.swift` — an
 extension of `AppDelegate`, split out of `main.swift` on 20 Sep 2026 beside
 `StdinCommands.swift`), not `onKeyPress`; it asks the
@@ -222,10 +273,11 @@ Inside the branch nothing is decided: `TerminalKeys.verdict(keyCode:flags:
 characters:)` is one pure table — no AppKit event in its signature, so every
 row is a test case without a window
 (`panel/Tests/BobPanelTests/TerminalKeyTests.swift`) — and the monitor only
-performs it. Four verdicts: **`.type`** bytes handed to the view's own
+performs it. Five verdicts: **`.type`** bytes handed to the view's own
 delegate (`TerminalFocus.send`, the route every other keystroke takes),
 **`.app`** a SwiftTerm method called directly, **`.swiftTerm`** the event
-returned to AppKit, **`.nobody`** consumed and dropped.
+returned to AppKit, **`.nobody`** consumed and dropped, **`.triage`** an
+intent sent to the view (`KeyRouter.send`).
 
 | Combination | Verdict | Why |
 |---|---|---|
@@ -235,6 +287,7 @@ returned to AppKit, **`.nobody`** consumed and dropped.
 | ⌥⌫ / ⌥⌦ / ⌥← / ⌥→ | `.type` `ESC DEL` / `ESC d` / `ESC b` / `ESC f` | the four things Option gave as Meta, restored by name |
 | ⌘K | `.type` `^L` | the clear a shell performs itself, so the daemon's emulator sees it and it survives a reattach |
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
+| ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Mission Control's column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
 | ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; closing the panel hides it and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |
@@ -337,24 +390,56 @@ on its own queue; it is still one socket and still no drain wait. Bracketed
 paste survives a reattach because `Screen.paint()` re-emits `\x1b[?2004h`.
 
 **A dropped file types its path**, as in Terminal.app and VS Code's
-terminal. `PaneTerminalView` registers for file URLs and plain text, and a
-drop on any hosted terminal (a session's Terminal tab, a card's run, the
-Comm chat) asks `TerminalDrop.text`: each path backslash-escaped outside
-`[A-Za-z0-9/._-+,:@%]` and non-ASCII letters, single-quoted whole when it
-holds a control character, several joined by a space, one trailing space;
-dropped text that is not a file is typed as it is. The bytes are wrapped in
-bracketed-paste markers when the program turned bracketed paste on — how
-Claude Code recognises a dragged image path — and go through the pane's own
-`send`, so chunking, the reconnect note and the exited guard all apply.
-A dropped regular file inside a folder macOS guards per app (Desktop,
-Documents, Downloads, Pictures, Movies, Music, iCloud Drive) is typed as a
-**copy**: the assistant runs under Dark Army's terminal host, which holds no
-grant to those folders, so the original path reaches it as "Operation not
-permitted". On the drop (never the hover) the panel, which may read what the
-person dropped on it, copies the file to `dark-army-drops/<uuid>/` in its
-own temporary folder and types that path; a folder, a file over 200 MB or a
-failed copy types the original path; copies older than a day are swept on
-the next drop. `TerminalDropTests` tables it.
+terminal, by **one rule on both routes**: a hosted terminal
+(`PaneTerminalView`: a session's Terminal tab, a card's run, Mission
+Control) and the Comm chat's input (`CyberNSTextView` and the dock around
+it, through `CommDrop`, which asks `TerminalDrop` for every step). Each path
+is backslash-escaped outside `[A-Za-z0-9/._-+,:@%]` and non-ASCII letters
+(`TerminalDrop.escaped`), single-quoted whole when it holds a control
+character, several joined by a space. **A file inside the session's own
+folder is named relative to it** (`TerminalDrop.named`, against the agent
+row's `cwd`, decoded verbatim and `""` when absent): `src/a.swift`, with
+`./` before a name starting with `-` or `+`. Everything else keeps its full path:
+no folder known, the folder itself, a sibling sharing only the start of its
+name, a file anywhere else (a card run's folder is its worktree, so the main
+checkout's copy is *outside* it) and **a picture** (`png`, `jpg`, `jpeg`,
+`gif`, `webp`), so a Claude session attaches it. The terminal types one
+trailing space; dropped text that is not a file is typed as it is. Picture
+data with no file behind it (out of a browser or a preview window) is
+written as a PNG among the drop copies below (`TerminalDrop.stageImage`) —
+on the drop, never the hover — and typed by its full path.
+The bytes are wrapped in bracketed-paste markers when the program turned
+bracketed paste on — how Claude Code recognises a dragged image path — and
+go through the pane's own `send`, so chunking, the reconnect note and the
+exited guard all apply. **A drop never presses Enter**:
+`TerminalDrop.bytes` returns `nil`, and nothing is typed, when the text holds
+an `ESC` (it could close the fence early) or, while the program reads
+unfenced keys, any control character but tab (a line break is Enter; the
+daemon's `TERMINAL_CONTROL_REFUSAL` rule) — so multi-line text dropped on
+such a program types nothing at all. A dropped regular file
+inside a folder macOS guards per app (Desktop, Documents, Downloads,
+Pictures, Movies, Music, iCloud Drive) is typed as a **copy**: the assistant
+runs under Dark Army's terminal host, which holds no grant to those folders,
+so the original path reaches it as "Operation not permitted". On the drop
+(never the hover) the panel, which may read what the person dropped on it,
+copies the file to `dark-army-drops/<uuid>/` (`0o700`) in its own temporary
+folder and types that path, which keeps its full path; a file in a git work
+tree under such a folder is not copied, so its edits land in the real file.
+A folder, a file over 25 MiB (`TerminalDrop.stageMaxBytes`) or a failed copy
+types the original path; copies older than a day are swept on the next
+drop. **The chat differs in one thing, for the phone**: a picture is copied
+into Dark Army's attachments folder instead (`CommDrop.pictureExtensions`,
+the image kinds cards may carry), which the phone's thumbnails are served
+from; every other file is named in place, never copied there. Over the
+field a drop lands at the drop point; anywhere else on the dock it lands at
+the caret the field last had (`CommDrop.inserting`, the end when it has had
+none), a space either side where a word would touch it (`CommDrop.spaced`).
+The chat's drop only edits the draft; only the person's Send leaves the
+panel. **The card window's file rows drag as files**: its attachments and
+its Referenced files offer the file's URL (`PanelFileDrag.provider`; an
+empty provider for an empty or missing path), so they drop on a terminal or
+the chat exactly as from Finder. `TerminalDropTests`,
+`CommComposerSupportTests` and `PanelFileDragTests` table it.
 
 ## The user sizes the window; content scrolls inside it
 
@@ -409,7 +494,9 @@ the footer's `dispatchError`, once. Pinned by
 `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
 the board's place, the rail kept — project tabs on top, one tab per session
 under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
-with the phone's `TerminalsView`, `test_terminal_tabs.py`), the chosen
+with the phone's `TerminalsView`, `test_terminal_tabs.py`) beside a mark in
+the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, the bucket's
+own, on Mission Control's tabs too) — the chosen
 session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`
