@@ -126,6 +126,12 @@ struct CommandPaletteView: View {
             CommandPaletteKeys.handler = nil
         }
         .onChange(of: state.query) { _, _ in state.cursor = 0 }
+        // The handler holds this view as it was when installed; a list that
+        // changes while the palette is open (an agent starts, a card lands)
+        // gets a handler that steers and chooses on the list now shown.
+        .onChange(of: entries) { _, _ in
+            CommandPaletteKeys.handler = { key in steer(key) }
+        }
     }
 
     private func list(_ shown: [CommandPalette.Entry]) -> some View {
