@@ -85,7 +85,7 @@ struct BoardView: View {
     /// else uses it.
     @State private var scroller: NSScrollView?
     /// The card the next reported frame should scroll to. Set by `reveal`,
-    /// spent by the first `RevealFrameKey` value that names it, so the scroll
+    /// spent by the first frame the card reports (`revealLanded`), so the scroll
     /// happens once per reveal and never re-runs on every frame the scroll
     /// itself changes.
     @State private var pendingScrollCard: String?
@@ -256,7 +256,7 @@ struct BoardView: View {
         let id = card.id
         // The scroll itself waits for the card's frame: the narrowed board
         // has to be laid out first, and the revealed card reports its frame
-        // (`RevealFrameKey`) once it is — no guessed delay.
+        // (`revealLanded`) once it is — no guessed delay.
         pendingScrollCard = id
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(2500))
@@ -268,6 +268,16 @@ struct BoardView: View {
                 }
             }
         }
+    }
+
+    /// The revealed card's frame, reported by the card itself once the
+    /// narrowed board has laid it out. One shot per reveal: the frame changes
+    /// on every scroll step, and re-aiming on each would restart the
+    /// animation for ever.
+    private func revealLanded(_ id: String, _ frame: CGRect) {
+        guard pendingScrollCard == id else { return }
+        pendingScrollCard = nil
+        scrollRevealed(to: frame)
     }
 
     /// Scroll the board so `frame` — the revealed card, in `scrollSpace` —
@@ -611,15 +621,6 @@ struct BoardView: View {
                 clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: back))
                 scrollView.reflectScrolledClipView(clip)
             }
-        }
-        .onPreferenceChange(RevealFrameKey.self) { frames in
-            // One shot per reveal: the frame changes on every scroll step,
-            // and re-aiming on each would restart the animation for ever.
-            guard let id = pendingScrollCard, let frame = frames[id] else {
-                return
-            }
-            pendingScrollCard = nil
-            scrollRevealed(to: frame)
         }
         .background(Theme.well)
         .overlay { ScanlineOverlay() }
@@ -1033,14 +1034,21 @@ struct BoardView: View {
                             // narrowed board has laid it out. Only that
                             // card: every other card reports nothing. This
                             // is the board's one `GeometryReader`, and it
-                            // measures the card, never the window.
+                            // measures the card, never the window. It hands
+                            // the frame straight to `revealLanded`, never
+                            // through a preference: a preference key on every
+                            // tile made SwiftUI combine the key across the
+                            // whole board on each layout, the single largest
+                            // cost of opening or folding a row (6 Dec 2026).
                             .background {
                                 if state.revealedCard == card.id {
                                     GeometryReader { geo in
-                                        Color.clear.preference(
-                                            key: RevealFrameKey.self,
-                                            value: [card.id: geo.frame(
-                                                in: .named(Self.scrollSpace))])
+                                        let frame = geo.frame(in: .named(Self.scrollSpace))
+                                        Color.clear
+                                            .onAppear { revealLanded(card.id, frame) }
+                                            .onChange(of: frame) { _, now in
+                                                revealLanded(card.id, now)
+                                            }
                                     }
                                 }
                             }
@@ -1734,16 +1742,6 @@ private struct RowStackIdentity: Hashable {
     let revealEpoch: Int
     /// The project filter, sorted: a project choice lays the stack out afresh.
     let projects: [String]
-}
-
-/// The revealed card's frame in `BoardView.scrollSpace`, keyed by card id.
-/// One entry at most: only the revealed card reports.
-private struct RevealFrameKey: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect],
-                       nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue()) { _, new in new }
-    }
 }
 
 /// Hands back the `NSScrollView` a SwiftUI `ScrollView` is built on, found

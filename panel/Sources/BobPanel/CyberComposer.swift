@@ -365,34 +365,56 @@ final class CyberFieldNSView: NSView {
         return (textView.layoutManager?.defaultLineHeight(for: font) ?? font.pointSize * 1.25).rounded(.up)
     }
 
+    /// Remembered per font: every SwiftUI layout pass asks for the field's
+    /// height, and measuring "M" and the line height each time was most of
+    /// what a pass spent here (6 Dec 2026).
     var cell: CGSize {
         let font = textView.font ?? NSFont.systemFont(ofSize: 13)
-        return CGSize(width: ("M" as NSString).size(withAttributes: [.font: font]).width * 0.75,
-                      height: lineHeight)
+        if let held = cellMemo, held.font == font { return held.size }
+        let size = CGSize(width: ("M" as NSString).size(withAttributes: [.font: font]).width * 0.75,
+                          height: lineHeight)
+        cellMemo = (font, size)
+        return size
     }
+
+    private var cellMemo: (font: NSFont, size: CGSize)?
 
     /// The height the words need at `width`, measured on a scratch copy of
     /// the text and remembered per (words, width). Measuring on the live
     /// text view re-wrapped what is on screen at every width SwiftUI probed
     /// — several full layouts per keystroke, and the visible text jumping.
+    /// A few widths are held: SwiftUI probes more than one per pass, and a
+    /// single remembered width missed on every alternate probe.
     func fittingHeight(width: CGFloat) -> CGFloat {
-        let inner = max(10, width - cell.width - 2)
+        let size = cell
+        let inner = max(10, width - size.width - 2)
         let text = textView.string
-        if let m = measured, m.width == inner, m.text == text { return m.height }
+        if measuredText != text {
+            measuredText = text
+            measured.removeAll(keepingCapacity: true)
+        }
+        if let held = measured[inner] { return held }
         let font = textView.font ?? NSFont.systemFont(ofSize: 13)
         scratchContainer.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
         scratchStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
         scratchLayout.ensureLayout(for: scratchContainer)
         let used = scratchLayout.usedRect(for: scratchContainer).height
-        let most = lineHeight * CGFloat(maxLines)
-        let height = min(max(used, lineHeight), most).rounded(.up)
-        measured = (text, inner, height)
+        let line = size.height
+        let most = line * CGFloat(maxLines)
+        let height = min(max(used, line), most).rounded(.up)
+        if measured.count >= 4 { measured.removeAll(keepingCapacity: true) }
+        measured[inner] = height
         return height
     }
 
-    func forgetMeasure() { measured = nil }
+    func forgetMeasure() {
+        measured.removeAll()
+        measuredText = nil
+        cellMemo = nil
+    }
 
-    private var measured: (text: String, width: CGFloat, height: CGFloat)?
+    private var measuredText: String?
+    private var measured: [CGFloat: CGFloat] = [:]
     private let scratchStorage = NSTextStorage()
     private let scratchLayout = NSLayoutManager()
     private let scratchContainer: NSTextContainer = {
