@@ -6,11 +6,12 @@ import Foundation
 /// Compiled into the app, the widget extension and the widget tests.
 ///
 /// Foundation + ActivityKit only. The content state is the closed set of
-/// at most sixteen keys `push.js` writes into `aps.content-state` — the
+/// at most seventeen keys `push.js` writes into `aps.content-state` — the
 /// six face keys `nickname`, `slug`, `kind`, `work`, `since`, `session_id`,
 /// the optional `run_id` (a review run waiting on picks), the optional
 /// `request_id` (a permission card's open ask, for the Allow / Deny buttons
-/// — an opaque id, never the ask's words), the relay's own
+/// — an opaque id, never the ask's words), the optional `tool_class` (one
+/// word of `ToolClass.words`, classed from the tool's name), the relay's own
 /// send time `updated_at`, plus the seven optional fleet fields — spelled as the Mac spells them,
 /// and decoded tolerantly: a missing key takes its default, so a Mac one
 /// field ahead or behind never leaves the Lock Screen blank. A missing
@@ -50,6 +51,11 @@ struct NeedsYouAttributes: ActivityAttributes {
         /// other card, and on a card from a relay that predates the key —
         /// which then draws no Allow / Deny. Opaque; never the ask's words.
         var requestId: String = ""
+        /// What the permission ask wants to do — one word of
+        /// `ToolClass.words`, classed from the tool's name alone (the Mac's
+        /// `live_activity.tool_class`). Empty on every other card and from
+        /// an older Mac, and the card then reads its kind word.
+        var toolClass: String = ""
         /// The strip's three counts. Nil when the mailbox dropped them —
         /// drawn as a dash, never as zero.
         var working: Int?
@@ -74,6 +80,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             case sessionId = "session_id"
             case runId = "run_id"
             case requestId = "request_id"
+            case toolClass = "tool_class"
             case working = "working"
             case needsYou = "needs_you"
             case standingBy = "standing_by"
@@ -86,7 +93,7 @@ struct NeedsYouAttributes: ActivityAttributes {
 
         init(nickname: String = "", slug: String = "", kind: String = "attention",
              work: String = "", since: Double = 0, sessionId: String = "",
-             runId: String = "", requestId: String = "",
+             runId: String = "", requestId: String = "", toolClass: String = "",
              working: Int? = nil, needsYou: Int? = nil, standingBy: Int? = nil,
              costUsd: Double? = nil, tokensK: Int? = nil,
              costUsdHour: Double? = nil, tokensKHour: Int? = nil,
@@ -99,6 +106,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             self.sessionId = sessionId
             self.runId = runId
             self.requestId = requestId
+            self.toolClass = toolClass
             self.working = working
             self.needsYou = needsYou
             self.standingBy = standingBy
@@ -126,6 +134,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             sessionId = (try? c.decodeIfPresent(String.self, forKey: .sessionId)) ?? ""
             runId = (try? c.decodeIfPresent(String.self, forKey: .runId)) ?? ""
             requestId = (try? c.decodeIfPresent(String.self, forKey: .requestId)) ?? ""
+            toolClass = (try? c.decodeIfPresent(String.self, forKey: .toolClass)) ?? ""
             working = (try? c.decodeIfPresent(Int.self, forKey: .working)) ?? nil
             needsYou = (try? c.decodeIfPresent(Int.self, forKey: .needsYou)) ?? nil
             standingBy = (try? c.decodeIfPresent(Int.self, forKey: .standingBy)) ?? nil
@@ -164,6 +173,7 @@ struct NeedsYouAttributes: ActivityAttributes {
             try c.encode(sessionId, forKey: .sessionId)
             if !runId.isEmpty { try c.encode(runId, forKey: .runId) }
             if !requestId.isEmpty { try c.encode(requestId, forKey: .requestId) }
+            if !toolClass.isEmpty { try c.encode(toolClass, forKey: .toolClass) }
             try c.encodeIfPresent(working, forKey: .working)
             try c.encodeIfPresent(needsYou, forKey: .needsYou)
             try c.encodeIfPresent(standingBy, forKey: .standingBy)
@@ -236,7 +246,61 @@ struct NeedsYouAttributes: ActivityAttributes {
             }
         }
 
+        /// What the agent wants, as the card's sentence after its name:
+        /// "wants to run a command" for a classed permission ask, "wants
+        /// permission" where the class is missing (an older Mac) or unknown,
+        /// and the kind's own words otherwise. Never the ask's words.
+        var askLine: String {
+            switch kind {
+            case "permission":
+                if let phrase = ToolClass.phrase(toolClass) { return "wants to \(phrase)" }
+                return "wants permission"
+            case "question": return "has a question"
+            case "picks": return "wants you to choose fixes"
+            default: return "needs you"
+            }
+        }
+
         /// The instant the clock counts from.
         var sinceDate: Date { Date(timeIntervalSince1970: since) }
+    }
+
+    /// The ask's class, both ends: the Mac's `live_activity.TOOL_CLASSES` and
+    /// its name table, restated name for name (`test_live_activity_tool_class.py`
+    /// pins the two), so the card the app starts reads what the Mac's update
+    /// will say. Classed from the tool's **name** alone; whatever the name
+    /// held, the answer is one of `words`.
+    enum ToolClass {
+        static let words = ["bash", "edit", "write", "web", "mcp", "other"]
+        static let bash: Set<String> = ["bash", "bashoutput", "killshell", "killbash", "shell",
+                                        "local_shell", "exec_command", "run_shell_command"]
+        static let edit: Set<String> = ["edit", "multiedit", "notebookedit", "apply_patch",
+                                        "str_replace", "str_replace_editor"]
+        static let write: Set<String> = ["write", "write_file", "create_file"]
+        static let web: Set<String> = ["webfetch", "websearch", "web_fetch", "web_search"]
+
+        static func of(toolName: String) -> String {
+            let name = toolName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if name.isEmpty { return "other" }
+            if name.hasPrefix("mcp__") { return "mcp" }
+            if bash.contains(name) { return "bash" }
+            if edit.contains(name) { return "edit" }
+            if write.contains(name) { return "write" }
+            if web.contains(name) { return "web" }
+            return "other"
+        }
+
+        /// The words after "wants to", or nil for a word off the set.
+        static func phrase(_ word: String) -> String? {
+            switch word {
+            case "bash": return "run a command"
+            case "edit": return "edit a file"
+            case "write": return "write a file"
+            case "web": return "use the web"
+            case "mcp": return "use a connected tool"
+            case "other": return "use a tool"
+            default: return nil
+            }
+        }
     }
 }

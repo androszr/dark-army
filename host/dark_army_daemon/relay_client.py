@@ -165,6 +165,14 @@ ACTIVITY_FLEET_KEYS = ("working", "needs_you", "standing_by", "cost_usd", "token
 #: builds the state from the keys it knows), so the card updates and draws
 #: no Allow / Deny.
 ACTIVITY_ACTION_KEYS = ("request_id",)
+#: The live card's ask class: one word saying what a permission ask wants to
+#: do, classed on the Mac from the tool's name alone (`live_activity.
+#: tool_class`). Pinned equal to `live_activity.ASK_KEYS` / `TOOL_CLASSES`
+#: by `test_live_activity_tool_class.py`. Joined only on a `permission` card
+#: and only from the closed set; a relay that predates it drops the key and
+#: the card reads its kind word as before.
+ACTIVITY_ASK_KEYS = ("tool_class",)
+ACTIVITY_TOOL_CLASSES = ("bash", "edit", "write", "web", "mcp", "other")
 #: A count or a token figure above this is clamped, not sent raw.
 _FLEET_INT_MAX = 999999
 #: The mailbox's own word for "this route is not wired up yet" — answered
@@ -928,6 +936,11 @@ class RelayConnector:
         request_id = str(body.get("request_id") or "")
         if kind == "permission" and PUSH_ID_SHAPE.match(request_id):
             fields["request_id"] = request_id
+        # The ask's class (`ACTIVITY_ASK_KEYS`): a word from the closed set,
+        # only on a `permission` card; anything else is dropped, never sent.
+        ask = str(body.get("tool_class") or "")
+        if kind == "permission" and ask in ACTIVITY_TOOL_CLASSES:
+            fields["tool_class"] = ask
         for field in ("working", "needs_you", "standing_by", "tokens_k",
                       "tokens_k_hour"):
             if field not in body:

@@ -8,12 +8,15 @@ enum SignalTokens {
     static let well = Color(red: 14 / 255, green: 21 / 255, blue: 18 / 255)
     static let text = Color(red: 237 / 255, green: 243 / 255, blue: 238 / 255)
     static let muted = Color(red: 162 / 255, green: 178 / 255, blue: 167 / 255)
+    static let subtle = Color(red: 127 / 255, green: 145 / 255, blue: 134 / 255)
     static let accent = Color(red: 155 / 255, green: 232 / 255, blue: 168 / 255)
     static let accentInk = Color(red: 11 / 255, green: 33 / 255, blue: 18 / 255)
     static let line = Color(red: 60 / 255, green: 81 / 255, blue: 69 / 255)
     static let control = Color(red: 107 / 255, green: 133 / 255, blue: 115 / 255)
     static let attention = Color(red: 242 / 255, green: 192 / 255, blue: 120 / 255)
     static let danger = Color(red: 255 / 255, green: 152 / 255, blue: 152 / 255)
+    static let needsYou = Color(red: 255 / 255, green: 107 / 255, blue: 94 / 255)
+    static let onNeedsYou = Color(red: 26 / 255, green: 5 / 255, blue: 3 / 255)
 
     enum Spacing {
         static let xs: CGFloat = 4
@@ -30,10 +33,18 @@ enum SignalTokens {
     }
 
     enum Typography {
-        static let desktopBody: CGFloat = 14
-        static let phoneBody: CGFloat = 17
-        static let desktopMeta: CGFloat = 12
+        static let desktopMicro: CGFloat = 10
+        static let desktopMeta: CGFloat = 11
+        static let desktopBody: CGFloat = 13
+        static let desktopTitle: CGFloat = 15
+        static let desktopHeading: CGFloat = 20
+        static let desktopDisplay: CGFloat = 28
+        static let phoneMicro: CGFloat = 11
         static let phoneMeta: CGFloat = 13
+        static let phoneBody: CGFloat = 15
+        static let phoneTitle: CGFloat = 17
+        static let phoneHeading: CGFloat = 22
+        static let phoneDisplay: CGFloat = 28
     }
 
     enum Size {

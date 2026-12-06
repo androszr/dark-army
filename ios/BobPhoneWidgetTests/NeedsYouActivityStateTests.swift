@@ -331,7 +331,7 @@ final class FleetWidgetSurfaceShots: XCTestCase {
 
     private func medium(_ summary: FleetSummary, date: Date) -> some View {
         MediumFleetView(summary: summary, stale: false,
-                        face: summary.faces.first, date: date)
+                        face: summary.faces.first)
             .padding(14)
             .frame(width: 364, height: 170, alignment: .topLeading)
             .background(WidgetTheme.bg)

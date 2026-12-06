@@ -48,7 +48,8 @@ refreshes, and a fourth replaces the top. Back removes one subject; Close or
 a swipe clears the trail. A notification tap resets it to that receipt.
 The presenter's identity stays stable while the entry's own UUID replaces
 its content, so a covered list never tries to present a second sheet.
-The wrapping header names the subject in body text and offers Back and Close.
+The wrapping header names the subject in body text and offers Back and Close —
+one 44×44 `xmark` top-trailing, spoken as Close (UI audit B1).
 Each trail entry has its own stable UUID, even when two entries name the same
 subject; Back restores the earlier entry's view identity. It retains its unsaved
 editor and reply text, including the
@@ -247,8 +248,8 @@ measure — a header to VoiceOver, read as
 `shown` / `hidden`, its label `CardSections.rowText`'s (`WHAT CHANGED · 4
 files`) — and the open set, MORE's own state included, is `@State` on the
 view, **not** on `PhoneCardDraftState`, so closing the screen or the card
-changing column starts back at the rule. The other verbs — START HERE, the
-start-when-planned tick, Start where Refine leads, the armed Done the column
+changing column starts back at the rule. The other verbs — Start in a new
+tab, the Start when planned checkbox, Start where Refine leads, the armed Done the column
 mover raises — are the `OTHER ACTIONS` row under MORE; Collaboration is the
 `COLLABORATION` row there, no longer a second fold outside the rule; Delete is
 its own section, last in every order. A verb the band draws is not drawn
@@ -285,7 +286,8 @@ text, accessibility, decrypt and terminal-tab contract suites.
 ## The Board tab is searched from a line at its top
 
 A `>` line (`BoardView.searchField`) sits above the four rows and below
-`pipelineLink`, pinned, never `.searchable` — the tab root hides the
+`pipelineLink`, scrolling with them (UI audit Q10: PIPELINE, the project
+strip and the search are the scroll's first content), never `.searchable` — the tab root hides the
 navigation bar, so a searchable field would draw into nothing. The rule is
 `BoardSearch.matches`: title, summary and project, `localizedStandardContains`,
 trimmed, an empty field matches everything; a query that starts with `#` instead finds a card by the prefix of its id (`#4c78`, case-insensitive; a bare `#` matches every card) and its no-match line says no card's id starts with it. Every
@@ -304,7 +306,7 @@ person brought onto the list on the Mac or a live session works in, minus the on
 `board_project_hide`, keyed on `root`, on the Mac's loopback and, since 1 Dec 2026, on
 both phone tuples behind `project_show_writable`) — never a project known only
 from its cards. **On the Mac the chip row is gone** (30 Nov 2026): the top bar's prompt
-reads `~/board/<scope>` and the scope is the project picker (`ProjectPicker.swift`, ⌘P;
+reads `~/board/<scope>`, the path alone with no host (6 Dec 2026), and the scope is the project picker (`ProjectPicker.swift`, ⌘P;
 `ProjectPickerTests`); ⌘1…⌘9 and the always-visible tiles are the left-edge project rail
 (`ProjectRail.swift`, contract in its header). The picker lists the open projects (those
 with sessions waiting or working first), then **Hidden** — `addable_projects`, every
@@ -384,18 +386,19 @@ a live link with no fleet row shows no WORKING, by design. ATTENTION is
 frozen reading. Pinned by `BoardSearchTests.swift` and `test_board_line_marks.py`.
 **There is no choice and nothing stored**: the
 phone has no standard board. A tap on a line draws that card in full in
-place, one at a time; a tap on the opened card does nothing (VIEW MORE
+place, one at a time; a tap on the opened card does nothing (View more
 under it is the one way on to its screen), and its chevron closes it. Select mode ticks lines; the swipe and the hold
 work on a line as they did on a tile. VoiceOver hears the whole card on a
 line and has `Open card screen` as an action. **A line carries its one
 verb as an icon** (14 Nov 2026) — the swipe's own rule,
-`PhoneCardSwipe.primary`: Refine in Prep, START in Backlog, none in In
-progress and Done — and unlike the swipe it **arms, then sends**: the word
-with a question mark replaces the icon, under the card screen's `Arm`
-slots. **Under the opened card** sit every verb the Board can send
-(`PhoneCardLine.actions`: the verb, START beside Refine on a Prep card
-that may start as it stands, Delete, Select), each armed the same way,
-and **VIEW MORE**, which opens the card's screen, where the rest live.
+`PhoneCardSwipe.primary`: Refine in Prep, Start in Backlog, none in In
+progress and Done. Refine and a planned Start send at once; an unplanned
+Start, Review & merge, Fix and Clear arm, and the question with `[Cancel]
+[Verb]` under the line confirms (UI audit B2, `lineConfirm`). **Under the
+opened card** sit every verb the Board can send (`PhoneCardLine.actions`:
+the verb, Start beside Refine on a Prep card that may start as it stands,
+Delete, Select), on the same rule, and **View more**, which opens the
+card's screen. The Prep heading's `+` opens the composer.
 Above them, while the assistant is still the person's to choose
 (`PhoneCardLine.retools`, the card screen's `canRetool`), the card
 screen's own assistant tiles (`PhoneProviderSwitch`): a tap writes
@@ -405,7 +408,7 @@ Pinned by `ios/BobPhoneTests/BoardSearchTests.swift`.
 ## Several Prep cards are refined from the phone at once
 
 The Prep row carries the Mac's batch Refine (25 Sep 2026). Under its
-heading, **SELECT** is drawn only where the board says
+heading, **Select…** (the heading's `⋯`, UI audit B6) is drawn only where the board says
 `refine_batch_supported` (absent decodes false: an older Mac 404s
 `board_refine_batch`, so the control is absent, never present and refused)
 and at least two of the cards drawn could be refined — the search and the
@@ -421,16 +424,16 @@ card being refined or started and every card when Dark Army's launcher is
 off cannot be ticked; `admits` adds the same `root` as the first tick, one
 planning session running in one folder.
 
-The batch button reads `REFINE n TOGETHER`, is disabled under
-`PhoneRowSelection.minimum` (two), and is armed then confirmed ("Really
-refine n?") on its own slot, `Arm.Slot.refineBatch`, so a Refine armed on
+The batch button reads `Refine n together`, is disabled under
+`PhoneRowSelection.minimum` (two), and is armed then confirmed by the
+bar's inline pair ("Refine n cards?" `[Cancel] [Refine n together]`) on its own slot, `Arm.Slot.refineBatch`, so a Refine armed on
 a card screen never confirms a batch nor the reverse. The arm's id is the
 ticked ids **in board order** (`orderedIds`), joined — the same list on
 both presses — so a tick changed between them re-arms rather than fires,
-and any change to the ticks disarms. CANCEL leaves select mode with
+and any change to the ticks disarms. Cancel leaves select mode with
 nothing sent; while a press is out it stays pressable and leaves select
 mode without touching the queued press (the QUEUE list keeps it with its
-mark and RETRY), and SELECT is absent until that press leaves the queue. The press goes through `enqueue` under
+mark and RETRY), and Select… is absent until that press leaves the queue. The press goes through `enqueue` under
 `PhoneRowSelection.scope` (`batch:refine`) with `card_ids`
 comma-joined: written down at the tap, Face ID once from away, waiting
 offline like a single Refine, the button wearing QUEUED, SENDING… and
@@ -453,7 +456,7 @@ card does. The Mac re-checks everything (`docs/transport-contract.md`,
 *The LAN door is sealed*); the tick only hides a press that could not
 succeed. A hold on a Prep card enters this select mode too, and the batch
 button, the assistant row and the refusal are drawn in the bar above the
-tab bar, not under the heading, which keeps SELECT and CANCEL (*A held card
+tab bar, not under the heading, which keeps Select… and Cancel (*A held card
 opens the batch bar*). Pinned by `host/tests/test_phone_batch_refine.py` and
 `ios/BobPhoneTests/RowSelectionTests.swift`.
 
@@ -469,14 +472,14 @@ the running line. Pinned by `host/tests/test_phone_card_batch_rank.py`.
 ## Several planned cards are started from the phone at once
 
 The Backlog row carries the Mac's batch Start (25 Sep 2026) on the same
-machinery. **SELECT** under the Backlog heading is drawn only where the
+machinery. **Select…** (the heading's `⋯`, UI audit B6) under the Backlog heading is drawn only where the
 board says `start_batch_supported` (absent decodes false), no row is
 selecting — `selectingRow` is one optional, so the two rows never select
 at once — and at least two drawn cards could be started. The tick is
 `PhoneRowSelection.tickable("backlog", …)`: the launcher on, a plan, an
 assistant, not a scout, never started, not refining, not queued and not
 already in a batch; `admits` adds one project. The button reads
-`START n TOGETHER`, armed then confirmed ("Really start n?") on
+`Start n together`, armed then confirmed ("Start n cards?") on
 `Arm.Slot.startBatch`, keyed on the joined ids in board order.
 
 **Unlike the Prep row, the press is synchronous**: `post` under
@@ -488,8 +491,8 @@ unreachable Mac is a refusal in words; nothing fires later on the phone's
 clock. The tile and the card screen draw the Mac's `BATCH r/n · working`,
 `· waiting` or `· left the line`, and `canStart` is withheld on
 `holdsBatchMark`. A hold on a Backlog card enters this select mode too, and
-`START n TOGETHER`, the assistant row and the refusal are drawn in the bar
-above the tab bar; the heading keeps SELECT, the report and CANCEL (*A held
+`Start n together`, the assistant row and the refusal are drawn in the bar
+above the tab bar; the heading keeps Select…, the report and Cancel (*A held
 card opens the batch bar*). Pinned by `host/tests/test_phone_batch_start.py`
 and `ios/BobPhoneTests/RowSelectionTests.swift`.
 
@@ -502,13 +505,13 @@ row's select mode with the card already ticked (3 Oct 2026). The hold is a
 swipe and the hold fails) attached with `.simultaneousGesture` beside the
 tile's button and the swipe's drag — never `.gesture` or
 `.highPriorityGesture`, which would steal the tap or the scroll. It runs the
-SELECT word's own steps with `selection = [card.id]`, and only where
+Select… word's own steps with `selection = [card.id]`, and only where
 `PhoneCardHold.entersSelect` says so: the row is Prep or Backlog, the Mac
 takes the row's batch verb (`refine_batch_supported` /
 `start_batch_supported`), the row's press is not out, no row is selecting
-(a hold in the other row does nothing; CANCEL first), the card is tickable
+(a hold in the other row does nothing; Cancel first), the card is tickable
 and at least two drawn cards are (`PhoneRowSelection.tickable` and
-`offersSelect`, the SELECT word's gate, so a hold never opens a bar whose
+`offersSelect`, the Select… word's gate, so a hold never opens a bar whose
 verb could not fire). A card that cannot be batched ignores the hold.
 The release after a finger hold may reach the tile in select mode as a
 press, or may not (the hold swaps the tile for its select-mode twin
@@ -530,21 +533,21 @@ spacing: 0)` on the board's `ScrollView`, so it stacks above the tab bar and
 the list's last card scrolls clear of it. It is drawn while a row selects
 and holds the count line (`PhoneCardHold.countLine`), the row's verb
 (`batchButton` on Prep, `startBatchButton` on Backlog, behaviour unchanged:
-armed then confirmed, Prep through `enqueue`, Backlog `post`), CANCEL (Prep
+armed then confirmed, Prep through `enqueue`, Backlog `post`), Cancel (Prep
 never disabled, Backlog disabled while it sends), the assistant row and the
 Mac's refusal. The assistant row (`batchAssistantRow`, moved here from under
 the heading) is `PhoneProviderSwitch`: the marked icon is the assistant every
 picked card names; a tap writes `tool` onto every picked card naming another
 (`board_update`, one receipt per card) and the batch verbs read each card's
 `tool` on the Mac. No new action, no new field, no door change. The heading
-keeps SELECT, the Backlog report and one CANCEL (a way out where the bar is
+keeps Select…, the Backlog report and one Cancel (a way out where the bar is
 behind a sheet); the folded-heading branch that drew the controls is gone,
 since the bar is always on screen. The bar is one `.contain` group labelled
 `PhoneCardHold.barLabel` ("Batch start, n selected").
 
 **VoiceOver**: every card that can be held offers a "Select" action
 (inside the swipe's `.accessibilityActions` block) doing what the hold does,
-and SELECT stays under the heading. Against an older Mac the markers decode
+and Select… stays under the heading. Against an older Mac the markers decode
 false, `entersSelect` is false, and neither the hold nor the bar exists.
 Pinned by `host/tests/test_phone_card_hold.py` and
 `ios/BobPhoneTests/CardHoldTests.swift`.
@@ -571,11 +574,12 @@ is the two arms of `CardSections.nextAction` this view reaches (Prep: Refine
 if `PhoneRowSelection.tickable("prep", …)`, else Start if startable;
 Backlog: Start if startable), pinned equal to the Mac's
 `CardActionWeight.primary`. `PhoneCardSwipe.canStart` is the card screen's
-Start gate, **moved there verbatim** so both read one body. **Every swipe
-button sends on its first press** (4 Oct 2026: the slide is the deliberate
-gesture, so no arm and no dialog): START sends `board_dispatch` (with
-`skip_plan_gate` on a card with no plan that is not a scout) and Refine
-`board_refine`, through `enqueue` under the card's scope; START HERE, the plain
+Start gate, **moved there verbatim** so both read one body. **The swipe's
+verb keeps the line's rule** (`pressArmed`, UI audit B2): Refine and a
+planned Start send on the first press; an unplanned Start arms and the
+inline "Start without a plan?" `[Cancel] [Start unplanned]` pair under the
+line sends `board_dispatch` with `skip_plan_gate`; Refine sends
+`board_refine`, both through `enqueue` under the card's scope; Start in a new tab, the plain
 move and the changed-plan confirmation stay on the card screen, and a
 plan-gate refusal is drawn under the tile and read like any other (the
 card screen's `noteArrived` arms its confirmation off the note whether or
@@ -585,10 +589,12 @@ queued Delete says so under the tile. The Mac's refusal is drawn under the
 card in orange, ahead of the phone's own, and the phone's own clears when
 the press's mark appears. A cancelled or failed slide snaps the tile back.
 
-**Delete is the red trash button beside it** and sends `board_delete`
-through `enqueue` at once; the tile dims through `cardLeaving`. The card
-screen keeps its own armed confirmations. For VoiceOver the card carries the
-same verbs as actions (the first button, and Delete card), each one press. The three verbs were already on
+**Delete is the red trash button beside it**, and it is the one swiped
+press that confirms (UI audit B2, 6 Dec 2026): it arms, the buttons become
+the inline `[Cancel] [Delete]` pair with "Delete card?" under the tile, and
+only Delete sends `board_delete` through `enqueue`; the tile dims through
+`cardLeaving`. For VoiceOver the card carries the same verbs as actions
+(the first button, under the same rule, and Delete card, which arms). The three verbs were already on
 both phone doors; no daemon code changed. Pinned by
 `host/tests/test_phone_card_swipe.py` and
 `ios/BobPhoneTests/CardSwipeTests.swift`; the gesture's arbitration inside
@@ -637,18 +643,21 @@ word is spelled next to the red accent, never colour alone.
 **The tab routes, and answers one thing: a permission ask** (14 Nov 2026,
 `plans/2026-11-14-phone-permission-from-needs-you-row.md`). A permission row
 carries **Allow** and **Deny** beneath the full ask (`PhoneInboxVerdict`,
-`NeedsYouView.verdictRow`), armed then confirmed on the `permission` slot
-keyed `request_id|behavior` (`PhoneInboxVerdict.armId`, shared with the agent
-screen, so an arm on one row never confirms another): the first press reads
-"Really allow?" / "Really deny?", the second sends the same `permission_verdict`
-the agent screen and the banner send, queued under the session, judged
+`NeedsYouView.verdictRow`). **The press fires** (UI audit B2): no verb takes
+a verdict back, so `VerdictHold` (keyed by request id, shared with Comm)
+holds it 5 s client-side — the pressed half reads "Allowing…" / "Denying…",
+the other half Undo, which drops it unsent; an ask answered elsewhere drops
+its held verdict — then sends the `permission_verdict` the banner sends,
+queued under the session, judged
 `.permissionGone`, and the Mac refuses in words ("That prompt has already been
-answered.") when the ask was answered at the desk first. A prompt the Mac marks
+answered.") when the ask was answered at the desk first. **The pair is one
+geometry and one hold on Needs you, in Comm and on the agent screen** (UI
+audit Q2, `PermissionVerdictRow`; no "Really allow?" second press anywhere):
+Deny `.danger` leading, Allow `.primary` trailing, each label filling an
+equal half of the row so "Allowing…" never moves the other button, 48pt
+through `AlarmOutline`'s floor, 12pt apart. A prompt the Mac marks
 unanswerable (`answerable` false) shows its `answer_note` instead, and an
-orphan prompt with no agent row still gets the buttons. The earlier rule (the tab only
-routes) gave one arm-then-confirm surface per
-verdict; it is retired for this verb because the lock screen is already a
-second surface for it, the arm is per request id, and the daemon refuses the
+orphan prompt with no agent row still gets the buttons. The daemon refuses a
 second answer by id. Allow is allow-once, never "always allow", and the
 verdict is never a swipe. The whole row is one press and opens the agent or
 card sheet, where the question and the answer box,
@@ -663,7 +672,8 @@ each gated on the same `can_*` flag the agent screen reads and queued under
 the session — so a finished agent is acknowledged and closed without
 opening it; the answer stays on the agent screen. **One verb, one meaning: Dismiss** — the
 trailing swipe on any row but a permission ask (`PhoneInboxAck.showsDismiss`
-over the reducer's `dismissable`), and **Dismiss all** above the list, armed
+over the reducer's `dismissable`; the row leaves at once behind a 5 s Undo
+and `inbox_ack` is queued only when it lapses, `holdDismiss`), and **Dismiss all** above the list, armed
 against the exact id set and disarmed by a changed list — both `inbox_ack`,
 a daemon-shared hide published on snapshot section `inbox` until the
 question changes, the kind changes, or the session or card goes; snooze
@@ -864,12 +874,13 @@ Pinned by `host/tests/test_phone_terminal.py` and
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on Needs you and the Board tab, never on a Menu page (`test_phone_menu.py`).
 
 Five tabs (1 Dec 2026): Needs you, Fleet, Board, **Comm** (`CommView.swift`,
-below), **Menu** (`MenuView.swift`), a grid four
-across (two at accessibility sizes) of `MenuSection` tiles — Usage, History,
-Scouting, Manual checks, Plans — beside the bundled Design system, with no Comm
-tile,
-each pushed on the Menu's own stack with a back button. History, Manual checks, Scouting and Plans each say "not built yet"
-against a Mac that does not serve their read (below). `PhoneTab(stored:)` tries `PhoneTab(rawValue:)` first, so an old `comm`
+below), **Menu** (`MenuView.swift`), a grid **two across at every size** of
+`MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
+restart, Terminals, Files — with no Comm, Usage or Design system tile (the
+bundled Design system opens from Profile's ABOUT row), each pushed on the
+Menu's own stack with a back button. **A tile the Mac does not light is
+hidden, never dimmed** (`MenuView.visible`, 6 Dec 2026); a link naming one
+still lands on its page, which says what the Mac lacks (below). `PhoneTab(stored:)` tries `PhoneTab(rawValue:)` first, so an old `comm`
 draft, `bobphone://comm` and a saved place with `tab: "comm"` land on the Comm
 tab, and a section name still reads as `.menu`, so `bobphone://usage` lands. A
 saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
@@ -882,7 +893,7 @@ is lit once the Mac's `rebuild` section says `available` and the phone is home
 or the board says `rebuild_away_supported` (`RebuildRules.offered`); the verb
 `rebuild_app` is on both of the Mac's lists (`docs/transport-contract.md`) and
 away rides the lease and the app's Face ID unlock. Against an older Mac away,
-the tile is dim and `RebuildView` says the Mac offers it at home only. The
+the tile is hidden and `RebuildView` (reached by a link) says the Mac offers it at home only. The
 first press arms (`Arm.Slot.rebuild`, "Really rebuild and restart?"), the
 second sends through `client.post` — never `enqueue`, and a lost reply is never
 replayed (`ReceiptLedger.neverReplayed`; a person's RETRY sends once), so a rebuild is never banked and fired on
@@ -899,8 +910,8 @@ arm. Pinned by `RebuildRulesTests.swift` and `test_phone_menu.py`.
 **The week's token cost opens from the Menu's History tile.** Against a Mac
 that publishes `history_week_supported` the tile is lit
 (`MenuSection.lit(…, historyWeek:)`) and pushes `HistoryWeekView`
-(`.navigationTitle("history")`); an older Mac leaves it dim and the page
-that says so. The screen draws four lines — the seven-day total (the token
+(`.navigationTitle("history")`); an older Mac hides the tile and keeps the
+page that says so. The screen draws four lines — the seven-day total (the token
 cost of Claude, Grok and Codex together, `.privacySensitive()`; "not
 priced", never $0.00, where no day had a price), `$X reported — not added
 in` beside it only where a provider reported one, `n not priced` where some
@@ -964,7 +975,7 @@ the confidence and checked badges where sent (`ScoutReportBadges`). The reader
 pulls to refresh, opens the report's card (Open card), promotes a done scout
 (`board_promote`, where `promote_supported`) and files each follow-up as a Prep
 card through `board_create` on a second press (`ScoutFollowUp`); no new action.
-An older Mac leaves the tile dim and the page that says so. Pinned by
+An older Mac hides the tile and keeps the page that says so. Pinned by
 `host/tests/test_scout_reports_surface.py`.
 
 **Plans open from the Menu's Plans tile.** Against a Mac that publishes
@@ -985,7 +996,7 @@ opens that card's screen through `PhoneSheetRouter` —
 board no longer carries draws no button. Read-only: nothing here writes,
 starts or deletes a plan. The list and the body are the sealed `plans` /
 `plan` reads (`docs/sealed-reads-contract.md`), relay first when away. An
-older Mac leaves the tile dim and the page that says so. Pinned by
+older Mac hides the tile and keeps the page that says so. Pinned by
 `host/tests/test_phone_plans.py`.
 
 ## The Comm tab talks to Mission Control
@@ -1013,6 +1024,9 @@ no *thinking* row. A send is `terminal_input`'s **text** route through
 (`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
 offers the four **chips**; the header carries the status
 (`CommChat.headline`) and **End** (the `Arm` slot `missionEnd`) or Close.
+End arms only; the confirm is `End Mission Control? [Cancel] [End]` on its
+own line under the header (`endConfirm`, the agent screen's `quietConfirm`,
+UI audit B2), never "Really end?" on the same button.
 `mission_open` / `mission_end` ride `post` and are in no `settlingActions`
 set.
 
@@ -1116,7 +1130,7 @@ starts nothing.
 **The card screen leads with its column's verb.** `CardActionWeight` is
 copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
 equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
-`weighted(_:)` outlines the one verb the rule names (Refine in Prep, START in
+`weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
 Backlog, Done in In progress, Review & merge or Fix in Done) and every other
 verb draws dim.
 
@@ -1476,7 +1490,7 @@ lease reminder** (`LeaseReminder.swift`) books one local notification
 twelve hours before the published `leaseExpiresAt`, re-booked when it
 moves and cleared when there is none or on un-pair. **The widget's face
 opens its agent**: `FleetSummary.Face` carries `sessionId`, the medium
-tile wraps the column in `FleetLinks.agent` (`bobphone://fleet?session=`),
+tile wraps the hero's face in `FleetLinks.agent` (`bobphone://fleet?session=`),
 `PhoneRouter.open` holds the id in memory behind the face check and
 `applyPendingTab` opens the agent sheet where the fleet still lists it.
 
@@ -1851,7 +1865,8 @@ number by construction. `ReconnectBar` (`BrandBar.swift`, beside
 `StaleBanner`) draws that under the offline sentence — which is the Mac's
 or `Trouble`'s own words, verbatim, never composed there — as
 `RECONNECTING… attempt n · retry in Ns · <route>` with one block cell per
-real second. It holds no `@State`, no clock and no `via` of its own; the
+real second, inside the one `ConnectivityBanner` (below). It holds no
+`@State`, no clock and no `via` of its own; the
 AWAY badge stays the view layer's only `via` read. `ConnectingView` swaps
 its spinner for the same bar once `link.failures > 0`, so a phone that
 never connects does not read as frozen. `stop()` resets the note, and
@@ -1979,8 +1994,12 @@ and the banner's **Open review** button does the same.
 
 **The one agent at the top of Needs you is a Live Activity** — a card on
 the Lock Screen and, on phones that have one, in the Dynamic Island: the
-portrait, the nickname, the kind word (`permission` / `question` /
-`attention`), a clock counting from when the row went quiet and the card or
+portrait, the nickname and what it wants (`ContentState.askLine`: "wants to
+run a command" / "edit a file" / "write a file" / "use the web" / "use a
+connected tool" / "use a tool" from a permission card's `tool_class`, the
+phone's `NeedsYouAttributes.ToolClass` restating the Mac's name table so a
+card the app starts says what the Mac's update will; "wants permission"
+with no class, "has a question", "needs you"), a clock counting from when the row went quiet and the card or
 session it is working (`ios/BobPhoneWidget/NeedsYouActivityViews.swift`,
 one more `ActivityConfiguration` in the widget bundle; `ios/Shared/
 NeedsYouActivity.swift` is the `ActivityAttributes` compiled into the app,
@@ -2102,19 +2121,26 @@ card with no ask id offer nothing.
   set: `request_id`, on a `permission` card whose ask the phone can answer
   (the alert policy's `answerable`), in the relay's id shape, and never the
   ask's words (`live_activity.ACTION_KEYS`, `relay_client.ACTIVITY_ACTION_KEYS`,
-  `push.js`, `NeedsYouAttributes.ContentState.requestId`; the card is now at
-  most sixteen keys). A relay deployed before the key builds its state from
+  `push.js`, `NeedsYouAttributes.ContentState.requestId`; with `tool_class`
+  the card is at most seventeen keys — `docs/transport-contract.md`, *A
+  permission card says what kind of thing is asked*). A relay deployed before the key builds its state from
   the keys it knows and drops it: the card still updates, and draws no Allow
   or Deny. `live_activity.same` compares it, so a new ask on the same agent
   is a new card. The phone's own card (`NeedsYouActivityRule.subject`) sets it
   from the decision item under `PhoneInboxVerdict.offered`.
-- **The Lock Screen card and the expanded island** draw the row
-  (`NeedsYouButtonRow`) in the figures' place, so the card stays under the
-  160pt ceiling; a stale card draws none. **The Needs you tile** (the
-  medium size, `BobFleetTile`) draws the same row for `FleetSummary.top`,
-  the top item's kind and ids (`Top`, composed by `widgetTop()` from the
-  same `NeedsYouActivityRule.subject`, decoded tolerantly: an older note has
-  none and the tile draws no button); a dimmed tile draws none. The tile's
+- **The row is full width** (UI audit Q3, `NeedsYouButtonRow`): equal
+  shares, ≥ 44pt, 12pt apart, Deny leading and Allow (filled) trailing. On
+  **the Lock Screen card** a decision is the face, the ask, the card title
+  and the row — the counts and figures give it their room, so the card stays
+  under the 160pt ceiling — and the card has no prompt line; the expanded
+  island draws the row above its figures. A stale card draws none. **The
+  Needs you tile** (the medium size, `BobFleetTile`) is one hero — `N need
+  you` at 28pt, then the top waiter's portrait, name and ask, else the
+  rotating face — and one usage block; no prompt line, no slogan. It draws
+  the same row for `FleetSummary.top` (`Top`: kind, ids, name, slug,
+  `tool_class`, composed by `widgetTop()` from the same
+  `NeedsYouActivityRule.subject`, decoded tolerantly: an older note has none
+  and the tile draws no button); a dimmed tile draws none. The tile's
   reload throttle watches `actionTop`, so a new ask is not held a minute
   behind the counts.
 - **Every write is a `LiveActivityIntent`** (`AllowAskIntent`,
@@ -2344,3 +2370,62 @@ On 4 Dec 2026 the Needs you tab gained one 44pt line above its list,
   full; each fold header is 44pt.
 - The plan and the work record are read once when a page appears, by the two
   existing sealed reads, never on the poll.
+
+## The UI audit pass: card verbs, one confirmation rule, the card sheet
+
+6 Dec 2026, `plans/2026-12-06-ui-audit-pass.md` (B-cross), the Mac's rules
+on the phone. **Verbs are sentence case** — Start, Done, Refine, Start in a
+new tab, Review & merge, Clear; section headers may stay caps.
+`CardActionWeight` keeps its rule byte-equal with the Mac's; only labels
+moved. **One confirmation rule**: a reversible, expected verb fires at once
+— Refine, and Start on a planned card; an irreversible one — Delete, Done
+that clears a live session, Start unplanned or on a changed plan, Clear done
+— arms, and an inline pair (the question, `Cancel`, then the verb) takes the
+button's place, so the confirming press is never on the arming spot
+(`armPair` on the card screen; the swipe's Delete above). **The card sheet**
+draws its one `CardSections.nextAction` in a bar pinned by
+`.safeAreaInset(edge: .bottom)` at the 48pt control height, with a `⋯` menu
+holding **Start in a new tab** beside Start; the body keeps the message box,
+and Start when planned is a real checkbox. **Row headings** are the chevron,
+the name, the count in a pill and a `⋯` holding Select…, Review & merge all
+and Clear done… (each only where it can act); the caption shows only while
+the row is empty and is the Mac's except In progress, which reads "Being
+worked on now" (`test_phone_theme_drift.py`). Pinned by
+`test_phone_card_swipe.py`, `test_card_sections.py`,
+`test_phone_card_hold.py` and `test_phone_sheet_position.py`.
+
+## The UI audit pass: comm dock, wayfinding, pairing, the link banner
+
+Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
+`test_phone_menu.py`, `test_phone_remote.py`,
+`test_phone_reconnect_display.py` and `test_theme_contrast.py` (6 Dec 2026):
+
+- **Comm's dock.** The microphone and the photo button are two 44×44 squares
+  in a row beside the field. `CyberTextField`'s font is
+  `CyberTextField.scaledMono` — `UIFontMetrics`-scaled, no ceiling — with
+  `adjustsFontForContentSizeCategory` on the text view and placeholder, used by
+  Comm and `AnswerBox`'s composer; `apply` sets the font only when the caller
+  hands in a new one, so UIKit's own rescale stands. The person's bubble is
+  prose at the body role; Mission Control's replies stay mono.
+- **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
+  `line.3.horizontal`. The brand bar's prompt is the tab's path plus one state
+  word: `N need you`, `offline`, or `all quiet` (never the old product name).
+- **Pairing.** The screen scrolls. One line names where the QR is on the
+  Mac — Dark Army › Settings… (⌘,) › Devices › Phone access on, then
+  *Pair a device…* (`SettingsMenuModel.deviceRows`). A camera that is denied,
+  restricted or absent draws **Camera is off**, a sentence and **Open
+  Settings** instead of a black viewfinder; the screen reads the permission
+  again when the app returns to the front. Each field is at least 44pt; the
+  button is the primary `Pair`.
+- **One link banner.** `ConnectivityBanner` (`BrandBar.swift`) is the one
+  shape for every link state: an icon, the line at the `meta` role (13pt,
+  scaled), a tinted fill, one action. `StaleBanner`, `HeldPictureBanner` and
+  `ReconnectBar` offer **Retry now** (`PhoneClient.refreshNow`, one check-in;
+  the poll loop's schedule is untouched); the unpaired status bar is
+  `UnpairedBanner`, alarm-toned, offering **Pair again**, which forgets the
+  dead record so the pairing screen returns. The banner holds no client,
+  clock or state.
+- **Increase Contrast.** `Theme.line` and `Theme.muted` are dynamic colours
+  (`Theme.increasedContrast`): under Increase Contrast `line → control` and
+  `muted → text`, so `hair`, `rule` and `dim` follow; the token values the
+  drift test compares never move.

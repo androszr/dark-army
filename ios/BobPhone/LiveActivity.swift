@@ -43,6 +43,13 @@ enum NeedsYouActivityRule {
             guard let (agent, _) = PhoneInbox.uniqueAgent(session: id,
                                                           agents: snapshot.agents)
             else { continue }
+            // The ask's class off the tool's name, the Mac's table restated
+            // (`NeedsYouAttributes.ToolClass`): the session's oldest open
+            // prompt, the one the Mac's `_prompts_by_session` reads.
+            let toolClass = item.wire == .permission
+                ? NeedsYouAttributes.ToolClass.of(toolName: snapshot.permissions
+                    .first(where: { $0.sessionId == id })?.toolName ?? "")
+                : ""
             return NeedsYouAttributes.ContentState(
                 nickname: agent.nickname.isEmpty ? item.title : agent.nickname,
                 slug: Cast.character(for: agent),
@@ -50,7 +57,8 @@ enum NeedsYouActivityRule {
                 work: work(for: agent, in: snapshot),
                 since: item.since,
                 sessionId: id,
-                requestId: PhoneInboxVerdict.offered(item) ? item.requestId : "")
+                requestId: PhoneInboxVerdict.offered(item) ? item.requestId : "",
+                toolClass: toolClass)
         }
         return nil
     }
@@ -210,7 +218,7 @@ enum NeedsYouActivityRule {
                      _ b: NeedsYouAttributes.ContentState) -> Bool {
         a.nickname == b.nickname && a.slug == b.slug && a.kind == b.kind
             && a.work == b.work && a.sessionId == b.sessionId && a.runId == b.runId
-            && a.requestId == b.requestId
+            && a.requestId == b.requestId && a.toolClass == b.toolClass
             && a.working == b.working && a.needsYou == b.needsYou
             && a.standingBy == b.standingBy && a.costUsd == b.costUsd
             && a.tokensK == b.tokensK

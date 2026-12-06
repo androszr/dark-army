@@ -9,7 +9,7 @@
 // The same route carries the phone's live card: body = {tok, env, event,
 //   nickname?, slug?, kind?, work?, since?, session_id?, run_id?, working?,
 //   needs_you?, standing_by?, cost_usd?, tokens_k?, cost_usd_hour?,
-//   tokens_k_hour?} where `event` is
+//   tokens_k_hour?, request_id?, tool_class?} where `event` is
 //   "update" or "end" — an ActivityKit push to the activity's own token,
 //   its content-state built here from the same closed set of short fields.
 //   The seven fleet fields are optional numbers; absent stays absent.
@@ -80,6 +80,7 @@ const ID_SHAPE = /^[A-Za-z0-9._:-]{1,120}$/;
 // The live card's leg, pinned to relay_client.ACTIVITY_* / live_activity.KINDS.
 const ACTIVITY_EVENTS = ["update", "end"];
 const ACTIVITY_KINDS = ["permission", "question", "picks", "attention"];
+const TOOL_CLASSES = ["bash", "edit", "write", "web", "mcp", "other"];  // the ask's class, off the tool name; relay_client.ACTIVITY_TOOL_CLASSES
 // The page a tap opens, pinned to relay_client.PUSH_ROUTES; off it is omitted, never a 400.
 const ROUTES = ["scouting", "worktrees"];
 // identity.NAMES lowercased, pinned by test_phone_buzz_kinds.py. The one
@@ -353,6 +354,9 @@ module.exports = async (req, res) => {
     if (kind === "permission" && requestId && ID_SHAPE.test(requestId)) {
       payload.aps["content-state"].request_id = requestId;
     }
+    // The ask's class (`permission` only), one word of TOOL_CLASSES; off the set it is dropped, never a 400.
+    const toolClass = String(body.tool_class || "");
+    if (kind === "permission" && TOOL_CLASSES.includes(toolClass)) payload.aps["content-state"].tool_class = toolClass;
     if (event === "end") payload.aps["dismissal-date"] = timestamp;
     for (const key of FLEET_INT_KEYS) {
       if (body[key] === undefined) continue;

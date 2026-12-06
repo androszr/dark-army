@@ -16,9 +16,13 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The tiles the grid draws: every section but Usage, which the top
-    /// bar's ring opens as a sheet on every tab.
-    static var onGrid: [MenuSection] { allCases.filter { $0 != .usage } }
+    /// The tiles the grid may draw: every section but Usage, which the top
+    /// bar's ring opens as a sheet on every tab, and Design system, which
+    /// lives behind Profile (a reference page, not a daily destination).
+    /// The grid then hides any of these the Mac does not light
+    /// (`MenuView.visible`) — a dim tile that opens a "not yet" page is a
+    /// promise the phone cannot keep, so it is simply absent.
+    static var onGrid: [MenuSection] { allCases.filter { $0 != .usage && $0 != .designSystem } }
 
     /// The tile's name, and the pushed screen's title.
     var title: String {
@@ -85,9 +89,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// The Menu tab: a grid of sections, four across, each an icon over its
-/// name. A tile pushes its section onto this tab's own stack, so the
-/// system back button returns to the grid.
+/// The Menu tab: a grid of sections, two across, each an icon over its
+/// name. Only the sections this Mac lights are drawn; an unavailable one is
+/// hidden, never dimmed. A tile pushes its section onto this tab's own
+/// stack, so the system back button returns to the grid.
 ///
 /// The destination is registered on the scroll view, never inside the lazy
 /// grid — a `navigationDestination` inside a lazy container is the
@@ -102,12 +107,32 @@ struct MenuView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// Four across; two at an accessibility text size, where a quarter of a
-    /// phone's width cannot hold "Manual checks" at all.
+    /// Two across at every text size: a half-width tile holds "Rebuild &
+    /// restart" on one line at the default size and wraps cleanly at an
+    /// accessibility size, where four across never could.
     private var columns: [GridItem] {
-        let count = dynamicTypeSize.isAccessibilitySize ? 2 : 4
-        return Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
-                     count: count)
+        Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
+              count: 2)
+    }
+
+    /// The grid's tiles: `onGrid` less every section this Mac does not
+    /// light. Hidden, not dimmed — a link naming one still lands on its
+    /// page, which says what the Mac lacks.
+    private var visible: [MenuSection] {
+        MenuSection.onGrid.filter(lit)
+    }
+
+    private func lit(_ section: MenuSection) -> Bool {
+        section.lit(
+            scoutReports: client.snapshot.board.scoutReportsSupported,
+            manualChecks: client.snapshot.board.manualChecksSupported,
+            plans: client.snapshot.board.plansSupported,
+            historyWeek: client.snapshot.board.historyWeekSupported,
+            rebuild: RebuildRules.offered(
+                section: client.snapshot.rebuild,
+                away: client.via == .relay,
+                awayAllowed: client.snapshot.board.rebuildAwaySupported),
+            files: client.snapshot.board.projectGitSupported)
     }
 
     var body: some View {
@@ -115,7 +140,7 @@ struct MenuView: View {
             VStack(alignment: .leading, spacing: 14) {
                 PromptLine(path: "~/menu")
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(MenuSection.onGrid) { section in
+                    ForEach(visible) { section in
                         tile(section)
                     }
                 }
@@ -133,42 +158,31 @@ struct MenuView: View {
     }
 
     private func tile(_ section: MenuSection) -> some View {
-        let lit = section.lit(
-            scoutReports: client.snapshot.board.scoutReportsSupported,
-            manualChecks: client.snapshot.board.manualChecksSupported,
-            plans: client.snapshot.board.plansSupported,
-            historyWeek: client.snapshot.board.historyWeekSupported,
-            rebuild: RebuildRules.offered(
-                section: client.snapshot.rebuild,
-                away: client.via == .relay,
-                awayAllowed: client.snapshot.board.rebuildAwaySupported),
-            files: client.snapshot.board.projectGitSupported)
-        return DecryptButton(action: { open = section }) {
+        DecryptButton(action: { open = section }) {
             VStack(spacing: 8) {
                 Image(systemName: section.symbol)
                     .font(Theme.mono(22))
                     .frame(height: 28)
                     .accessibilityHidden(true)
                 Text(section.title)
-                    .font(Theme.prose(14, weight: .medium))
+                    .font(Theme.Text.body.prose(.medium))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(lit ? Theme.phosphor : Theme.faint)
+            .foregroundStyle(Theme.phosphor)
             .padding(.vertical, 12)
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, minHeight: 88)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
-                .stroke(Theme.line, lineWidth: 1))
+                .stroke(Theme.control, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(section.title)
-        .accessibilityHint(lit ? "Opens \(section.title)"
-                               : "Not built yet")
+        .accessibilityHint("Opens \(section.title)")
         .accessibilityAddTraits(.isButton)
     }
 }

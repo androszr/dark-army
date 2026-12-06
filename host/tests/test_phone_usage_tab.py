@@ -109,8 +109,8 @@ def test_usage_lives_in_the_menu_once():
     assert '"~/usage"' not in app
     menu = _read(PHONE / "MenuView.swift")
     assert "UsageView(" not in menu
-    assert "ForEach(MenuSection.onGrid)" in menu
-    assert "allCases.filter { $0 != .usage }" in menu
+    assert "MenuSection.onGrid.filter(lit)" in menu
+    assert "allCases.filter { $0 != .usage && $0 != .designSystem }" in menu
     bar = _read(PHONE / "BrandBar.swift")
     sheet = bar[bar.index("struct UsageSheet"):]
     assert "UsageView(usage: client.usage," in sheet

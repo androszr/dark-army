@@ -359,9 +359,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func installSettingsObserver() {
         NotificationCenter.default.addObserver(
             forName: .panelOpenSettings, object: nil, queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
+            // The ⌘K palette names a section (`SettingsSectionID`'s raw
+            // value); the ⋯ button names none and keeps the last one.
+            let section = (note.object as? String).flatMap(SettingsSectionID.init(rawValue:))
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if let section { self.settingsWindow?.state.section = section }
                 self.settingsWindow?.present()
                 Trace.log("settings shown")
             }

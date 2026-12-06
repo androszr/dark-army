@@ -47,9 +47,12 @@
     const pairs = [
       ["text", "canvas"], ["text", "surface"], ["text", "raised"],
       ["muted", "canvas"], ["muted", "surface"], ["muted", "raised"],
+      ["subtle", "canvas"], ["subtle", "surface"], ["subtle", "raised"],
       ["accent", "canvas"], ["accent", "raised"],
       ["attention", "surface"], ["attention", "raised"],
-      ["danger", "surface"], ["danger", "raised"], ["accentInk", "accent"],
+      ["danger", "surface"], ["danger", "raised"],
+      ["needsYou", "surface"], ["needsYou", "raised"],
+      ["accentInk", "accent"], ["onNeedsYou", "needsYou"],
     ];
     for (const [foreground, background] of pairs) {
       if (contrast(raw.colors[foreground], raw.colors[background]) < 4.5) {

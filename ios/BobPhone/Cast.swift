@@ -121,7 +121,7 @@ struct StateRule: View {
         switch state {
         case .work: return Theme.phosphor
         case .sleep: return Theme.faint
-        case .alert: return Theme.alarm
+        case .alert: return Theme.needsYou
         }
     }
 

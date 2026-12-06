@@ -479,7 +479,7 @@ struct PhoneProjectStrip: View {
             if onShow != nil, !choice.refusal(on: surface).isEmpty {
                 Text(choice.refusal(on: surface))
                     .font(Theme.mono(12))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
                     .accessibilityLabel("Dark Army says: \(choice.refusal(on: surface))")
@@ -536,10 +536,10 @@ struct PhoneProjectStrip: View {
                     // row's own `wait` word and the bar's "n need you" say it too.
                     Text("\(waiting)")
                         .font(Theme.mono(10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Theme.onNeedsYou)
                         .padding(.horizontal, 5)
                         .frame(minWidth: 16, minHeight: 16)
-                        .background(Capsule().fill(Color.red))
+                        .background(Capsule().fill(Theme.needsYou))
                         .accessibilityHidden(true)
                 }
             }
@@ -548,7 +548,7 @@ struct PhoneProjectStrip: View {
             // A floor, never a cap: the chip's own text grows past it.
             .frame(minHeight: 44)
             .background(Rectangle().fill(on ? Theme.card : Color.clear))
-            .overlay(Rectangle().stroke(on ? Theme.hair : Theme.rule))
+            .overlay(Rectangle().stroke(on ? Theme.accent : Theme.control))
             .foregroundStyle(on ? Theme.phosphor : Theme.faint)
             .contentShape(Rectangle())
         }

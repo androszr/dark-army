@@ -77,9 +77,18 @@ struct PanelView: View {
     @State private var page: Tab?
     /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
     private var shownTab: Tab { page ?? tab }
-    /// The one-line shortcut legend under the brand bar, opened by the
-    /// **keys** chip or `?` (`TriageLegend`, drawn from `TriageKeys`).
+    /// The grouped shortcut sheet, opened by the brand bar's **?** button
+    /// or the `?` key (`ShortcutSheet`, drawn from `TriageLegend.groups`).
     @State private var keysLegendShown = false
+    /// The ⌘K command palette (`CommandPaletteView`), and the action its
+    /// choice left to run once the sheet has gone — a verb that opens
+    /// another sheet cannot present over one still leaving.
+    @State private var paletteShown = false
+    @State private var palettePending: CommandPalette.Action?
+    /// The fleet rail's dragged width and whether ⌥⌘0 hid it, both kept in
+    /// `panel-position.json` (`FleetRailLayout`, `PanelPlacement`).
+    @State private var railWidth: CGFloat = FleetRailLayout.stored()
+    @State private var railHidden: Bool = PanelPlacement.fleetRailHidden()
     /// The Terminals view covers the board (`RailLayout.LeftPane.terminals`),
     /// and the project and session it shows (`TerminalTabs` resolves both).
     @State private var terminalsOpen = false
@@ -613,12 +622,12 @@ struct PanelView: View {
     private var visibleRows: [Agent] { visibleItems.map(\.agent) }
 
     /// Columns the overview grid can fit. A 200pt floor lands on two at
-    /// today's 520pt rail — it was three while the rail was 680, and the
-    /// board's fourth column bought that cell back as board width. The
-    /// floor is two above 340pt of content so a further width change
-    /// cannot collapse to one.
+    /// the standard 520pt rail — it was three while the rail was 680, and
+    /// the board's fourth column bought that cell back as board width. The
+    /// floor is two above 340pt of content so a dragged width (360…640,
+    /// `FleetRailLayout`) cannot collapse to one.
     private var columnCount: Int {
-        let content = PanelMetrics.width - 28
+        let content = railWidth - 28
         let minCol: CGFloat = 200
         let spacing: CGFloat = 8
         return max(2, Int((content + spacing) / (minCol + spacing)))
@@ -640,6 +649,8 @@ struct PanelView: View {
                      attention: inbox.count,
                      keysShown: keysLegendShown,
                      onKeys: { keysLegendShown.toggle() },
+                     railHidden: railHidden,
+                     onRail: { setRailHidden(!railHidden) },
                      terminalsShown: terminalsOpen,
                      onTerminals: { toggleTerminals() },
                      terminalCount: terminalEntries.count,
@@ -655,19 +666,6 @@ struct PanelView: View {
             // monitor stands aside so the arrows reach the row.
             .onChange(of: boardMirror.switcherFocused) { _, holder in
                 keys.controlFocused = holder != nil
-            }
-            if keysLegendShown {
-                // The same list the key monitor reads, so every key named
-                // here does what it says.
-                Text(TriageLegend.line)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 5)
-                    .background(Theme.bar)
-                    .accessibilityLabel("Keyboard shortcuts: " + TriageLegend.line)
             }
             HStack(spacing: 0) {
                 // The project rail down the left edge is the window's project
@@ -696,15 +694,34 @@ struct PanelView: View {
                 // a detail would stay modal with every button, Cancel
                 // included, greyed out: a wedge only Quit recovers.
                 widePane
-                Rectangle()
-                    .fill(Theme.rule)
-                    .frame(width: 1)
-                AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
-                    rail(inbox: inbox)
+                // The fleet rail: dragged between 360 and 640pt by the
+                // divider, hidden by ⌥⌘0 or the bar's rail button, when the
+                // wide pane takes the room (`FleetRailLayout`).
+                if !railHidden {
+                    FleetRailDivider(width: $railWidth,
+                                     commit: { PanelPlacement.saveFleetRailWidth($0) })
+                    AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
+                        rail(inbox: inbox)
+                    }
+                        .frame(width: railWidth)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .environment(\.fleetRailWidth, railWidth)
                 }
-                    .frame(width: PanelMetrics.width)
-                    .frame(maxHeight: .infinity, alignment: .top)
             }
+        }
+        // The `?` button's grouped sheet and ⌘K's palette: sheets, so the
+        // key monitor's sheet guard hands them every key (the palette's
+        // arrows, Return and Escape excepted, `CommandPaletteKeys`).
+        .sheet(isPresented: $keysLegendShown) {
+            ShortcutSheet(close: { keysLegendShown = false })
+        }
+        .sheet(isPresented: $paletteShown, onDismiss: runPalettePending) {
+            CommandPaletteView(entries: paletteEntries,
+                               choose: { action in
+                                   palettePending = action
+                                   paletteShown = false
+                               },
+                               close: { paletteShown = false })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
@@ -953,6 +970,9 @@ struct PanelView: View {
     private func handle(_ intent: TriageIntent) {
         switch intent {
         case .focusFilter:
+            // The filter lives on the fleet rail: asking for it brings a
+            // hidden rail back (⌥⌘0).
+            setRailHidden(false)
             setProjectsVisible(true)
             filterFocused = true
         case .clearFilter:
@@ -980,6 +1000,11 @@ struct PanelView: View {
             cycleRailTab(-1)
         case .toggleKeys:
             keysLegendShown.toggle()
+        case .openPalette:
+            // One sheet at a time: the palette waits for the key sheet.
+            if !keysLegendShown { paletteShown = true }
+        case .toggleFleetRail:
+            setRailHidden(!railHidden)
         case .back:
             popDrill()
         case .deselect:
@@ -1355,6 +1380,20 @@ struct PanelView: View {
             if let row = detailRow {
                 agentDetail(row, terminal: false)
             }
+            if checklistCentred, case .board = workspacePane {
+                // B5: while no folder of the person's own is enrolled, the
+                // first-run checklist is the wide pane — centred, in place of
+                // a board that could not file a card anywhere, so the board's
+                // `+ New card` empty state is held back until it can.
+                ScrollView(.vertical) {
+                    checklistView(centred: true)
+                        .frame(maxWidth: FirstRunChecklist.centredWidth)
+                        .padding(.vertical, 48)
+                        .frame(maxWidth: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.bg)
+            }
         }
         // A row picked in the rail while a page is open is a request for
         // that row's detail: the page steps aside, its state kept.
@@ -1529,6 +1568,8 @@ struct PanelView: View {
     }
 
     private var boardCovered: Bool {
+        // The centred first-run checklist stands in the board's place (B5).
+        if checklistCentred { return true }
         switch workspacePane {
         case .detail, .history: return true
         case .reports, .terminals: return true
@@ -1646,7 +1687,7 @@ struct PanelView: View {
         HStack(spacing: 6) {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Theme.subtle)
             TextField("Filter by name, project, branch…", text: filterBinding)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))
@@ -1661,7 +1702,7 @@ struct PanelView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.subtle)
                 }
                 .buttonStyle(.plain)
                 .clickable()
@@ -1678,9 +1719,9 @@ struct PanelView: View {
     private var noMatches: some View {
         VStack(spacing: 4) {
             Text("No agent matches “\(filter)”")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(Theme.muted)
             Text("\(totalRows) hidden")
-                .font(.caption).foregroundStyle(.tertiary)
+                .font(.caption).foregroundStyle(Theme.subtle)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 26)
@@ -2092,32 +2133,46 @@ struct PanelView: View {
     }
 
     /// The checklist, above the tab content, absent when the opening decided
-    /// against it.
+    /// against it — and absent from the rail while it is drawn centred in the
+    /// wide pane instead (`checklistCentred`).
     @ViewBuilder
     private var checklistBand: some View {
-        if onboarding.placement != .none {
-            let settings = client.context.settings
-            FirstRunChecklistView(
-                progress: FirstRunChecklist.progress(
-                    root: onboarding.selectedRoot, enrollment: snapshot.enrollment),
-                completed: onboarding.placement == .completed,
-                folders: FirstRunChecklist.candidates(enrollment: snapshot.enrollment),
-                selectedRoot: onboarding.selectedRoot,
-                launchLine: FirstRunChecklist.launchLine(settings.launch),
-                notificationsDenied: FirstRunChecklist.notificationsDenied(
-                    settings.notificationStatus),
-                enrolling: checklistEnrolling,
-                enrolError: checklistEnrolError,
-                onChooseRoot: { root in
-                    onboarding.choose(root: root)
-                    advanceChecklist()
-                },
-                onEnrol: enrolFromChecklist,
-                onNotificationSettings: {
-                    Panel.send(action: "open_notification_settings")
-                },
-                onFirstCard: openFirstCard)
+        if onboarding.placement != .none, !checklistCentred {
+            checklistView(centred: false)
         }
+    }
+
+    /// B5: no folder of the person's own is enrolled yet, so the checklist
+    /// is the wide pane's (`FirstRunChecklist.centred`).
+    private var checklistCentred: Bool {
+        FirstRunChecklist.centred(placement: onboarding.placement,
+                                  enrollment: snapshot.enrollment)
+    }
+
+    /// The checklist, drawn in the rail or centred in the wide pane.
+    private func checklistView(centred: Bool) -> some View {
+        let settings = client.context.settings
+        return FirstRunChecklistView(
+            progress: FirstRunChecklist.progress(
+                root: onboarding.selectedRoot, enrollment: snapshot.enrollment),
+            completed: onboarding.placement == .completed,
+            folders: FirstRunChecklist.candidates(enrollment: snapshot.enrollment),
+            selectedRoot: onboarding.selectedRoot,
+            launchLine: FirstRunChecklist.launchLine(settings.launch),
+            notificationsDenied: FirstRunChecklist.notificationsDenied(
+                settings.notificationStatus),
+            enrolling: checklistEnrolling,
+            enrolError: checklistEnrolError,
+            onChooseRoot: { root in
+                onboarding.choose(root: root)
+                advanceChecklist()
+            },
+            onEnrol: enrolFromChecklist,
+            onNotificationSettings: {
+                Panel.send(action: "open_notification_settings")
+            },
+            onFirstCard: openFirstCard,
+            centred: centred)
     }
 
     /// "Setup complete"'s `firstCardAction`: the board's own new-card path
@@ -2210,7 +2265,8 @@ struct PanelView: View {
             if tab == .inbox {
                 InboxView(client: client, board: board,
                           groups: Inbox.groups(inbox), onOpen: open(item:),
-                          faceFor: inboxFace(for:))
+                          faceFor: inboxFace(for:),
+                          onOpenBoard: { showBoard() })
                     .frame(maxHeight: .infinity)
             } else if tab == .map {
                 // Before `allEmpty`: Mission Control alone still draws a map.
@@ -2655,19 +2711,20 @@ struct PanelView: View {
                         if item == .inbox, blocking > 0 {
                             Text("\(blocking)")
                                 .font(Theme.mono(10, weight: .semibold))
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Theme.needsYou)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                     .background(tab == item ? Theme.well : Color.clear)
+                    .quietHover()
                 }
                 .buttonStyle(.plain)
                 .clickable()
                 .reportsKeyboardFocus()
             }
         }
-        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+        .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -2703,6 +2760,80 @@ struct PanelView: View {
         tab = .inbox
     }
 
+    // MARK: - The fleet rail and the command palette (UI audit B4)
+
+    /// ⌥⌘0 and the bar's rail button: hide or show the fleet rail, kept.
+    private func setRailHidden(_ hidden: Bool) {
+        guard hidden != railHidden else { return }
+        railHidden = hidden
+        PanelPlacement.saveFleetRailHidden(hidden)
+        Trace.log("fleet rail \(hidden ? "hidden" : "shown")")
+    }
+
+    /// Every palette entry, built from what the panel already lists: the
+    /// selected agent, the fleet's rows, the board's cards, the rail's
+    /// projects and the settings sections.
+    private var paletteEntries: [CommandPalette.Entry] {
+        let snap = client.snapshot
+        let rows = liveRows + finishedRows + abandonedRows
+        let tiles = ProjectRailRules.tiles(onBoard: snap.board.projects,
+                                           waiting: snap.agents.waiting.map(\.project),
+                                           working: snap.agents.running.map(\.project),
+                                           selected: board.projectFilter)
+        return CommandPalette.entries(
+            selected: selectedAgent?.nickname,
+            agents: rows.map { CommandPalette.AgentFact(
+                id: $0.agent.id, name: $0.agent.nickname,
+                project: $0.agent.project, state: $0.category.title.lowercased()) },
+            cards: snap.board.cards.map { CommandPalette.CardFact(
+                id: $0.id, root: $0.root, title: $0.title,
+                column: BoardColumn(rawValue: $0.column)?.title ?? $0.column,
+                project: $0.project) },
+            projects: tiles.map { CommandPalette.ProjectFact(name: $0.name, number: $0.number) },
+            settings: SettingsSectionID.allCases.map { (id: $0.rawValue, title: $0.title) })
+    }
+
+    /// Run what the palette chose, once its sheet is gone. Every case is a
+    /// verb this view already performs; the palette adds none.
+    private func runPalettePending() {
+        guard let action = palettePending else { return }
+        palettePending = nil
+        Trace.log("palette \(action)")
+        switch action {
+        case .intent(let intent):
+            handle(intent)
+        case .view(let name):
+            switch name {
+            case "Board": showBoard()
+            case "Terminals": if !terminalsOpen { toggleTerminals() }
+            case "Inbox": openInbox()
+            default:
+                guard let next = Tab(rawValue: name) else { return }
+                if Tab.tucked.contains(next) {
+                    if page != next { openPage(next) }
+                } else {
+                    showBoard()
+                    tab = next
+                }
+            }
+        case .agent(let id):
+            if let row = (liveRows + finishedRows + abandonedRows).first(where: { $0.agent.id == id }) {
+                show(row)
+            }
+        case .card(let id, let root):
+            if let card = client.snapshot.board.cards.first(where: { $0.id == id && $0.root == root }) {
+                board.openEditor(card, client: client)
+            }
+        case .project(let name):
+            if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
+        case .moreProjects:
+            ProjectRailRules.requestPicker()
+        case .settings(let section):
+            NotificationCenter.default.post(name: .panelOpenSettings,
+                                            object: section.isEmpty ? nil : section)
+        }
+    }
+
     private var tallies: some View {
         HStack(spacing: 14) {
             // This band used to be the panel's drag handle. The window fills
@@ -2716,7 +2847,7 @@ struct PanelView: View {
                       // no row is, and the strip already treats it as a footnote.
                       footnote: snapshot.counts.subagents)
                 Tally(label: "idle", value: snapshot.counts.idle, tint: Theme.faint)
-                Tally(label: "need you", value: snapshot.counts.attention, tint: .red)
+                Tally(label: "need you", value: snapshot.counts.attention, tint: Theme.needsYou)
                 Spacer()
             }
             .contentShape(Rectangle())
@@ -2726,7 +2857,7 @@ struct PanelView: View {
             if !client.connected {
                 Label("offline", systemImage: "bolt.horizontal.circle")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             } else {
                 // One chip per account, each wearing its own mark. A
                 // single max() across both providers used to report a
@@ -2766,7 +2897,7 @@ struct PanelView: View {
                 provider: provider,
                 label: window.isEmpty ? "\(Int(pct))%"
                                       : "\(window) \(Int(pct))%",
-                tint: pct >= 90 ? .red : pct >= 75 ? .orange : .secondary)
+                tint: pct >= 90 ? Theme.danger : pct >= 75 ? Theme.attention : Theme.muted)
         }
     }
 
@@ -2783,14 +2914,13 @@ struct PanelView: View {
         if snapshot.enrollment.isEmpty, onboarding.placement == .none {
             enrolmentPrompt
         } else {
-            VStack(spacing: 6) {
-                AvatarView(character: "overwatch", state: .sleep, size: 56)
+            // The one empty state (Q9), wearing the quiet screens' face and
+            // its quote between the portrait and the words.
+            Blankslate(mark: .portrait("overwatch"),
+                       heading: BlankslateCopy.agentsHeading,
+                       line: BlankslateCopy.agentsLine) {
                 overwatchCaption
-                Text("Nothing running")
-                    .font(.callout).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 34)
         }
     }
 
@@ -2823,7 +2953,7 @@ struct PanelView: View {
             Text("Dark Army watches only the projects you enrol. Enrolling one puts "
                  + "a private key file inside it; everything else stays quiet.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(snapshot.enrollment.pending.prefix(4)) { folder in
@@ -2833,7 +2963,7 @@ struct PanelView: View {
             if snapshot.enrollment.pending.isEmpty {
                 Text("Start a session in an enrolled folder, or use Settings (⌘,) → "
                      + "Projects → Enrol a folder…")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2867,7 +2997,7 @@ struct PanelView: View {
                                 client: client, compact: true)
                 }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.muted)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             Divider()

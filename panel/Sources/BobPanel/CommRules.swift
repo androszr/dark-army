@@ -90,6 +90,13 @@ enum CommRules {
         status == "ready" || status == "thinking" || status == "starting"
     }
 
+    /// End's words, both platforms (UI audit B2): ending Mission Control
+    /// cannot be undone, so End arms and the confirm is an inline
+    /// `[Cancel] [End]` pair under this question on its own line, away from
+    /// the spot that armed it — never a second press on the same button.
+    static let endVerb = "End"
+    static let endQuestion = "End Mission Control?"
+
     /// Whether the Open button is drawn: a Mac that could start one has none.
     static func showsOpen(status: String) -> Bool {
         status == "off" || status == "ended"

@@ -41,7 +41,9 @@ struct PhoneBrandBar: View {
     private var subtitle: String {
         if !connected { return "offline" }
         if needsYouCount > 0 { return "\(needsYouCount) need you" }
-        return "Companion"
+        // The idle state is a state word like the other two, never the
+        // product's old name: the prompt reads `~/needs all quiet`.
+        return "all quiet"
     }
 
     var body: some View {
@@ -53,11 +55,11 @@ struct PhoneBrandBar: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             Rectangle()
-                .fill(needsYou ? Color.red : Theme.phosphor)
+                .fill(needsYou ? Theme.needsYou : Theme.phosphor)
                 .frame(height: 2)
             if connected, let line = awayLine {
                 Text(line.text)
-                    .font(Theme.mono(10))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(line.urgent ? Theme.alarm : Theme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
@@ -92,13 +94,13 @@ struct PhoneBrandBar: View {
     private var identity: some View {
         BrandMark(size: 24)
         PromptLine(path: path, command: subtitle,
-                   commandColor: needsYou ? .red : Theme.phosphor,
+                   commandColor: needsYou ? Theme.needsYou : Theme.phosphor,
                    size: 12)
         if connected && away.via == .relay {
             // Never colour or absence alone: the word AWAY says the
             // screen is live through the mailbox, not home Wi-Fi.
             Text("AWAY")
-                .font(Theme.mono(9, weight: .semibold))
+                .font(Theme.Text.micro.mono(.semibold))
                 .foregroundStyle(Theme.amber)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
@@ -114,7 +116,7 @@ struct PhoneBrandBar: View {
         if away.canAct {
             DecryptButton(action: onCompose) {
                 Image(systemName: "plus")
-                    .font(Theme.mono(15, weight: .medium))
+                    .font(Theme.Text.body.mono(.medium))
                     .foregroundStyle(Theme.phosphor)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -127,7 +129,7 @@ struct PhoneBrandBar: View {
             ZStack {
                 UsageRing(percent: headline?.percent)
                 Text(headline?.percent.map { "\(Int($0))" } ?? "–")
-                    .font(Theme.mono(10, weight: .semibold))
+                    .font(Theme.Text.micro.mono(.semibold))
                     .foregroundStyle(Theme.phosphor)
                     .monospacedDigit()
                     .minimumScaleFactor(0.7)
@@ -141,7 +143,7 @@ struct PhoneBrandBar: View {
         .accessibilityValue(headline.map(UsageWords.spokenHeadline) ?? "no usage reading")
         DecryptButton(action: onProfile) {
             Image(systemName: "person")
-                .font(Theme.mono(15, weight: .medium))
+                .font(Theme.Text.body.mono(.medium))
                 .foregroundStyle(Theme.phosphor)
                 .frame(width: 44, height: 44, alignment: .trailing)
                 .contentShape(Rectangle())
@@ -185,7 +187,7 @@ struct UsageSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     DecryptButton(action: { dismiss() }) {
                         Image(systemName: "xmark")
-                            .font(Theme.mono(15, weight: .medium))
+                            .font(Theme.Text.body.mono(.medium))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -193,7 +195,7 @@ struct UsageSheet: View {
                 }
                 ToolbarItem(placement: .principal) {
                     Text("Usage")
-                        .font(Theme.prose(17, weight: .semibold))
+                        .font(Theme.Text.title.prose(.semibold))
                         .foregroundStyle(Theme.phosphor)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -267,7 +269,66 @@ enum AwaySpan {
     }
 }
 
-/// `// last heard 14s ago`, amber, under the bar.
+/// The banner's two action words, one place.
+enum ConnectivityWords {
+    static let retryNow = "Retry now"
+    static let pairAgain = "Pair again"
+}
+
+/// The phone's **one** connectivity banner (UI audit Q9): every link state —
+/// a quiet Mac, a held picture, a reconnection, a lost pairing — is drawn in
+/// this one shape, so a person learns it once. An icon (never the only sign:
+/// the words carry it), the line at `meta` (13pt, scaled with Dynamic Type),
+/// a fill tinted by the state, and at most one action — `Retry now` for the
+/// link states, `Pair again` for the lost pairing. The action is handed in;
+/// the banner owns no client, no clock and no state.
+struct ConnectivityBanner<Line: View>: View {
+    /// `held` is amber — not an alarm and not a refusal, a state a person
+    /// should know about; `alarm` is the lost pairing, which only a person
+    /// can mend.
+    enum Tone { case held, alarm }
+
+    let icon: String
+    var tone: Tone = .held
+    /// The button's words — `Retry now` or `Pair again`. No action, no button.
+    var actionTitle: String = ConnectivityWords.retryNow
+    var action: (() -> Void)? = nil
+    @ViewBuilder let line: () -> Line
+
+    private var tint: Color { tone == .alarm ? Theme.alarm : Theme.amber }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: icon)
+                .font(Theme.Text.meta.prose(.semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            line()
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(tint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if let action {
+                DecryptButton(actionTitle, action: action)
+                    .buttonStyle(AlarmOutline(color: tint,
+                                              size: Theme.Text.meta.size))
+                    // The line wraps first; the button keeps its words whole.
+                    .layoutPriority(1)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        // The tint over the bar's own ground, so it reads the same on
+        // every tab whatever sits under the safe-area inset.
+        .background(tint.opacity(0.12))
+        .background(Theme.bar)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(tint.opacity(0.45)).frame(height: 1)
+        }
+    }
+}
+
+/// `// last heard 14s ago`, amber, under the bar, in the one banner.
 ///
 /// Amber by the panel's own semantics: not an alarm and not a refusal, a held
 /// state a person should know about. It ticks inside its own `TimelineView`
@@ -276,16 +337,14 @@ enum AwaySpan {
 /// decorating anything.
 struct StaleBanner: View {
     let lastHeard: Date
+    /// `Retry now`: one check-in at once, handed in by the tab root.
+    var onRetry: (() -> Void)? = nil
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text("// last heard \(Int(context.date.timeIntervalSince(lastHeard)))s ago")
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.amber)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .background(Theme.bar)
+        ConnectivityBanner(icon: "clock.badge.exclamationmark", action: onRetry) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text("// last heard \(Int(context.date.timeIntervalSince(lastHeard)))s ago")
+            }
         }
     }
 }
@@ -300,23 +359,37 @@ struct HeldPictureBanner: View {
     /// or it has stopped answering. Both are true statements about the
     /// picture's age; only the second says the Mac is out of reach.
     var reaching: Bool = false
+    /// One check-in now; nil where the caller has nothing to retry.
+    var onRetry: (() -> Void)? = nil
 
     private var tail: String {
         reaching ? "checking with the Mac" : "the Mac is out of reach"
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let started = asOf.timeIntervalSince1970
-            Text("// as of \(FleetAge.text(startedAt: started, now: context.date.timeIntervalSince1970)) ago · \(tail)")
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.amber)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .background(Theme.bar)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("Picture as of \(FleetAge.spoken(startedAt: started, now: context.date.timeIntervalSince1970)) ago; \(tail)")
+        ConnectivityBanner(icon: "photo.badge.exclamationmark", action: onRetry) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let started = asOf.timeIntervalSince1970
+                Text("// as of \(FleetAge.text(startedAt: started, now: context.date.timeIntervalSince1970)) ago · \(tail)")
+                    .accessibilityLabel("Picture as of \(FleetAge.spoken(startedAt: started, now: context.date.timeIntervalSince1970)) ago; \(tail)")
+            }
+        }
+    }
+}
+
+/// The lost pairing, in the one banner: the client's own sentence and a
+/// `Pair again` that forgets the dead record so the pairing screen comes
+/// back. Alarm-toned — the one link state a retry cannot mend.
+struct UnpairedBanner: View {
+    /// The client's own words for the lost pairing, drawn verbatim.
+    let message: String
+    let onPairAgain: () -> Void
+
+    var body: some View {
+        ConnectivityBanner(icon: "link.badge.plus", tone: .alarm,
+                           actionTitle: ConnectivityWords.pairAgain,
+                           action: onPairAgain) {
+            Text(message)
         }
     }
 }
@@ -344,6 +417,9 @@ struct ReconnectBar: View {
     /// between attempts. Drawn verbatim in place of the countdown while an
     /// attempt is running; composed nowhere here.
     var phase: String = ""
+    /// `Retry now`: one check-in at once rather than at the countdown's end.
+    /// Handed in; the bar still counts and times nothing of its own.
+    var onRetry: (() -> Void)? = nil
 
     private var routeText: String {
         link.route == .relay ? "through the mailbox" : "on home Wi-Fi"
@@ -355,55 +431,40 @@ struct ReconnectBar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Image(systemName: link.route == .relay
-                      ? "antenna.radiowaves.left.and.right.slash"
-                      : "wifi.exclamationmark")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    // The words carry it; the glyph is never the only sign.
-                    .accessibilityHidden(true)
+        ConnectivityBanner(icon: link.route == .relay
+                           ? "antenna.radiowaves.left.and.right.slash"
+                           : "wifi.exclamationmark",
+                           action: onRetry) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(sentence)
-                    .font(Theme.mono(11))
                     .foregroundStyle(Theme.dim)
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let left = remaining(at: context.date)
-                let waitText = left > 0 ? "retry in \(left)s" : "retrying now"
-                HStack(spacing: 8) {
-                    if !phase.isEmpty {
-                        // An attempt is in flight: say which rung it is on
-                        // rather than a countdown that already reached zero.
-                        Text("RECONNECTING… attempt \(link.failures) · " + phase)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.amber)
-                            .lineLimit(2, reservesSpace: true)
-                    } else {
-                        Text("RECONNECTING… attempt \(link.failures) · "
-                             + waitText + " · " + routeText)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.amber)
-                            .lineLimit(2, reservesSpace: true)
-                        // One cell per real second of the real wait —
-                        // determinate, so it can never be the decorative
-                        // sweep the design bans, and monospaced so it
-                        // cannot reflow.
-                        Text(cells(remaining: left))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
-                            .accessibilityHidden(true)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = remaining(at: context.date)
+                    let waitText = left > 0 ? "retry in \(left)s" : "retrying now"
+                    HStack(spacing: 8) {
+                        if !phase.isEmpty {
+                            // An attempt is in flight: say which rung it is on
+                            // rather than a countdown that already reached zero.
+                            Text("RECONNECTING… attempt \(link.failures) · " + phase)
+                                .foregroundStyle(Theme.amber)
+                                .lineLimit(2, reservesSpace: true)
+                        } else {
+                            Text("RECONNECTING… attempt \(link.failures) · "
+                                 + waitText + " · " + routeText)
+                                .foregroundStyle(Theme.amber)
+                                .lineLimit(2, reservesSpace: true)
+                            // One cell per real second of the real wait —
+                            // determinate, so it can never be the decorative
+                            // sweep the design bans, and monospaced so it
+                            // cannot reflow.
+                            Text(cells(remaining: left))
+                                .foregroundStyle(Theme.faint)
+                                .accessibilityHidden(true)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background(Theme.bar)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
         }
     }
 
@@ -427,13 +488,16 @@ struct ConnectingView: View {
     /// typed line so a first connect that walks silent addresses and then
     /// the mailbox never reads as frozen.
     var phase: String = ""
+    /// `Retry now` on the reconnection banner, once an attempt has failed.
+    var onRetry: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 14) {
             BrandMark(size: 40)
             PromptLine(path: "~", command: "connecting…")
             if link.failures > 0 {
-                ReconnectBar(sentence: sentence, link: link, phase: phase)
+                ReconnectBar(sentence: sentence, link: link, phase: phase,
+                             onRetry: onRetry)
             } else {
                 AgentChatterView(.line, wait: .connecting, seed: "connecting",
                                  spoken: "Connecting to your Mac")
@@ -441,7 +505,7 @@ struct ConnectingView: View {
                     .padding(.horizontal, 24)
                 if !phase.isEmpty {
                     Text(phase)
-                        .font(Theme.mono(10))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)

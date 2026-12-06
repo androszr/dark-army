@@ -196,7 +196,7 @@ struct InboxGroup: Identifiable, Hashable {
 enum Inbox {
     /// The line under a start-asked entry, the same words on the phone.
     static let startAskedDetail =
-        "Mission Control asks to start this. Open it and press START, or Dismiss."
+        "Mission Control asks to start this. Open it and press Start, or Dismiss."
 
     /// Every decision waiting, one per row and one per card.
     ///

@@ -62,8 +62,10 @@ struct FleetSummary: Codable, Equatable {
     }
 
     /// The one item at the top of Needs you, as much of it as the tile's
-    /// buttons need: what kind of ask it is and the opaque ids a verdict or
-    /// a dismissal aims at — never the ask's words. Composed by the app from
+    /// hero and buttons need: who it is (name and portrait slug), what kind
+    /// of ask it is (the kind word and, for a permission ask, its
+    /// `tool_class`), and the opaque ids a verdict or a dismissal aims at —
+    /// never the ask's words. Composed by the app from
     /// the same rule the Live Activity uses (`NeedsYouActivityRule.subject`);
     /// the widget decides nothing and offers `NeedsYouButtons.offered(...)`
     /// for it. Absent from an older app's note, and the tile then draws no
@@ -74,17 +76,30 @@ struct FleetSummary: Codable, Equatable {
         var sessionId = ""
         /// The open permission ask's id; empty for every other kind.
         var requestId = ""
+        /// The waiter's name, clamped to `maxNameChars`; empty from an older
+        /// app, and the tile's hero then names nobody.
+        var name = ""
+        /// The waiter's portrait slug; empty draws no portrait.
+        var slug = ""
+        /// A permission ask's class (`NeedsYouAttributes.ToolClass.words`);
+        /// empty for every other kind and from an older app.
+        var toolClass = ""
 
-        init(kind: String = "", sessionId: String = "", requestId: String = "") {
+        init(kind: String = "", sessionId: String = "", requestId: String = "",
+             name: String = "", slug: String = "", toolClass: String = "") {
             self.kind = kind
             self.sessionId = sessionId
             self.requestId = requestId
+            self.name = name
+            self.slug = slug
+            self.toolClass = toolClass
         }
 
         enum CodingKeys: String, CodingKey {
-            case kind
+            case kind, name, slug
             case sessionId = "session_id"
             case requestId = "request_id"
+            case toolClass = "tool_class"
         }
 
         init(from decoder: Decoder) throws {
@@ -92,6 +107,9 @@ struct FleetSummary: Codable, Equatable {
             kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? ""
             sessionId = (try? c.decodeIfPresent(String.self, forKey: .sessionId)) ?? ""
             requestId = (try? c.decodeIfPresent(String.self, forKey: .requestId)) ?? ""
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            slug = (try? c.decodeIfPresent(String.self, forKey: .slug)) ?? ""
+            toolClass = (try? c.decodeIfPresent(String.self, forKey: .toolClass)) ?? ""
         }
 
         /// The buttons the tile draws for this item.

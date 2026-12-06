@@ -158,16 +158,27 @@ def test_the_swift_tests_table_it():
 
 def test_the_panel_face_has_one_outline_site():
     """Every verb the card offers goes through `weighted`, which holds the
-    one `AlarmOutline` on the face; a second site would be a second rule."""
+    one weight `AlarmOutline` on the face; a second weight site would be a
+    second rule. The only other outlines are the inline confirmation pair's
+    Cancel and confirm (UI audit B2), which weigh no verb by column."""
     code = _code(_read(CARD_VIEW))
-    assert code.count(".buttonStyle(AlarmOutline") == 1
+    assert code.count(".buttonStyle(AlarmOutline") == 3
     helper = _block(code, HELPER)
-    assert ".buttonStyle(AlarmOutline" in helper
+    assert helper.count(".buttonStyle(AlarmOutline") == 1
+    confirm = _block(code, "private func confirmBar(_ ask: ConfirmAsk) -> some View {")
+    assert confirm.count(".buttonStyle(AlarmOutline") == 2
+    assert 'Button("Cancel") { state.disarm() }' in confirm
     assert ".buttonStyle(.plain)" in helper
     assert ("CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind, "
             "reviewMergeOffered: reviewMergeShown, fixOffered: fixOffered)") in " ".join(helper.split())
     # Each branch carries its own tracking area; the call sites add none.
     assert helper.count(".clickable(enabled)") == 2
+    # F6: sentence-case verbs; HERE became the `Start ▾` split's menu item.
+    assert 'Button("Start") { pressStart(ownTerminal: false) }' in code
+    split = _block(code, "private var startHereButton: some View {")
+    assert "Menu {" in split and '"Start in a new tab"' in split
+    assert '"HERE"' not in code and '"START"' not in code
+    assert '"[ ] auto"' not in code and 'Toggle("Start when planned"' in code
     for name, call in (
         ("startButton", "weighted(.start,"),
         ("startHereButton", "weighted(.startHere,"),
@@ -178,14 +189,21 @@ def test_the_panel_face_has_one_outline_site():
         block = _block(code, f"private var {name}: some View {{")
         assert call in block, name
         assert "AlarmOutline" not in block, name
-        assert ".clickable(" not in block, name
+        # The `Start ▾` menu is a borderless menu, which carries its own
+        # hand (`test_panel_cursor.py`); every button leaves it to `weighted`.
+        if name != "startHereButton":
+            assert ".clickable(" not in block, name
     for word in ('small("Back")', 'small("Reopen")', 'small("Details")'):
         assert word in code, word
     delete = _block(code, "private var deleteButton: some View {")
     assert ".buttonStyle(.plain)" in delete
-    assert "Color.red" in delete
+    # The destructive verb wears `danger`, never raw red (UI audit F1).
+    assert "Theme.danger" in delete
     # Review & merge is the Done column's primary where the card offers it.
     assert "reviewMergeOffered: reviewMergeShown" in code
     # `small` disarms before it acts, so no arm-then-confirm verb is built on it.
     assert 'small("Done")' not in code
-    assert 'small("START")' not in code
+    assert 'small("Start")' not in code
+    # B2: Delete always arms, and the inline pair names it; no "Really …?".
+    assert "Really delete?" not in code and "Really start?" not in code
+    assert 'ConfirmAsk(question: "Delete card?", verb: "Delete", danger: true)' in " ".join(code.split())

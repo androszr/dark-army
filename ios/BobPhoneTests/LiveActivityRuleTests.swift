@@ -124,6 +124,30 @@ final class LiveActivityRuleTests: XCTestCase {
         XCTAssertNil(NeedsYouActivityRule.subject(from: snap))
     }
 
+    func testAPermissionSubjectCarriesTheToolClassFromTheNameAlone() throws {
+        // UI audit B3: the Mac's `live_activity.tool_class`, restated — the
+        // card the app starts says what the Mac's first update will say.
+        let snap = try snapshot("""
+        {
+          "agents": {"running": [{"session_id":"p1","nickname":"Cipher","project":"P"}]},
+          "permissions": [
+            {"request_id":"r1","session_id":"p1","tool_name":"Bash",
+             "description":"Delete the build folder","input_preview":"rm -rf build"}
+          ]
+        }
+        """)
+        let subject = try XCTUnwrap(NeedsYouActivityRule.subject(from: snap))
+        XCTAssertEqual(subject.kind, "permission")
+        XCTAssertEqual(subject.toolClass, "bash")
+        XCTAssertEqual(subject.askLine, "wants to run a command")
+        XCTAssertFalse(subject.askLine.contains("rm -rf"))
+        XCTAssertFalse(NeedsYouActivityRule.same(
+            subject, { var other = subject; other.toolClass = "edit"; return other }()))
+        XCTAssertEqual(NeedsYouAttributes.ToolClass.of(toolName: "mcp__github__x"), "mcp")
+        XCTAssertEqual(NeedsYouAttributes.ToolClass.of(toolName: "Frobnicate"), "other")
+        XCTAssertEqual(NeedsYouAttributes.ToolClass.of(toolName: ""), "other")
+    }
+
     // MARK: - the work line
 
     func testWorkIsTheBoundCardsTitleElseTheDaemonsCardLineElseTheName() throws {

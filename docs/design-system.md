@@ -11,6 +11,51 @@ are whole points from 1 to 80, with phone controls and targets at least 44.
 Text roles on their semantic surfaces must keep at least 4.5:1 contrast. The
 generator and workshop import enforce these boundaries.
 
+## Roles every surface uses
+
+**Colour.** Each meaning has one token, and a raw system colour is refused
+(`host/tests/test_no_raw_system_colours.py` scans `panel/Sources/BobPanel`
+and `ios/`, comments stripped, with a reasoned allow-list):
+
+| Meaning | Token (`Theme.…`) | Never |
+|---|---|---|
+| a person is waiting — dots, rules, counts, the state rule's alert, the widget and Live Activity | `needsYou` `#FF6B5E` (6.9:1 on canvas, floor 5:1), with `onNeedsYou` `#1A0503` ink on its fill (7.0:1) | `Color.red`, `.red` |
+| a destructive verb, a failure, a limit nearly spent | `danger` `#FF9898` | `Color.red` |
+| a warning, a refusal, a stale reading | `attention` | `.orange` |
+| second text tier | `muted` (`dim`) | `.secondary` |
+| third text tier | `subtle` `#7F9186` (5.7:1 on canvas; `faint` maps here) | `.tertiary` |
+
+**Edges.** A control at rest — a tab strip, a chip, an input, an outlined
+button — is edged in `control`; `line` (`hair`, `rule`) is for dividers and
+containers only. A selected chip is edged in `accent`.
+
+**Type.** Six roles, `Theme.Text.<role>.prose(weight)` for sentences and
+`.mono(weight)` for identifiers, counts, the prompt and the terminal:
+
+| Role | Mac | Phone |
+|---|---|---|
+| `micro` | 10 | 11 |
+| `meta` | 11 | 13 |
+| `body` | 13 | 15 |
+| `title` | 15 | 17 |
+| `heading` | 20 | 22 |
+| `display` | 28 | 28 |
+
+The phone's roles scale with Dynamic Type through `Theme.prose` /
+`Theme.mono` (`UIFontMetrics`, no ceiling); those two functions stay the
+seam a role calls, so a literal size still compiles. Nothing is drawn at 8
+or 9pt except inside a badge or a keycap.
+
+**Buttons.** `AlarmOutline(variant:)` has four variants: `.primary`
+(filled accent, `accentInk` words), `.secondary` (accent outline, the
+default), `.quiet` (words only, a `raised` fill on hover and while held) and
+`.danger` (outline in `danger`). The older `AlarmOutline(color:filled:)`
+spelling still works. On the phone every variant is at least
+`Size.phoneControl` (48) tall inside the chrome, so the drawn box is the
+touch target. On the Mac `.quietHover()` is the one hover fill, used by the
+quiet variant, the board tile's small verbs, the detail's nav links
+(`‹ Board`, `card ⌗`, `jump ↗`) and tab segments.
+
 ```bash
 python3 tools/design_system_tokens.py
 python3 tools/design_system_tokens.py --check

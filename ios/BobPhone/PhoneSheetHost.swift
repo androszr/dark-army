@@ -593,10 +593,14 @@ struct PhoneSheetFrame: View {
                     }
                     router.close()
                 }) {
-                    Text("Close").font(Theme.mono(12))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minHeight: 44)
+                    // One 44×44 close control, top-trailing on every sheet
+                    // (UI audit B1): a glyph, spoken as Close.
+                    Image(systemName: "xmark")
+                        .font(Theme.Text.title.mono(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Close")
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.phosphor)

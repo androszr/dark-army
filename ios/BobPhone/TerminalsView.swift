@@ -206,7 +206,7 @@ enum TerminalSwitcher {
 
     static func colour(_ state: TerminalTabs.State) -> Color {
         switch state {
-        case .waiting: return .red
+        case .waiting: return Theme.needsYou
         case .working: return Theme.phosphor
         case .idle: return Theme.faint
         }

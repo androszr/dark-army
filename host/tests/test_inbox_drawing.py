@@ -18,8 +18,16 @@ def test_no_small_control_size():
     assert "controlSize(.small)" not in VIEW
 
 
-def test_the_two_dismiss_presses_use_the_shared_outlined_style():
+def test_the_two_drawn_buttons_use_the_shared_style():
+    """Q1 (6 Dec 2026): the entry's `.primary` verb and `Dismiss all`
+    (`.quiet`, `.danger` once armed) are `AlarmOutline`; the row's Dismiss
+    is a quiet × drawn with the shared hover fill, not a third outline."""
     assert VIEW.count("AlarmOutline(") == 2
+    assert "AlarmOutline(variant: .primary, size: InboxLayout.actionSize)" in VIEW
+    assert "AlarmOutline(variant: InboxLayout.dismissAllVariant(armed: dismissAllArmed)" in VIEW
+    assert "armed ? .danger : .quiet" in VIEW
+    assert 'Image(systemName: "xmark")' in VIEW
+    assert '.help("Dismiss")' in VIEW
 
 
 def test_a_rule_exists_and_decoration_is_hidden_from_voiceover():
@@ -35,10 +43,29 @@ def test_bobs_line_is_drawn_only_where_bob_spoke():
     assert "nextAction" not in VIEW
 
 
-def test_the_row_is_the_press_and_the_title_is_not_a_second_one():
+def test_the_row_is_the_press_and_its_verb_does_the_same():
+    """The whole row is the press; Q1 draws that press once more as a
+    `.primary` button named by kind, which calls the very same `onOpen` —
+    never a second route, and the title is still not a button."""
     assert "contentShape(Rectangle())" in VIEW
     assert "Button { onOpen(item) } label:" not in VIEW
-    assert '"Open"' not in VIEW
+    assert "Button(InboxLayout.verb(for: item.wire)) { onOpen(item) }" in VIEW
+    verbs = VIEW[VIEW.index("static func verb(for wire: InboxWireKind)"):]
+    verbs = verbs[:verbs.index("\n    }\n")]
+    assert 'case .permission, .question, .startAsked: return "Answer"' in verbs
+    assert 'case .endedWork, .reviewPicks: return "Review"' in verbs
+    assert 'case .manualCheck: return "Check"' in verbs
+    assert 'case .waiting: return "Open"' in verbs
+
+
+def test_rows_light_under_the_pointer_and_the_empty_inbox_is_a_blankslate():
+    entry = VIEW[VIEW.index("private func entry(_ item: InboxItem"):]
+    entry = entry[:entry.index(".buttonStyle(.plain)")]
+    assert ".quietHover()" in entry
+    assert "Blankslate(" in VIEW
+    assert "BlankslateCopy.inboxHeading" in VIEW
+    assert "BlankslateCopy.inboxAction" in VIEW
+    assert "Nothing is waiting on you." not in VIEW
 
 
 def test_the_inbox_routes_and_does_not_answer():

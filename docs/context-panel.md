@@ -20,8 +20,8 @@ menu bar (`panel_process.py`), not respawned per click.
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
 project rail (`ProjectRail.swift`), a hairline, the wide pane taking every
-point that is left, a hairline, and the fleet as a fixed `PanelMetrics.width`
-rail on the right. The wide pane is `BoardView` **or the selected agent's
+point that is left, a hairline, and the fleet rail on the right (360–640pt,
+⌥⌘0 hides it). The wide pane is `BoardView` **or the selected agent's
 detail** (`AgentDetailPane`), decided by `RailLayout.leftPane(tab:selected:)`
 — the detail only on the Agents tab with a row selected; Inbox always shows
 the board. Three routes bring the board back, and all three
@@ -181,7 +181,10 @@ opens the run's own terminal row, and a card's folder and branch are read on
 its card.
 The view switch sits on the bar's left, right after the mask and before the
 prompt: it decides what fills the window's left side. Comm is no tab — its door is
-the **Mission Control** tile at the foot of the project rail (below). Inbox is the first case of `Tab` and the panel's default. The Reports
+the **Mission Control** tile at the foot of the project rail (below).
+Empty states are one `Blankslate`; the bar's prompt is the bare path
+`~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
+`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Inbox is the first case of `Tab` and the panel's default. The Reports
 tab is the scout-report list in the board's place
 (`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
 project rows (`ScoutReportsRail`), a text search merged in after a pause;
@@ -257,11 +260,12 @@ reason), drawn only where non-empty.
 
 **The inbox routes; it does not answer, on both surfaces.** The whole row
 is one press: a session entry calls `show(_ row:)`, a card entry
-`showCard(card:)`; the phone opens the agent or card sheet. Every board
+`showCard(card:)`; the phone opens the agent or card sheet. The Mac row
+also draws that press as a `.primary` verb by kind (`InboxLayout.verb`). Every board
 verb, the answer box and the Mac's permission verdict live on the destination;
 only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
-one meaning: Dismiss.** A row's Dismiss (a swipe on the phone) and the
-header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
+one meaning: Dismiss.** A row's Dismiss (a quiet × on the Mac, a swipe on
+the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
 session subject also drops its card and demotes `confused`/`error` to
 `idle`** (`_settle_acknowledged_session`), so the strip, widget and row go
@@ -286,9 +290,12 @@ An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
 
 **The rail uses Signal** (`Theme.swift`, `docs/design-system.md`). Generated
 semantic tokens from `design-system/tokens.json` supply graphite surfaces,
-warm text, green actions, amber attention and red failure. Human prose uses
-`Theme.prose`; paths, commands, IDs, measures and terminal output use
-`Theme.mono`. The dark appearance is asserted on both native clients.
+warm text, green actions, amber attention, one `needsYou` red for a waiting
+person and pink `danger` for destruction; no raw system colour
+(`test_no_raw_system_colours.py`). Type is six `Theme.Text` roles; prose
+for sentences, mono for paths, commands, IDs, measures and terminal output.
+Buttons are `AlarmOutline`'s four variants (`docs/design-system.md`,
+*Roles every surface uses*). The dark appearance is asserted on both native clients.
 
 The following paragraph records the previous appearance for migration audits;
 it is superseded by Signal and is not the current visual contract.
@@ -409,14 +416,14 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 **The board** (`BoardView.swift`, with `BoardState.swift`, `BoardLanes.swift`,
 `BoardDrop.swift`, `BoardCardView.swift` and `BoardCardSheet.swift`) is four
 stacked, foldable rows, **Prep → Backlog → In progress → Done**, each with
-a one-line caption, whose cards wrap as tiles (`GridItem(.adaptive)`,
+a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.adaptive)`,
 `boardTileMin`..`boardColumn`) in **one vertical scroll**, drawn from
 `DaemonClient.boardFeed`, not the client; plain reading surfaces with no CRT
 overlay. Done starts
 folded; flips from that default persist in `panel-position.json` as
 `board_row_flips`. The rule is `BoardRowFold`, copied byte-equal into the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
-fold, and a folded heading takes a drop. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Refine in Prep, START in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, HERE included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines START, because it has no plan to refine.
+fold, and a folded heading takes a drop. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Refine in Prep, Start in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **The board draws one line per card** (13 Nov 2026, `BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
@@ -469,8 +476,7 @@ plainly. A fourth is a dispatch *pending a word*: an **unplanned** card
 dropped into In progress is **held** as `BoardState.pendingUnplanned` —
 nothing is sent — and a `.confirmationDialog` names what is being skipped;
 confirm replays with `skip_plan_gate`. The Start button's arm *is* that
-confirmation on its route: on a gated card the armed label reads **"Start
-unplanned?"**.
+confirmation on its route: the inline pair asks **"Start without a plan?"**.
 
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to
@@ -671,7 +677,8 @@ CastQuotes {` down (`test_cast_quotes.py`). Neither portrait copy animates.
 fourth marker-pinned pair). In full in `docs/agent-chatter.md`; what must
 hold: the lines ship in code, the reveal is a pure function of `now - began`
 under a `TimelineView`, a caption is never replaced (only the spinner), and
-`ProgressView` stays at **zero** across both clients.
+`ProgressView` stays at **zero** across both clients (a loading sentence
+wears `LoadingLine`'s caret).
 
 **Review runs** (`snapshot.review`, `ReviewRules`): no page draws them; a run
 waiting on picks is one Needs you entry that opens the run's terminal row

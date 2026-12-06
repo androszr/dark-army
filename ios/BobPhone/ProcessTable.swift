@@ -82,7 +82,7 @@ struct PhoneProcessRow: View {
                 // In place: the row keeps its slot in the arrival order and
                 // goes red right there. A waiter is never lifted to the top —
                 // order is by start time, and status is not a term in it.
-                Rectangle().fill(Color.red).frame(width: 2)
+                Rectangle().fill(Theme.needsYou).frame(width: 2)
             }
         }
         // One element, one sentence. The fields are read out in the order a
@@ -105,17 +105,17 @@ struct PhoneProcessRow: View {
                     PhoneProviderMark(provider: agent.provider, size: 11)
                         .accessibilityHidden(true)
                     Text(name)
-                        .font(Theme.mono(13, weight: .medium))
+                        .font(Theme.Text.meta.mono(.medium))
                         .foregroundStyle(Theme.phosphorBright)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(stateLabel)
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(stateColor)
                         .frame(width: 42, alignment: .leading)
                     ageCell(fixedWidth: true)
                     Text(ctxLabel)
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(ctxColor)
                         .frame(width: 44, alignment: .trailing)
                         .accessibilityLabel(ctxSpoken)
@@ -139,7 +139,7 @@ struct PhoneProcessRow: View {
                 PhoneProviderMark(provider: agent.provider, size: 11)
                     .accessibilityHidden(true)
                 Text(name)
-                    .font(Theme.mono(13, weight: .medium))
+                    .font(Theme.Text.meta.mono(.medium))
                     .foregroundStyle(Theme.phosphorBright)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -161,7 +161,7 @@ struct PhoneProcessRow: View {
         VStack(alignment: .leading, spacing: 1) {
             self.heading(heading)
             Text(value)
-                .font(Theme.mono(13))
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(tint)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -172,7 +172,7 @@ struct PhoneProcessRow: View {
     /// written as a second `Text("…")` literal in this file.
     private func heading(_ text: String) -> some View {
         Text(text)
-            .font(Theme.mono(11, weight: .medium))
+            .font(Theme.Text.micro.mono(.medium))
             .foregroundStyle(Theme.dim)
             .tracking(0.6)
     }
@@ -194,7 +194,7 @@ struct PhoneProcessRow: View {
     private var helperLine: some View {
         if helpersVisible {
             Text(agent.subagentSummary)
-                .font(Theme.mono(12))
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.phosphor)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(helpersSpoken)
@@ -210,7 +210,7 @@ struct PhoneProcessRow: View {
     private var tabGoneLine: some View {
         if agent.tabGone {
             Text("tab gone")
-                .font(Theme.mono(12))
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -220,7 +220,7 @@ struct PhoneProcessRow: View {
     private var commandLine: some View {
         if command != "—" {
             Text(command)
-                .font(Theme.mono(12))
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -231,7 +231,7 @@ struct PhoneProcessRow: View {
     /// carries `.isButton` — and gone once the row is not a column.
     private var chevron: some View {
         Text(">")
-            .font(Theme.mono(13))
+            .font(Theme.Text.meta.mono())
             .foregroundStyle(Theme.faint)
             .frame(width: kChevronWidth, alignment: .trailing)
             .accessibilityHidden(true)
@@ -347,7 +347,7 @@ struct PhoneProcessRow: View {
     /// word does not lie.
     private var stateColor: Color {
         switch category {
-        case .waiting: return .red
+        case .waiting: return Theme.needsYou
         case .running: return Theme.phosphor
         case .sleeping, .finished, .abandoned: return Theme.faint
         }
@@ -368,8 +368,8 @@ struct PhoneProcessRow: View {
 
     private var ctxColor: Color {
         guard let pct = agent.metrics.ctxUsedPct else { return Theme.faint }
-        if agent.metrics.exceeds200k || pct >= 85 { return .red }
-        if pct >= 75 { return .orange }
+        if agent.metrics.exceeds200k || pct >= 85 { return Theme.danger }
+        if pct >= 75 { return Theme.attention }
         return Theme.dim
     }
 }
@@ -402,7 +402,7 @@ struct PhoneProcessHeader: View {
                 Text("CTX").frame(width: 44, alignment: .trailing)
                 Color.clear.frame(width: kChevronWidth, height: 12)
             }
-            .font(Theme.mono(11, weight: .medium))
+            .font(Theme.Text.micro.mono(.medium))
             // `dim`, not `faint`: the panel's own contrast note — `faint` is
             // under AA for text this small.
             .foregroundStyle(Theme.dim)
@@ -431,7 +431,7 @@ struct PhoneSectionHeader: View {
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(Theme.mono(11, weight: .semibold))
+                .font(Theme.Text.micro.mono(.semibold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.faint)
         }

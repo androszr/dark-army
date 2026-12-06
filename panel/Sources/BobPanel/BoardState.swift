@@ -48,6 +48,21 @@ struct BulkClearDoneScope: Equatable {
     }
 }
 
+/// The 5-second Undo a reversible board verb leaves on its card (UI audit
+/// B2). `seq` tells one offer from the next on the same card.
+struct BoardUndoOffer: Equatable {
+    static let seconds: Double = 5
+    let cardId: String
+    let words: String
+    let seq: Int
+}
+
+/// The cancel flag a client-side hold reads when its 5 seconds are up.
+@MainActor
+final class BoardUndoCancel {
+    var cancelled = false
+}
+
 /// Initial intent, two confirmations, the request, then the authoritative
 /// snapshot. The HTTP answer does not remove cards from the view.
 enum BulkClearDoneGate: Equatable {
@@ -345,6 +360,13 @@ final class BoardState: ObservableObject {
     @Published var fixArmed: String?
     /// Review & merge pressed once and awaiting the confirm (it ends in a merge).
     @Published var reviewMergeArmed: String?
+    /// The one confirmation rule (UI audit B2, 6 Dec 2026): a reversible,
+    /// expected verb fires at once and offers this 5-second Undo on its
+    /// card; an irreversible one is armed above and confirmed by an inline
+    /// `[Cancel] [Verb]` pair, never a second press on the same spot.
+    @Published var undoOffer: BoardUndoOffer?
+    private var undoAction: (@MainActor () -> Void)?
+    private var undoSeq = 0
     /// The store-wide Done clear is deliberately three presses: intent, first
     /// confirmation, final confirmation. Count and exact membership ride
     /// together through every stage and are re-checked in SQLite.
@@ -605,6 +627,51 @@ final class BoardState: ObservableObject {
         fixArmed = nil
         reviewMergeArmed = nil
         resetClearDoneGate()
+    }
+
+    // MARK: - Undo (B2)
+
+    /// Offer a 5-second Undo on `cardId`. `undo` is the reversing write, or
+    /// — where the daemon has no verb that reverses it — the cancel of a
+    /// press `hold(_:words:fire:)` is still holding client-side. A second
+    /// offer replaces the first, which then simply stands.
+    func offerUndo(_ cardId: String, words: String,
+                   undo: @escaping @MainActor () -> Void) {
+        undoSeq += 1
+        let seq = undoSeq
+        undoOffer = BoardUndoOffer(cardId: cardId, words: words, seq: seq)
+        undoAction = undo
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds:
+                UInt64(BoardUndoOffer.seconds * 1_000_000_000))
+            guard let self, self.undoOffer?.seq == seq else { return }
+            self.undoOffer = nil
+            self.undoAction = nil
+        }
+    }
+
+    /// Hold a press with no reversing verb for 5 seconds, client-side, and
+    /// send it only if Undo was not pressed in that time.
+    func hold(_ cardId: String, words: String,
+              fire: @escaping @MainActor () -> Void) {
+        let flag = BoardUndoCancel()
+        offerUndo(cardId, words: words) { flag.cancelled = true }
+        let seq = undoSeq
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds:
+                UInt64(BoardUndoOffer.seconds * 1_000_000_000))
+            guard !flag.cancelled else { return }
+            if self?.undoOffer?.seq == seq { self?.undoOffer = nil }
+            fire()
+        }
+    }
+
+    /// The Undo press: run the reversal (or the cancel) once, and drop the offer.
+    func pressUndo() {
+        let action = undoAction
+        undoOffer = nil
+        undoAction = nil
+        action?()
     }
 
     // MARK: - The card verbs, one copy

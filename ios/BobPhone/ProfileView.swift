@@ -204,6 +204,19 @@ struct ProfileView: View {
                 .profileRow()
             }
 
+            // The bundled design system, moved off the Menu grid (UI audit
+            // Q11): a reference page a person opens rarely, so it sits with
+            // the phone's other about-this-phone pages.
+            PhoneSectionHeader(title: "ABOUT")
+                .profileRow()
+            NavigationLink {
+                MenuSectionScreen(section: .designSystem, client: client,
+                                  selected: true)
+            } label: {
+                row(label: "design system", value: "colours, type and controls")
+            }
+            .profileRow()
+
             forgetButton
                 .profileRow()
         }
@@ -291,7 +304,7 @@ struct ProfileView: View {
                 .profileRow()
         }
         if BotAccessRules.showsRestart(grant.mode) {
-            DecryptButton(botSending == side ? "SENDING…" : "RESTART TIMER") {
+            DecryptButton(botSending == side ? "SENDING…" : "Restart timer") {
                 sendBotAccess(botId: botId, side: side, mode: grant.mode,
                               selection: selection)
             }
@@ -358,9 +371,9 @@ struct ProfileView: View {
             row(label: "anthropic key", value: "key saved · ends …\(keySuffix)")
                 .profileRow()
             HStack(spacing: 12) {
-                DecryptButton("REPLACE") { replacingKey = true }
+                DecryptButton("Replace") { replacingKey = true }
                     .buttonStyle(AlarmOutline())
-                DecryptButton("REMOVE") { confirmingKeyRemoval = true }
+                DecryptButton("Remove") { confirmingKeyRemoval = true }
                     .buttonStyle(AlarmOutline(color: Theme.alarm))
                     .accessibilityHint("Asks first")
             }
@@ -390,7 +403,7 @@ struct ProfileView: View {
                 .padding(.vertical, 6)
                 .profileRow()
             HStack(spacing: 12) {
-                DecryptButton("SAVE") {
+                DecryptButton("Save") {
                     if AnthropicKeyStore.save(keyDraft) {
                         keyDraft = ""
                         keySuffix = AnthropicKeyStore.suffix
@@ -400,7 +413,7 @@ struct ProfileView: View {
                 .disabled(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .buttonStyle(AlarmOutline())
                 if replacingKey {
-                    DecryptButton("CANCEL") {
+                    DecryptButton("Cancel") {
                         keyDraft = ""
                         replacingKey = false
                     }
@@ -468,7 +481,7 @@ struct ProfileView: View {
                     }
                     HStack(spacing: 12) {
                         DecryptButton(retryingReceipt == receipt.id
-                               ? "SENDING…" : "RETRY") {
+                               ? "SENDING…" : "Retry") {
                             let id = receipt.id
                             // A queued press needs no RETRY: it has not
                             // gone yet, and a fresh one-time mark here
@@ -493,7 +506,7 @@ struct ProfileView: View {
                             retryingReceipt == receipt.id
                             ? "Sending \(receipt.wording) again"
                             : "Send \(receipt.wording) again")
-                        DecryptButton("DISCARD") {
+                        DecryptButton("Discard") {
                             receipts.remove(receipt.id)
                         }
                         .buttonStyle(AlarmOutline(color: Theme.alarm))
@@ -556,7 +569,7 @@ struct ProfileView: View {
     }
 
     private var forgetButton: some View {
-        DecryptButton("FORGET THIS MAC") {
+        DecryptButton("Forget this Mac") {
             confirmingForget = true
         }
         .accessibilityHint("Asks first; the phone then has to be paired again")

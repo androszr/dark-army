@@ -9,13 +9,25 @@ enum Theme {
     static let raised = SignalTokens.raised
     static let field = SignalTokens.well
     static let text = SignalTokens.text
-    static let muted = SignalTokens.muted
+    /// Under Increase Contrast (`colorSchemeContrast == .increased`) the
+    /// second tier reads as `text` (B7).
+    static let muted = SignalTokens.muted.increasedContrast(SignalTokens.text)
+    /// The third text tier (F2): quieter than `muted`, still 4.5:1 on the
+    /// canvas. `faint` maps here; `dim` stays `muted`.
+    static let subtle = SignalTokens.subtle
     static let accent = SignalTokens.accent
     static let accentInk = SignalTokens.accentInk
-    static let line = SignalTokens.line
+    /// Under Increase Contrast a divider is drawn in `control` (B7).
+    static let line = SignalTokens.line.increasedContrast(SignalTokens.control)
     static let control = SignalTokens.control
     static let attention = SignalTokens.attention
     static let danger = SignalTokens.danger
+    /// The one alarm colour (F1): a person is waiting. Never a destructive
+    /// verb (`danger`) and never a warning (`attention`); raw `Color.red`
+    /// is refused by `test_no_raw_system_colours.py`.
+    static let needsYou = SignalTokens.needsYou
+    /// Ink drawn on a `needsYou` fill — a badge count, a pill.
+    static let onNeedsYou = SignalTokens.onNeedsYou
     static let controlRadius = SignalTokens.Radii.control
     static let cardRadius = SignalTokens.Radii.card
 
@@ -25,7 +37,7 @@ enum Theme {
     static let phosphor = accent
     static let phosphorBright = text
     static let dim = muted
-    static let faint = muted
+    static let faint = subtle
     static let hair = line
     static let rule = line
     static let alarm = danger
@@ -44,6 +56,81 @@ enum Theme {
 
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
+    }
+
+    /// One type role: a size from `tokens.json`, drawn in either face.
+    /// Sentences use `prose`; `mono` is for identifiers, counts, the prompt
+    /// and the terminal. Both call the `prose(_:)` / `mono(_:)` seam above,
+    /// so an unmigrated literal size still compiles beside a role.
+    struct Role {
+        let size: CGFloat
+
+        func prose(_ weight: Font.Weight = .regular) -> Font {
+            Theme.prose(size, weight: weight)
+        }
+
+        func mono(_ weight: Font.Weight = .regular) -> Font {
+            Theme.mono(size, weight: weight)
+        }
+    }
+
+    /// The six type roles (F4). The Mac's scale — `micro 10, meta 11,
+    /// body 13, title 15, heading 20, display 28` — is the phone's one step
+    /// down; nothing below `micro` except inside a badge or a keycap.
+    enum Text {
+        static let micro = Role(size: SignalTokens.Typography.desktopMicro)
+        static let meta = Role(size: SignalTokens.Typography.desktopMeta)
+        static let body = Role(size: SignalTokens.Typography.desktopBody)
+        static let title = Role(size: SignalTokens.Typography.desktopTitle)
+        static let heading = Role(size: SignalTokens.Typography.desktopHeading)
+        static let display = Role(size: SignalTokens.Typography.desktopDisplay)
+    }
+}
+
+extension Color {
+    /// This colour, or `increased` while the person has Increase Contrast on
+    /// (B7) — what SwiftUI reports as `colorSchemeContrast == .increased`.
+    /// Resolved by the appearance AppKit draws under, so the swap follows
+    /// the System Settings switch live and no view has to read the
+    /// environment itself: with the panel's dark scheme forced, Increase
+    /// Contrast makes the effective appearance the high-contrast dark one.
+    func increasedContrast(_ increased: Color) -> Color {
+        let base = NSColor(self)
+        let high = NSColor(increased)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            switch appearance.bestMatch(from: [.darkAqua, .aqua,
+                                               .accessibilityHighContrastDarkAqua,
+                                               .accessibilityHighContrastAqua]) {
+            case .accessibilityHighContrastDarkAqua?, .accessibilityHighContrastAqua?:
+                return high
+            default:
+                return base
+            }
+        })
+    }
+}
+
+/// The quiet hover fill (F5), shared by every Mac control that draws no
+/// box of its own at rest — `AlarmOutline`'s `.quiet` variant, the board
+/// tile's small verbs, the nav links (`‹ Board`, `card ⌗`, `jump ↗`) and
+/// tab segments: a `raised` fill while the pointer is over it or it is held.
+struct QuietHover: ViewModifier {
+    var pressed: Bool = false
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: Theme.controlRadius)
+                    .fill(hovered || pressed ? Theme.raised : Color.clear))
+            .onHover { hovered = $0 }
+    }
+}
+
+extension View {
+    /// `QuietHover`: a `raised` fill under the pointer.
+    func quietHover(pressed: Bool = false) -> some View {
+        modifier(QuietHover(pressed: pressed))
     }
 }
 
@@ -139,11 +226,16 @@ struct PromptLine: View {
     /// False leaves the `$` off, for a caller that draws more path after it
     /// (the board's project scope, `ProjectScopeButton`).
     var closes: Bool = true
+    /// False leaves `root@darkarmy:` off: the top bar draws the path alone,
+    /// `~/board/<scope>` (Q7), where the host was a costume with no room.
+    var host: Bool = true
 
     var body: some View {
         HStack(spacing: 0) {
-            Text("root@darkarmy:")
-                .foregroundStyle(Theme.phosphor)
+            if host {
+                Text("root@darkarmy:")
+                    .foregroundStyle(Theme.phosphor)
+            }
             Text(path)
                 .foregroundStyle(Theme.phosphorBright)
             if closes {
@@ -162,7 +254,8 @@ struct PromptLine: View {
     }
 
     private var spoken: String {
-        command.isEmpty ? "root@darkarmy:\(path)$" : "root@darkarmy:\(path)$ \(command)"
+        let head = (host ? "root@darkarmy:" : "") + path + (closes ? "$" : "")
+        return command.isEmpty ? head : "\(head) \(command)"
     }
 }
 
@@ -236,12 +329,42 @@ struct VignetteOverlay: View {
     }
 }
 
-/// Square outlined chrome for START / NEW CARD (alarm) and Save / Create
-/// (phosphor). Not `.borderedProminent`.
+/// The one button chrome, in four variants (F5). Not `.borderedProminent`.
+///
+/// - `.primary` — filled accent, `accentInk` words: the one verb a surface
+///   wants pressed.
+/// - `.secondary` — the accent outline, the default.
+/// - `.quiet` — words only; a `raised` fill on hover and while held
+///   (`QuietHover`).
+/// - `.danger` — the outline in `danger`, for a verb that destroys.
+///
+/// The older `color:` / `filled:` spelling still works and maps to
+/// `.primary` (filled) or an outline in the colour asked for.
 struct AlarmOutline: ButtonStyle {
+    enum Variant {
+        case primary, secondary, quiet, danger
+    }
+
     var color: Color = Theme.accent
     var size: CGFloat = 12
     var filled: Bool = false
+    var quiet: Bool = false
+
+    init(color: Color = Theme.accent, size: CGFloat = 12, filled: Bool = false) {
+        self.color = color
+        self.size = size
+        self.filled = filled
+    }
+
+    init(variant: Variant, size: CGFloat = 12) {
+        self.size = size
+        switch variant {
+        case .primary: self.filled = true
+        case .secondary: break
+        case .quiet: self.quiet = true
+        case .danger: self.color = Theme.danger
+        }
+    }
 
     /// Ink of a held button's words.
     static let heldInk: Double = 0.65
@@ -263,7 +386,8 @@ struct AlarmOutline: ButtonStyle {
     static func boxTakesClick(isEnabled: Bool) -> Bool { isEnabled }
 
     func makeBody(configuration: Configuration) -> some View {
-        Chrome(configuration: configuration, color: color, size: size, filled: filled)
+        Chrome(configuration: configuration, color: color, size: size,
+               filled: filled, quiet: quiet)
     }
 
     /// A `ButtonStyle` is not a `View`, so SwiftUI never updates a property
@@ -275,24 +399,36 @@ struct AlarmOutline: ButtonStyle {
         let color: Color
         let size: CGFloat
         let filled: Bool
+        let quiet: Bool
         @Environment(\.isEnabled) private var isEnabled
 
         private var ink: Color { filled ? Theme.accentInk : color }
 
         var body: some View {
-            let chrome = configuration.label
-                .font(Theme.prose(size, weight: .semibold))
-                // A held button reads as held: its words fade, and a filled
-                // one's fill fades with its edge (review, 25 Sep 2026).
-                .foregroundStyle(isEnabled ? ink : ink.opacity(AlarmOutline.heldInk))
-                .padding(.horizontal, AlarmOutline.hPad)
-                .padding(.vertical, AlarmOutline.vPad)
-                .background(filled
-                    ? (isEnabled ? color : color.opacity(AlarmOutline.heldEdge))
-                    : color.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
-                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(isEnabled ? color : color.opacity(AlarmOutline.heldEdge), lineWidth: AlarmOutline.stroke))
-                .opacity(configuration.isPressed ? 0.65 : 1)
+            let chrome = Group {
+                if quiet {
+                    configuration.label
+                        .font(Theme.prose(size, weight: .semibold))
+                        .foregroundStyle(isEnabled ? ink : ink.opacity(AlarmOutline.heldInk))
+                        .padding(.horizontal, AlarmOutline.hPad)
+                        .padding(.vertical, AlarmOutline.vPad)
+                        .quietHover(pressed: configuration.isPressed && isEnabled)
+                } else {
+                    configuration.label
+                        .font(Theme.prose(size, weight: .semibold))
+                        // A held button reads as held: its words fade, and a filled
+                        // one's fill fades with its edge (review, 25 Sep 2026).
+                        .foregroundStyle(isEnabled ? ink : ink.opacity(AlarmOutline.heldInk))
+                        .padding(.horizontal, AlarmOutline.hPad)
+                        .padding(.vertical, AlarmOutline.vPad)
+                        .background(filled
+                            ? (isEnabled ? color : color.opacity(AlarmOutline.heldEdge))
+                            : color.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(isEnabled ? color : color.opacity(AlarmOutline.heldEdge), lineWidth: AlarmOutline.stroke))
+                        .opacity(configuration.isPressed ? 0.65 : 1)
+                }
+            }
             if AlarmOutline.boxTakesClick(isEnabled: isEnabled) {
                 chrome.contentShape(Rectangle())
             } else {

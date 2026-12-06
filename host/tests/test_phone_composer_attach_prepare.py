@@ -166,11 +166,12 @@ def test_only_the_composer_changed():
     details, the comm log — `test_phone_keyboard_hide.py`); the tap-away
     stays the composer's alone. The scout reports list, with its search
     box, joined on 25 Sep 2026, and the plans list, its twin, the same
-    day."""
+    day. The pairing screen joined on 6 Dec 2026 (UI audit Q8), when it
+    became a scroll view holding its three fields."""
     drags = {"BoardView.swift", "CardDetailView.swift", "AgentDetailView.swift",
              "ConversationView.swift", "CommView.swift", "CommChatView.swift",
              "ScoutReportsView.swift",
-             "PlansView.swift"}
+             "PlansView.swift", "Pairing.swift"}
     for path in _swift_files():
         if path == COMPOSER:
             continue
@@ -339,7 +340,7 @@ def _prepare_block(text: str) -> str:
 def test_prepare_is_drawn_once_and_between_the_idea_and_title_fields():
     """The flow reads the way it works: one box, one press, the rest fills in."""
     text = _read(COMPOSER)
-    assert text.count('"PREPARE"') == 1
+    assert text.count('"Prepare"') == 1
     assert text.count("if board.prepareEnabled {") == 1
     body_start = text.index("var body: some View")
     idea = text.index('field("your idea"', body_start)
@@ -359,9 +360,9 @@ def test_the_prepare_notes_travel_with_the_button():
 
 def test_save_stays_at_the_bottom_with_the_save_facts():
     text = _read(COMPOSER)
-    assert text.count('"SAVE"') == 1
+    assert text.count('"Save"') == 1
     body_start = text.index("var body: some View")
-    save = text.index('"SAVE"')
+    save = text.index('"Save"')
     picker = text.index("projectPicker\n", body_start)
     title = text.index('field("title"', body_start)
     assert picker < save, (picker, save)
@@ -382,7 +383,7 @@ def test_the_error_note_is_one_slot():
     assert text.count("Text(note)") == 1
     body_start = text.index("var body: some View")
     picker = text.index("projectPicker\n", body_start)
-    assert picker < text.index("Text(note)") < text.index('"SAVE"')
+    assert picker < text.index("Text(note)") < text.index('"Save"')
 
 
 # --- the objective, typed before the card exists ---
@@ -398,7 +399,7 @@ def test_the_objective_boxes_are_drawn_only_against_a_mac_that_takes_them():
     text = _read(COMPOSER)
     assert text.count("if board.objectiveOnCreateSupported {") == 1
     gate = text.index("if board.objectiveOnCreateSupported {")
-    block = text[gate:text.index('"SAVE"', gate)]
+    block = text[gate:text.index('"Save"', gate)]
     for label in ('field("who benefits"', 'field("intended benefit"',
                   'field("success criterion"'):
         assert block.count(label) == 1, label

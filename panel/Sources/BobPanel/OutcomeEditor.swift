@@ -41,7 +41,7 @@ struct OutcomeEditor: View {
                     Button("Earlier decisions") { Task { await load(offset: next) } }
                 }
                 if !draftMatches {
-                    Text("The outcome changed. Your draft is preserved. Review the current objective and evidence above.").foregroundStyle(.orange)
+                    Text("The outcome changed. Your draft is preserved. Review the current objective and evidence above.").foregroundStyle(Theme.attention)
                     Button("Use current revision, keep my draft") {
                         if let revision = report.card?.revision { editor.draft.outcomeRevision = revision }
                         key = UUID().uuidString
@@ -54,8 +54,8 @@ struct OutcomeEditor: View {
                 Button("Request revision") { Task { await decide(accept: false) } }
                     .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
                 Text("These decisions change no column and start no work.").font(.caption)
-            } else { Text("Outcome information unavailable").foregroundStyle(.orange) }
-            if !note.isEmpty { Text(note).foregroundStyle(.orange) }
+            } else { Text("Outcome information unavailable").foregroundStyle(Theme.attention) }
+            if !note.isEmpty { Text(note).foregroundStyle(Theme.attention) }
         }
         .font(Theme.mono(12))
         .disabled(state.outcomeSaving)

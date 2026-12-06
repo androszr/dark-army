@@ -1,8 +1,10 @@
 """A Prep or Backlog card is swiped on the phone's Board tab.
 
 `plans/2026-10-03-phone-card-swipe-actions.md`. A sideways swipe on a card in
-the Prep or Backlog row shows two buttons: the card's one next action (START,
-or Refine in Prep) and Delete; each sends on its first press.
+the Prep or Backlog row shows two buttons: the card's one next action (Start,
+or Refine in Prep) and Delete. Under one confirmation rule (UI audit B2)
+Refine and a planned Start send on the first press; an unplanned Start and
+Delete arm, and an inline `[Cancel] [Verb]` pair confirms.
 The rule (`ios/BobPhone/CardSwipe.swift`) is Foundation-only and runs here
 under `swiftc`, beside the Mac's `CardActionWeight`; the wiring in
 `BoardView.swift` and the card screen is pinned by source greps; the
@@ -233,14 +235,16 @@ def test_the_labels_are_the_card_screens_words(rule_bin):
             _, name, value = line.split(" ", 2)
             labels[name] = value
     assert labels == {
-        "start": "START",
+        "start": "Start",
         "refine": "Refine",
         "delete": "Delete",
         "delete-spoken": "Delete card",
         "delete-icon": "trash",
     }
     card = _read(CARD)
-    for word in ("Really start?", "Start unplanned?", "Really refine?"):
+    # UI audit B2: the card screen confirms by an inline pair, never a
+    # relabelled second press.
+    for word in ("Start without a plan?", "Start unplanned", "Delete card?"):
         assert f'"{word}"' in card, word
 
 
@@ -327,8 +331,10 @@ def test_the_swipe_is_wired_to_the_card_screens_presses():
     assert finish.index("PhoneActions.closeTerminal") < finish.index("guard closed.ok")
     assert finish.index("guard closed.ok") < finish.rindex("sendSwipeDelete(card)")
     assert '"by_person": "1"' in finish
-    # One press sends (4 Oct 2026): no arm, no dialog. An unplanned card
-    # skips the plan gate on that press, since there is no second one.
+    # One confirmation rule (UI audit B2, 6 Dec 2026): the swipe's verb and
+    # its VoiceOver action go through the line's `pressArmed`, so an
+    # unplanned Start arms and only the inline pair under the line sends it
+    # with `skip_plan_gate`; Refine and a planned Start still send at once.
     assert board.count("skip_plan_gate") == 1
     start = board.split("    private func pressSwipeStart(", 1)[1].split("\n    }\n", 1)[0]
     assert "arm." not in start
@@ -337,6 +343,16 @@ def test_the_swipe_is_wired_to_the_card_screens_presses():
     assert "arm." not in refine
     buttons = board.split("    private func swipeButtons(for", 1)[1].split("\n    }\n", 1)[0]
     assert "sendSwipeDelete(card)" in buttons
+    assert "pressArmed(primary, card)" in buttons and "pressSwipe(" not in buttons
+    confirms = board.split("    private func lineConfirms(", 1)[1].split("\n    }\n", 1)[0]
+    assert "case .refine: return false" in confirms
+    assert "case .start: return card.planPath.isEmpty && !card.isScout" in confirms
+    assert "case .reviewMerge, .fix, .finish: return true" in confirms
+    # pressSwipe is reached only from pressArmed's at-once branch and the
+    # confirming half of the inline pair.
+    assert board.count("pressSwipe(primary, card)") == 2
+    pair = board.split("    private func lineConfirm(for", 1)[1].split("\n    }\n", 1)[0]
+    assert pair.index("PhoneCardSwipe.cancelLabel") < pair.index("pressSwipe(primary, card)")
     assert "own_terminal" not in board
     assert board.count(
         ".simultaneousGesture(DragGesture(minimumDistance: PhoneCardSwipe.minimumDrag") == 1
@@ -355,6 +371,8 @@ def test_the_swipe_is_wired_to_the_card_screens_presses():
     link = board.split("    private func cardLink(_ card: BoardCard,", 1)[1].split(
         "    // MARK:", 1)[0]
     assert link.count(".accessibilityActions {") == 1
+    actions = link.split(".accessibilityActions {", 1)[1].split("DecryptButton(PhoneCardSwipe.deleteSpoken)", 1)[0]
+    assert "pressArmed(primary, card)" in actions and "pressSwipe(" not in actions
     primary = board.split("    private func swipePrimary(for", 1)[1].split("\n    }\n", 1)[0]
     assert 'PhoneRowSelection.tickable("prep"' in primary
     assert "PhoneCardSwipe.canStart(" in primary

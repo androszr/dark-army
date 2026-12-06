@@ -530,7 +530,7 @@ def test_jump_to_a_hosted_session_opens_the_agent_not_the_card():
     assert "hostedAgent(for: card)" in link
     assert "sheets.show(.agent(agent, category))" in link
     assert 'accessibilityLabel("Open this session\'s terminal")' in link
-    assert "OPEN TERMINAL" in link
+    assert "Open terminal" in link  # sentence case (UI audit F6)
 
 
 def test_the_contract_states_the_terminal_rule():

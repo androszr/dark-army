@@ -151,7 +151,7 @@ def test_the_legend_names_every_key_the_monitor_performs(triage_probe):
     for word in triage_probe["words"]:
         assert word in legend, word
     for glyph in ("⎵", "D", "S", "R", "W", "/", "?", "↑↓", "⏎", "⌃⇥", "⎋",
-                  "⌥⌘1", "⌥⌘2"):
+                  "⌥⌘1", "⌥⌘2", "⌘K", "⌥⌘0"):
         assert glyph in legend, glyph
     assert "stop" in triage_probe["words"] and "delete" in triage_probe["words"]
 
@@ -171,10 +171,16 @@ def test_the_monitor_reads_the_detail_tab_chord_once_above_escape():
     assert "import SwiftUI" not in keys and "import AppKit" not in keys
 
 
-def test_the_legend_is_a_view_behind_a_keys_chip_and_the_question_mark():
+def test_the_legend_is_a_sheet_behind_a_keys_chip_and_the_question_mark():
+    """Since the UI audit (B4, 6 Dec 2026) the **?** button and the `?` key
+    open a grouped sheet (`ShortcutSheet`, `TriageLegend.groups`) in place
+    of the one-line legend under the bar; still a view, never a tooltip
+    (`test_mac_keyboard_and_layout.py` pins the groups)."""
     view = _code(_read(PANEL_VIEW))
     assert "@State private var keysLegendShown = false" in view
-    assert "Text(TriageLegend.line)" in view
+    assert "Text(TriageLegend.line)" not in view
+    assert ".sheet(isPresented: $keysLegendShown)" in view
+    assert "ForEach(TriageLegend.groups" in _read(PANEL / "CommandPaletteView.swift")
     assert "onKeys: { keysLegendShown.toggle() }" in view
     handler = view[view.index("case .toggleKeys:"):]
     assert handler.split("\n", 2)[1].strip() == "keysLegendShown.toggle()"
@@ -196,14 +202,35 @@ def test_stopbar_and_deletebar_are_drawn_over_the_same_gate():
     delete = _block(bars, "struct DeleteBar: View {")
     assert "actions.armedStop == agent.id" in stop
     assert "actions.stop(agent, client: client)" in stop
-    assert "Verbs.stop.armedLabel : Verbs.stop.label" in stop
+    # UI audit B2: the armed label is the strip's question; the inline
+    # `[Cancel] [Stop]` pair confirms.
+    assert 'Verbs.stop.armedLabel + " " + Self.armedPrompt' in stop
+    assert "Button(Verbs.stop.label)" in stop
+    assert "cancel: armed ? { actions.disarm() } : nil" in stop
     assert "actions.armedRetire == agent.id" in delete
     assert "actions.retire(agent, client: client)" in delete
-    assert "Verbs.delete.armedLabel : Verbs.delete.label" in delete
+    assert 'Verbs.delete.armedLabel + " " + Self.armedPrompt' in delete
+    assert "Button(Verbs.delete.label)" in delete
+    assert "cancel: armed ? { actions.disarm() } : nil" in delete
     for block in (stop, delete):
-        assert ".buttonStyle(AlarmOutline(color: Theme.alarm" in block
+        assert "AlarmOutline(color: Theme.alarm" in block
+        assert "AlarmOutline(variant: .danger" in block
         assert ".clickable(" in block
         assert ".accessibilityLabel(Verbs." in block
+    # The confirming press is never on the arming spot (UI audit B2): armed,
+    # the strip and Close terminal draw the question, then `[Cancel] [Verb]`
+    # on their own leading line; unarmed, the verb sits trailing after a
+    # Spacer. A double click on the trailing verb lands on nothing.
+    for name in ("struct ArmedVerbStrip<Control: View>: View {",
+                 "struct WrapUpBar: View {"):
+        strip = _block(bars, name)
+        armed_branch, unarmed_branch = strip.split("} else {", 1)
+        assert "VStack(alignment: .leading, spacing: 6)" in armed_branch, name
+        verb = "control()" if "control()" in armed_branch else "closeButton(armed: true"
+        assert armed_branch.index('Button("Cancel"') < armed_branch.index(verb), name
+        assert "Spacer(" not in armed_branch, name
+        assert "Spacer(minLength: 8)" in unarmed_branch, name
+        assert '"Cancel"' not in unarmed_branch, name
     pane = _code(_block(_read(PROCESS_TABLE), "struct StdoutPane: View {"))
     assert pane.count("StopBar(") == 1 and pane.count("DeleteBar(") == 1
     assert "if agent.canStop" in pane
@@ -235,7 +262,9 @@ def test_the_inbox_row_is_a_button_with_a_spokenlabel():
     # The spoken age rides the same tick as the drawn one, never `Date()`.
     assert "FleetAge.spoken(startedAt: item.since, now: now)" in entry
     assert "sentence: Inbox.sentence(for: item, refusal: refusal(item)," in entry
-    assert "Button(Verbs.dismiss.label) { dismiss(item) }" in entry
+    # UI audit B2: Dismiss fires at once and leaves a 5-second Undo, held
+    # client-side (`holdDismiss`), from the pointer and VoiceOver alike.
+    assert "Button(Verbs.dismiss.label) { holdDismiss(item) }" in entry
     row = _block(view, "private func row(_ item: InboxItem) -> some View {")
     assert "TimelineView(Clocks.SecondHand()) { context in" in row
     assert "entry(item, now: context.date.timeIntervalSince1970)" in row

@@ -116,8 +116,8 @@ enum PhoneRowSelection {
     /// The batch button's resting words.
     static func verb(_ column: String, count: Int) -> String {
         switch column {
-        case "prep": return "REFINE \(count) TOGETHER"
-        case "backlog": return "START \(count) TOGETHER"
+        case "prep": return "Refine \(count) together"
+        case "backlog": return "Start \(count) together"
         default: return ""
         }
     }
@@ -125,8 +125,8 @@ enum PhoneRowSelection {
     /// The batch button once armed — the second press sends.
     static func armedVerb(_ column: String, count: Int) -> String {
         switch column {
-        case "prep": return "Really refine \(count)?"
-        case "backlog": return "Really start \(count)?"
+        case "prep": return "Refine \(count) cards?"
+        case "backlog": return "Start \(count) cards?"
         default: return ""
         }
     }

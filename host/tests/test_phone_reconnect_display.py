@@ -339,6 +339,43 @@ def test_no_new_theme_token():
     assert phone, "no colour tokens parsed; the needle has rotted"
     assert phone == panel, phone ^ panel
     assert phone == {
-        "canvas", "surface", "raised", "well", "text", "muted", "accent",
-        "accentInk", "line", "control", "attention", "danger",
+        "canvas", "surface", "raised", "well", "text", "muted", "subtle",
+        "accent", "accentInk", "line", "control", "attention", "danger",
+        # UI audit F1/F2 (6 Dec 2026): the one alarm red, its ink and the
+        # third text tier. The reconnect bar draws none of them.
+        "needsYou", "onNeedsYou",
     }, "the generated Signal palette changed without revisiting reconnect"
+
+
+# --- one connectivity banner (UI audit Q9) ------------------------------------
+
+
+def test_every_link_state_draws_the_one_banner():
+    """Held, stale, reconnecting and unpaired share one component: an icon,
+    a line at `meta` (13pt, never the 11pt micro), a tinted fill and one
+    action — `Retry now` for the link, `Pair again` for a lost pairing."""
+    brand = _read(BRAND)
+    banner = _struct(brand, "ConnectivityBanner<Line: View>")
+    assert "Image(systemName: icon)" in banner
+    assert ".font(Theme.Text.meta.mono())" in banner
+    assert "Theme.Text.micro" not in banner
+    assert "tint.opacity(0.12)" in banner
+    assert "DecryptButton(actionTitle, action: action)" in banner
+    assert "@State" not in banner and "@ObservedObject" not in banner
+    assert 'static let retryNow = "Retry now"' in brand
+    assert 'static let pairAgain = "Pair again"' in brand
+    for name in ("StaleBanner", "HeldPictureBanner", "ReconnectBar", "UnpairedBanner"):
+        body = _struct(brand, name)
+        assert "ConnectivityBanner(" in body, name
+        assert "Theme.Text.micro" not in body, name
+    assert "actionTitle: ConnectivityWords.pairAgain" in _struct(brand, "UnpairedBanner")
+
+
+def test_the_tab_root_hands_retry_and_pair_again_down():
+    app = _read(APP)
+    assert "Task { await client.refreshNow() }" in app
+    assert app.count("onRetry: retryNow") == 3  # connecting, banners, status bar
+    assert "onPairAgain: onForget" in app
+    assert "UnpairedBanner(" in app
+    # The old bare red sentence is gone from the status bar.
+    assert "Theme.danger.opacity(0.12)" not in app

@@ -63,7 +63,7 @@ struct AdhocTerminalButton: View {
                     .foregroundStyle(Theme.phosphor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())

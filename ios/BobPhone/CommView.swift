@@ -284,7 +284,7 @@ struct CommView: View {
                         DecryptButton(action: { choose(tab) }) {
                             VStack(spacing: 3) {
                                 Text(tab.live ? tab.label : "\(tab.label) · done")
-                                    .font(Theme.mono(12, weight: on ? .semibold : .regular))
+                                    .font(Theme.Text.meta.mono(on ? .semibold : .regular))
                                     .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
                                 Rectangle()
                                     .fill(on ? Theme.phosphorBright : Color.clear)
@@ -337,7 +337,7 @@ struct CommView: View {
                         .frame(width: 7, height: 7)
                         .accessibilityHidden(true)
                     Text(label)
-                        .font(Theme.mono(13, weight: .semibold))
+                        .font(Theme.Text.meta.mono(.semibold))
                         .foregroundStyle(Theme.phosphorBright)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -396,7 +396,7 @@ struct CommView: View {
                     }
                     DecryptButton(action: { addTab() }) {
                         Text(addingTab ? "…" : MissionTabRules.addLabel)
-                            .font(Theme.mono(14, weight: .semibold))
+                            .font(Theme.Text.body.mono(.semibold))
                             .foregroundStyle(Theme.phosphor)
                             .padding(.horizontal, 10)
                             .frame(minHeight: 44)
@@ -521,14 +521,27 @@ struct CommView: View {
     }
 
     /// Who the page's chat is with and how it is: the mark, the name, the
-    /// status with its dot, and End (or Close on an extra terminal).
+    /// status with its dot, and End (or Close on an extra terminal); armed,
+    /// End's `[Cancel] [End]` pair takes its own line beneath.
     private func pageHeader(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            pageHeaderLine(id)
+            if id.isEmpty, arm.missionEnd != nil,
+               CommRules.showsEnd(status: status(for: id)) {
+                endConfirm
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func pageHeaderLine(_ id: String) -> some View {
         let pageStatus = status(for: id)
         return HStack(spacing: 10) {
             CommPhoneBadge(size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(CommChat.title)
-                    .font(Theme.mono(14, weight: .semibold))
+                    .font(Theme.Text.body.mono(.semibold))
                     .foregroundStyle(Theme.phosphorBright)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
@@ -537,7 +550,7 @@ struct CommView: View {
                         .frame(width: 6, height: 6)
                         .accessibilityHidden(true)
                     Text(CommChat.headline(status: pageStatus))
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.dim)
                 }
             }
@@ -561,22 +574,22 @@ struct CommView: View {
                         .id("refresh")
                 }
                 Text("# darkarmy · mission control")
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.faint)
                     .accessibilityAddTraits(.isHeader)
                 if !mission.available {
                     Text(Self.olderMacSentence)
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Mission Control is \(status(for: id)). Open it to ask what the agents are doing.")
-                        .font(Theme.mono(12))
+                        .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     DecryptButton(action: { openIfNeeded(force: true) }) {
                         Text("Open Mission Control")
-                            .font(Theme.mono(13))
+                            .font(Theme.Text.meta.mono())
                             .frame(minHeight: 44)
                     }
                     .disabled(opening)
@@ -604,8 +617,8 @@ struct CommView: View {
     private var refusal: some View {
         if !note.isEmpty {
             Text(note)
-                .font(Theme.mono(12))
-                .foregroundStyle(.orange)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Dark Army says: \(note)")
         }
@@ -624,19 +637,19 @@ struct CommView: View {
         if !staged.isEmpty || uploading {
             HStack(spacing: 8) {
                 Image(systemName: "photo")
-                    .font(Theme.mono(12))
+                    .font(Theme.Text.meta.mono())
                     .foregroundStyle(Theme.accent)
                     .accessibilityHidden(true)
                 Text(uploading ? "sending photo to the Mac…"
                      : staged.count == 1 ? "1 photo attached"
                      : "\(staged.count) photos attached")
-                    .font(Theme.mono(12))
+                    .font(Theme.Text.meta.mono())
                     .foregroundStyle(Theme.dim)
                 Spacer()
                 if !staged.isEmpty && !uploading {
                     DecryptButton(action: { staged = [] }) {
                         Text("clear")
-                            .font(Theme.mono(12))
+                            .font(Theme.Text.meta.mono())
                             .foregroundStyle(Theme.dim)
                             .frame(minWidth: 44, minHeight: 44)
                     }
@@ -647,14 +660,14 @@ struct CommView: View {
         }
     }
 
-    /// The dock's small photo square, stacked under the microphone.
+    /// The dock's photo button, a 44×44 square beside the microphone.
     private var photoButton: some View {
         DecryptButton(action: { showingPhotos = true }) {
             Image(systemName: "photo.badge.plus")
-                .font(Theme.mono(12))
+                .font(Theme.Text.body.mono())
                 .foregroundStyle(staged.isEmpty ? Theme.faint : Theme.accent)
-                .frame(width: 34, height: 26)
-                .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                .frame(width: 44, height: 44)
+                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -669,7 +682,7 @@ struct CommView: View {
                 ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
                     DecryptButton(action: { press(chip.question) }) {
                         Text(chip.label)
-                            .font(Theme.mono(12, weight: .medium))
+                            .font(Theme.Text.meta.mono(.medium))
                             .foregroundStyle(Theme.accent)
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
@@ -695,7 +708,7 @@ struct CommView: View {
                            focused: $composerFocused,
                            busy: status == "thinking",
                            sentAt: sentAt,
-                           font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                           font: CyberTextField.scaledMono(13),
                            textColor: UIColor(Theme.text),
                            placeholderColor: UIColor(Theme.faint),
                            fill: UIColor(Theme.well),
@@ -713,13 +726,15 @@ struct CommView: View {
                         radius: 6)
                 .contentShape(Rectangle())
                 .onTapGesture { composerFocused = true }
-            VStack(spacing: 4) {
+            // Two finger-sized squares in a row (UI audit Q6), never the
+            // two half-height ones stacked that a thumb could not tell apart.
+            HStack(spacing: 4) {
                 MicButton(id: "comm.ask", text: $draft, compact: true)
                 photoButton
             }
             DecryptButton(action: { send(draft) }) {
                 Image(systemName: "arrow.up")
-                    .font(Theme.mono(15, weight: .bold))
+                    .font(Theme.Text.body.mono(.bold))
                     .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(sendable ? Theme.accent : Theme.control))
@@ -811,21 +826,46 @@ struct CommView: View {
                     confirmClose = true
                 }) {
                     Text(MissionTabRules.closeVerb)
-                        .font(Theme.mono(12))
+                        .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.dim)
                         .frame(minHeight: 44)
                 }
                 .accessibilityLabel("Close this Mission Control terminal")
             } else if CommRules.showsEnd(status: status(for: id)) {
+                // End arms only; the confirm is the pair under the header
+                // (`endConfirm`), never a second press on this spot. Armed,
+                // this button rests inert so a double tap lands on nothing.
                 let armed = arm.missionEnd != nil
-                DecryptButton(role: armed ? .destructive : nil, action: { end() }) {
-                    Text(armed ? "Really end?" : "End")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(armed ? Theme.alarm : Theme.dim)
+                DecryptButton(action: { arm.arm(.missionEnd) }) {
+                    Text(CommRules.endVerb)
+                        .font(Theme.Text.meta.mono())
+                        .foregroundStyle(armed ? Theme.faint : Theme.dim)
                         .frame(minHeight: 44)
                 }
-                .accessibilityLabel(armed ? "Confirm end Mission Control, step two of two"
-                                    : "End Mission Control, step one of two")
+                .disabled(armed)
+                .accessibilityLabel("End Mission Control")
+                .accessibilityHint("Asks to confirm below")
+            }
+        }
+    }
+
+    /// End's inline confirmation (UI audit B2), the agent screen's
+    /// `quietConfirm`: the question, then Cancel and End side by side on
+    /// their own line under the header, away from the spot that armed it.
+    private var endConfirm: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CommRules.endQuestion)
+                .font(Theme.Text.body.prose(.medium))
+                .foregroundStyle(Theme.attention)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                DecryptButton("Cancel") { arm.disarm() }
+                    .buttonStyle(AlarmOutline(variant: .quiet))
+                    .frame(maxWidth: .infinity)
+                DecryptButton(CommRules.endVerb) { end() }
+                    .buttonStyle(AlarmOutline(variant: .danger))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Confirm end Mission Control")
             }
         }
     }
@@ -933,11 +973,9 @@ struct CommView: View {
         }
     }
 
+    /// The pair's End: the one press that ends Mission Control.
     private func end() {
-        guard arm.confirm(.missionEnd) else {
-            arm.arm(.missionEnd)
-            return
-        }
+        guard arm.confirm(.missionEnd) else { return }
         note = ""
         let page = terminalTab
         Task { @MainActor in
@@ -1017,19 +1055,19 @@ struct HelperConversationPane: View {
     private var lead: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("helper · \(label)\(row == nil ? " · done" : "")")
-                .font(Theme.mono(13, weight: .medium))
+                .font(Theme.Text.meta.mono(.medium))
                 .foregroundStyle(Theme.phosphorBright)
                 .fixedSize(horizontal: false, vertical: true)
             if let row, !row.description.isEmpty {
                 Text(row.description)
-                    .font(Theme.mono(12))
+                    .font(Theme.Text.meta.mono())
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let row, !row.activity.isEmpty {
                 HStack(spacing: 8) {
                     Text(row.activity)
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
                     AgentChatterView(.caret, wait: .sending, seed: agentId,
@@ -1038,7 +1076,7 @@ struct HelperConversationPane: View {
                 }
             }
             Text("read-only · a helper takes no typed line")
-                .font(Theme.mono(10))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
         }
         .accessibilityElement(children: .combine)
@@ -1050,7 +1088,7 @@ struct HelperConversationPane: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if turns.isEmpty {
                         Text(emptyLine)
-                            .font(Theme.mono(11))
+                            .font(Theme.Text.micro.mono())
                             .foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }

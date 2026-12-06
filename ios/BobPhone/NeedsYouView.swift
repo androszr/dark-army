@@ -9,12 +9,12 @@ import SwiftUI
 /// agent or card screen through `PhoneInboxRoute`, never a second
 /// presenter. **The tab routes, and answers one thing** (14 Nov 2026): a
 /// permission ask carries Allow / Deny on its row beneath the full ask
-/// (`verdictRow`), armed then confirmed on a request-keyed id — the lock
-/// screen is already a second surface for this verb, the arm is per request
-/// id so two surfaces cannot half-answer one ask, and the daemon refuses the
-/// second answer by id. The question's answer, the answer box, Mark done and
+/// (`verdictRow`): the press fires, held five seconds client-side behind an
+/// Undo (`VerdictHold`, UI audit B2), keyed by request id so Comm draws the
+/// same hold, and the daemon refuses a second answer by id. The question's answer, the answer box, Mark done and
 /// the rest still live on the screen a row opens. The swipe carries **Dismiss** (and Dismiss all above the list),
-/// which hides an entry until it changes, and — on an agent's row — that
+/// which hides an entry until it changes — held five seconds behind an Undo
+/// before the `inbox_ack` is queued (`holdDismiss`) — and — on an agent's row — that
 /// agent's own verbs from its screen (`InboxAgentVerb`: Close terminal,
 /// Hide, Low priority, Stop — the words are `Verbs`), each gated on the same `can_*` flag, so a
 /// finished agent is acknowledged and closed without opening it.
@@ -31,8 +31,15 @@ struct NeedsYouView: View {
     @State private var closing: PhoneInboxItem?
     /// The row whose More was pressed: its other agent verbs, in a dialog.
     @State private var moreFor: PhoneInboxItem?
-    /// Allow / Deny, armed then confirmed, keyed by request id and behavior.
-    @StateObject private var arm = Arm()
+    /// Allow / Deny, held five seconds behind Undo, keyed by request id.
+    @ObservedObject private var verdicts = VerdictHold.shared
+    /// Dismiss's five-second Undo (the Mac's `InboxView.holdDismiss`): the
+    /// rows hidden while their `inbox_ack` waits, the one offering Undo, and
+    /// the holds Undo cancelled.
+    @State private var heldDismisses: Set<String> = []
+    @State private var dismissUndo: (itemId: String, seq: Int)?
+    @State private var dismissSeq = 0
+    @State private var cancelledDismisses: Set<Int> = []
     /// request id -> the behavior whose verdict is on its way.
     @State private var verdictInPlay: [String: String] = [:]
     /// The `>` line's words (`ListSearch`), over the rows already held.
@@ -108,10 +115,16 @@ struct NeedsYouView: View {
                     PhoneSectionHeader(title: group.heading.uppercased())
                 }
                 ForEach(group.items) { item in
-                    entry(item)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Theme.bg)
+                    Group {
+                        if heldDismisses.contains(item.id) {
+                            if dismissUndo?.itemId == item.id { dismissUndoLine }
+                        } else {
+                            entry(item)
+                        }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
                 }
             }
         }
@@ -126,11 +139,9 @@ struct NeedsYouView: View {
         // Leaving the tab ends the search, so a return shows the whole list.
         .onDisappear { query = "" }
         .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
-            // A changed list disarms the verdict and forgets answered asks.
-            if let armed = arm.permission,
-               !ids.contains(where: { armed.hasPrefix($0 + "|") }) {
-                arm.disarm()
-            }
+            // A changed list drops a held verdict for an ask answered
+            // elsewhere and forgets answered asks.
+            verdicts.keep(only: ids)
             verdictInPlay = verdictInPlay.filter { ids.contains($0.key) }
         }
         .confirmationDialog(
@@ -204,7 +215,7 @@ struct NeedsYouView: View {
                     Image(systemName: "chevron.right")
                         .accessibilityHidden(true)
                 }
-                .font(Theme.mono(13, weight: .medium))
+                .font(Theme.Text.meta.mono(.medium))
                 .foregroundStyle(Theme.phosphor)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -318,15 +329,15 @@ struct NeedsYouView: View {
             verdictRow(item)
             if let mark = client.queueMark(for: scope(item)) {
                 Text(mark)
-                    .font(Theme.mono(9, weight: .semibold))
+                    .font(Theme.Text.micro.mono(.semibold))
                     .tracking(0.8)
                     .foregroundStyle(Theme.faint)
                     .padding(.horizontal, 12)
             }
             if let note = rowNote(item), !note.isEmpty {
                 Text(note)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(.orange)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
                     // Drawn is read: the queued dismiss's refusal ages off
@@ -385,18 +396,21 @@ struct NeedsYouView: View {
             let inPlay = client.queuedAction(for: scope(item))
                 == PhoneActions.permissionVerdict
                 ? verdictInPlay[item.requestId] : nil
-            HStack(spacing: 8) {
-                verdictButton("allow", on: item, inPlay: inPlay)
-                    .buttonStyle(AlarmOutline())
+            // Deny leading, Allow trailing (UI audit Q2): two equal halves of
+            // the row, 48pt each through the chrome, 12pt apart. Each label
+            // fills its half, so an armed label never moves the other button.
+            HStack(spacing: PermissionVerdictRow.spacing) {
                 verdictButton("deny", on: item, inPlay: inPlay)
-                    .buttonStyle(AlarmOutline(color: Theme.alarm))
+                    .buttonStyle(AlarmOutline(variant: .danger))
+                verdictButton("allow", on: item, inPlay: inPlay)
+                    .buttonStyle(AlarmOutline(variant: .primary))
             }
             .padding(.horizontal, 12)
         } else {
             let note = PhoneInboxVerdict.note(item)
             if !note.isEmpty {
                 Text(note)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
@@ -404,47 +418,58 @@ struct NeedsYouView: View {
         }
     }
 
+    /// One half of the pair. Unheld it is the verdict; while a verdict is
+    /// held, the pressed half says so ("Allowing…", inert) and the other half
+    /// is Undo — the same two equal halves, so nothing moves, and a second
+    /// tap on the pressed half lands on nothing.
     private func verdictButton(_ behavior: String, on item: PhoneInboxItem,
                                inPlay: String?) -> some View {
-        let armed = arm.permission == PhoneInboxVerdict.armId(
-            requestId: item.requestId, behavior: behavior)
+        let held = verdicts.behavior(for: item.requestId)
         let label: String
         let spoken: String
         if inPlay == behavior, let mark = client.queueMark(for: scope(item)) {
             label = mark
             spoken = mark
+        } else if let held {
+            label = held == behavior ? PhoneInboxVerdict.heldLabel(behavior)
+                : PhoneInboxVerdict.undoLabel
+            spoken = held == behavior ? PhoneInboxVerdict.heldSpoken(behavior)
+                : PhoneInboxVerdict.undoSpoken(held)
         } else {
-            label = PhoneInboxVerdict.label(behavior, armed: armed)
-            spoken = PhoneInboxVerdict.spoken(behavior, armed: armed)
+            label = PhoneInboxVerdict.pressLabel(behavior)
+            spoken = PhoneInboxVerdict.pressSpoken(behavior)
         }
-        return DecryptButton(label) {
-            pressVerdict(behavior, on: item)
+        return DecryptButton(action: { pressVerdict(behavior, on: item) }) {
+            Text(label).frame(maxWidth: .infinity)
         }
-        .disabled(inPlay != nil)
+        .disabled(inPlay != nil || held == behavior)
         .accessibilityLabel(spoken)
     }
 
-    /// First press arms; the second, on the same button of the same ask,
-    /// sends the one `permission_verdict` the agent screen and the banner
-    /// send, aimed at the request id this row drew.
+    /// A press holds the verdict five seconds (`VerdictHold`), then sends
+    /// the one `permission_verdict` the agent screen and the banner send,
+    /// aimed at the request id this row drew. Pressed while the other half
+    /// is held, it is that half's Undo.
     private func pressVerdict(_ behavior: String, on item: PhoneInboxItem) {
-        let id = PhoneInboxVerdict.armId(requestId: item.requestId, behavior: behavior)
-        if arm.confirm(.permission, id: id) {
-            verdictInPlay[item.requestId] = behavior
+        let requestId = item.requestId
+        if let held = verdicts.behavior(for: requestId) {
+            if held != behavior { verdicts.undo(requestId: requestId) }
+            return
+        }
+        verdicts.hold(requestId: requestId, behavior: behavior) {
+            verdictInPlay[requestId] = behavior
             Task {
                 let result = await client.enqueue(
                     action: PhoneActions.permissionVerdict,
-                    fields: ["request_id": item.requestId, "behavior": behavior],
+                    fields: ["request_id": requestId, "behavior": behavior],
                     scope: scope(item))
                 if result.ok {
                     notes[item.id] = ""
                 } else {
-                    verdictInPlay[item.requestId] = nil
+                    verdictInPlay[requestId] = nil
                     notes[item.id] = result.detail
                 }
             }
-        } else {
-            arm.arm(.permission, id: id)
         }
     }
 
@@ -468,8 +493,8 @@ struct NeedsYouView: View {
                                        queueReason: card?.queueReason ?? "")
         if !line.isEmpty {
             Text(line)
-                .font(Theme.mono(11))
-                .foregroundStyle(refusal.isEmpty ? Theme.dim : .orange)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(refusal.isEmpty ? Theme.dim : Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
         }
@@ -483,7 +508,53 @@ struct NeedsYouView: View {
         ]
     }
 
+    /// Dismiss's one press (UI audit B2, the Mac's `InboxView.holdDismiss`):
+    /// the row leaves at once and its Undo stands five seconds; the
+    /// `inbox_ack` is queued only when they are up, unless Undo cancelled
+    /// it. A second Dismiss replaces the offer; the first still goes on its
+    /// own clock.
     private func dismiss(_ item: PhoneInboxItem) {
+        dismissSeq += 1
+        let seq = dismissSeq
+        heldDismisses.insert(item.id)
+        dismissUndo = (item.id, seq)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PhoneUndo.seconds * 1_000_000_000))
+            if dismissUndo?.seq == seq { dismissUndo = nil }
+            if cancelledDismisses.remove(seq) != nil { return }
+            sendDismiss(item)
+            // Hidden until the refreshed list drops it; a refused row comes
+            // back with the Mac's words under it.
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            heldDismisses.remove(item.id)
+        }
+    }
+
+    /// Undo: the held Dismiss is cancelled and the row comes straight back.
+    private func undoDismiss() {
+        guard let offer = dismissUndo else { return }
+        cancelledDismisses.insert(offer.seq)
+        heldDismisses.remove(offer.itemId)
+        dismissUndo = nil
+    }
+
+    /// Where a dismissed row was, for five seconds: the words and Undo.
+    private var dismissUndoLine: some View {
+        HStack(spacing: 8) {
+            Text("Dismissed")
+                .font(Theme.Text.meta.prose())
+                .foregroundStyle(Theme.dim)
+            Spacer(minLength: 0)
+            DecryptButton(PhoneInboxVerdict.undoLabel) { undoDismiss() }
+                .buttonStyle(AlarmOutline(variant: .quiet))
+                .accessibilityLabel("Undo dismiss")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    /// The queued `inbox_ack` itself, once the hold is up.
+    private func sendDismiss(_ item: PhoneInboxItem) {
         Task {
             let result = await client.enqueue(
                 action: PhoneActions.inboxAck, fields: ackFields(item),
@@ -511,11 +582,11 @@ struct InboxRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(item.kind.word)
-                        .font(Theme.mono(9, weight: .semibold))
+                        .font(Theme.Text.micro.mono(.semibold))
                         .tracking(0.8)
                         .foregroundStyle(Theme.faint)
                     Text(item.title)
-                        .font(Theme.prose(17, weight: .semibold))
+                        .font(Theme.Text.title.prose(.semibold))
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -523,7 +594,7 @@ struct InboxRow: View {
                 }
                 if !item.detail.isEmpty {
                     Text(item.detail)
-                        .font(Theme.prose(15))
+                        .font(Theme.Text.body.prose())
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -534,7 +605,7 @@ struct InboxRow: View {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .overlay(alignment: .leading) {
-            Rectangle().fill(Color.red).frame(width: 2)
+            Rectangle().fill(Theme.needsYou).frame(width: 2)
         }
         .accessibilityHidden(true)
     }
@@ -547,7 +618,7 @@ struct InboxRow: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let now = context.date.timeIntervalSince1970
                 Text(FleetAge.text(startedAt: item.since, now: now))
-                    .font(Theme.mono(11).monospacedDigit())
+                    .font(Theme.Text.micro.mono().monospacedDigit())
                     .foregroundStyle(Theme.dim)
             }
         }
@@ -721,4 +792,66 @@ enum SwipeInk {
     /// Close ends the agent: the alarm's red, darkened to hold white text.
     static let close = Color(red: 150 / 255, green: 40 / 255, blue: 40 / 255)
     static let more = Color(red: 70 / 255, green: 70 / 255, blue: 70 / 255)
+}
+
+/// The Allow / Deny pair's one geometry, shared by Needs you and Comm (UI
+/// audit Q2): Deny (`.danger`) leading, Allow (`.primary`) trailing, each
+/// label filling an equal half of the row so a changed label never changes a
+/// width, 48pt tall through `AlarmOutline`'s own floor, this far apart.
+enum PermissionVerdictRow {
+    static let spacing: CGFloat = 12
+}
+
+/// The phone's five-second Undo (UI audit B2), the Mac's
+/// `BoardUndoOffer.seconds`: a reversible, expected verb fires on its press
+/// and Undo stands this long.
+enum PhoneUndo {
+    static let seconds: Double = 5
+}
+
+/// Allow and Deny on Needs you and Comm, held client-side (UI audit B2):
+/// the press is the decision and Undo stands five seconds, because the
+/// daemon has no verb that takes a verdict back — so the `permission_verdict`
+/// is sent only when the time is up, and Undo cancels it unsent. One
+/// instance for both surfaces, keyed by request id, so the ask wears the same
+/// held face wherever it is drawn and a second press on either surface is the
+/// other half's Undo, never a second verdict.
+@MainActor
+final class VerdictHold: ObservableObject {
+    static let shared = VerdictHold()
+
+    private struct Held: Equatable {
+        let behavior: String
+        let seq: Int
+    }
+
+    @Published private var held: [String: Held] = [:]
+    private var seq = 0
+
+    /// The behavior held for this ask, or nil.
+    func behavior(for requestId: String) -> String? { held[requestId]?.behavior }
+
+    /// Holds `behavior` for `requestId`; `send` runs when the five seconds
+    /// are up, unless Undo (or the ask leaving the list) cancelled it.
+    func hold(requestId: String, behavior: String, send: @escaping @MainActor () -> Void) {
+        seq += 1
+        let mine = Held(behavior: behavior, seq: seq)
+        held[requestId] = mine
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PhoneUndo.seconds * 1_000_000_000))
+            guard self.held[requestId] == mine else { return }
+            self.held[requestId] = nil
+            send()
+        }
+    }
+
+    /// Undo: the held verdict is dropped unsent.
+    func undo(requestId: String) { held[requestId] = nil }
+
+    /// An ask answered elsewhere (the Mac, the Lock Screen) leaves the list;
+    /// its held verdict is dropped rather than sent into a refusal.
+    func keep(only requestIds: [String]) {
+        let live = Set(requestIds)
+        held = held.filter { live.contains($0.key) }
+    }
 }

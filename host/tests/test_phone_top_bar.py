@@ -73,6 +73,18 @@ def test_the_bar_has_exactly_one_plus_and_one_person():
     assert text.count('systemName: "person"') == 1
 
 
+def test_the_title_is_the_tab_path_plus_a_state_word():
+    # `~/needs all quiet`, `~/fleet 2 need you`, `~/board offline`: the
+    # prompt is the tab's path followed by one state word, and the idle word
+    # is a state ("all quiet"), never the product's old name.
+    text = _read(BRAND_BAR)
+    assert 'return "all quiet"' in text
+    assert 'return "offline"' in text
+    assert 'return "\\(needsYouCount) need you"' in text
+    assert '"Companion"' not in text
+    assert "PromptLine(path: path, command: subtitle," in text
+
+
 def test_plus_sits_left_of_person():
     # Source order inside one HStack is screen order: the plus is emitted
     # first, so it sits immediately left; the person button is rightmost.
@@ -234,9 +246,14 @@ def test_no_manual_poll_button_appeared():
     # Twenty-one since 5 Dec 2026: Comm's chat pulls to refresh on its own
     # scroll view; still no button. Nineteen once the Review and Review run
     # screens left the phone with their two pulls.
+    # Twenty since 6 Dec 2026 (UI audit Q9): the connectivity banner's
+    # `Retry now`, one call in the tab root (`retryNow`). It is drawn only
+    # while the Mac has gone quiet, the picture is held or the link is
+    # down — never while polls are landing — so it is the banner's way out
+    # of a broken state, not a standing Sync button.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 19, f"refreshNow appears {count} times; the frozen count is 19"
+    assert count == 20, f"refreshNow appears {count} times; the frozen count is 20"

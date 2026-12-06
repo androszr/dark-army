@@ -122,7 +122,7 @@ struct ProjectGitView: View {
                                                             removed: file.removed)]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(Theme.mono(11))
-                        .foregroundStyle(file.word == "conflict" ? .red : Theme.dim)
+                        .foregroundStyle(file.word == "conflict" ? Theme.danger : Theme.dim)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -206,7 +206,7 @@ struct ProjectGitDiffText: View {
     static func colour(_ kind: ProjectGitRules.LineKind) -> Color {
         switch kind {
         case .added: return Theme.phosphor
-        case .removed: return .orange
+        case .removed: return Theme.attention
         case .hunk: return Theme.amber
         case .meta: return Theme.faint
         case .plain: return Theme.dim

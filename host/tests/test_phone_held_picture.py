@@ -83,7 +83,7 @@ def test_the_picture_is_loaded_behind_the_gate_and_drawn_beside_the_banners():
     assert "client.heldPicture.load()" in gate[:1500]
     assert "HeldPictureBanner(asOf: asOf," in app
     assert "reaching: client.status != .unreachable" in app
-    assert "StaleBanner(lastHeard: heard)" in app
+    assert "StaleBanner(lastHeard: heard, onRetry: onRetry)" in app
     assert "ReconnectBar(" in app
     held = _block(app, "private var heldSince: Date?")
     assert "client.status != .live" in held

@@ -10,16 +10,30 @@ import WidgetKit
 /// unlock. The row is chosen by `NeedsYouButtons.offered` — the widget
 /// decides nothing — and is drawn only while the picture is fresh: a stale
 /// card or a dimmed tile may be showing an ask that is already answered.
-/// Plain Dark Army ink, one short word each, never clipped.
+///
+/// The row is the full width it is given (UI audit Q3): each button an equal
+/// share, at least `minHeight` tall and `spacing` apart, Deny leading and
+/// Allow trailing as on the phone's own rows (Q2). Allow is the filled verb,
+/// Deny the danger outline, Acknowledge the plain outline. One short word
+/// each, never clipped.
 struct NeedsYouButtonRow: View {
     let buttons: [NeedsYouButtons.Button]
     let sessionId: String
     let requestId: String
     var compact = false
 
+    /// A thumb's target on the Lock Screen and the tile.
+    static let minHeight: CGFloat = 44
+    static let spacing: CGFloat = 12
+
+    /// Deny before everything else, so Allow sits under the thumb.
+    private var ordered: [NeedsYouButtons.Button] {
+        buttons.filter { $0 == .deny } + buttons.filter { $0 != .deny }
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(buttons, id: \.rawValue) { button in
+        HStack(spacing: Self.spacing) {
+            ForEach(ordered, id: \.rawValue) { button in
                 switch button {
                 case .allow:
                     Button(intent: AllowAskIntent(requestId: requestId, sessionId: sessionId)) {
@@ -40,15 +54,19 @@ struct NeedsYouButtonRow: View {
     }
 
     private func label(_ button: NeedsYouButtons.Button) -> some View {
-        Text(compact && button == .acknowledge ? "Dismiss" : button.title)
-            .font(.system(size: compact ? 11 : 12, weight: .semibold, design: .monospaced))
-            .foregroundStyle(button == .deny ? WidgetTheme.danger : WidgetTheme.accent)
-            .padding(.horizontal, compact ? 8 : 12)
-            .padding(.vertical, compact ? 4 : 5)
+        let edge = button == .deny ? WidgetTheme.danger : WidgetTheme.accent
+        let filled = button == .allow
+        return Text(compact && button == .acknowledge ? "Dismiss" : button.title)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(filled ? WidgetTheme.accentInk : edge)
+            .frame(maxWidth: .infinity, minHeight: Self.minHeight)
             .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(button == .deny ? WidgetTheme.danger : WidgetTheme.accent,
-                                  lineWidth: 1))
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(filled ? edge : Color.clear))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(edge, lineWidth: 1))
+            .contentShape(Rectangle())
             .accessibilityLabel(button.title)
     }
 }

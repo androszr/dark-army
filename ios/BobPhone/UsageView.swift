@@ -403,7 +403,7 @@ enum UsageWords {
     /// The 75 / 90 steps the widget and the Mac's strip share.
     static func tint(_ bar: UsageBar) -> Color {
         guard let percent = bar.percent, !bar.stale else { return Theme.faint }
-        return percent >= 90 ? .red : percent >= 75 ? .orange : Theme.phosphor
+        return percent >= 90 ? Theme.danger : percent >= 75 ? Theme.attention : Theme.phosphor
     }
 
     /// The five-hour window takes the ring from this share.
@@ -450,7 +450,7 @@ struct UsageRing: View {
             if let percent {
                 Circle()
                     .trim(from: 0, to: max(0.02, min(percent, 100) / 100))
-                    .stroke(percent >= 90 ? Color.red : percent >= 75 ? Color.orange : Theme.phosphor,
+                    .stroke(percent >= 90 ? Theme.danger : percent >= 75 ? Theme.attention : Theme.phosphor,
                             style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
