@@ -4,10 +4,10 @@ import AppKit
 ///
 /// One pure table, no AppKit event in the signature — a key code, the
 /// modifier flags and `charactersIgnoringModifiers` — so every row is a test
-/// case without a window. `main.swift`'s local `NSEvent` monitor is the only
-/// caller and it performs the verdict; it decides nothing itself.
+/// case without a window. `KeyMonitor.swift`'s local `NSEvent` monitor is
+/// the only caller and it performs the verdict; it decides nothing itself.
 ///
-/// Three verdicts and a silence:
+/// Four verdicts and a silence — five in all:
 ///
 /// * `.type` — bytes AppKit will not carry to the pty by itself. A key
 ///   carrying ⌘ never reaches SwiftTerm's own handling: `keyDown` hands it to
@@ -22,6 +22,9 @@ import AppKit
 ///   Return, Space, every letter, every ⌃ combination and every ⌥ character
 ///   composition.
 /// * `.nobody` — consumed and dropped, so a stray shortcut cannot fire.
+/// * `.triage` — one of the agent detail's two tab chords, ⌥⌘1 / ⌥⌘2
+///   (`TriageKeys.detailChord`), sent to the view as an intent. They type
+///   nothing at the pty, so claiming them takes nothing from the agent.
 ///
 /// **Ordering inside `verdict` is load-bearing.** ⇧⏎ / ⌥⏎ are matched first,
 /// because Shift alone would otherwise fall into the unmodified rung. Then
@@ -44,6 +47,7 @@ enum TerminalKeys {
         case app(Action)
         case swiftTerm
         case nobody
+        case triage(TriageIntent)
     }
 
     // Virtual key codes, named once.
@@ -103,6 +107,13 @@ enum TerminalKeys {
         // SwiftTerm's.
         if command, !control {
             if option {
+                // ⌥⌘1 / ⌥⌘2 switch the agent detail's tabs: the one table
+                // the monitor's triage rung reads too.
+                if let intent = TriageKeys.detailChord(keyCode: keyCode, command: command,
+                                                       option: option, control: control,
+                                                       shift: shift) {
+                    return .triage(intent)
+                }
                 // ⌘⌥O is SwiftTerm's own hidden `optionAsMetaKey` toggle and
                 // is exactly the accident this plan removes; ⌘⌥← / ⌘⌥→ reach
                 // `doCommand`'s unhandled-selector print.

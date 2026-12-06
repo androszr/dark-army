@@ -91,11 +91,9 @@ a row in an editor has none**: `DetailTab` (`DetailTab.swift`, copied
 byte-equal into `ios/BobPhone/AgentDetailView.swift`) is four pure rules —
 `defaultTab`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
 read and neither re-derives, tabled in `DetailTabTests.swift`. **Details**
-is the plain pane (`StdoutPane`, `messageHidden: false`) and is where
-**every** open lands: no persistence,
-no per-session memory, and `.onChange(of: agent.sessionId)` re-applies it
-when the selection moves between rows, where SwiftUI keeps the view's
-identity. **Terminal** is the live screen, `TerminalPane` filling what is
+is the plain pane (`StdoutPane`, `messageHidden: false`), where a session
+with nothing remembered lands; each reopens on the tab and Terminal view it
+was left on (`DetailMemory`, panel memory, pruned with the snapshot). **Terminal** is the live screen, `TerminalPane` filling what is
 left, with permission, question, reply, wrap-up and low-priority bars kept
 above it as a compact strip when they have something to show
 (`StdoutPane.messageHidden`) — a permission ask must be answerable without
@@ -105,7 +103,8 @@ the socket and sends `panel_terminal` empty, so `_panel_focused_sessions()`
 empties and the pty's width goes to the phone; returning re-attaches and
 every connection opens with `Screen.paint()`, so nothing is lost by
 leaving. `alerts.py` re-arms this session's banners while Details shows,
-because the screen is not on screen. The switch takes **no key binding**.
+because the screen is not on screen. ⌥⌘1 / ⌥⌘2 switch tabs
+(`docs/panel-window-contract.md`).
 **The pane is one socket, not
 requests** (`terminal_stream.py`, `TerminalStream.swift`): `GET
 /api/terminal/stream?session=` with the write token is answered `200` and
@@ -321,7 +320,7 @@ combination** and the monitor deriving nothing —
 `TerminalKeys.verdict(keyCode:flags:characters:)`: `.type` bytes at the pty
 (⌘⌫/⌘⌦/⌘←/⌘→/fn-⌫/⌘K, and ⇧⏎/⌥⏎ as **ESC CR**, since nothing on the pty
 answers `CSI ? u` and kitty is never negotiated), `.app` (⌘C/⌘V/⌘A),
-`.nobody` (⌘⌥O), `.swiftTerm` for everything else; **Option composes, it is
+`.nobody` (⌘⌥O), `.triage` (⌥⌘1/⌥⌘2), `.swiftTerm` otherwise; **Option composes, it is
 not Meta** (`optionAsMetaKey = false`, ⌥←/⌥→/⌥⌫/⌥⌦ restored by name, **no
 preference key**); **a click claims the caret** (`PaneTerminalView`,
 `TerminalKeys.claimsCaret`) and `DictationFocus.promote` refuses
@@ -712,7 +711,7 @@ runs underneath; the chat reads the journal (`GET /api/conversation`) about
 every second while `running` or a send waits, else every four, only while
 shown, and sends on `terminal_input`. A dialog is answered in the chat by
 `StdoutPane`'s bars (`messageHidden`); a *raw terminal* / *chat* button
-flips the view for the pane's life, never the setting. The field is the
+flips the view (an agent's, per session), never the setting. The field is the
 cyber composer (`CyberField.swift` byte-equal, `test_cyber_field.py`). Source of truth is
 `snapshot.mission` (`MissionSection`, `TerminalModels.swift`; absent carries,
 present-but-undecodable throws, `Snapshot.Section.mission`)

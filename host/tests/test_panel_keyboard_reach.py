@@ -150,9 +150,25 @@ def test_the_legend_names_every_key_the_monitor_performs(triage_probe):
     legend = triage_probe["legend"]
     for word in triage_probe["words"]:
         assert word in legend, word
-    for glyph in ("⎵", "D", "S", "R", "W", "/", "?", "↑↓", "⏎", "⌃⇥", "⎋"):
+    for glyph in ("⎵", "D", "S", "R", "W", "/", "?", "↑↓", "⏎", "⌃⇥", "⎋",
+                  "⌥⌘1", "⌥⌘2"):
         assert glyph in legend, glyph
     assert "stop" in triage_probe["words"] and "delete" in triage_probe["words"]
+
+
+def test_the_monitor_reads_the_detail_tab_chord_once_above_escape():
+    """⌥⌘1 / ⌥⌘2 sit below the switcher guard and above Escape and the
+    caret guards: the chord types nothing, so it works with the caret in a
+    reply box. One call, gated on a detail with tabs being on show."""
+    code = _code(_read(MONITOR))
+    assert code.count("TriageKeys.detailChord(") == 1
+    chord = code.index("TriageKeys.detailChord(")
+    assert code.index("if self.keys.controlFocused { return event }") < chord
+    assert chord < code.index("RailLayout.escapeRung(")
+    assert "if self.keys.detailTabsShown {" in code[:chord]
+    # The table stays Foundation-only: `triage_probe` compiles it on its own.
+    keys = _read(TRIAGE_KEYS)
+    assert "import SwiftUI" not in keys and "import AppKit" not in keys
 
 
 def test_the_legend_is_a_view_behind_a_keys_chip_and_the_question_mark():
