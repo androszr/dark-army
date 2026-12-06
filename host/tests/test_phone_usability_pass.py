@@ -69,7 +69,7 @@ def test_haptics_come_from_the_central_places():
 
 
 def test_every_read_screen_pulls_and_every_failure_sentence_retries():
-    for name in ("CommView", "TerminalsView", "ReviewView", "ReviewRunView",
+    for name in ("CommView", "TerminalsView",
                  "ManualChecksView", "PlansView", "ScoutReportsView", "KnowledgeView",
                  "RebuildView", "CardDetailView", "AgentDetailView", "ProjectScreen"):
         assert ".refreshable {" in _read(name + ".swift"), name
@@ -95,17 +95,14 @@ def test_row_actions_reuse_needs_yous_verbs_and_stay_two_press():
     needs = _read("NeedsYouView.swift")
     assert ".contextMenu {" in needs
     assert "closing = item" in needs.split(".contextMenu {")[1]
-    assert ".contextMenu {" in _read("WorktreesView.swift")
     assert ".contextMenu" not in _read("BoardView.swift")
     assert "TerminalRowMenu" in _read("TerminalsView.swift")
 
 
-def test_search_is_on_the_five_lists_and_says_when_nothing_matches():
+def test_search_is_on_the_three_lists_and_says_when_nothing_matches():
     for name, token in (("FleetView.swift", "Search the fleet"),
                         ("NeedsYouView.swift", "Search Needs you"),
-                        ("TerminalsView.swift", "Search the terminals"),
-                        ("WorktreesView.swift", "Search the worktrees"),
-                        ("ReviewView.swift", "Search the review runs")):
+                        ("TerminalsView.swift", "Search the terminals")):
         text = _read(name)
         assert "ListSearchLine(" in text and token in text, name
         assert "ListSearch.noMatchLine(" in text, name

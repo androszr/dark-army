@@ -42,7 +42,7 @@ PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 MARKER = "enum AgentChatter {"
 
-PANEL_CALL_SITES = 9  # + the card window's refining caret (3 Oct 2026), + the Worktrees tab's first read (29 Nov 2026)
+PANEL_CALL_SITES = 8  # + the card window's refining caret (3 Oct 2026)
 # Comm's chat drew Mission Control thinking under the replies (MissionChatPane,
 # 5 Dec 2026); the cyber composer took it out the same day — the header says it.
 #: 4 non-action waits (BoardView `.clearingDone`, BrandBar `.connecting`,
@@ -64,10 +64,9 @@ PHONE_CALL_SITES += 1  # ConversationScreen catching-up caret
 PHONE_CALL_SITES += 1  # Comm's helper tab: the caret beside a helper's activity (CommView)
 PHONE_CALL_SITES += 1  # ConversationScreen's "now doing" line while the agent works
 PHONE_CALL_SITES += 1  # the History screen's "Checking with the Mac" line (HistoryWeekView)
-PHONE_CALL_SITES += 1  # the Worktrees screen's "Checking with the Mac" line (WorktreesView)
 PHONE_CALL_SITES += 1  # the Files screen's pull-to-refresh line (ProjectGitView)
 PHONE_CALL_SITES += 1  # the project screen's pull-to-refresh line (ProjectScreen)
-PHONE_CALL_SITES += 12  # the usability pass's pull-to-refresh lines (3 Dec 2026): Comm, Terminals, Review, Review run, Rebuild, the card screen, both agent pages, Plans, Scout reports, Knowledge, Checks
+PHONE_CALL_SITES += 10  # the usability pass's pull-to-refresh lines (3 Dec 2026): Comm, Terminals, Rebuild, the card screen, both agent pages, Plans, Scout reports, Knowledge, Checks
 PHONE_CALL_SITES += 1  # the scout report reader's pull-to-refresh line (ScoutReportReaderView, 5 Dec 2026)
 
 #: The panel's action waits; each must have a phone caller outside the shared

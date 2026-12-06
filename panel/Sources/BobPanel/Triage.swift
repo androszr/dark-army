@@ -34,12 +34,6 @@ enum TriageIntent: Equatable {
     case closeReport
     /// Leave the Reports tab and bring the board back.
     case leaveReports
-    /// Close the run the Review tab has open; the form comes back.
-    case closeReviewRun
-    /// Leave the Review tab and bring the board back.
-    case leaveReview
-    /// Leave the Worktrees tab and bring the board back.
-    case leaveWorktrees
     /// Close the Terminals view.
     case closeTerminals
     /// Show the agent detail's Summary tab, or its Terminal tab — ⌥⌘1 and
@@ -95,11 +89,6 @@ final class KeyRouter: ObservableObject {
     /// The Reports tab's two rungs: a report open inside the tab.
     var reportOpen = false { willSet { announce(reportOpen, newValue) } }
     var reportsOpen = false { willSet { announce(reportsOpen, newValue) } }
-    /// The Review tab's two rungs: a run open inside the tab.
-    var reviewRunOpen = false { willSet { announce(reviewRunOpen, newValue) } }
-    var reviewOpen = false { willSet { announce(reviewOpen, newValue) } }
-    /// The Worktrees tab is the wide pane.
-    var worktreesOpen = false { willSet { announce(worktreesOpen, newValue) } }
     var terminalsOpen = false { willSet { announce(terminalsOpen, newValue) } }
     /// An agent detail with two tabs is on show, in the Agents pane or the
     /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.

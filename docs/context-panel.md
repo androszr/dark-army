@@ -173,9 +173,12 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 *back*.
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift`).
-The rail's tabs are **Inbox**, Agents, Review, **History**, **Reports** and **Worktrees**;
-Inbox and Agents are the strip (`Tab.primary`); Reports, Review, History and
-Worktrees are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all six.
+The rail's tabs are **Inbox**, Agents, Map, **History** and **Reports**;
+Inbox, Agents and Map are the strip (`Tab.primary`); Reports and History
+are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all five.
+The panel has no Review or Worktrees page: a review run's Needs you entry
+opens the run's own terminal row, and a card's folder and branch are read on
+its card.
 The view switch sits on the bar's left, right after the mask and before the
 prompt: it decides what fills the window's left side. Comm is no tab — its door is
 the **Mission Control** tile at the foot of the project rail (below). Inbox is the first case of `Tab` and the panel's default. The Reports
@@ -601,19 +604,8 @@ tile's; `closeEditor()` disarms. Phone copy byte-equal
 draws the file in its manual-check section with **Passed** / **Failed** and
 **Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from
 Settings → Projects), where Mark checked is hidden.
-**Done-card review and merge**, and the Worktrees tab (`WorktreesPane`; the tick
-rule `WorktreeRows`, pinned with the phone's by `test_panel_worktrees.py`):
-`CardMerge.swift` (pinned with the phone's), `docs/card-worktrees.md`.
-**The Worktrees column** (5 Dec 2026, `plans/2026-12-05-pages-usability.md`
-W1 to W6, X1) opens with `PageColumnHeader` (`WorktreesState.readAt` is the
-read time), then the tally whose words are status filters (the same word
-again clears it), the column's own project choice (`WorktreesState.projectChoice`:
-`nil` follows the board's picker and the column never writes the board's
-filter), and the desk: Tick all mergeable (the first 8, with a visible cap
-line), MERGE N and DELETE ALL (the one-folder `board_worktree_remove` looped
-serially after one two-press confirm, stopping at the first refusal). A row
-click only ticks; `AGENT ↗` is a visible button. The new pure rules sit in the
-byte-pinned `WorktreeRows` region on both clients.
+**Done-card review and merge**: `CardMerge.swift` (pinned with the phone's),
+`docs/card-worktrees.md`.
 
 `refiningLine`: the card window's refining line.
 
@@ -681,9 +673,9 @@ hold: the lines ship in code, the reveal is a pure function of `now - began`
 under a `TimelineView`, a caption is never replaced (only the spinner), and
 `ProgressView` stays at **zero** across both clients.
 
-**The Review tab** (`ReviewRail`, `ReviewPane`, `ReviewRules`;
-`snapshot.review`): `docs/review-runs.md`, including its usability rules
-(grade ticks, Continue label, disabled reason, terminal fold).
+**Review runs** (`snapshot.review`, `ReviewRules`): no page draws them; a run
+waiting on picks is one Needs you entry that opens the run's terminal row
+(`docs/review-runs.md`).
 
 **The Terminals view and Mission Control's tabs**: `docs/panel-window-contract.md`,
 *The Terminals view*.

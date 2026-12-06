@@ -417,6 +417,44 @@ def test_a_compaction_summary_is_a_note_not_the_persons_turn():
     assert turns[1].text == "carry on"
 
 
+def test_a_usage_limit_refusal_is_a_note_in_the_chat():
+    """6 Dec 2026: the plan's 5-hour limit refused Mission Control's turn and
+    only the terminal said so; the chat sat on the person's message. Claude
+    Code's synthetic limit line is one note, its words verbatim; any other
+    synthetic line stays out."""
+    prompt = {
+        "type": "user",
+        "timestamp": "2026-12-06T13:12:30Z",
+        "message": {"role": "user", "content": "introduce yourself"},
+    }
+    limit = {
+        "type": "assistant",
+        "timestamp": "2026-12-06T13:12:31Z",
+        "apiError": "usage_limit_reached",
+        "message": {"model": "<synthetic>", "role": "assistant", "content": [
+            {"type": "text",
+             "text": "You've hit your 5-hour limit · resets 2:20pm (Europe/Warsaw)"}]},
+    }
+    legacy = {
+        "type": "assistant",
+        "timestamp": "2026-11-15T10:34:50Z",
+        "message": {"model": "<synthetic>", "content": [
+            {"type": "text", "text": "You've hit your session limit · resets 1pm"}]},
+    }
+    other = {
+        "type": "assistant",
+        "timestamp": "2026-12-06T13:12:32Z",
+        "message": {"model": "<synthetic>", "content": [
+            {"type": "text", "text": "No response requested."}]},
+    }
+    turns = _fold(prompt, limit, legacy, other)
+    assert [t.kind for t in turns] == ["user", "note", "note"]
+    assert turns[1].text == "⚠ You've hit your 5-hour limit · resets 2:20pm (Europe/Warsaw)"
+    assert turns[2].text == "⚠ You've hit your session limit · resets 1pm"
+    wordless = dict(limit, message={"model": "<synthetic>", "content": []})
+    assert _fold(wordless)[0].text == "⚠ " + conversation.LIMIT_NOTE
+
+
 def test_the_phone_draws_a_typed_turn_through_the_markdown_renderer():
     view = CONV_VIEW.read_text()
     user = view[view.index('case "user":', view.index("private var rowBody")):
@@ -1159,3 +1197,83 @@ def test_a_card_questions_direction_is_not_the_persons_turn():
     mid = ('<channel source="bob" kind="user">\n"Write one answer; change '
            'nothing else." is what it said\n</channel>')
     assert "Write one answer" in conversation.channel_reply_text(mid)
+
+
+def test_a_message_typed_mid_turn_is_the_persons_turn_in_journal_order():
+    """Claude Code writes a message typed while the agent works as a
+    `queued_command` attachment, not a `user` record. Skipped, the chat had
+    no turn for it and the panel's "sent" echo stayed below the answer it
+    prompted (6 Dec 2026). Only the person's own words count: a background
+    task's notification and a helper's hand-back are queued the same way."""
+    acc = conversation._Accum()
+    fold_claude({
+        "type": "queue-operation", "operation": "enqueue",
+        "timestamp": "2026-12-06T12:50:55.232Z",
+        "content": "why this step takes so long?",
+    }, acc)
+    fold_claude({
+        "type": "attachment",
+        "isSidechain": False,
+        "timestamp": "2026-12-06T12:50:54.124Z",
+        "attachment": {
+            "type": "queued_command",
+            "prompt": "why this step takes so long?",
+            "commandMode": "prompt",
+            "origin": {"kind": "human"},
+            "humanTurn": True,
+        },
+    }, acc)
+    fold_claude({
+        "type": "attachment",
+        "timestamp": "2026-12-06T12:50:56Z",
+        "attachment": {
+            "type": "queued_command",
+            "prompt": "<task-notification> <task-id>b1</task-id>",
+            "commandMode": "task-notification",
+            "origin": {"kind": "task-notification", "producer": "session-task"},
+        },
+    }, acc)
+    fold_claude({
+        "type": "attachment",
+        "timestamp": "2026-12-06T12:50:57Z",
+        "attachment": {
+            "type": "queued_command",
+            "prompt": '<agent-message from="a1"> [Subagent hand-back] report',
+            "commandMode": "prompt",
+            "origin": {"kind": "peer", "from": "a1"},
+        },
+    }, acc)
+    fold_claude({
+        "type": "attachment",
+        "timestamp": "2026-12-06T12:50:58Z",
+        "attachment": {"type": "deferred_tools_delta", "addedNames": ["X"]},
+    }, acc)
+    fold_claude({
+        "type": "assistant",
+        "timestamp": "2026-12-06T12:51:30Z",
+        "message": {
+            "model": "claude-opus-5-5",
+            "content": [{"type": "text", "text": "The slow part is the suite."}],
+        },
+    }, acc)
+    assert [(t.kind, t.text) for t in acc.turns] == [
+        ("user", "why this step takes so long?"),
+        ("agent", "The slow part is the suite."),
+    ]
+
+
+def test_a_helpers_queued_prompt_stays_out_of_the_sessions_chat():
+    acc = conversation._Accum()
+    record = {
+        "type": "attachment",
+        "isSidechain": True,
+        "timestamp": "2026-12-06T12:50:54Z",
+        "attachment": {
+            "type": "queued_command", "prompt": "hi",
+            "commandMode": "prompt", "origin": {"kind": "human"},
+        },
+    }
+    fold_claude(record, acc)
+    assert acc.turns == []
+    fold_claude(record, acc, sidechain=True)
+    assert [t.text for t in acc.turns] == ["hi"]

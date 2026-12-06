@@ -96,24 +96,18 @@ final class NotificationRoutingTests: XCTestCase {
     }
 
     @MainActor
-    func testReviewLinkAndButtonFillTheRouterSlotOnce() throws {
+    func testARetiredSectionsLinkLandsOnTheTabThatHoldsIt() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
         let router = PhoneRouter(storageURL: url)
         router.open(try XCTUnwrap(URL(string: "bobphone://review?run=r-1")))
-        XCTAssertEqual(router.take(), .menu)
-        XCTAssertEqual(router.takeSection(), .review)
-        XCTAssertEqual(router.takeReviewRun(), "r-1")
-        XCTAssertEqual(router.takeReviewRun(), "")
-        router.open(try XCTUnwrap(URL(string: "bobphone://review?run=bad%20id!")))
-        XCTAssertEqual(router.takeReviewRun(), "")
-        _ = router.take(); _ = router.takeSection()
-        router.openReview(runId: "r-1")
-        XCTAssertEqual(router.take(), .menu)
-        XCTAssertEqual(router.takeSection(), .review)
-        XCTAssertEqual(router.takeReviewRun(), "r-1")
-        router.openReview(runId: "bad id!")
-        XCTAssertEqual(router.takeReviewRun(), "")
+        XCTAssertEqual(router.take(), .needs)
+        XCTAssertNil(router.takeSection())
+        router.open(try XCTUnwrap(URL(string: "bobphone://worktrees")))
+        XCTAssertEqual(router.take(), .board)
+        XCTAssertNil(router.takeSection())
+        XCTAssertNil(MenuSection(rawValue: "review"))
+        XCTAssertNil(MenuSection(rawValue: "worktrees"))
     }
 
     func testOpenReviewButtonIsPureAndStrict() {
@@ -161,23 +155,5 @@ final class NotificationRoutingTests: XCTestCase {
         // Acknowledge rides the question category too, and is still a dismiss.
         XCTAssertEqual(LockScreenActions.press(actionIdentifier: "bob.acknowledge.press", userInfo: info)?.action,
                        PhoneActions.dismiss)
-    }
-
-    func testHeldReviewRunWaitsForAPictureNewerThanTheHold() {
-        let held = Date(timeIntervalSince1970: 100)
-        XCTAssertEqual(HeldReviewRun.decide(listed: true, pictureAsOf: nil, heldAt: held), .open)
-        XCTAssertEqual(HeldReviewRun.decide(listed: false, pictureAsOf: nil, heldAt: held), .wait)
-        XCTAssertEqual(HeldReviewRun.decide(listed: false, pictureAsOf: Date(timeIntervalSince1970: 50), heldAt: held), .wait)
-        XCTAssertEqual(HeldReviewRun.decide(listed: false, pictureAsOf: Date(timeIntervalSince1970: 200), heldAt: held), .drop)
-    }
-
-    @MainActor
-    func testAnotherLinkClearsAHeldReviewRun() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: url) }
-        let router = PhoneRouter(storageURL: url)
-        router.openReview(runId: "r-1")
-        router.open(try XCTUnwrap(URL(string: "bobphone://fleet?session=s-1")))
-        XCTAssertEqual(router.takeReviewRun(), "")
     }
 }

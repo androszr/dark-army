@@ -89,31 +89,28 @@ final class ProjectRailFollowTests: XCTestCase {
 
     func testOneProjectTurnsEveryViewThatCanShowIt() {
         let f = ProjectRailRules.follow(selected: ["model-trains"], projects: projects,
-                                        terminalProjects: ["dark-army", "model-trains"],
-                                        reviewRoots: ["/c/dark-army", "/c/model-trains"])
+                                        terminalProjects: ["dark-army", "model-trains"])
         XCTAssertEqual(f, .init(terminalsProject: "model-trains", reportsProject: "model-trains",
-                                historyRoot: "/c/model-trains", reviewRoot: "/c/model-trains"))
+                                historyRoot: "/c/model-trains"))
     }
 
     func testAViewThatCannotShowTheProjectStaysPut() {
         let f = ProjectRailRules.follow(selected: ["model-trains"], projects: projects,
-                                        terminalProjects: ["dark-army"],
-                                        reviewRoots: ["/c/dark-army"])
+                                        terminalProjects: ["dark-army"])
         XCTAssertNil(f.terminalsProject)
-        XCTAssertNil(f.reviewRoot)
         XCTAssertEqual(f.reportsProject, "model-trains")
         XCTAssertEqual(f.historyRoot, "/c/model-trains")
     }
 
     func testAllGoesBackToAllWhereAViewHasOne() {
         let f = ProjectRailRules.follow(selected: [], projects: projects,
-                                        terminalProjects: ["dark-army"], reviewRoots: ["/c/dark-army"])
+                                        terminalProjects: ["dark-army"])
         XCTAssertEqual(f, .init(reportsProject: "", historyRoot: ""))
     }
 
     func testSeveralLeaveEverythingBe() {
         let f = ProjectRailRules.follow(selected: ["dark-army", "model-trains"], projects: projects,
-                                        terminalProjects: ["dark-army"], reviewRoots: ["/c/dark-army"])
+                                        terminalProjects: ["dark-army"])
         XCTAssertEqual(f, .init())
     }
 

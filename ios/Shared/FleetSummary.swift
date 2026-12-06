@@ -255,8 +255,9 @@ enum FleetLinks {
         return parts.url
     }
 
-    /// `bobphone://review?run=<id>`, or nil for an empty id: the phone's
-    /// Review screen on that run.
+    /// `bobphone://review?run=<id>`, or nil for an empty id. The phone has
+    /// no review screen: the link lands on Needs you, where the run's entry
+    /// is listed (`PhoneTab.retired`).
     static func review(_ runId: String) -> URL? {
         guard !runId.isEmpty else { return nil }
         var parts = URLComponents()

@@ -63,11 +63,10 @@ def test_one_sheet_and_one_full_screen_terminal():
     # Two, both in the app file: the shared sheet router's, and the top
     # bar's usage sheet (5 Dec 2026), which every tab root presents.
     assert sheets == ["BobPhoneApp.swift", "BobPhoneApp.swift"]
-    # Two covers, both the terminal: the agent sheet's and a Review run's,
-    # pushed from the Menu on the same stack and opened with the Terminal
+    # One cover, the terminal: the agent sheet's, opened with the Terminal
     # button. The Comm tab has none since 1 Dec 2026: Mission Control's
     # terminal is the tab's main view.
-    assert sorted(covers) == ["AgentDetailView.swift", "ReviewRunView.swift"]
+    assert sorted(covers) == ["AgentDetailView.swift"]
     # Profile links to the knowledge notes and to the phone doors' access log.
     # The composer links to Profile ("Add a key under Profile").
     assert Counter(links) == Counter({"BoardView.swift": 1, "UsageView.swift": 2,
