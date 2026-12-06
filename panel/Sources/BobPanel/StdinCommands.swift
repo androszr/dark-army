@@ -35,16 +35,21 @@ extension AppDelegate {
                     case "toggle":
                         self.setAnchor(obj)
                         // A window that exists but cannot be seen —
-                        // miniaturised, fully covered, on another Space before
-                        // the move-to-active behavior pulls it over — must answer a
-                        // strip click by appearing, not by hiding somewhere
-                        // off-stage.
+                        // miniaturised, covered, behind another app, hidden
+                        // with ⌘H, on another Space before the move-to-active
+                        // behavior pulls it over — must answer a strip click
+                        // by coming to the front, not by hiding. Only a window
+                        // already in front of an active Dark Army is put away
+                        // (`DockToggle.stripVerdict`).
                         let seen = self.panel.isVisible
                             && self.panel.occlusionState.contains(.visible)
+                        let verdict = DockToggle.stripVerdict(
+                            seen: seen, active: NSApp.isActive,
+                            hidden: NSApp.isHidden)
                         // A toggle that names a session is not a toggle: it came
                         // from a tap that means "show me this one", and hiding
                         // the panel is never that answer.
-                        if seen, obj["focus"] == nil {
+                        if verdict == .hide, obj["focus"] == nil {
                             self.hide()
                         } else {
                             self.show(x: obj["x"] as? Double, y: obj["y"] as? Double)
