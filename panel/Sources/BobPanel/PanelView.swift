@@ -46,10 +46,6 @@ struct PanelView: View {
         /// drawn on it too. Its own tab since 30 Nov 2026 — Agents is the
         /// table alone, with no Table | Map switch.
         case map = "Map"
-        /// Pick a project, a provider and the after-steps, read the findings
-        /// as a checklist and tick the fixes: the form in the rail and the
-        /// open run in the wide pane (`ReviewRail`, `ReviewPane`).
-        case review = "Review"
         /// The desk-only report over `history.db`. Back on 20 Sep 2026 after
         /// a same-day removal; the phone never had it and still does not.
         case history = "History"
@@ -57,14 +53,9 @@ struct PanelView: View {
         /// as a document — the wide pane (`ScoutReportsPane`); the rail
         /// holds the search and the project rows (`ScoutReportsRail`).
         case reports = "Reports"
-        /// Every card's side folder and branch per project, with a status
-        /// word, one MERGE for several finished cards and a confirmed
-        /// DELETE for a leftover folder: the wide pane (`WorktreesPane`);
-        /// the rail holds the tally and Refresh (`WorktreesRail`).
-        case worktrees = "Worktrees"
 
-        /// The tabs drawn on the strip itself. Reports, Review, History and
-        /// Worktrees are whole pages opened now and then, so they are chips
+        /// The tabs drawn on the strip itself. Reports and History are whole
+        /// pages opened now and then, so they are chips
         /// on the window's top bar instead (`tucked`, `BrandBar`) — still one
         /// press and ⌃Tab away, never removed. Comm is no tab: talking to
         /// Mission Control is its own group in the Terminals view
@@ -74,7 +65,7 @@ struct PanelView: View {
         /// The tabs that list the fleet — the table and the map share the
         /// project tabs, the selection and the detail pane.
         var showsFleet: Bool { self == .agents || self == .map }
-        static let tucked: [Tab] = [.reports, .review, .history, .worktrees]
+        static let tucked: [Tab] = [.reports, .history]
     }
 
     /// The rail's tab — always one of `Tab.primary`. A tucked page never
@@ -86,11 +77,6 @@ struct PanelView: View {
     @State private var page: Tab?
     /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
     private var shownTab: Tab { page ?? tab }
-    /// The Review tab's form and open run, held across rail rebuilds.
-    @StateObject private var review = ReviewState()
-    /// The Worktrees tab's list, ticks and armed presses, held across rail
-    /// rebuilds.
-    @StateObject private var worktrees = WorktreesState()
     /// The one-line shortcut legend under the brand bar, opened by the
     /// **keys** chip or `?` (`TriageLegend`, drawn from `TriageKeys`).
     @State private var keysLegendShown = false
@@ -438,15 +424,14 @@ struct PanelView: View {
             }
             showCard(card: card)
         case .review(let id):
-            // A run waiting on picks opens in the Review tab's wide pane.
-            guard snapshot.review.run(id: id) != nil else {
+            // A run waiting on picks opens its own terminal's row, where its
+            // assistant is; the panel has no review page.
+            guard let run = snapshot.review.run(id: id),
+                  let row = focusableRow(run.sessionId) else {
                 Trace.log("inbox — review gone \(id.prefix(8))")
                 return
             }
-            selected = nil
-            page = .review
-            review.open(runId: id)
-            syncKeyFlags()
+            show(row)
         }
     }
 
@@ -1012,13 +997,6 @@ struct PanelView: View {
             syncKeyFlags()
         case .leaveReports:
             leaveReports()
-        case .closeReviewRun:
-            review.close()
-            syncKeyFlags()
-        case .leaveReview:
-            leaveReview()
-        case .leaveWorktrees:
-            leaveWorktrees()
         case .closeTerminals:
             if terminalsOpen { toggleTerminals() }
         case .showSummary:
@@ -1156,8 +1134,8 @@ struct PanelView: View {
         }
     }
 
-    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Review, History,
-    /// Reports, Worktrees — in order, wrapping, exactly as pressing the tab would. A
+    /// ⌃Tab / ⌃⇧Tab: the rail's tabs — Inbox, Agents, Map, History,
+    /// Reports — in order, wrapping, exactly as pressing the tab would. A
     /// plain Tab is AppKit's since 25 Sep 2026 and walks the drawn buttons;
     /// a project tab is one of those buttons.
     private func cycleRailTab(_ step: Int) {
@@ -1214,9 +1192,6 @@ struct PanelView: View {
         keys.historyOpen = page == .history
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.reportsOpen = page == .reports
-        keys.reviewRunOpen = page == .review && !review.openRunId.isEmpty
-        keys.reviewOpen = page == .review
-        keys.worktreesOpen = page == .worktrees
         keys.terminalsOpen = terminalsOpen
         keys.detailTabsShown = shownDetail() != nil
     }
@@ -1259,23 +1234,6 @@ struct PanelView: View {
         reports.hits = ScoutReportIndex()
         reports.searching = false
         reports.highlight = nil
-        page = nil
-        syncKeyFlags()
-    }
-
-    /// Leave the Review tab the way Reports is left: the board comes back
-    /// and the open run closes. The form is kept, so a return finds it as it
-    /// was.
-    private func leaveReview() {
-        review.close()
-        page = nil
-        syncKeyFlags()
-    }
-
-    /// Leave the Worktrees tab the way Review is left: the board comes back.
-    /// The page and the ticks are kept, so a return finds them as they were.
-    private func leaveWorktrees() {
-        worktrees.disarm()
         page = nil
         syncKeyFlags()
     }
@@ -1346,28 +1304,6 @@ struct PanelView: View {
                         // is at the type checker's limit: Escape's report
                         // rung follows the open report.
                         .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
-                }
-            }
-            if case .review = workspacePane {
-                pageWithColumn {
-                    ReviewRail(client: client, state: review, onBoard: leaveReview)
-                } pane: {
-                    ReviewPane(client: client, state: review,
-                               onInputFocus: { setStripEditing($0) },
-                               onTerminalFocus: { keys.terminalFocused = $0 })
-                        // Escape's run rung follows the open run.
-                        .onChange(of: review.openRunId) { _, _ in syncKeyFlags() }
-                }
-            }
-            if case .worktrees = workspacePane {
-                pageWithColumn {
-                    WorktreesRail(state: worktrees, board: board,
-                                  showing: client.visible || client.boardOpen,
-                                  client: client, onBoard: leaveWorktrees)
-                } pane: {
-                    WorktreesPane(client: client, board: board, state: worktrees,
-                                  showing: page == .worktrees
-                                      && (client.visible || client.boardOpen))
                 }
             }
             if case .terminals = workspacePane {
@@ -1481,16 +1417,14 @@ struct PanelView: View {
         syncKeyFlags()
     }
 
-    /// Turn Terminals, Reports, History and Review to the rail's choice
-    /// (`ProjectRailRules.follow`); Worktrees reads the board's filter
-    /// itself. An open report or review run from another project closes,
-    /// so the page shows the project the rail names.
+    /// Turn Terminals, Reports and History to the rail's choice
+    /// (`ProjectRailRules.follow`). An open report from another project
+    /// closes, so the page shows the project the rail names.
     private func followRail(_ chosen: Set<String>) {
         let follow = ProjectRailRules.follow(
             selected: chosen,
             projects: snapshot.board.projects,
-            terminalProjects: TerminalTabs.projects(terminalEntries).map(\.name),
-            reviewRoots: AdhocSpawn.candidates(snapshot.enrollment.enrolled).map(\.root))
+            terminalProjects: TerminalTabs.projects(terminalEntries).map(\.name))
         // Any project choice on the rail leaves Mission Control's terminals
         // for the projects' own.
         terminalsMission = false
@@ -1507,13 +1441,6 @@ struct PanelView: View {
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
             history.run = ""
-        }
-        if let root = follow.reviewRoot, root != review.root {
-            review.root = root
-            if !review.openRunId.isEmpty,
-               snapshot.review.run(id: review.openRunId)?.root != root {
-                review.close()
-            }
         }
     }
 
@@ -1604,7 +1531,7 @@ struct PanelView: View {
     private var boardCovered: Bool {
         switch workspacePane {
         case .detail, .history: return true
-        case .reports, .review, .worktrees, .terminals: return true
+        case .reports, .terminals: return true
         case .board: return false
         }
     }

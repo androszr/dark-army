@@ -45,9 +45,9 @@ struct Snapshot: Decodable {
     /// which decodes `available == false` and draws the Comm tab's one
     /// sentence.
     var mission = MissionSection()
-    /// The Review section: runs with their findings, picks and step ledger.
-    /// Older Macs send none, which decodes `available == false` and the
-    /// Review screen draws one sentence.
+    /// The Review section: runs with their findings, picks and step ledger,
+    /// read for the Needs you entry a run waiting on picks makes. Older Macs
+    /// send none, which decodes `available == false`.
     var review = ReviewSection()
     /// The host Mac's battery for the Fleet tab. Older Macs send none,
     /// which decodes `available == false` and Fleet draws nothing.
@@ -433,39 +433,6 @@ struct ReviewLedgerLine: Decodable, Equatable, Identifiable {
         id = c.value(.id, "")
         status = c.value(.status, "")
         words = c.value(.words, "")
-    }
-}
-
-/// What a review of one project would cover and may do afterwards, read
-/// through the sealed `review_offer` kind (`BobDaemon.review_offer`).
-struct ReviewOffer: Decodable, Equatable {
-    var available = false
-    var root = ""
-    var project = ""
-    var scope = ""
-    var scopeLine = ""
-    var upstream = ""
-    var reason = ""
-    var steps: [ReviewStep] = []
-
-    enum CodingKeys: String, CodingKey {
-        case available, root, project, scope, upstream, reason, steps
-        case scopeLine = "scope_line"
-    }
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        available = c.value(.available, false)
-        root = c.value(.root, "")
-        project = c.value(.project, "")
-        scope = c.value(.scope, "")
-        scopeLine = c.value(.scopeLine, "")
-        upstream = c.value(.upstream, "")
-        reason = c.value(.reason, "")
-        let rows: [ReviewLossy<ReviewStep>] = c.value(.steps, [])
-        steps = rows.compactMap(\.value)
     }
 }
 
@@ -1800,17 +1767,9 @@ struct Board: Decodable {
     /// (`board_manual_outcome`). Its own marker, so the list can be drawn
     /// against a Mac that refuses the press.
     var manualOutcomeWritable = false
-    /// Whether this Mac serves the Review section (`state.review`, the
-    /// sealed `review_offer` read). Absent means **false**: the Menu tile is
-    /// dim and the screen says so in a sentence.
-    var reviewSupported = false
-    /// Whether this Mac takes `review_start`, `review_continue` and
-    /// `review_end` from a phone — its own marker on `reviewSupported`'s
-    /// argument, because the older `review_writable` is "Mark reviewed" and
-    /// `review_run_writable` is a Done card's Run review.
-    var reviewSectionWritable = false
-    /// Its twin for Mark reviewed — `board_review`. Two flags, not one, so a
-    /// Mac that honours one verb and not the other hides exactly one button.
+    /// Whether this Mac takes Mark reviewed — `board_review` — from a phone.
+    /// Its own flag, so a Mac that honours `board_manual_clear` and not this
+    /// verb hides exactly one button.
     var reviewWritable = false
     /// Review and merge on a Done card (`docs/card-worktrees.md`). Three
     /// markers, `manualOutcomeWritable`'s argument: whether this Mac serves
@@ -1826,19 +1785,8 @@ struct Board: Decodable {
     /// an older Mac: no group, and DEPLOY drawn absent, never inert.
     var deploy = DeployGroup()
     var deployWritable = false
-    /// The Menu's Worktrees screen (`docs/card-worktrees.md`, *Several
-    /// finished cards merge one after another*). Two more markers on the
-    /// same argument: whether this Mac serves the sealed `worktrees` read,
-    /// and whether it honours `board_merge_batch` from a phone. Absent from
-    /// an older Mac is **false**: the tile is dim and MERGE is drawn absent.
-    var worktreesSupported = false
     /// This Mac serves a project's own git page (`project_git`).
     var projectGitSupported = false
-    var mergeBatchWritable = false
-    /// Whether this Mac honours `board_worktree_remove` (the Worktrees
-    /// screen's DELETE). Absent from an older Mac is **false**: DELETE is
-    /// drawn absent.
-    var worktreeRemoveWritable = false
     /// Whether the next Start opens Dark Army's own terminal. START HERE
     /// is drawn only while this is off, so the two buttons cannot do the
     /// same thing. Absent from an older Mac is **false**.
@@ -1929,13 +1877,8 @@ struct Board: Decodable {
         case mergeWritable = "merge_writable"
         case deploy
         case deployWritable = "deploy_writable"
-        case reviewSupported = "review_supported"
         case reviewRunWritable = "review_run_writable"
-        case worktreesSupported = "worktrees_supported"
         case projectGitSupported = "project_git_supported"
-        case mergeBatchWritable = "merge_batch_writable"
-        case worktreeRemoveWritable = "worktree_remove_writable"
-        case reviewSectionWritable = "review_section_writable"
         case ownTerminalEnabled = "own_terminal_enabled"
         case ownTerminalSpawnSupported = "own_terminal_spawn_supported"
         case doneClearToken = "done_clear_token"
@@ -2006,13 +1949,8 @@ struct Board: Decodable {
         mergeWritable = c.value(.mergeWritable, false)
         deploy = c.value(.deploy, DeployGroup())
         deployWritable = c.value(.deployWritable, false)
-        reviewSupported = c.value(.reviewSupported, false)
         reviewRunWritable = c.value(.reviewRunWritable, false)
-        worktreesSupported = c.value(.worktreesSupported, false)
         projectGitSupported = c.value(.projectGitSupported, false)
-        mergeBatchWritable = c.value(.mergeBatchWritable, false)
-        worktreeRemoveWritable = c.value(.worktreeRemoveWritable, false)
-        reviewSectionWritable = c.value(.reviewSectionWritable, false)
         ownTerminalEnabled = c.value(.ownTerminalEnabled, false)
         ownTerminalSpawnSupported = c.value(.ownTerminalSpawnSupported, false)
         doneClearToken = c.value(.doneClearToken, "")

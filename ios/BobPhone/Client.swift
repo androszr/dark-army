@@ -51,10 +51,10 @@ struct LinkAttempt: Equatable {
 
 /// The two clocks a quiet check-in moves, kept off `PhoneClient`'s own
 /// publisher: a poll the Mac answers "unchanged" still stamps them (the stale
-/// banner, the "as of" line and a held review run read them), but the Board,
+/// banner and the "as of" line read them), but the Board,
 /// Fleet and Needs you tabs observe the client and must not redraw for a
 /// timestamp. Written only by `PhoneClient`; observed by `LinkBanners`, the
-/// profile, the catch-up screen and the review screen.
+/// profile and the catch-up screen.
 @MainActor
 final class LinkClock: ObservableObject {
     /// When this phone last got a 200 - its own clock, never the snapshot's.
@@ -3263,8 +3263,8 @@ final class PhoneClient: ObservableObject {
 
     /// Every card's side folder with a plain status (`worktrees`): the
     /// sealed read, `fetchCardChanges`' shape, relay first when away. Called
-    /// from the Worktrees screen when it appears, on pull and when a merge
-    /// on it moves, and from **nowhere else** — never `poll`,
+    /// from a project's screen when it appears and on pull, and from
+    /// **nowhere else** — never `poll`,
     /// `backgroundRefresh` or the widget. A 404 is an older Mac: nil.
     func fetchWorktrees() async -> WorktreesPage? {
         guard let record, !backgroundRun else { return nil }
@@ -4069,28 +4069,6 @@ extension PhoneClient {
         guard record.token == self.record?.token, let answer,
               answer.failure.isEmpty, answer.status == 200 else { return nil }
         return try? JSONDecoder().decode(ManualCheckDocument.self, from: answer.body)
-    }
-
-    /// What a review of one project would cover and may do afterwards —
-    /// the sealed `review_offer` **read** on both doors, `knowledgeReport`'s
-    /// shape: relay first when away, never on the poll, the background
-    /// refresh or the widget. `root` rides the JSON body, never a query
-    /// string, so a path never reaches the relay's logs.
-    func reviewOffer(root: String) async -> ReviewOffer? {
-        guard let record, !backgroundRun, !root.isEmpty else { return nil }
-        let body: [String: Any] = ["root": root]
-        let answer: RelayChannel.Answer?
-        if knowsItIsAway, let channel {
-            answer = await channel.request(kind: "review_offer", body: body,
-                                           timeout: Self.relayLegCap)
-        } else if let home = homeChannel {
-            answer = await home.request(kind: "review_offer", body: body,
-                                        host: record.host, port: record.port,
-                                        timeout: 10)
-        } else { return nil }
-        guard record.token == self.record?.token, let answer,
-              answer.failure.isEmpty, answer.status == 200 else { return nil }
-        return try? JSONDecoder().decode(ReviewOffer.self, from: answer.body)
     }
 
     /// The Mac's scout-report list, newest first, no bodies — on

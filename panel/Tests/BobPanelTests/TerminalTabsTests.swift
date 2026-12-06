@@ -79,7 +79,7 @@ final class TerminalTabsTests: XCTestCase {
     func testTheTerminalsViewCoversTheBoardButNotTheWidePages() {
         XCTAssertEqual(RailLayout.leftPane(tab: .inbox, selected: nil, terminals: true), .terminals)
         XCTAssertEqual(RailLayout.leftPane(tab: .agents, selected: "s", terminals: true), .terminals)
-        XCTAssertEqual(RailLayout.leftPane(tab: .worktrees, selected: nil, terminals: true), .worktrees)
+        XCTAssertEqual(RailLayout.leftPane(tab: .reports, selected: nil, terminals: true), .reports)
         XCTAssertEqual(RailLayout.leftPane(tab: .agents, selected: "s"), .detail("s"))
     }
 }

@@ -90,7 +90,7 @@ final class PhoneRouter: ObservableObject {
     }
 
     /// A `bobphone://<tab>` deep link. An unknown host routes nowhere —
-    /// never a guess. `?run=<id>` (the Lock Screen card's review link) and `?session=<id>` (the widget's face, `FleetLinks.agent`)
+    /// never a guess. `?session=<id>` (the widget's face, `FleetLinks.agent`)
     /// asks for that agent's sheet once the tab is in front; it is held in
     /// memory only and consumed with the tab, behind the face check like
     /// everything else a link can aim.
@@ -114,12 +114,6 @@ final class PhoneRouter: ObservableObject {
         }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         pendingSession = items?.first { $0.name == "session" }?.value ?? ""
-        // `?run=<id>` (`FleetLinks.review`): the review the Lock Screen card
-        // named, kept only in the shape the mailbox and the Mac both check.
-        // Assigned on every link, so a run held by an earlier press never
-        // outlives a link that names something else.
-        let run = items?.first { $0.name == "run" }?.value ?? ""
-        pendingReviewRun = pendingSection == .review && LockScreenActions.idOK(run) ? run : ""
         go(tab)
     }
 
@@ -129,20 +123,6 @@ final class PhoneRouter: ObservableObject {
     /// The Menu section a deep link named, `nil` for none. Memory only,
     /// consumed with the tab like the session.
     private var pendingSection: MenuSection?
-
-    /// The Review run a Needs you press named, `""` for none. Memory only,
-    /// consumed by `ReviewView` once it is in front.
-    private var pendingReviewRun = ""
-
-    /// A Needs you entry for a run waiting on picks: the Menu tab comes
-    /// forward with the Review screen open and the run to show held for it.
-    /// Posts nothing — it only moves the screen.
-    func openReview(runId: String) {
-        guard LockScreenActions.idOK(runId) else { return }
-        pendingSection = .review
-        pendingReviewRun = runId
-        go(.menu)
-    }
 
     /// The tab whose composer a `bobphone://compose` link opens.
     static let composeTab = PhoneTab.board
@@ -164,12 +144,6 @@ final class PhoneRouter: ObservableObject {
         guard pendingCompose, tab == Self.composeTab else { return false }
         pendingCompose = false
         return true
-    }
-
-    /// Consume the run a press named, if any.
-    func takeReviewRun() -> String {
-        defer { pendingReviewRun = "" }
-        return pendingReviewRun
     }
 
     /// Bumped when a link names Usage; the Menu tab's root listens and

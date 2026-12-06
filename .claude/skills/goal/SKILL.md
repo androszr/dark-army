@@ -90,5 +90,5 @@ parse and says why; fix the file and file again.
 
 Then one line to the person: the goal card is on the board; **START on it
 turns autopilot on, moving it back to Backlog pauses it.** Finished cards
-wait on the Worktrees screen for the person's MERGE — autopilot never merges
+wait in Done for the person's MERGE — autopilot never merges
 or pushes. Stop there.

@@ -1,58 +1,11 @@
 import XCTest
 @testable import BobPanel
 
-/// The Review section's rules, tabled from the panel's side
+/// A review run's Needs you rules, tabled from the panel's side
 /// (`host/tests/test_review_rules.py` runs the same functions under `swiftc`
 /// and pins the two `ReviewRules.swift` copies byte-equal), and the section's
 /// decode and its inbox entry.
 final class ReviewRulesTests: XCTestCase {
-    func testTheStateWords() {
-        XCTAssertEqual(ReviewRules.stateWord("reviewing"), "reviewing")
-        XCTAssertEqual(ReviewRules.stateWord("picks"), "pick the fixes")
-        XCTAssertEqual(ReviewRules.stateWord("fixing"), "fixing and shipping")
-        XCTAssertEqual(ReviewRules.stateWord("done"), "finished")
-        XCTAssertEqual(ReviewRules.stateWord("exited"), "terminal ended")
-        XCTAssertEqual(ReviewRules.stateWord("ended"), "ended")
-        XCTAssertEqual(ReviewRules.stateWord("from-the-future"), "from-the-future")
-    }
-
-    func testStartNeedsASupportingMacTheLauncherAProjectAndAProvider() {
-        XCTAssertTrue(ReviewRules.canStart(root: "/p", tool: "claude",
-                                           supported: true, dispatchEnabled: true))
-        XCTAssertFalse(ReviewRules.canStart(root: "", tool: "claude",
-                                            supported: true, dispatchEnabled: true))
-        XCTAssertFalse(ReviewRules.canStart(root: "/p", tool: "",
-                                            supported: true, dispatchEnabled: true))
-        XCTAssertFalse(ReviewRules.canStart(root: "/p", tool: "claude",
-                                            supported: false, dispatchEnabled: true))
-        XCTAssertFalse(ReviewRules.canStart(root: "/p", tool: "claude",
-                                            supported: true, dispatchEnabled: false))
-        XCTAssertEqual(ReviewRules.defaultProvider, "claude")
-    }
-
-    func testContinueAndEndFollowTheState() {
-        XCTAssertTrue(ReviewRules.canContinue(state: "picks"))
-        for state in ["reviewing", "fixing", "done", "exited", "ended"] {
-            XCTAssertFalse(ReviewRules.canContinue(state: state), state)
-        }
-        XCTAssertEqual(
-            ["reviewing", "picks", "fixing", "done", "exited", "ended"]
-                .map { ReviewRules.showsEnd(state: $0) },
-            [true, true, true, false, false, false])
-        XCTAssertTrue(ReviewRules.picksEditable(state: "picks"))
-        XCTAssertFalse(ReviewRules.picksEditable(state: "fixing"))
-    }
-
-    func testTheLinesAreTheDaemonsWordsInOneShape() {
-        XCTAssertEqual(ReviewRules.findingLine(grade: "FIX", line: "x"), "FIX · x")
-        XCTAssertEqual(ReviewRules.stepLine(label: "Commit", status: "", words: ""),
-                       "Commit — waiting")
-        XCTAssertEqual(ReviewRules.stepLine(label: "Commit", status: "done", words: "abc"),
-                       "Commit — done: abc")
-        XCTAssertEqual(ReviewRules.ledgerLine(id: "push", status: "failed", words: "no upstream"),
-                       "push: failed — no upstream")
-    }
-
     func testOnlyARunWaitingOnPicksMakesAnEntry() throws {
         let entry = try XCTUnwrap(ReviewRules.picksEntry(
             runId: "ab12cd34", state: "picks", scopeLine: "no remote branch, uncommitted changes only",
@@ -119,63 +72,5 @@ final class ReviewRulesTests: XCTestCase {
         let items = Inbox.items(rows: [waiting], prompts: [], cards: [], review: section)
         XCTAssertEqual(items.map(\.wire), [.waiting])
         XCTAssertEqual(ReviewRules.coveredStates, ["picks", "done"])
-    }
-}
-
-/// Pages usability, Review items V1–V5 (rules byte-pinned with the phone).
-final class ReviewPagesUsabilityTests: XCTestCase {
-    func testStartSaysWhyItIsDisabled() {
-        XCTAssertEqual(ReviewRules.startDisabledReason(root: "", tool: "claude",
-            supported: true, dispatchEnabled: true), "Pick a project first")
-        XCTAssertEqual(ReviewRules.startDisabledReason(root: "/p", tool: "",
-            supported: true, dispatchEnabled: true), "Pick an assistant first")
-        XCTAssertTrue(ReviewRules.startDisabledReason(root: "/p", tool: "claude",
-            supported: true, dispatchEnabled: false).hasPrefix("Dark Army is not allowed"))
-        XCTAssertEqual(ReviewRules.startDisabledReason(root: "/p", tool: "claude",
-            supported: true, dispatchEnabled: true), "")
-        XCTAssertEqual(ReviewRules.startDisabledReason(root: "", tool: "",
-            supported: false, dispatchEnabled: true), "")
-    }
-
-    func testContinueLabelFollowsTheFixCount() {
-        XCTAssertEqual(ReviewRules.continueLabel(fixCount: 0), "Finish without fixes")
-        XCTAssertEqual(ReviewRules.continueLabel(fixCount: 1), "Continue with 1 fix")
-        XCTAssertEqual(ReviewRules.continueLabel(fixCount: 4), "Continue with 4 fixes")
-        XCTAssertEqual(ReviewRules.continueConfirmLabel(fixCount: 4),
-                       "Really? Continue with 4 fixes")
-    }
-
-    func testGradePicksTickOnlyTheGradeAndNoneClears() {
-        let rows = [(index: 1, grade: "BLOCK"), (index: 2, grade: "FIX"),
-                    (index: 3, grade: "WARN"), (index: 4, grade: "block")]
-        XCTAssertEqual(ReviewRules.gradePicks(rows, grade: "BLOCK"), [1, 4])
-        XCTAssertEqual(ReviewRules.gradePicks(rows, grade: "FIX"), [2])
-        XCTAssertEqual(ReviewRules.gradePicks(rows, grade: ""), [])
-        XCTAssertEqual(ReviewRules.gradeChoices(["WARN", "FIX", "block"]), ["BLOCK", "FIX"])
-        XCTAssertEqual(ReviewRules.gradeChoices(["NOTE"]), [])
-    }
-
-    func testRunRowSummaryAndClearing() {
-        XCTAssertEqual(ReviewRules.runSummary(startedAt: 1000, now: 1030,
-            verdict: "", findingCount: 0), "just now")
-        XCTAssertEqual(ReviewRules.runSummary(startedAt: 1000, now: 1000 + 3 * 3600,
-            verdict: "STOP", findingCount: 2), "3 h ago · STOP · 2 findings")
-        XCTAssertEqual(ReviewRules.runSummary(startedAt: 0, now: 5,
-            verdict: "", findingCount: 1), "1 finding")
-        XCTAssertTrue(ReviewRules.isFinished(state: "done"))
-        XCTAssertFalse(ReviewRules.isFinished(state: "picks"))
-        XCTAssertEqual(ReviewRules.visibleRunIds(
-            [(id: "a", state: "done"), (id: "b", state: "picks")], cleared: ["a"]), ["b"])
-    }
-
-    @MainActor func testClearFinishedHidesOnlyFinishedAndClosesAnOpenOne() {
-        let state = ReviewState()
-        var done = ReviewRun(); done.id = "a"; done.state = "done"
-        var live = ReviewRun(); live.id = "b"; live.state = "picks"
-        state.open(runId: "a")
-        state.clearFinished(runs: [done, live])
-        XCTAssertEqual(state.clearedRunIds, ["a"])
-        XCTAssertEqual(state.openRunId, "")
-        XCTAssertFalse(state.terminalFolded)
     }
 }

@@ -136,7 +136,7 @@ struct BrandBar: View {
     var onTerminals: (() -> Void)? = nil
     /// Hosted terminals open now, said beside the terminals segment.
     var terminalCount: Int = 0
-    /// The rail's rarely-opened pages — Reports, Review, History
+    /// The rail's rarely-opened pages — Reports, History
     /// (`PanelView.Tab.tucked`) — drawn as segments here, not on the tab strip.
     var pages: [PanelView.Tab] = []
     /// The rail tab showing, so its segment lights.
@@ -287,7 +287,7 @@ struct BrandBar: View {
                         label11y: "Terminals", action: onTerminals)
             }
             if let onPage {
-                // Reports, Review, History: whole pages in the board's
+                // Reports, History: whole pages in the board's
                 // place, opened from here so the rail's strip stays four.
                 ForEach(pages, id: \.self) { page in
                     divider
