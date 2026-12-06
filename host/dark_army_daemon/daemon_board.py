@@ -5521,6 +5521,20 @@ class BoardVerbsMixin:
         card = await self._board_call("get", card_id)
         if card is None:
             return False, "no such card"
+        press = (getattr(self, "_card_press_waiting", None) or {}).get(
+            str(card_id))
+        if str(card.get("queue_state") or "") != "queued" \
+                and isinstance(press, dict) \
+                and press.get("verb") == "review_merge":
+            # A Done card waiting its turn for Review & merge: the same
+            # clear-never-set verb takes it out of that line. Nothing runs.
+            self._drop_card_press_waiting(str(card_id))
+            self._review_merge_rounds = {
+                k: v for k, v in (getattr(self, "_review_merge_rounds", None)
+                                  or {}).items() if k != str(card_id)}
+            await self._save_review_merge_state()
+            await self._publish_board()
+            return True, merges.REVIEW_MERGE_UNQUEUED_NOTE
         if str(card.get("queue_state") or "") != "queued":
             return False, "that card is not queued"
         updated, detail = await self._board_call("update", card_id, {
@@ -13840,6 +13854,14 @@ class BoardVerbsMixin:
                           else merges.CLOSING_FINISHED_NOTE)
         refusal, _card, _root, _branch, _path = await self._helper_gate(
             card_id, fix=False, open_ok=True)
+        card_root = dispatch.normalise_root(str((_card or {}).get("root")
+                                                or ""))
+        if refusal in self._REVIEW_MERGE_LINE_REFUSALS:
+            # Another card of this project is merging: the line waits.
+            queued = self._queue_review_merge(str(card_id), refusal, round_,
+                                              root=card_root)
+            await self._publish_board()
+            return queued
         if refusal:
             if close_finished and refusal in self._FINISHED_HOLD_REFUSALS:
                 closed = await self._close_finished_then_wait(
@@ -13848,27 +13870,105 @@ class BoardVerbsMixin:
                     return closed
             return False, refusal
         async with self._dispatch_lock:
-            ok, detail = await self._spawn_review_merge_locked(str(card_id))
+            # One review and merge per project at a time, first come first
+            # served: decided under the lock so two presses at once cannot
+            # both pass. The spawn below still re-runs every gate and
+            # `helper_guard`.
+            if await self._review_merge_turn_taken(str(card_id), card_root):
+                ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
+            else:
+                ok, detail = await self._spawn_review_merge_locked(
+                    str(card_id))
         if not ok and dispatch.is_transient(detail):
-            # One helper per project starts at a time: pressed on several
-            # cards at once, the others wait their turn rather than refuse.
-            return self._queue_review_merge(str(card_id), detail, round_)
+            # Pressed on several cards at once, the others wait their turn
+            # rather than refuse — for as long as the line takes.
+            queued = self._queue_review_merge(str(card_id), detail, round_,
+                                              root=card_root)
+            await self._publish_board()
+            return queued
         return ok, detail
 
+    # Refusals that mean "another card of this project is ahead": a press
+    # given one of these waits in the line instead of stopping.
+    _REVIEW_MERGE_LINE_REFUSALS = (merges.PROJECT_MERGING_REFUSAL,)
+
+    @staticmethod
+    def _press_since(entry) -> float:
+        try:
+            return float((entry or {}).get("since") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _review_merge_line(self, root: str = "") -> list:
+        """The card ids waiting their turn for Review & merge, first come
+        first: by the time each joined (`since`), then the id. With `root`,
+        that project's line only; an entry from before `root` was recorded
+        is counted in every line until the next pass fills it in."""
+        waiting = getattr(self, "_card_press_waiting", None) or {}
+        rows = []
+        for cid, entry in waiting.items():
+            if not isinstance(entry, dict) \
+                    or entry.get("verb") != "review_merge" \
+                    or entry.get("why") != "queued":
+                continue
+            where = str(entry.get("root") or "")
+            if root and where and where != root:
+                continue
+            rows.append((self._press_since(entry), str(cid)))
+        return [cid for _since, cid in sorted(rows)]
+
+    async def _review_merge_turn_taken(self, card_id: str, root: str) -> bool:
+        """Whether this project's turn belongs to another card: another
+        card's Review & merge helper is running (bound or not), its SHIP
+        waits to merge, a merge of the project is under way, or an earlier
+        press is still waiting ahead of this one. Loop; in-memory reads plus
+        a card read for a pending SHIP recorded before `root` was."""
+        if not root:
+            return False
+        cid = str(card_id)
+        norm = dispatch.normalise_root
+        for other, entry in (self._consults or {}).items():
+            if other != cid and isinstance(entry, dict) \
+                    and entry.get("purpose") == "review_merge" \
+                    and norm(str(entry.get("root") or "")) == root:
+                return True
+        for other, entry in (getattr(self, "_merging", None) or {}).items():
+            if other != cid and norm(str((entry or {}).get("root") or "")) \
+                    == root:
+                return True
+        for other, entry in list((getattr(self, "_review_merge_pending", None)
+                                  or {}).items()):
+            if other == cid:
+                continue
+            where = str((entry or {}).get("root") or "")
+            if not where:
+                row = await self._board_call("get", other)
+                where = str((row or {}).get("root") or "")
+            if norm(where) == root:
+                return True
+        line = self._review_merge_line(root)
+        return bool(line) and line[0] != cid
+
     def _queue_review_merge(self, card_id: str, detail: str,
-                            round_: int = 0) -> tuple:
-        """Hold a Review & merge refused only for *this instant*; the agents
-        push presses it again (`_flush_card_press_waiting`). The first
-        hold's time is kept, so the wait is bounded by
-        `REVIEW_MERGE_WAIT_SECONDS`, after which the refusal stands."""
+                            round_: int = 0, root: str = "") -> tuple:
+        """Put a Review & merge press in its project's line (or keep it
+        there); the agents push presses it again
+        (`_flush_card_press_waiting`), first come first. No time limit: a
+        card leaves the line by starting, by leaving Done, by a lasting
+        refusal or by `board_unqueue`. A press already held keeps its time,
+        so its place; Dark Army's own next round after an overtaken merge
+        goes to the front. `detail` is the refusal that queued it."""
         waiting = dict(getattr(self, "_card_press_waiting", None) or {})
-        since = float((waiting.get(card_id) or {}).get("since")
-                      or time.time())
-        if time.time() - since > merges.REVIEW_MERGE_WAIT_SECONDS:
-            return False, detail
+        held = waiting.get(card_id)
+        if held:
+            since = self._press_since(held)
+        else:
+            since = 0.0 if int(round_ or 0) > 0 else time.time()
         waiting[card_id] = {"verb": "review_merge", "tip": "",
                             "since": since, "why": "queued",
-                            "round": int(round_ or 0)}
+                            "round": int(round_ or 0),
+                            "root": str(root or (held or {}).get("root")
+                                        or "")}
         self._card_press_waiting = waiting
         return True, merges.REVIEW_MERGE_QUEUED_NOTE
 
@@ -14035,8 +14135,15 @@ class BoardVerbsMixin:
             return
         loop = asyncio.get_running_loop()
         changed = False
-        for cid, entry in list(waiting.items()):
+        # First come first: the line's head is pressed before the cards
+        # behind it, so it takes the project's turn.
+        order = sorted(waiting.items(),
+                       key=lambda kv: (self._press_since(kv[1]), str(kv[0])))
+        for cid, entry in order:
+            if cid not in (getattr(self, "_card_press_waiting", None) or {}):
+                continue  # taken out meanwhile
             verb = str(entry.get("verb") or "")
+            queued = verb == "review_merge" and entry.get("why") == "queued"
             card = await self._board_call("get", cid)
             if card is None or str(card.get("column_name") or "") != "done":
                 self._drop_card_press_waiting(cid)
@@ -14045,9 +14152,19 @@ class BoardVerbsMixin:
             refusal, _root, _branch, _path = await loop.run_in_executor(
                 None, functools.partial(self._merge_gate_sync, card,
                                         open_ok=(verb == "review_merge")))
+            if queued and refusal in self._REVIEW_MERGE_LINE_REFUSALS:
+                # Another card's turn: a wait, never a stop and never timed;
+                # the person can take the card out (`board_unqueue`).
+                continue
+            if queued and refusal in self._FINISHED_GOING_REFUSALS:
+                # The card's own blocker (a terminal in its worktree, a run
+                # still live): timed from when *it* first blocked, not from
+                # the press, so the cards behind it are never frozen.
+                entry.setdefault("held_since", time.time())
             if refusal in self._FINISHED_GOING_REFUSALS:
-                if time.time() - float(entry.get("since") or 0.0) \
-                        > merges.CLOSING_FINISHED_WAIT_SECONDS:
+                began = float(entry.get("held_since") or entry.get("since")
+                              or 0.0)
+                if time.time() - began > merges.CLOSING_FINISHED_WAIT_SECONDS:
                     await self._card_press_stop(
                         cid, merges.CLOSING_FINISHED_TIMEOUT_NOTE)
                     changed = True
@@ -14305,7 +14422,8 @@ class BoardVerbsMixin:
         pending = dict(getattr(self, "_review_merge_pending", None) or {})
         pending[card_id] = {"tip": tip, "session_id": session_id,
                             "since": time.time(),
-                            "round": int((entry or {}).get("round") or 0)}
+                            "round": int((entry or {}).get("round") or 0),
+                            "root": root}
         self._review_merge_pending = pending
         if session_id:
             try:
@@ -14587,6 +14705,40 @@ class BoardVerbsMixin:
                         getattr(self, "_review_merge_pending", None) or {})
                     or press.get("verb") == "review_merge")
 
+    def _review_merge_place(self, card: dict) -> int:
+        """This card's 1-based place in its project's Review & merge line,
+        or 0 when it is not waiting its turn. Pure in-memory read."""
+        cid = str((card or {}).get("id") or "")
+        held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
+        if not cid or not isinstance(held, dict) \
+                or held.get("verb") != "review_merge" \
+                or held.get("why") != "queued":
+            return 0
+        root = str(held.get("root") or "") or dispatch.normalise_root(
+            str((card or {}).get("root") or ""))
+        line = self._review_merge_line(root)
+        return line.index(cid) + 1 if cid in line else 0
+
+    def _review_merge_phase(self, card_id: str) -> str:
+        """Which of Review & merge's in-memory steps the card is on, in the
+        order the press walks them: `approved` (the helper said SHIP and
+        the merge waits for its terminal to close), `reviewing` (the helper
+        at work: the main line brought in, the review, its fixes, the
+        tests), `waiting` (the press held for its turn or for the card's
+        finished assistant to close); `""` when none. The stored
+        `merge_state` and `review_verdict` say the rest."""
+        cid = str(card_id or "")
+        if cid in (getattr(self, "_review_merge_pending", None) or {}):
+            return "approved"
+        entry = (getattr(self, "_consults", None) or {}).get(cid) or {}
+        if entry.get("purpose") == "review_merge":
+            return "reviewing"
+        press = (getattr(self, "_card_press_waiting", None) or {}).get(
+            cid) or {}
+        if press.get("verb") == "review_merge":
+            return "waiting"
+        return ""
+
     def _merge_line(self, card: dict) -> str:
         """The sentence a card draws about its merge, or `""`. **Executor.**
         Composed here and drawn verbatim by both clients: the running words
@@ -14606,9 +14758,12 @@ class BoardVerbsMixin:
             return merges.REVIEW_MERGE_WAITING_LINE
         held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
         if held:
-            return (merges.REVIEW_MERGE_QUEUED_LINE
-                    if held.get("why") == "queued"
-                    else merges.CLOSING_FINISHED_LINE)
+            if held.get("why") != "queued":
+                return merges.CLOSING_FINISHED_LINE
+            place = self._review_merge_place(card)
+            return (merges.REVIEW_MERGE_PLACE_LINE.format(
+                        merges.ordinal(place))
+                    if place else merges.REVIEW_MERGE_QUEUED_LINE)
         state = str(card.get("merge_state") or "")
         note = str(card.get("merge_note") or "")
         if state not in merges.STATES or not state or not note:
@@ -14662,6 +14817,17 @@ class BoardVerbsMixin:
                 out["review_session_id"] = sid
         if self._review_merge_running(cid):
             out["review_merge_running"] = True
+        # Its place in the project's Review & merge line (1 = next to
+        # start), absent when it is not waiting: what a client keys the
+        # "take out of the line" press on (`board_unqueue`).
+        place = self._review_merge_place(out)
+        if place:
+            out["review_merge_place"] = place
+        # Which step that press is on, for the Review & merge rail both
+        # clients draw (`CardJourney.reviewMergeRail`); absent where none.
+        phase = self._review_merge_phase(cid)
+        if phase:
+            out["review_merge_phase"] = phase
         # The one fact every surface draws MERGE, Fix and Run review from:
         # the gate without its busy rungs (Done, a branch, not merged, the
         # hand-check settled — a Failed one reads from the check file,
