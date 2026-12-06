@@ -13377,7 +13377,15 @@ class BoardVerbsMixin:
                 return
             ok, status, _why = await self._run_git(
                 merges.argv_status(path), path)
-            if not ok or status:
+            if not ok:
+                # Git could not say: never the fixable dirty-folder stop,
+                # as before the merge.
+                await self._merge_abandon(
+                    cid, path, branch, "blocked",
+                    merges.GIT_FAILED_REFUSAL.format(
+                        work_record.GIT_FAILED_REASON))
+                return
+            if status:
                 await self._merge_abandon(cid, path, branch, "blocked",
                                           merges.DIRTY_FOLDER_REFUSAL)
                 return
