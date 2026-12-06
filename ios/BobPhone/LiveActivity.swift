@@ -102,7 +102,7 @@ enum NeedsYouActivityRule {
         guard isUp(snapshot.counts) else { return nil }
         var state = subject(from: snapshot) ?? waitingFace(from: snapshot)
             ?? NeedsYouAttributes.ContentState()
-        state.working = snapshot.counts.working
+        state.working = snapshot.counts.workingWithHelpers
         state.needsYou = snapshot.counts.attention
         state.standingBy = snapshot.counts.idle
         state.costUsd = snapshot.fleetFigures.costUsd

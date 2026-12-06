@@ -123,7 +123,7 @@ def test_destinations_and_control_bindings_inventory():
                  "AccessLogView", "MenuView"]:
         assert ".decryptSurface(" in (PHONE / f"{name}.swift").read_text(), name
     app = (PHONE / "BobPhoneApp.swift").read_text()
-    for tab in ["needs", "fleet", "board", "menu"]:
+    for tab in ["dashboard", "fleet", "board", "menu"]:
         assert f"selectedTab == .{tab} && sheets.top == nil" in app
     for name in ["CatchUpView", "OutcomeScreens", "ProfileView",
                  "AgentReportView", "LifecycleReportView", "KnowledgeView"]:

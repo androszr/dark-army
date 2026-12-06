@@ -85,6 +85,10 @@ struct PanelView: View {
     /// there rather than to the board. Cleared by any bar press and
     /// whenever the board itself comes back.
     @State private var backToDashboard = false
+    /// The wide pane a dashboard press landed on: its own pane change keeps
+    /// the way back (`BrandBarRules.keepsBackToDashboard`); the next one
+    /// spends it.
+    @State private var dashboardLanding: RailLayout.LeftPane?
     /// The back button's words for the view covering the board.
     private var backTitle: String { backToDashboard ? "Dashboard" : "Board" }
     /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
@@ -672,7 +676,10 @@ struct PanelView: View {
                      onBoard: { showBoard() },
                      onStatus: { openInbox() },
                      dashboardShown: dashboardOpen,
-                     onDashboard: { toggleDashboard() })
+                     onDashboard: { toggleDashboard() },
+                     onBackToDashboard: BrandBarRules.showsBackToDashboard(
+                        cameFromDashboard: backToDashboard, dashboardShown: dashboardOpen)
+                        ? { _ = returnToDashboard() } : nil)
             .onChange(of: boardMirror.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
             }
@@ -757,8 +764,14 @@ struct PanelView: View {
         .background(Theme.bg)
         // The board back by any route (a row's second click, a project
         // tab): nothing covers it, so no way back leads to the dashboard.
+        // The pane a dashboard press itself landed on keeps the way back.
         .onChange(of: workspacePane) { _, pane in
-            if pane == .board { backToDashboard = false }
+            let landing = dashboardLanding == pane
+            dashboardLanding = nil
+            if !BrandBarRules.keepsBackToDashboard(paneIsBoard: pane == .board,
+                                                   isLandingPane: landing) {
+                backToDashboard = false
+            }
         }
         // The window's content runs under its hidden title row and the
         // brand bar is drawn there (`BrandBar`, `fullSizeContentView`).
@@ -2675,7 +2688,8 @@ struct PanelView: View {
             // The detail header's own title line, so the row names what
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,
-                                                 sessionId: row.agent.sessionId))
+                                                 sessionId: row.agent.sessionId),
+            estimate: bound?.runEstimate)
         // The data decides a redraw, not the closures (`ProcessRow ==`).
         .equatable()
         .id(row.id)
@@ -2808,8 +2822,8 @@ struct PanelView: View {
             missions: missionLiveRows,
             onOpenItem: { item in leaveDashboard(); open(item: item); markCameFromDashboard() },
             onOpenAgent: { row in leaveDashboard(); show(row); markCameFromDashboard() },
-            onBoard: { leaveDashboard(); showBoard() },
-            onInbox: { leaveDashboard(); openInbox() },
+            onBoard: { leaveDashboard(); showBoard(); markCameFromDashboard() },
+            onInbox: { leaveDashboard(); openInbox(); markCameFromDashboard() },
             onTerminals: {
                 leaveDashboard()
                 if !terminalsOpen { toggleTerminals() }
@@ -2831,7 +2845,11 @@ struct PanelView: View {
                 terminalsMission = true
                 if !terminalsOpen { toggleTerminals() }
                 markCameFromDashboard()
-            })
+            },
+            // The rail's choice, read here where the page is built, so the
+            // pinned call site in the body keeps its spelling.
+            scope: boardMirror.projectFilter,
+            projectNames: snapshot.board.projectNames)
     }
 
     /// The bar's **dashboard** segment: open it over everything, or close
@@ -2843,10 +2861,11 @@ struct PanelView: View {
     }
 
     /// After a dashboard press has opened its target: the way back from it
-    /// leads to the dashboard — only when something now covers the board
-    /// (a press that lands on the board itself has no way back to show).
+    /// leads to the dashboard, whatever the press led to — the board and
+    /// Inbox too — so the bar's ‹ arrow is always in the one place.
     private func markCameFromDashboard() {
-        backToDashboard = boardCovered
+        backToDashboard = true
+        dashboardLanding = workspacePane
     }
 
     /// The way back from a view the dashboard opened: everything covering
@@ -2968,11 +2987,10 @@ struct PanelView: View {
             // `Placement.swift`. The patch is gone and the row is plain
             // readout again.
             HStack(spacing: 14) {
-                Tally(label: "working", value: snapshot.counts.working, tint: Theme.phosphor,
-                      // The subagent total annotates the working count rather than
-                      // standing beside it as a fourth figure — it counts something
-                      // no row is, and the strip already treats it as a footnote.
-                      footnote: snapshot.counts.subagents)
+                // Helpers count towards working, as on the menu-bar strip:
+                // the old superscript +N beside the figure was hardly seen.
+                Tally(label: "working", value: snapshot.counts.workingWithHelpers,
+                      tint: Theme.phosphor)
                 Tally(label: "idle", value: snapshot.counts.idle, tint: Theme.faint)
                 Tally(label: "need you", value: snapshot.counts.attention, tint: Theme.needsYou)
                 Spacer()

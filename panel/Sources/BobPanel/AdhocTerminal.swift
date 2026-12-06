@@ -117,6 +117,7 @@ struct AdhocTerminalSheet: View {
                         .tag(project.root)
                 }
             }
+            .clickable()
             .font(Theme.mono(12))
 
             HStack(spacing: 8) {
@@ -155,8 +156,10 @@ struct AdhocTerminalSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .clickable()
                     .keyboardShortcut(.cancelAction)
                 Button("Start", action: start)
+                    .clickable()
                     .keyboardShortcut(.defaultAction)
                     .disabled(working
                               || !AdhocSpawn.canStart(root: root, tool: tool))

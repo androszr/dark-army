@@ -70,7 +70,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
         if LockScreenActions.opens(actionIdentifier: response.actionIdentifier,
                                    userInfo: info) != nil {
             await PushRegistrar.shared.bank(response.notification, tapped: true)
-            await MainActor.run { PhoneRouter.shared.go(.needs) }
+            await MainActor.run { PhoneRouter.shared.go(.dashboard) }
             return
         }
         // A button on the banner: one write, then done — the app is not
@@ -99,7 +99,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
                 PhoneRouter.shared.open(url)
             } else if version == 1, let receipt, UUID(uuidString: receipt) != nil {
                 PhoneRouter.shared.tap(receipt: receipt)
-            } else { PhoneRouter.shared.go(.needs) }
+            } else { PhoneRouter.shared.go(.dashboard) }
         }
     }
 }

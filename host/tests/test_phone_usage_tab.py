@@ -408,7 +408,7 @@ def test_phone_tab_is_five_named_cases():
     assert match, "no enum PhoneTab"
     chunk = match.group(0)
     assert chunk.count("case ") == 1
-    assert "case needs, fleet, board, comm, menu" in chunk
+    assert "case dashboard, fleet, board, comm, menu" in chunk
 
 
 def test_usage_report_rows_are_navigation_links_not_inline_sections():

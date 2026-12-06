@@ -62,6 +62,9 @@ struct PhoneProcessRow: View {
     /// The bound board card's title, worded as the agent sheet words it
     /// (`AgentDetailView.cardLine`). Empty for no card.
     var cardLine: String = ""
+    /// How far along the bound card's run probably is, judged against
+    /// similar finished work (`RunEstimate`). nil draws no ring.
+    var estimate: RunEstimate.Estimate? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -121,6 +124,7 @@ struct PhoneProcessRow: View {
                         .accessibilityLabel(ctxSpoken)
                 }
                 helperLine
+                estimateLine
                 tabGoneLine
                 commandLine
             }
@@ -148,6 +152,7 @@ struct PhoneProcessRow: View {
             labelledAge
             labelled("CTX", ctxLabel, ctxColor)
             helperLine
+            estimateLine
             tabGoneLine
             commandLine
         }
@@ -201,6 +206,25 @@ struct PhoneProcessRow: View {
         }
     }
 
+    /// Shared by both branches: the estimated-progress ring and its words,
+    /// on a line of their own so no column moves. Drawn only while the
+    /// bound card is running and the daemon had enough similar finished
+    /// work to judge it by.
+    @ViewBuilder
+    private var estimateLine: some View {
+        if let estimate, let text = RunEstimate.line(estimate) {
+            HStack(spacing: 6) {
+                EstimateRing(fraction: RunEstimate.fraction(estimate),
+                             over: estimate.over, size: 13)
+                Text(text)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(estimate.over ? Theme.amber : Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityLabel(RunEstimate.spoken(estimate))
+        }
+    }
+
     /// Shared by both branches. What an agent is working on is the whole
     /// point of line 2, so it runs to as many lines as it needs at every
     /// size; the row is variable-height and `minHeight: 44` is its floor.
@@ -245,6 +269,7 @@ struct PhoneProcessRow: View {
         if !age.isEmpty { parts.append(age) }
         parts.append(ctxSpoken)
         if helpersVisible { parts.append(helpersSpoken) }
+        if estimate != nil { parts.append(RunEstimate.spoken(estimate)) }
         if command != "—" { parts.append(command) }
         if agent.tabGone { parts.append("tab gone") }
         // Where it came from, folded into the one sentence rather than added
@@ -443,5 +468,29 @@ struct PhoneSectionHeader: View {
         // reader skips a group rather than swiping through it.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+
+/// A thin ring filled to an estimated fraction — never a measurement, so it
+/// is drawn faint and never closes while the run is still going (the daemon
+/// caps the fill). Amber once the run is longer than similar ones took.
+struct EstimateRing: View {
+    let fraction: Double
+    var over = false
+    var size: CGFloat = 13
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Theme.hair, lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: max(0.02, min(1, fraction)))
+                .stroke(over ? Theme.amber : Theme.phosphor,
+                        style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

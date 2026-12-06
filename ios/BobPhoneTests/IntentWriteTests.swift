@@ -104,11 +104,11 @@ final class IntentWriteTests: XCTestCase {
                                  reader: { _ in throw CocoaError(.fileReadNoSuchFile) })
         router.open(FleetLinks.newCardURL)
         XCTAssertEqual(router.pendingTab, .board)
-        XCTAssertFalse(router.takeCompose(for: .needs))
+        XCTAssertFalse(router.takeCompose(for: .dashboard))
         XCTAssertTrue(router.takeCompose(for: .board))
         XCTAssertFalse(router.takeCompose(for: .board), "consumed on read")
         router.open(FleetLinks.needsYouURL)
-        XCTAssertEqual(router.pendingTab, .needs)
+        XCTAssertEqual(router.pendingTab, .dashboard)
         XCTAssertFalse(router.takeCompose(for: .board))
     }
 }
