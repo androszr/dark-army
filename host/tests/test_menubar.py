@@ -89,11 +89,14 @@ def test_strip_never_shows_idle_sessions():
                        for g in groups)
 
 
-def test_strip_working_carries_subagents_as_a_separate_run():
-    """The suffix is its own field, not "3 (+2)" in the count: it is set smaller,
-    dimmer and raised, and the collapse ladder drops it without the count."""
+def test_strip_working_count_includes_subagents():
+    """Subagents count towards the working number: the dim "+M" footnote
+    beside it was hardly visible. One working agent with two helpers reads 3,
+    and helpers alone (their lead waiting) still show as working."""
     groups = _compose(working=1, idle=0, attention=0, subagents=2)
-    assert groups == [("work", "1", "+2")]
+    assert groups == [("work", "3", "")]
+    assert _compose(working=0, idle=0, attention=1, subagents=2) == [
+        ("work", "2", ""), ("attn", "1", "")]
 
 
 def test_strip_hides_empty_categories():
@@ -163,13 +166,12 @@ def _ladder():
     return STRIP_LADDER
 
 
-def test_the_ladder_drops_the_subagent_footnote_before_any_count():
-    """The first concession that costs a *number* takes the annotation — every
-    count is still there. Idle is not a count on this strip."""
+def test_no_rung_drops_the_subagents_from_the_working_count():
+    """Subagents are inside the working number, so no rung of the ladder can
+    take them away. Idle is not a count on this strip."""
     full = _compose(working=4, idle=3, attention=1, subagents=6, level=0)
     rung = _compose(working=4, idle=3, attention=1, subagents=6, level=1)
-    assert full[0] == ("work", "4", "+6")
-    assert rung == [("work", "4", ""), ("attn", "1", "")]
+    assert full == rung == [("work", "10", ""), ("attn", "1", "")]
 
 
 def test_the_floor_still_shows_something():
@@ -179,7 +181,7 @@ def test_the_floor_still_shows_something():
     last = len(STRIP_LADDER) - 1
     assert _compose(working=0, idle=2, attention=0, subagents=0, level=last) == [("idle", "", "")]
     assert _compose(working=9, idle=9, attention=9, subagents=9, level=last) == [
-        ("work", "9", ""), ("attn", "9", "")]
+        ("work", "18", ""), ("attn", "9", "")]
 
 
 def test_every_rung_only_ever_takes_away():
@@ -1029,11 +1031,11 @@ def test_two_agents_fall_back_to_one_face_and_a_count():
     assert groups == [("work", "2", "")]
 
 
-def test_the_subagent_footnote_lands_on_the_working_group():
-    """It counts something the face does not show, so it is the one extra
-    number that still has to be there."""
+def test_subagents_join_the_count_beside_the_lead_face():
+    """The one lead agent keeps its face; the number beside it is everybody
+    working, its helpers included."""
     groups = _faces(working=1, subagents=3, faces={"work": ["relay"]})
-    assert groups == [("cast:relay:work", "1", "+3")]
+    assert groups == [("cast:relay:work", "4", "")]
 
 
 def test_attention_gets_a_face_idle_does_not():

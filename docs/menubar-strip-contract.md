@@ -64,8 +64,10 @@ on the next run-loop pass.
 Counts are 12pt Medium **monospaced-digit** (`COUNT_PT`); there is **no
 separator glyph** — every group opens with a face. Gaps are kerning
 (`GAP_FROG` 5pt, `GAP_GROUP` 12pt, `GAP_USAGE` 14pt before the usage ring) on
-each run's *last character only*. The subagent count is a superscript
-footnote (`SUFFIX_PT`/`SUFFIX_RISE`); the attention count is the strip's only
+each run's *last character only*. **Subagents are added into the working
+count** — "2 working, 1 subagent" reads `3`; the old dim superscript `+1`
+footnote was hardly visible, and `_render_strip` still draws a suffix
+(`SUFFIX_PT`/`SUFFIX_RISE`) only if a group ever carries one; the attention count is the strip's only
 coloured number — systemRed, Semibold, drawn only when non-zero beside a
 face whose screen is lit red.
 
@@ -83,7 +85,7 @@ must be a real spacer character (`_render_strip`).
 
 `STRIP_LADDER`, `STRIP_BUDGET_PT` = 310pt. `_animate_icon` renders a rung,
 measures what `_render_strip` returns, and steps down until it fits — the
-subagent footnote, then the usage ring as a whole; the floor is the two live
+`suffix` rung (now a no-op: there is no footnote), then the usage ring as a whole; the floor is the two live
 figures and their counts. The search runs when the numbers change
 (`_strip_key` / `_strip_level`). The ring is **one** rung: its lanes share one
 circle, so dropping a provider buys no width. The full reading (two faces with

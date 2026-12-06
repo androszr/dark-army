@@ -254,7 +254,7 @@ def post_dictation_key(key_code: int, modifiers: int, down: bool) -> None:
 # --- Menu-bar status strip (one clickable item, up to 3 animated Bobs) ---
 # The menu bar shows a compact "command center": one animated face per active
 # category, each with a count. Empty categories are hidden.
-# work = agents working (count plus a superscript "+M" for subagents), idle =
+# work = agents working, subagents included in the count, idle =
 # idle sessions, attn = sessions with a pending notification. Numbers are drawn
 # with an adaptive label color so they never invert to white on click.
 #
@@ -1364,13 +1364,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "attn": [name]}`). They must agree with the count and stay inside
         `MAX_FACES` (1); otherwise the category draws the aggregate glyph.
         The count sits beside either face — one portrait is not a number you
-        can add up at a glance. The subagent footnote still lands on the
-        working group.
+        can add up at a glance. Subagents are added into the working count
+        (no separate footnote), so the face matches on `working` alone.
 
         `level` indexes STRIP_LADDER, whose rungs are `StripRung`s with named
-        fields — `suffix`, `usage`. This reads the first of them by
-        name."""
-        keep_suffix = STRIP_LADDER[min(level, len(STRIP_LADDER) - 1)].suffix
+        fields — `suffix`, `usage`. Nothing here reads `suffix` any more:
+        the subagent count is in the working number, so there is no footnote
+        to drop, and the first rung is a no-op step kept for the ladder's
+        shape."""
         faces = faces or {}
         groups = []
 
@@ -1383,11 +1384,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 return people[0]
             return None
 
-        if working > 0:
-            suffix = f"+{subagents}" if subagents > 0 and keep_suffix else ""
-            character = named("work", working)
+        # Subagents count towards the working number itself: a dim "+M"
+        # footnote beside it was hardly visible, and a helper at work is an
+        # agent at work. The face still names the one lead agent when there
+        # is exactly one; the number beside it is everybody working.
+        busy = max(0, working) + max(0, subagents)
+        if busy > 0:
+            character = named("work", working) if working > 0 else None
             key = f"cast:{character}:work" if character else "work"
-            groups.append((key, str(working), suffix))
+            groups.append((key, str(busy), ""))
         if attention > 0:
             character = named("attn", attention)
             key = f"cast:{character}:attn" if character else "attn"
