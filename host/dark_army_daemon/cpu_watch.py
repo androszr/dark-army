@@ -328,8 +328,12 @@ def parse_cputime(text: str) -> float:
 
 
 def read_ps() -> list[tuple[int, int, float, str]]:
-    out = subprocess.run(["ps", "-Ao", "pid=,ppid=,time=,command="],
-                         capture_output=True, text=True, timeout=10).stdout
+    # Bytes, decoded here: the app's embedded interpreter does not coerce
+    # the C locale to UTF-8, and one non-ASCII command line would otherwise
+    # sink the whole tally.
+    raw = subprocess.run(["/bin/ps", "-Ao", "pid=,ppid=,time=,command="],
+                         capture_output=True, timeout=10).stdout
+    out = raw.decode("utf-8", errors="replace")
     rows = []
     for line in out.splitlines():
         bits = line.split(None, 3)
@@ -500,6 +504,9 @@ class CpuWatch:
         try:
             self._prev_ps = {pid: cpu for pid, _, cpu, _ in self._ps()}
         except Exception:  # noqa: BLE001
+            if not getattr(self, "_tally_warned", False):
+                self._tally_warned = True
+                logger.warning("cpu-watch: ps read failed", exc_info=True)
             self._prev_ps = {}
 
     def _window(self) -> Optional[dict]:
@@ -574,7 +581,9 @@ class CpuWatch:
                     labels = {}
             machine = group_machine(rows, deltas, self._self_pid, labels)
         except Exception:  # noqa: BLE001
-            logger.debug("cpu-watch: ps tally failed", exc_info=True)
+            if not getattr(self, "_tally_warned", False):
+                self._tally_warned = True
+                logger.warning("cpu-watch: machine tally failed", exc_info=True)
         for g in machine:
             g["pct"] = pct(g.pop("cpu_s"))
             g["programs"] = [[p, pct(s)] for p, s in g["programs"]]

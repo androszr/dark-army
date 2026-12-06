@@ -134,3 +134,22 @@ def test_trim_keeps_newest(tmp_path):
     cpu_watch.trim(p, 100)
     lines = p.read_text().splitlines()
     assert len(lines) == 100 and lines[-1] == "199"
+
+
+def test_read_ps_survives_non_ascii_command_lines(monkeypatch):
+    """The app's embedded interpreter does not coerce to UTF-8; one
+    non-ASCII (or invalid) command line must not sink the tally."""
+    out = ("  10     1   0:01.50 /usr/bin/claude --name Zażółć · x\n"
+           "  11    10   1:00.00 /bin/zsh\n").encode() + b"  12 1 0:00.10 bad\xff\n"
+
+    class Done:
+        stdout = out
+
+    def fake_run(argv, **kw):
+        assert "text" not in kw, "read_ps decodes itself"
+        return Done()
+
+    monkeypatch.setattr(cpu_watch.subprocess, "run", fake_run)
+    rows = cpu_watch.read_ps()
+    assert [r[0] for r in rows] == [10, 11, 12]
+    assert rows[1][2] == 60.0
