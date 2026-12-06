@@ -62,6 +62,7 @@ struct TerminalPane: View {
                 reduceMotion: reduceMotion,
                 bucket: client.snapshot.agents.row(session: agent.sessionId)?.1,
                 covered: cover.inGrace,
+                folder: agent.cwd,
                 onSize: { c, r in
                     ptySize.cols = c
                     ptySize.rows = r
@@ -265,6 +266,10 @@ enum TerminalLook {
 final class PaneTerminalView: TerminalView {
     /// The cyber cursor's layer; kept above every subview SwiftTerm adds.
     weak var cyberOverlay: CyberCursorOverlay?
+    /// The session's working folder (the agent row's `cwd`, verbatim): a
+    /// dropped file inside it is typed relative (`TerminalDrop.named`).
+    /// Empty until the row lands, and every path then stays as it is.
+    var dropFolder = ""
 
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
@@ -281,7 +286,11 @@ final class PaneTerminalView: TerminalView {
 
     // A file dragged from Finder types its path (`TerminalDrop`).
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        Self.dropText(sender.draggingPasteboard) == nil ? [] : .copy
+        let board = sender.draggingPasteboard
+        // Picture data is only *looked at* here; it is written to a file on
+        // the drop itself, never on the hover.
+        if Self.dropText(board, folder: dropFolder) != nil { return .copy }
+        return board.availableType(from: [.png, .tiff]) == nil ? [] : .copy
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -291,16 +300,21 @@ final class PaneTerminalView: TerminalView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         // Only the drop itself copies a file out of a guarded folder; the
         // hover above asks without staging anything.
-        guard let text = Self.dropText(sender.draggingPasteboard, staging: true)
+        guard let text = Self.dropText(sender.draggingPasteboard, folder: dropFolder,
+                                       staging: true)
         else { return false }
+        // A drop never presses Enter: a line break the program would read
+        // as Enter, or an escape, and nothing is typed at all.
+        let bracketed = getTerminal().bracketedPasteMode
+        guard let bytes = TerminalDrop.bytes(text, bracketed: bracketed) else { return false }
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(self)
-        let bracketed = getTerminal().bracketedPasteMode
-        send(data: TerminalDrop.bytes(text, bracketed: bracketed)[...])
+        send(data: bytes[...])
         return true
     }
 
-    private static func dropText(_ board: NSPasteboard, staging: Bool = false) -> String? {
+    private static func dropText(_ board: NSPasteboard, folder: String,
+                                 staging: Bool = false) -> String? {
         let urls = board.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
@@ -309,7 +323,17 @@ final class PaneTerminalView: TerminalView {
             paths = TerminalDrop.typedPaths(
                 paths, home: NSHomeDirectory(),
                 inProject: { TerminalDrop.inProject($0, home: NSHomeDirectory()) },
-                stage: { TerminalDrop.stage($0) })
+                stage: { TerminalDrop.stage($0) },
+                folder: folder)
+        }
+        // A picture with no file behind it (out of a browser or a preview
+        // window) is written as a PNG among the drop copies — on the drop
+        // only, swept like them — and typed by its full path, so a Claude
+        // session attaches it.
+        if paths.isEmpty, staging,
+           let data = board.data(forType: .png) ?? board.data(forType: .tiff),
+           let path = TerminalDrop.stageImage(data) {
+            paths = [path]
         }
         return TerminalDrop.text(paths: paths,
                                  string: board.string(forType: .string))
@@ -450,6 +474,8 @@ struct NativeTerminalHost: NSViewRepresentable {
     var reduceMotion = false
     var bucket: String?
     var covered = false
+    /// The session's working folder, handed to the view for drops.
+    var folder = ""
     var onSize: (Int, Int) -> Void
     var onTitle: (String) -> Void
     var onNote: (String) -> Void
@@ -463,6 +489,7 @@ struct NativeTerminalHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TerminalView {
         let view = PaneTerminalView(frame: .zero)
+        view.dropFolder = folder
         view.terminalDelegate = context.coordinator
         TerminalLook.apply(to: view)
         context.coordinator.view = view
@@ -484,6 +511,7 @@ struct NativeTerminalHost: NSViewRepresentable {
     }
 
     func updateNSView(_ view: TerminalView, context: Context) {
+        (view as? PaneTerminalView)?.dropFolder = folder
         context.coordinator.onSize = onSize
         context.coordinator.onTitle = onTitle
         context.coordinator.onNote = onNote

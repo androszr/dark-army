@@ -8,7 +8,7 @@ import XCTest
 /// owns a key press while the pane holds the caret is a pure function over
 /// `(keyCode, flags, charactersIgnoringModifiers)`, so the whole decision is
 /// here — no window, no AppKit event constructed, in `DetailTabTests`' shape.
-/// `main.swift`'s monitor performs these verdicts and decides nothing itself.
+/// `KeyMonitor.swift`'s monitor performs these verdicts and decides nothing itself.
 final class TerminalKeyTests: XCTestCase {
 
     // Key codes, named so the cases read.
@@ -110,6 +110,32 @@ final class TerminalKeyTests: XCTestCase {
         XCTAssertEqual(verdict(letterA, [.command, .option], "o"), .nobody)
         XCTAssertEqual(verdict(left, [.command, .option]), .nobody)
         XCTAssertEqual(verdict(right, [.command, .option]), .nobody)
+    }
+
+    /// ⌥⌘1 / ⌥⌘2 show the agent detail's Summary and Terminal tabs, matched
+    /// by key code (18, 19) so a layout with Shifted digits still works.
+    func testTheDetailTabChordsAreTriage() {
+        XCTAssertEqual(verdict(18, [.command, .option], "1"), .triage(.showSummary))
+        XCTAssertEqual(verdict(19, [.command, .option], "2"), .triage(.showTerminal))
+        // Whatever the layout types on the key, the key code decides.
+        XCTAssertEqual(verdict(18, [.command, .option], "&"), .triage(.showSummary))
+    }
+
+    /// The near misses stay what they were.
+    func testTheDetailTabChordsNearMissesAreNotTriage() {
+        let misses: [(UInt16, NSEvent.ModifierFlags, String)] = [
+            (18, [.command], "1"),                       // ⌘1, the project rail's
+            (18, [.option], "1"),                        // ⌥1 composes
+            (18, [.control, .option, .command], "1"),    // ⌃⌥⌘1
+            (18, [.shift, .option, .command], "1"),      // ⇧⌥⌘1
+            (20, [.option, .command], "3"),              // ⌥⌘3
+        ]
+        for (code, flags, chars) in misses {
+            if case .triage = verdict(code, flags, chars) {
+                XCTFail("key \(code) flags \(flags.rawValue) must not be triage")
+            }
+        }
+        XCTAssertEqual(verdict(letterA, [.command, .option], "o"), .nobody)
     }
 
     /// The window's and the app's: handed back to AppKit.

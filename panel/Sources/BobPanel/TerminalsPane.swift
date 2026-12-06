@@ -235,7 +235,10 @@ struct TerminalsPane<Content: View, Mission: View>: View {
             session = entry.sessionId
         } label: {
             HStack(spacing: 6) {
-                Circle().fill(Self.colour(entry.state)).frame(width: 7, height: 7)
+                Text(entry.state.glyph)
+                    .font(Theme.mono(11, weight: .bold))
+                    .foregroundStyle(Self.colour(entry.state))
+                    .frame(width: 10)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.title)

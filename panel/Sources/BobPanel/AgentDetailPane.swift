@@ -17,9 +17,11 @@ import SwiftUI
 /// bars kept as a compact strip above it, only when they have something to
 /// show. Summary also carries `HostedTerminalBand` (its jump opens the
 /// Terminal tab) and, for a session on a card, `CardBriefBand` — the card's
-/// summary, instructions and plan. Details is where every open lands, and leaving the Terminal tab
-/// takes the pane out of the hierarchy — which is the stream's disconnect
-/// and the hand-back of the pty's width to the phone.
+/// summary, instructions and plan. Each session reopens on the tab and the
+/// Terminal view it was left on (`DetailMemory`, the panel's memory, never
+/// persisted); a session with nothing remembered lands on Details. Leaving
+/// the Terminal tab takes the pane out of the hierarchy — which is the
+/// stream's disconnect and the hand-back of the pty's width to the phone.
 ///
 /// The one geometry read here takes the pane's own size to size the pty. It
 /// does not size the window — the frame stays `Placement.swift`'s, and the
@@ -33,6 +35,10 @@ struct AgentDetailPane: View {
     let prompt: PermissionPrompt?
     @ObservedObject var actions: RowActions
     @ObservedObject var client: DaemonClient
+    /// Where each session was left: its tab and its Terminal view. Handed
+    /// in by `PanelView`, which keeps one for the Agents detail and one for
+    /// the Terminals view; only this pane observes it.
+    @ObservedObject var memory: DetailMemory
     var onJump: () -> Void = {}
     /// Reveal the board card this session is bound to. **Absent, not inert**:
     /// `nil` where the session is bound to no card, so the chip is not drawn.
@@ -57,23 +63,35 @@ struct AgentDetailPane: View {
     /// after the person went back to Details switches again.
     var terminalRequest: Int? = nil
 
-    /// Which tab a hosted row is showing. Not persisted and not remembered
-    /// per session: `DetailTab.defaultTab` is where every open lands, and
-    /// the `onChange` below re-applies it when the selection moves from one
-    /// row to another, where SwiftUI keeps this view's identity.
-    @State private var tab: DetailTab = DetailTab.defaultTab
-    /// The Terminal tab drawn the other way from the setting (chat or raw),
-    /// for this pane's life; never written back to the setting.
-    @State private var chatFlipped = false
+    /// Where this session was left — derived from the session id on every
+    /// pass, never copied into `@State`: SwiftUI keeps this view's identity
+    /// when the selection moves between rows, and a copy restored in an
+    /// `onChange` would draw one frame of the new row on the old row's tab
+    /// (and, on Terminal, attach its stream for that frame).
+    private var place: DetailPlace { memory.place(for: agent.sessionId) }
 
-    /// The Terminal tab draws the chat: Settings' switch, unless flipped.
+    /// The Terminal tab draws the chat: Settings' switch, unless this
+    /// session was left on the other view by hand. Never written back to
+    /// the setting.
     private var showsChat: Bool {
         CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
-                           flipped: chatFlipped)
+                           flipped: place.flipped(preference: client.context.settings.commChat))
+    }
+
+    /// The tab bar's binding, writing through the memory.
+    private var tabBinding: Binding<DetailTab> {
+        Binding(get: { place.tab },
+                set: { memory.setTab($0, for: agent.sessionId) })
+    }
+
+    /// The chat / raw terminal flip, remembered for this session.
+    private func flipChat() {
+        memory.toggleChat(for: agent.sessionId,
+                          preference: client.context.settings.commChat)
     }
 
     var body: some View {
-        let terminalUp = DetailTab.terminalAttached(hosted: agent.ownTerminal, tab: tab)
+        let terminalUp = DetailTab.terminalAttached(hosted: agent.ownTerminal, tab: place.tab)
         return VStack(spacing: 0) {
             // The way back and the chips, always; on the Terminal tab it also
             // carries the card's title, since the hero is not drawn there.
@@ -86,7 +104,7 @@ struct AgentDetailPane: View {
             // The tabs sit at the top: Summary (the hero and the details)
             // and Terminal, each with the pane's full height below.
             if DetailTab.showsTabBar(hosted: agent.ownTerminal) {
-                DetailTabBar(tab: $tab)
+                DetailTabBar(tab: tabBinding)
             }
             Rectangle().fill(Theme.hair).frame(height: 1)
             // What waits to be typed and what was not delivered: the daemon's
@@ -105,7 +123,7 @@ struct AgentDetailPane: View {
                     MissionChatPane(session: agent.sessionId, client: client,
                                     status: "ready",
                                     onInputFocus: onInputFocus,
-                                    onShowTerminal: { chatFlipped.toggle() },
+                                    onShowTerminal: { flipChat() },
                                     name: chatName,
                                     canSend: agent.canTerminalInput,
                                     chips: false,
@@ -143,7 +161,7 @@ struct AgentDetailPane: View {
                     HostedTerminalBand(agent: agent, category: category,
                                        asOf: client.snapshot.agentsStamp,
                                        ticking: client.visible,
-                                       onOpen: { tab = .terminal })
+                                       onOpen: { memory.setTab(.terminal, for: agent.sessionId) })
                 } else {
                     ElsewhereTerminalBand(agent: agent, category: category,
                                           asOf: client.snapshot.agentsStamp,
@@ -153,6 +171,7 @@ struct AgentDetailPane: View {
                 if let boardCard {
                     CardBriefBand(card: boardCard, onShowCard: onShowCard)
                 }
+                runRails
                 CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId),
                                   helperFocus: collaborationHelper,
                                   onSession: onCollaborationSession, onCard: onCollaborationCard)
@@ -164,17 +183,42 @@ struct AgentDetailPane: View {
         .background(Theme.bg)
         .onAppear { applyTerminalRequest() }
         .onChange(of: agent.sessionId) { _, _ in
-            tab = DetailTab.defaultTab
             applyTerminalRequest()
         }
         .onChange(of: terminalRequest) { _, _ in applyTerminalRequest() }
     }
 
-    /// A Jump lands on the live screen; a plain open stays on Details.
+    /// The card's journey and the rail of the run this session is doing,
+    /// labelled by kind (`CardJourney.runRails`): the bound or refining
+    /// card's, else the card a Review & merge helper was started for, else
+    /// — a deploy run's terminal, whose origin names the run — the Deploy
+    /// rail alone. Absent where the session is on none of these.
+    @ViewBuilder private var runRails: some View {
+        let board = client.boardFeed.board
+        let origin = agent.originBy.hasPrefix("card-") && !agent.originCard.isEmpty
+            ? board.cards.first { $0.id == agent.originCard } : nil
+        if let card = boardCard ?? origin {
+            CardJourneyRail(client: client, card: card)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        } else if agent.originBy == "review",
+                  let rail = CardJourney.deployRail(runId: agent.originCard,
+                                                    deploy: board.deploy) {
+            RunRailFace(rail: rail)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    /// A Jump lands on the live screen; a plain open keeps the tab this
+    /// session was left on.
     private func applyTerminalRequest() {
-        tab = AgentDetailPane.landing(hosted: agent.ownTerminal,
-                                      terminalAsked: terminalRequest != nil,
-                                      current: tab)
+        memory.setTab(AgentDetailPane.landing(hosted: agent.ownTerminal,
+                                              terminalAsked: terminalRequest != nil,
+                                              current: place.tab),
+                      for: agent.sessionId)
     }
 
     /// The tab an open or a Jump leaves showing. Only a hosted row with a
@@ -213,12 +257,12 @@ struct AgentDetailPane: View {
         return agent.nickname.isEmpty ? provider : "\(agent.nickname) · \(provider)"
     }
 
-    /// The one-press flip between the chat and the raw terminal, for this
-    /// pane's life.
+    /// The one-press flip between the chat and the raw terminal, remembered
+    /// for this session.
     private var viewFlip: some View {
         HStack {
             Spacer()
-            Button(showsChat ? "raw terminal" : "chat") { chatFlipped.toggle() }
+            Button(showsChat ? "raw terminal" : "chat") { flipChat() }
                 .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
                 .clickable()
                 .accessibilityLabel(showsChat ? "Show the raw terminal" : "Show as a chat")
@@ -247,9 +291,11 @@ struct AgentDetailPane: View {
 /// **TERMINAL**.
 ///
 /// `PanelView.tabs`' idiom at the detail's measure — the selected cell is
-/// *filled* as well as tinted, so the selection is form before colour. It
-/// takes no key binding: the rail's single-letter verbs must not gain a
-/// third meaning, and Escape's rungs are unchanged.
+/// *filled* as well as tinted, so the selection is form before colour.
+/// Option-Command-1 and Option-Command-2 switch the two cells
+/// (`TriageKeys.detailChords`), named on each cell's tooltip from that same
+/// list — a two-modifier chord, so the rail's single-letter verbs gain no
+/// meaning and Escape's rungs are unchanged.
 struct DetailTabBar: View {
     @Binding var tab: DetailTab
 
@@ -267,7 +313,9 @@ struct DetailTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .clickable()
+                .help(Self.tooltip(item))
                 .accessibilityLabel("\(Self.label(item)) tab")
+                .accessibilityHint("Shortcut \(Self.shortcut(item))")
                 .accessibilityAddTraits(tab == item ? [.isButton, .isSelected] : .isButton)
             }
         }
@@ -282,6 +330,17 @@ struct DetailTabBar: View {
     /// as well as the details, and reads **Summary**.
     static func label(_ item: DetailTab) -> String {
         item == .details ? "Summary" : item.rawValue
+    }
+
+    /// The chord that shows `item`, from the key monitor's own list.
+    static func shortcut(_ item: DetailTab) -> String {
+        let intent: TriageIntent = item == .details ? .showSummary : .showTerminal
+        return TriageKeys.detailChords.first { $0.intent == intent }?.glyph ?? ""
+    }
+
+    /// The cell's tooltip: the tab's word and its key.
+    static func tooltip(_ item: DetailTab) -> String {
+        "\(label(item)) — \(shortcut(item))"
     }
 }
 

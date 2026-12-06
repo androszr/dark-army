@@ -83,7 +83,7 @@ def test_the_mac_column_draws_the_chat_or_the_terminal():
 
 def test_the_phone_draws_only_the_chat():
     comm = (PHONE / "CommView.swift").read_text()
-    assert "CommChatView(client: client, session: activeSessionId" in comm
+    assert "CommChatView(client: client, session: pageSession(id)" in comm
     assert "PhoneTerminalPane" not in comm
     assert "watchTerminal" not in comm
     chat = (PHONE / "CommChatView.swift").read_text()

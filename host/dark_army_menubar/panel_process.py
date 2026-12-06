@@ -105,6 +105,9 @@ class PanelProcess:
         self._outbox_cond = threading.Condition()
         self._sender: Optional[threading.Thread] = None
         self._sender_stop = threading.Event()
+        # The Dock badge last queued for the running panel (`set_badge`);
+        # `None` until one is sent, and again for every fresh process.
+        self._last_badge: Optional[int] = None
 
     @property
     def executable_path(self) -> Optional[str]:
@@ -149,6 +152,8 @@ class PanelProcess:
                 self._proc = None
                 return False
             logger.info("Panel started (pid %s)", self._proc.pid)
+            # A fresh process has no badge yet: the next value goes through.
+            self._last_badge = None
             self._reader = threading.Thread(target=self._read_events, args=(self._proc,),
                                             name="panel-events", daemon=True)
             self._reader.start()
@@ -329,7 +334,37 @@ class PanelProcess:
         or an argv. So **no payload is ever logged** on this path: `_send`,
         `_enqueue` and `_drain_outbox` log a broken pipe and nothing else, and
         `test_menubar.py` pins that the value reaches no log line."""
-        return self._send({"action": "context", **fields})
+        queued = self._send({"action": "context", **fields})
+        if queued and "dock_badge" in fields:
+            # The push carried the badge too (after any spawn it caused), so
+            # a later `set_badge` is compared with *this* value and never
+            # skipped as a repeat of a stale one.
+            try:
+                self._last_badge = max(0, int(fields["dock_badge"]))
+            except (TypeError, ValueError):
+                self._last_badge = None
+        return queued
+
+    def set_badge(self, count: int) -> bool:
+        """Put the Needs you count on the panel's Dock icon.
+
+        Called from the AppKit thread whenever the strip's attention count
+        changes, so it must neither block nor spawn: a dead panel is skipped
+        (`alive()`, never `_send`, which would respawn a crashed panel on
+        every count change), and the line only joins the outbox the sender
+        thread drains. A value equal to the last one queued for this process
+        is not sent again; a fresh process gets the count on its first context
+        push (`dock_badge`) and on the next change."""
+        try:
+            n = max(0, int(count))
+        except (TypeError, ValueError):
+            return False
+        if not self.alive():
+            return False
+        if n == getattr(self, "_last_badge", None):
+            return False
+        self._last_badge = n
+        return self._enqueue({"action": "badge", "count": n})
 
     @staticmethod
     def _with_anchor(payload: dict, anchor: Optional[tuple]) -> dict:
