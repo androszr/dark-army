@@ -175,7 +175,8 @@ def test_the_counts_speak_in_sentences_not_bare_digits():
     count line carries one label saying what the number is."""
     views = _read(VIEWS)
     # The small tile and the medium tile's hero (UI audit B3) both say it.
-    assert views.count('accessibilityLabel("\\(summary.needsYou) need you")') == 2
+    # With nobody waiting the hero counts the workers (`heroLine`).
+    assert views.count("accessibilityLabel(summary.heroLine)") == 2
     assert 'accessibilityLabel("\\(summary.working) working")' in views
     # The medium hero's waiter speaks as one element.
     assert ".accessibilityElement(children: .ignore)" in views
@@ -345,7 +346,7 @@ def test_the_prompt_count_redacts_on_the_lock_screen():
     views = _read(VIEWS)
     assert "sensitive: Bool = false" in views
     hero = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
-    count = hero.split('Text("\\(summary.needsYou) need you")')[1].split(".accessibilityLabel")[0]
+    count = hero.split("Text(summary.heroLine)")[1].split(".accessibilityLabel")[0]
     assert ".privacySensitive()" in count
     assert views.count(".privacySensitive()") >= 5
 
