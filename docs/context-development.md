@@ -72,7 +72,7 @@ changes. The unconditional syntax floor is
 `xcrun swiftc -parse` over all `ios/` Swift sources (~4s).
 
 Phone `xcodebuild test` needs `-skipPackagePluginValidation` and a
-`-derivedDataPath` under the run's scratch.
+`-derivedDataPath` under the run's scratch `build/` folder.
 
 **The phone does not clip prose** — no `.lineLimit(` on a line that wraps, and
 a `.navigationTitle` is always a literal. Pinned by
