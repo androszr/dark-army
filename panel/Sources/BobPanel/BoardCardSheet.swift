@@ -235,10 +235,12 @@ struct BoardCardSheet: View {
         // The type name is a leftover: this view lives in its own ordinary
         // window now (`CardWindow.swift`), not in a panel-attached sheet. A
         // rename would touch every call site and test for zero behaviour, so
-        // this note stands in for one. The fixed frame became a floor with
-        // the move — a window the user can resize must be honest about it.
-        .frame(minWidth: CardWindowMetrics.minWidth,
-               minHeight: CardWindowMetrics.minHeight)
+        // this note stands in for one. The floor is the window's own
+        // `contentMinSize` (`CardWindow.swift`), never a frame here: that
+        // floor is capped to the screen at a large panel scale, and a
+        // 620pt view minimum inside a shorter window overflowed it and
+        // clipped the header's verb and the footer's buttons at both ends.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .preferredColorScheme(.dark)
         // Keyed on the path, not the card: an attach landing while this sheet
