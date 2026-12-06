@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import unquote, parse_qs
 
+from . import cpu_watch
 from . import (access_log, agent_report, attachments, bearings, board,
                board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, conversation, daemon_board,
@@ -1116,6 +1117,7 @@ class ApiServer:
         Trailing-edge: the request is never dropped on the floor, only deferred,
         so the newest state always arrives — at most `BROADCAST_MIN_INTERVAL`
         late."""
+        cpu_watch.count("sse.broadcast_asked")
         listener = self.on_picture
         if listener is not None:
             try:
@@ -1156,12 +1158,20 @@ class ApiServer:
         self._flush_handle = None
         if not self._clients:
             return
+        started = time.perf_counter()
+        try:
+            self._flush_frame()
+        finally:
+            cpu_watch.record_time("sse.flush", time.perf_counter() - started)
+
+    def _flush_frame(self) -> None:
         # One picture per frame: `state()` once, one `_news` walk, one
         # clock-stripped string per top-level key, and every payload variant
         # assembled from those strings on demand (`_Frame`). The review-only
         # board is derived from this same picture, never a second `state()`,
         # so both variants of one frame share its `generated_at`.
-        frame = _Frame(self.state(), self._held_sections)
+        with cpu_watch.timed("sse.state_build"):
+            frame = _Frame(self.state(), self._held_sections)
         now = time.monotonic()
         # Nothing moved but the clocks, and the panel had that a moment ago.
         # Deferred to the quiet floor rather than sent at once — which turns
@@ -1184,6 +1194,8 @@ class ApiServer:
             return
         self._last_news = frame.news
         self._last_sent = now
+        cpu_watch.count("sse.frame_sent_clock_only" if clock_only
+                        else "sse.frame_sent")
         clients = list(self._clients.items())
         if clock_only:
             # Past the quiet floor a clock-only frame goes to **full** clients
@@ -1816,7 +1828,12 @@ class ApiServer:
                 status, ctype, body = await self._answer_questions(*answers)
                 await self._respond(writer, status, ctype, body)
                 return
+            route_started = time.perf_counter()
             status, ctype, body = self._route(request)
+            cpu_watch.record_time(
+                "api " + request.method + " "
+                + cpu_watch.route_key(request.path),
+                time.perf_counter() - route_started)
             await self._respond(writer, status, ctype, body)
         except (asyncio.IncompleteReadError, ConnectionResetError, BrokenPipeError):
             pass

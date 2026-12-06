@@ -240,6 +240,10 @@ ACCESS_LOG_NAME = "access-log.jsonl"
 # the phone leg — session ids, kinds, counts and clock readings, never a word
 # of a question, a summary or a banner. Same one-name rule as the diary.
 BUZZ_LEDGER_NAME = "buzz-ledger.jsonl"
+# The CPU ledger (cpu_watch.py): one line a minute of where the host's and
+# the machine's CPU went — thread names, program names, session titles, never
+# an argument or a path. Same one-name rule as the diary.
+CPU_WATCH_NAME = "cpu-watch.jsonl"
 
 
 #: Files here that hold more than the fact that Dark Army is installed, and so are
@@ -317,6 +321,8 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # And the buzz ledger: which session was buzzed about, when
                   # and why — session ids, kinds, counts and clocks, no words.
                   BUZZ_LEDGER_NAME,
+                  # And the CPU ledger: session titles and program names.
+                  CPU_WATCH_NAME,
                   "pty.pid",
                   # The hook door: bound 0600 already, narrowed again here
                   # in case a bind ever raced a looser umask.
@@ -331,6 +337,10 @@ ACCESS_LOG_PATH = STATE_DIR / ACCESS_LOG_NAME
 #: The buzz ledger (`buzz_ledger.py`): one JSON line per alert handed to the
 #: phone leg, ≤ 2000 lines, ≤ 30 days.
 BUZZ_LEDGER_PATH = STATE_DIR / BUZZ_LEDGER_NAME
+#: The CPU ledger (`cpu_watch.py`): one JSON line per minute, ≤ 1440 lines.
+CPU_WATCH_PATH = STATE_DIR / CPU_WATCH_NAME
+#: Present = the CPU watch pauses (checked once a window).
+CPU_WATCH_OFF_PATH = STATE_DIR / "cpu-watch.off"
 
 
 #: When the narrowing below last ran, and how often it may run again. Not a
