@@ -1163,6 +1163,13 @@ struct BoardCardSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(RunHealthLine.spoken(health))
             }
+            // Which Claude account ran it, verbatim; absent on a Main run.
+            if !live.accountLine.isEmpty {
+                Text(live.accountLine)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

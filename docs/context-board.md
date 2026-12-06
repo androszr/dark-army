@@ -384,9 +384,9 @@ real columns and to what the prompt builders send.
   `check_same_thread=False` behind a `threading.Lock`, WAL capped at
   `WAL_SIZE_LIMIT_BYTES` (8 MiB, `journal_size_limit`, so the coalesce
   `VACUUM` leaves no 177 MB `-wal` behind), `busy_timeout=5000`, an idempotent `_SCHEMA`, `_ADDED_COLUMNS` and a
-  forward-only `SCHEMA_VERSION` (34; the retired `initiatives` columns
+  forward-only `SCHEMA_VERSION` (36; the retired `initiatives` columns
   are emptied, never dropped — **there is no folder concept on the board
-  now**; v33: `docs/action-journal.md`; v34: `docs/steering-queue.md`). Four columns:
+  now**; v33: `docs/action-journal.md`; v34: `docs/steering-queue.md`; v36: `run_account`, `docs/launch-accounts.md`). Four columns:
   `prep` / `backlog` / `in_progress` / `done` (the SQL column is
   `column_name`). **Forward compatibility is the standing rule**: reads are
   `SELECT *` into a dict that ignores unknown keys, writes never drop a
@@ -754,6 +754,13 @@ real columns and to what the prompt builders send.
   6. **Bounded and enforced, not computed**: `MAX_CONCURRENT_DISPATCH` (2)
      machine-wide, at most one per project, `DISPATCH_COOLDOWN` (10s) per
      card. `dispatch_card` holds `_dispatch_lock` across the whole method.
+
+  **Which Claude account a launch uses** is chosen at the launch, on the
+  loop, by `_account_wrap` at every Claude seam: an argv lead
+  `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>` (`dispatch.account_argv`), off
+  by default and byte-equal when off; Mission Control and the `claude -p`
+  helpers stay on Main. The card records `run_account`
+  (`docs/launch-accounts.md`).
 
   Above the guard sits the **plan gate** (`daemon._plan_gate_refusal`,
   applied in `update_card`, `reorder_card` and `dispatch_card`, each taking

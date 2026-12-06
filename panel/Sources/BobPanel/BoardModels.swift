@@ -853,6 +853,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// from an older daemon and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// "Ran on account <label>" on a card whose run Dark Army opened on
+    /// another Claude account (`docs/launch-accounts.md`) — the daemon's
+    /// words, drawn verbatim; `""` on a Main run and from an older daemon.
+    var accountLine = ""
     var isGoal: Bool { kind == "goal" }
 
     /// `blockedBy` as a list of ids, the store's own split.
@@ -1064,6 +1068,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case accountLine = "account_line"
     }
 
     init(from decoder: Decoder) throws {
@@ -1215,6 +1220,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        accountLine = c.value(.accountLine, "")
     }
 
     init() {}

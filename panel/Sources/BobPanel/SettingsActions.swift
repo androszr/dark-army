@@ -25,6 +25,8 @@ final class SettingsWindowState: ObservableObject {
     @Published var killArmed = false
     /// Copy desk key's arming slot — its own, `killArmed`'s reason.
     @Published var deskTokenArmed = false
+    /// The account whose Remove is armed — its own slot, `killArmed`'s reason.
+    @Published var removeAccountArmed: String?
     @Published var designSystemOpen = false
     /// Foldable headings (`SettingsSearch.foldable`) a person has opened.
     /// Closed by default and not persisted: the window is reused for the
@@ -173,6 +175,7 @@ final class SettingsActions {
             stopSyncArmed: state.stopSyncArmed,
             killArmed: state.killArmed,
             deskTokenArmed: state.deskTokenArmed,
+            removeAccountArmed: state.removeAccountArmed,
             agentModels: client.context.settings.agentModels,
             security: client.snapshot.security)
     }
@@ -207,6 +210,7 @@ final class SettingsActions {
         switch action {
         case .killSwitch:
             state.deskTokenArmed = false
+            state.removeAccountArmed = nil
             state.unenrolArmed = nil
             state.unpairArmed = nil
             state.awayOffArmed = nil
@@ -396,6 +400,28 @@ final class SettingsActions {
             onAccessLog?()
         case .designSystem:
             state.designSystemOpen = true
+        case .addAccount:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.removeAccountArmed = nil
+            if let request = Self.accountRequest() {
+                Panel.send(action: "add_launch_account", value: request)
+            }
+        case .removeAccount(let id):
+            state.killArmed = false
+            state.deskTokenArmed = false
+            if state.removeAccountArmed == id {
+                state.removeAccountArmed = nil
+                Panel.send(action: "remove_launch_account", value: id)
+            } else {
+                state.removeAccountArmed = id
+            }
+        case .repairAccount(let id):
+            state.removeAccountArmed = nil
+            Panel.send(action: "repair_launch_account", value: id)
+        case .accountLogin(let id):
+            state.removeAccountArmed = nil
+            Panel.send(action: "open_account_login", value: id)
         case .copyDeskToken:
             state.killArmed = false
             state.packArmed = nil
@@ -411,6 +437,65 @@ final class SettingsActions {
                 state.deskTokenArmed = true
             }
         }
+    }
+
+    // MARK: - Another Claude account
+
+    /// What the confirmation says before anything is written.
+    static let accountConfirmation =
+        "Dark Army will make a new folder for it in your home folder — or use "
+        + "the one you chose — and write its live updates, status line and "
+        + "session channel into that folder's settings, keeping a copy of "
+        + "anything already there. Then a Terminal window opens for you to "
+        + "sign in. Dark Army never sees your sign-in."
+
+    /// The add dialog: a name and where the folder comes from, the folder
+    /// chooser when it is one the person has, then the confirmation. Nil on
+    /// any cancel — nothing is sent. `{label}` or `{label, folder}`.
+    static func accountRequest() -> [String: String]? {
+        let alert = NSAlert()
+        alert.messageText = "Add a Claude account"
+        alert.informativeText = "A short name for it, such as Work. Dark Army "
+            + "keeps a separate folder for each account; you sign in there yourself."
+        let stack = NSStackView(frame: NSRect(x: 0, y: 0, width: 340, height: 56))
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        field.placeholderString = "Work"
+        let where_ = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 24),
+                                   pullsDown: false)
+        where_.addItems(withTitles: ["Make a new folder for it",
+                                     "Use a folder I already have…"])
+        stack.addArrangedSubview(field)
+        stack.addArrangedSubview(where_)
+        field.widthAnchor.constraint(equalToConstant: 340).isActive = true
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let label = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else { return nil }
+        var request = ["label": label]
+        if where_.indexOfSelectedItem == 1 {
+            let picker = NSOpenPanel()
+            picker.canChooseFiles = false
+            picker.canChooseDirectories = true
+            picker.allowsMultipleSelection = false
+            picker.showsHiddenFiles = true
+            picker.prompt = "Use"
+            picker.message = "Choose the folder this Claude account keeps its settings in."
+            guard picker.runModal() == .OK, let url = picker.url else { return nil }
+            request["folder"] = url.path
+        }
+        let confirm = NSAlert()
+        confirm.messageText = "Set up \(label)?"
+        confirm.informativeText = accountConfirmation
+        confirm.addButton(withTitle: "Set up")
+        confirm.addButton(withTitle: "Cancel")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return nil }
+        return request
     }
 
     // MARK: - Other windows

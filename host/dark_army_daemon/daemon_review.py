@@ -326,6 +326,9 @@ class ReviewVerbsMixin:
                 str(tool), executable, text,
                 self._agent_model_for(canonical, str(tool), "main"),
                 self._agent_effort_for(canonical, str(tool), "main"))
+            # Which Claude account the review runs on; Codex and Grok come
+            # back untouched (`docs/launch-accounts.md`).
+            argv, _account = await self._account_wrap(str(tool), argv)
             spawned, spawn_detail, pid = await dispatch.spawn_local(
                 canonical, argv, review_run.pty_name(run_id),
                 stamp=origin.stamp("review", run_id))

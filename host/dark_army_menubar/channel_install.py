@@ -117,13 +117,23 @@ def launch_command() -> str:
     return f"claude --dangerously-load-development-channels server:{SERVER_NAME}"
 
 
-def _claude(*args: str) -> tuple[bool, str]:
+def _claude(*args: str, config_dir: str = "") -> tuple[bool, str]:
+    """Run the Claude CLI, bounded. With `config_dir`, the CLI runs with
+    `CLAUDE_CONFIG_DIR=<config_dir>` added to a copy of this process's
+    environment, so it reads and writes **that** account folder's own
+    `.claude.json` itself (`docs/launch-accounts.md`); without it, the call
+    is exactly the one it always was."""
     binary = find_claude_binary()
     if not binary:
         return False, NOT_INSTALLED_REFUSAL.format(tool="claude")
+    extra = {}
+    if config_dir:
+        env = dict(os.environ)
+        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+        extra["env"] = env
     try:
         proc = subprocess.run([binary, *args], capture_output=True, text=True,
-                              timeout=CLI_TIMEOUT_SECONDS)
+                              timeout=CLI_TIMEOUT_SECONDS, **extra)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)
     if proc.returncode != 0:
@@ -131,7 +141,7 @@ def _claude(*args: str) -> tuple[bool, str]:
     return True, (proc.stdout or "").strip()
 
 
-def _remove_claude(name: str) -> bool:
+def _remove_claude(name: str, config_dir: str = "") -> bool:
     """Remove one Claude Code registration; True when the name is now absent.
 
     Three outcomes. The CLI succeeded: True. The CLI said the name was never
@@ -142,7 +152,8 @@ def _remove_claude(name: str) -> bool:
     removed anything, and an unverified removal followed by an add is exactly
     the two-tool-lists shape the remove-first order exists to prevent.
     """
-    ok, detail = _claude("mcp", "remove", "-s", "user", name)
+    ok, detail = _claude("mcp", "remove", "-s", "user", name,
+                         **({"config_dir": config_dir} if config_dir else {}))
     if ok:
         return True
     if "no mcp server named" in detail.lower():
@@ -445,3 +456,86 @@ def _listed(name: str, listing: str) -> bool:
     """
     return any(line.strip().startswith(f"{name}:")
                for line in str(listing or "").splitlines())
+
+
+# ── another Claude account's folder (docs/launch-accounts.md) ───────────
+
+
+def _accounts_marker_path() -> Path:
+    """The per-folder record of the channel's registration in each second
+    account's folder. Follows STATE_DIR, as `_marker_path` does."""
+    from dark_army_daemon.paths import CHANNEL_ACCOUNTS_MARKER
+    return STATE_DIR / CHANNEL_ACCOUNTS_MARKER.name
+
+
+def _accounts_marker() -> dict:
+    try:
+        data = json.loads(_accounts_marker_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _record_accounts_marker(data: dict) -> None:
+    try:
+        from dark_army_daemon.paths import atomic_write_json
+        atomic_write_json(_accounts_marker_path(), data, indent=2)
+    except OSError:
+        logger.debug("Could not record the account channel install",
+                     exc_info=True)
+
+
+def install_in(config_dir: str, force: bool = False) -> tuple:
+    """Register the channel in another Claude account's folder.
+    `(ok, words)`.
+
+    `install`'s Claude half and its order exactly — every name removed
+    (legacy first) before any is added, a failed remove stopping before any
+    add — with `claude mcp … -s user` run under `CLAUDE_CONFIG_DIR=<folder>`,
+    so the CLI writes that folder's `.claude.json` and Dark Army never edits
+    it. No Codex half. Skipped when this folder's recorded signature still
+    matches, unless `force` (the set-up press)."""
+    folder = str(config_dir or "")
+    if not folder:
+        return False, "no folder"
+    try:
+        text = source_path().read_text(encoding="utf-8")
+    except OSError:
+        return False, "the session channel's source is unreadable"
+    signature = _install_signature(text)
+    marker = _accounts_marker()
+    if not force and marker.get(folder) == signature and CHANNEL_SCRIPT.exists():
+        return True, ""
+    if not CHANNEL_SCRIPT.exists() and not _write_script(text):
+        return False, "the session channel could not be written"
+    for name in reversed(SERVER_NAMES):
+        if not _remove_claude(name, config_dir=folder):
+            return False, "the session channel could not be refreshed there"
+    for name in SERVER_NAMES:
+        ok, detail = _claude("mcp", "add", "-s", "user", name, "--",
+                             *_claude_command(name), config_dir=folder)
+        if not ok:
+            logger.error("Could not register the channel in %s as %s: %s",
+                         folder, name, detail)
+            return False, "the session channel could not be registered there"
+    marker = dict(marker)
+    marker[folder] = signature
+    _record_accounts_marker(marker)
+    logger.info("Channel registered in %s", folder)
+    return True, ""
+
+
+def uninstall_in(config_dir: str) -> bool:
+    """Take both registrations back out of an account folder and forget its
+    marker. The script itself stays: the main account still uses it."""
+    folder = str(config_dir or "")
+    if not folder:
+        return False
+    ok = all([_remove_claude(name, config_dir=folder)
+              for name in reversed(SERVER_NAMES)])
+    marker = _accounts_marker()
+    if folder in marker:
+        marker = dict(marker)
+        marker.pop(folder, None)
+        _record_accounts_marker(marker)
+    return ok

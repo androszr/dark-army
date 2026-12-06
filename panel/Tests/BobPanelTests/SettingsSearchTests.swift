@@ -326,4 +326,19 @@ final class SettingsSearchTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - Accounts (docs/launch-accounts.md)
+
+    func testAccountsAreFindableByAccountSubscriptionAndSignIn() {
+        var s = DaemonClient.Settings()
+        s.launchAccounts = [DaemonClient.LaunchAccount(
+            id: "a1b2c3d4", label: "Work", configDir: "/x", status: "current",
+            statusWords: "set up", seen: true, ready: true)]
+        let grouped = groups(rows(settings: s))
+        for query in ["account", "subscription", "sign in", "sessions start on"] {
+            let found = SettingsSearch.filter(grouped, query: query)
+            XCTAssertTrue(found.contains { $0.id == "submenu:accounts" },
+                          "\(query) does not find Accounts")
+        }
+    }
 }

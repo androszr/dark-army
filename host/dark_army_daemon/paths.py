@@ -183,6 +183,13 @@ ENROLLMENT_PATH = STATE_DIR / "enrollment.json"
 # Which projects the user pressed Install agent pack for (pack_ledger.py).
 # Names every chosen project path, so 0600 with enrollment.json.
 AGENT_PACK_PATH = STATE_DIR / "agent-pack.json"
+# Which Claude account each extra config folder last reported, and whether a
+# session from it has ever reported at all (launch_accounts.py). Account ids
+# and percentages, so the 0600 ring.
+ACCOUNT_READINGS_PATH = STATE_DIR / "account-readings.json"
+# The per-folder signature of the session channel's registration in a second
+# account's folder (channel_install.install_in): folder paths, so the same ring.
+CHANNEL_ACCOUNTS_MARKER = STATE_DIR / "channel-install-accounts.json"
 # The folders an agent may search (search_scope.py): Dark Army's own checkout,
 # this state folder and every enrolled project, rewritten on every ledger write
 # and once at launch, read by the notify script by exact path. Roots only,
@@ -290,6 +297,10 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   "preferences.json",
                   "enrollment.json",
                   AGENT_PACK_PATH.name,
+                  # The second accounts' readings and channel marker
+                  # (launch_accounts.py, channel_install.py).
+                  ACCOUNT_READINGS_PATH.name,
+                  CHANNEL_ACCOUNTS_MARKER.name,
                   SEARCH_SCOPE_PATH.name,
                   "devices.json",
                   "relay.json",

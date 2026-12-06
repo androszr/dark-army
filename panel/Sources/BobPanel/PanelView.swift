@@ -3020,29 +3020,43 @@ struct PanelView: View {
     /// that reported one. Claude first, then Grok — alphabetical is stable, and
     /// a chip that jumps sides when a Grok session starts is a chip that has to
     /// be re-read every time.
+    ///
+    /// Keyed by provider and, within Claude, by account
+    /// (`docs/launch-accounts.md`): Main's chip is the bare one, another
+    /// account's reads "Claude · <label>".
     private var budgets: [BudgetChip] {
-        var worst: [String: Double] = [:]
-        var cycle: [String: String] = [:]
+        struct Key: Hashable, Comparable {
+            var provider: String
+            var account: String
+            static func < (a: Key, b: Key) -> Bool {
+                (a.provider, a.account) < (b.provider, b.account)
+            }
+        }
+        var worst: [Key: Double] = [:]
+        var cycle: [Key: String] = [:]
         for agent in snapshot.agents.running {
             let provider = agent.provider.isEmpty ? "claude" : agent.provider
+            let key = Key(provider: provider,
+                          account: provider == "claude" ? agent.account : "")
             // The cycle is taken from whichever row carries one, not from the
             // row that happens to hold the worst reading: the same account's
             // sessions report the same window, and only some of them name it.
-            if cycle[provider] == nil,
+            if cycle[key] == nil,
                let named = agent.metrics.budgetCycle, !named.isEmpty {
-                cycle[provider] = named
+                cycle[key] = named
             }
             guard let pct = agent.metrics.fiveHourPct else { continue }
-            worst[provider] = max(worst[provider] ?? pct, pct)
+            worst[key] = max(worst[key] ?? pct, pct)
         }
-        return worst.keys.sorted().map { provider in
-            let pct = worst[provider] ?? 0
-            let window = provider == "claude" ? "5h" : (cycle[provider] ?? "")
+        return worst.keys.sorted().map { key in
+            let pct = worst[key] ?? 0
+            let window = key.provider == "claude" ? "5h" : (cycle[key] ?? "")
+            let figure = window.isEmpty ? "\(Int(pct))%" : "\(window) \(Int(pct))%"
             return BudgetChip(
-                provider: provider,
-                label: window.isEmpty ? "\(Int(pct))%"
-                                      : "\(window) \(Int(pct))%",
-                tint: pct >= 90 ? Theme.danger : pct >= 75 ? Theme.attention : Theme.muted)
+                provider: key.provider,
+                label: key.account.isEmpty ? figure : "Claude · \(key.account) \(figure)",
+                tint: pct >= 90 ? Theme.danger : pct >= 75 ? Theme.attention : Theme.muted,
+                account: key.account)
         }
     }
 
