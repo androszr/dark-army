@@ -4672,6 +4672,7 @@ class BoardVerbsMixin:
         # written to the card here: a preparing card is not `dispatching`.
         cwd = str(card.get("root") or "")
         head = batch[0] if batch else card
+        resume = ""
         wants = await loop.run_in_executor(None, self._wants_worktree, cwd)
         if wants:
             if str(head.get("id") or "") in (
@@ -4680,6 +4681,10 @@ class BoardVerbsMixin:
             reuse = await self._reusable_worktree(head)
             if reuse:
                 cwd = reuse
+                # A card moved back and started again reopens a folder that
+                # may hold the earlier run's work; the new session is told
+                # so, or it would build the plan again from the top.
+                resume = await self._resume_note(head, reuse)
                 # A second Start refreshes the carried pack files; the
                 # result is only logged (never a refusal).
                 note = await loop.run_in_executor(
@@ -4744,6 +4749,7 @@ class BoardVerbsMixin:
                 None, os.path.isfile,
                 os.path.join(str(card.get("root") or ""), brief))
             prompt += dispatch.area_block(card, brief_present)
+        prompt += resume
 
         # The card's own model wins; a card left at Default takes the
         # main-session model chosen for this assistant in this project
@@ -10958,6 +10964,34 @@ class BoardVerbsMixin:
             return ""
         await self._restore_detached_folder(head, path)
         return path
+
+    async def _resume_note(self, head: dict, path: str) -> str:
+        """`dispatch.resume_block` for a reused card folder: the commits its
+        branch has that the trunk lacks and the paths `git status` lists.
+        Never raises and never refuses; anything unreadable counts as none,
+        so the worst case is today's prompt."""
+        try:
+            # Every read runs in the card's own folder (branches are shared
+            # with the main checkout), so the main checkout sees only the
+            # pack carry's own `status` reads.
+            loop = asyncio.get_running_loop()
+            trunk = await loop.run_in_executor(
+                None, self._merge_trunk_sync, path)
+            commits = 0
+            if trunk:
+                ok, out, _w = await self._run_git(
+                    merges.argv_ahead_behind(path, trunk, "HEAD"), path)
+                if ok:
+                    _behind, commits = merges.parse_ahead_behind(out)
+            ok, out, _w = await self._run_git(merges.argv_status(path), path)
+            changed = len(worktrees.parse_status_z(out)) if ok else 0
+            return dispatch.resume_block(
+                branch=str((head or {}).get("worktree_branch") or ""),
+                commits=commits, changed=changed)
+        except Exception:  # noqa: BLE001 - a note, never a refusal
+            logger.info("card %s: reading the earlier run's work failed",
+                        str((head or {}).get("id") or "")[:8], exc_info=True)
+            return ""
 
     async def _folder_on_branch(self, path: str, branch: str) -> bool:
         """Whether the folder's `HEAD` is on `branch` (by name). False when

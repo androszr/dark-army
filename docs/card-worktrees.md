@@ -42,7 +42,11 @@ after every gate has passed and the executable is resolved:
 
 1. **Reuses** the worktree recorded on the head card when it is still under
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
-   a reset or a second Start keeps the folder and the branch.
+   a reset or a second Start keeps the folder and the branch. When the
+   reused folder holds earlier work — commits the trunk lacks, or anything
+   `git status` lists — the Start prompt ends with `dispatch.resume_block`,
+   telling the session to read that work and continue it, never redo or
+   discard it (`_resume_note`; a fresh folder adds nothing).
 2. Otherwise, if the head is already being prepared, refuses in
    `dispatch.WORKTREE_PREPARING_REFUSAL`'s words. That constant is
    **transient**: a queued replay holds rather than being dequeued.
