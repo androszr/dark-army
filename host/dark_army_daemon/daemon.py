@@ -69,6 +69,7 @@ from . import live_activity
 from . import mission
 from . import origin
 from . import power_source
+from . import machine_vitals
 from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
@@ -9434,6 +9435,40 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         executor rebinds, `{"available": False}` before the first read."""
         return dict(self.__dict__.get("_power") or power_source.unavailable())
 
+    def _vitals_refresh(self) -> dict:
+        """CPU, memory and the internet round trip, re-read at most once
+        per `machine_vitals.VITALS_INTERVAL`. Executor-only:
+        `machine_vitals.read()` spawns `ping`.
+
+        `_power_source_snapshot`'s shape: the memo is rebound, never
+        mutated; both clocks age it; a raising read keeps the last one."""
+        cache = self.__dict__.setdefault("_vitals",
+                                         machine_vitals.unavailable())
+        at = self.__dict__.setdefault("_vitals_at", None)
+        wall_at = self.__dict__.setdefault("_vitals_wall", None)
+        now = time.monotonic()
+        wall = time.time()
+        interval = machine_vitals.VITALS_INTERVAL
+        if (at is not None and wall_at is not None
+                and now - at < interval and 0 <= wall - wall_at < interval):
+            return cache
+        try:
+            reading = machine_vitals.read(first=at is None)
+        except Exception:
+            logger.debug("vitals read failed", exc_info=True)
+            return cache
+        self._vitals = dict(reading)
+        self._vitals_at = now
+        self._vitals_wall = wall
+        return self._vitals
+
+    def vitals_snapshot(self) -> dict:
+        """The `vitals` section of `/api/state`: `cpu_pct`, `ram_pct`,
+        `ping_ms`, `online`. On the loop; a copy of the executor's memo,
+        `{"available": False}` before the first read."""
+        return dict(self.__dict__.get("_vitals")
+                    or machine_vitals.unavailable())
+
     def _registry_cached(self) -> dict:
         """`session_registry.read_registry()`, reused for up to
         `FULL_PUSH_INTERVAL_SECONDS`. Executor only (`_enrich_agent_stubs`);
@@ -10261,6 +10296,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # here so the one executor hop per push refreshes it.
         self._power_source_snapshot()
         self._decide_battery_buzz()
+        # CPU, memory and the internet round trip, on the same hop and
+        # the same side-effect shape (`vitals_snapshot`).
+        self._vitals_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:

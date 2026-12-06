@@ -52,6 +52,10 @@ struct Snapshot: Decodable {
     /// The host Mac's battery for the Fleet tab. Older Macs send none,
     /// which decodes `available == false` and Fleet draws nothing.
     var power = PowerSection()
+    /// The host Mac's CPU, memory and internet round trip for the Fleet
+    /// tab. Older Macs send none, which decodes `available == false` and
+    /// Fleet draws nothing.
+    var vitals = VitalsSection()
     /// Rebuild & restart: whether this Mac can rebuild, what the button says,
     /// whether one is running and how the last one ended. Older Macs send
     /// none, which decodes `available == false` and the Menu tile stays dim.
@@ -68,7 +72,7 @@ struct Snapshot: Decodable {
         case generatedAt = "generated_at"
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
-        case enrollment, inbox, security, mission, power, rebuild, review
+        case enrollment, inbox, security, mission, power, vitals, rebuild, review
         case stateDigest = "state_digest"
     }
 
@@ -89,6 +93,7 @@ struct Snapshot: Decodable {
         security = c.value(.security, SecuritySection())
         mission = c.value(.mission, MissionSection())
         power = c.value(.power, PowerSection())
+        vitals = c.value(.vitals, VitalsSection())
         rebuild = c.value(.rebuild, RebuildSection())
         review = c.value(.review, ReviewSection())
         stateDigest = c.value(.stateDigest, "")
@@ -104,7 +109,7 @@ struct Snapshot: Decodable {
     /// sections and are never carried.
     enum Section: String, CaseIterable {
         case counts, notifications, agents, collaboration, permissions, board
-        case enrollment, devices, inbox, security, mission, power, rebuild, review
+        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -128,6 +133,7 @@ struct Snapshot: Decodable {
         case .security: security = held.security
         case .mission: mission = held.mission
         case .power: power = held.power
+        case .vitals: vitals = held.vitals
         case .rebuild: rebuild = held.rebuild
         case .review: review = held.review
         }
@@ -440,6 +446,45 @@ struct ReviewLedgerLine: Decodable, Equatable, Identifiable {
 struct ReviewLossy<T: Decodable>: Decodable {
     let value: T?
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+/// The `vitals` section of the state (`BobDaemon.vitals_snapshot`,
+/// `machine_vitals.py`): the host Mac's CPU (rounded to 5%), memory (whole
+/// percent) and internet round trip (rounded to 5 ms). A nil figure is
+/// unmeasured; `online == false` means the echo went unanswered. Absent
+/// decodes `available == false` and Fleet draws nothing. `MacVitals.line`
+/// (`FleetView.swift`) owns the words.
+struct VitalsSection: Decodable, Equatable {
+    var available = false
+    var cpuPct: Int? = nil
+    var ramPct: Int? = nil
+    var pingMs: Int? = nil
+    var online = false
+
+    enum CodingKeys: String, CodingKey {
+        case available, online
+        case cpuPct = "cpu_pct"
+        case ramPct = "ram_pct"
+        case pingMs = "ping_ms"
+    }
+
+    init(available: Bool = false, cpuPct: Int? = nil, ramPct: Int? = nil,
+         pingMs: Int? = nil, online: Bool = false) {
+        self.available = available
+        self.cpuPct = cpuPct
+        self.ramPct = ramPct
+        self.pingMs = pingMs
+        self.online = online
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        cpuPct = c.maybe(.cpuPct)
+        ramPct = c.maybe(.ramPct)
+        pingMs = c.maybe(.pingMs)
+        online = c.value(.online, false)
+    }
 }
 
 /// The `power` section of the state (`BobDaemon.power_snapshot`): the host

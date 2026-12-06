@@ -124,17 +124,16 @@ def test_every_nickname_is_on_the_roster(tool, day):
 
 def test_the_strip_counts_are_the_frames_own_buckets(tool, day):
     """The live strip reads `_activity_counts()`; the demo strip reads these,
-    so they must be the frame's buckets and its Prep + Backlog count."""
+    so they must be the frame's buckets. The board's to-do count is no longer
+    on the strip, so it is no longer checked."""
     assert tool.strip_findings(day) == []
     agents = day["frames"]["main"]["agents"]
-    cards = day["frames"]["main"]["board"]["cards"]
     strip = day["strip"]
     assert strip["working"] == len(agents["running"])
     assert strip["attention"] == len(agents["waiting"])
     assert strip["idle"] == len(agents["sleeping"])
-    assert strip["todo"] == sum(c["column_name"] in ("prep", "backlog") for c in cards)
     bad = copy.deepcopy(day)
-    bad["strip"]["todo"] = 4
+    bad["strip"]["working"] = strip["working"] + 4
     assert tool.strip_findings(bad)
 
 
