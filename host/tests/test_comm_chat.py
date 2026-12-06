@@ -116,6 +116,7 @@ out["roles"] = bubbles.map { "\($0.role)" }
 out["ids"] = bubbles.map { $0.id }
 out["texts"] = bubbles.map { $0.text }
 out["tools"] = bubbles.map { $0.tools }
+out["chatRoles"] = CommChat.chatBubbles(turns).map { "\($0.role)" }
 out["lines"] = [CommChat.stepsLine(["Read"]),
                 CommChat.stepsLine(["Bash", "Grep", "Bash"]),
                 CommChat.stepsLine(["A", "B", "C", "D", "E"])]
@@ -221,6 +222,17 @@ def test_turns_become_bubbles(ran):
     assert ran["texts"][0] == "what is up"
     assert ran["tools"][1] == ["Bash", "Grep", "Bash"]
     assert ran["tools"][4] == ["Read"]
+
+
+def test_the_chat_draws_words_alone(ran):
+    # The pills of tool steps are left out of the chat; the terminal has them.
+    assert ran["chatRoles"] == ["person", "agent", "note"]
+    for name, view in (("panel", PANEL / "MissionChatPane.swift"),
+                       ("phone", PHONE / "CommChatView.swift")):
+        text = view.read_text()
+        assert "CommChat.chatBubbles(" in text, name
+        assert "CommChat.bubbles(" not in text, name
+        assert "stepsView" not in text, name
 
 
 def test_a_run_reads_as_one_line(ran):
