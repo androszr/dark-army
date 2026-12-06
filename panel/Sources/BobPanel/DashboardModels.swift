@@ -391,8 +391,90 @@ enum DashboardRules {
     }
 
     /// The working tile's line: "1 helper · 2 idle", "3 helpers · 0 idle".
-    static func workingLine(helpers: Int, idle: Int) -> String {
-        (helpers == 1 ? "1 helper" : "\(helpers) helpers") + " · \(idle) idle"
+    /// `helpers` nil drops that half ("2 idle"): the helper count has no
+    /// project on the wire, so a narrowed dashboard cannot say it.
+    static func workingLine(helpers: Int?, idle: Int) -> String {
+        guard let helpers else { return "\(idle) idle" }
+        return (helpers == 1 ? "1 helper" : "\(helpers) helpers") + " · \(idle) idle"
+    }
+
+    // MARK: - the project rail's scope
+
+    /// Whether a thing of `project` is shown under the rail's choice: the
+    /// same sentence as `BoardState.showsProject` and
+    /// `ProjectRailRules.terminalsInScope` — nothing chosen shows everything,
+    /// so a nameless row is in scope only under All.
+    static func inScope(_ project: String, selected: Set<String>) -> Bool {
+        selected.isEmpty || selected.contains(project)
+    }
+
+    /// Needs you under the rail's choice, order kept.
+    static func scoped(_ items: [InboxItem], selected: Set<String>) -> [InboxItem] {
+        items.filter { inScope($0.project, selected: selected) }
+    }
+
+    /// The live fleet under the rail's choice, on the row's agent's project,
+    /// order kept.
+    static func scoped(_ rows: [SectionRow], selected: Set<String>) -> [SectionRow] {
+        rows.filter { inScope($0.agent.project, selected: selected) }
+    }
+
+    /// The board's cards under the rail's choice, order kept.
+    static func scoped(_ cards: [BoardCard], selected: Set<String>) -> [BoardCard] {
+        cards.filter { inScope($0.project, selected: selected) }
+    }
+
+    /// The pipeline's counts under a scope: counted from the cards the panel
+    /// holds, by the daemon's own column (`columnCounts`). `counts` and
+    /// `open_counts` have no project dimension, so they are never summed.
+    static func scopedCounts(cards: [BoardCard], selected: Set<String>) -> [String: Int] {
+        columnCounts(scoped(cards, selected: selected).map(\.column))
+    }
+
+    /// What the rail's choice is called: "All projects" when nothing (or
+    /// every listed name) is chosen, the one name, else "N projects" —
+    /// counting the chosen names, not the listed ones, so a stale tick is
+    /// still counted.
+    static func scopeLabel(selected: Set<String>, allNames: [String]) -> String {
+        if projectFilterShowsAll(selected: selected, allNames: allNames) { return "All projects" }
+        if selected.count == 1, let only = selected.first {
+            return projectFilterDisplayName(only)
+        }
+        return "\(selected.count) projects"
+    }
+
+    /// The line under a narrowed Decide now: how many wait outside the
+    /// scope. Nil when none do — nothing waiting is ever hidden silently.
+    static func elsewhere(total: Int, shown: Int) -> String? {
+        let hidden = total - shown
+        guard hidden > 0 else { return nil }
+        return hidden == 1 ? "1 more waiting in another project"
+                           : "\(hidden) more waiting in other projects"
+    }
+
+    /// The headline's stamp: when the picture last changed, "last change
+    /// 14:03:07 · 12s ago", local time in `en_US_POSIX`. Nil when nothing
+    /// is dated. Worded *last change*, never *updated*: a quiet fleet sends
+    /// no frame, so an "updated" clock would lie.
+    static func lastChange(generatedAt: Double, now: Double,
+                           timeZone: TimeZone = .current) -> String? {
+        guard generatedAt > 0 else { return nil }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = timeZone
+        format.dateFormat = "HH:mm:ss"
+        let stamp = format.string(from: Date(timeIntervalSince1970: generatedAt))
+        return "last change \(stamp) · "
+            + FleetAge.text(startedAt: generatedAt, now: now) + " ago"
+    }
+
+    /// How many of a list's rows to draw and how many are left over: the
+    /// first `cap`, or every row once expanded. `more` is what the foot
+    /// line offers to show.
+    static func shown(count: Int, cap: Int, expanded: Bool) -> (rows: Int, more: Int) {
+        let total = max(0, count)
+        if expanded || total <= cap { return (total, 0) }
+        return (max(0, cap), total - max(0, cap))
     }
 
     /// The spend tile: its figure, its line and the five-day bars.

@@ -103,6 +103,128 @@ final class DashboardRulesTests: XCTestCase {
         }
     }
 
+    // MARK: - the project rail's scope (plans/2026-12-06-dashboard-live-control.md)
+
+    private func item(_ title: String, _ project: String) -> InboxItem {
+        InboxItem(wire: .waiting, project: project, title: title, detail: "",
+                  target: .session(title), cardId: "")
+    }
+
+    private func row(_ id: String, _ project: String,
+                     _ category: BobPanel.Category = .running) -> SectionRow {
+        var agent = Agent.stub(sessionId: id)
+        agent.project = project
+        return SectionRow(agent: agent, category: category)
+    }
+
+    private func card(_ id: String, _ project: String, _ column: String) -> BoardCard {
+        var card = BoardCard()
+        card.id = id
+        card.project = project
+        card.column = column
+        return card
+    }
+
+    func testInScopeEmptySelectionAdmitsEverything() {
+        XCTAssertTrue(DashboardRules.inScope("dark-army", selected: []))
+        XCTAssertTrue(DashboardRules.inScope("", selected: []), "a nameless row shows under All")
+    }
+
+    func testInScopeChosenProjectExcludesOthersAndNameless() {
+        let chosen: Set<String> = ["dark-army"]
+        XCTAssertTrue(DashboardRules.inScope("dark-army", selected: chosen))
+        XCTAssertFalse(DashboardRules.inScope("site", selected: chosen))
+        XCTAssertFalse(DashboardRules.inScope("", selected: chosen))
+    }
+
+    func testScopedInboxKeepsOrder() {
+        let items = [item("c", "a"), item("x", "b"), item("a", "a"), item("b", "a")]
+        XCTAssertEqual(DashboardRules.scoped(items, selected: ["a"]).map(\.title), ["c", "a", "b"])
+        XCTAssertEqual(DashboardRules.scoped(items, selected: []).map(\.title), ["c", "x", "a", "b"])
+    }
+
+    func testScopedLiveRowsFilterOnAgentProject() {
+        let rows = [row("s1", "a"), row("s2", "b"), row("s3", ""), row("s4", "a")]
+        XCTAssertEqual(DashboardRules.scoped(rows, selected: ["a"]).map(\.id), ["s1", "s4"])
+        XCTAssertEqual(DashboardRules.scoped(rows, selected: ["b", ""]).map(\.id), ["s2", "s3"])
+        XCTAssertEqual(DashboardRules.scoped(rows, selected: []).count, 4)
+    }
+
+    func testScopedCardsFilterOnCardProject() {
+        let cards = [card("1", "a", "prep"), card("2", "b", "prep"), card("3", "a", "done")]
+        XCTAssertEqual(DashboardRules.scoped(cards, selected: ["a"]).map(\.id), ["1", "3"])
+        XCTAssertEqual(DashboardRules.scoped(cards, selected: ["c"]).map(\.id), [])
+    }
+
+    func testScopedCountsCountFromCardsAndFoldReady() {
+        let cards = [card("1", "a", "ready"), card("2", "a", "backlog"),
+                     card("3", "a", "in_progress"), card("4", "b", "backlog")]
+        XCTAssertEqual(DashboardRules.scopedCounts(cards: cards, selected: ["a"]),
+                       ["backlog": 2, "in_progress": 1])
+    }
+
+    func testStagesUnderScopeCarryNoClosedProjectsLine() {
+        let cards = [card("1", "a", "prep"), card("2", "a", "done"), card("3", "b", "prep")]
+        let stages = DashboardRules.stages(
+            counts: DashboardRules.scopedCounts(cards: cards, selected: ["a"]),
+            openCounts: nil, working: 0)
+        XCTAssertEqual(stages[0].count, 1)
+        XCTAssertEqual(stages[3].count, 1)
+        XCTAssertEqual(stages.compactMap(\.closed), [])
+    }
+
+    func testScopeLabelAllOneMany() {
+        let names = ["a", "b", "c", "d"]
+        XCTAssertEqual(DashboardRules.scopeLabel(selected: [], allNames: names), "All projects")
+        XCTAssertEqual(DashboardRules.scopeLabel(selected: Set(names), allNames: names),
+                       "All projects")
+        XCTAssertEqual(DashboardRules.scopeLabel(selected: ["b"], allNames: names), "b")
+        XCTAssertEqual(DashboardRules.scopeLabel(selected: [""], allNames: names), "Other")
+        XCTAssertEqual(DashboardRules.scopeLabel(selected: ["a", "b", "c"], allNames: names),
+                       "3 projects")
+        // A stale tick still names itself, and is counted beside a live one.
+        XCTAssertEqual(DashboardRules.scopeLabel(selected: ["gone"], allNames: names), "gone")
+        XCTAssertEqual(DashboardRules.scopeLabel(selected: ["gone", "a"], allNames: names),
+                       "2 projects")
+    }
+
+    func testElsewhereNilAtZeroSingularPlural() {
+        XCTAssertNil(DashboardRules.elsewhere(total: 3, shown: 3))
+        XCTAssertNil(DashboardRules.elsewhere(total: 0, shown: 0))
+        XCTAssertEqual(DashboardRules.elsewhere(total: 3, shown: 2),
+                       "1 more waiting in another project")
+        XCTAssertEqual(DashboardRules.elsewhere(total: 5, shown: 0),
+                       "5 more waiting in other projects")
+    }
+
+    func testLastChangeNilWhenUndatedAndFormatsPosix() throws {
+        XCTAssertNil(DashboardRules.lastChange(generatedAt: 0, now: 100))
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        // 2026-12-06 14:03:07 UTC.
+        let stamp: Double = 1_796_565_787
+        XCTAssertEqual(DashboardRules.lastChange(generatedAt: stamp, now: stamp + 12, timeZone: utc),
+                       "last change 14:03:07 · 12s ago")
+        XCTAssertEqual(DashboardRules.lastChange(generatedAt: stamp, now: stamp + 300, timeZone: utc),
+                       "last change 14:03:07 · 5m ago")
+    }
+
+    func testShownCapsAndExpands() {
+        XCTAssertEqual(DashboardRules.shown(count: 3, cap: 8, expanded: false).rows, 3)
+        XCTAssertEqual(DashboardRules.shown(count: 3, cap: 8, expanded: false).more, 0)
+        XCTAssertEqual(DashboardRules.shown(count: 8, cap: 8, expanded: false).more, 0)
+        let over = DashboardRules.shown(count: 14, cap: 8, expanded: false)
+        XCTAssertEqual(over.rows, 8)
+        XCTAssertEqual(over.more, 6)
+        let open = DashboardRules.shown(count: 14, cap: 8, expanded: true)
+        XCTAssertEqual(open.rows, 14)
+        XCTAssertEqual(open.more, 0)
+    }
+
+    func testWorkingLineOmitsHelpersWhenUnknown() {
+        XCTAssertEqual(DashboardRules.workingLine(helpers: nil, idle: 2), "2 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 2, idle: 0), "2 helpers · 0 idle")
+    }
+
     func testHelpersArePlural() {
         XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "1 helper · 2 idle")
         XCTAssertEqual(DashboardRules.workingLine(helpers: 0, idle: 0), "0 helpers · 0 idle")

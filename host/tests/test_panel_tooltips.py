@@ -19,7 +19,7 @@ EXPECTED = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 3,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 4,
+    "SettingsSection.swift": 5,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
 }
@@ -51,9 +51,12 @@ def test_tooltip_allowlist_is_exactly_the_named_survivors():
     # key (`dark-army — ⌘1`), plus ALL, + and Mission Control (UI audit, Q4).
     # 32 since 6 Dec 2026: the brand bar's fleet-rail button is a glyph
     # alone, and its hover names the verb and its chord, ⌥⌘0 (UI audit, B4).
-    assert sum(EXPECTED.values()) == 32
-    assert sum(counts.values()) == 32, (
-        f"whole-tree {HELP} count is {sum(counts.values())}, not 32: {counts}"
+    # 33 since 6 Dec 2026: the brand bar's ‹ back-to-dashboard arrow is a
+    # glyph alone, so its hover says "Back to dashboard"
+    # (`plans/2026-12-06-dashboard-live-control.md`).
+    assert sum(EXPECTED.values()) == 33
+    assert sum(counts.values()) == 33, (
+        f"whole-tree {HELP} count is {sum(counts.values())}, not 33: {counts}"
     )
     assert counts == EXPECTED, (
         f"{HELP} sites drifted from the allowlist.\n"

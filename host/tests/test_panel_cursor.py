@@ -178,8 +178,12 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # `⋯` (B6), the card window's `⋯` and the empty-state action took a tree
     # at 183 to 192: 200. The audit's repair drew Mission Control's End and
     # extra-tab Close as inline pairs (two confirming verbs, each owed its
-    # hand), taking a tree at 200 to 202: 210.
-    assert 80 <= count <= 210, (
+    # hand), taking a tree at 200 to 202: 210. 2026-12-06 the live dashboard
+    # (`plans/2026-12-06-dashboard-live-control.md`): Decide now's "N more
+    # waiting in other projects" line, the lists' "show all N" foot and the
+    # top bar's ‹ back-to-dashboard arrow took a tree already at 212 to 215:
+    # 225.
+    assert 80 <= count <= 225, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
