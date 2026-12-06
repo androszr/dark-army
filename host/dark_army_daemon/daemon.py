@@ -78,6 +78,7 @@ from . import review_run
 from . import terminal_app
 from . import run_health
 from . import samples
+from . import scratch_sweep
 from . import session_registry
 from . import areas
 from . import identity
@@ -1229,6 +1230,22 @@ MULTI_SELECT_SUBMIT_KEYS = ("\x1b[A", "\x1b[6~", "\x1b[6~", "\x1b[B", "\r")
 GROK_END_REASONS = frozenset({"ended", "stopped", "cleared", "closed",
                               "no process"})
 
+# The removal reasons after which a session's scratch folder may be cleared
+# (`scratch_sweep.py`; `docs/session-state-contract.md`, *A finished session's
+# scratch folder*). The precedent is GROK_END_REASONS: a reason that means the
+# session is gone. Left out on purpose: "evicted" is wall-clock staleness — a
+# session quiet inside a five-minute build reaches it with its DerivedData
+# still being written; "cleared" is `/clear`, after which the same process
+# carries on (its folder waits for the idle sweep, or for a later real end);
+# "unenrolled" and "" are bookkeeping, not an end.
+SCRATCH_END_REASONS = frozenset({"ended", "stopped", "closed", "no process",
+                                 TERMINAL_CLOSED_REASON})
+
+#: Seconds between two passes of the scratch sweep. A timer, not a push: the
+#: moment a session is forgotten is not the moment its folder is free, and
+#: "untouched for 12 hours" has no event at all.
+SCRATCH_SWEEP_SECONDS = 300
+
 # Leader connect is a loop-owned watch, not a hook side-effect. Seconds,
 # not events — a failed connect backs off inside LeaderClient.
 LEADER_WATCH_SECONDS = 2.0
@@ -1933,6 +1950,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # Ground truth from `claude agents --json`, keyed by session id. Additive:
         # it enriches and extends what the hooks tell us, and never evicts.
         self._agent_records: dict[str, agents_poll.AgentRecord] = {}
+        # The scratch folders of sessions that really ended, cleared on a slow
+        # timer by a dedicated worker (`_scratch_sweeper`). Inert under pytest:
+        # `default_roots()` is None there, so no test reaches the real folders.
+        self._scratch = scratch_sweep.ScratchSweeper(
+            scratch_sweep.default_roots(), owner_alive=_still_our_process)
+        self._scratch_executor = None
+        self._scratch_task: Optional[asyncio.Task] = None
         # Live Grok sessions from ~/.grok/active_sessions.json. Same role as
         # _agent_records, without forking a CLI — the file is the roster.
         self._grok_records: dict[str, grok_roster.GrokRecord] = {}
@@ -13603,6 +13627,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._refinement_receipts.pop(sid, None)
         self._grok_origin_probed.pop(sid, None)
         state = self._session_states.pop(sid, None)
+        # One in-memory append, no I/O: the scratch sweep looks later.
+        if getattr(self, "_scratch", None) is not None:
+            self._note_scratch_end(sid, state, reason)
         is_grok = (state is not None and state.get("provider") == "grok") or sid in self._grok_records
         if is_grok and reason in GROK_END_REASONS:
             self._grok_ended.add(sid)
@@ -13655,6 +13682,61 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         store = getattr(self, "_inbox_acks", None)
         if store is not None:
             store.forget_session(sid)
+
+    def _note_scratch_end(self, sid: str, state, reason: str) -> None:
+        """Queue a session that really ended for the scratch sweep. A no-op
+        unless `reason` means gone (`SCRATCH_END_REASONS`) and there was hook
+        state to read the pid and transcript from. Constant time: this runs
+        inside `_forget_session`, which tight loops call."""
+        if reason not in SCRATCH_END_REASONS or not isinstance(state, dict):
+            return
+        self._scratch.note_ended(sid, state.get("pid"),
+                                 state.get("provider") or "",
+                                 state.get("transcript_path") or "", reason)
+
+    def _scratch_live_ids(self) -> frozenset:
+        """Every session id Dark Army holds as live, read on the loop."""
+        return frozenset(self._session_states) | frozenset(self._agent_records)
+
+    async def _scratch_live_ids_async(self) -> frozenset:
+        return self._scratch_live_ids()
+
+    def _scratch_pool(self):
+        """The scratch sweep's own one-worker executor, made on first use:
+        a multi-gigabyte delete must never sit on the shared default pool."""
+        if self._scratch_executor is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self._scratch_executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="scratch")
+        return self._scratch_executor
+
+    async def _scratch_sweeper(self) -> None:
+        """Every `SCRATCH_SWEEP_SECONDS`, one pass of the scratch sweep on its
+        worker. The worker re-asks the live ids from the loop before each
+        deletion (blocking itself, never the loop); a timeout or any failure
+        there means "do not delete". A failed pass is logged and the next one
+        still comes, as `_sweep_forever` promises its sweeps."""
+        loop = asyncio.get_running_loop()
+
+        def live_ids() -> frozenset:
+            future = asyncio.run_coroutine_threadsafe(
+                self._scratch_live_ids_async(), loop)
+            try:
+                return future.result(timeout=5)
+            except BaseException:
+                future.cancel()
+                raise
+
+        while self._running:
+            await asyncio.sleep(SCRATCH_SWEEP_SECONDS)
+            if not self._scratch.active:
+                continue
+            try:
+                await loop.run_in_executor(
+                    self._scratch_pool(), self._scratch.run_pass, live_ids)
+            except Exception:
+                logger.warning("The scratch sweep failed; trying again next pass",
+                               exc_info=True)
 
     def _record_finished(self, sid: str, state: dict, reason: str) -> None:
         """Freeze what we know about a session that just stopped, so the panel can
@@ -14265,7 +14347,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
     #: The loops `run` starts, stopped in this order by `_shutdown`. A name
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
-                         "_prune_task", "_scan_task")
+                         "_prune_task", "_scan_task", "_scratch_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -14294,6 +14376,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                          exc_info=True)
         self._running = False
         self._shutdown_event.set()
+        # The scratch worker checks this between folders and between a
+        # folder's children, so a quit waits for one child's delete at most.
+        scratch = getattr(self, "_scratch", None)
+        if scratch is not None:
+            scratch.stop()
 
         relay_stops = []
         if self._relay_socket is not None:
@@ -14308,6 +14395,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
 
         for name in self._BACKGROUND_TASKS:
             await self._cancel_and_wait(getattr(self, name, None))
+        pool = getattr(self, "_scratch_executor", None)
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+            self._scratch_executor = None
         # A call_later handle rather than a task: cancelling is all it needs.
         armed = self.__dict__.get("_hysteresis_timer")
         if armed is not None:
@@ -14408,6 +14499,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._staleness_task = asyncio.create_task(self._staleness_checker())
         self._liveness_task = asyncio.create_task(self._liveness_checker())
         self._refresh_task = asyncio.create_task(self._snapshot_refresher())
+        self._scratch_task = asyncio.create_task(self._scratch_sweeper())
         self._agents_poller.start()
 
         # History is opened here, not in __init__: constructing a BobDaemon must

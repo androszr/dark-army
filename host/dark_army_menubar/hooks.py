@@ -92,6 +92,15 @@ GROK_RULES_TEXT = (
     "Dark Army card was handed its plan path, a card's plan_path is on the "
     "board (the dark_army_* board tools or Dark Army's panel), and "
     "otherwise ask the person for the path.\n"
+    "\n"
+    "## Build output\n"
+    "\n"
+    "Keep Xcode's -derivedDataPath, swift build --scratch-path, test build "
+    "products and any copy of a project you build from inside a folder named "
+    "build: in a /buildidea run that is $SCRATCH/build, which the close-out "
+    "empties; otherwise a git-ignored build folder in the project, which you "
+    "remove yourself when you finish. Never put them in bare /tmp or "
+    "/private/tmp: nothing cleans those up.\n"
 )
 CODEX_CONFIG_PATH = Path.home() / ".codex" / "config.toml"
 # Codex's user-layer hooks file: the same `{"hooks": {"<Event>": [...]}}`
@@ -291,6 +300,21 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     SEARCH_SCOPE_FALLBACK = (
         "(Dark Army has not written its folder list yet - search only this "
         "project, ~/.dark-army and your scratch folder)"
+    )
+
+    # The fifth standing instruction, same vehicle: where build output goes.
+    # Agents left build copies in temporary folders nothing cleans (about 17 GB
+    # on 5 Dec 2026). Printed directly, never formatted, but it carries no
+    # brace all the same, and like WORK_REPORT_HINT it must never contain a
+    # literal bob-actions or bob-tldr HTML comment.
+    BUILD_SCRATCH_HINT = (
+        "Where build output goes: keep Xcode's -derivedDataPath, swift build "
+        "--scratch-path, test build products and any copy of a project you "
+        "build from inside a folder named build in this session's own scratch "
+        "folder (the scratchpad directory your environment names). Never put "
+        "them in bare /tmp or /private/tmp: nothing cleans those up. Dark Army "
+        "clears a session's scratch folder after the session ends, and the "
+        "/buildidea close-out empties the run's build folder."
     )
 
     # Mission Control's brief rides `--agents` once, at spawn, and nothing
@@ -1409,6 +1433,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             print(NEXT_STEP_HINT)
             # SEARCH_SCOPE_HINT, read fresh from the search-scope file.
             print(_search_scope_hint())
+            print(BUILD_SCRATCH_HINT)
             brief = _mission_brief(hook)
             if brief:
                 print(brief)
