@@ -150,6 +150,50 @@ lasting one is kept (`_deploy_refusals`) and shown as that row's reason until
 the project is next started. One away press therefore reaches several
 projects, each through the same start verb and its guards.
 
+## Branches not merged (`branch_merges.py`)
+
+Built 6 Dec 2026 at the person's word (no plan file). Each project's reading
+also lists its **local branches not yet part of the trunk that no card on
+the board owns** — work a session left on a branch or in a worktree without a
+card. The trunk is `_merge_trunk_sync`'s; with none, nothing is listed (fails
+closed). Per project: `for-each-ref --no-merged=refs/heads/<trunk>` newest
+first, `worktree list --porcelain` (which folder holds each branch) and one
+`rev-list --count <trunk>..<branch>` per listed row. The trunk, the branch the
+main checkout is on and a `card/<id8>…` branch whose card is on the board
+(one `cards_by_short_ids` read; an unreadable board counts every card branch
+as owned) are never rows: a card's branch has its card's own **Review &
+merge**. At most `MAX_BRANCHES` (12) rows, `branches_more` counts the rest; a
+name `safe_branch` refuses is dropped.
+
+The entry gains `branches [{name, sha, subject, at, ahead, worktree}]`,
+`branches_more`, `trunk`, `merge_offered`, `merge_reason` and `merge_run`
+(`run_line` plus `branch`). A project is listed for its branches alone; its
+DEPLOY is then not offered and says nothing (`reason` empty). `merge_offered`
+needs rows and the main checkout on the trunk (`NOT_ON_TRUNK_REFUSAL`); a live
+deploy or merge run turns both offers off (`BUSY_REFUSAL`), a finished one
+with its terminal open turns REVIEW & MERGE off as it does DEPLOY.
+
+**REVIEW & MERGE** (armed, then confirmed: "Review, fix and merge?") sends
+`branch_merge_start {root, branch}`. `start_branch_merge` takes a fresh
+reading and refuses unless the branch is one of its rows
+(`NOT_LISTED_REFUSAL`; a name off the wire is matched, never trusted) and the
+merge is offered, then calls `start_review(root, "claude", [], merge=plan)`:
+every launch rule is the review run's, one run per project. The record carries
+`mode: "merge"`, `branch`, `trunk`, `worktree` (`RECORD_DEFAULTS`); both
+`deploy` and `merge` are `review_run.AUTO_FIX_MODES`, so no picks pause. The
+prompt (`branch_merges.prompt`) leads with `/review <branch>`, has the
+assistant write `findings.md`, fix every BLOCK and FIX **on the branch** — in
+the folder that has it checked out, or a `.worktrees/merge-<run>` folder it
+makes and removes (never `--force`) — stop untouched when that folder holds
+unsaved work, merge the trunk into the branch there on a conflict, then
+perform one step: `git merge --no-ff --no-edit refs/heads/<branch>` in the
+main checkout, refusing in git's words over uncommitted files (never stash,
+discard or reset) and running the covering tests. Any BLOCK left is no merge.
+**It never pushes** and deletes no branch: what lands shows in this group as
+unpushed, for DEPLOY. The action is **loopback only** (`ApiServer.
+BRANCH_MERGE_ACTIONS`, on neither phone tuple); the phone decodes the rows
+(the shared `DeployGroup.swift`) but draws no press.
+
 ## The wire
 
 `deploy_start {root}` and `deploy_all {}` are on `/api/action`

@@ -41,7 +41,15 @@ for p in group.projects {
     print("DETAIL " + DeployRules.otherDetail(p).joined(separator: "|"))
     print("RUN " + (DeployRules.runLine(p.run) ?? "-"))
     print("TONE \\(DeployRules.runTone(p.run))")
+    if !p.branches.isEmpty { print("BHEAD " + DeployRules.branchesHeading(p)) }
+    for b in p.branches {
+        print("BDETAIL " + DeployRules.branchDetail(b))
+        print("BRUN " + (DeployRules.mergeRunLine(p.mergeRun, branch: b.name) ?? "-"))
+    }
+    print("MTONE \\(DeployRules.mergeRunTone(p.mergeRun))")
 }
+print("MERGE " + DeployRules.mergeLabel(armed: false))
+print("MERGEARMED " + DeployRules.mergeLabel(armed: true))
 '''
 
 
@@ -106,7 +114,8 @@ def test_the_group_words(rules_bin):
     assert got["ALL"] == ["DEPLOY ALL (2)"]
     assert got["ALLARMED"] == ["Deploy all 1 project to their remotes?"]
     assert got["ONE"] == ["DEPLOY"]
-    assert got["SIG"] == ["/p|true|3|2||,/q|false|3|0|r1|fixing"]
+    assert got["SIG"] == ["/p|true|3|2|||false|||,"
+                          "/q|false|3|0|r1|fixing|false|||"]
     assert got["REMOTE"] == ["→ origin · main · private",
                              "→ origin · main · not marked — checked as public"]
     assert got["OTHER"] == ["Other changes: 1 other commit, 1 more commit, "
@@ -181,3 +190,28 @@ def test_both_deploy_groups_follow_the_project_choice():
     assert '["roots": DeployRules.offeredRoots(group).joined(separator: "\\n")]' in phone
     board = (ROOT / "ios" / "BobPhone" / "BoardView.swift").read_text()
     assert "PhoneDeployGroupView(client: client, activeProject: activeProject," in board
+
+
+def test_the_branch_words(rules_bin):
+    got = _run(rules_bin, {"available": True, "projects": [
+        _project(cards=[], other=[], more=0, changed=0, ahead=0,
+                 offered=False, trunk="main", merge_offered=True,
+                 branches=[{"name": "idea/one", "sha": "abcdef012345",
+                            "subject": "Try it", "ahead": 2,
+                            "worktree": "/x/.worktrees/idea-one"},
+                           {"name": "solo", "sha": "1234567890ab",
+                            "subject": "", "ahead": 1, "worktree": ""}],
+                 branches_more=1,
+                 merge_run={"id": "m1", "state": "done", "branch": "idea/one",
+                            "steps": [{"id": "merge", "status": "done",
+                                       "words": "merged into main"}]}),
+    ]})
+    assert got["COUNT"] == ["2"]          # two branches, nothing to deploy
+    assert got["BHEAD"] == ["Not merged into main — 3 branches with no card"]
+    assert got["BDETAIL"] == ["2 commits · in idea-one · Try it", "1 commit"]
+    assert got["BRUN"] == ["Merged — merged into main", "-"]
+    assert got["MTONE"] == ["good"]
+    assert got["MERGE"] == ["REVIEW & MERGE"]
+    assert got["MERGEARMED"] == ["Review, fix and merge?"]
+    assert got["SIG"] == ["/p|false|0|0|||true|m1|done|"
+                          "idea/one@abcdef012345,solo@1234567890ab"]

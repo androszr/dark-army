@@ -23,6 +23,7 @@ import threading
 import time
 from typing import Optional
 
+from . import branch_merges
 from . import deploys
 from . import dispatch
 from . import enrollment
@@ -93,7 +94,77 @@ class DeployVerbsMixin:
     # --- the reading -----------------------------------------------------------
 
     def _deploy_reading_sync(self, canonical: str) -> dict:
-        """One project's Deploy entry. **Blocking**; executor only. Never
+        """One project's Deploy entry, its unmerged branches included.
+        **Blocking**; executor only. Never raises."""
+        entry = self._deploy_push_reading_sync(canonical)
+        try:
+            entry.update(self._branch_reading_sync(
+                canonical, str(entry.get("branch") or "")))
+        except Exception:
+            logger.debug("branch reading failed", exc_info=True)
+            entry.update(branches=[], branches_more=0, trunk="",
+                         merge_offered=False,
+                         merge_reason=branch_merges.NO_TRUNK_REFUSAL)
+        return entry
+
+    def _branch_reading_sync(self, canonical: str, current: str) -> dict:
+        """The project's local branches not yet in the trunk that no card on
+        the board owns (`branch_merges.build_rows`), and whether a merge
+        can be offered: the main checkout must be on the trunk, because the
+        merge lands there. Fails closed: no trunk, no rows."""
+        empty = dict(branches=[], branches_more=0, trunk="",
+                     merge_offered=False, merge_reason="")
+        trunk = ""
+        trunk_of = getattr(self, "_merge_trunk_sync", None)
+        if trunk_of is not None:
+            try:
+                trunk = trunk_of(canonical)
+            except Exception:
+                trunk = ""
+        if not trunk or not deploys.safe_branch(trunk):
+            return empty
+        ok, raw, _why = self._git_blocking(
+            branch_merges.argv_unmerged(canonical, trunk), canonical)
+        refs = branch_merges.parse_refs(raw) if ok else []
+        if not refs:
+            return dict(empty, trunk=trunk)
+        from . import worktrees as _worktrees
+        ok, raw, _why = self._git_blocking(
+            _worktrees.argv_worktree_list(canonical), canonical)
+        folders = branch_merges.parse_worktrees(raw) if ok else {}
+        shorts = [branch_merges.card_short_id(r["name"]) for r in refs]
+        shorts = [x for x in shorts if x]
+        owned: set = set()
+        store = getattr(self, "_board", None)
+        if shorts and store is not None:
+            try:
+                owned = set(store.cards_by_short_ids(shorts))
+            except Exception:
+                logger.debug("branch card lookup failed", exc_info=True)
+                # Fail closed: an unread board means every card branch is
+                # treated as owned, so none is offered past its card.
+                owned = set(shorts)
+        rows, more = branch_merges.build_rows(
+            refs, trunk=trunk, current=current, worktrees=folders,
+            ahead_by={}, owned_shorts=owned)
+        for row in rows:
+            ok, raw, _why = self._git_blocking(
+                branch_merges.argv_ahead(canonical, trunk, row["name"]),
+                canonical)
+            try:
+                row["ahead"] = int(raw.decode("utf-8", "replace").strip()) \
+                    if ok else 0
+            except ValueError:
+                row["ahead"] = 0
+        reason = "" if current == trunk else \
+            branch_merges.NOT_ON_TRUNK_REFUSAL.format(
+                branch=current or "no branch", trunk=trunk)
+        return dict(branches=rows, branches_more=more, trunk=trunk,
+                    merge_offered=bool(rows) and not reason,
+                    merge_reason=reason)
+
+    def _deploy_push_reading_sync(self, canonical: str) -> dict:
+        """One project's unpushed reading. **Blocking**; executor only. Never
         raises: a git read that fails is a refusal in words."""
         label = enrollment.enrolled_label(canonical)
         setting = self._deploy_setting(canonical)
@@ -174,14 +245,15 @@ class DeployVerbsMixin:
                      cards_by_short=cards_by_short, refusal=refusal,
                      tracked=bool(tracked))
 
-    def _deploy_runs_by_root(self) -> dict:
-        """The newest deploy-mode run per root, as records."""
+    def _deploy_runs_by_root(self, mode: str = deploys.MODE) -> dict:
+        """The newest run of `mode` (a deploy by default) per root, as
+        records."""
         lock = getattr(self, "_review_lock", None)
         if lock is None:
             return {}
         with lock:
             runs = [dict(r) for r in getattr(self, "_review_runs", []) or []
-                    if r.get("mode") == deploys.MODE]
+                    if r.get("mode") == mode]
         out: dict = {}
         for rec in sorted(runs, key=lambda r: float(r.get("started_at") or 0)):
             out[str(rec.get("root") or "")] = rec
@@ -253,14 +325,15 @@ class DeployVerbsMixin:
         roots = sorted({dispatch.normalise_root(r)
                         for r in enrollment.enrolled_roots() if r} - {""})
         runs = self._deploy_runs_by_root()
+        merge_runs = self._deploy_runs_by_root(branch_merges.MODE)
         seen_runs = dict(getattr(self, "_deploy_run_seen", None) or {})
         opened = getattr(self, "_deploy_open_terms", None) or frozenset()
         now = time.time()
         stale = []
         for root in roots:
             hit = cache.get(root)
-            run = runs.get(root)
-            run_key = (str(run.get("id")), str(run.get("state"))) if run else None
+            run_key = self._deploy_run_key(runs.get(root),
+                                           merge_runs.get(root))
             if "*" in dirty or root in dirty or run_key != seen_runs.get(root):
                 stale.append((-1.0, root))
             elif hit is None:
@@ -276,9 +349,8 @@ class DeployVerbsMixin:
                 cache[root] = (now, None)
             else:
                 cache[root] = (now, self._deploy_reading_sync(root))
-            run = runs.get(root)
-            seen_runs[root] = ((str(run.get("id")), str(run.get("state")))
-                               if run else None)
+            seen_runs[root] = self._deploy_run_key(runs.get(root),
+                                                   merge_runs.get(root))
         if left:
             with lock:
                 self._deploy_dirty = set(self._deploy_dirty) | left
@@ -290,22 +362,40 @@ class DeployVerbsMixin:
             hit = cache.get(root)
             entry = dict(hit[1]) if hit and hit[1] else None
             run = runs.get(root)
-            live = bool(run) and run.get("state") in review_run.LIVE_STATES
-            recent = bool(run) and not live and run.get("state") != "ended" \
-                and now - float(run.get("finished_at") or 0.0) \
-                < deploys.SHOW_FINISHED_SECONDS
+            live, recent = self._deploy_run_age(run, now)
+            mrun = merge_runs.get(root)
+            mlive, mrecent = self._deploy_run_age(mrun, now)
             if entry is None:
-                if not (live or recent):
+                if not (live or recent or mlive or mrecent):
                     continue
+                last = run or mrun
                 entry = deploys.build_entry(
-                    root=root, project=str(run.get("project") or ""),
-                    branch="", remote=str(run.get("remote") or ""),
-                    remote_url="", vis=str(run.get("visibility") or "unset"),
+                    root=root, project=str(last.get("project") or ""),
+                    branch="", remote=str(last.get("remote") or ""),
+                    remote_url="", vis=str(last.get("visibility") or "unset"),
                     commits=[], total=0, changed=0, cards_by_short={})
-            if not (deploys.has_news(entry) or live or recent):
+            entry.setdefault("branches", [])
+            entry.setdefault("branches_more", 0)
+            entry.setdefault("trunk", "")
+            entry.setdefault("merge_offered", False)
+            entry.setdefault("merge_reason", "")
+            if not (deploys.has_news(entry) or entry["branches"]
+                    or live or recent or mlive or mrecent):
                 continue
+            if not deploys.has_news(entry) and not entry.get("offered") \
+                    and entry.get("reason") == deploys.NOTHING_REFUSAL:
+                # Listed for its branches only: nothing to deploy is not news.
+                entry["reason"] = ""
             entry["run"] = deploys.run_line(run) if (live or recent) else {}
-            if live:
+            entry["merge_run"] = (branch_merges.run_line(mrun)
+                                  if (mlive or mrecent) else {})
+            if live or mlive:
+                entry["merge_offered"] = False
+                entry["merge_reason"] = branch_merges.BUSY_REFUSAL
+            elif root in opened and entry.get("merge_offered"):
+                entry["merge_offered"] = False
+                entry["merge_reason"] = deploys.TERMINAL_OPEN_REFUSAL
+            if live or mlive:
                 entry["offered"] = False
                 entry["reason"] = deploys.BUSY_REFUSAL
             elif root in opened and entry.get("offered"):
@@ -320,6 +410,25 @@ class DeployVerbsMixin:
             changed = section != getattr(self, "_deploy_section", None)
             self._deploy_section = section
         return changed
+
+    @staticmethod
+    def _deploy_run_key(run, mrun) -> Optional[tuple]:
+        """What a pass remembers of a project's newest deploy and merge
+        runs: a change in either re-reads the project first."""
+        if not run and not mrun:
+            return None
+        return tuple(str((r or {}).get(k) or "") for r in (run, mrun)
+                     for k in ("id", "state"))
+
+    @staticmethod
+    def _deploy_run_age(run, now: float) -> tuple:
+        """`(live, recent)`: still at work, or finished within
+        `deploys.SHOW_FINISHED_SECONDS` and not ended by the person."""
+        live = bool(run) and run.get("state") in review_run.LIVE_STATES
+        recent = bool(run) and not live and run.get("state") != "ended" \
+            and now - float(run.get("finished_at") or 0.0) \
+            < deploys.SHOW_FINISHED_SECONDS
+        return live, recent
 
     def deploy_snapshot(self) -> dict:
         """The board snapshot's `deploy` key: `{available, projects}`. The
@@ -366,6 +475,47 @@ class DeployVerbsMixin:
                     await self._publish_board()
             except Exception:
                 logger.debug("deploy republish failed", exc_info=True)
+        return ok, detail
+
+    async def start_branch_merge(self, root, branch) -> tuple:
+        """Review and merge one branch no card owns: a fresh reading, then a
+        review run in merge mode. The branch must be one the fresh reading
+        lists — a name off the wire is matched, never trusted. `(ok,
+        detail)`; the run id on success."""
+        canonical = dispatch.normalise_root(str(root or ""))
+        if not canonical:
+            return False, "Dark Army needs an enrolled project"
+        enrolled = {dispatch.normalise_root(r)
+                    for r in enrollment.enrolled_roots() if r}
+        if canonical not in enrolled:
+            return False, "that folder is not one of Dark Army's projects"
+        name = str(branch or "")
+        if not deploys.safe_branch(name):
+            return False, deploys.UNSAFE_NAME_REFUSAL
+        loop = asyncio.get_running_loop()
+        reading = await loop.run_in_executor(
+            None, self._deploy_reading_sync, canonical)
+        row = next((b for b in reading.get("branches") or []
+                    if b.get("name") == name), None)
+        if row is None:
+            return False, branch_merges.NOT_LISTED_REFUSAL
+        if not reading.get("merge_offered"):
+            return False, (reading.get("merge_reason")
+                           or branch_merges.NOT_LISTED_REFUSAL)
+        trunk = str(reading.get("trunk") or "")
+        plan = {"steps": branch_merges.steps_for(branch=name, trunk=trunk),
+                "branch": name, "trunk": trunk,
+                "worktree": str(row.get("worktree") or "")}
+        ok, detail = await self.start_review(canonical, DEPLOY_TOOL, [],
+                                             merge=plan)
+        if ok:
+            self._deploy_forget(canonical)
+            try:
+                self._deploy_note_terminals()
+                if await loop.run_in_executor(None, self._reconcile_deploy):
+                    await self._publish_board()
+            except Exception:
+                logger.debug("merge republish failed", exc_info=True)
         return ok, detail
 
     async def deploy_all(self, roots=None) -> tuple:
