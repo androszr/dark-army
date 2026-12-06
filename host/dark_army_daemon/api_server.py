@@ -330,7 +330,7 @@ _OMITTABLE_SECTIONS = (
     "counts", "notifications", "agents", "signals", "mesh",
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
-    "power", "rebuild", "review", "fleet_activity",
+    "power", "vitals", "rebuild", "review", "fleet_activity",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call.
@@ -1072,6 +1072,11 @@ class ApiServer:
             # `available` is stated; no clock and no secret ride here.
             "power": self._daemon.power_snapshot()
             if hasattr(self._daemon, "power_snapshot") else {},
+            # The host Mac's CPU, memory and internet round trip, for the
+            # panel's dashboard and the phone's Fleet tab. Quantised; no
+            # clock, no address and no process name ride here.
+            "vitals": self._daemon.vitals_snapshot()
+            if hasattr(self._daemon, "vitals_snapshot") else {},
             # Rebuild & restart for the phone's Menu tab: whether this Mac can
             # rebuild, the button's label, whether one is running and how the
             # last one ended. No path or key rides here; the error is a

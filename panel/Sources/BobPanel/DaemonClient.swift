@@ -443,6 +443,8 @@ final class DaemonClient: ObservableObject {
         case .security: target.security = source.security  // case security
         case .mission: target.mission = source.mission  // case mission
         case .review: target.review = source.review  // case review
+        case .power: target.power = source.power
+        case .vitals: target.vitals = source.vitals
         case .fleetActivity: target.fleetActivity = source.fleetActivity
         }
     }

@@ -568,19 +568,20 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   face each (`MAX_FACES` is 1), rendered by `_render_strip()` and ticked by
   `_animate_icon()` on its own `rumps.Timer`, fast while `work` moves and once
   a second otherwise (`docs/menubar-strip-contract.md`, *The clock rests when
-  nothing moves*); **only `work` animates** — `idle` and `attn` hold
-  one frame through `_held`/`STILL_FRAMES`, aggregate and cast alike (last slot
-  for the sleeping Zzz, first for the waiting red), which is what stops the
-  repaint on a quiet Mac; counts stay **real text** in `labelColor` and only
-  the usage stack (`_usage_stack_image`) and the to-do card are `NSImage`s,
-  resolving their own ink;
+  nothing moves*); the faces are the **Crisp Cipher** figure, drawn as
+  vector in the bar's own ink by `strip_art.py` (no PNG frames), every frame a
+  name that carries the bar's appearance; **only `work` animates** — `idle`
+  and `attn` hold one pose through `_held`/`STILL_FRAMES`, which is what stops
+  the repaint on a quiet Mac; counts stay **real text** in `labelColor` and
+  only the faces and the usage ring (`_usage_ring_image`) are `NSImage`s,
+  resolving their own ink; the board's to-do count is **not** on the strip;
   the collapse ladder (`STRIP_LADDER`, `STRIP_BUDGET_PT` = 310pt, rungs named
   on `StripRung`) is a **measured** search whose floor is the two live figures
-  and their counts, and the usage stack is one rung, given up whole; colour is
+  and their counts, and the usage ring is one rung, given up whole; colour is
   an exception signal alone (`menu_format.USAGE_WARN_PERCENT` 75%,
   `USAGE_CRIT_PERCENT` 90%), and the percentages are spoken on the tooltip and
-  accessibility label (contract, *The usage stack ends the strip*);
-  `menu_format.py` formats the usage stack and its words and nothing else; **there is no dropdown** — both mouse buttons open the panel
+  accessibility label (contract, *The usage ring ends the strip*);
+  `menu_format.py` formats the usage ring and its words and nothing else; **there is no dropdown** — both mouse buttons open the panel
   (`_StatusClickHandler`), `self.menu` is empty, preferences are the app's own
   state (`self._settings`) in `~/.dark-army/preferences.json`, and
   `_install_emergency_menu_if_needed()` restores kill / log / restart / quit
@@ -616,7 +617,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   - **Rate-limit windows** are on both surfaces, from one reading:
     `_refresh_limits` (a 30s timer) computes `limits.snapshot()` **off the
     main thread** over the statusline metrics in the agents snapshot — polled,
-    not pushed — and the same reading feeds the strip's usage stack and the
+    not pushed — and the same reading feeds the strip's usage ring and the
     panel's footer chips (`docs/menubar-strip-contract.md`).
   - **`notifier.py`** — the last mile of the alert path:
     `UNUserNotificationCenter`. **It lives here, not in the panel**:
