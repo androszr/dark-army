@@ -158,14 +158,29 @@ CLOSING_FINISHED_TIMEOUT_NOTE = ("Stopped: the card's finished assistant did "
                                  "not close — close its terminal and press "
                                  "again.")
 CLOSING_FINISHED_REFUSED_NOTE = "Stopped: {0}"
-#: Review & merge pressed on several cards of one project: Dark Army starts
-#: one helper per project at a time, so the others wait their turn.
-REVIEW_MERGE_QUEUED_NOTE = ("Waiting its turn — another assistant in this "
-                            "project is starting; the review follows.")
+#: Review & merge pressed on several cards of one project: one review and
+#: merge runs per project at a time — the helper, its SHIP's merge and the
+#: merge itself — and the others wait in a first-come line with no time
+#: limit (`_queue_review_merge`). A person takes one out with `board_unqueue`.
+REVIEW_MERGE_QUEUED_NOTE = ("Queued — Review & merge runs one card at a "
+                            "time in this project; this one follows.")
 REVIEW_MERGE_QUEUED_LINE = "Review & merge waiting its turn to start…"
+#: The waiting card's own line, with its place: "1st" is next to start.
+REVIEW_MERGE_PLACE_LINE = ("Review & merge queued, {0} in line — starts "
+                           "when the one before it has merged or stopped.")
+REVIEW_MERGE_UNQUEUED_NOTE = "taken out of the Review & merge queue"
+
+
+def ordinal(n: int) -> str:
+    """1 -> "1st", 2 -> "2nd", 11 -> "11th". Pure."""
+    n = int(n)
+    if 10 <= n % 100 <= 20:
+        return f"{n}th"
+    return f"{n}" + {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
 #: Seconds a press waits for the finished assistant's terminal to close.
 CLOSING_FINISHED_WAIT_SECONDS = 120.0
-#: Seconds a SHIP waits for the reviewer's terminal to close.
+#: Seconds a SHIP waits for the reviewer's terminal to close. A press
+#: waiting its turn in the Review & merge line is **not** bounded by it.
 REVIEW_MERGE_WAIT_SECONDS = 900.0
 REVIEW_STALE_SUFFIX = " — reviewed at an earlier version"
 #: Review & merge rounds one press may run on its own. After a SHIP whose

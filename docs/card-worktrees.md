@@ -826,6 +826,14 @@ agents push, calls `merge_card(expected_tip=tip)` once the busy gate passes; it
 drops with a `blocked` note when the tip moved, a merge refused or 15 minutes
 passed. The snapshot adds `review_merge_offered` and `review_merge_running`;
 `review_running` stays true, so MERGE, Fix and Run review wait.
+**The press is drawn as its own rail** (6 Dec 2026): `review_merge_phase`
+(`_review_merge_phase`, absent where none) names the in-memory step —
+`waiting` (a held press), `reviewing` (the consult), `approved` (a SHIP's
+pending merge) — and `CardJourney.reviewMergeRail` (byte-pinned Mac/phone,
+`test_card_journey_parity.py`, `test_run_rails.py`) folds it with
+`merge_state` and `review_verdict` into START → REVIEW → VERDICT → MERGE →
+MERGED, beside the build's journey and the Prep and Deploy rails
+(`docs/deploy.md`, *What each client draws*).
 **A SHIP the main line overtakes goes round again by itself** (30 Nov 2026:
 cards pressed together each needed Fix, a new review and another press once
 the first landed). The flush remembers the round in `_review_merge_auto`;
@@ -841,7 +849,26 @@ the card's own `sleeping`/`finished` sessions closes them (not `by_person`) and
 waits in `_card_press_waiting`; `_flush_card_press_waiting` presses again. A
 link still `live` only because its session left inside `BOARD_SESSION_GRACE`
 (`_card_link_gone_sync`: no live own session, none in the folder, no launch)
-waits the same way with nothing to close. A transient Review & merge refusal waits there too, up to `REVIEW_MERGE_WAIT_SECONDS`.
+waits the same way with nothing to close.
+
+**One Review & merge per project at a time, in a line** (6 Dec 2026).
+Several presses — one by one or *Review & merge all*, Mac or phone — form a
+first-come line per project in `_card_press_waiting` (`why: "queued"`, its
+`since` the order, its `root` the line). Under `_dispatch_lock`,
+`_review_merge_turn_taken` holds a press while another card of the project
+has a Review & merge helper (bound or not), a SHIP waiting to merge, a merge
+under way, or an earlier press waiting; a transient `helper_guard` refusal
+and `PROJECT_MERGING_REFUSAL` queue it too. `_flush_card_press_waiting`
+presses the line in `since` order on every agents push, so the next card
+starts the push after the one before has merged, stopped or failed. **No
+time limit**: `REVIEW_MERGE_WAIT_SECONDS` bounds only a SHIP waiting for its
+terminal; a queued press leaves by starting, by its card leaving Done, by a
+lasting refusal, or by `board_unqueue` (*Take out of the line* on the Mac
+card and window and the phone's card screen). Dark Army's own next round
+after an overtaken merge joins at the front. The line rides the persisted
+`review-merge.json` (a missing `root` is counted in every line until the
+next pass fills it). Each waiting card publishes `review_merge_place`
+(1 = next) and a `merge_line` naming it, "queued, 2nd in line".
 
 **The card says so.** Decoration (`_decorate_merge`) publishes `merge_state`
 (`merging` while the task runs), `merge_line` (composed on the daemon, with
