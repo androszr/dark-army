@@ -2805,6 +2805,7 @@ struct PanelView: View {
         DashboardView(
             client: client, inbox: inbox,
             live: liveRows,
+            missions: missionLiveRows,
             onOpenItem: { item in leaveDashboard(); open(item: item); markCameFromDashboard() },
             onOpenAgent: { row in leaveDashboard(); show(row); markCameFromDashboard() },
             onBoard: { leaveDashboard(); showBoard() },
@@ -2823,6 +2824,12 @@ struct PanelView: View {
                     tab = target
                     syncKeyFlags()
                 }
+                markCameFromDashboard()
+            },
+            onMission: {
+                leaveDashboard()
+                terminalsMission = true
+                if !terminalsOpen { toggleTerminals() }
                 markCameFromDashboard()
             })
     }

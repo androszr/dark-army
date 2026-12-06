@@ -15,12 +15,17 @@ struct DashboardView: View {
     let inbox: [InboxItem]
     /// The live fleet across every project, as the Agents table sorts it.
     let live: [SectionRow]
+    /// Mission Control's own live sessions — its main terminal and the Comm
+    /// tab's extra tabs — which `live` leaves out.
+    var missions: [SectionRow] = []
     var onOpenItem: (InboxItem) -> Void
     var onOpenAgent: (SectionRow) -> Void
     var onBoard: () -> Void
     var onInbox: () -> Void
     var onTerminals: () -> Void
     var onPage: (PanelView.Tab) -> Void
+    /// Opens the Terminals view on Mission Control's terminals.
+    var onMission: () -> Void = {}
 
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
@@ -39,6 +44,7 @@ struct DashboardView: View {
                         .frame(minWidth: 0, maxWidth: .infinity)
                     VStack(spacing: 14) {
                         fleet
+                        missionControl
                         limits
                     }
                     .frame(minWidth: 0, maxWidth: .infinity)
@@ -254,6 +260,52 @@ struct DashboardView: View {
         if !agent.cardTitle.isEmpty { return agent.cardTitle }
         if !agent.name.isEmpty { return agent.name }
         return agent.agentActivity
+    }
+
+    // MARK: - Mission Control (its own sessions, left out of the fleet)
+
+    private var missionControl: some View {
+        let mission = snapshot.mission
+        return DashPanel(title: "mission control · "
+                            + DashboardRules.missionCount(missions.count),
+                         symbol: "dot.radiowaves.left.and.right", ink: Theme.phosphor,
+                         trailing: "open", onTrailing: onMission) {
+            if missions.isEmpty {
+                Text("No Mission Control is open.")
+                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                    .padding(12)
+            } else {
+                ForEach(missions) { row in
+                    let tab = DashboardRules.missionTab(
+                        sessionId: row.agent.sessionId, mainSessionId: mission.sessionId,
+                        mainName: mission.mainName, tabs: mission.tabs)
+                    let line = DashboardRules.missionLine(title: row.agent.name,
+                                                          activity: row.agent.agentActivity)
+                    Button(action: onMission) {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(row.category == .waiting ? Theme.amber
+                                      : row.category == .running ? Theme.phosphor : Theme.dim)
+                                .frame(width: 7, height: 7)
+                            Text(tab)
+                                .font(Theme.mono(11, weight: .bold))
+                                .foregroundStyle(Theme.phosphorBright)
+                                .frame(width: 60, alignment: .leading)
+                                .lineLimit(1)
+                            Text(line)
+                                .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .accessibilityLabel("Mission Control \(tab), \(line)")
+                }
+            }
+        }
     }
 
     // MARK: - budgets (the rail's usage band)
