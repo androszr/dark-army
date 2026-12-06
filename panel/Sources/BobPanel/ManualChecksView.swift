@@ -67,9 +67,7 @@ struct ManualChecksView: View {
                     .textSelection(.enabled)
             }
             if state.loading && state.report.checks.isEmpty {
-                Text("loading…")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
+                LoadingLine(text: "loading…", font: Theme.mono(12), color: Theme.dim)
             } else if !state.loading && state.report.checks.isEmpty
                         && state.detail.isEmpty {
                 Text(ManualCheckRules.emptyLine)

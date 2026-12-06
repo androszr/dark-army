@@ -418,7 +418,7 @@ def test_both_clients_name_the_press():
     assert f'"{VERB}"' in _read(PANEL / "BoardClient.swift")
     for view in (PHONE / "PipelineView.swift",
                  PANEL / "BoardProjectControls.swift"):
-        assert "START PROJECT" in _read(view), view
+        assert "Start project" in _read(view), view  # sentence case, UI audit F6
 
 
 def test_neither_start_project_source_carries_a_second_plan_gate():

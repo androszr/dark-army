@@ -90,7 +90,7 @@ struct AccessLogView: View {
                     if !state.detail.isEmpty {
                         Text(state.detail)
                             .font(Theme.mono(11))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     alertsBlock
@@ -136,7 +136,7 @@ struct AccessLogView: View {
             Text(alerts.isEmpty ? "NO OPEN ALERTS" : "OPEN ALERTS")
                 .font(Theme.mono(10, weight: .semibold))
                 .tracking(0.8)
-                .foregroundStyle(alerts.isEmpty ? Theme.faint : Color.red)
+                .foregroundStyle(alerts.isEmpty ? Theme.faint : Theme.danger)
             ForEach(alerts) { alert in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
@@ -160,12 +160,12 @@ struct AccessLogView: View {
                     if let refusal = state.refusals[alert.id], !refusal.isEmpty {
                         Text(refusal)
                             .font(Theme.mono(10))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(8)
-                .overlay(Rectangle().stroke(Color.red.opacity(0.6), lineWidth: 1))
+                .overlay(Rectangle().stroke(Theme.danger.opacity(0.6), lineWidth: 1))
             }
         }
     }
@@ -178,11 +178,15 @@ struct AccessLogView: View {
                 .tracking(0.8)
                 .foregroundStyle(Theme.faint)
             if state.report.entries.isEmpty {
-                Text(state.report.available
-                     ? "Nothing has been refused."
-                     : (state.loading ? "Loading…" : AccessLogWindowState.unavailableLine))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
+                if !state.report.available, state.loading {
+                    LoadingLine(text: "Loading…", font: Theme.mono(11), color: Theme.faint)
+                } else {
+                    Text(state.report.available
+                         ? "Nothing has been refused."
+                         : AccessLogWindowState.unavailableLine)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                }
             }
             ForEach(state.report.entries) { entry in
                 HStack(alignment: .top, spacing: 8) {
@@ -197,7 +201,7 @@ struct AccessLogView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.text)
                             .font(Theme.mono(11))
-                            .foregroundStyle(entry.kind == "burst" ? Color.red : Theme.phosphor)
+                            .foregroundStyle(entry.kind == "burst" ? Theme.danger : Theme.phosphor)
                             .fixedSize(horizontal: false, vertical: true)
                         if !entry.deviceId.isEmpty {
                             Text("phone \(entry.deviceId)")

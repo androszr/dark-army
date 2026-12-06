@@ -135,8 +135,8 @@ def test_the_card_screen_reads_the_cache_and_saves_guarded():
     assert '"expected_revision"' in detail
     assert "isCardChangedRefusal" in detail
     # Both ways out of a conflict, and no third silent path.
-    assert "KEEP MINE" in detail
-    assert "USE THE MAC'S" in detail
+    assert "Keep mine" in detail
+    assert "Use the Mac's" in detail
 
 
 def test_the_plan_is_drawn_with_the_shared_renderer():

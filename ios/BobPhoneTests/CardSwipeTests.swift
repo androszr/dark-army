@@ -112,7 +112,7 @@ final class CardSwipeTests: XCTestCase {
                                               fix: true, finish: true), .fix)
         XCTAssertNil(PhoneCardSwipe.primary(column: "in_progress", canRefine: false,
                                             canStart: false, finish: true))
-        XCTAssertEqual(PhoneCardSwipe.finishLabel, "CLEAR")
+        XCTAssertEqual(PhoneCardSwipe.finishLabel, "Clear")
         XCTAssertEqual(PhoneCardSwipe.finishShort, "Clear")
         XCTAssertFalse(PhoneCardSwipe.finishSpoken.isEmpty)
         XCTAssertEqual(PhoneCardLine.verbIcon(.finish), PhoneCardSwipe.finishIcon)
@@ -134,7 +134,7 @@ final class CardSwipeTests: XCTestCase {
         let receipt = try! JSONDecoder().decode(
             Receipt.self, from: Data(#"{"id":"t1","action":"board_review_merge"}"#.utf8))
         XCTAssertEqual(receipt.wording, "Review and merge a card")
-        XCTAssertEqual(PhoneCardSwipe.reviewMergeLabel, "REVIEW & MERGE")
+        XCTAssertEqual(PhoneCardSwipe.reviewMergeLabel, "Review & merge")
         XCTAssertEqual(PhoneCardSwipe.reviewMergeShort, "Review & merge")
         XCTAssertEqual(PhoneCardSwipe.reviewMergeSpoken, "Review and merge")
         XCTAssertEqual(PhoneCardSwipe.reviewMergeRunningLabel, "Reviewing…")
@@ -145,13 +145,15 @@ final class CardSwipeTests: XCTestCase {
                                               reviewMerge: true, fix: true), .fix)
         XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false, canStart: false,
                                               reviewMerge: true, fix: false), .reviewMerge)
-        XCTAssertEqual(PhoneCardSwipe.fixLabel, "FIX")
+        XCTAssertEqual(PhoneCardSwipe.fixLabel, "Fix")
         XCTAssertEqual(PhoneCardSwipe.fixShort, "Fix")
         XCTAssertEqual(PhoneCardSwipe.fixSpoken, "Fix the merge")
     }
 
     func testTheLabelsAreTheCardScreensWords() {
-        XCTAssertEqual(PhoneCardSwipe.startLabel, "START")
+        XCTAssertEqual(PhoneCardSwipe.startLabel, "Start")
+        XCTAssertEqual(PhoneCardSwipe.deleteQuestion, "Delete card?")
+        XCTAssertEqual(PhoneCardSwipe.cancelLabel, "Cancel")
         XCTAssertEqual(PhoneCardSwipe.refineLabel, "Refine")
         XCTAssertEqual(PhoneCardSwipe.deleteLabel, "Delete")
         XCTAssertEqual(PhoneCardSwipe.deleteSpoken, "Delete card")

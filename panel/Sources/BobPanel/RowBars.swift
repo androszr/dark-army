@@ -24,7 +24,7 @@ struct PermissionBar: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(.orange)
+            .foregroundStyle(Theme.attention)
 
             // Buttons above the command so nickname + summary + Allow/Deny
             // stay above the 110pt fold; only the preview may scroll.
@@ -39,21 +39,21 @@ struct PermissionBar: View {
                 Spacer(minLength: 0)
                 Text("or answer in the terminal")
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             } else {
                 Text(prompt.answerNote)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
 
             if !prompt.inputPreview.isEmpty {
                 ScrollView {
                     Text(prompt.inputPreview)
                         .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .selectable(false)
@@ -64,7 +64,7 @@ struct PermissionBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Color.orange.opacity(0.10))
+        .background(Theme.attention.opacity(0.10))
     }
 
     private func answer(allow: Bool) {
@@ -188,14 +188,14 @@ struct QuestionOptionRow: View {
             Button {
                 actions.answerQuestion(agent, index: index, client: client)
             } label: {
-                content(numberStyle: .secondary, labelStyle: .primary)
+                content(numberStyle: Theme.muted, labelStyle: Theme.text)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .clickable()
             .disabled(actions.isSending(agent))
         } else {
-            content(numberStyle: .tertiary, labelStyle: .secondary)
+            content(numberStyle: Theme.subtle, labelStyle: Theme.muted)
         }
     }
 
@@ -258,35 +258,66 @@ struct WrapUpBar: View {
         let busy = actions.isWrappingUp(agent)
         return VStack(spacing: 0) {
             Divider().opacity(0.6)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(armed ? Self.armedPrompt : Self.prompt)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(armed ? Color.red : Color.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                if busy {
-                    AgentChatterView(.caret, wait: .closing, seed: agent.id,
-                                     spoken: "Closing the terminal")
-                        .id(agent.id)
+            // One confirmation rule (UI audit B2): the first press arms and
+            // the inline pair confirms — the question, then Cancel and the
+            // verb on their own line at the leading edge, away from the
+            // trailing spot that armed it, so a double click lands on nothing.
+            if armed {
+                VStack(alignment: .leading, spacing: 6) {
+                    caption(armed: true)
+                    HStack(spacing: 8) {
+                        Button("Cancel") { actions.disarm() }
+                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                            .clickable()
+                            .reportsKeyboardFocus()
+                        closeButton(armed: true, busy: busy)
+                        if busy { closing }
+                    }
                 }
-                Button { actions.wrapUp(agent, client: client) } label: {
-                    Label(armed ? Self.armedButton : Self.button,
-                          systemImage: armed ? "exclamationmark.triangle" : "xmark.circle")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    caption(armed: false)
+                    Spacer(minLength: 8)
+                    if busy { closing }
+                    closeButton(armed: false, busy: busy)
                 }
-                .controlSize(.small)
-                .tint(armed ? Color.red : nil)
-                .disabled(busy)
-                .reportsKeyboardFocus()
-                .help("Closes this session's terminal tab — the agent ends with it — and dismisses its card. Press twice to confirm.")
-                .accessibilityLabel(Verbs.closeTerminal.spoken(armed: armed))
+                .padding(.top, 8)
             }
-            .padding(.top, 8)
         }
         .buttonStyle(.bordered)
         .padding(.horizontal, inset)
         .padding(.top, 8)
         .padding(.bottom, 8)
+    }
+
+    private func caption(armed: Bool) -> some View {
+        Text(armed ? Self.armedButton + " " + Self.armedPrompt : Self.prompt)
+            .font(.system(size: 10.5))
+            .foregroundStyle(armed ? Theme.danger : Theme.muted)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var closing: some View {
+        AgentChatterView(.caret, wait: .closing, seed: agent.id,
+                         spoken: "Closing the terminal")
+            .id(agent.id)
+    }
+
+    private func closeButton(armed: Bool, busy: Bool) -> some View {
+        Button { actions.wrapUp(agent, client: client) } label: {
+            Label(Self.button,
+                  systemImage: armed ? "exclamationmark.triangle" : "xmark.circle")
+        }
+        .controlSize(.small)
+        .tint(armed ? Theme.danger : nil)
+        .disabled(busy)
+        .reportsKeyboardFocus()
+        .help(armed ? Self.armedButton
+              : "Closes this session's terminal tab — the agent ends with it — and dismisses its card. Asks once more first.")
+        .accessibilityLabel(Verbs.closeTerminal.spoken(armed: armed))
     }
 }
 
@@ -322,7 +353,7 @@ struct LowPriorityBar: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(armed ? Self.armedPrompt : Self.prompt(resumeAt: agent.limitResumeAt))
                     .font(.system(size: 10.5))
-                    .foregroundStyle(armed ? Color.red : Color.secondary)
+                    .foregroundStyle(armed ? Theme.danger : Theme.muted)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -331,7 +362,7 @@ struct LowPriorityBar: View {
                           systemImage: armed ? "exclamationmark.triangle" : "tortoise")
                 }
                 .controlSize(.small)
-                .tint(armed ? Color.red : nil)
+                .tint(armed ? Theme.danger : nil)
                 .reportsKeyboardFocus()
                 .help("Types /low-priority into this session's terminal and dismisses its card. The command is a toggle — running it twice switches low priority back off. Press twice to confirm.")
                 .accessibilityLabel(Verbs.lowPriority.spoken(armed: armed))
@@ -371,7 +402,7 @@ struct RebuildBar: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(Self.prompt)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Theme.muted)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -402,7 +433,9 @@ struct RebuildBar: View {
 /// accept the press; the daemon still re-checks by identity.
 struct StopBar: View {
     static let prompt = "Stop this session? The agent ends at once."
-    static let armedPrompt = "Ends this agent's run now. Press again to confirm."
+    /// Armed, the strip asks `Verbs.stop.armedLabel` and then says this;
+    /// the inline `[Cancel] [Stop]` pair confirms (UI audit B2).
+    static let armedPrompt = "Ends this agent's run now. There is no undo."
 
     let agent: Agent
     @ObservedObject var actions: RowActions
@@ -412,12 +445,15 @@ struct StopBar: View {
     var body: some View {
         let armed = actions.armedStop == agent.id
         let busy = actions.isStopping(agent)
-        return ArmedVerbStrip(prompt: armed ? Self.armedPrompt : Self.prompt,
-                              armed: armed, inset: inset) {
-            Button(armed ? Verbs.stop.armedLabel : Verbs.stop.label) {
+        return ArmedVerbStrip(prompt: armed ? Verbs.stop.armedLabel + " " + Self.armedPrompt
+                                            : Self.prompt,
+                              armed: armed, inset: inset,
+                              cancel: armed ? { actions.disarm() } : nil) {
+            Button(Verbs.stop.label) {
                 actions.stop(agent, client: client)
             }
-            .buttonStyle(AlarmOutline(color: Theme.alarm, size: 10))
+            .buttonStyle(armed ? AlarmOutline(variant: .danger, size: 10)
+                               : AlarmOutline(color: Theme.alarm, size: 10))
             .disabled(busy)
             .clickable(!busy)
             .accessibilityLabel(Verbs.stop.spoken(armed: armed))
@@ -431,7 +467,7 @@ struct StopBar: View {
 /// record of a run that is already over, never the transcript.
 struct DeleteBar: View {
     static let prompt = "Delete this abandoned agent's record? The transcript is kept."
-    static let armedPrompt = "Deletes the record for good; the transcript stays. Press again to confirm."
+    static let armedPrompt = "Deletes the record for good; the transcript stays."
 
     let agent: Agent
     @ObservedObject var actions: RowActions
@@ -441,12 +477,15 @@ struct DeleteBar: View {
     var body: some View {
         let armed = actions.armedRetire == agent.id
         let busy = actions.isStopping(agent)
-        return ArmedVerbStrip(prompt: armed ? Self.armedPrompt : Self.prompt,
-                              armed: armed, inset: inset) {
-            Button(armed ? Verbs.delete.armedLabel : Verbs.delete.label) {
+        return ArmedVerbStrip(prompt: armed ? Verbs.delete.armedLabel + " " + Self.armedPrompt
+                                            : Self.prompt,
+                              armed: armed, inset: inset,
+                              cancel: armed ? { actions.disarm() } : nil) {
+            Button(Verbs.delete.label) {
                 actions.retire(agent, client: client)
             }
-            .buttonStyle(AlarmOutline(color: Theme.alarm, size: 10))
+            .buttonStyle(armed ? AlarmOutline(variant: .danger, size: 10)
+                               : AlarmOutline(color: Theme.alarm, size: 10))
             .disabled(busy)
             .clickable(!busy)
             .accessibilityLabel(Verbs.delete.spoken(armed: armed))
@@ -456,30 +495,56 @@ struct DeleteBar: View {
 
 /// The strip `StopBar` and `DeleteBar` share: a hairline, the sentence that
 /// says what the press does (alarm ink once armed, so the armed state is
-/// words as well as colour), and the one button.
-private struct ArmedVerbStrip<Control: View>: View {
+/// words as well as colour), and the verb. Armed, the inline pair (UI audit
+/// B2) takes its own line under the question at the leading edge — Cancel,
+/// then the verb — so the confirming press is never on the trailing spot
+/// that armed it and a double click cannot stop or delete. Mission
+/// Control's End and its extra-tab Close (`CommRail.swift`) confirm through
+/// it too, drawn only while armed.
+struct ArmedVerbStrip<Control: View>: View {
     let prompt: String
     let armed: Bool
     let inset: CGFloat
+    var cancel: (() -> Void)? = nil
     @ViewBuilder let control: () -> Control
 
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.hair).frame(height: 1)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(prompt)
-                    .font(Theme.mono(10.5))
-                    .foregroundStyle(armed ? Theme.alarm : Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                control()
-                    .reportsKeyboardFocus()
+            if let cancel {
+                VStack(alignment: .leading, spacing: 6) {
+                    question
+                    HStack(spacing: 8) {
+                        Button("Cancel", action: cancel)
+                            .buttonStyle(AlarmOutline(variant: .quiet, size: 10))
+                            .clickable()
+                            .reportsKeyboardFocus()
+                        control()
+                            .reportsKeyboardFocus()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    question
+                    Spacer(minLength: 8)
+                    control()
+                        .reportsKeyboardFocus()
+                }
+                .padding(.top, 8)
             }
-            .padding(.top, 8)
         }
         .padding(.horizontal, inset)
         .padding(.top, 8)
         .padding(.bottom, 8)
+    }
+
+    private var question: some View {
+        Text(prompt)
+            .font(Theme.mono(10.5))
+            .foregroundStyle(armed ? Theme.alarm : Theme.dim)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -565,7 +630,7 @@ struct ProviderMark: View {
     /// Ink. Secondary everywhere the mark is furniture beside a number; the
     /// caller passes its own when the mark sits inside something already
     /// coloured, where grey would read as a different kind of thing.
-    var tint: Color = .secondary
+    var tint: Color = Theme.muted
 
     var body: some View {
         Group {

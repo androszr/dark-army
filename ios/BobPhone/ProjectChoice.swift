@@ -203,7 +203,7 @@ struct PhoneProjectPlus: View {
                     .foregroundStyle(Theme.phosphor)
                     .padding(.horizontal, 12)
                     .frame(minWidth: 44, minHeight: 44)
-                    .overlay(Rectangle().stroke(Theme.rule))
+                    .overlay(Rectangle().stroke(Theme.control))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Show another project on the list")

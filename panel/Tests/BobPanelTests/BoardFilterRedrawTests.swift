@@ -159,11 +159,13 @@ final class BoardFilterRedrawTests: XCTestCase {
             return text
         }
         settle()
-        XCTAssertTrue(screen(showing: "Clear all done items").contains("Clear all done items"))
+        // UI audit B6: at rest the row draws no Clear control — the first
+        // press is the heading's `⋯` ▸ Clear done…, which arms the gate.
+        XCTAssertFalse(screen().contains("Confirm clear all"))
         state.armClearDone(scope: BulkClearDoneScope(board: board))
         settle()
         let armed = screen(showing: "Confirm clear all")
         XCTAssertTrue(armed.contains("Confirm clear all"), armed)
-        XCTAssertFalse(armed.contains("Clear all done items"), armed)
+        XCTAssertTrue(armed.contains("Keep done items"), armed)
     }
 }

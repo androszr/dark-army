@@ -688,29 +688,22 @@ final class PhoneInboxTests: XCTestCase {
         XCTAssertEqual(PhoneInboxVerdict.note(question), "")
     }
 
-    func testVerdictArmIdNamesTheRequestAndTheBehavior() {
-        XCTAssertNotEqual(PhoneInboxVerdict.armId(requestId: "pr", behavior: "allow"),
-                          PhoneInboxVerdict.armId(requestId: "pr", behavior: "deny"))
-        XCTAssertNotEqual(PhoneInboxVerdict.armId(requestId: "pr", behavior: "allow"),
-                          PhoneInboxVerdict.armId(requestId: "qr", behavior: "allow"))
-    }
-
-    func testVerdictWordsArmAndSpeakInPairs() {
-        XCTAssertEqual(PhoneInboxVerdict.label("allow", armed: false), "Allow")
-        XCTAssertEqual(PhoneInboxVerdict.label("deny", armed: false), "Deny")
-        let labels = [
-            PhoneInboxVerdict.label("allow", armed: false),
-            PhoneInboxVerdict.label("allow", armed: true),
-            PhoneInboxVerdict.label("deny", armed: false),
-            PhoneInboxVerdict.label("deny", armed: true),
-        ]
-        XCTAssertEqual(Set(labels).count, 4)
+    /// UI audit B2: the press is the verdict, held five seconds behind
+    /// Undo; there is no armed second face on the same button.
+    func testVerdictWordsPressHoldAndUndoInPairs() {
+        XCTAssertEqual(PhoneInboxVerdict.pressLabel("allow"), "Allow")
+        XCTAssertEqual(PhoneInboxVerdict.pressLabel("deny"), "Deny")
+        XCTAssertEqual(PhoneInboxVerdict.heldLabel("allow"), "Allowing…")
+        XCTAssertEqual(PhoneInboxVerdict.heldLabel("deny"), "Denying…")
+        XCTAssertEqual(PhoneInboxVerdict.undoLabel, "Undo")
         let spoken = [
-            PhoneInboxVerdict.spoken("allow", armed: false),
-            PhoneInboxVerdict.spoken("allow", armed: true),
-            PhoneInboxVerdict.spoken("deny", armed: false),
-            PhoneInboxVerdict.spoken("deny", armed: true),
+            PhoneInboxVerdict.pressSpoken("allow"),
+            PhoneInboxVerdict.pressSpoken("deny"),
+            PhoneInboxVerdict.heldSpoken("allow"),
+            PhoneInboxVerdict.heldSpoken("deny"),
+            PhoneInboxVerdict.undoSpoken("allow"),
+            PhoneInboxVerdict.undoSpoken("deny"),
         ]
-        XCTAssertEqual(Set(spoken).count, 4)
+        XCTAssertEqual(Set(spoken).count, 6)
     }
 }

@@ -84,7 +84,7 @@ struct TerminalPane: View {
             if !note.isEmpty {
                 Label(note, systemImage: "exclamationmark.triangle.fill")
                     .font(Theme.mono(11))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
                     .labelStyle(.titleAndIcon)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)

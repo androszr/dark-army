@@ -417,23 +417,47 @@ struct ConversationScreen<Header: View>: View {
     }
 
     /// Close terminal on the left, the raw emulator on the right, one
-    /// press away above the chat. An armed Close says, under the bar, that
-    /// there is no undo.
+    /// press away above the chat. An armed Close takes the bar's place with
+    /// its question, the no-undo line and the `[Cancel] [Close terminal]` pair.
     private var rawBar: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let close, close.armed {
+                // One confirmation rule (UI audit B2): the question, then
+                // Cancel and the verb side by side — never the arming
+                // button pressed a second time.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Verbs.closeTerminal.armedLabel + " "
+                         + (Verbs.closeTerminal.noUndo ?? ""))
+                        .font(Theme.Text.meta.prose(.medium))
+                        .foregroundStyle(Theme.attention)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 12) {
+                        DecryptButton("Cancel", action: close.cancel)
+                            .buttonStyle(AlarmOutline(variant: .quiet, size: 12))
+                            .frame(maxWidth: .infinity)
+                        DecryptButton(Verbs.closeTerminal.label, action: close.press)
+                            .buttonStyle(AlarmOutline(variant: .danger, size: 12))
+                            .frame(maxWidth: .infinity)
+                            .disabled(close.busy)
+                            .accessibilityLabel(Verbs.closeTerminal.spoken(armed: true))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            } else {
             HStack {
                 if let close {
                     DecryptButton(action: close.press) {
                         Text(close.label)
                             .font(Theme.mono(12))
-                            .foregroundStyle(close.armed ? Theme.alarm : Theme.dim)
+                            .foregroundStyle(Theme.dim)
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(close.busy)
-                    .accessibilityLabel(Verbs.closeTerminal.spoken(armed: close.armed))
+                    .accessibilityLabel(Verbs.closeTerminal.spoken(armed: false))
                     .accessibilityHint("Closes the terminal tab and ends the session")
                 }
                 Spacer()
@@ -450,13 +474,6 @@ struct ConversationScreen<Header: View>: View {
                     .accessibilityLabel("Open the raw terminal")
                 }
             }
-            if let close, close.armed, let line = Verbs.closeTerminal.noUndo {
-                Text(line)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.alarm)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
             }
         }
         .padding(.horizontal, 8)
@@ -525,6 +542,9 @@ struct ConversationClose {
     let armed: Bool
     let busy: Bool
     let press: () -> Void
+    /// Armed, the bar draws the inline pair (UI audit B2): Cancel runs this,
+    /// and the verb beside it runs `press`, which then confirms.
+    var cancel: () -> Void = {}
 }
 
 /// A message the person just sent, drawn as their turn is (`> words`) but

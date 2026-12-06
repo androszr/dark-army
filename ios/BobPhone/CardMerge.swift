@@ -98,14 +98,14 @@ enum CardMerge {
     /// the confirming question once armed (it ends in a merge onto main).
     static func reviewMergeLabel(running: Bool, armed: Bool) -> String {
         if running { return "Reviewing…" }
-        return armed ? "Review and merge into main?" : "REVIEW & MERGE"
+        return armed ? "Review and merge into main?" : "Review & merge"
     }
 
-    /// The MERGE button's words: inert `MERGING…` while the daemon works,
+    /// The Merge button's words: inert `Merging…` while the daemon works,
     /// the confirming question once armed.
     static func mergeLabel(mergeState: String, armed: Bool) -> String {
-        if mergeState == "merging" { return "MERGING…" }
-        return armed ? "Merge into main?" : "MERGE"
+        if mergeState == "merging" { return "Merging…" }
+        return armed ? "Merge into main?" : "Merge"
     }
 
     /// The Fix button's words.

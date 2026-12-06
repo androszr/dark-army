@@ -562,7 +562,7 @@ struct DeskDayPanel: View {
                 .foregroundStyle(enabled ? Theme.phosphor : Theme.faint)
                 .frame(width: 26, height: 24)
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
-                    .strokeBorder(Theme.hair, lineWidth: 1))
+                    .strokeBorder(Theme.control, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .clickable(enabled)

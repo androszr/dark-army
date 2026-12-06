@@ -4,8 +4,10 @@ import SwiftUI
 ///
 /// A sheet on the panel window rather than a window of its own — see the
 /// comment on its presenter in `BoardView.createRow`. Both destructive verbs
-/// arm then confirm, the same two-press guard every irreversible button in Dark Army
-/// has, and both arms are **view** `@State`: the surface is modal, and a
+/// arm, and an inline pair confirms — the question, Cancel, then the verb,
+/// on its own line clear of the arming button, which goes inert while armed
+/// (UI audit B2: never a second press on the same spot) — and both arms are
+/// **view** `@State`: the surface is modal, and a
 /// shared `BoardState` slot would leave something behind it armed after it
 /// closed (`BoardCardSheet`'s stated rule).
 struct DraftsSheet: View {
@@ -55,17 +57,20 @@ struct DraftsSheet: View {
                     .foregroundStyle(Theme.alarm)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if clearArmed && deletableCount > 0 {
+                confirmPair(question: "Delete \(deletableCount) drafts and their files?",
+                            verb: "Delete \(deletableCount)") { clearAll() }
+            }
             HStack(spacing: 8) {
                 if deletableCount > 0 {
                     Button {
                         clearAll()
                     } label: {
-                        Text(clearArmed
-                             ? "Delete \(deletableCount) drafts?"
-                             : "CLEAR ALL")
+                        Text("Clear all")
                     }
                     .buttonStyle(AlarmOutline(color: Theme.danger))
-                    .clickable()
+                    .disabled(clearArmed)
+                    .clickable(!clearArmed)
                     .help("Throw away every draft here, and the files they "
                           + "carry. Asks once more first.")
                 }
@@ -88,46 +93,76 @@ struct DraftsSheet: View {
     }
 
     private func row(_ draft: CardDraft) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(draft.displayTitle)
-                    .font(Theme.mono(12, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .lineLimit(1)
-                Text(subtitle(draft))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            Button {
-                state.resumeDraft(draft)
-                dismiss()
-            } label: {
-                Text("OPEN")
-            }
-            .buttonStyle(AlarmOutline())
-            .clickable()
-            if draft.id == state.stagingId {
-                // Deleting the folder under a live composer's staged list is
-                // the one way this feature could eat work instead of keeping
-                // it. The row says so instead of offering the press.
-                Text("open in the composer")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-            } else {
-                Button {
-                    delete(draft)
-                } label: {
-                    Text(deleteArmedId == draft.id ? "Sure?" : "DELETE")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(draft.displayTitle)
+                        .font(Theme.mono(12, weight: .medium))
+                        .foregroundStyle(Theme.phosphorBright)
+                        .lineLimit(1)
+                    Text(subtitle(draft))
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .lineLimit(1)
                 }
-                .buttonStyle(AlarmOutline(color: Theme.danger))
+                Spacer(minLength: 8)
+                Button {
+                    state.resumeDraft(draft)
+                    dismiss()
+                } label: {
+                    Text("Open")
+                }
+                .buttonStyle(AlarmOutline())
                 .clickable()
-                .help("Throw this draft away, and the files attached to it.")
+                if draft.id == state.stagingId {
+                    // Deleting the folder under a live composer's staged list is
+                    // the one way this feature could eat work instead of keeping
+                    // it. The row says so instead of offering the press.
+                    Text("open in the composer")
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                } else {
+                    Button {
+                        delete(draft)
+                    } label: {
+                        Text("Delete")
+                    }
+                    .buttonStyle(AlarmOutline(color: Theme.danger))
+                    .disabled(deleteArmedId == draft.id)
+                    .clickable(deleteArmedId != draft.id)
+                    .help("Throw this draft away, and the files attached to it.")
+                }
+            }
+            if deleteArmedId == draft.id && draft.id != state.stagingId {
+                confirmPair(question: "Delete draft and its files?",
+                            verb: "Delete") { delete(draft) }
             }
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
+    }
+
+    /// The inline confirmation (UI audit B2, the board tile's `confirmBar`):
+    /// the question, Cancel, then the verb, at the leading edge of its own
+    /// line — never where the arming button was.
+    private func confirmPair(question: String, verb: String,
+                             act: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(question)
+                .font(Theme.prose(11, weight: .medium))
+                .foregroundStyle(Theme.attention)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Cancel") {
+                deleteArmedId = nil
+                clearArmed = false
+            }
+            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+            .clickable()
+            Button(verb, action: act)
+                .buttonStyle(AlarmOutline(variant: .danger, size: 11))
+                .clickable()
+            Spacer(minLength: 0)
+        }
     }
 
     /// Project and how long ago it was last touched.

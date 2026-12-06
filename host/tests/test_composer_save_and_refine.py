@@ -27,7 +27,7 @@ PANEL_GATE = "if isComposer, board.dispatchEnabled {"
 PANEL_SAVE = 'Button(isComposer ? "Add to Prep" : "Save")'
 PANEL_CLOSE = 'Button("Close") { state.closeEditor() }'
 
-PHONE_BUTTON = '"SAVE & REFINE"'
+PHONE_BUTTON = '"Save & refine"'  # sentence case (UI audit F6)
 # The third term: a scout has no plan to refine, so the button is absent
 # for a scout draft (`test_scout_cards.py` pins that side).
 PHONE_GATE = 'if board.dispatchEnabled && !offline && kind != "scout" {'
@@ -83,7 +83,7 @@ def test_phone_composer_draws_save_and_refine_gated_on_reach_and_dispatch():
     assert phone.count(PHONE_BUTTON) == 1
     assert phone.count(PHONE_GATE) == 1
     assert phone.index(PHONE_GATE) < phone.index("Button(saveRefineLabel)")
-    assert phone.index('Button(saving && !refinePressed ? "SAVING…" : "SAVE")') \
+    assert phone.index('Button(saving && !refinePressed ? "SAVING…" : "Save")') \
         < phone.index(PHONE_GATE)
     # Arm-then-tap, the phone's own Refine restated, keyed on the composer's
     # staging id so a confirm cannot match a slot armed for nothing.

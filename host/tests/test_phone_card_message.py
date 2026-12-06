@@ -82,7 +82,7 @@ def test_the_phone_press_is_gated_on_both_the_row_flag_and_the_marker():
 
 def test_the_phone_draws_the_same_three_strings():
     src = _read(PHONE_CARD)
-    assert '"SEND A MESSAGE"' in src
+    assert '"Send a message"' in src
     assert "Typed straight onto that terminal's input line" in src
 
 
@@ -119,7 +119,7 @@ def test_the_panel_sheet_forks_on_one_named_predicate():
 
 @pytest.mark.parametrize("words", [
     "Send a message to the session working this card",
-    "SEND A MESSAGE",
+    "Send a message",
     "Typed straight onto that terminal's input line",
 ])
 def test_the_panels_message_box_names_what_it_does(words):

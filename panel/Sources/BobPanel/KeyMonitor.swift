@@ -25,6 +25,17 @@ extension AppDelegate {
             // covered by this
             // guard too, and is handed back for AppKit to dismiss the sheet
             // with rather than consumed.
+            // **The command palette is a sheet that steers its own list**:
+            // ↑ / ↓ move the cursor, Return runs the entry and Escape closes,
+            // while every other key types into its search box. Above the
+            // sheet guard, which would otherwise hand the arrows to the
+            // field editor (`CommandPaletteKeys`, `CommandPalette.key`).
+            if CommandPaletteKeys.isOpen,
+               event.window?.isSheet == true || CommandPaletteKeys.owns(event.window),
+               let key = CommandPalette.key(for: event.keyCode) {
+                CommandPaletteKeys.perform(key)
+                return nil
+            }
             if event.window?.isSheet == true || self.panel?.attachedSheet != nil {
                 return event
             }
@@ -158,6 +169,21 @@ extension AppDelegate {
                 case .swiftTerm:
                     return event
                 }
+            }
+            // **⌘K opens the command palette and ⌥⌘0 hides or shows the
+            // fleet rail** (`TriageKeys.windowChord`). Below the terminal
+            // branch, which keeps ⌘K as its clear and hands ⌥⌘0 back as
+            // `.triage`; above the switcher guard, whose keys these are
+            // not, and above the caret guards, since neither chord types.
+            // Never ⌘J: the jump list is its own card.
+            let chordFlags = event.modifierFlags
+            if let intent = TriageKeys.windowChord(keyCode: event.keyCode,
+                                                   command: chordFlags.contains(.command),
+                                                   option: chordFlags.contains(.option),
+                                                   control: chordFlags.contains(.control),
+                                                   shift: chordFlags.contains(.shift)) {
+                self.keys.send(intent)
+                return nil
             }
             // **A focused control owns every key it is sent** — the rung
             // below the terminal and above Escape and the verbs. Today that

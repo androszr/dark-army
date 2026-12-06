@@ -70,9 +70,9 @@ enum RowSelection {
     static func verb(_ column: BoardColumn, count: Int) -> String {
         switch column {
         case .prep:
-            return "REFINE \(count) TOGETHER"
+            return "Refine \(count) together"
         case .backlog:
-            return "START \(count) TOGETHER"
+            return "Start \(count) together"
         case .inProgress, .done:
             return ""
         }
@@ -84,7 +84,7 @@ enum RowSelection {
     static func confirm(_ column: BoardColumn, count: Int) -> String {
         switch column {
         case .backlog:
-            return "Really start \(count)?"
+            return "Start \(count) cards?"
         case .prep, .inProgress, .done:
             return ""
         }

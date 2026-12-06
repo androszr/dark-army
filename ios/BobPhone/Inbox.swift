@@ -165,11 +165,9 @@ enum InboxFingerprint {
 
 /// What the Needs you row says about answering a permission ask. A verdict is
 /// offered only on a permission row, only where the Mac says the ask can be
-/// answered from the phone, and is aimed by request id: the arm is keyed
-/// `request_id|behavior` so an arm on one row can never confirm another, and
-/// the daemon refuses a verdict whose id is gone. One word table for the row
-/// and the agent screen. Foundation only (compiled under `swiftc` by the
-/// parity harness).
+/// answered from the phone, and is aimed by request id: the daemon refuses a
+/// verdict whose id is gone. One word table for Needs you, Comm and the agent
+/// screen. Foundation only (compiled under `swiftc` by the parity harness).
 enum PhoneInboxVerdict {
     static func offered(_ item: PhoneInboxItem) -> Bool {
         item.wire == .permission && !item.requestId.isEmpty && item.answerable
@@ -181,29 +179,41 @@ enum PhoneInboxVerdict {
         return item.answerNote
     }
 
-    static func armId(requestId: String, behavior: String) -> String {
-        requestId + "|" + behavior
+    // Needs you, Comm and the agent screen (UI audit B2): one press holds
+    // the verdict for five seconds, client-side (`VerdictHold`), and Undo
+    // cancels it — the daemon has no verb that takes an answer back. There
+    // is no second press on the same spot.
+
+    /// The plain face of a verdict that fires on its press.
+    static func pressLabel(_ behavior: String) -> String {
+        behavior == "allow" ? "Allow" : "Deny"
     }
 
-    static func label(_ behavior: String, armed: Bool) -> String {
-        if behavior == "allow" { return armed ? "Really allow?" : "Allow" }
-        return armed ? "Really deny?" : "Deny"
+    /// The pressed half while its verdict is held.
+    static func heldLabel(_ behavior: String) -> String {
+        behavior == "allow" ? "Allowing…" : "Denying…"
     }
 
-    static func spoken(_ behavior: String, armed: Bool) -> String {
-        if behavior == "allow" {
-            return armed ? "Confirm allow, step two of two"
-                : "Allow this tool call, step one of two"
-        }
-        return armed ? "Confirm deny, step two of two"
-            : "Deny this tool call, step one of two"
+    static let undoLabel = "Undo"
+
+    static func pressSpoken(_ behavior: String) -> String {
+        behavior == "allow" ? "Allow this tool call; Undo stands for five seconds"
+            : "Deny this tool call; Undo stands for five seconds"
+    }
+
+    static func heldSpoken(_ behavior: String) -> String {
+        behavior == "allow" ? "Allowing in five seconds" : "Denying in five seconds"
+    }
+
+    static func undoSpoken(_ held: String) -> String {
+        held == "allow" ? "Undo allow" : "Undo deny"
     }
 }
 
 enum PhoneInbox {
     /// The Mac's `Inbox.startAskedDetail`, word for word.
     static let startAskedDetail =
-        "Mission Control asks to start this. Open it and press START, or Dismiss."
+        "Mission Control asks to start this. Open it and press Start, or Dismiss."
     static let orphanUnavailable = "Session details are unavailable"
 
     /// Every live decision, one per session subject and one per card.

@@ -39,8 +39,9 @@ PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
 # failure, never a skip: the interesting drift is one side gaining a colour the
 # other never hears about.
 TOKENS = {
-    "canvas", "surface", "raised", "well", "text", "muted", "accent",
-    "accentInk", "line", "control", "attention", "danger",
+    "canvas", "surface", "raised", "well", "text", "muted", "subtle", "accent",
+    "accentInk", "line", "control", "attention", "danger", "needsYou",
+    "onNeedsYou",
 }
 
 _COLOUR = re.compile(
@@ -131,8 +132,12 @@ def test_the_column_captions_are_the_panel_s_own_words():
     assert len(captions) == 4, f"expected 4 captions, parsed {captions}"
 
     phone = _read(PHONE_BOARD)
+    # UI audit B6: the In progress caption names the Mac's press and drop,
+    # so the phone says what the row is instead — the one exception.
+    exceptions = {"Press Start, or drop a card here": "Being worked on now"}
     for caption in captions:
-        assert caption in phone, f"caption missing from the phone: {caption!r}"
+        expected = exceptions.get(caption, caption)
+        assert expected in phone, f"caption missing from the phone: {expected!r}"
 
 
 MARKDOWN_MARKER = "enum Markdown {"

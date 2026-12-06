@@ -699,14 +699,15 @@ def test_the_answer_box_has_the_batch_send_and_keeps_the_reply_path():
     # At least one pick per question behind a single send that stays off
     # until the dialog is fully answered.
     assert ".disabled(!complete)" in source
-    assert "ANSWER ALL" in source
+    assert "Answer all" in source  # sentence case (UI audit F6)
     # And that send is a two-press: the picks are read back under a
     # "send these N answers?" line before anything is typed into the
     # terminal, the same beat the terminal's own summary screen is.
     assert "confirming" in source
     assert "send these \\(questions.count) answers?" in source
-    assert "YES, SEND" in source
-    assert "CHANGE" in source
+    assert '"Yes, send"' in source  # sentence case (UI audit F6)
+    assert "YES, SEND" not in source
+    assert '"Change"' in source
     # And the bob-actions/reply mechanism is untouched beside it.
     assert "PhoneActions.reply" in source
     assert "replyButtons" in source
@@ -721,8 +722,9 @@ def test_the_panel_reads_the_picks_back_before_sending():
               / "ProcessTable.swift").read_text()
     assert "confirmSummary" in source
     assert "SEND THESE \\(questions.count) ANSWERS?" in source
-    assert "YES, SEND" in source
-    assert 'Button("CHANGE")' in source
+    assert '"Yes, send"' in source  # sentence case (UI audit F6)
+    assert "YES, SEND" not in source
+    assert 'Button("Change")' in source
     # The send itself is still the batch verb, unchanged.
     assert "actions.answerQuestions(agent, choices: ordered" in source
 

@@ -136,6 +136,60 @@ enum PanelPlacement {
         writeBody(body)
     }
 
+    // MARK: - The fleet rail (UI audit B4)
+
+    /// The key the fleet rail's dragged width is kept under. New, never a
+    /// renamed one; an older build ignores it and keeps the fixed 520.
+    static let fleetRailWidthKey = "fleet_rail_width"
+    /// The key the rail's hidden state is kept under (⌥⌘0, the bar button).
+    static let fleetRailHiddenKey = "fleet_rail_hidden"
+
+    /// The rail's stored width, or nil — the standard — when none was ever
+    /// saved. A wrong shape, a non-finite number or one outside
+    /// `FleetRailLayout.min`…`max` decodes as absent, never as a width.
+    static func fleetRailWidth() -> CGFloat? {
+        guard let number = readBody()[fleetRailWidthKey] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let value = CGFloat(number.doubleValue)
+        guard value.isFinite, value >= FleetRailLayout.min,
+              value <= FleetRailLayout.max else { return nil }
+        return value
+    }
+
+    /// Merge the width in, removing the key at the standard width — the
+    /// default needs no record, `saveBoardProjects`' rule. Every other key
+    /// survives in both directions.
+    static func saveFleetRailWidth(_ width: CGFloat) {
+        var body = readBody()
+        let value = FleetRailLayout.clamped(width)
+        if value == FleetRailLayout.standard {
+            body.removeValue(forKey: fleetRailWidthKey)
+        } else {
+            body[fleetRailWidthKey] = Double(value)
+        }
+        writeBody(body)
+    }
+
+    /// Whether the rail was left hidden. Absent, malformed and
+    /// future-shaped values decode as **false** — the rail drawn — and only
+    /// a genuine boolean counts (`checklistCompleted`'s rule).
+    static func fleetRailHidden() -> Bool {
+        guard let number = readBody()[fleetRailHiddenKey] as? NSNumber,
+              CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
+    }
+
+    /// Merge the hidden state in: `false` removes the key.
+    static func saveFleetRailHidden(_ hidden: Bool) {
+        var body = readBody()
+        if hidden {
+            body[fleetRailHiddenKey] = true
+        } else {
+            body.removeValue(forKey: fleetRailHiddenKey)
+        }
+        writeBody(body)
+    }
+
     // MARK: - First-run checklist
 
     /// The key under which "setup was completed once" is remembered. A

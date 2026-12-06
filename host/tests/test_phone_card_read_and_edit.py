@@ -184,7 +184,7 @@ def test_the_changed_plan_refusal_has_its_own_matcher_and_label():
     assert "isPlanChangedRefusal" in actions
     detail = _read(DETAIL)
     assert "result.isPlanChangedRefusal" in detail
-    assert '"Start with changed plan?"' in detail
+    assert '"Start with the changed plan?"' in detail
 
 
 # --- decoding ------------------------------------------------------------------

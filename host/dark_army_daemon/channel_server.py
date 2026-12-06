@@ -751,7 +751,7 @@ START_ASK_TOOL = {
         "Ask the person to start one Dark Army board card. This does not start "
         "it: the card appears on the person's Needs you list, on the Mac and "
         "the phone, as 'start asked', and it starts only when they open it "
-        "and press START themselves (Dismiss says no). Use it when the person "
+        "and press Start themselves (Dismiss says no). Use it when the person "
         "asked you to start a card. Only Mission Control may call it. Give "
         "the card's id, as /api/board or /api/state shows it."
     ),
@@ -1713,7 +1713,7 @@ class ChannelServer:
         return self._tool_result(
             f"Asked{where}: the card is on the person's Needs you list as "
             "'start asked'. It has not started — it starts when they open it "
-            "and press START, and Dismiss is their no. Tell them that; do not "
+            "and press Start, and Dismiss is their no. Tell them that; do not "
             "ask again unless they say so.")
 
     def _call_knowledge_read(self, args: dict) -> dict:

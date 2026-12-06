@@ -29,7 +29,14 @@ struct PageColumnHeader: View {
                     .font(Theme.mono(11, weight: .semibold))
                     .foregroundStyle(Theme.phosphor)
                 Spacer(minLength: 4)
-                if readAt != nil || loading {
+                if loading {
+                    // A read in flight wears the small spinner beside its
+                    // words (Q9): a wait never looks like an empty answer.
+                    LoadingLine(text: PageFreshness.words(readAt: readAt, loading: true,
+                                                          now: Date()),
+                                font: Theme.Text.micro.mono(),
+                                color: Theme.faint)
+                } else if readAt != nil {
                     // Ticks on its own so the age keeps counting while the
                     // page is quiet.
                     TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -51,7 +58,7 @@ struct PageColumnHeader: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .overlay(RoundedRectangle(cornerRadius: 3)
-                                .stroke(Theme.hair, lineWidth: 1))
+                                .stroke(Theme.control, lineWidth: 1))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -67,7 +74,7 @@ struct PageColumnHeader: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .overlay(RoundedRectangle(cornerRadius: 3)
-                                .stroke(Theme.hair, lineWidth: 1))
+                                .stroke(Theme.control, lineWidth: 1))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

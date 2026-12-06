@@ -10,7 +10,12 @@ page is what must hold. Evidence from a real clean-account walk goes in
 
 Two steps, in the rail **above** every tab's content — Inbox (the default),
 Agents, Backlog and History alike — so the first opening explains how to
-begin without a tab change:
+begin without a tab change. **While no folder of the person's own is
+enrolled** (`FirstRunChecklist.centred`: step 1 current, `candidates`
+empty) it is drawn centred in the wide pane instead, at most 520pt, steps at
+the `body` role under `Step n of 2`, **Enrol a folder…** `.primary`; the
+board behind it, and so its `+ New card` empty state, is held back until a
+folder is enrolled, when the checklist returns to the rail for step 2:
 
 1. **Enrol a folder**
 2. **Start a session**
@@ -26,12 +31,12 @@ in the daemon's words, a success ticks nothing itself — the next snapshot
 listing the folder is the tick); step 2 says to start a
 Claude Code, Codex or Grok session in a terminal inside that folder and that
 no prompt has to be sent. Step 2 names the terminal route only: "write a card
-and press START" would lead a newcomer to a composer before any session has
+and press Start" would lead a newcomer to a composer before any session has
 shown the folder is watched. (Until 29 Nov 2026 there was a middle step, *Open
 it in VS Code*, and a *Not needed* state for it; both went with the extension.)
 
 When both steps are done the heading reads *Setup complete*, the line under
-it names the next move — write your first card, refine it in Prep, press START
+it names the next move — write your first card, refine it in Prep, press Start
 in Backlog — and one button, **Write your first card**, opens the card
 composer.
 Claude Code is required; Codex and Grok are optional. See

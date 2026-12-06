@@ -219,6 +219,28 @@ enum FirstRunChecklist {
         }
     }
 
+    // MARK: - Where it is drawn
+
+    /// B5: while no folder of the person's own is enrolled — step 1 still
+    /// current, `candidates` empty — the checklist is drawn centred in the
+    /// wide pane, in the board's place, rather than above the rail's tab.
+    /// The board's `+ New card` empty state is held back meanwhile: there
+    /// is nowhere it could file a card. Once a folder is enrolled the
+    /// checklist goes back to the rail for step 2.
+    static func centred(placement: Placement, enrollment: Enrollment) -> Bool {
+        placement == .checklist && candidates(enrollment: enrollment).isEmpty
+    }
+
+    /// The centred checklist's widest.
+    static let centredWidth: CGFloat = 520
+
+    /// "Step 1 of 2" — the current step's place, counted over the steps
+    /// there are; empty once every step is done.
+    static func stepCounter(_ progress: Progress) -> String {
+        guard let current = progress.current else { return "" }
+        return "Step \(current.id + 1) of \(progress.steps.count)"
+    }
+
     // MARK: - Words
 
     /// What to do next, under the current step. Step 2 names the folder;
@@ -238,7 +260,7 @@ enum FirstRunChecklist {
     static let completeHeading = "Setup complete"
     static let completeLine = "Dark Army is watching your first session. "
         + "Next: write your first card on the board — refine it in Prep, then "
-        + "press START in Backlog to hand it to an agent. "
+        + "press Start in Backlog to hand it to an agent. "
         + "Next time the panel opens as usual."
     /// The button under "Setup complete": opens a blank card, filed under
     /// the folder that was just set up where the board can file there.
@@ -337,6 +359,12 @@ struct FirstRunChecklistView: View {
     let onNotificationSettings: () -> Void
     /// "Write your first card", under "Setup complete".
     var onFirstCard: () -> Void = {}
+    /// Drawn centred in the wide pane (B5, `FirstRunChecklist.centred`):
+    /// steps at the `body` role, a `Step n of N` line, no rule under it.
+    var centred = false
+
+    /// The steps' type: `body` centred, the rail's `meta` otherwise.
+    private var stepFont: Theme.Role { centred ? Theme.Text.body : Theme.Text.meta }
 
     private var folderLabel: String {
         folders.first { $0.root == selectedRoot }?.label
@@ -345,11 +373,33 @@ struct FirstRunChecklistView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        if centred {
+            content
+                .padding(.horizontal, 24)
+        } else {
+            content
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Theme.bg)
+            Divider()
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: centred ? 12 : 8) {
             Text(completed ? FirstRunChecklist.completeHeading : FirstRunChecklist.heading)
-                .font(Theme.mono(12, weight: .semibold))
+                .font(centred ? Theme.Text.heading.prose(.semibold)
+                              : Theme.mono(12, weight: .semibold))
                 .foregroundStyle(Theme.phosphorBright)
                 .accessibilityAddTraits(.isHeader)
+            if centred, !completed {
+                let counter = FirstRunChecklist.stepCounter(progress)
+                if !counter.isEmpty {
+                    Text(counter)
+                        .font(Theme.Text.meta.mono())
+                        .foregroundStyle(Theme.muted)
+                }
+            }
             if folders.count > 1, !completed {
                 Picker("Folder being set up", selection: Binding(
                     get: { selectedRoot ?? "" },
@@ -359,21 +409,21 @@ struct FirstRunChecklistView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .font(Theme.mono(11))
+                .font(stepFont.mono())
             }
             ForEach(progress.steps) { step in
                 stepRow(step)
             }
             if completed {
                 Text(FirstRunChecklist.completeLine)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(FirstRunChecklist.firstCardAction, action: onFirstCard)
                     .font(.caption)
                     .clickable()
             }
             Text(launchLine)
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.caption2).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(launchLine)
             if notificationsDenied {
@@ -393,10 +443,6 @@ struct FirstRunChecklistView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Theme.bg)
-        Divider()
     }
 
     @ViewBuilder
@@ -404,14 +450,14 @@ struct FirstRunChecklistView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(marker(step.state))
-                    .font(Theme.mono(11, weight: .bold))
+                    .font(stepFont.mono(.bold))
                     .foregroundStyle(tint(step.state))
                     .frame(width: 14, alignment: .leading)
                     .accessibilityHidden(true)
                 Text("\(step.id + 1). \(step.title)")
-                    .font(Theme.mono(11, weight: step.state == .current ? .semibold : .regular))
+                    .font(stepFont.mono(step.state == .current ? .semibold : .regular))
                     .foregroundStyle(step.state == .next
-                                     ? .secondary : Theme.phosphorBright)
+                                     ? Theme.muted : Theme.phosphorBright)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Text(step.state.rawValue)
@@ -423,20 +469,24 @@ struct FirstRunChecklistView: View {
             .accessibilityLabel(step.accessibleLabel)
             if step.state == .current {
                 Text(FirstRunChecklist.instruction(for: step, folderLabel: folderLabel))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(centred ? Theme.Text.body.prose() : .caption)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 20)
                 if step.id == 0 {
                     HStack(spacing: 8) {
+                        // The step's one verb, `.primary` (B5).
                         Button(enrolling ? "Enrolling…" : "Enrol a folder…", action: onEnrol)
+                            .buttonStyle(AlarmOutline(variant: .primary,
+                                                      size: stepFont.size))
                             .disabled(enrolling)
-                            .font(.caption)
                             .clickable(!enrolling)
+                            .reportsKeyboardFocus()
                     }
                     .padding(.leading, 20)
                     if !enrolError.isEmpty {
                         Text(enrolError)
-                            .font(.caption2).foregroundStyle(.orange)
+                            .font(.caption2).foregroundStyle(Theme.attention)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.leading, 20)
                     }
@@ -457,7 +507,7 @@ struct FirstRunChecklistView: View {
         switch state {
         case .done: return Theme.phosphor
         case .current: return Theme.amber
-        case .next: return .secondary
+        case .next: return Theme.muted
         }
     }
 }

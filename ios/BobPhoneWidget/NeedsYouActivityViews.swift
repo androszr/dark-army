@@ -71,16 +71,20 @@ struct NeedsYouActivityWidget: Widget {
                 IslandMinimal(state: context.state, stale: context.isStale)
             }
             .widgetURL(FleetLinks.waiter(kind: context.state.kind, runId: context.state.runId, sessionId: context.state.sessionId))
-            .keylineTint(WidgetTheme.attention)
+            .keylineTint(WidgetTheme.needsYou)
         }
     }
 }
 
-/// The Lock Screen banner, drawn as a shell pane: the glitch mark and
-/// `root@darkarmy:~/fleet$` with a live dot, a hairline, the waiting face
-/// (portrait, words, clock, work line) when somebody waits, the three
-/// counts with a glyph each, a hairline, then the last hour's burn in
-/// bright ink beside the running totals in dim ink. Stretched to the full
+/// The Lock Screen banner. **A decision** (a fresh card offering Allow / Deny
+/// or Acknowledge, UI audit Q3) is the waiting face — portrait, "<name>
+/// wants to run a command" (`askLine`, from the ask's `tool_class`), the
+/// clock over the freshness — then the card title, then the full-width
+/// button row, 44pt tall; the counts and figures give it their room.
+/// **Otherwise** it is the glitch mark with a live dot (no prompt line), the
+/// waiting face when somebody waits, the three counts with a glyph each, a
+/// hairline, then the last hour's burn in bright ink beside the running
+/// totals in dim ink. Stretched to the full
 /// width and led from the left — an unstretched stack is centred by iOS,
 /// which left a blank gutter where the face would be. iOS caps the Lock
 /// Screen card at 160pt and crops anything taller flush to the edge, so
@@ -96,35 +100,26 @@ struct NeedsYouLockScreenView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                WidgetBrandMark(size: 12)
-                WidgetPromptLine(path: "~/fleet", size: 10)
-                Spacer(minLength: 8)
-                FleetFreshness(updated: state.updatedDate, stale: stale)
-            }
-            if state.hasFace {
+            if let row = state.buttonRow(stale: stale) {
                 HStack(alignment: .center, spacing: 12) {
                     WidgetFacePortrait(slug: state.slug, size: 36)
                         .accessibilityHidden(true)
                     NeedsYouWords(state: state, stale: stale)
                     Spacer(minLength: 8)
-                    NeedsYouClock(state: state, stale: stale)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        NeedsYouClock(state: state, stale: stale)
+                        FleetFreshness(updated: state.updatedDate, stale: stale)
+                    }
                 }
                 if !state.work.isEmpty {
                     Text(state.work)
                         .font(.system(size: 11))
-                        .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
+                        .foregroundStyle(WidgetTheme.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            FleetCountsRow(state: state, stale: stale, inline: true)
-            if let row = state.buttonRow(stale: stale) {
-                // Allow / Deny or Acknowledge, in the figures' place: the
-                // card stays under the system's height.
                 row
             } else {
-                FleetRule()
-                FleetFiguresLine(state: state, stale: stale)
+                summary
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,6 +128,34 @@ struct NeedsYouLockScreenView: View {
         .opacity(stale ? 0.6 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(NeedsYouSpoken.label(state: state, stale: stale))
+    }
+
+    /// The card with nothing to press: the mark and the freshness, the face
+    /// when somebody waits, the counts, one hairline, the figures.
+    @ViewBuilder private var summary: some View {
+        HStack(spacing: 6) {
+            WidgetBrandMark(size: 12)
+            Spacer(minLength: 8)
+            FleetFreshness(updated: state.updatedDate, stale: stale)
+        }
+        if state.hasFace {
+            HStack(alignment: .center, spacing: 12) {
+                WidgetFacePortrait(slug: state.slug, size: 36)
+                    .accessibilityHidden(true)
+                NeedsYouWords(state: state, stale: stale)
+                Spacer(minLength: 8)
+                NeedsYouClock(state: state, stale: stale)
+            }
+            if !state.work.isEmpty {
+                Text(state.work)
+                    .font(.system(size: 11))
+                    .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        FleetCountsRow(state: state, stale: stale, inline: true)
+        FleetRule()
+        FleetFiguresLine(state: state, stale: stale)
     }
 }
 
@@ -206,7 +229,7 @@ struct IslandCount: View {
         HStack(spacing: 3) {
             Image(systemName: glyph)
                 .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(alarm && !stale ? WidgetTheme.attention : WidgetTheme.muted)
+                .foregroundStyle(alarm && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
                 .accessibilityHidden(true)
             FleetCountMark(value: value, alarm: alarm, stale: stale)
         }
@@ -261,7 +284,9 @@ struct FleetFreshness: View {
     }
 }
 
-/// The nickname and the kind word. The word is spelled, never colour alone.
+/// The nickname and what it wants — `askLine`: "wants to run a command",
+/// "edit a file", … for a classed permission ask, the kind's own words
+/// otherwise. The words are spelled, never colour alone.
 struct NeedsYouWords: View {
     let state: NeedsYouAttributes.ContentState
     let stale: Bool
@@ -272,9 +297,9 @@ struct NeedsYouWords: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(state.kindWord)
+            Text(state.askLine)
                 .font(.system(size: 12))
-                .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.attention)
+                .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.needsYou)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -334,7 +359,7 @@ struct FleetCountsRow: View {
             HStack(spacing: 4) {
                 Image(systemName: glyph)
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(alarm && !stale ? WidgetTheme.attention : WidgetTheme.muted)
+                    .foregroundStyle(alarm && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
                     .accessibilityHidden(true)
                 Text(value.map(String.init) ?? "\u{2013}")
                     .font(.system(size: inline ? 14 : 17, weight: .bold, design: .monospaced))
@@ -350,7 +375,7 @@ struct FleetCountsRow: View {
 
     private func ink(alarm: Bool) -> Color {
         if stale { return WidgetTheme.muted }
-        return alarm ? WidgetTheme.attention : WidgetTheme.text
+        return alarm ? WidgetTheme.needsYou : WidgetTheme.text
     }
 }
 
@@ -363,7 +388,7 @@ struct FleetCountMark: View {
     var body: some View {
         Text(value.map(String.init) ?? "\u{2013}")
             .font(.system(size: 15, weight: .bold, design: .monospaced))
-            .foregroundStyle(stale ? WidgetTheme.muted : (alarm ? WidgetTheme.attention : WidgetTheme.text))
+            .foregroundStyle(stale ? WidgetTheme.muted : (alarm ? WidgetTheme.needsYou : WidgetTheme.text))
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -422,9 +447,8 @@ enum NeedsYouSpoken {
     static func label(state: NeedsYouAttributes.ContentState, stale: Bool) -> String {
         var parts: [String] = []
         if state.hasFace {
-            parts.append(state.nickname.isEmpty ? "an agent" : state.nickname)
-            parts.append("needs you")
-            parts.append(state.kindWord)
+            parts.append((state.nickname.isEmpty ? "an agent" : state.nickname)
+                         + " " + state.askLine)
             if !state.work.isEmpty { parts.append(state.work) }
         }
         parts.append("\(state.working.map(String.init) ?? "\u{2013}") working")

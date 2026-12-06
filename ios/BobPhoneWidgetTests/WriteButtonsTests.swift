@@ -102,6 +102,18 @@ final class WriteButtonsTests: XCTestCase {
         XCTAssertNil(FleetSummary(needsYou: 1).buttonRow(stale: false))
     }
 
+    func testTheRowIsFullWidthDenyFirstAndTallEnoughForAThumb() {
+        // UI audit Q3: at least 44pt, at least 12pt apart, Allow trailing.
+        XCTAssertGreaterThanOrEqual(NeedsYouButtonRow.minHeight, 44)
+        XCTAssertGreaterThanOrEqual(NeedsYouButtonRow.spacing, 12)
+        let row = NeedsYouButtonRow(buttons: [.allow, .deny], sessionId: "s1", requestId: "r1")
+            .frame(width: 307)
+        let size = UIHostingController(rootView: row)
+            .sizeThatFits(in: CGSize(width: 307, height: CGFloat.greatestFiniteMagnitude))
+        XCTAssertGreaterThanOrEqual(size.height, 44)
+        XCTAssertEqual(size.width, 307)
+    }
+
     @available(iOS 18.0, *)
     func testTheControlSaysTheCount() {
         XCTAssertEqual(NeedsYouControl.title(0), "0 need you")
@@ -118,6 +130,13 @@ final class WriteButtonsTests: XCTestCase {
                 since: Date().timeIntervalSince1970 - 4500, sessionId: "s-2",
                 requestId: "r-2", working: 12, needsYou: 11, standingBy: 10,
                 costUsd: 1234.56, tokensK: 98_765, costUsdHour: 42.1, tokensKHour: 9_999,
+                updatedAt: Date().timeIntervalSince1970)),
+            ("permission-buttons-connected-tool", .init(
+                nickname: "Androll", slug: "androll", kind: "permission",
+                work: String(repeating: "Rename the strip ladder and every label ", count: 2)
+                    .prefix(80).description,
+                since: Date().timeIntervalSince1970 - 4500, sessionId: "s-3",
+                requestId: "r-3", toolClass: "mcp", working: 12, needsYou: 11,
                 updatedAt: Date().timeIntervalSince1970)),
             ("acknowledge-buttons", .init(
                 nickname: "Canon", slug: "canon", kind: "attention",

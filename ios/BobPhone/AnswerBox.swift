@@ -161,7 +161,7 @@ struct AnswerBox: View {
             if !note.isEmpty {
                 Text(note)
                     .font(Theme.mono(12))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -325,10 +325,10 @@ struct AnswerBox: View {
         questions.indices.allSatisfy { !(choices[$0] ?? []).isEmpty }
     }
 
-    /// "ANSWER" on a one-question (multi-select) dialog, "ANSWER ALL N" on
+    /// "Answer" on a one-question (multi-select) dialog, "Answer all N" on
     /// several — the word "all" over one question reads as a mistake.
     private var answerTitle: String {
-        questions.count == 1 ? "ANSWER" : "ANSWER ALL \(questions.count)"
+        questions.count == 1 ? "Answer" : "Answer all \(questions.count)"
     }
 
     private func groupHeading(_ qi: Int, _ q: AgentQuestion) -> String {
@@ -449,7 +449,7 @@ struct AnswerBox: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            DecryptButton(sending("all") ? mark : "YES, SEND") {
+            DecryptButton(sending("all") ? mark : "Yes, send") {
                 // One group per question in dialog order, each ascending; a
                 // pick-one question's group is one index, so a dialog with
                 // no multi-select question posts exactly what it always did.
@@ -475,7 +475,7 @@ struct AnswerBox: View {
             }
             .buttonStyle(AlarmOutline())
             .accessibilityLabel(sending("all") ? spokenMark : "Yes, send these answers")
-            DecryptButton("CHANGE") { drafts.setConfirming(draftKey, false) }
+            DecryptButton("Change") { drafts.setConfirming(draftKey, false) }
                 .font(Theme.mono(12))
                 .foregroundStyle(Theme.dim)
                 .accessibilityLabel("Change the picks")
@@ -569,7 +569,7 @@ struct AnswerBox: View {
                            placeholder: replyPlaceholder,
                            focused: $cyberFocused,
                            sentAt: replySentAt,
-                           font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                           font: CyberTextField.scaledMono(13),
                            textColor: UIColor(Theme.phosphor),
                            placeholderColor: UIColor(Theme.faint),
                            fill: UIColor(Theme.well),
@@ -616,7 +616,7 @@ struct AnswerBox: View {
             if dictation.noteField == micField, !dictation.note.isEmpty {
                 Text(dictation.note)
                     .font(Theme.mono(12))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
             }
             HStack {
                 Spacer(minLength: 0)
@@ -625,7 +625,7 @@ struct AnswerBox: View {
                                      spoken: "Sending your reply")
                         .id(agent.sessionId)
                 }
-                DecryptButton(sending("send") ? mark : "SEND") {
+                DecryptButton(sending("send") ? mark : "Send") {
                     // The microphone is never left running behind a sent reply.
                     dictation.stop()
                     let text = replyText.trimmingCharacters(in: .whitespacesAndNewlines)

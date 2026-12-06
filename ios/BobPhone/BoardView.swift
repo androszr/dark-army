@@ -92,19 +92,19 @@ struct BoardView: View {
     private var searching: Bool { BoardSearch.isSearching(query) }
 
     /// The captions are copied **verbatim** from the panel's
-    /// `BoardColumn.caption`, and `test_phone_theme_drift.py` pins them. The
-    /// phone cannot drop a card or press Reviewed, and they still say so:
-    /// this screen is a window onto the Mac's board, and a phone-specific
-    /// rewording is a second string to keep in step for no gain.
+    /// `BoardColumn.caption`, and `test_phone_theme_drift.py` pins them, with
+    /// one exception (UI audit B6): In progress, whose Mac caption names the
+    /// Mac's own press and drop, says what the row is. A caption shows only
+    /// while its row is empty.
     private static let columns: [(id: String, title: String, caption: String)] = [
-        ("prep", "PREP",
-         "just written — refine it into a plan before anything starts"),
-        ("backlog", "BACKLOG",
-         "planned, nobody working on it yet"),
-        ("in_progress", "IN PROGRESS",
-         "drop here to start the assistant"),
-        ("done", "DONE",
-         "finished — an assistant's close waits at the top until you press Reviewed"),
+        ("prep", "Prep",
+         "Nothing to refine yet — new cards land here"),
+        ("backlog", "Backlog",
+         "Nothing planned yet — a refined card lands here"),
+        ("in_progress", "In progress",
+         "Being worked on now"),
+        ("done", "Done",
+         "Nothing finished yet"),
     ]
 
     var body: some View {
@@ -178,27 +178,31 @@ struct BoardView: View {
         // Filtered once for all four rows; everything below reads this.
         let visible = visibleCards
         return VStack(spacing: 0) {
-            if board.outcomesSupported {
-                PhoneOutcomeProjects(client: client)
-            }
-            pipelineLink
-            // Fleet's rule, and for Fleet's reason: `ALL` stays pressable
-            // while a choice is up, even one with no names listed.
-            if !projects.isEmpty || !activeProject.isEmpty {
-                projectStrip
-            }
-            searchField
-            if searching && !visible.anyVisible {
-                CommentLine(text: BoardSearch.noMatchLine(query: query))
-            } else if !activeProject.isEmpty && !visible.anyVisible {
-                // Said in words: a filter that hides every card is not an
-                // empty board.
-                CommentLine(text: BoardProjects.boardLine(project: activeProject))
-            }
             // One vertical scroll, every row in it. `ScrollView` +
             // `LazyVStack` as before; a folded row is its heading alone, and
-            // the heading is the press that opens it.
+            // the heading is the press that opens it. PIPELINE, the project
+            // strip and the search scroll with the list (UI audit Q10), so
+            // the cards get the screen once a person scrolls.
             ScrollView {
+                VStack(spacing: 0) {
+                    if board.outcomesSupported {
+                        PhoneOutcomeProjects(client: client)
+                    }
+                    pipelineLink
+                    // Fleet's rule, and for Fleet's reason: `ALL` stays pressable
+                    // while a choice is up, even one with no names listed.
+                    if !projects.isEmpty || !activeProject.isEmpty {
+                        projectStrip
+                    }
+                    searchField
+                    if searching && !visible.anyVisible {
+                        CommentLine(text: BoardSearch.noMatchLine(query: query))
+                    } else if !activeProject.isEmpty && !visible.anyVisible {
+                        // Said in words: a filter that hides every card is not an
+                        // empty board.
+                        CommentLine(text: BoardProjects.boardLine(project: activeProject))
+                    }
+                }
                 LazyVStack(spacing: 8) {
                     if client.refreshing {
                         AgentChatterView(.line, wait: .refreshing, seed: "refresh",
@@ -389,9 +393,9 @@ struct BoardView: View {
             } label: {
                 HStack(spacing: 6) {
                     Text("PIPELINE")
-                        .font(Theme.mono(12, weight: .semibold))
+                        .font(Theme.Text.meta.mono(.semibold))
                         .tracking(0.8)
-                    Text("›").font(Theme.mono(12))
+                    Text("›").font(Theme.Text.meta.mono())
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(Theme.dim)
@@ -408,11 +412,11 @@ struct BoardView: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Text(">")
-                .font(Theme.mono(12, weight: .medium))
+                .font(Theme.Text.meta.mono(.medium))
                 .foregroundStyle(Theme.phosphor)
             TextField("", text: $query,
                       prompt: Text(BoardSearch.placeholder).foregroundStyle(Theme.faint))
-                .font(Theme.mono(12))
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.phosphorBright)
                 .textFieldStyle(.plain)
                 .textInputAutocapitalization(.never)
@@ -433,7 +437,7 @@ struct BoardView: View {
                     query = ""
                     searchFocused = false
                 }
-                    .font(Theme.mono(10))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.phosphor)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -459,34 +463,139 @@ struct BoardView: View {
         // tally spans every project.
         let count = searching || !activeProject.isEmpty
             ? visible.visible(in: item.id).count : count(for: item.id)
-        return DecryptButton {
+        // The fold, once: the heading's press, and the `⋯` items that need
+        // the row open to draw their confirmation.
+        let toggle = {
             rowFlipsJoined = BoardRowFold.encode(joined: BoardRowFold.toggled(item.id, flipped: rowFlips))
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(folded ? "▸" : "▾")
-                    .font(Theme.mono(14, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-                    .accessibilityHidden(true)
+        }
+        // UI audit B6: chevron, name, the count in a pill and the row's `⋯`;
+        // the caption only while the row is empty.
+        return HStack(alignment: .center, spacing: 6) {
+            DecryptButton {
+                toggle()
+            } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(item.title)  \(count)")
-                        .font(Theme.prose(18, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                    Text(item.caption)
-                        .font(Theme.prose(14))
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(folded ? "▸" : "▾")
+                            .font(Theme.Text.body.mono(.semibold))
+                            .foregroundStyle(Theme.faint)
+                            .accessibilityHidden(true)
+                        Text(item.title)
+                            .font(Theme.Text.heading.prose(.semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(String(count))
+                            .font(Theme.Text.meta.mono(.semibold))
+                            .foregroundStyle(Theme.muted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Theme.raised))
+                    }
+                    if count == 0 {
+                        Text(item.caption)
+                            .font(Theme.Text.body.prose())
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.top, 6)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.top, 6)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            // On the `Button`, so `.combine`: `.ignore` would drop the press.
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(item.title), \(count) cards, \(folded ? "folded" : "open")")
+            .accessibilityHint(folded ? "Shows the cards" : "Hides the cards")
+            .accessibilityAddTraits(.isHeader)
+            if item.id == "prep" { newCardButton }
+            rowMenu(for: item.id, visible: visible, open: folded ? toggle : {})
+        }
+    }
+
+    /// `+` on the Prep heading (UI audit B6, the Mac heading's own): the
+    /// composer, whose card lands in Prep. The same route as the top bar's
+    /// New card and the `bobphone://compose` link — `PhoneRouter.openComposer`,
+    /// which the Board tab's root answers by pushing its composer.
+    private var newCardButton: some View {
+        DecryptButton(action: { PhoneRouter.shared.openComposer() }) {
+            Image(systemName: "plus")
+                .font(Theme.Text.title.mono(.semibold))
+                .foregroundStyle(Theme.phosphor)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // On the `Button`, so `.combine`: `.ignore` would drop the press.
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.title), \(count) cards, \(folded ? "folded" : "open")")
-        .accessibilityHint(folded ? "Shows the cards" : "Hides the cards")
-        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel("New card")
+    }
+
+    /// Whether the row offers Select…: the Mac takes the row's batch verb,
+    /// no row is selecting, no batch press is out, and at least two drawn
+    /// cards could be ticked. Absent, never inert.
+    private func offersSelect(_ id: String, _ all: BoardVisibleCards<BoardCard>) -> Bool {
+        guard selectingRow == nil else { return false }
+        switch id {
+        case "prep":
+            return board.refineBatchSupported && batchMark == nil
+                && PhoneRowSelection.offersSelect("prep", cards: all.visible(in: "prep"),
+                                                  dispatchEnabled: board.dispatchEnabled)
+        case "backlog":
+            return board.startBatchSupported && !batchSending
+                && PhoneRowSelection.offersSelect("backlog", cards: all.visible(in: "backlog"),
+                                                  dispatchEnabled: board.dispatchEnabled)
+        default:
+            return false
+        }
+    }
+
+    /// Select…'s steps: the old SELECT word's, for either row.
+    private func enterSelect(_ id: String) {
+        arm.disarm()
+        selection = []
+        batchRefusal = ""
+        if id == "backlog" { startReport = "" }
+        selectingRow = id
+    }
+
+    /// The heading's `⋯` (UI audit B6): Select…, Review & merge all and
+    /// Clear done…, each only where it can act, and the menu absent when
+    /// none can. An item is the first press; its confirmation is drawn
+    /// under the heading as an inline pair.
+    @ViewBuilder
+    private func rowMenu(for id: String, visible all: BoardVisibleCards<BoardCard>,
+                         open: @escaping () -> Void) -> some View {
+        let canSelect = offersSelect(id, all)
+        let mergeIds = id == "done" && board.available && board.mergeWritable
+            && reviewMergeAllBatch.isEmpty ? ReviewMergeAll.ids(board.cards) : []
+        let clearDone = id == "done" && board.available && board.clearDoneWritable
+            && board.hasSafeDoneClearToken && board.doneCount > 0
+            && pendingClear == nil && arm.clearDone == nil
+        if canSelect || !mergeIds.isEmpty || clearDone {
+            Menu {
+                if canSelect {
+                    DecryptButton("Select…") { enterSelect(id) }
+                }
+                if !mergeIds.isEmpty {
+                    DecryptButton("Review & merge all") {
+                        open()
+                        reviewMergeAllRefusals = []
+                        arm.arm(.reviewMergeAll, id: mergeIds.joined(separator: ","))
+                    }
+                }
+                if clearDone {
+                    DecryptButton("Clear done…") {
+                        open()
+                        armClearDone()
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(Theme.Text.title.mono(.semibold))
+                    .foregroundStyle(Theme.phosphor)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Row actions")
+        }
     }
 
     /// What an open row draws under its heading — the old page body minus
@@ -547,25 +656,25 @@ struct BoardView: View {
         switch client.doneArchiveState {
         case .loading:
             Text("Reading the \(count) finished items…")
-                .font(Theme.mono(10))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .failed:
             VStack(alignment: .leading, spacing: 6) {
                 Text("Could not read the finished items.")
-                    .font(Theme.mono(10))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.amber)
                     .fixedSize(horizontal: false, vertical: true)
                 DecryptButton("Retry") { client.retryDoneArchive() }
-                    .font(Theme.mono(10))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.phosphor)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .ready:
             Text("\(count) Done items exist across all projects, "
                  + "but none are on this page.")
-                .font(Theme.mono(10))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -670,7 +779,7 @@ struct BoardView: View {
                 if isOpen {
                     DecryptButton(action: { opened = nil }) {
                         Image(systemName: "chevron.down")
-                            .font(Theme.mono(12, weight: .semibold))
+                            .font(Theme.Text.meta.mono(.semibold))
                             .foregroundStyle(Theme.phosphor)
                             .frame(width: PhoneBoardCard.closeSlot, height: 44)
                             .contentShape(Rectangle())
@@ -706,12 +815,17 @@ struct BoardView: View {
                     }, content: {
                         tile
                             .accessibilityActions {
+                                // The same rule as the line's verb (UI audit
+                                // B2): an irreversible verb arms, the pair
+                                // under the line confirms.
                                 if let primary {
                                     DecryptButton(swipeLabel(primary, for: card)) {
-                                        pressSwipe(primary, card)
+                                        pressArmed(primary, card)
                                     }
                                 }
-                                DecryptButton(PhoneCardSwipe.deleteSpoken) { sendSwipeDelete(card) }
+                                DecryptButton(PhoneCardSwipe.deleteSpoken) {
+                                    arm.arm(.deleteCard, id: card.id)
+                                }
                                 if holdable {
                                     DecryptButton("Select") { hold(card) }
                                 }
@@ -721,6 +835,7 @@ struct BoardView: View {
                         openedActions(for: card, primary: primary, holdable: holdable)
                     }
                     swipeNote(for: card)
+                    lineConfirm(for: card)
                 }
                 .onAppear { swipeNoteArrived(client.queueNote(for: card.id), for: card) }
                 .onChange(of: client.queueNote(for: card.id)) { _, queued in
@@ -736,6 +851,7 @@ struct BoardView: View {
                     tile
                     openedActions(for: card, primary: primary, holdable: false)
                     if card.column == "done" { swipeNote(for: card) }
+                    lineConfirm(for: card)
                 }
                 .onAppear { swipeNoteArrived(client.queueNote(for: card.id), for: card) }
                 .onChange(of: client.queueNote(for: card.id)) { _, queued in
@@ -747,6 +863,7 @@ struct BoardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     tile
                     swipeNote(for: card)
+                    lineConfirm(for: card)
                 }
                 .onAppear { swipeNoteArrived(client.queueNote(for: card.id), for: card) }
                 .onChange(of: client.queueNote(for: card.id)) { _, queued in
@@ -761,42 +878,43 @@ struct BoardView: View {
     // MARK: - Verbs on a line and under the opened card
 
     /// The words the line's verb wears in place of its icon: the queue's
-    /// mark while the press is out, the question while it is armed.
+    /// mark while the press is out. An armed verb keeps its face — the
+    /// question and its `[Cancel] [Verb]` pair are drawn under the line
+    /// (`lineConfirm`), never on the spot that armed it (UI audit B2).
     private func lineVerbWords(_ primary: PhoneCardSwipe.Primary,
                                for card: BoardCard) -> String? {
         let label = swipeLabel(primary, for: card)
         let plain: String
-        let armed: String?
         switch primary {
-        case .start: plain = PhoneCardSwipe.startLabel; armed = arm.start
-        case .refine: plain = PhoneCardSwipe.refineLabel; armed = arm.refine
-        case .reviewMerge: plain = PhoneCardSwipe.reviewMergeShort; armed = arm.reviewMerge
-        case .fix: plain = PhoneCardSwipe.fixShort; armed = arm.mergeFix
-        case .finish: plain = PhoneCardSwipe.finishShort; armed = arm.deleteCard
+        case .start: plain = PhoneCardSwipe.startLabel
+        case .refine: plain = PhoneCardSwipe.refineLabel
+        case .reviewMerge: plain = PhoneCardSwipe.reviewMergeShort
+        case .fix: plain = PhoneCardSwipe.fixShort
+        case .finish: plain = PhoneCardSwipe.finishShort
         }
-        if label != plain { return label }
-        return armed == card.id ? PhoneCardLine.armedLabel(plain) : nil
+        return label != plain ? label : nil
     }
 
-    /// The line's verb, as an icon. **Armed, then sent**: a line is under
-    /// a scrolling thumb, and the swipe's reason for sending at once — the
-    /// slide was the first deliberate gesture — is not true of a touch.
+    /// The line's verb, as an icon. One confirmation rule (UI audit B2):
+    /// Refine and a planned Start fire at once; an unplanned Start, Review &
+    /// merge, Fix and Clear arm, and the inline pair under the line confirms.
     private func lineVerbButton(_ primary: PhoneCardSwipe.Primary, for card: BoardCard,
                                 words: String?) -> some View {
         DecryptButton(action: { pressArmed(primary, card) }) {
             Group {
                 if let words {
                     Text(words)
-                        .font(Theme.mono(11, weight: .semibold))
+                        .font(Theme.Text.micro.mono(.semibold))
                         .foregroundStyle(Theme.accent)
                 } else {
                     Image(systemName: PhoneCardLine.verbIcon(primary))
-                        .font(Theme.mono(13, weight: .semibold))
-                        .foregroundStyle(Theme.phosphor)
+                        .font(Theme.Text.meta.mono(.semibold))
+                        .foregroundStyle(lineArmed(primary, card) ? Theme.attention : Theme.phosphor)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: PhoneCardLine.verbBoxHeight)
-            .overlay(Rectangle().strokeBorder(words == nil ? Theme.faint : Theme.accent,
+            .overlay(Rectangle().strokeBorder(words == nil && !lineArmed(primary, card)
+                                              ? Theme.faint : Theme.accent,
                                               lineWidth: 1))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -806,24 +924,100 @@ struct BoardView: View {
         .accessibilityLabel(words ?? swipeLabel(primary, for: card))
     }
 
-    /// First press arms, the second sends, under the card screen's own
-    /// slots so one armed verb is live at a time.
-    private func pressArmed(_ primary: PhoneCardSwipe.Primary, _ card: BoardCard) {
-        let held: String?
-        let kind: Arm.Slot
+    /// The line verb's arm slot, and whether this card holds it.
+    private func lineSlot(_ primary: PhoneCardSwipe.Primary) -> Arm.Slot {
         switch primary {
-        case .start: held = arm.start; kind = .start
-        case .refine: held = arm.refine; kind = .refine
-        case .reviewMerge: held = arm.reviewMerge; kind = .reviewMerge
-        case .fix: held = arm.mergeFix; kind = .mergeFix
-        // Clear ends in a delete, so it holds Delete's own slot.
-        case .finish: held = arm.deleteCard; kind = .deleteCard
+        case .start: return .start
+        case .refine: return .refine
+        case .reviewMerge: return .reviewMerge
+        case .fix: return .mergeFix
+        // Clear ends in a delete, so it holds Delete's own slot; Delete is
+        // offered only in Prep and Backlog and Clear only in Done.
+        case .finish: return .deleteCard
         }
-        if held == card.id {
+    }
+
+    private func lineArmed(_ primary: PhoneCardSwipe.Primary, _ card: BoardCard) -> Bool {
+        let held: String?
+        switch primary {
+        case .start: held = arm.start
+        case .refine: held = arm.refine
+        case .reviewMerge: held = arm.reviewMerge
+        case .fix: held = arm.mergeFix
+        case .finish: held = card.column == "done" ? arm.deleteCard : nil
+        }
+        return held == card.id
+    }
+
+    /// Whether a line verb is irreversible and so confirms (UI audit B2):
+    /// Start without a plan skips the plan gate, Review & merge and Fix end
+    /// on main, Clear closes the terminal and deletes the card. Refine
+    /// opens an interview that asks before it does anything, and a planned
+    /// Start is the expected verb: both fire at once.
+    private func lineConfirms(_ primary: PhoneCardSwipe.Primary, _ card: BoardCard) -> Bool {
+        switch primary {
+        case .refine: return false
+        case .start: return card.planPath.isEmpty && !card.isScout
+        case .reviewMerge, .fix, .finish: return true
+        }
+    }
+
+    /// A line verb's press: a confirming verb arms (the pair under the line
+    /// sends), any other sends at once.
+    private func pressArmed(_ primary: PhoneCardSwipe.Primary, _ card: BoardCard) {
+        if lineConfirms(primary, card) {
+            arm.arm(lineSlot(primary), id: card.id)
+        } else {
             arm.disarm()
             pressSwipe(primary, card)
-        } else {
-            arm.arm(kind, id: card.id)
+        }
+    }
+
+    /// The question an armed line verb asks, and the confirming verb.
+    private func lineAsk(_ primary: PhoneCardSwipe.Primary,
+                         for card: BoardCard) -> (question: String, verb: String, danger: Bool)? {
+        guard lineArmed(primary, card) else { return nil }
+        switch primary {
+        case .refine: return nil
+        case .start: return ("Start without a plan?", "Start unplanned", false)
+        case .reviewMerge:
+            return (CardMerge.reviewMergeLabel(running: false, armed: true),
+                    PhoneCardSwipe.reviewMergeLabel, false)
+        case .fix: return (CardMerge.fixLabel(armed: true), PhoneCardSwipe.fixLabel, false)
+        case .finish: return ("Close its terminal and clear the card?",
+                              PhoneCardSwipe.finishLabel, true)
+        }
+    }
+
+    /// The inline confirmation of an armed line verb (UI audit B2): the
+    /// question, then Cancel and the verb side by side, the card screen's
+    /// `armPair` — the confirming press is never where the arming one was.
+    @ViewBuilder
+    private func lineConfirm(for card: BoardCard) -> some View {
+        // Whichever line verb this card has armed — the opened card offers
+        // Start beside a Prep card's Refine, so not only the primary.
+        let verbs: [PhoneCardSwipe.Primary] = [.start, .reviewMerge, .fix, .finish]
+        if let primary = verbs.first(where: { lineArmed($0, card) }),
+           let ask = lineAsk(primary, for: card) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(ask.question)
+                    .font(Theme.Text.meta.prose(.medium))
+                    .foregroundStyle(Theme.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    DecryptButton(PhoneCardSwipe.cancelLabel) { arm.disarm() }
+                        .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                        .frame(maxWidth: .infinity)
+                    DecryptButton(ask.verb) {
+                        arm.disarm()
+                        pressSwipe(primary, card)
+                    }
+                    .buttonStyle(AlarmOutline(variant: ask.danger ? .danger : .primary, size: 11))
+                    .frame(maxWidth: .infinity)
+                    .disabled(client.queuedAction(for: card.id) != nil)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -881,14 +1075,24 @@ struct BoardView: View {
                             .buttonStyle(AlarmOutline(size: 11))
                             .disabled(out)
                         case .delete:
-                            DecryptButton(arm.deleteCard == card.id
-                                          ? PhoneCardLine.armedLabel(PhoneCardSwipe.deleteLabel)
-                                          : PhoneCardSwipe.deleteLabel) {
-                                pressArmedDelete(card)
+                            if arm.deleteCard == card.id {
+                                // The inline pair (UI audit B2).
+                                DecryptButton(PhoneCardSwipe.cancelLabel) { arm.disarm() }
+                                    .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                                DecryptButton(PhoneCardSwipe.deleteLabel) {
+                                    pressArmedDelete(card)
+                                }
+                                .buttonStyle(AlarmOutline(variant: .danger, size: 11))
+                                .disabled(out)
+                                .accessibilityLabel(PhoneCardSwipe.deleteSpoken)
+                            } else {
+                                DecryptButton(PhoneCardSwipe.deleteLabel) {
+                                    pressArmedDelete(card)
+                                }
+                                .buttonStyle(AlarmOutline(color: SwipeInk.close, size: 11))
+                                .disabled(out)
+                                .accessibilityLabel(PhoneCardSwipe.deleteSpoken)
                             }
-                            .buttonStyle(AlarmOutline(color: SwipeInk.close, size: 11))
-                            .disabled(out)
-                            .accessibilityLabel(PhoneCardSwipe.deleteSpoken)
                         case .reviewMerge:
                             DecryptButton(lineVerbWords(.reviewMerge, for: card)
                                           ?? PhoneCardSwipe.reviewMergeLabel) {
@@ -1073,21 +1277,41 @@ struct BoardView: View {
     }
 
     /// The buttons under a slid-aside card: the one next action and Delete.
-    /// Each sends on its first press; the slide was the deliberate gesture.
+    /// One confirmation rule (UI audit B2), the line's own: Refine and a
+    /// planned Start send on the first press; an unplanned Start, Review &
+    /// merge, Fix and Clear arm through `pressArmed` and the pair under the
+    /// line confirms; Delete arms and its pair replaces these two buttons.
+    /// Only Prep and Backlog swipe, so the first button is Start or Refine.
     @ViewBuilder
     private func swipeButtons(for card: BoardCard,
                               primary: PhoneCardSwipe.Primary?) -> some View {
         HStack(spacing: 6) {
+            if arm.deleteCard == card.id {
+                // Delete always confirms (UI audit B2): the armed row is
+                // the inline pair, Cancel then Delete, never the trash
+                // pressed twice.
+                DecryptButton(PhoneCardSwipe.cancelLabel) { arm.disarm() }
+                    .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                    .frame(maxWidth: .infinity)
+                DecryptButton(PhoneCardSwipe.deleteLabel) {
+                    arm.disarm()
+                    sendSwipeDelete(card)
+                }
+                .buttonStyle(AlarmOutline(variant: .danger, size: 11))
+                .frame(maxWidth: .infinity)
+                .disabled(client.queuedAction(for: card.id) == PhoneActions.boardDelete)
+                .accessibilityLabel(PhoneCardSwipe.deleteSpoken)
+            } else {
             if let primary {
                 DecryptButton(swipeLabel(primary, for: card)) {
-                    pressSwipe(primary, card)
+                    pressArmed(primary, card)
                 }
                 .buttonStyle(AlarmOutline(size: 11))
                 .frame(maxWidth: .infinity)
             }
-            DecryptButton(action: { sendSwipeDelete(card) }) {
+            DecryptButton(action: { arm.arm(.deleteCard, id: card.id) }) {
                 Image(systemName: PhoneCardSwipe.deleteIcon)
-                    .font(Theme.mono(16, weight: .medium))
+                    .font(Theme.Text.title.mono(.medium))
                     .foregroundStyle(.white)
                     .frame(minWidth: 44, minHeight: 44)
                     .background(SwipeInk.close)
@@ -1096,6 +1320,7 @@ struct BoardView: View {
             .buttonStyle(.plain)
             .disabled(client.queuedAction(for: card.id) == PhoneActions.boardDelete)
             .accessibilityLabel(PhoneCardSwipe.deleteSpoken)
+            }
         }
     }
 
@@ -1104,24 +1329,29 @@ struct BoardView: View {
     @ViewBuilder
     private func swipeNote(for card: BoardCard) -> some View {
         let words = client.queueNote(for: card.id)?.text ?? swipeRefusal[card.id] ?? ""
-        if client.queuedAction(for: card.id) == PhoneActions.boardDelete,
+        if arm.deleteCard == card.id && card.column != "done" {
+            Text(PhoneCardSwipe.deleteQuestion)
+                .font(Theme.Text.meta.prose(.medium))
+                .foregroundStyle(Theme.attention)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if client.queuedAction(for: card.id) == PhoneActions.boardDelete,
            let mark = client.queueMark(for: card.id) {
             Text("Deleting this card · \(mark)")
-                .font(Theme.mono(11))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.dim)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if !words.isEmpty {
             Text(words)
-                .font(Theme.mono(11))
-                .foregroundStyle(.orange)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.attention)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    /// Start in one press: `board_dispatch` through `enqueue` under the
-    /// card's scope. A card with no plan (and not a scout) skips the plan
-    /// gate, since the swipe has no second press to answer it with. START
-    /// HERE and the plain move stay on the card screen.
+    /// Start's send: `board_dispatch` through `enqueue` under the card's
+    /// scope. A card with no plan (and not a scout) skips the plan gate —
+    /// it reaches here only from the confirming half of the inline pair
+    /// (`pressArmed` arms it), so the person has already answered.
     private func pressSwipeStart(_ card: BoardCard) {
         var fields = ["card_id": card.id]
         if card.planPath.isEmpty && !card.isScout { fields["skip_plan_gate"] = "true" }
@@ -1323,22 +1553,8 @@ struct BoardView: View {
     @ViewBuilder
     private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View {
         if selectingRow != "prep" {
-            if board.refineBatchSupported && batchMark == nil && selectingRow == nil
-                && PhoneRowSelection.offersSelect("prep", cards: all.visible(in: "prep"),
-                                                  dispatchEnabled: board.dispatchEnabled) {
-                DecryptButton("SELECT") {
-                    arm.disarm()
-                    selection = []
-                    batchRefusal = ""
-                    selectingRow = "prep"
-                }
-                .font(Theme.mono(12, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                .buttonStyle(.plain)
-                .accessibilityLabel("Select Prep cards to refine together")
-            }
+            // Select… is the heading's `⋯` (UI audit B6, `offersSelect`).
+            EmptyView()
         } else {
             // The verb, the assistant row and the refusal live in the bar
             // above the tab bar (`selectionBar`); CANCEL stays here too, a
@@ -1347,8 +1563,8 @@ struct BoardView: View {
             // cancels the queued press, which stays on the QUEUE list with
             // its mark and RETRY — a press queued offline must not lock the
             // row until reconnect.
-            DecryptButton("CANCEL") { leaveSelectMode() }
-                .font(Theme.mono(12))
+            DecryptButton("Cancel") { leaveSelectMode() }
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.faint)
                 .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1359,13 +1575,10 @@ struct BoardView: View {
 
     private var batchButton: some View {
         let count = selection.count
-        let armed = arm.refineBatch != nil
-        let words = batchMark
-            ?? (armed ? PhoneRowSelection.armedVerb("prep", count: count)
-                      : PhoneRowSelection.verb("prep", count: count))
+        let words = batchMark ?? PhoneRowSelection.verb("prep", count: count)
         return DecryptButton(words) { pressBatch() }
-            .font(Theme.mono(12, weight: .semibold))
-            .foregroundStyle(armed ? Theme.alarm : Theme.phosphorBright)
+            .font(Theme.Text.meta.mono(.semibold))
+            .foregroundStyle(Theme.phosphorBright)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
             .buttonStyle(.plain)
@@ -1459,8 +1672,11 @@ struct BoardView: View {
         if selectingRow != nil {
             VStack(alignment: .leading, spacing: 6) {
                 Text(PhoneCardHold.countLine(count: selection.count))
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
+                if batchArmed {
+                    batchConfirm
+                } else {
                 HStack(spacing: 12) {
                     if selectingRow == "backlog" {
                         startBatchButton
@@ -1469,8 +1685,8 @@ struct BoardView: View {
                     }
                     // Prep's CANCEL is never disabled (a press queued offline
                     // must not lock the row); Backlog's is while it sends.
-                    DecryptButton("CANCEL") { leaveSelectMode() }
-                        .font(Theme.mono(12))
+                    DecryptButton("Cancel") { leaveSelectMode() }
+                        .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.faint)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -1478,11 +1694,12 @@ struct BoardView: View {
                         .disabled(selectingRow == "backlog" && batchSending)
                         .accessibilityLabel("Leave select mode")
                 }
+                }
                 batchAssistantRow
                 if !batchRefusal.isEmpty {
                     Text(batchRefusal)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(.orange)
+                        .font(Theme.Text.micro.mono())
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1496,6 +1713,37 @@ struct BoardView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(PhoneCardHold.barLabel(column: selectingRow,
                                                        count: selection.count))
+        }
+    }
+
+    /// Whether the selecting row's batch verb is armed: the bar then draws
+    /// the inline pair in the verb's place (UI audit B2).
+    private var batchArmed: Bool {
+        selectingRow == "backlog" ? arm.startBatch != nil : arm.refineBatch != nil
+    }
+
+    /// The armed batch verb's inline confirmation: the question (the count
+    /// in it), then Cancel and the verb side by side — the confirming press
+    /// is never where the arming one was. The verb re-runs the press, which
+    /// confirms on the same joined ids or re-arms on a changed set.
+    private var batchConfirm: some View {
+        let column = selectingRow ?? "prep"
+        let count = selection.count
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(PhoneRowSelection.armedVerb(column, count: count))
+                .font(Theme.Text.meta.prose(.medium))
+                .foregroundStyle(Theme.attention)
+            HStack(spacing: 12) {
+                DecryptButton("Cancel") { arm.disarm() }
+                    .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                    .frame(maxWidth: .infinity)
+                DecryptButton(PhoneRowSelection.verb(column, count: count)) {
+                    if column == "backlog" { pressStartBatch() } else { pressBatch() }
+                }
+                .buttonStyle(AlarmOutline(variant: .primary, size: 11))
+                .frame(maxWidth: .infinity)
+                .disabled(count < PhoneRowSelection.minimum || batchSending || batchMark != nil)
+            }
         }
     }
 
@@ -1514,8 +1762,8 @@ struct BoardView: View {
                 Text(shared.isEmpty && !waiting
                      ? "assistant for all — the ticked cards differ"
                      : (waiting ? "assistant for all — sending…" : "assistant for all"))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(shared.isEmpty && !waiting ? .orange : Theme.faint)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(shared.isEmpty && !waiting ? Theme.attention : Theme.faint)
                     .accessibilityHidden(true)
                 PhoneProviderSwitch(tools: board.tools,
                                     installed: board.installed,
@@ -1566,35 +1814,19 @@ struct BoardView: View {
         if selectingRow != "backlog" {
             if !startReport.isEmpty {
                 Text(startReport)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(startReport)
             }
-            if selectingRow == nil && board.startBatchSupported && !batchSending
-                && PhoneRowSelection.offersSelect("backlog", cards: all.visible(in: "backlog"),
-                                                  dispatchEnabled: board.dispatchEnabled) {
-                DecryptButton("SELECT") {
-                    arm.disarm()
-                    selection = []
-                    batchRefusal = ""
-                    startReport = ""
-                    selectingRow = "backlog"
-                }
-                .font(Theme.mono(12, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                .buttonStyle(.plain)
-                .accessibilityLabel("Select planned cards to start together")
-            }
+            // Select… is the heading's `⋯` (UI audit B6, `offersSelect`).
         } else {
             // The verb, the assistant row and the refusal live in the bar
             // (`selectionBar`); CANCEL stays here too. Disabled while the
             // press is out: a synchronous press has no queue row to fall
             // back on, and it returns within the client's own timeout.
-            DecryptButton("CANCEL") { leaveSelectMode() }
-                .font(Theme.mono(12))
+            DecryptButton("Cancel") { leaveSelectMode() }
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.faint)
                 .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1606,13 +1838,11 @@ struct BoardView: View {
 
     private var startBatchButton: some View {
         let count = selection.count
-        let armed = arm.startBatch != nil
-        let words = batchSending ? "STARTING…"
-            : (armed ? PhoneRowSelection.armedVerb("backlog", count: count)
-                     : PhoneRowSelection.verb("backlog", count: count))
+        let words = batchSending ? "Starting…"
+            : PhoneRowSelection.verb("backlog", count: count)
         return DecryptButton(words) { pressStartBatch() }
-            .font(Theme.mono(12, weight: .semibold))
-            .foregroundStyle(armed ? Theme.alarm : Theme.phosphorBright)
+            .font(Theme.Text.meta.mono(.semibold))
+            .foregroundStyle(Theme.phosphorBright)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
             .buttonStyle(.plain)
@@ -1685,11 +1915,12 @@ struct BoardView: View {
             batch: reviewMergeAllBatch, cards: board.cards,
             seenBusy: reviewMergeAllSeenBusy, refused: reviewMergeAllRefusedIds)
         if board.available && board.mergeWritable
-            && (!ids.isEmpty || inFlight || !reviewMergeAllRefusals.isEmpty) {
+            && ((!ids.isEmpty && arm.reviewMergeAll == ids.joined(separator: ","))
+                || inFlight || !reviewMergeAllRefusals.isEmpty) {
             VStack(alignment: .leading, spacing: 8) {
                 if inFlight {
                     Text(ReviewMergeAll.label(count: progress.total, armed: false))
-                        .font(Theme.mono(13, weight: .semibold))
+                        .font(Theme.Text.meta.mono(.semibold))
                         .foregroundStyle(Theme.faint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(minHeight: 44)
@@ -1697,30 +1928,31 @@ struct BoardView: View {
                         .accessibilityHidden(true)
                     Text(ReviewMergeAll.progressLine(done: progress.done,
                                                      total: progress.total))
-                        .font(Theme.mono(11, weight: .medium))
+                        .font(Theme.Text.micro.mono(.medium))
                         .foregroundStyle(Theme.faint)
                         .accessibilityLabel("Review and merge all, in progress. "
                             + ReviewMergeAll.progressLine(done: progress.done,
                                                           total: progress.total))
-                } else if !ids.isEmpty {
-                    let key = ids.joined(separator: ",")
-                    let armed = arm.reviewMergeAll == key
-                    DecryptButton {
-                        pressReviewMergeAll(ids)
-                    } label: {
-                        Text(ReviewMergeAll.label(count: ids.count, armed: armed))
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(armed ? Theme.alarm : Theme.phosphor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                } else if !ids.isEmpty && arm.reviewMergeAll == ids.joined(separator: ",") {
+                    // Armed from the heading's `⋯`: the inline pair (B2).
+                    Text(ReviewMergeAll.label(count: ids.count, armed: true))
+                        .font(Theme.Text.body.prose(.medium))
+                        .foregroundStyle(Theme.attention)
+                    HStack(spacing: 12) {
+                        DecryptButton("Cancel") { arm.disarm() }
+                            .buttonStyle(AlarmOutline(variant: .quiet))
+                            .frame(maxWidth: .infinity)
+                        DecryptButton("Review & merge \(ids.count)") {
+                            pressReviewMergeAll(ids)
+                        }
+                        .buttonStyle(AlarmOutline(variant: .primary))
+                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.plain)
                 }
                 ForEach(reviewMergeAllRefusals, id: \.self) { line in
                     Text(line)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(.orange)
+                        .font(Theme.Text.micro.mono())
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1817,53 +2049,41 @@ struct BoardView: View {
                                          spoken: "Clearing all done items")
                             .id("clear-done")
                         Text("Clearing all Done items…")
-                            .font(Theme.mono(11, weight: .medium))
+                            .font(Theme.Text.micro.mono(.medium))
                             .foregroundStyle(Theme.faint)
                     }
                 } else if arm.clearDone == "clear-done", let armed = armedClear {
                     Text("This includes all \(armed.count) Done items across every "
                          + "project, including ones not on this page. There is no "
                          + "undo. Outcome evidence stays in history.")
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityHidden(true)
-                    DecryptButton {
-                        confirmClearDone()
-                    } label: {
-                        Text("Really clear all \(armed.count) now?")
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(Theme.alarm)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                    HStack(spacing: 12) {
+                        DecryptButton("Cancel") {
+                            arm.disarm()
+                            armedClear = nil
+                        }
+                        .buttonStyle(AlarmOutline(variant: .quiet))
+                        .frame(maxWidth: .infinity)
+                        DecryptButton("Clear all \(armed.count)") {
+                            confirmClearDone()
+                        }
+                        .buttonStyle(AlarmOutline(variant: .danger))
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(
+                            "This includes all \(armed.count) Done items across every "
+                            + "project, including ones not on this page. There is no "
+                            + "undo. Outcome evidence stays in history. Clear all "
+                            + "\(armed.count) now.")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        "This includes all \(armed.count) Done items across every "
-                        + "project, including ones not on this page. There is no "
-                        + "undo. Outcome evidence stays in history. Really clear "
-                        + "all \(armed.count) now?")
-                } else {
-                    DecryptButton {
-                        armClearDone()
-                    } label: {
-                        Text("Clear all done items")
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(Theme.phosphor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(clearDoneRefusal.isEmpty
-                        ? "Clear all done items"
-                        : "Clear all done items. \(clearDoneRefusal)")
                 }
+                // Idle, the first press is the heading's `⋯` ▸ Clear done….
                 if !clearDoneRefusal.isEmpty {
                     Text(clearDoneRefusal)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(.orange)
+                        .font(Theme.Text.micro.mono())
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityHidden(true)
                 }
@@ -1952,7 +2172,7 @@ private struct BoardProjectHeader: View {
 
     var body: some View {
         Text(title)
-            .font(Theme.mono(11, weight: .semibold))
+            .font(Theme.Text.micro.mono(.semibold))
             .tracking(dynamicTypeSize.isAccessibilitySize ? 0 : 0.8)
             .foregroundStyle(Theme.faint)
             .fixedSize(horizontal: false, vertical: true)
@@ -2018,18 +2238,18 @@ struct PhoneBoardCard: View {
         return HStack(alignment: .center, spacing: 8) {
             if let tick {
                 Text(Self.tickGlyph(tick))
-                    .font(Theme.mono(13, weight: .semibold))
+                    .font(Theme.Text.meta.mono(.semibold))
                     .foregroundStyle(Self.tickColour(tick))
             }
             if !card.priority.isEmpty {
                 Text(card.priority)
-                    .font(Theme.mono(12, weight: .semibold))
+                    .font(Theme.Text.meta.mono(.semibold))
                     .foregroundStyle(Theme.phosphor)
                     .monospacedDigit()
                     .frame(minWidth: 22, alignment: .trailing)
             }
             Text(card.title.isEmpty ? "untitled" : card.title)
-                .font(Theme.prose(15, weight: .semibold))
+                .font(Theme.Text.body.prose(.semibold))
                 .foregroundStyle(Theme.text)
                 // In full, like every title on the phone: it wraps and the
                 // line grows, never an ellipsis (`phone-contract.md`).
@@ -2039,7 +2259,7 @@ struct PhoneBoardCard: View {
             if let mark = marks.first {
                 let ink = Self.markColour(mark)
                 Text(marks.count > 1 ? "\(mark) +\(marks.count - 1)" : mark)
-                    .font(Theme.mono(9, weight: .medium))
+                    .font(Theme.Text.micro.mono(.medium))
                     .foregroundStyle(ink)
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .overlay(Rectangle().strokeBorder(ink, lineWidth: 1))
@@ -2051,7 +2271,7 @@ struct PhoneBoardCard: View {
                     Color.clear.frame(width: verbSlot, height: 1)
                 } else {
                     Image(systemName: "chevron.right")
-                        .font(Theme.mono(10, weight: .semibold))
+                        .font(Theme.Text.micro.mono(.semibold))
                         .foregroundStyle(Theme.faint)
                         .accessibilityHidden(true)
                 }
@@ -2069,10 +2289,10 @@ struct PhoneBoardCard: View {
 
     static func markColour(_ mark: String) -> Color {
         switch mark {
-        case "NEEDS YOU": return Color.red
+        case "NEEDS YOU": return Theme.needsYou
         case "ATTENTION": return Theme.amber
         case "MANUAL CHECK": return Theme.amber
-        case "REFUSED", "NOTICE": return .orange
+        case "REFUSED", "NOTICE": return Theme.attention
         case "REVIEW", "WORKING": return Theme.phosphor
         default: return Theme.dim
         }
@@ -2086,7 +2306,7 @@ struct PhoneBoardCard: View {
                 // wears: orange means Dark Army refused something, this means your
                 // turn. The title is never rewritten.
                 Text("MANUAL CHECK NEEDED")
-                    .font(Theme.mono(10))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.amber)
                     .tracking(0.8)
             }
@@ -2096,7 +2316,7 @@ struct PhoneBoardCard: View {
             if let tick {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(Self.tickGlyph(tick))
-                        .font(Theme.mono(13, weight: .semibold))
+                        .font(Theme.Text.meta.mono(.semibold))
                         .foregroundStyle(Self.tickColour(tick))
                         .accessibilityHidden(true)
                     titleLine
@@ -2106,21 +2326,21 @@ struct PhoneBoardCard: View {
             }
             if card.isScout {
                 Text("SCOUT")
-                    .font(Theme.mono(10))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.phosphor)
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
             }
             if !card.area.isEmpty {
                 Text(Areas.name(card.area))
-                    .font(Theme.mono(10))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.phosphor)
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
             }
             if !card.project.isEmpty {
                 Text(card.project)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.faint)
             }
             if !metaLine.isEmpty {
@@ -2140,13 +2360,13 @@ struct PhoneBoardCard: View {
                             .id(card.id)
                     }
                     Text(metaLine)
-                        .font(Theme.mono(11))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                 }
             }
             if !card.summary.isEmpty {
                 Text(card.summary)
-                    .font(Theme.prose(14))
+                    .font(Theme.Text.body.prose())
                     .foregroundStyle(Theme.muted)
             }
             // The crew, same view and same style as the Mac's card face.
@@ -2164,43 +2384,43 @@ struct PhoneBoardCard: View {
                 // Verbatim, or the bare word if the Mac sent none. Never a
                 // phone-built sentence — that is how two surfaces disagree.
                 Text(card.queueReason.isEmpty ? "queued" : card.queueReason)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
             }
             // Its place in a batch — the Mac's line, faint while it waits.
             if !card.batchLine.isEmpty {
                 Text(card.batchLine)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(card.isBatchWaiting ? Theme.faint : Theme.phosphor)
             }
             // Autopilot: the goal's progress line and the AUTO mark, the
             // Mac's words, verbatim, each only where the Mac sent one.
             if !card.goalLine.isEmpty {
                 Text(card.goalLine)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.accent)
             }
             if !card.goalMark.isEmpty {
                 Text(card.goalMark)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.accent)
             }
             // What this card waits on and what it unblocks — the Mac's two
             // sentences, verbatim, each only where the Mac sent one.
             if !card.dependencyLine.isEmpty {
                 Text(card.dependencyLine)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
             }
             if !card.dependentsLine.isEmpty {
                 Text(card.dependentsLine)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
             }
             if !card.dispatchError.isEmpty {
                 Text(card.dispatchError)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(.orange)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.attention)
             }
             if leaving {
                 // The notice slot. Only one of the two is ever set: the
@@ -2213,12 +2433,12 @@ struct PhoneBoardCard: View {
                                  spoken: "Deleting this card")
                     .id(card.id)
                 Text(PhoneClient.cardLeavingLine)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
             } else if !notice.isEmpty {
                 Text(notice)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(.orange)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.attention)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2232,7 +2452,7 @@ struct PhoneBoardCard: View {
 
     private var titleLine: some View {
         Text(card.title.isEmpty ? "untitled" : card.title)
-            .font(Theme.prose(17, weight: .semibold))
+            .font(Theme.Text.title.prose(.semibold))
             .foregroundStyle(Theme.text)
             // Room for the board's close button on the opened face.
             .padding(.leading, face == .opened && !card.manualCheckDue && tick == nil
@@ -2351,16 +2571,16 @@ private struct OutboxRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("> \(entry.title.isEmpty ? "untitled" : entry.title)")
-                .font(Theme.mono(13))
+                .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.phosphorBright)
             if !entry.project.isEmpty {
                 Text(entry.project)
-                    .font(Theme.mono(11))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.faint)
             }
             if !entry.summary.isEmpty {
                 Text(entry.summary)
-                    .font(Theme.mono(12))
+                    .font(Theme.Text.meta.mono())
                     .foregroundStyle(Theme.dim)
             }
             HStack(spacing: 8) {
@@ -2368,16 +2588,16 @@ private struct OutboxRow: View {
                 // sentence — that is how two surfaces come to disagree.
                 Text(entry.lastError.isEmpty
                      ? OutboxStore.waitingLine : entry.lastError)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(entry.lastError.isEmpty ? Theme.faint : .orange)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(entry.lastError.isEmpty ? Theme.faint : Theme.attention)
                 Spacer(minLength: 0)
                 // 11pt text is a ~13pt-tall target. These two sit eight
                 // points apart and one of them destroys a card, so both
                 // carry `BrandBar`'s 44pt hit area rather than their own
                 // glyph height — the ink stays small, the target does not.
                 if !entry.lastError.isEmpty {
-                    DecryptButton(sending ? "SENDING…" : "RETRY") { onRetry() }
-                        .font(Theme.mono(11))
+                    DecryptButton(sending ? "SENDING…" : "Retry") { onRetry() }
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.phosphorBright)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -2387,8 +2607,8 @@ private struct OutboxRow: View {
                                             ? "Sending \(rowTitle) now"
                                             : "Send \(rowTitle) again now")
                 }
-                DecryptButton(armed ? "REMOVE?" : "REMOVE") { onRemove() }
-                    .font(Theme.mono(11))
+                DecryptButton(armed ? "Remove?" : "Remove") { onRemove() }
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(armed ? Theme.alarm : Theme.faint)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -2478,7 +2698,7 @@ enum PhoneCardLine {
     /// The armed face of a verb: the same word as a question.
     static func armedLabel(_ label: String) -> String { label + "?" }
 
-    static let moreLabel = "VIEW MORE"
+    static let moreLabel = "View more"
 
     /// Whether the opened card offers its assistant tiles: the card
     /// screen's `canRetool` — no bound session, not being started, not

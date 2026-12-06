@@ -310,10 +310,10 @@ def test_the_phones_acting_row_is_the_bands_one_verb():
     other = _block(phone, "private var otherVerbs: some View {")
     assert "startHereButton" in other
     assert "startHereLabel" in _block(phone, "private var startHereButton: some View {")
-    assert "START WHEN PLANNED" in other
+    assert "Start when planned" in other
     assert "startHereLabel" not in verbs
     assert "startHereButton" not in verbs
-    assert "START WHEN PLANNED" not in verbs
+    assert "Start when planned" not in verbs
 
 
 def test_the_mac_editor_draws_the_assistant_row_only_for_the_composer():
@@ -386,9 +386,14 @@ def test_the_phone_band_confirms_an_arm_raised_off_screen():
     disarm it before a person found it. The band draws the armed button
     while that row is not on screen."""
     phone = _code(_read(PHONE_VIEW))
-    verbs = _block(phone, "private var verbs: some View {")
-    assert "armedElsewhere" in verbs
-    assert verbs.index("armedElsewhere") < verbs.index("switch nextAction")
+    # UI audit B1: the one next action is the bottom bar (`actionBar`),
+    # and the armed buttons sit above its verb there.
+    bar = _block(phone, "private var actionBar: some View {")
+    assert "armedElsewhere" in bar
+    assert bar.index("armedElsewhere") < bar.index("barVerb")
+    assert ".safeAreaInset(edge: .bottom, spacing: 0) { actionBar }" in phone
+    shown = _block(phone, "private var barShown: Bool {")
+    assert "|| armedOffScreen" in shown
     armed = _block(phone, "private var armedElsewhere: some View {")
     assert "if armedOffScreen {" in armed
     for button in ("startButton", "startHereButton", "doneArmedButton"):
@@ -401,8 +406,7 @@ def test_the_phone_band_confirms_an_arm_raised_off_screen():
     assert "CardSections.shown(.otherVerbs, stage: stage, opened: openedSections)" in on_screen
     assert "CardSections.isOpen(.otherVerbs, stage: stage, opened: openedSections)" in on_screen
     has = _block(phone, "private func hasContent(_ s: CardSections.Section) -> Bool {")
-    assert ("case .verbs: return (nextAction != .none && !(nextAction == .done && showsDoneClose))"
-            " || armedOffScreen") in has
+    assert "case .verbs: return nextAction == .reply" in has
     # The same three buttons, once each, in OTHER ACTIONS.
     other = _block(phone, "private var otherVerbs: some View {")
     for button in ("startHereButton", "doneArmedButton"):

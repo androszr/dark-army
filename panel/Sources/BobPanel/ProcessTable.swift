@@ -122,7 +122,7 @@ struct ProcessRow: View, Equatable {
                 } else if attention || category == .waiting {
                     // The in-place attention mark: the row keeps its slot in
                     // the arrival order and goes red right there.
-                    Rectangle().fill(Color.red).frame(width: 2)
+                    Rectangle().fill(Theme.needsYou).frame(width: 2)
                 }
             }
         }
@@ -155,7 +155,7 @@ struct ProcessRow: View, Equatable {
                     .foregroundStyle(hover.wrappedValue ? Theme.phosphorBright : Theme.phosphor)
                     .frame(width: Self.chipSize, height: Self.chipSize)
                     .background(Theme.phosphor.opacity(hover.wrappedValue ? 0.16 : 0.08))
-                    .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                    .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
                     // A 16pt square under a 26pt row is a miss-prone press:
                     // the target reaches 6pt past the drawn chip, the slot
                     // (and so the CTX edge) stays where it was.
@@ -305,7 +305,7 @@ struct ProcessRow: View, Equatable {
 
     private var stateColor: Color {
         switch category {
-        case .waiting: return .red
+        case .waiting: return Theme.needsYou
         case .running: return Theme.phosphor
         case .sleeping, .finished, .abandoned: return Theme.faint
         }
@@ -322,8 +322,8 @@ struct ProcessRow: View, Equatable {
     /// ring both read it (red from 85% or past 200k, amber from 75%).
     static func ctxColor(_ metrics: Metrics) -> Color {
         guard let pct = metrics.ctxUsedPct else { return Theme.faint }
-        if metrics.exceeds200k || pct >= 85 { return .red }
-        if pct >= 75 { return .orange }
+        if metrics.exceeds200k || pct >= 85 { return Theme.danger }
+        if pct >= 75 { return Theme.attention }
         return Theme.dim
     }
 }
@@ -574,7 +574,7 @@ struct StdoutPane: View {
                 Label(actions.refusal(for: agent),
                       systemImage: "exclamationmark.triangle.fill")
                     .font(Theme.mono(11))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
                     .labelStyle(.titleAndIcon)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -595,7 +595,7 @@ struct StdoutPane: View {
             Text("·")
                 .foregroundStyle(Theme.faint)
             Text(category.rawValue)
-                .foregroundStyle(category == .waiting ? Color.red : Theme.dim)
+                .foregroundStyle(category == .waiting ? Theme.needsYou : Theme.dim)
             Spacer(minLength: 4)
         }
         .font(Theme.mono(10))
@@ -617,7 +617,7 @@ struct StdoutPane: View {
     private func bodyText(_ layout: (options: OptionShape, reply: Bool))
         -> some View {
         if let card, !card.isGenericWait {
-            markdown(card.message, color: .orange)
+            markdown(card.message, color: Theme.attention)
         } else if agent.questionList.count > 1 {
             // Every question's text, not just the first. Drawn here only
             // while a permission prompt suppresses the per-question section
@@ -723,7 +723,7 @@ struct StdoutPane: View {
 /// read-only, the pane's `cannotTypeNote` beneath it saying why.
 ///
 /// The send is a two-press: ANSWER ALL swaps the list for the picks read back
-/// under "SEND THESE N ANSWERS?", and YES, SEND is the act. The dialog in the
+/// under "SEND THESE N ANSWERS?", and Yes, send is the act. The dialog in the
 /// terminal ends on its own summary screen for the same reason, and the
 /// daemon's burst ends with the Enter that accepts it.
 ///
@@ -760,10 +760,10 @@ struct MultiQuestionAnswer: View {
         questions.indices.allSatisfy { !(choices[$0] ?? []).isEmpty }
     }
 
-    /// "ANSWER" on a one-question (multi-select) dialog, "ANSWER ALL N" on
+    /// "Answer" on a one-question (multi-select) dialog, "Answer all N" on
     /// several — the word "all" over one question reads as a mistake.
     private var answerTitle: String {
-        questions.count == 1 ? "ANSWER" : "ANSWER ALL \(questions.count)"
+        questions.count == 1 ? "Answer" : "Answer all \(questions.count)"
     }
 
     var body: some View {
@@ -808,7 +808,7 @@ struct MultiQuestionAnswer: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(questions.count == 1 ? "SEND THIS ANSWER?"
                                       : "SEND THESE \(questions.count) ANSWERS?")
-                .font(Theme.mono(9))
+                .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
                 .tracking(0.6)
             ForEach(Array(questions.enumerated()), id: \.offset) { qi, q in
@@ -821,7 +821,7 @@ struct MultiQuestionAnswer: View {
                 }
             }
             HStack(spacing: 8) {
-                Button("YES, SEND") {
+                Button("Yes, send") {
                     // Ordered by question position, each group ascending —
                     // the daemon types them as one burst and validates the
                     // count, every index and every group's shape against
@@ -838,7 +838,7 @@ struct MultiQuestionAnswer: View {
                 .controlSize(.small)
                 .clickable()
                 .disabled(!complete || actions.isSending(agent))
-                Button("CHANGE") { confirming = false }
+                Button("Change") { confirming = false }
                     .buttonStyle(.plain)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
@@ -851,7 +851,7 @@ struct MultiQuestionAnswer: View {
         let base = q.header.isEmpty ? "QUESTION \(qi + 1)"
                                     : "\(qi + 1) · \(q.header)"
         return Text(q.multiSelect ? "\(base) · \(Self.multiSelectHint)" : base)
-            .font(Theme.mono(9))
+            .font(Theme.Text.micro.mono())
             .foregroundStyle(Theme.faint)
             .tracking(0.6)
     }

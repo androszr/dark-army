@@ -65,9 +65,9 @@ TABLE = (
     ("review:done:card/x:false:false:false", "false"),
     ("review:done:card/x:true:false:true", "false"),
     ("review:done::false:false:true", "false"),
-    ("merge::false", "MERGE"),
+    ("merge::false", "Merge"),
     ("merge::true", "Merge into main?"),
-    ("merge:merging:false", "MERGING…"),
+    ("merge:merging:false", "Merging…"),
     ("fixlabel:false", "Fix"),
     ("fixlabel:true", "Fix the merge?"),
     ("verdict:ship:false:true", "Review: SHIP"),
@@ -110,7 +110,7 @@ def test_the_phone_copy_is_written_exactly_as_the_panels():
 
 def test_a_doctored_copy_is_noticed():
     panel = _block(_read(RULE), ENUM)
-    doctored = panel.replace('"MERGE"', '"MERGE NOW"', 1)
+    doctored = panel.replace('"Merge"', '"Merge now"', 1)
     assert doctored != panel
     assert _squashed(doctored) != _squashed(panel)
 

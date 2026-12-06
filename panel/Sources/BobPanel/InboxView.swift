@@ -17,22 +17,49 @@ enum InboxLayout {
     /// Spacing inside an entry's text stack. Deliberately smaller than
     /// `entryVPad`: that contrast is what makes an entry read as one thing.
     static let textSpacing: CGFloat = 4
-    /// The `AlarmOutline` size an inbox action is drawn at.
-    static let actionSize: CGFloat = 10
+    /// The `AlarmOutline` size an inbox action is drawn at: the `meta` role.
+    static let actionSize: CGFloat = Theme.Text.meta.size
 
-    /// The one place an armed press's colour is decided. Red is never the
-    /// only clue — the wording changes too — but it is unmissable.
-    static func actionInk(armed: Bool) -> Color { armed ? Theme.alarm : Theme.phosphor }
+    /// The one place an armed press's variant is decided (Q1): `Dismiss all`
+    /// is `.quiet` at rest and `.danger` once armed. Red is never the only
+    /// clue — the wording changes too — but it is unmissable.
+    static func dismissAllVariant(armed: Bool) -> AlarmOutline.Variant {
+        armed ? .danger : .quiet
+    }
+
+    /// The entry's one `.primary` button, named by what the press lets the
+    /// person do (Q1): **Answer** a question, a permission ask or a start
+    /// request; **Review** finished work or a review run's report; **Check**
+    /// a manual check; **Open** anything else. The press is the row's own
+    /// press — it opens the surface that can answer; the inbox still
+    /// answers nothing itself.
+    static func verb(for wire: InboxWireKind) -> String {
+        switch wire {
+        case .permission, .question, .startAsked: return "Answer"
+        case .endedWork, .reviewPicks: return "Review"
+        case .manualCheck: return "Check"
+        case .waiting: return "Open"
+        }
+    }
+}
+
+/// A Dismiss held for its Undo (`InboxView.holdDismiss`): which entry, and
+/// which press, so a later Dismiss's timer never clears this one's offer.
+struct InboxDismissUndo: Equatable {
+    let itemId: String
+    let seq: Int
 }
 
 /// The inbox, drawn. Every judgment is `Inbox`'s; this file only arranges it.
 ///
 /// **The inbox routes; it does not answer.** The whole row is one press,
 /// and that press opens the surface that can answer — the process table for
-/// a session, the board for a card. The one control on a row is
-/// **Dismiss**, and the one control above the list is **Dismiss all**; both
-/// mean the same thing (hide until this changes) and neither answers,
-/// moves, closes or deletes anything.
+/// a session, the board for a card. The row also draws that press as one
+/// `.primary` button named by kind (`InboxLayout.verb`), so the way in is
+/// visible, plus a quiet **×** for Dismiss; the one control above the list
+/// is **Dismiss all**. Dismiss and Dismiss all mean the same thing (hide
+/// until this changes) and neither answers, moves, closes or deletes
+/// anything.
 struct InboxView: View {
     @ObservedObject var client: DaemonClient
     /// Not observed whole: the view reads the refusal words only, through
@@ -46,35 +73,49 @@ struct InboxView: View {
     /// reason: this view joins nothing, and an entry whose session the fleet
     /// has forgotten draws an empty slot rather than a stranger.
     var faceFor: (InboxItem) -> (character: String, state: Cast.State)? = { _ in nil }
+    /// The empty inbox's **Open board** press; nil draws no action.
+    var onOpenBoard: (() -> Void)? = nil
 
     init(client: DaemonClient, board: BoardState, groups: [InboxGroup],
          onOpen: @escaping (InboxItem) -> Void,
-         faceFor: @escaping (InboxItem) -> (character: String, state: Cast.State)? = { _ in nil }) {
+         faceFor: @escaping (InboxItem) -> (character: String, state: Cast.State)? = { _ in nil },
+         onOpenBoard: (() -> Void)? = nil) {
         self.client = client
         self.board = board
         _boardMirror = ObservedObject(wrappedValue: board.panelMirror)
         self.groups = groups
         self.onOpen = onOpen
         self.faceFor = faceFor
+        self.onOpenBoard = onOpenBoard
     }
 
     /// The one Dismiss-all press, armed then confirmed. A bulk hide is
     /// still a removal of what the panel was opened to read.
     @State private var dismissAllArmed = false
 
+    /// One Dismiss fires at once and leaves a 5-second **Undo** (UI audit
+    /// B2). `inbox_ack` has no reversing verb, so the press is held here,
+    /// client-side, for `BoardUndoOffer.seconds` and sent only if Undo was
+    /// not pressed — `BoardState.hold`'s rule. The entries hidden meanwhile
+    /// (and for a moment after the send, until the refreshed list drops
+    /// them; a refused one comes back carrying the daemon's words), the one
+    /// Undo on offer, and the holds Undo cancelled.
+    @State private var heldDismisses: Set<String> = []
+    @State private var dismissUndo: InboxDismissUndo?
+    @State private var cancelledDismisses: Set<Int> = []
+    @State private var dismissSeq = 0
+
     /// Every drawn entry, in draw order — what Dismiss all is counted over.
     private var allItems: [InboxItem] { groups.flatMap(\.items) }
 
     var body: some View {
         if groups.isEmpty {
-            VStack {
-                Text("Nothing is waiting on you.")
-                    .font(Theme.prose(14))
-                    .foregroundStyle(Theme.faint)
-                    .padding(12)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Blankslate(mark: .symbol("checkmark.circle"),
+                       heading: BlankslateCopy.inboxHeading,
+                       line: BlankslateCopy.inboxLine,
+                       action: onOpenBoard.map {
+                           BlankslateAction(title: BlankslateCopy.inboxAction, run: $0)
+                       })
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 header
@@ -139,7 +180,7 @@ struct InboxView: View {
             Text("\(items.count) WAITING ON YOU")
                 .font(Theme.mono(10, weight: .semibold))
                 .tracking(0.8)
-                .foregroundStyle(Color.red)
+                .foregroundStyle(Theme.needsYou)
             Spacer(minLength: 0)
             if client.snapshot.inbox.available, !dismissable.isEmpty {
                 Button(dismissAllArmed ? "Dismiss \(dismissable.count)?"
@@ -151,7 +192,7 @@ struct InboxView: View {
                         dismissAllArmed = true
                     }
                 }
-                .buttonStyle(AlarmOutline(color: InboxLayout.actionInk(armed: dismissAllArmed),
+                .buttonStyle(AlarmOutline(variant: InboxLayout.dismissAllVariant(armed: dismissAllArmed),
                                           size: InboxLayout.actionSize))
                 .clickable()
                 .help("Hide every entry here until it changes. "
@@ -180,7 +221,11 @@ struct InboxView: View {
     /// the row shows; hidden or undated, it is drawn once from the moment.
     @ViewBuilder
     private func row(_ item: InboxItem) -> some View {
-        if item.since > 0, client.visible, Self.voiceOverOn {
+        if dismissUndo?.itemId == item.id {
+            dismissUndoLine
+        } else if heldDismisses.contains(item.id) {
+            EmptyView()
+        } else if item.since > 0, client.visible, Self.voiceOverOn {
             // VoiceOver reads the entry's spoken age, so only then does the
             // whole entry ride the second hand; otherwise just the drawn age
             // ticks (`waitedText`) and the rest of the entry is drawn once.
@@ -201,7 +246,7 @@ struct InboxView: View {
         Button(action: { onOpen(item) }) {
             HStack(alignment: .top, spacing: 8) {
                 Rectangle()
-                    .fill(Color.red)
+                    .fill(Theme.needsYou)
                     .frame(width: 3)
                 // Who this is about, at the size a face is actually recognised
                 // at. An entry whose session the fleet has forgotten keeps the
@@ -217,7 +262,7 @@ struct InboxView: View {
                 VStack(alignment: .leading, spacing: InboxLayout.textSpacing) {
                     HStack(spacing: 6) {
                         Text(item.kind.word)
-                            .font(Theme.mono(9, weight: .semibold))
+                            .font(Theme.Text.micro.mono(.semibold))
                             .tracking(0.8)
                             .foregroundStyle(Theme.faint)
                         Text(item.title)
@@ -225,6 +270,7 @@ struct InboxView: View {
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         if item.since > 0 { waitedText(item, now: now) }
+                        primaryButton(item)
                         dismissButton(item)
                     }
                     // The block the face is aligned with is never shorter than
@@ -242,12 +288,16 @@ struct InboxView: View {
                     if !line.isEmpty {
                         Text(line)
                             .font(Theme.mono(11))
-                            .foregroundStyle(refusal(item).isEmpty ? Theme.phosphor : .orange)
+                            .foregroundStyle(refusal(item).isEmpty ? Theme.phosphor : Theme.attention)
                             .multilineTextAlignment(.leading)
                     }
                 }
             }
             .padding(.vertical, InboxLayout.entryVPad)
+            .padding(.trailing, 4)
+            // The row is a press, so it lights under the pointer (Q1): the
+            // shared `raised` hover fill every quiet control wears.
+            .quietHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -264,7 +314,7 @@ struct InboxView: View {
                                      queueReason: queueReason(item))))
         .accessibilityActions {
             if item.wire.dismissable, client.snapshot.inbox.available {
-                Button(Verbs.dismiss.label) { dismiss(item) }
+                Button(Verbs.dismiss.label) { holdDismiss(item) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -298,19 +348,91 @@ struct InboxView: View {
                 "waiting " + FleetAge.spoken(startedAt: item.since, now: now))
     }
 
-    /// The row's one control, absent where the daemon would refuse it:
+    /// The entry's way in, drawn (Q1): the row's own press as a `.primary`
+    /// button named by kind. A nested button with its own target, like
+    /// Dismiss, so it takes a press ahead of the row — and does the same.
+    private func primaryButton(_ item: InboxItem) -> some View {
+        Button(InboxLayout.verb(for: item.wire)) { onOpen(item) }
+            .buttonStyle(AlarmOutline(variant: .primary, size: InboxLayout.actionSize))
+            .clickable()
+            .reportsKeyboardFocus()
+    }
+
+    /// The row's quiet **×**, absent where the daemon would refuse it:
     /// on a permission ask, and against a daemon too old to hold a hide
-    /// list.
+    /// list. Words only on hover and to VoiceOver — the icon is the quiet
+    /// variant's drawing (`quietHover`), never a second outlined button
+    /// beside the primary one.
     @ViewBuilder
     private func dismissButton(_ item: InboxItem) -> some View {
         if item.wire.dismissable, client.snapshot.inbox.available {
-            Button("Dismiss") { dismiss(item) }
-                .buttonStyle(AlarmOutline(color: InboxLayout.actionInk(armed: false),
-                                          size: InboxLayout.actionSize))
+            Button { holdDismiss(item) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 24, height: 24)
+                    .quietHover()
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .reportsKeyboardFocus()
+            .help("Dismiss")
+            .accessibilityLabel(Verbs.dismiss.label)
+            .accessibilityHint("Hides this until it changes. Nothing is answered, moved or closed.")
+        }
+    }
+
+    /// Dismiss's one press: the entry leaves at once and its Undo stands
+    /// for five seconds; the `inbox_ack` goes when they are up, unless Undo
+    /// cancelled it. A second Dismiss replaces the offer; the first still
+    /// goes on its own clock.
+    private func holdDismiss(_ item: InboxItem) {
+        dismissSeq += 1
+        let seq = dismissSeq
+        heldDismisses.insert(item.id)
+        dismissUndo = InboxDismissUndo(itemId: item.id, seq: seq)
+        // Fingerprinted at the press: what the person dismissed, not what
+        // is live five seconds later (a newer question stays shown).
+        let kind = item.wire.name
+        let fp = liveFingerprint(item)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(BoardUndoOffer.seconds * 1_000_000_000))
+            if dismissUndo?.seq == seq { dismissUndo = nil }
+            if cancelledDismisses.remove(seq) != nil { return }
+            ack(item, kind: kind, fingerprint: fp)
+            // Hidden until the refreshed list drops it; a refused entry
+            // comes back with the daemon's words under it.
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            heldDismisses.remove(item.id)
+        }
+    }
+
+    /// Undo: the held Dismiss is cancelled and the entry comes straight back.
+    private func undoDismiss() {
+        guard let offer = dismissUndo else { return }
+        cancelledDismisses.insert(offer.seq)
+        heldDismisses.remove(offer.itemId)
+        dismissUndo = nil
+    }
+
+    /// Where a dismissed entry was, for five seconds: the words and Undo.
+    private var dismissUndoLine: some View {
+        HStack(spacing: 8) {
+            Text("Dismissed")
+                .font(Theme.prose(11))
+                .foregroundStyle(Theme.dim)
+            Button("Undo") { undoDismiss() }
+                .buttonStyle(.plain)
+                .font(Theme.prose(11, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 3)
+                .quietHover()
                 .clickable()
                 .reportsKeyboardFocus()
-                .help("Hide this until it changes. Nothing is answered, moved or closed.")
+            Spacer(minLength: 0)
         }
+        .padding(.vertical, 6)
     }
 
     /// The card behind a card entry, re-resolved against the current snapshot
@@ -340,8 +462,10 @@ struct InboxView: View {
     /// entry is refused in the daemon's words rather than hiding the
     /// entry that replaced it.
     func dismiss(_ item: InboxItem) {
-        let kind = item.wire.name
-        let fp = liveFingerprint(item)
+        ack(item, kind: item.wire.name, fingerprint: liveFingerprint(item))
+    }
+
+    private func ack(_ item: InboxItem, kind: String, fingerprint fp: String) {
         write(refusalSlot(item)) {
             await client.inboxAck(key: item.target.key, kind: kind, fingerprint: fp)
         }

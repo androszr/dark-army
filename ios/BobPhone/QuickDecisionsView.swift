@@ -292,7 +292,7 @@ private struct QuickDecisionPage: View {
         if !words.isEmpty {
             Text(words)
                 .font(Theme.mono(12))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

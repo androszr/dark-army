@@ -3709,13 +3709,16 @@ final class PhoneClient: ObservableObject {
     /// bars follow. Identity is `Cast.character(for:)` — the app's one table
     /// — because the widget target compiles no cast list and must not grow a
     /// fourth copy of the roster.
-    /// The top Needs-you item for the tile's buttons: the Live Activity's own
-    /// subject rule, so the card and the tile always offer the same thing.
-    /// Ids only; nil when nobody waits.
+    /// The top Needs-you item for the tile's hero and buttons: the Live
+    /// Activity's own subject rule, so the card and the tile always name and
+    /// offer the same thing. The name, the portrait slug, the kind and the
+    /// ask's class — never the ask's words; nil when nobody waits.
     private func widgetTop() -> FleetSummary.Top? {
         guard let subject = NeedsYouActivityRule.subject(from: snapshot) else { return nil }
         return FleetSummary.Top(kind: subject.kind, sessionId: subject.sessionId,
-                                requestId: subject.requestId)
+                                requestId: subject.requestId,
+                                name: String(subject.nickname.prefix(FleetSummary.maxNameChars)),
+                                slug: subject.slug, toolClass: subject.toolClass)
     }
 
     private func widgetFaces() -> [FleetSummary.Face] {

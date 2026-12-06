@@ -29,9 +29,19 @@ struct ProjectGitPane: View {
                     diffColumn
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            } else if page?.reason.isEmpty == false {
+                Text(page?.reason ?? "")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if loading {
+                LoadingLine(text: "Reading the project's git…", font: Theme.mono(11),
+                            color: Theme.dim)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                Text(page?.reason.isEmpty == false ? page!.reason
-                     : (loading ? "Reading the project's git…" : "Nothing to show yet."))
+                Text("Nothing to show yet.")
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.dim)
                     .padding(14)
@@ -163,10 +173,13 @@ struct ProjectGitPane: View {
                 .padding(10)
                 .textSelection(.enabled)
             }
+        } else if diffLoading {
+            LoadingLine(text: "Reading the diff…", font: Theme.mono(11), color: Theme.dim)
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            Text(diffLoading ? "Reading the diff…"
-                 : (diff?.reason.isEmpty == false ? diff!.reason
-                    : "Pick a file to see what changed."))
+            Text(diff?.reason.isEmpty == false ? diff!.reason
+                 : "Pick a file to see what changed.")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.dim)
                 .padding(14)
@@ -206,9 +219,9 @@ struct ProjectGitPane: View {
 
     static func colour(_ word: String) -> Color {
         switch word {
-        case "conflict": return .red
+        case "conflict": return Theme.danger
         case "untracked", "added": return Theme.phosphor
-        case "deleted": return .orange
+        case "deleted": return Theme.attention
         default: return Theme.amber
         }
     }
@@ -216,7 +229,7 @@ struct ProjectGitPane: View {
     static func lineColour(_ kind: ProjectGitRules.LineKind) -> Color {
         switch kind {
         case .added: return Theme.phosphor
-        case .removed: return .orange
+        case .removed: return Theme.attention
         case .hunk: return Theme.amber
         case .meta: return Theme.faint
         case .plain: return Theme.dim

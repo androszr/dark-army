@@ -213,13 +213,13 @@ def test_admits_refuses_a_second_root_on_the_backlog_row(rule_bin):
 
 def test_the_start_verb_and_armed_verb_carry_the_count(rule_bin):
     out = _run(rule_bin, {"selected": ["a", "b", "c"]})
-    assert out["VERB"] == "START 3 TOGETHER"
-    assert out["ARMED"] == "Really start 3?"
+    assert out["VERB"] == "Start 3 together"
+    assert out["ARMED"] == "Start 3 cards?"
     assert out["MINIMUM"] == "2"
     assert out["START_SCOPE"] == "batch:start"
     prep = _run(rule_bin, {"selected": ["a", "b", "c"], "column": "prep"})
-    assert prep["VERB"] == "REFINE 3 TOGETHER"
-    assert prep["ARMED"] == "Really refine 3?"
+    assert prep["VERB"] == "Refine 3 together"
+    assert prep["ARMED"] == "Refine 3 cards?"
 
 
 def test_offers_select_on_backlog_needs_two_startable_cards(rule_bin):
@@ -369,10 +369,12 @@ def test_select_is_drawn_only_where_the_mac_says_so_and_one_row_at_a_time():
     board = _read(BOARD)
     control = board.split("private func backlogBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var startBatchButton", 1)[0]
-    for term in ("board.startBatchSupported", "selectingRow == nil",
-                 'PhoneRowSelection.offersSelect("backlog", cards: all.visible(in: "backlog")',
-                 'DecryptButton("SELECT")', 'DecryptButton("CANCEL")',
-                 "{ leaveSelectMode() }"):
+    # UI audit B6: Select… is the heading's `⋯`, gated by `offersSelect`.
+    offers = board.split("private func offersSelect(_ id: String", 1)[1].split("\n    }\n", 1)[0]
+    for term in ("board.startBatchSupported", "guard selectingRow == nil",
+                 'PhoneRowSelection.offersSelect("backlog", cards: all.visible(in: "backlog")'):
+        assert term in offers, term
+    for term in ('DecryptButton("Cancel")', "{ leaveSelectMode() }"):
         assert term in control, term
     # The assistant row is drawn in the bar, not under the heading.
     assert "batchAssistantRow" not in control
@@ -381,7 +383,7 @@ def test_select_is_drawn_only_where_the_mac_says_so_and_one_row_at_a_time():
     assert "batchAssistantRow" in bar
     prep = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
         "private var batchButton", 1)[0]
-    assert "selectingRow == nil" in prep.split('DecryptButton("SELECT")', 1)[0]
+    assert 'if selectingRow != "prep" {' in prep
     link = board.split("private func cardLink(_ card: BoardCard,", 1)[1].split(
         "// MARK: - Select mode", 1)[0]
     assert 'else if selectingRow == "backlog" && card.column == "backlog"' in link

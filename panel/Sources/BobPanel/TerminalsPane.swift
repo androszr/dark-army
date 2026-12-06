@@ -83,20 +83,13 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             } else if entries.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(scope.isEmpty
-                         ? "No terminals Dark Army hosts are open."
-                         : "No terminals Dark Army hosts are open in "
-                           + scope.sorted().joined(separator: ", ") + ".")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.dim)
-                    Text("Start a card, or open a terminal from a project, and it appears here.")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // The one empty state (Q9).
+                Blankslate(mark: .symbol("terminal"),
+                           heading: scope.isEmpty
+                               ? "No terminals Dark Army hosts are open"
+                               : "No terminals Dark Army hosts are open in "
+                                 + scope.sorted().joined(separator: ", "),
+                           line: BlankslateCopy.terminalsLine)
             } else {
                 sessionStrip
                 Rectangle().fill(Theme.hair).frame(height: 1)
@@ -192,7 +185,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         } label: {
             HStack(spacing: 5) {
                 if item.waiting > 0 {
-                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                    Circle().fill(Theme.needsYou).frame(width: 6, height: 6)
                         .accessibilityHidden(true)
                 }
                 Text(TerminalTabs.label(item.name))
@@ -288,7 +281,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
 
     static func colour(_ state: TerminalTabs.State) -> Color {
         switch state {
-        case .waiting: return .red
+        case .waiting: return Theme.needsYou
         case .working: return Theme.phosphor
         case .idle: return Theme.faint
         }

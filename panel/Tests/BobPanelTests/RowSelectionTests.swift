@@ -70,7 +70,7 @@ final class RowSelectionTests: XCTestCase {
 
     func testVerbAndMinimum() {
         XCTAssertEqual(RowSelection.minimum, 2)
-        XCTAssertEqual(RowSelection.verb(.prep, count: 3), "REFINE 3 TOGETHER")
+        XCTAssertEqual(RowSelection.verb(.prep, count: 3), "Refine 3 together")
         XCTAssertFalse(RowSelection.offersSelect(.prep, cards: [prep("a")],
                                                  chrome: chrome()))
         XCTAssertTrue(RowSelection.offersSelect(.prep,
@@ -214,8 +214,8 @@ extension RowSelectionTests {
     }
 
     func testBacklogVerbAndConfirmLabels() {
-        XCTAssertEqual(RowSelection.verb(.backlog, count: 3), "START 3 TOGETHER")
-        XCTAssertEqual(RowSelection.confirm(.backlog, count: 3), "Really start 3?")
+        XCTAssertEqual(RowSelection.verb(.backlog, count: 3), "Start 3 together")
+        XCTAssertEqual(RowSelection.confirm(.backlog, count: 3), "Start 3 cards?")
         XCTAssertEqual(RowSelection.confirm(.prep, count: 3), "")
         XCTAssertTrue(RowSelection.offersSelect(
             .backlog, cards: [planned("a"), planned("b")], chrome: dispatchOn()))

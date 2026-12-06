@@ -68,7 +68,7 @@ struct ScoutReportsRail: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+        .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
     }
 
     /// The column's one placeholder (R3).

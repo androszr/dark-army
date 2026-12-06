@@ -88,9 +88,11 @@ def test_the_window_reads_the_rule_and_the_batch_line():
 
 def test_the_unplanned_note_has_one_home_in_the_window():
     sheet = _read(SHEET)
-    footer = _block(sheet, FOOTER)
+    # UI audit B1: refusals are the amber banner under the header.
+    banner = _block(sheet, "private var refusalNote: String? {")
     assert sheet.count("live.dispatchError") == 2
-    assert footer.count("live.dispatchError") == 2
+    assert banner.count("live.dispatchError") == 2
+    assert "live.dispatchError" not in _block(sheet, FOOTER)
     assert "live.dispatchError" not in _block(sheet, STATUS)
     assert "plan never arrived" not in sheet
     assert "plan never arrived" not in _read(TILE)

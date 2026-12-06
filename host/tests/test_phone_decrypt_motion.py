@@ -230,8 +230,12 @@ def test_decoration_has_no_sensitive_input_or_rendering_engine():
 
 def test_every_navigation_link_has_an_inventoried_destination():
     # ProfileView: the composer's "Add a key under Profile" link.
+    # MenuSectionScreen: Profile's ABOUT row, the bundled Design system,
+    # moved off the Menu grid (UI audit Q11) — the same screen the Menu's
+    # own navigation destination pushes, inventoried with `MenuView`.
     allowed = {"PipelineView", "PhoneAgentReport", "PhoneLifecycleReport",
-               "KnowledgeView", "AccessLogView", "ProfileView"}
+               "KnowledgeView", "AccessLogView", "ProfileView",
+               "MenuSectionScreen"}
     count = 0
     for path in PHONE.glob("*.swift"):
         code = _code(path.read_text())
@@ -240,7 +244,7 @@ def test_every_navigation_link_has_an_inventoried_destination():
         for link in links:
             assert link.group(1) in allowed, (path.name, link.group(1))
             count += 1
-    assert count == 6
+    assert count == 7
 
 
 def test_native_picker_launch_and_cancel_return_are_explicit():

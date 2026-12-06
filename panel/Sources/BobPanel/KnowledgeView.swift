@@ -21,9 +21,7 @@ struct KnowledgeView: View {
                     .textSelection(.enabled)
             }
             if state.loading && state.report.entries.isEmpty {
-                Text("loading…")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
+                LoadingLine(text: "loading…", font: Theme.mono(12), color: Theme.dim)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {

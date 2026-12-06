@@ -147,7 +147,7 @@ def test_the_phone_form_draws_only_phase_one_before_the_gate():
         assert phase_two.index(needle) > last, needle
         last = phase_two.index(needle)
     footer = _code(_block(_read(PHONE_COMPOSER), "private var saveFooter: some View"))
-    assert '"SAVE"' in footer
+    assert '"Save"' in footer  # sentence case (UI audit F6)
 
 
 # --- drafts carry the flag; the daemon does not -------------------------------

@@ -329,12 +329,22 @@ struct ReportListView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if rows.isEmpty, !emptyLine.isEmpty {
-                    Text(emptyLine)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
+                    // A sentence that ends on "…" is a read still in flight
+                    // ("reading the reports…", "searching the reports'
+                    // text…"), so it wears the small spinner (Q9).
+                    Group {
+                        if emptyLine.hasSuffix("…") {
+                            LoadingLine(text: emptyLine, font: Theme.mono(11),
+                                        color: Theme.faint)
+                        } else {
+                            Text(emptyLine)
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.faint)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { at, row in
                     Button { onOpen(row.id) } label: { line(row) }
@@ -463,9 +473,8 @@ struct ReportReaderView: View {
                             .foregroundStyle(Theme.faint)
                     }
                     if waiting {
-                        Text("fetching…")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
+                        LoadingLine(text: "fetching…", font: Theme.mono(11),
+                                    color: Theme.faint)
                     }
                     if !unavailable.isEmpty {
                         Text(unavailable)
@@ -524,7 +533,7 @@ struct ReportReaderView: View {
                                     .foregroundStyle(action.enabled ? Theme.phosphor : Theme.faint)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                                    .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

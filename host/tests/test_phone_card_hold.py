@@ -333,7 +333,7 @@ def test_the_bar_is_a_bottom_inset_and_holds_the_verb():
         "\n    /// In select mode, once a card is ticked", 1)[0].split(
         "private var batchAssistantRow", 1)[0]
     for term in ("PhoneCardHold.countLine(count: selection.count)", "batchButton",
-                 "startBatchButton", 'DecryptButton("CANCEL")', "batchAssistantRow",
+                 "startBatchButton", 'DecryptButton("Cancel")', "batchAssistantRow",
                  "batchRefusal", ".accessibilityElement(children: .contain)",
                  "PhoneCardHold.barLabel("):
         assert term in bar, term
@@ -345,8 +345,11 @@ def test_the_bar_is_a_bottom_inset_and_holds_the_verb():
     assert board.count("client.post(") == 5
     assert board.count(".refreshable {") == 2
     assert "withAnimation(" not in board
-    assert board.count('DecryptButton("CANCEL")') == 3
-    assert board.count('DecryptButton("SELECT")') == 2
+    # Cancel: the two headings and the bar, plus the inline pairs of
+    # Review & merge all, Clear done and the bar's armed batch verb (UI
+    # audit B2). Select… is one item in the heading's `⋯` for both rows (B6).
+    assert board.count('DecryptButton("Cancel")') == 6
+    assert board.count('DecryptButton("Select…")') == 1
 
 
 def test_the_headings_keep_cancel_alone_in_select_mode():
@@ -357,11 +360,13 @@ def test_the_headings_keep_cancel_alone_in_select_mode():
         "private var startBatchButton", 1)[0]
     for control in (prep, backlog):
         assert "batchAssistantRow" not in control
-        assert "batchRefusal = \"\"" in control  # the SELECT word's own step
+        assert 'enterSelect' not in control  # Select… is the heading's `⋯`
         assert "Text(batchRefusal)" not in control
         assert "{ leaveSelectMode() }" in control
-    assert "batchButton" not in prep.split('DecryptButton("CANCEL")', 1)[1]
-    assert "startBatchButton" not in backlog.split('DecryptButton("CANCEL")', 1)[1]
+    assert "batchButton" not in prep.split('DecryptButton("Cancel")', 1)[1]
+    assert "startBatchButton" not in backlog.split('DecryptButton("Cancel")', 1)[1]
+    enter = board.split("private func enterSelect(_ id: String)", 1)[1].split("\n    }\n", 1)[0]
+    assert 'batchRefusal = ""' in enter
 
 
 def test_the_three_writes_are_already_on_both_phone_tuples():

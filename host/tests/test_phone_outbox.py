@@ -232,12 +232,12 @@ def test_the_backoff_has_a_visible_retry_beside_remove():
     board = _read(BOARD_VIEW)
     # The label swaps to SENDING… while the sweep is actually running, so the
     # button is matched on its idle word rather than on the whole call.
-    assert '"RETRY"' in board
+    assert '"Retry"' in board
     assert "outbox.retryNow(entry.id)" in board
     # Beside REMOVE, on the entry, and only where a refusal is worn.
     row = _swift_function(board, "private struct OutboxRow")
-    assert '"RETRY"' in row
-    assert '"REMOVE"' in row
+    assert '"Retry"' in row
+    assert '"Remove"' in row
     assert "!entry.lastError.isEmpty" in row
 
 

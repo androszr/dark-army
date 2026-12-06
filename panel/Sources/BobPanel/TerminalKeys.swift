@@ -23,7 +23,8 @@ import AppKit
 ///   composition.
 /// * `.nobody` — consumed and dropped, so a stray shortcut cannot fire.
 /// * `.triage` — one of the agent detail's two tab chords, ⌥⌘1 / ⌥⌘2
-///   (`TriageKeys.detailChord`), sent to the view as an intent. They type
+///   (`TriageKeys.detailChord`), or ⌥⌘0, the fleet rail's
+///   (`TriageKeys.windowChord`), sent to the view as an intent. They type
 ///   nothing at the pty, so claiming them takes nothing from the agent.
 ///
 /// **Ordering inside `verdict` is load-bearing.** ⇧⏎ / ⌥⏎ are matched first,
@@ -110,6 +111,14 @@ enum TerminalKeys {
                 // ⌥⌘1 / ⌥⌘2 switch the agent detail's tabs: the one table
                 // the monitor's triage rung reads too.
                 if let intent = TriageKeys.detailChord(keyCode: keyCode, command: command,
+                                                       option: option, control: control,
+                                                       shift: shift) {
+                    return .triage(intent)
+                }
+                // ⌥⌘0 hides or shows the fleet rail: a window chord that
+                // types nothing at the pty (`TriageKeys.windowChords`).
+                // ⌘K, the other window chord, is the clear below.
+                if let intent = TriageKeys.windowChord(keyCode: keyCode, command: command,
                                                        option: option, control: control,
                                                        shift: shift) {
                     return .triage(intent)
