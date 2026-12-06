@@ -15704,6 +15704,29 @@ class BoardVerbsMixin:
         info, entries = project_git.parse_status(out)
         return info, entries, ""
 
+    def _project_git_commits(self, canonical: str, upstream: bool) -> list:
+        """With an upstream: every commit not pushed yet (`pushed: False`),
+        then the last few the upstream holds (`pushed: True`). Without one,
+        or when the upstream cannot be read: the plain last commits, with no
+        `pushed` key. **Executor.**"""
+        if upstream:
+            ok, local, _why = self._git_blocking(
+                project_git.argv_log_unpushed(canonical), canonical,
+                truncate=True)
+            ok_base, base, _why = self._git_blocking(
+                project_git.argv_merge_base(canonical), canonical)
+            base = base.decode("utf-8", "replace").strip() if ok_base else ""
+            if ok and project_git.is_sha(base):
+                ok, remote, _why = self._git_blocking(
+                    project_git.argv_log_pushed(canonical, base), canonical,
+                    truncate=True)
+                if ok:
+                    return (project_git.parse_log(local, pushed=False)
+                            + project_git.parse_log(remote, pushed=True))
+        ok, out, _why = self._git_blocking(
+            project_git.argv_log(canonical), canonical, truncate=True)
+        return project_git.parse_log(out) if ok else []
+
     def _project_git_sync(self, root: str) -> dict:
         page = {key: None for key in project_git.PAGE_KEYS}
         page.update({"available": False, "root": str(root or ""), "project": "",
@@ -15737,9 +15760,8 @@ class BoardVerbsMixin:
             page["files_total"] = len(entries)
             page["truncated"] = len(entries) > project_git.MAX_FILES
             page["clean"] = not entries
-            ok, out, _why = self._git_blocking(
-                project_git.argv_log(canonical), canonical, truncate=True)
-            page["commits"] = project_git.parse_log(out) if ok else []
+            page["commits"] = self._project_git_commits(
+                canonical, bool(info.get("upstream")))
             ok, out, _why = self._git_blocking(
                 project_git.argv_stash(canonical), canonical, truncate=True)
             page["stash"] = (len([line for line in out.decode(
