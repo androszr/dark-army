@@ -34,7 +34,7 @@ final class CommComposerSupportTests: XCTestCase {
     }
 
     func testPathsAreEscapedAsTerminalEscapesADrag() {
-        XCTAssertEqual(CommDrop.escape("/Users/me/Screen Shot (2).png"),
+        XCTAssertEqual(TerminalDrop.escaped("/Users/me/Screen Shot (2).png"),
                        "/Users/me/Screen\\ Shot\\ \\(2\\).png")
         XCTAssertEqual(CommDrop.appending("/a.png", to: ""), "/a.png")
         XCTAssertEqual(CommDrop.appending("/a.png", to: "look"), "look /a.png")
@@ -61,6 +61,92 @@ final class CommComposerSupportTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix(root.standardizedFileURL.resolvingSymlinksInPath().path),
                       "the image is copied in: \(text)")
         XCTAssertTrue(text.hasSuffix(code.path), "other files go by their own path: \(text)")
+    }
+
+    func testOnlyPicturesAreCopiedIntoTheAttachmentsFolder() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-drop-\(UUID().uuidString)", isDirectory: true)
+        let src = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-src-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: src)
+        }
+        let shot = src.appendingPathComponent("shot.jpg")
+        try Data([0xFF, 0xD8, 0xFF, 1, 2, 3]).write(to: shot)
+        let notes = src.appendingPathComponent("notes.md")
+        try Data("# notes".utf8).write(to: notes)
+        let text = await CommDrop.paths(for: [shot, notes], root: root)
+        let stored = root.standardizedFileURL.resolvingSymlinksInPath().path
+        let parts = text.components(separatedBy: " ")
+        XCTAssertEqual(parts.count, 2, text)
+        XCTAssertTrue(parts[0].hasPrefix(stored), "the picture is copied in: \(text)")
+        XCTAssertEqual(parts[1], notes.path, "a .md stays by its own path: \(text)")
+        let copied = try FileManager.default.subpathsOfDirectory(atPath: root.path)
+        XCTAssertFalse(copied.contains { $0.hasSuffix("notes.md") }, "\(copied)")
+        XCTAssertEqual(CommDrop.pictureExtensions,
+                       ["png", "jpg", "jpeg", "gif", "webp", "heic"])
+    }
+
+    func testAProjectFileIsNamedRelativeToTheSessionFolder() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-drop-\(UUID().uuidString)", isDirectory: true)
+        let project = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-proj-\(UUID().uuidString)", isDirectory: true)
+        let srcDir = project.appendingPathComponent("src", isDirectory: true)
+        try FileManager.default.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: project)
+        }
+        let code = srcDir.appendingPathComponent("main file.swift")
+        try Data("x".utf8).write(to: code)
+        let plan = project.appendingPathComponent("plan.md")
+        try Data("y".utf8).write(to: plan)
+        let outside = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-out-\(UUID().uuidString).txt")
+        try Data("z".utf8).write(to: outside)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        let text = await CommDrop.paths(for: [code, plan, outside], root: root,
+                                        folder: project.path)
+        XCTAssertEqual(text, "src/main\\ file.swift plan.md " + TerminalDrop.escaped(outside.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path),
+                       "nothing but a picture is copied")
+    }
+
+    func testTheChatEscapesAsTheTerminalDoes() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("comm-esc-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let odd = dir.appendingPathComponent("a\nb's (1).txt")
+        try Data("x".utf8).write(to: odd)
+        let text = await CommDrop.paths(for: [odd], root: dir.appendingPathComponent("att"))
+        XCTAssertEqual(text, TerminalDrop.escaped(odd.path))
+        XCTAssertTrue(text.hasPrefix("'") && text.hasSuffix("'"),
+                      "a newline in a name is single-quoted whole: \(text)")
+        XCTAssertFalse(text.contains("\\\n"), "never backslash-newline")
+    }
+
+    func testADropLandsAtTheCaret() {
+        XCTAssertEqual(CommDrop.inserting("/x", into: "ab", at: 1), "a /x b")
+        XCTAssertEqual(CommDrop.inserting("/x", into: "ab", at: nil), "ab /x")
+        XCTAssertEqual(CommDrop.inserting("/x", into: "ab", at: 99), "ab /x")
+        XCTAssertEqual(CommDrop.inserting("/x", into: "ab", at: -4), "/x ab")
+        XCTAssertEqual(CommDrop.inserting("/x", into: "", at: 0), "/x")
+        XCTAssertEqual(CommDrop.inserting("/x", into: "look at  please", at: 8),
+                       "look at /x please")
+        // A UTF-16 offset, as the text view counts: after the emoji.
+        XCTAssertEqual(CommDrop.inserting("/x", into: "🚂b", at: 2), "🚂 /x b")
+    }
+
+    func testSpacingMatchesTheField() {
+        XCTAssertEqual(CommDrop.spaced("/x", before: nil, after: nil), "/x")
+        XCTAssertEqual(CommDrop.spaced("/x", before: "a", after: "b"), " /x ")
+        XCTAssertEqual(CommDrop.spaced("/x", before: " ", after: "\n"), "/x")
+        XCTAssertEqual(CommDrop.spaced("/x", before: "\n", after: "b"), "/x ")
+        XCTAssertEqual(CommDrop.spaced("/x", before: "a", after: " "), " /x")
     }
 
     func testAnImageWithNoFileIsWrittenAsAPNG() throws {
