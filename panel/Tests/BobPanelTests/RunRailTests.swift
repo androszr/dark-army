@@ -103,6 +103,13 @@ final class RunRailTests: XCTestCase {
         c.mergeState = "conflict"
         XCTAssertEqual(marks(CardJourney.reviewMergeRail(card: c)),
                        [.passed, .passed, .passed, .stopped, .ahead])
+        // Every stop Fix answers is drawn stopped, the card's own
+        // uncommitted folder included (`CardMerge.stopStates`).
+        for state in ["blocked", "unsaved", "folder_dirty", "checks_failed"] {
+            c.mergeState = state
+            XCTAssertEqual(marks(CardJourney.reviewMergeRail(card: c)),
+                           [.passed, .passed, .passed, .stopped, .ahead], state)
+        }
     }
 
     func testAMergeNobodyReviewedSkipsTheReview() {
