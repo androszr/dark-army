@@ -216,6 +216,44 @@ enum CommChatLook {
     static let personStroke = Theme.accent.opacity(0.38)
     static let agentFill = Theme.raised
     static let radius: CGFloat = 14
+    /// The left gutter every chat row keeps, wide enough for "23:59".
+    static let clockGutter: CGFloat = 40
+}
+
+/// A row's time in the left gutter, "14:07", faint: grey for the person's
+/// own words, a dim green for the agent's, so the two read apart at a
+/// glance. Empty (but still as wide) when there is no time to show.
+struct CommChatClock: View {
+    var ts: Double
+    var mine: Bool
+
+    private static let format: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+    private static let full: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f
+    }()
+
+    var body: some View {
+        Group {
+            if ts > 0 {
+                let date = Date(timeIntervalSince1970: ts)
+                Text(Self.format.string(from: date))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(mine ? Theme.faint.opacity(0.7) : CommChatLook.cyber.opacity(0.45))
+                    .help(Self.full.string(from: date))
+                    .accessibilityLabel(Self.full.string(from: date))
+            } else {
+                Text(" ").font(Theme.mono(10)).accessibilityHidden(true)
+            }
+        }
+        .frame(width: CommChatLook.clockGutter, alignment: .leading)
+    }
 }
 
 /// A green block caret that breathes; still under Reduce Motion.
@@ -436,7 +474,15 @@ struct MissionChatPane: View {
     private func messages(_ bubbles: [CommChat.Bubble], _ echoes: [CommChat.Echo]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                // An eager stack, never a lazy one. A lazy stack keeps the
+                // height it first measured for a row, and a reply that
+                // types itself out (`CommTypingText`) grows inside its row.
+                // Held at the bottom, the scroll then lands past the end of
+                // the drawn content and the whole chat goes dark until the
+                // reader scrolls (6 Dec 2026). At most `shownAtFirst`
+                // bubbles plus each *Show earlier* page are drawn, so eager
+                // layout stays cheap.
+                VStack(alignment: .leading, spacing: 10) {
                     if log.loaded, bubbles.isEmpty, echoes.isEmpty {
                         empty
                     } else if !log.loaded {
@@ -469,19 +515,36 @@ struct MissionChatPane: View {
                     }
                     if log.loaded {
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
-                            bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: start + offset,
-                                                                        firstShown: start))
-                                .id(bubble.id)
+                            // The time sits in a left gutter, on the first
+                            // line of the row: the person's words and the
+                            // agent's replies carry one, a folded run of
+                            // steps and a note keep the gutter empty.
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                CommChatClock(ts: bubble.role == .person || bubble.role == .agent
+                                                  ? bubble.ts : 0,
+                                              mine: bubble.role == .person)
+                                bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: start + offset,
+                                                                            firstShown: start))
+                            }
+                            .id(bubble.id)
                         }
                     }
-                    ForEach(echoes) { echo in echoView(echo) }
-                    if running { CommWorkingRow(name: name, ticking: client.visible) }
-                    ForEach(helpers) { helper in
-                        CommHelperRow(helper: helper, open: Binding(
-                            get: { openHelpers.contains(helper.id) },
-                            set: { if $0 { openHelpers.insert(helper.id) } else { openHelpers.remove(helper.id) } }),
-                            ticking: client.visible)
+                    ForEach(echoes) { echo in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            CommChatClock(ts: echo.sentAt, mine: true)
+                            echoView(echo)
+                        }
                     }
+                    Group {
+                        if running { CommWorkingRow(name: name, ticking: client.visible) }
+                        ForEach(helpers) { helper in
+                            CommHelperRow(helper: helper, open: Binding(
+                                get: { openHelpers.contains(helper.id) },
+                                set: { if $0 { openHelpers.insert(helper.id) } else { openHelpers.remove(helper.id) } }),
+                                ticking: client.visible)
+                        }
+                    }
+                    .padding(.leading, CommChatLook.clockGutter + 6)
                     Color.clear.frame(height: 1).id(Self.foot)
                         .onAppear { atBottom = true; unseen = 0 }
                         .onDisappear {

@@ -6904,6 +6904,34 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return False
         return now_mono - parked_at <= subagent_watch.STALE_SECONDS
 
+    @staticmethod
+    def _in_tool_call(state: dict) -> bool:
+        """A session whose transcript holds a tool call still waiting on its
+        result is at work, not gone (`background_watch.open_tool_call`).
+
+        Claude Code sends nothing while a foreground command runs, and a
+        `Bash` may run ten minutes before the harness moves it to the
+        background: the 300-second evictor forgot a Review & merge run
+        mid-`pytest` and the row read as finished (6 Dec 2026). Asked only
+        of a session already past the timeout, so one transcript tail per
+        candidate. Bounded by `background_watch.PARK_MAX_SECONDS` from the
+        call's own timestamp; a dead process is still caught by the
+        liveness check, which this does not consult.
+        """
+        if not isinstance(state, dict) or state.get("state") not in (
+                "working", "thinking"):
+            return False
+        path = str(state.get("transcript_path") or "")
+        if not path:
+            return False
+        try:
+            at = background_watch.open_tool_call(path)
+        except Exception:  # pragma: no cover - a reader must never raise here
+            logger.debug("open_tool_call failed", exc_info=True)
+            return False
+        return at is not None \
+            and time.time() - at <= background_watch.PARK_MAX_SECONDS
+
     def _evict_stale_sessions(self) -> None:
         """Forget every session that has said nothing for longer than the
         staleness timeout, unless its silence is expected.
@@ -6915,7 +6943,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         (`_waiting_on_human`, the same waiting bucket `categorize()` fills: a
         card, or `waiting` / `error`; `confused` only beside a card), since nobody at the desk
         means no events and a dead process is still caught by the liveness
-        check; and one parked on an async child (`_parked_on_async_child`).
+        check; one parked on an async child (`_parked_on_async_child`); and
+        one with a tool call still running (`_in_tool_call`).
         """
         now_mono = time.monotonic()
         limit = self._session_staleness_timeout
@@ -6924,7 +6953,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             quiet_for = now_mono - entry.get("last_event_monotonic", now_mono)
             return (quiet_for > limit
                     and not self._waiting_on_human(sid, entry)
-                    and not self._parked_on_async_child(entry, now_mono))
+                    and not self._parked_on_async_child(entry, now_mono)
+                    and not self._in_tool_call(entry))
 
         doomed = [sid for sid, entry in self._session_states.items() if expired(sid, entry)]
         for sid in doomed:
@@ -10516,7 +10546,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
-                *session_title.argv(claude_bin, request),
+                *session_title.argv(claude_bin, request, words),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
                 # The state dir rather than the session's own directory: cwd is
