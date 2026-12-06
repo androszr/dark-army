@@ -173,4 +173,22 @@ final class CardWindowTests: XCTestCase {
         XCTAssertTrue(state.editor.stagedAttachments.isEmpty)
         XCTAssertTrue(state.stagingId.isEmpty)
     }
+
+    // MARK: - What the window draws
+
+    /// The first open builds the window inside `$editing`'s `willSet`, while
+    /// `state.editing` still reads nil: the root must be handed the emitted
+    /// card, or it draws a dark, empty window until a second open.
+    @MainActor
+    func testTheFirstOpenHandsTheRootTheEmittedCardNotTheOldNil() {
+        let (controller, state, _) = makeController()
+        XCTAssertNil(controller.windowForTesting, "no window before the first open")
+        state.editing = "card-a"
+        XCTAssertNotNil(controller.windowForTesting)
+        XCTAssertEqual(controller.shown.id, "card-a")
+        state.editing = "card-b"
+        XCTAssertEqual(controller.shown.id, "card-b", "a retarget follows")
+        state.editing = BoardState.newCard
+        XCTAssertEqual(controller.shown.id, BoardState.newCard)
+    }
 }
