@@ -298,7 +298,7 @@ enum CardJourney {
             return RunRail(kind: .reviewMerge, stops: stops(labels, at: 2, mark: .stopped),
                            caption: line ?? "The review said STOP")
         }
-        if ["blocked", "conflict", "checks_failed", "unsaved"].contains(card.mergeState) {
+        if CardMerge.stopStates.contains(card.mergeState) {
             return RunRail(kind: .reviewMerge,
                            stops: stops(labels, at: 3, mark: .stopped, skipped: unreviewed),
                            caption: line)
