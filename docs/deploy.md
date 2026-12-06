@@ -150,6 +150,19 @@ lasting one is kept (`_deploy_refusals`) and shown as that row's reason until
 the project is next started. One away press therefore reaches several
 projects, each through the same start verb and its guards.
 
+## Versions (`releases.py`)
+
+Every Deploy is a numbered release. Its version is the newer of the last
+recorded release and the project's highest `vX.Y.Z` tag, with the minor
+number bumped when cards go out and the patch number otherwise (`0.1.0`
+first). It rides the reading as `next_version` and the run line as
+`version`. A `version` step comes before the security check: notes go to
+`release.md` in the run folder and into the body of the `Release X.Y.Z:`
+commit, and a root manifest's own version field is bumped. **Never a
+tag.** Once push reads `done`, the release is recorded once in
+`releases.json` (private ring). `board.deploy.releases` carries the newest
+40, which both clients list as **Releases**.
+
 ## Live (`live_cards.py`)
 
 Built 6 Dec 2026 at the person's word (no plan file). **Live** is the road's

@@ -30,6 +30,12 @@ MARKERS = (
     ".buttonStyle(JumpRailStyle",
     ".menuStyle(.borderlessButton)",
     ".onTapGesture",
+    # Native controls carry the hand too since 6 Dec 2026 ("every clickable
+    # element on desktop shows the pointer"): a picker, a toggle and a
+    # titled system button are presses like any drawn one.
+    "Picker(\"",
+    "Toggle(\"",
+    "Button(\"",
 )
 
 # How far after the marker the hand may sit. House style puts `.clickable()`
@@ -55,6 +61,23 @@ ALLOWED = {
     # (UI audit B4). A divider is dragged, not pressed: it wears the
     # left-right resize arrows (`.resizableHorizontally()`), never a hand.
     ("FleetRailLayout.swift", ".onTapGesture(count: 2) {"),
+    # The plan gate's confirmation dialog: AppKit draws its buttons in its
+    # own alert, where a SwiftUI overlay cannot reach (`.cursorAffordances`
+    # is on them for the rest of the tree's sake).
+    ("BoardView.swift", 'Button("Cancel", role: .cancel) { state.pendingUnplanned = nil }'),
+    # Right-click menu items: a menu row is not under the pointer's cursor.
+    ("ProjectPicker.swift", 'Button("Show only \\(row.name)") { board.soloProjectFilter(row.name); close() }'),
+    ("ProjectPicker.swift", 'Button("Hide from this list") { setShown(row, show: false) }'),
+    ("ProjectRail.swift", 'Button("Show only \\(tile.name)") { board.soloProjectFilter(tile.name) }'),
+    ("ProjectRail.swift", 'Button("Hide from this list") { hide(tile) }'),
+    # The board tile's Done and Start sit inside `weighted(…)`, which wears
+    # `.clickable(enabled)` itself — above the marker, out of the window.
+    ("BoardCardView.swift", 'Button("Done") { pressDone() }'),
+    ("BoardCardView.swift", 'Button("Start") { pressStart(ownTerminal: false) }'),
+    # The settings window's zero-size keyboard-shortcut buttons: nothing is
+    # drawn, so there is nothing to point at.
+    ("SettingsView.swift", 'Button("") { state.escape() }'),
+    ("SettingsView.swift", 'Button("") { state.select(section: section) }'),
 }
 
 
@@ -182,8 +205,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`plans/2026-12-06-dashboard-live-control.md`): Decide now's "N more
     # waiting in other projects" line, the lists' "show all N" foot and the
     # top bar's ‹ back-to-dashboard arrow took a tree already at 212 to 215:
-    # 225.
-    assert 80 <= count <= 225, (
+    # 225. 2026-12-06 "every clickable element on desktop shows the
+    # pointer": the native pickers, toggles and titled system buttons in
+    # sheets, row bars and settings took a tree at 225 to 256: 270.
+    assert 80 <= count <= 270, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

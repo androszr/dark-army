@@ -390,12 +390,19 @@ enum DashboardRules {
         categories.filter { $0 == .running }.count
     }
 
+    /// Working agents plus every live row's helpers — the one working
+    /// number (`Counts.workingWithHelpers`), for a scoped list of rows.
+    static func workingCount(_ categories: [Category], helpers: [Int]) -> Int {
+        workingCount(categories) + helpers.reduce(0) { $0 + max(0, $1) }
+    }
+
     /// The working tile's line: "1 helper · 2 idle", "3 helpers · 0 idle".
     /// `helpers` nil drops that half ("2 idle"): the helper count has no
     /// project on the wire, so a narrowed dashboard cannot say it.
     static func workingLine(helpers: Int?, idle: Int) -> String {
         guard let helpers else { return "\(idle) idle" }
-        return (helpers == 1 ? "1 helper" : "\(helpers) helpers") + " · \(idle) idle"
+        guard helpers > 0 else { return "\(idle) idle" }
+        return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
     }
 
     // MARK: - the project rail's scope

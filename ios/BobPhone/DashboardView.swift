@@ -95,7 +95,8 @@ enum DashboardRules {
     /// that half: the helper count has no project on the wire.
     static func workingLine(helpers: Int?, idle: Int) -> String {
         guard let helpers else { return "\(idle) idle" }
-        return (helpers == 1 ? "1 helper" : "\(helpers) helpers") + " · \(idle) idle"
+        guard helpers > 0 else { return "\(idle) idle" }
+        return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
     }
 
     /// The spend tile: the live fleet's cost, its burn rate when said.
@@ -236,8 +237,11 @@ struct DashboardView: View {
         .sorted { lhs, _ in lhs.agent.sessionId == main }
     }
 
+    /// Working agents plus their helpers — the one working number
+    /// (`Counts.workingWithHelpers`), for a scoped list of rows.
     private func workingCount(_ rows: [FleetView.Row]) -> Int {
         rows.filter { $0.category == .running }.count
+            + rows.reduce(0) { $0 + max(0, $1.agent.subagents) }
     }
 
     // MARK: - headline
@@ -420,6 +424,18 @@ struct DashboardView: View {
                                     .foregroundStyle(Theme.dim)
                             }
                             Spacer(minLength: 4)
+                            // The Fleet row's estimated-progress ring
+                            // (`PhoneProcessRow.estimateLine`), compact.
+                            if let est = snapshot.board.card(forSession: row.agent.sessionId)?.runEstimate {
+                                HStack(spacing: 4) {
+                                    EstimateRing(fraction: RunEstimate.fraction(est),
+                                                 over: est.over, size: 13)
+                                    Text(est.over ? "over" : RunEstimate.percent(est))
+                                        .font(Theme.mono(11).monospacedDigit())
+                                        .foregroundStyle(est.over ? Theme.amber : Theme.dim)
+                                }
+                                .accessibilityLabel(RunEstimate.spoken(est))
+                            }
                             if let start = row.agent.startedAt, start > 0 {
                                 ageClock(since: start)
                             }

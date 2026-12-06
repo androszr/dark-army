@@ -240,7 +240,12 @@ async def test_deploy_opens_a_review_run_in_deploy_mode(daemon, project):
     assert ok, run_id
     rec = daemon._review_find(run_id)
     assert rec["mode"] == deploys.MODE and rec["remote"] == "origin"
-    assert [s["id"] for s in rec["steps"]] == ["security", "commit", "push"]
+    # Every deploy is a numbered release: the version step leads, so the
+    # security check reads the notes and the commit carries them.
+    assert [s["id"] for s in rec["steps"]] == ["version", "security", "commit", "push"]
+    assert rec["release_version"] == "0.1.0"
+    assert rec["steps"][0]["label"] == "Version 0.1.0"
+    assert "never create a git tag" in rec["steps"][0]["how"]
     prompt = daemon.opened[0]["argv"][-1]
     assert "Dark Army deploy run:" in " ".join(daemon.opened[0]["argv"]) \
         or "Dark Army deploy run:" in prompt
@@ -262,7 +267,10 @@ async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, projec
     _observe(daemon)
     rec = daemon._review_find(run_id)
     assert rec["state"] == "fixing"        # never `picks`: nobody is asked
-    _write(run_id, "steps.md", "STEP security: done — clean\n"
+    _write(run_id, "release.md", "# 0.1.0\n- Cards show a progress ring\n"
+                                 "- Deploys carry a version\n")
+    _write(run_id, "steps.md", "STEP version: done — 0.1.0\n"
+                               "STEP security: done — clean\n"
                                "STEP commit: done — one commit\n"
                                "STEP push: done — pushed\nDONE\n")
     _observe(daemon)
@@ -271,7 +279,14 @@ async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, projec
     daemon._reconcile_deploy()
     line = next(p for p in daemon.deploy_snapshot()["projects"]
                 if p["run"].get("id") == run_id)["run"]
-    assert [s["status"] for s in line["steps"]] == ["done", "done", "done"]
+    assert [s["status"] for s in line["steps"]] == ["done", "done", "done", "done"]
+    assert line["version"] == "0.1.0"
+    # The pushed run is recorded as a release, once, with its notes.
+    rel = daemon._build_board_state()["deploy"]["releases"]
+    assert [(r["version"], r["notes"]) for r in rel] == [
+        ("0.1.0", ["Cards show a progress ring", "Deploys carry a version"])]
+    daemon._reconcile_deploy()
+    assert len(daemon.releases_snapshot()["releases"]) == 1
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,7 @@ struct PhoneDeployGroupView: View {
     var onCard: (String) -> Void = { _ in }
 
     @State private var folded = false
+    @State private var showAllReleases = false
     @State private var armed: String?
     @State private var sending = false
     @State private var report = ""
@@ -30,11 +31,14 @@ struct PhoneDeployGroupView: View {
         shown.projects = shown.projects.filter {
             BoardProjects.matches(project: $0.project, active: activeProject)
         }
+        shown.releases = shown.releases.filter {
+            BoardProjects.matches(project: $0.project, active: activeProject)
+        }
         return shown
     }
 
     var body: some View {
-        if group.available && !group.projects.isEmpty {
+        if group.available && !(group.projects.isEmpty && group.releases.isEmpty) {
             VStack(alignment: .leading, spacing: 8) {
                 heading
                 if !folded {
@@ -42,6 +46,7 @@ struct PhoneDeployGroupView: View {
                     ForEach(group.projects) { project in
                         projectBlock(project)
                     }
+                    releasesBlock
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,6 +116,50 @@ struct PhoneDeployGroupView: View {
         }
     }
 
+    /// Every finished deploy, newest first — the Mac's `releasesBlock`:
+    /// version, project, age and the notes the run wrote.
+    @ViewBuilder
+    private var releasesBlock: some View {
+        if !group.releases.isEmpty {
+            let shown = showAllReleases ? group.releases
+                : Array(group.releases.prefix(DeployRules.releasesShown))
+            VStack(alignment: .leading, spacing: 8) {
+                Text(DeployRules.releasesTitle.uppercased())
+                    .font(Theme.mono(12, weight: .semibold))
+                    .foregroundStyle(Theme.dim)
+                    .tracking(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(shown) { release in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(DeployRules.releaseLine(release,
+                                                     now: Date().timeIntervalSince1970))
+                            .font(Theme.mono(13, weight: .semibold))
+                            .foregroundStyle(Theme.phosphorBright)
+                        ForEach(Array(release.notes.enumerated()), id: \.offset) { _, note in
+                            Text("• " + note)
+                                .font(Theme.prose(14))
+                                .foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if group.releases.count > DeployRules.releasesShown {
+                    DecryptButton { showAllReleases.toggle() } label: {
+                        Text(showAllReleases ? "show fewer"
+                             : "show all \(group.releases.count)")
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.phosphor)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
     @ViewBuilder
     private func projectBlock(_ project: DeployProject) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -121,6 +170,12 @@ struct PhoneDeployGroupView: View {
                 .font(Theme.mono(12))
                 .foregroundStyle(project.visibility == "public" ? Theme.amber : Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
+            let version = DeployRules.versionLine(project)
+            if !version.isEmpty {
+                Text(version)
+                    .font(Theme.mono(12, weight: .semibold))
+                    .foregroundStyle(Theme.phosphor)
+            }
             ForEach(project.cards, id: \.sha) { card in
                 DecryptButton { onCard(card.id) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

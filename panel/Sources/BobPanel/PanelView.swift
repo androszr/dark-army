@@ -2688,7 +2688,8 @@ struct PanelView: View {
             // The detail header's own title line, so the row names what
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,
-                                                 sessionId: row.agent.sessionId))
+                                                 sessionId: row.agent.sessionId),
+            estimate: bound?.runEstimate)
         // The data decides a redraw, not the closures (`ProcessRow ==`).
         .equatable()
         .id(row.id)
@@ -2986,11 +2987,10 @@ struct PanelView: View {
             // `Placement.swift`. The patch is gone and the row is plain
             // readout again.
             HStack(spacing: 14) {
-                Tally(label: "working", value: snapshot.counts.working, tint: Theme.phosphor,
-                      // The subagent total annotates the working count rather than
-                      // standing beside it as a fourth figure — it counts something
-                      // no row is, and the strip already treats it as a footnote.
-                      footnote: snapshot.counts.subagents)
+                // Helpers count towards working, as on the menu-bar strip:
+                // the old superscript +N beside the figure was hardly seen.
+                Tally(label: "working", value: snapshot.counts.workingWithHelpers,
+                      tint: Theme.phosphor)
                 Tally(label: "idle", value: snapshot.counts.idle, tint: Theme.faint)
                 Tally(label: "need you", value: snapshot.counts.attention, tint: Theme.needsYou)
                 Spacer()

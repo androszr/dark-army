@@ -172,7 +172,7 @@ struct BrandBar: View {
     private var statusParts: [BrandBarRules.Part] {
         let counts = client.snapshot.counts
         return BrandBarRules.status(connected: client.connected,
-                                    working: counts.working,
+                                    working: counts.workingWithHelpers,
                                     attention: attention,
                                     idle: counts.idle)
     }

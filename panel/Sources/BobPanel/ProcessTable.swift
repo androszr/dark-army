@@ -60,6 +60,9 @@ struct ProcessRow: View, Equatable {
     /// The bound board card's title, worded as the detail header words it
     /// (`AgentDetailHeader.cardLine`). Empty for no card.
     var cardLine: String = ""
+    /// How far along the bound card's run probably is, judged against
+    /// similar finished work (`RunEstimate`). nil leaves the slot empty.
+    var estimate: RunEstimate.Estimate? = nil
 
     @State private var cardHover = false
     @State private var jumpHover = false
@@ -70,7 +73,7 @@ struct ProcessRow: View, Equatable {
     static func == (a: ProcessRow, b: ProcessRow) -> Bool {
         a.agent == b.agent && a.category == b.category && a.selected == b.selected
             && a.attention == b.attention && a.ticking == b.ticking
-            && a.cardLine == b.cardLine
+            && a.cardLine == b.cardLine && a.estimate == b.estimate
             && (a.onShowCard == nil) == (b.onShowCard == nil)
             && (a.onJump == nil) == (b.onJump == nil)
     }
@@ -79,6 +82,9 @@ struct ProcessRow: View, Equatable {
     /// One chip's slot. Both slots are reserved on every row, chip or no
     /// chip, so the CTX column stays a straight edge down the table.
     static let chipSize: CGFloat = 16
+    /// The estimated-progress ring's slot, reserved on every row like the
+    /// chips so CTX stays a straight edge.
+    static let estimateSize: CGFloat = 12
 
     var body: some View {
         Button(action: onSelect) {
@@ -103,6 +109,7 @@ struct ProcessRow: View, Equatable {
                      label: "Show this session's card on the board")
                 chip("↗", action: onJump, hover: $jumpHover,
                      label: "Jump to terminal")
+                estimateSlot
                 Text(ctxLabel)
                     .font(Theme.mono(10))
                     .foregroundStyle(ctxColor)
@@ -133,13 +140,33 @@ struct ProcessRow: View, Equatable {
         // almost nothing, and the red attention edge is colour-only. The
         // label carries the name, the provider and the state; the value is
         // the context figure.
-        .accessibilityLabel("\(name), \(ProviderMark.displayName(agent.provider)), \(fullState)"
-                            + (attention || category == .waiting ? ", needs you" : "")
-                            + (agent.areaLine.isEmpty ? "" : ", " + agent.areaLine)
-                            + (agent.tabGone ? ", tab gone" : ""))
+        .accessibilityLabel(spokenLabel)
         .help(agent.areaLine)
         .accessibilityValue(ctxLabel == "—" ? "context not reported"
                                             : "context \(ctxLabel)")
+    }
+
+    /// The row as one sentence: name, provider, state, then whatever of
+    /// needs-you, area, tab-gone and the estimate applies.
+    private var spokenLabel: String {
+        var text = "\(name), \(ProviderMark.displayName(agent.provider)), \(fullState)"
+        if attention || category == .waiting { text += ", needs you" }
+        if !agent.areaLine.isEmpty { text += ", " + agent.areaLine }
+        if agent.tabGone { text += ", tab gone" }
+        if estimate != nil { text += ", " + RunEstimate.spoken(estimate) }
+        return text
+    }
+
+    /// The ring, or the empty slot. Its words are the ring's own tooltip.
+    @ViewBuilder
+    private var estimateSlot: some View {
+        if let estimate {
+            EstimateRing(fraction: RunEstimate.fraction(estimate),
+                         over: estimate.over, size: Self.estimateSize)
+                .help(RunEstimate.line(estimate) ?? "")
+        } else {
+            Color.clear.frame(width: Self.estimateSize, height: Self.estimateSize)
+        }
     }
 
     /// A chip in its slot, or the empty slot. A nested `Button` inside the
@@ -346,6 +373,7 @@ struct ProcessTableHeader: View {
             // the provider mark's.
             Color.clear.frame(width: ProcessRow.chipSize, height: 14)
             Color.clear.frame(width: ProcessRow.chipSize, height: 14)
+            Color.clear.frame(width: ProcessRow.estimateSize, height: 14)
             Text("CTX").frame(width: 36, alignment: .trailing)
         }
         .font(Theme.mono(10, weight: .medium))
@@ -923,5 +951,29 @@ struct MultiQuestionAnswer: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+
+/// A thin ring filled to an estimated fraction — never a measurement, so it
+/// never closes while the run is still going (the daemon caps the fill).
+/// Amber once the run is longer than similar ones took.
+struct EstimateRing: View {
+    let fraction: Double
+    var over = false
+    var size: CGFloat = 12
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Theme.hair, lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: max(0.02, min(1, fraction)))
+                .stroke(over ? Theme.amber : Theme.phosphor,
+                        style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

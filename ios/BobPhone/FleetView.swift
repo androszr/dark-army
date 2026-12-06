@@ -264,7 +264,8 @@ struct FleetView: View {
             ForEach(fold.live) { row in
                 DecryptButton(action: { sheets.show(.agent(row.agent, row.category)) }) {
                     PhoneProcessRow(agent: row.agent, category: row.category,
-                                    cardLine: cardLine(for: row.agent))
+                                    cardLine: cardLine(for: row.agent),
+                                    estimate: client.boardCard(forSession: row.agent.sessionId)?.runEstimate)
                 }
                 .buttonStyle(.plain)
                 .agentRowActions(client: client, agent: row.agent, category: row.category,
@@ -305,7 +306,8 @@ struct FleetView: View {
             ForEach(rows) { row in
                 DecryptButton(action: { sheets.show(.agent(row.agent, row.category)) }) {
                     PhoneProcessRow(agent: row.agent, category: row.category,
-                                    cardLine: cardLine(for: row.agent))
+                                    cardLine: cardLine(for: row.agent),
+                                    estimate: client.boardCard(forSession: row.agent.sessionId)?.runEstimate)
                 }
                 .buttonStyle(.plain)
                 .agentRowActions(client: client, agent: row.agent, category: row.category,

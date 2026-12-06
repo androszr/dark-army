@@ -222,13 +222,13 @@ final class DashboardRulesTests: XCTestCase {
 
     func testWorkingLineOmitsHelpersWhenUnknown() {
         XCTAssertEqual(DashboardRules.workingLine(helpers: nil, idle: 2), "2 idle")
-        XCTAssertEqual(DashboardRules.workingLine(helpers: 2, idle: 0), "2 helpers · 0 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 2, idle: 0), "incl. 2 helpers · 0 idle")
     }
 
     func testHelpersArePlural() {
-        XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "1 helper · 2 idle")
-        XCTAssertEqual(DashboardRules.workingLine(helpers: 0, idle: 0), "0 helpers · 0 idle")
-        XCTAssertEqual(DashboardRules.workingLine(helpers: 3, idle: 1), "3 helpers · 1 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "incl. 1 helper · 2 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 0, idle: 0), "0 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 3, idle: 1), "incl. 3 helpers · 1 idle")
     }
 
     func testSpendIsADashWhenUnmeasured() {
@@ -408,6 +408,9 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.workingCount([]), 0)
         XCTAssertEqual(DashboardRules.workingCount([.running, .waiting, .sleeping, .running]), 2)
         XCTAssertEqual(DashboardRules.workingCount([.waiting, .sleeping]), 0)
+        // Helpers count towards working, a waiting lead's included.
+        XCTAssertEqual(DashboardRules.workingCount([.running, .waiting], helpers: [2, 1]), 4)
+        XCTAssertEqual(DashboardRules.workingCount([.sleeping], helpers: [-3]), 0)
     }
 
     // MARK: - Mission Control panel

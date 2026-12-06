@@ -58,7 +58,7 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.missionTab(sessionId: "m", mainSessionId: "m",
                                                  mainName: "", tabs: []), "main")
         XCTAssertEqual(DashboardRules.missionCount(0), "none open")
-        XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "1 helper · 2 idle")
+        XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "incl. 1 helper · 2 idle")
         XCTAssertEqual(DashboardRules.workingLine(helpers: nil, idle: 2), "2 idle")
     }
 
