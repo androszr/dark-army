@@ -1385,7 +1385,7 @@ struct AgentDetailView: View {
                             .accessibilityLabel(PhoneCardSwipe.reviewMergeSpoken)
                             .accessibilityHint("Reviews this card's work and merges it into main")
                     } else if reviewMergeRunningHere {
-                        Text(PhoneCardSwipe.reviewMergeRunningLabel)
+                        PhoneReviewMergeRunning(card: boardCard ?? BoardCard())
                             .font(Theme.mono(12))
                             .foregroundStyle(Theme.dim)
                     }

@@ -162,6 +162,45 @@ final class BoardMergeVerbTests: XCTestCase {
                        "Reviewing…")
     }
 
+    /// A press waiting its turn behind another card reads as queued, with its
+    /// place, never as `Reviewing…` (two cards pressed at once).
+    func testReviewMergeRunningLabelNamesTheQueue() {
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 0), "Reviewing…")
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 1), "Queued · 1st in line")
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 2), "Queued · 2nd in line")
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 3), "Queued · 3rd in line")
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 11), "Queued · 11th in line")
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 22), "Queued · 22nd in line")
+    }
+
+    /// A running review says how long it probably has left; a queued press
+    /// keeps its place words whatever guess arrived.
+    func testReviewMergeRunningLabelCarriesTheTimeLeft() {
+        let left = RunEstimate.Estimate(progress: 0.4, expectedSeconds: 600,
+                                        remainingSeconds: 360, basis: 4)
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 0, timeLeft: RunEstimate.timeLeft(left)),
+                       "Reviewing… · ~\(RunFigures.duration(360)) left")
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 0, timeLeft: nil), "Reviewing…")
+        let over = RunEstimate.Estimate(progress: 0.95, expectedSeconds: 600, over: true, basis: 4)
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 0, timeLeft: RunEstimate.timeLeft(over)),
+                       "Reviewing… · longer than usual")
+        let done = RunEstimate.Estimate(progress: 0.8, expectedSeconds: 600, basis: 4)
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 0, timeLeft: RunEstimate.timeLeft(done)),
+                       "Reviewing… · about done")
+        XCTAssertEqual(CardMerge.reviewMergeRunningLabel(place: 2, timeLeft: RunEstimate.timeLeft(left)),
+                       "Queued · 2nd in line")
+    }
+
+    func testReviewMergeEstimateDecodesAndIsAbsentByDefault() throws {
+        let with = try JSONDecoder().decode(BoardCard.self, from: Data("""
+        {"id":"c","title":"t","review_merge_estimate":{"progress":0.5,"expected_seconds":600,
+         "remaining_seconds":300,"over":false,"basis":3,"similar":3}}
+        """.utf8))
+        XCTAssertEqual(with.reviewMergeEstimate?.remainingSeconds, 300)
+        let without = try JSONDecoder().decode(BoardCard.self, from: Data(#"{"id":"c","title":"t"}"#.utf8))
+        XCTAssertNil(without.reviewMergeEstimate)
+    }
+
     func testReviewMergeKeysDecodeTolerantly() throws {
         let absent = try card(#"{"id":"a","column_name":"done"}"#)
         XCTAssertFalse(absent.reviewMergeOffered)

@@ -905,7 +905,8 @@ struct MissionChatPane: View {
     /// Answers whether the line went out, so the composer clears its draft.
     @discardableResult
     private func send(_ text: String) -> Bool {
-        let line = CommRules.message(from: text)
+        // A picture's `[image-N]` goes out as its path (`CommImageRefs`).
+        let line = CommRules.message(from: CommImageRefs.expand(text, scope: session))
         guard !line.isEmpty, canAsk, !session.isEmpty else { return false }
         let echo = CommChat.Echo(id: UUID().uuidString, text: line,
                                  sentAt: Date().timeIntervalSince1970)
@@ -1098,6 +1099,7 @@ private struct CommComposerMac: View, Equatable {
                                       fill: NSColor(Theme.well),
                                       accessibilityLabel: "Message for \(name)",
                                       dropFolder: folder,
+                                      dropScope: session,
                                       onSubmit: { submit() },
                                       onCaret: { [caret] at in caret.at = at })
                 }
@@ -1139,7 +1141,11 @@ private struct CommComposerMac: View, Equatable {
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
         .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
-        .onChange(of: draft) { _, text in CommDrafts.set(session, text) }
+        .onChange(of: draft) { _, text in
+            CommDrafts.set(session, text)
+            // Emptied by hand: the next picture is `[image-1]` again.
+            if text.isEmpty { CommImageRefs.forget(session) }
+        }
         // Leaving the chat writes what is held now, not after the pause.
         .onDisappear { CommDrafts.flush() }
         .onReceive(NotificationCenter.default.publisher(for: CommDrafts.restored)) { note in
@@ -1152,7 +1158,8 @@ private struct CommComposerMac: View, Equatable {
         // takes them at the drop point. A drop only edits the draft.
         .onDrop(of: CommDrop.dropTypes, isTargeted: $dropping) { providers in
             Task { @MainActor in
-                let text = await CommDrop.text(from: providers, folder: folder)
+                let text = await CommDrop.text(from: providers, folder: folder,
+                                                scope: session)
                 guard !text.isEmpty else { return }
                 draft = CommDrop.inserting(text, into: draft, at: caret.at)
                 focused = true

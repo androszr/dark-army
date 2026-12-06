@@ -2478,7 +2478,7 @@ struct BoardCardSheet: View {
                        ? Theme.faint : Theme.phosphor))
                 .clickable()
             } else if live.reviewMergeRunning {
-                Text(CardMerge.reviewMergeLabel(running: true, armed: false))
+                ReviewMergeRunning(card: live, ring: 12)
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
             }

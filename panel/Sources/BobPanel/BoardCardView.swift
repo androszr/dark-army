@@ -411,7 +411,7 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
             } else if reviewMergeRunningShown {
-                Text(CardMerge.reviewMergeLabel(running: true, armed: false))
+                ReviewMergeRunning(card: card)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
@@ -1465,7 +1465,7 @@ struct BoardCardView: View {
             if reviewMergeShown {
                 reviewMergeButton
             } else if reviewMergeRunningShown {
-                Text(CardMerge.reviewMergeLabel(running: true, armed: false))
+                ReviewMergeRunning(card: card)
                     .foregroundStyle(Theme.dim)
                 if card.reviewMergePlace > 0 {
                     // Waiting its turn in the project's line: unarmed and

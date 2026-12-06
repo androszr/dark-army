@@ -14570,6 +14570,7 @@ class BoardVerbsMixin:
             tip = await self._merge_tip(root, f"refs/heads/{branch}")
         await self._board_call("record_review_verdict", card_id, verdict, tip)
         self._log_card_event(card, "card_review_verdict", verdict=verdict)
+        self._record_review_merge_seconds(root, (entry or {}).get("started"))
         if verdict != "ship" or not tip:
             return
         session_id = str((entry or {}).get("session_id") or "")
@@ -14613,6 +14614,10 @@ class BoardVerbsMixin:
             "consults": consults,
             "pending": dict(getattr(self, "_review_merge_pending", None) or {}),
             "waiting": dict(getattr(self, "_card_press_waiting", None) or {}),
+            # How long finished Review & merge runs took, for the running
+            # one's ring (`run_estimate.review_estimate`).
+            "history": list(getattr(self, "_review_merge_history", None)
+                            or []),
         }
 
     async def _save_review_merge_state(self) -> None:
@@ -14691,9 +14696,51 @@ class BoardVerbsMixin:
                     merged[str(cid)] = dict(entry)
                     restored += 1
             setattr(self, attr, merged)
+        history = raw.get("history")
+        if isinstance(history, list) \
+                and not getattr(self, "_review_merge_history", None):
+            self._review_merge_history = [
+                {"root": str(h.get("root") or ""),
+                 "seconds": float(h.get("seconds") or 0.0),
+                 "at": float(h.get("at") or 0.0)}
+                for h in history if isinstance(h, dict)
+            ][-run_estimate.REVIEW_HISTORY:]
         if restored:
             logger.info("review+merge: took back %d in-flight piece(s) "
                         "after a restart", restored)
+
+    def _record_review_merge_seconds(self, root: str, started) -> None:
+        """Keep how long a finished Review & merge run took, from the press's
+        start to its verdict, for the next run's ring. Saved with the rest of
+        the review-and-merge state on its next write."""
+        try:
+            seconds = time.time() - float(started or 0.0)
+        except (TypeError, ValueError):
+            return
+        if not started or seconds <= 0:
+            return
+        history = list(getattr(self, "_review_merge_history", None) or [])
+        history.append({"root": str(root or ""), "seconds": round(seconds, 1),
+                        "at": time.time()})
+        self._review_merge_history = history[-run_estimate.REVIEW_HISTORY:]
+
+    def _review_merge_estimate(self, card_id: str) -> Optional[dict]:
+        """The running Review & merge's ring, or None: only while its helper
+        is at work, against `_review_merge_history`. Working time is floored
+        to the minute so the object moves no more often than the minute."""
+        entry = (getattr(self, "_consults", None) or {}).get(card_id) or {}
+        if entry.get("purpose") != "review_merge":
+            return None
+        try:
+            started = float(entry.get("started") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if started <= 0:
+            return None
+        active = max(0, int((time.time() - started) // 60) * 60)
+        return run_estimate.review_estimate(
+            active, getattr(self, "_review_merge_history", None) or [],
+            root=dispatch.normalise_root(str(entry.get("root") or "")))
 
     def _drop_review_merge_pending(self, card_id: str) -> None:
         pending = getattr(self, "_review_merge_pending", None) or {}
@@ -14984,6 +15031,16 @@ class BoardVerbsMixin:
         phase = self._review_merge_phase(cid)
         if phase:
             out["review_merge_phase"] = phase
+        # How far the running review probably is, against earlier Review &
+        # merge runs; absent unless reviewing with enough history.
+        if phase == "reviewing":
+            try:
+                est = self._review_merge_estimate(cid)
+            except Exception:
+                logger.debug("review estimate unavailable", exc_info=True)
+                est = None
+            if est is not None:
+                out["review_merge_estimate"] = est
         # The one fact every surface draws MERGE, Fix and Run review from:
         # the gate without its busy rungs (Done, a branch, not merged, the
         # hand-check settled — a Failed one reads from the check file,

@@ -161,3 +161,52 @@ def estimate(card: dict, plan_bytes: Optional[int], active_seconds,
         "basis": len(kept),
         "similar": close,
     }
+
+
+# -- Review & merge --------------------------------------------------------
+
+#: The most finished Review & merge runs kept for the estimate.
+REVIEW_HISTORY = 30
+
+
+def review_estimate(active_seconds, history: Iterable[dict],
+                    root: str = "") -> Optional[dict]:
+    """The `review_merge_estimate` object for a running Review & merge, or
+    None — the same shape and the same honest fill as `estimate`.
+
+    `history` is `{"root", "seconds"}` per finished Review & merge run
+    (newest last). The project's own runs count double; fewer than
+    `MIN_BASIS` usable runs means no estimate at all."""
+    try:
+        active = max(0.0, float(active_seconds))
+    except (TypeError, ValueError):
+        return None
+    pairs = []
+    close = 0
+    for row in list(history or [])[-REVIEW_HISTORY:]:
+        if not isinstance(row, dict):
+            continue
+        try:
+            secs = float(row.get("seconds"))
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(secs) or secs < 60:
+            continue
+        same = bool(root) and _text(row.get("root")) == root
+        close += 1 if same else 0
+        pairs.append((secs, W_PROJECT if same else 1.0))
+    if len(pairs) < MIN_BASIS:
+        return None
+    p50 = _weighted_quantile(pairs, 0.5)
+    p90 = max(p50, _weighted_quantile(pairs, 0.9))
+    progress = fill(active, p50, p90)
+    expected = int(round(p50 / _MINUTE)) * _MINUTE
+    remaining = max(0, int(math.ceil(max(0.0, p50 - active) / _MINUTE)) * _MINUTE)
+    return {
+        "progress": int(progress * 100) / 100.0,
+        "expected_seconds": max(_MINUTE, expected),
+        "remaining_seconds": remaining,
+        "over": active > p90,
+        "basis": len(pairs),
+        "similar": close,
+    }
