@@ -69,7 +69,7 @@ private func executablePath(of pid: pid_t) -> String? {
 enum PanelExit {
     /// Go, now, without asking anything.
     ///
-    /// Three pieces, and each is what it is for a reason:
+    /// Four pieces, and each is what it is for a reason:
     ///
     /// - `Trace.log` is fire-and-forget on its own serial queue, so a lost line
     ///   can never delay the exit that exists because everything else failed.
@@ -88,8 +88,14 @@ enum PanelExit {
     /// - `_exit` rather than `exit`, because atexit handlers and static
     ///   destructors run while the SSE task and the stdin reader are still
     ///   live, and a last resort that can hang is not one.
+    /// - `CommDrafts.flush` first, because a chat draft typed in the last
+    ///   half second is still only held (`CommDrafts.persistDelay`); it is
+    ///   one synchronous defaults write, cheap enough for the watchdog's path.
     static func now(_ reason: String) -> Never {
         Trace.log("exit now: \(reason)")
+        // A chat draft typed in the last half second is still only held
+        // (`CommDrafts.persistDelay`); one synchronous defaults write.
+        CommDrafts.flush()
         PanelLock.release()
         _exit(0)
     }
@@ -135,6 +141,7 @@ enum PanelExit {
     ///   hypothesis.
     static func requested(_ reason: String, backstop: TimeInterval = backstopSeconds) {
         Trace.log("exit requested: \(reason)")
+        CommDrafts.flush()
         detachSheets()
         // `.common` rather than `.default`: the panel's own menus track outside
         // the default mode, and a fallback a popped menu can outlast is not a

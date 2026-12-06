@@ -49,7 +49,8 @@ final class CommChatFeed: ObservableObject {
 
     /// Read every page the Mac has past the cursor, up to a few hops.
     func pull(_ session: String, client: DaemonClient) async {
-        guard !session.isEmpty, !inFlight.contains(session) else { return }
+        guard !session.isEmpty, !inFlight.contains(session),
+              !adopted.contains(session) else { return }
         inFlight.insert(session)
         defer { inFlight.remove(session) }
         for _ in 0..<6 {
@@ -101,6 +102,33 @@ final class CommChatFeed: ObservableObject {
             log.baseline = log.turns.map(\.seq).max() ?? 0
             store(log, session)
         }
+    }
+
+    /// Sessions whose journal a test handed in (`adopt`): never read from
+    /// the Mac, so a hosted test counts only what it did itself.
+    private var adopted: Set<String> = []
+
+    /// Tests: hold `turns` as `session`'s whole journal, already read, as
+    /// the first read landing would (`baseline` the newest `seq`, so
+    /// nothing reveals), through `store` like every read.
+    func adopt(turns: [CommChat.Turn], session: String) {
+        adopted.insert(session)
+        var log = CommChatLog()
+        log.turns = turns
+        log.nextSeq = (turns.map(\.seq).max() ?? -1) + 1
+        log.total = turns.count
+        log.key = "adopted"
+        log.loaded = true
+        log.baseline = turns.map(\.seq).max() ?? 0
+        store(log, session)
+    }
+
+    /// Tests: forget a session's journal, its echoes and its adoption.
+    func forget(_ session: String) {
+        adopted.remove(session)
+        built[session] = nil
+        if logs[session] != nil { logs[session] = nil }
+        if echoes[session] != nil { echoes[session] = nil }
     }
 
     /// A poll that brought nothing new publishes nothing: an unchanged
@@ -329,7 +357,10 @@ struct CommTypingText: View {
 
 struct MissionChatPane: View {
     let session: String
-    @ObservedObject var client: DaemonClient
+    /// Calls only — the journal, the text route, the keys. The pane observes
+    /// `facts` (`CommRowFeed`), never the client: every published change on
+    /// the client, any agent's frame included, re-ran this whole pane.
+    let client: DaemonClient
     /// What `CommRules.status` says for this tab.
     let status: String
     /// The key monitor stands aside while the composer holds the caret.
@@ -347,11 +378,16 @@ struct MissionChatPane: View {
     /// plain ask card, so a dialog is answered from the chat itself.
     var answers: AnyView? = nil
 
+    /// The few facts about this session the pane draws (`CommRowFacts`),
+    /// published only when one of them moved.
+    @ObservedObject private var facts: CommRowBox
     @ObservedObject private var feed = CommChatFeed.shared
     @State private var openSteps: Set<Int> = []
     @State private var openHelpers: Set<String> = []
-    @State private var atBottom = true
-    @State private var unseen = 0
+    /// Where the reader is and how many arrived below them: held, not
+    /// observed — a scroll that leaves or reaches the bottom redraws the
+    /// pill (`CommNewPill`), never the conversation.
+    @State private var reader = CommReader()
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
     @State private var shown = CommChat.shownAtFirst
@@ -359,7 +395,27 @@ struct MissionChatPane: View {
 
     private static let foot = "commchat.foot"
 
-    private var row: (Agent, String)? { client.snapshot.agents.row(session: session) }
+    init(session: String, client: DaemonClient, status: String,
+         onInputFocus: @escaping (Bool) -> Void = { _ in },
+         onShowTerminal: @escaping () -> Void = {},
+         name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
+         answers: AnyView? = nil) {
+        self.session = session
+        self.client = client
+        self.status = status
+        self.onInputFocus = onInputFocus
+        self.onShowTerminal = onShowTerminal
+        self.name = name
+        self.canSend = canSend
+        self.chips = chips
+        self.answers = answers
+        _facts = ObservedObject(wrappedValue: CommRowFeed.shared.box(session))
+    }
+
+    /// The session's row as `CommRowFeed` copied it: the fields the pane
+    /// draws, verbatim, and the bucket.
+    private var row: (Agent, String)? { facts.facts.agent.map { ($0, facts.facts.bucket) } }
+    private var visible: Bool { facts.facts.visible }
     private var running: Bool { row?.1 == "running" }
     private var log: CommChatLog { feed.log(session) }
     /// Built once per journal change (`CommChatFeed.bubbles`), never per
@@ -377,7 +433,7 @@ struct MissionChatPane: View {
     }
 
     private var permissions: [PermissionPrompt] {
-        client.snapshot.permissions.filter { $0.sessionId == session }
+        facts.facts.permissions
     }
     private var questions: [AgentQuestion] { row?.0.questionList ?? [] }
 
@@ -385,7 +441,16 @@ struct MissionChatPane: View {
     /// the composer alone, never the conversation above it. The bubbles and
     /// echoes are built once per body and handed down, never recomputed per
     /// row.
+    #if DEBUG
+    /// Tests: how many times the pane's body ran (`CommChatRedrawTests`).
+    /// Debug builds only; a release panel counts nothing.
+    @MainActor static var bodyEvaluations = 0
+    #endif
+
     var body: some View {
+        #if DEBUG
+        let _ = Self.bodyEvaluations += 1
+        #endif
         let bubbles = self.bubbles
         let echoes = self.echoes
         VStack(spacing: 0) {
@@ -393,10 +458,10 @@ struct MissionChatPane: View {
                 .background {
                     // The empty chat: a quiet matrix rain behind the welcome.
                     if log.loaded, bubbles.isEmpty, echoes.isEmpty {
-                        CommMatrixRainMac(paused: !client.visible)
+                        CommMatrixRainMac(paused: !visible)
                     }
                 }
-            if !atBottom, unseen > 0 { newPill }
+            CommNewPill(reader: reader)
             if let answers {
                 if !permissions.isEmpty || !questions.isEmpty {
                     answerCard(answers)
@@ -406,13 +471,15 @@ struct MissionChatPane: View {
             } else if !permissions.isEmpty || !questions.isEmpty {
                 askCard
             }
-            CommComposerMac(client: client, session: session, name: name, canAsk: canAsk,
+            CommComposerMac(session: session, name: name, canAsk: canAsk,
                             folder: row?.0.cwd ?? "",
                             busy: running,
                             chips: chips,
                             placeholder: canAsk ? placeholder : unavailable,
+                            dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
                             press: press, send: send)
+                .equatable()
         }
         .background(Theme.bg)
         .task(id: "\(session)|\(running)|\(echoes.filter { $0.refusal.isEmpty }.count)") {
@@ -436,7 +503,7 @@ struct MissionChatPane: View {
     private func messages(_ bubbles: [CommChat.Bubble], _ echoes: [CommChat.Echo]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                CommChatStack {
                     if log.loaded, bubbles.isEmpty, echoes.isEmpty {
                         empty
                     } else if !log.loaded {
@@ -475,20 +542,20 @@ struct MissionChatPane: View {
                         }
                     }
                     ForEach(echoes) { echo in echoView(echo) }
-                    if running { CommWorkingRow(name: name, ticking: client.visible) }
+                    if running { CommWorkingRow(name: name, ticking: visible) }
                     ForEach(helpers) { helper in
                         CommHelperRow(helper: helper, open: Binding(
                             get: { openHelpers.contains(helper.id) },
                             set: { if $0 { openHelpers.insert(helper.id) } else { openHelpers.remove(helper.id) } }),
-                            ticking: client.visible)
+                            ticking: visible)
                     }
                     Color.clear.frame(height: 1).id(Self.foot)
-                        .onAppear { atBottom = true; unseen = 0 }
+                        .onAppear { reader.reached() }
                         .onDisappear {
                             // On macOS 15 the scroll geometry says where the
                             // reader is (`CommFollowsBottom`); a growing last
                             // answer pushing the foot out is not scrolling away.
-                            if #unavailable(macOS 15) { atBottom = false }
+                            if #unavailable(macOS 15) { reader.left() }
                         }
                 }
                 .padding(.horizontal, 18)
@@ -497,12 +564,25 @@ struct MissionChatPane: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
-            .modifier(CommFollowsBottom(atBottom: $atBottom, unseen: $unseen) {
-                Motion.animate(.easeOut(duration: 0.25), reduced: reduceMotion) {
+            // Content growing under a reader at the bottom — an answer
+            // revealing itself a dozen times a second — is followed at once:
+            // an eased scroll restarted every 83 ms never finished and fought
+            // the reveal. A new message still glides (`bubbles.last` below).
+            .modifier(CommFollowsBottom(atBottom: reader.atBottomBinding,
+                                        unseen: reader.unseenBinding) {
+                withTransaction(Transaction(animation: nil)) {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
                 }
             })
-            .onAppear { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            .onAppear {
+                proxy.scrollTo(Self.foot, anchor: .bottom)
+                // The pill's press: to the newest message, gliding.
+                reader.jump = {
+                    Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
+                        proxy.scrollTo(Self.foot, anchor: .bottom)
+                    }
+                }
+            }
             // The first read landing jumps straight to the newest message,
             // never an animated scroll down the history.
             .onChange(of: log.loaded) { _, loaded in
@@ -516,12 +596,12 @@ struct MissionChatPane: View {
                 guard new != old, log.loaded else { return }
                 if old == nil {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
-                } else if atBottom {
+                } else if reader.atBottom {
                     Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
                         proxy.scrollTo(Self.foot, anchor: .bottom)
                     }
                 } else {
-                    unseen += 1
+                    reader.unseen += 1
                 }
             }
             .onChange(of: echoes.count) { old, new in
@@ -531,15 +611,7 @@ struct MissionChatPane: View {
                 }
             }
             .onChange(of: running) { _, _ in
-                if atBottom { proxy.scrollTo(Self.foot, anchor: .bottom) }
-            }
-            .onChange(of: unseen) { _, value in
-                if value < 0 {
-                    unseen = 0
-                    Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
-                        proxy.scrollTo(Self.foot, anchor: .bottom)
-                    }
-                }
+                if reader.atBottom { proxy.scrollTo(Self.foot, anchor: .bottom) }
             }
         }
     }
@@ -719,21 +791,6 @@ struct MissionChatPane: View {
         .accessibilityHint("\(hidden) earlier messages are hidden")
     }
 
-    private var newPill: some View {
-        Button { unseen = -1 } label: {
-            Text("↓ \(unseen) new")
-                .font(Theme.mono(10, weight: .semibold))
-                .foregroundStyle(Theme.accentInk)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Theme.accent))
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .padding(.vertical, 4)
-        .accessibilityLabel("Go to the newest messages")
-    }
-
     // MARK: the ask
 
     /// The live answer bars in the chat's own column, under the same lead
@@ -851,6 +908,84 @@ struct MissionChatPane: View {
     }
 }
 
+// MARK: where the reader is
+
+/// Where the reader is in the conversation and how many messages arrived
+/// below them. The pane holds it without observing it, so leaving or
+/// reaching the bottom while scrolling re-runs no conversation; only
+/// `CommNewPill` watches it.
+@MainActor
+final class CommReader: ObservableObject {
+    @Published var atBottom = true
+    @Published var unseen = 0
+    /// Scroll to the newest message (set by the pane's scroll reader).
+    var jump: (() -> Void)?
+
+    func reached() {
+        if !atBottom { atBottom = true }
+        if unseen != 0 { unseen = 0 }
+    }
+
+    func left() {
+        if atBottom { atBottom = false }
+    }
+
+    var atBottomBinding: Binding<Bool> {
+        Binding(get: { self.atBottom }, set: { if $0 != self.atBottom { self.atBottom = $0 } })
+    }
+
+    var unseenBinding: Binding<Int> {
+        Binding(get: { self.unseen }, set: { if $0 != self.unseen { self.unseen = $0 } })
+    }
+}
+
+/// "↓ n new" under a reader scrolled up while messages arrived; nothing
+/// otherwise. Its own view so the reader's place redraws it alone.
+private struct CommNewPill: View {
+    @ObservedObject var reader: CommReader
+
+    var body: some View {
+        if !reader.atBottom, reader.unseen > 0 {
+            Button {
+                reader.unseen = 0
+                reader.jump?()
+            } label: {
+                Text("↓ \(reader.unseen) new")
+                    .font(Theme.mono(10, weight: .semibold))
+                    .foregroundStyle(Theme.accentInk)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Theme.accent))
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .padding(.vertical, 4)
+            .accessibilityLabel("Go to the newest messages")
+        }
+    }
+}
+
+// MARK: the stack
+
+/// The conversation's column. Eager on macOS 15 and later, where the scroll
+/// geometry says where the reader is (`CommFollowsBottom`): at most a few
+/// windows of `CommChat.shownPerPress` bubbles are drawn, and a lazy column
+/// tore each row down as it left the view and rebuilt it — its markdown, its
+/// code blocks' scroll views — as it came back. Lazy before macOS 15, where
+/// the foot row's appearing and disappearing is the only at-bottom signal
+/// and an eager column would never fire it. Keep both branches.
+private struct CommChatStack<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(macOS 15, *) {
+            VStack(alignment: .leading, spacing: 10) { content }
+        } else {
+            LazyVStack(alignment: .leading, spacing: 10) { content }
+        }
+    }
+}
+
 // MARK: the composer
 
 /// The chat's composer, its own view so the draft is its own state: a
@@ -858,8 +993,7 @@ struct MissionChatPane: View {
 /// Held in the pane, every letter re-ran the whole conversation — every
 /// bubble rebuilt from the journal, every row's markdown re-laid — which is
 /// what made fast typing lag.
-private struct CommComposerMac: View {
-    let client: DaemonClient
+private struct CommComposerMac: View, Equatable {
     /// Whose draft this is: kept per session in `CommDrafts`, so switching
     /// tabs, windows or projects and coming back finds the words unsent.
     let session: String
@@ -871,9 +1005,22 @@ private struct CommComposerMac: View {
     let busy: Bool
     let chips: Bool
     let placeholder: String
+    /// `DictateButton.available`, worked out by `CommRowFeed`.
+    let dictation: Bool
     let onInputFocus: (Bool) -> Void
     let press: (String) -> Void
     let send: (String) -> Bool
+
+    /// Skipped (`.equatable()`) when none of its values moved: a frame for
+    /// the session re-runs the pane, never the field. The closures are not
+    /// compared; every value they read is either in the key (`session`,
+    /// `canAsk`) or a reference fixed for the pane's life (`client`, the
+    /// feed — the pane is rebuilt per session by `.id(session)`).
+    static func == (a: CommComposerMac, b: CommComposerMac) -> Bool {
+        a.session == b.session && a.name == b.name && a.canAsk == b.canAsk
+            && a.folder == b.folder && a.busy == b.busy && a.chips == b.chips
+            && a.placeholder == b.placeholder && a.dictation == b.dictation
+    }
 
     @State private var draft: String
     /// A drop is being held over the dock.
@@ -883,11 +1030,11 @@ private struct CommComposerMac: View {
     private final class CaretBox { var at: Int? }
     @State private var caret = CaretBox()
 
-    init(client: DaemonClient, session: String, name: String, canAsk: Bool,
+    init(session: String, name: String, canAsk: Bool,
          folder: String = "", busy: Bool,
-         chips: Bool, placeholder: String, onInputFocus: @escaping (Bool) -> Void,
+         chips: Bool, placeholder: String, dictation: Bool,
+         onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool) {
-        self.client = client
         self.session = session
         self.name = name
         self.canAsk = canAsk
@@ -895,6 +1042,7 @@ private struct CommComposerMac: View {
         self.busy = busy
         self.chips = chips
         self.placeholder = placeholder
+        self.dictation = dictation
         self.onInputFocus = onInputFocus
         self.press = press
         self.send = send
@@ -933,15 +1081,17 @@ private struct CommComposerMac: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well))
+                // The glow is the well's own shadow: a shadow over the field
+                // was re-rendered from the caret's 30 Hz repaint.
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well)
+                    .shadow(color: focused ? CommChatLook.cyber.opacity(0.25) : .clear, radius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(dropping || focused ? CommChatLook.cyber.opacity(0.7) : Theme.hair,
                             lineWidth: dropping ? 2 : 1))
                 .overlay(CyberEdgeSweepMac(sentAt: sentAt))
-                .shadow(color: focused ? CommChatLook.cyber.opacity(0.25) : .clear, radius: 6)
                 .contentShape(Rectangle())
                 .onTapGesture { focused = true }
-                if DictateButton.available(client.context.settings) {
+                if dictation {
                     DictateButton(focus: { focused = true })
                 }
                 Button { submit() } label: {
@@ -968,6 +1118,8 @@ private struct CommComposerMac: View {
         .background(Theme.bg)
         .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
         .onChange(of: draft) { _, text in CommDrafts.set(session, text) }
+        // Leaving the chat writes what is held now, not after the pause.
+        .onDisappear { CommDrafts.flush() }
         .onReceive(NotificationCenter.default.publisher(for: CommDrafts.restored)) { note in
             guard note.object as? String == session else { return }
             draft = CommDrafts.text(session)
@@ -1007,6 +1159,10 @@ private struct CommComposerMac: View {
         let stamp = CyberClockMac.now
         sentAt = stamp
         draft = ""
+        // Gone from disk at once, not after the pause: a sent message is
+        // never found waiting in the box after a relaunch.
+        CommDrafts.set(session, "")
+        CommDrafts.flush()
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(CyberField.enterTime + 0.1))
             if sentAt == stamp { sentAt = nil }
@@ -1046,12 +1202,13 @@ struct CommMatrixRainMac: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let atlas = CommMatrixRain.atlas(font: Theme.mono(CommMatrixRain.glyphSize),
+                                         head: Theme.text, trail: CommChatLook.cyber)
         TimelineView(.animation(minimumInterval: 1.0 / 15, paused: paused || reduceMotion)) { context in
             Canvas { ctx, size in
                 CommMatrixRain.paint(&ctx, size: size,
                                      time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate,
-                                     font: Theme.mono(CommMatrixRain.glyphSize), head: Theme.text,
-                                     trail: CommChatLook.cyber)
+                                     atlas: atlas)
             }
             .accessibilityHidden(true)
         }
@@ -1081,13 +1238,41 @@ enum CommMatrixRain {
         return Int(h % 1_000_003)
     }
 
-    static func paint(_ ctx: inout GraphicsContext, size: CGSize, time: Double,
-                      font: Font, head: Color, trail trailColor: Color) {
+    /// Each glyph drawn once per colour, as a picture: a frame draws
+    /// pictures instead of laying out a hundred pieces of text fifteen
+    /// times a second. Built on first use and kept for the panel's life.
+    struct Atlas {
+        var lit: [Image]
+        var bright: [Image]
+    }
+
+    @MainActor private static var atlases: [String: Atlas] = [:]
+
+    /// The glyphs in `trail` (lit) and `head` (bright) at `font`, rendered
+    /// by the same `Text` a frame used to lay out, at 2x.
+    @MainActor
+    static func atlas(font: Font, head: Color, trail: Color) -> Atlas {
+        let key = "\(font)|\(head)|\(trail)"
+        if let held = atlases[key] { return held }
+        func pictures(_ color: Color) -> [Image] {
+            glyphs.map { glyph in
+                let renderer = ImageRenderer(content: Text(glyph).font(font).foregroundColor(color))
+                renderer.scale = 2
+                guard let image = renderer.cgImage else { return Image(nsImage: NSImage(size: .zero)) }
+                return Image(decorative: image, scale: 2)
+            }
+        }
+        let made = Atlas(lit: pictures(trail), bright: pictures(head))
+        atlases[key] = made
+        return made
+    }
+
+    static func paint(_ ctx: inout GraphicsContext, size: CGSize, time: Double, atlas: Atlas) {
         let cols = Int(size.width / cell.width) + 1
         let rows = Int(size.height / cell.height) + 1
         let span = rows + trail
-        let lit = glyphs.map { ctx.resolve(Text($0).font(font).foregroundColor(trailColor)) }
-        let bright = glyphs.map { ctx.resolve(Text($0).font(font).foregroundColor(head)) }
+        let lit = atlas.lit
+        let bright = atlas.bright
         for col in 0..<cols {
             let seed = mix(col, 7)
             if seed % 3 == 0 { continue }                    // a third of the columns rest
