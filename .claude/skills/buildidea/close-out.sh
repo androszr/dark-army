@@ -56,6 +56,23 @@ if [ -z "${BOB_CLOSE_OUT_SHIM:-}" ] && [ -n "${SCRATCH:-}" ]; then
   gate="$(dirname "$0")/gate.sh"
   [ -f "$gate" ] || gate=".claude/skills/buildidea/gate.sh"
   [ -f "$gate" ] && SCRATCH="$SCRATCH" bash "$gate" baseline --remove
+  # And the run's build folder ($SCRATCH/build: DerivedData, --scratch-path,
+  # project copies) is emptied, but only when the scratch folder resolves
+  # strictly inside this user's /private/tmp/claude-<uid> and build is a real
+  # folder, not a link. Silent, and it never changes the exit status: the
+  # one line below is still the whole of the output.
+  python3 - "$SCRATCH" >/dev/null 2>&1 <<'PY' || true
+import os, shutil, sys
+root = os.path.realpath("/private/tmp/claude-%d" % os.getuid())
+scratch = os.path.realpath(sys.argv[1])
+def inside(path):
+    return path != root and path.startswith(root + os.sep)
+if inside(scratch):
+    build = os.path.join(scratch, "build")
+    if (os.path.isdir(build) and not os.path.islink(build)
+            and inside(os.path.realpath(build))):
+        shutil.rmtree(build)
+PY
 fi
 
 # Dark Army installs the current copy of this script machine-wide
