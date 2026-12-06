@@ -392,11 +392,15 @@ struct InboxView: View {
         let seq = dismissSeq
         heldDismisses.insert(item.id)
         dismissUndo = InboxDismissUndo(itemId: item.id, seq: seq)
+        // Fingerprinted at the press: what the person dismissed, not what
+        // is live five seconds later (a newer question stays shown).
+        let kind = item.wire.name
+        let fp = liveFingerprint(item)
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(BoardUndoOffer.seconds * 1_000_000_000))
             if dismissUndo?.seq == seq { dismissUndo = nil }
             if cancelledDismisses.remove(seq) != nil { return }
-            dismiss(item)
+            ack(item, kind: kind, fingerprint: fp)
             // Hidden until the refreshed list drops it; a refused entry
             // comes back with the daemon's words under it.
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -458,8 +462,10 @@ struct InboxView: View {
     /// entry is refused in the daemon's words rather than hiding the
     /// entry that replaced it.
     func dismiss(_ item: InboxItem) {
-        let kind = item.wire.name
-        let fp = liveFingerprint(item)
+        ack(item, kind: item.wire.name, fingerprint: liveFingerprint(item))
+    }
+
+    private func ack(_ item: InboxItem, kind: String, fingerprint fp: String) {
         write(refusalSlot(item)) {
             await client.inboxAck(key: item.target.key, kind: kind, fingerprint: fp)
         }
