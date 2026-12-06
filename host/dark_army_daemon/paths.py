@@ -148,6 +148,10 @@ BOARD_PROJECTS_PATH = STATE_DIR / 'board-projects.json'
 # titles and the moment each was first seen on the remote. Card titles, so
 # 0600 in the private ring below; a missing or damaged file reads as empty.
 LIVE_CARDS_PATH = STATE_DIR / 'live-cards.json'
+# Versioned deploys (releases.py, docs/deploy.md *Versions*): each project's
+# released versions with the notes the deploy run wrote. Project roots and
+# release notes, so 0600 in the private ring below; damaged reads as empty.
+RELEASES_PATH = STATE_DIR / 'releases.json'
 # Mission Control's identity (mission.py): the pty broker handle of the one
 # standing chief-of-staff terminal, the checkout it runs in and the last
 # session id bound to it. A handle and a root are private facts, so 0600 in
@@ -273,6 +277,8 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # The board's Live group (live_cards.py): card ids and
                   # titles, so the same ring.
                   "live-cards.json",
+                  # Versioned deploys (releases.py): roots and notes.
+                  "releases.json",
                   # The last Rebuild & restart (rebuild_state.py): it holds
                   # the press's one-time command token, so the same ring.
                   "rebuild-stamp.json",

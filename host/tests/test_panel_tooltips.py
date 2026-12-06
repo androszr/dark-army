@@ -14,12 +14,13 @@ EXPECTED = {
     "DraftsSheet.swift": 2,
     "BoardProjectControls.swift": 2,
     "InboxView.swift": 2,
-    "ProcessTable.swift": 3,
+    "ProcessTable.swift": 4,
+    "DashboardView.swift": 1,
     "ProjectRail.swift": 4,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 3,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 4,
+    "SettingsSection.swift": 5,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
 }
@@ -51,9 +52,15 @@ def test_tooltip_allowlist_is_exactly_the_named_survivors():
     # key (`dark-army — ⌘1`), plus ALL, + and Mission Control (UI audit, Q4).
     # 32 since 6 Dec 2026: the brand bar's fleet-rail button is a glyph
     # alone, and its hover names the verb and its chord, ⌥⌘0 (UI audit, B4).
-    assert sum(EXPECTED.values()) == 32
-    assert sum(counts.values()) == 32, (
-        f"whole-tree {HELP} count is {sum(counts.values())}, not 32: {counts}"
+    # 33 since 6 Dec 2026: the brand bar's ‹ back-to-dashboard arrow is a
+    # glyph alone, so its hover says "Back to dashboard"
+    # (`plans/2026-12-06-dashboard-live-control.md`).
+    # 34 since 6 Dec 2026: the session row's estimated-progress ring is a
+    # glyph alone, and its hover gives the estimate's words (`RunEstimate`).
+    # 35 the same day: the dashboard's live fleet wears the same ring.
+    assert sum(EXPECTED.values()) == 35
+    assert sum(counts.values()) == 35, (
+        f"whole-tree {HELP} count is {sum(counts.values())}, not 35: {counts}"
     )
     assert counts == EXPECTED, (
         f"{HELP} sites drifted from the allowlist.\n"
@@ -108,7 +115,8 @@ def test_each_keeper_still_carries_its_text():
     process = _read("ProcessTable.swift")
     assert "before sending" in process
     assert ".help(agent.areaLine)" in process
-    assert 'agent.areaLine.isEmpty ? "" : ", " + agent.areaLine' in process
+    assert 'if !agent.areaLine.isEmpty { text += ", " + agent.areaLine }' in process
+    assert '.help(RunEstimate.line(estimate) ?? "")' in process
     # The CMD cell cuts a long title to two lines; the hover gives it whole
     # (25 Sep 2026).
     assert '.help(lines.top.isEmpty ? lines.title : "\\(lines.top) · \\(lines.title)")' in process

@@ -789,6 +789,38 @@ class OutcomeStoreMixin:
             self._run_figures_memo = (counter, out)
         return out
 
+    # The newest finished cards the progress estimate compares against. A
+    # bound on the per-frame work, not on the evidence: a year of Done cards
+    # is a few hundred, and older work says less about today's speed anyway.
+    BENCHMARK_POOL_LIMIT = 400
+
+    def benchmark_cards(self) -> list:
+        """The finished cards `run_estimate` measures a running card against.
+
+        A **read**, `run_figures()`'s discipline and its memo: the newest
+        `BENCHMARK_POOL_LIMIT` Done cards, only the columns similarity reads
+        (`id`, `root`, `area`, `kind`, `workflow`, `plan_path`). Their working
+        seconds come from `run_figures()` at the caller, so there is one
+        count of working time, never two. A failure logs and returns `[]`:
+        no pool means no ring, never a lost frame.
+        """
+        try:
+            with self._lock:
+                counter = self._conn.total_changes
+                memo = getattr(self, "_benchmark_memo", None)
+                if memo is not None and memo[0] == counter:
+                    return memo[1]
+                rows = [dict(r) for r in self._conn.execute(
+                    "SELECT id, root, area, kind, workflow, plan_path"
+                    " FROM cards WHERE column_name = 'done'"
+                    " ORDER BY done_at DESC LIMIT ?",
+                    (int(self.BENCHMARK_POOL_LIMIT),))]
+                self._benchmark_memo = (counter, rows)
+        except Exception:
+            logger.warning("could not read the benchmark cards", exc_info=True)
+            return []
+        return rows
+
     def outcome_project_report(self, root, start, end, *, limit=100, offset=0):
         if (type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0
                 or isinstance(start, bool) or isinstance(end, bool)

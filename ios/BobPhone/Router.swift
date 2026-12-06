@@ -49,7 +49,7 @@ final class PhoneRouter: ObservableObject {
         } catch { /* Protected data may be unavailable until the next unlock. */ }
     }
     func tap(receipt: String) {
-        guard UUID(uuidString: receipt) != nil else { go(.needs); return }
+        guard UUID(uuidString: receipt) != nil else { go(.dashboard); return }
         restore()
         discardSavedDestination = false
         destination.tap(receipt.lowercased())
@@ -109,6 +109,7 @@ final class PhoneRouter: ObservableObject {
         pendingSection = MenuSection(rawValue: url.host ?? "")
         if pendingSection == .usage {
             pendingSection = nil
+            usageTab = .menu
             pendingUsage = true
             usageSignal += 1
         }
@@ -150,11 +151,21 @@ final class PhoneRouter: ObservableObject {
     /// opens the usage sheet.
     @Published private(set) var usageSignal = 0
     private var pendingUsage = false
+    /// The tab whose root opens it: the Menu for a link, the tab in front
+    /// for a press that asks for it there (the dashboard's limits box).
+    private var usageTab: PhoneTab = .menu
+
+    /// The usage sheet over `tab`'s own root, without moving tabs.
+    func openUsage(on tab: PhoneTab) {
+        pendingUsage = true
+        usageTab = tab
+        usageSignal += 1
+    }
 
     /// Whether `tab`'s root should open the usage sheet now; consumed on
     /// read, and only by the tab the link brought forward.
     func takeUsage(for tab: PhoneTab) -> Bool {
-        guard pendingUsage, tab == .menu else { return false }
+        guard pendingUsage, tab == usageTab else { return false }
         pendingUsage = false
         return true
     }

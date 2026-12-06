@@ -18,7 +18,7 @@ struct PhonePlace: Codable, Equatable {
     var version: Int
     /// SHA-256 hex of the pairing token this place was saved under.
     var pairing: String
-    /// `PhoneTab`'s raw value; `""` reads back as Needs you.
+    /// `PhoneTab`'s raw value; `""` reads back as the Dashboard.
     var tab: String
     /// `MenuSection`'s raw value, `""` for the grid.
     var menuSection: String

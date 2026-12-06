@@ -204,7 +204,7 @@ def test_the_card_reads_name_wants_to_and_the_spoken_sentence_matches():
 def test_the_medium_tile_is_one_hero_and_one_usage_block():
     views = _read(WIDGET / "WidgetViews.swift")
     medium = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
-    assert 'Text("\\(summary.needsYou) need you")' in medium
+    assert "Text(summary.heroLine)" in medium
     assert "static let heroSize: CGFloat = 28" in medium
     assert "ProviderMeter(bar: bar)" in medium
     assert "WidgetFaceColumn" not in views and "WidgetSlogans" not in views

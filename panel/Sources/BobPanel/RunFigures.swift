@@ -105,3 +105,93 @@ enum RunFigures {
         return "\(minutes / 60) h \(minutes % 60) min"
     }
 }
+
+/// How far along a running card probably is, judged against earlier,
+/// similar finished cards — the ring beside a working session.
+///
+/// The daemon makes the judgement (`run_estimate.py`): it weighs every
+/// finished card by how alike it is (same project, area, kind, crew size,
+/// plan length) and publishes `run_estimate` only for an In-progress card
+/// with a live run and at least three usable earlier runs. Both clients
+/// draw it as it arrived and never age it. It is an estimate, and every
+/// word below says so: the fill never reaches the full ring while the run
+/// is still going, and a run past its usual length says so rather than
+/// pretending to be nearly done.
+enum RunEstimate {
+    struct Estimate: Decodable, Equatable {
+        var progress = 0.0
+        var expectedSeconds = 0
+        var remainingSeconds = 0
+        var over = false
+        var basis = 0
+        var similar = 0
+
+        enum CodingKeys: String, CodingKey {
+            case progress, over, basis, similar
+            case expectedSeconds = "expected_seconds"
+            case remainingSeconds = "remaining_seconds"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            progress = c.value(.progress, 0.0)
+            expectedSeconds = c.value(.expectedSeconds, 0)
+            remainingSeconds = c.value(.remainingSeconds, 0)
+            over = c.value(.over, false)
+            basis = c.value(.basis, 0)
+            similar = c.value(.similar, 0)
+        }
+
+        init(progress: Double = 0, expectedSeconds: Int = 0,
+             remainingSeconds: Int = 0, over: Bool = false,
+             basis: Int = 0, similar: Int = 0) {
+            self.progress = progress
+            self.expectedSeconds = expectedSeconds
+            self.remainingSeconds = remainingSeconds
+            self.over = over
+            self.basis = basis
+            self.similar = similar
+        }
+    }
+
+    /// The ring's fill, clamped to 0...1 whatever arrived.
+    static func fraction(_ e: Estimate) -> Double {
+        guard e.progress.isFinite else { return 0 }
+        return min(max(e.progress, 0), 1)
+    }
+
+    /// The figure inside or beside the ring: `~42%`.
+    static func percent(_ e: Estimate) -> String {
+        "~\(Int((fraction(e) * 100).rounded(.down)))%"
+    }
+
+    /// The one line: `"~42% · ~12 min left · from 9 past runs"`, `"~80% ·
+    /// about done · from 9 past runs"`, `"longer than usual (~25 min) · from 9
+    /// past runs"`. **nil in, nil out** — no estimate draws nothing.
+    static func line(_ e: Estimate?) -> String? {
+        guard let e else { return nil }
+        var parts: [String] = []
+        if e.over {
+            parts.append("longer than usual (~\(RunFigures.duration(e.expectedSeconds)))")
+        } else {
+            parts.append(percent(e))
+            parts.append(e.remainingSeconds >= 60
+                ? "~\(RunFigures.duration(e.remainingSeconds)) left"
+                : "about done")
+        }
+        parts.append(basisWords(e))
+        return parts.joined(separator: RunFigures.separator)
+    }
+
+    /// Where the guess came from, so it is never read as a measurement.
+    static func basisWords(_ e: Estimate) -> String {
+        e.basis == 1 ? "from 1 past run" : "from \(e.basis) past runs"
+    }
+
+    /// The line said out loud, with "estimated" in front.
+    static func spoken(_ e: Estimate?) -> String {
+        guard let text = line(e) else { return "" }
+        return "estimated " + text.replacingOccurrences(of: "~", with: "about ")
+            .replacingOccurrences(of: RunFigures.separator, with: ", ")
+    }
+}

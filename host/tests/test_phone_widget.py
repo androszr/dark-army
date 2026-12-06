@@ -175,7 +175,8 @@ def test_the_counts_speak_in_sentences_not_bare_digits():
     count line carries one label saying what the number is."""
     views = _read(VIEWS)
     # The small tile and the medium tile's hero (UI audit B3) both say it.
-    assert views.count('accessibilityLabel("\\(summary.needsYou) need you")') == 2
+    # With nobody waiting the hero counts the workers (`heroLine`).
+    assert views.count("accessibilityLabel(summary.heroLine)") == 2
     assert 'accessibilityLabel("\\(summary.working) working")' in views
     # The medium hero's waiter speaks as one element.
     assert ".accessibilityElement(children: .ignore)" in views
@@ -345,7 +346,7 @@ def test_the_prompt_count_redacts_on_the_lock_screen():
     views = _read(VIEWS)
     assert "sensitive: Bool = false" in views
     hero = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
-    count = hero.split('Text("\\(summary.needsYou) need you")')[1].split(".accessibilityLabel")[0]
+    count = hero.split("Text(summary.heroLine)")[1].split(".accessibilityLabel")[0]
     assert ".privacySensitive()" in count
     assert views.count(".privacySensitive()") >= 5
 
@@ -649,11 +650,11 @@ def test_the_picks_card_links_to_the_review():
     assert 'URLQueryItem(name: "run"' in summary
     assert "static func waiter(" in summary and 'kind == "picks"' in summary
     app = (ROOT / "ios" / "BobPhone" / "BobPhoneApp.swift").read_text()
-    assert '["review": .needs, "worktrees": .board]' in app
+    assert '"review": .dashboard' in app
     router = (ROOT / "ios" / "BobPhone" / "Router.swift").read_text()
     assert "openReview" not in router and "takeReviewRun" not in router
     push = (ROOT / "ios" / "BobPhone" / "Push.swift").read_text()
-    assert "LockScreenActions.opens(" in push and "PhoneRouter.shared.go(.needs)" in push
+    assert "LockScreenActions.opens(" in push and "PhoneRouter.shared.go(.dashboard)" in push
 
 
 def test_the_activity_views_render_only_and_clip_nothing():

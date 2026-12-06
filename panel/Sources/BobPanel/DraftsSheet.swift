@@ -76,6 +76,7 @@ struct DraftsSheet: View {
                 }
                 Spacer()
                 Button("Close") { dismiss() }
+                    .clickable()
                     .keyboardShortcut(.cancelAction)
             }
         }

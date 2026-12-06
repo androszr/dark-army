@@ -676,6 +676,56 @@ def test_the_report_requires_the_delegation_section_and_an_honest_shunt_claim(do
     assert "not claimed" in doc and "unavailable" in doc.split("## Delegation")[1]
 
 
+# --- the observed claim --------------------------------------------------------------
+
+OBSERVED_CLAIM = "claim key=observed value=measured"
+
+
+def _without_observed(doc: str) -> str:
+    return doc.replace(f"<!-- ship-efficiency: {OBSERVED_CLAIM} -->", "")
+
+
+def test_the_shipped_document_cites_an_observed_reading_that_exists(doc):
+    assert doc.count(OBSERVED_CLAIM) == 1
+    claims = {c["key"]: c["value"] for c in se.markers(doc)["claim"]}
+    results = ROOT / claims["observed_results"]
+    assert results.is_file()
+    assert json.loads(results.read_text(encoding="utf-8"))["kind"] == "observed"
+    assert se.validate_report(doc, ROOT) == []
+
+
+def test_a_measured_observed_claim_needs_an_observed_results_file(doc, tmp_path):
+    # Named file absent from the root it is resolved against.
+    assert any("results file inside the checkout" in p for p in se.validate_report(doc, tmp_path))
+    # A file that is there but is not an `observed` reading.
+    claims = {c["key"]: c["value"] for c in se.markers(doc)["claim"]}
+    target = tmp_path / claims["observed_results"]
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"kind": "shunt"}), encoding="utf-8")
+    assert any("not an `observed` reading" in p for p in se.validate_report(doc, tmp_path))
+    target.write_text("not json", encoding="utf-8")
+    assert any("not an `observed` reading" in p for p in se.validate_report(doc, tmp_path))
+    target.write_text(json.dumps({"kind": "observed", "phases": {}}), encoding="utf-8")
+    assert not any("observed" in p for p in se.validate_report(doc, tmp_path))
+    # A results path that leaves the checkout is refused, never read.
+    escaping = doc.replace(f"value={claims['observed_results']}", "value=../outside.json")
+    (tmp_path.parent / "outside.json").write_text(json.dumps({"kind": "observed"}), encoding="utf-8")
+    assert any("results file inside the checkout" in p for p in se.validate_report(escaping, tmp_path))
+
+
+def test_an_unmeasured_observed_claim_must_say_so_and_other_values_are_refused(doc):
+    unmeasured = doc.replace(OBSERVED_CLAIM, "claim key=observed value=unmeasured")
+    assert se.validate_report(unmeasured, ROOT) == []  # the prose says "not measured" already
+    silent = unmeasured.replace("not measured", "unknown").replace("Not measured", "Unknown")
+    assert any("observed=unmeasured" in p for p in se.validate_report(silent, ROOT))
+    odd = doc.replace(OBSERVED_CLAIM, "claim key=observed value=estimated")
+    assert any("observed must be measured or unmeasured" in p for p in se.validate_report(odd, ROOT))
+
+
+def test_an_older_document_without_the_observed_claim_still_passes(doc):
+    assert se.validate_report(_without_observed(doc), ROOT) == []
+
+
 # --- input of the wrong shape ------------------------------------------------------
 
 

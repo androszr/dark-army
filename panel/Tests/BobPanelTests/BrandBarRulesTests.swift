@@ -54,4 +54,27 @@ final class BrandBarRulesTests: XCTestCase {
         XCTAssertFalse(BrandBarRules.rebuildOnBar(canRebuild: false, stale: true,
                                                   rebuilding: true, outcome: "failed"))
     }
+
+    /// The ‹ arrow: only for a view a dashboard press opened, never over the
+    /// dashboard itself.
+    func testBackArrowOnlyAfterADashboardPressAndNeverOnTheDashboard() {
+        XCTAssertTrue(BrandBarRules.showsBackToDashboard(cameFromDashboard: true,
+                                                         dashboardShown: false))
+        XCTAssertFalse(BrandBarRules.showsBackToDashboard(cameFromDashboard: true,
+                                                          dashboardShown: true))
+        XCTAssertFalse(BrandBarRules.showsBackToDashboard(cameFromDashboard: false,
+                                                          dashboardShown: false))
+        XCTAssertFalse(BrandBarRules.showsBackToDashboard(cameFromDashboard: false,
+                                                          dashboardShown: true))
+        XCTAssertEqual(BrandBarRules.backToDashboardLabel, "Back to dashboard")
+    }
+
+    /// The board coming back by its own route ends the way back; the pane
+    /// the dashboard press itself landed on, the board included, keeps it.
+    func testBackArrowSurvivesItsOwnLandingButNotTheBoardComingBack() {
+        XCTAssertTrue(BrandBarRules.keepsBackToDashboard(paneIsBoard: true, isLandingPane: true))
+        XCTAssertTrue(BrandBarRules.keepsBackToDashboard(paneIsBoard: false, isLandingPane: true))
+        XCTAssertTrue(BrandBarRules.keepsBackToDashboard(paneIsBoard: false, isLandingPane: false))
+        XCTAssertFalse(BrandBarRules.keepsBackToDashboard(paneIsBoard: true, isLandingPane: false))
+    }
 }

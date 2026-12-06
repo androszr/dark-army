@@ -26,12 +26,31 @@ struct DashboardView: View {
     var onPage: (PanelView.Tab) -> Void
     /// Opens the Terminals view on Mission Control's terminals.
     var onMission: () -> Void = {}
+    /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
+    /// is All. Read, never written — the rail is the one selector.
+    var scope: Set<String> = []
+    /// Every project the board knows, for `DashboardRules.scopeLabel`.
+    var projectNames: [String] = []
 
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
     @State private var history = VitalsHistory()
+    /// "show all" pressed on Decide now / the live fleet.
+    @State private var inboxExpanded = false
+    @State private var fleetExpanded = false
 
     private var snapshot: Snapshot { client.snapshot }
+
+    /// Needs you and the live fleet under the rail's choice. `inbox` and
+    /// `live` stay whole: the bar's count and the rail read them too.
+    private var shownInbox: [InboxItem] { DashboardRules.scoped(inbox, selected: scope) }
+    private var shownLive: [SectionRow] { DashboardRules.scoped(live, selected: scope) }
+
+    /// The scope narrows the page: the boxes with no project dimension say
+    /// they still cover every project.
+    private var narrowed: Bool {
+        DashboardRules.scopeLabel(selected: scope, allNames: projectNames) != "All projects"
+    }
 
     var body: some View {
         ScrollView {
@@ -83,6 +102,35 @@ struct DashboardView: View {
                 .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(client.connected ? Theme.phosphor : Theme.alarm)
             Spacer(minLength: 8)
+            // The scope itself is named in the top bar's prompt
+            // (`~/dashboard/` + `ProjectScopeLabel`), as on the board.
+            if client.connected {
+                lastChangeStamp
+            }
+        }
+    }
+
+    /// When the picture last changed, ticking its "ago" each second — a
+    /// leaf clock, drawn only while the window can be seen.
+    @ViewBuilder
+    private var lastChangeStamp: some View {
+        let stamp = snapshot.generatedAt
+        if client.visible {
+            TimelineView(Clocks.SecondHand()) { context in
+                lastChangeText(stamp, now: context.date.timeIntervalSince1970)
+            }
+        } else {
+            lastChangeText(stamp, now: Date().timeIntervalSince1970)
+        }
+    }
+
+    @ViewBuilder
+    private func lastChangeText(_ stamp: Double, now: Double) -> some View {
+        if let words = DashboardRules.lastChange(generatedAt: stamp, now: now) {
+            Text(words)
+                .font(Theme.mono(10).monospacedDigit())
+                .foregroundStyle(Theme.dim)
+                .lineLimit(1)
         }
     }
 
@@ -90,7 +138,8 @@ struct DashboardView: View {
 
     private var machine: some View {
         DashPanel(title: "machine · last hour", symbol: "waveform.path.ecg",
-                  ink: Theme.phosphor, trailing: nil, onTrailing: nil) {
+                  ink: Theme.phosphor, tag: narrowed ? "all projects" : nil,
+                  trailing: nil, onTrailing: nil) {
             if MachineChartRules.collecting(history) {
                 // Just restarted, or an older daemon with no history: the
                 // current reading, and a sentence saying the chart is coming.
@@ -116,47 +165,80 @@ struct DashboardView: View {
     /// Sessions working, counted from the same rows the live-fleet panel
     /// lists — Mission Control and its tabs left out (`FleetFold.live`), so
     /// the tile and the list cannot disagree.
-    private var working: Int { DashboardRules.workingCount(live.map(\.category)) }
+    /// The pulse's count stays fleet-wide — it is the connection's light.
+    private var working: Int {
+        DashboardRules.workingCount(live.map(\.category), helpers: live.map(\.agent.subagents))
+    }
+
+    /// The working tile's count: the scoped rows, so tile and list agree.
+    private var scopedWorking: Int {
+        DashboardRules.workingCount(shownLive.map(\.category),
+                                    helpers: shownLive.map(\.agent.subagents))
+    }
 
     private var pulseWords: String {
         guard client.connected else { return "offline — Dark Army is not answering" }
-        return working > 0 ? "live · \(working) working" : "live · quiet"
+        let across = narrowed ? " across all projects" : ""
+        return working > 0 ? "live · \(working) working" + across : "live · quiet" + across
     }
 
     // MARK: - headline figures
 
+    /// All: today's store-wide counts, untouched. A scope: counted from the
+    /// scoped cards the panel holds (`done=review`, so Done there means
+    /// "awaiting review"), the Live cards taken off Done by id.
     private var stages: [DashboardRules.Stage] {
         let board = snapshot.board
+        guard !scope.isEmpty else {
+            return DashboardRules.stages(
+                counts: board.counts.isEmpty
+                    ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts,
+                openCounts: board.openCounts,
+                working: working,
+                deploy: board.deploy.projects.reduce(0) { $0 + $1.cards.count },
+                live: board.live.cards.count,
+                liveDone: board.live.doneRecorded)
+        }
+        let offDone = Set(board.live.offDone)
+        let deployed = board.deploy.projects
+            .filter { DashboardRules.inScope($0.project, selected: scope) }
         return DashboardRules.stages(
-            counts: board.counts.isEmpty
-                ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts,
-            openCounts: board.openCounts,
-            working: working,
-            deploy: board.deploy.projects.reduce(0) { $0 + $1.cards.count },
-            live: board.live.cards.count,
-            liveDone: board.live.doneRecorded)
+            counts: DashboardRules.scopedCounts(
+                cards: board.cards.filter { !offDone.contains($0.id) }, selected: scope),
+            openCounts: nil,
+            working: scopedWorking,
+            deploy: deployed.reduce(0) { $0 + $1.cards.count },
+            live: board.live.cards
+                .filter { DashboardRules.inScope($0.project, selected: scope) }.count)
     }
 
     private var tiles: some View {
         let spend = DashboardRules.spend(snapshot.fleetFigures, section: snapshot.spend)
         let done = stages.first { $0.column == "done" }?.count ?? 0
+        let waiting = shownInbox.count
+        let elsewhere = DashboardRules.elsewhere(total: inbox.count, shown: waiting)
+        let idle = scope.isEmpty ? snapshot.counts.idle
+            : shownLive.filter { $0.category == .sleeping }.count
         return HStack(alignment: .top, spacing: 10) {
-            Tile(label: "needs you", value: "\(inbox.count)",
-                 line: inbox.isEmpty ? "nothing waiting" : "oldest first below",
+            Tile(label: "needs you", value: "\(waiting)",
+                 line: elsewhere ?? (waiting == 0 ? "nothing waiting" : "oldest first below"),
                  symbol: "bell",
+                 // Amber while anything waits anywhere: a scope never makes
+                 // a waiting person look calm.
                  tone: DashboardRules.tone(warn: !inbox.isEmpty, empty: inbox.isEmpty),
                  action: onInbox)
-            Tile(label: "working", value: "\(working)",
-                 line: DashboardRules.workingLine(helpers: snapshot.counts.subagents,
-                                                  idle: snapshot.counts.idle),
+            Tile(label: "working", value: "\(scopedWorking)",
+                 line: DashboardRules.workingLine(
+                    helpers: scope.isEmpty ? snapshot.counts.subagents : nil, idle: idle),
                  symbol: "sparkles",
-                 tone: DashboardRules.tone(warn: false, empty: working == 0),
+                 tone: DashboardRules.tone(warn: false, empty: scopedWorking == 0),
                  action: { onPage(.agents) })
             Tile(label: "to review", value: "\(done)",
                  line: "finished cards in Done", symbol: "checklist",
                  tone: DashboardRules.tone(warn: done > 0, empty: done == 0),
                  action: onBoard)
-            Tile(label: "spend today", value: spend.value, line: spend.line,
+            Tile(label: "spend today", value: spend.value,
+                 line: narrowed ? spend.line + " · all projects" : spend.line,
                  symbol: "dollarsign",
                  tone: DashboardRules.tone(warn: false, empty: spend.empty),
                  spark: spend.bars, action: { onPage(.history) })
@@ -167,15 +249,19 @@ struct DashboardView: View {
     // MARK: - decide now (the Inbox tab, wide)
 
     private var decisions: some View {
-        DashPanel(title: "decide now", symbol: "signpost.right",
+        let items = shownInbox
+        let cut = DashboardRules.shown(count: items.count, cap: 8, expanded: inboxExpanded)
+        let elsewhere = DashboardRules.elsewhere(total: inbox.count, shown: items.count)
+        return DashPanel(title: "decide now", symbol: "signpost.right",
                   ink: inbox.isEmpty ? Theme.phosphor : Theme.amber,
               trailing: "open inbox", onTrailing: onInbox) {
-            if inbox.isEmpty {
-                Text("Nothing is waiting on you.")
+            if items.isEmpty {
+                Text(inbox.isEmpty ? "Nothing is waiting on you."
+                                   : "Nothing is waiting on you here.")
                     .font(Theme.mono(11)).foregroundStyle(Theme.dim)
                     .padding(12)
             } else {
-                ForEach(inbox.prefix(8)) { item in
+                ForEach(items[..<cut.rows]) { item in
                     Button { onOpenItem(item) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(item.kind.word.lowercased())
@@ -194,6 +280,9 @@ struct DashboardView: View {
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 4)
+                            if item.since > 0 {
+                                waitClock(since: item.since)
+                            }
                             Text("open ↗").font(Theme.mono(10)).foregroundStyle(Theme.phosphor)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 7)
@@ -201,29 +290,99 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .accessibilityLabel("Open \(item.title)")
+                    .accessibilityLabel("Open \(item.title)" + waited(item.since))
                     Divider()
                 }
-                if inbox.count > 8 {
-                    Text("+ \(inbox.count - 8) more in Inbox")
-                        .font(Theme.mono(10)).foregroundStyle(Theme.dim)
-                        .padding(12)
-                }
+                showAll(total: items.count, more: cut.more, expanded: $inboxExpanded,
+                        canFold: items.count > 8)
             }
+            if let elsewhere {
+                // Nothing waiting is hidden silently by the scope.
+                Button(elsewhere + " →", action: onInbox)
+                    .buttonStyle(.plain)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.amber)
+                    .clickable()
+                    .padding(12)
+                    .accessibilityHint("Opens Inbox")
+            }
+        }
+    }
+
+    /// How long a Decide now entry has waited, `12s` / `5m` / `1h` on the
+    /// fleet's own clock (`InboxView.waitedText`'s shape). A leaf: only this
+    /// `Text` rides the second hand, and only while the window can be seen
+    /// (`TimelineView` keeps firing behind a hidden one).
+    @ViewBuilder
+    private func waitClock(since: Double) -> some View {
+        if client.visible {
+            TimelineView(Clocks.SecondHand()) { context in
+                ageText(FleetAge.text(startedAt: since, now: context.date.timeIntervalSince1970))
+            }
+        } else {
+            ageText(FleetAge.text(startedAt: since, now: Date().timeIntervalSince1970))
+        }
+    }
+
+    /// How long a live-fleet session has run, `ProcessTable.ageCell`'s three
+    /// branches: ticking while seen, one reading while hidden, a dash undated.
+    @ViewBuilder
+    private func runClock(startedAt: Double?) -> some View {
+        if let start = startedAt, start > 0, client.visible {
+            TimelineView(Clocks.SecondHand()) { context in
+                ageText(FleetAge.text(startedAt: start, now: context.date.timeIntervalSince1970))
+            }
+        } else if let start = startedAt, start > 0 {
+            ageText(FleetAge.text(startedAt: start, now: Date().timeIntervalSince1970))
+        } else {
+            ageText(FleetAge.text(startedAt: nil, now: 0))
+        }
+    }
+
+    private func ageText(_ label: String) -> some View {
+        Text(label)
+            .font(Theme.mono(10).monospacedDigit())
+            .foregroundStyle(label == "—" ? Theme.faint : Theme.dim)
+            .frame(minWidth: FleetAge.width, alignment: .trailing)
+    }
+
+    /// The spoken age for a row's label, read once at the draw, not per tick.
+    private func waited(_ since: Double?) -> String {
+        let spoken = FleetAge.spoken(startedAt: since, now: Date().timeIntervalSince1970)
+        return spoken.isEmpty ? "" : ", " + spoken
+    }
+
+    /// The foot of a capped list: "show all N" while rows are left over,
+    /// "show fewer" once opened past the cap.
+    @ViewBuilder
+    private func showAll(total: Int, more: Int, expanded: Binding<Bool>,
+                         canFold: Bool) -> some View {
+        if more > 0 || (expanded.wrappedValue && canFold) {
+            Button(more > 0 ? "show all \(total)" : "show fewer") {
+                expanded.wrappedValue.toggle()
+            }
+            .buttonStyle(.plain)
+            .font(Theme.mono(10))
+            .foregroundStyle(Theme.phosphor)
+            .clickable()
+            .padding(12)
         }
     }
 
     // MARK: - live fleet (the Agents tab, all projects)
 
     private var fleet: some View {
-        DashPanel(title: "live fleet", symbol: "terminal", ink: Theme.phosphor,
+        let rows = shownLive
+        let cut = DashboardRules.shown(count: rows.count, cap: 10, expanded: fleetExpanded)
+        return DashPanel(title: "live fleet", symbol: "terminal", ink: Theme.phosphor,
               trailing: "terminals", onTrailing: onTerminals) {
-            if live.isEmpty {
-                Text("No session is running.")
+            if rows.isEmpty {
+                Text(live.isEmpty ? "No session is running."
+                                  : "No session is running here.")
                     .font(Theme.mono(11)).foregroundStyle(Theme.dim)
                     .padding(12)
             } else {
-                ForEach(live.prefix(10)) { row in
+                ForEach(rows[..<cut.rows]) { row in
                     Button { onOpenAgent(row) } label: {
                         HStack(spacing: 8) {
                             Circle()
@@ -243,6 +402,8 @@ struct DashboardView: View {
                                 .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
+                            estimate(for: row.agent)
+                            runClock(startedAt: row.agent.startedAt)
                             if let ctx = row.agent.metrics.ctxUsedPct {
                                 Text("\(Int(ctx.rounded()))%")
                                     .font(Theme.mono(10)).foregroundStyle(Theme.dim)
@@ -253,8 +414,11 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
-                    .accessibilityLabel("\(name(row.agent)), \(doing(row.agent))")
+                    .accessibilityLabel("\(name(row.agent)), \(doing(row.agent))"
+                                        + waited(row.agent.startedAt))
                 }
+                showAll(total: rows.count, more: cut.more, expanded: $fleetExpanded,
+                        canFold: rows.count > 10)
             }
         }
     }
@@ -269,6 +433,25 @@ struct DashboardView: View {
         return agent.agentActivity
     }
 
+    /// The bound card's estimated-progress ring and figure — the session
+    /// row's own (`ProcessRow.estimateSlot`), here with its percent beside
+    /// it. Nothing where the card is not running or has too little history.
+    @ViewBuilder
+    private func estimate(for agent: Agent) -> some View {
+        if let est = snapshot.board.card(forSession: agent.sessionId)?.runEstimate {
+            HStack(spacing: 4) {
+                EstimateRing(fraction: RunEstimate.fraction(est), over: est.over,
+                             size: ProcessRow.estimateSize)
+                Text(est.over ? "over" : RunEstimate.percent(est))
+                    .font(Theme.mono(10).monospacedDigit())
+                    .foregroundStyle(est.over ? Theme.amber : Theme.dim)
+            }
+            .help(RunEstimate.line(est) ?? "")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(RunEstimate.spoken(est))
+        }
+    }
+
     // MARK: - Mission Control (its own sessions, left out of the fleet)
 
     private var missionControl: some View {
@@ -276,6 +459,7 @@ struct DashboardView: View {
         return DashPanel(title: "mission control · "
                             + DashboardRules.missionCount(missions.count),
                          symbol: "dot.radiowaves.left.and.right", ink: Theme.phosphor,
+                         tag: narrowed ? "all projects" : nil,
                          trailing: "open", onTrailing: onMission) {
             if missions.isEmpty {
                 Text("No Mission Control is open.")
@@ -319,6 +503,7 @@ struct DashboardView: View {
 
     private var limits: some View {
         DashPanel(title: "limits", symbol: "gauge.with.needle", ink: Theme.phosphor,
+                  tag: narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
             UsageRow(client: client).padding(12)
         }
@@ -693,6 +878,9 @@ private struct DashPanel<Content: View>: View {
     let title: String
     let symbol: String
     let ink: Color
+    /// Dim small print after the title: "all projects" on a box with no
+    /// project dimension while the rail narrows the page.
+    var tag: String? = nil
     let trailing: String?
     let onTrailing: (() -> Void)?
     @ViewBuilder var content: Content
@@ -703,6 +891,9 @@ private struct DashPanel<Content: View>: View {
                 IconBadge(symbol: symbol, tone: ink == Theme.amber ? .warn : .normal,
                           size: .header)
                 Text("> " + title).font(Theme.mono(12, weight: .bold)).foregroundStyle(ink)
+                if let tag {
+                    Text(tag).font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                }
                 Spacer()
                 if let trailing, let onTrailing {
                     Button(trailing + " →", action: onTrailing)
