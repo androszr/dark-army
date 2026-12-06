@@ -40,7 +40,7 @@ word: a hostname holds no space), and the surface-string test catches a
 bare lowercase `bob` too.
 
 Dark Army monitors Claude Code sessions: a Python daemon reads hooks,
-tracks live sessions and drives an animated pixel-art menu-bar strip and a
+tracks live sessions and drives an animated vector menu-bar strip and a
 native panel with still-photo agent portraits.
 
 Two active components: **host** (Python daemon, Claude Code hook handler,
@@ -104,7 +104,7 @@ Claude Code hooks (SessionStart/PreToolUse/PreCompact/Stop/StopFailure/
                  → panel rows + UNUserNotificationCenter banners
 
     Board:     board.db → _board_snapshot() → on_board_change → /api/state["board"]
-                 → the board pane + the menu bar's to-do count (Prep + Backlog)
+                 → the board pane
                every card read is ordered by `CARD_ORDER_SQL` — column, then
                CAST(priority AS INTEGER) DESC, then position, then created_at
 ```
