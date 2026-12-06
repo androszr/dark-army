@@ -43,12 +43,12 @@ final class DashboardRulesTests: XCTestCase {
     func testStagesCountAndWarn() {
         let counts = DashboardRules.columnCounts(["prep", "backlog", "ready", "done"])
         let stages = DashboardRules.stages(counts: counts, openCounts: nil, working: 0)
-        XCTAssertEqual(stages.map(\.count), [1, 2, 0, 1])
+        XCTAssertEqual(stages.map(\.count), [1, 2, 0, 1, 0, 0])
         XCTAssertTrue(stages[2].warn, "nothing running while Backlog waits")
         XCTAssertEqual(stages[2].note, "idle while Backlog waits")
         XCTAssertTrue(stages[3].warn, "Done waits on a review")
         XCTAssertFalse(DashboardRules.stages(counts: [:], openCounts: nil, working: 0)[2].warn)
-        XCTAssertEqual(stages.map(\.closed), [nil, nil, nil, nil])
+        XCTAssertEqual(stages.map(\.closed), [nil, nil, nil, nil, nil, nil])
     }
 
     /// The live figures of 6 Dec 2026: every card 244 / 112, the open
@@ -58,18 +58,31 @@ final class DashboardRulesTests: XCTestCase {
         let counts = ["prep": 244, "backlog": 112, "in_progress": 0, "done": 13, "ready": 112]
         let open = ["prep": 160, "backlog": 70, "in_progress": 0, "done": 13, "ready": 70]
         let stages = DashboardRules.stages(counts: counts, openCounts: open, working: 0)
-        XCTAssertEqual(stages.map(\.count), [160, 70, 0, 13])
+        XCTAssertEqual(stages.map(\.count), [160, 70, 0, 13, 0, 0])
         XCTAssertEqual(stages.map(\.closed), ["+84 in closed projects",
-                                              "+42 in closed projects", nil, nil])
+                                              "+42 in closed projects", nil, nil, nil, nil])
     }
 
     func testEmptyOrAbsentOpenCountsCountEverything() {
         let counts = ["prep": 5, "backlog": 2]
         for open in [nil, [:]] as [[String: Int]?] {
             let stages = DashboardRules.stages(counts: counts, openCounts: open, working: 0)
-            XCTAssertEqual(stages.map(\.count), [5, 2, 0, 0])
+            XCTAssertEqual(stages.map(\.count), [5, 2, 0, 0, 0, 0])
             XCTAssertEqual(stages.compactMap(\.closed), [])
         }
+    }
+
+    /// The road's last two stages: Deploy and Live after Done, and the
+    /// cards that moved on to Live taken off Done.
+    func testDeployAndLiveStagesTakeLiveCardsOffDone() {
+        let counts = ["done": 9]
+        let stages = DashboardRules.stages(counts: counts, openCounts: nil, working: 0,
+                                           deploy: 2, live: 7, liveDone: 7)
+        XCTAssertEqual(stages.map(\.column),
+                       ["prep", "backlog", "in_progress", "done", "deploy", "live"])
+        XCTAssertEqual(stages.map(\.count), [0, 0, 0, 2, 2, 7])
+        XCTAssertEqual(DashboardRules.stages(counts: counts, openCounts: nil, working: 0,
+                                             liveDone: 20)[3].count, 0)
     }
 
     func testInProgressNote() {

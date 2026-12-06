@@ -68,6 +68,9 @@ struct BoardVisible: Equatable {
         var out = BoardVisible()
         out.narrowed = !state.projectFilter.isEmpty
             || !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // A card that reached the remote has moved on to Live
+        // (`board.live.off_done`): Done's rows leave it out.
+        let offDone = Set(board.live.offDone)
         for column in BoardColumn.allCases {
             // A tick never reorders the row. Ticked cards used to lead the
             // selecting row, and every tick moved the card just clicked to
@@ -75,6 +78,7 @@ struct BoardVisible: Equatable {
             // the person was reading (28 Sep 2026). The batch control's
             // count says what is gathered; the tiles stay where they were.
             let cards = board.cards(in: column.rawValue)
+                .filter { column != .done || !offDone.contains($0.id) }
                 .filter { state.showsProject($0.project) }
                 .filter { state.matches($0) }
                 .sorted { a, b in cardOrder(a, b, column: column) }

@@ -131,7 +131,10 @@ struct DashboardView: View {
             counts: board.counts.isEmpty
                 ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts,
             openCounts: board.openCounts,
-            working: working)
+            working: working,
+            deploy: board.deploy.projects.reduce(0) { $0 + $1.cards.count },
+            live: board.live.cards.count,
+            liveDone: board.live.doneRecorded)
     }
 
     private var tiles: some View {
@@ -373,6 +376,8 @@ struct DashboardView: View {
         case "prep": return "square.and.pencil"
         case "backlog": return "square.stack.3d.up"
         case "in_progress": return "arrow.triangle.2.circlepath"
+        case "deploy": return "arrow.up.circle"
+        case "live": return "dot.radiowaves.left.and.right"
         default: return "flag"
         }
     }

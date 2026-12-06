@@ -1487,6 +1487,10 @@ struct Board: Decodable, Equatable {
     /// but not yet on each project's remote. Absent from an older daemon,
     /// so no group is drawn.
     var deploy = DeployGroup()
+    /// The Live group (`board.live`, docs/deploy.md *Live*): deployed cards
+    /// for a week, and which cards Done's rows leave out. Absent from an
+    /// older daemon, so no group is drawn and Done is unchanged.
+    var live = LiveGroup()
 
     /// Only the published flag determines membership. Newest finishes first.
     func needsYouCards() -> [BoardCard] {
@@ -1610,6 +1614,10 @@ struct Board: Decodable, Equatable {
 
     /// Store-wide, unlike the bounded Done preview in `cards`.
     var doneCount: Int { max(0, counts["done"] ?? 0) }
+    /// Done's count less the cards that moved on to Live — what the Done
+    /// heading and the dashboard say. `doneCount` stays the store's whole
+    /// Done, the scope Clear Done confirms against.
+    var doneShownCount: Int { max(0, doneCount - live.doneRecorded) }
 
     var hasSafeDoneClearToken: Bool {
         doneClearToken.count == 64
@@ -1684,6 +1692,7 @@ struct Board: Decodable, Equatable {
         case parallelOverrides = "parallel_overrides"
         case isolationOverrides = "isolation_overrides"
         case deploy
+        case live
         case cardsDelta = "cards_delta"
         case cardOrder = "card_order"
     }
@@ -1709,6 +1718,7 @@ struct Board: Decodable, Equatable {
         parallelOverrides = c.value(.parallelOverrides, [:])
         isolationOverrides = c.value(.isolationOverrides, [:])
         deploy = c.value(.deploy, DeployGroup())
+        live = c.value(.live, LiveGroup())
         available = c.value(.available, false)
         tools = c.value(.tools, [])
         installed = c.value(.installed, [:])

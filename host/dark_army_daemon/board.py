@@ -2217,6 +2217,34 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 (float(since), int(limit))).fetchall()
         return [self._row(r) for r in rows]
 
+    def merged_done_since(self, since: float, limit: int = 200) -> list:
+        """Done cards whose MERGE landed (`merge_state == 'merged'`),
+        finished since `since`, newest first. Read only: the Live group's
+        candidates (`live_cards`, `daemon_deploy`)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM cards WHERE column_name = 'done'"
+                "   AND merge_state = 'merged'"
+                "   AND COALESCE(done_at, updated_at) >= ?"
+                " ORDER BY COALESCE(done_at, updated_at) DESC LIMIT ?",
+                (float(since), int(limit))).fetchall()
+        return [self._row(r) for r in rows]
+
+    def done_count_among(self, ids) -> int:
+        """How many of `ids` are cards in Done now. Read only: the Live
+        group's `done_recorded` (`daemon_deploy.live_snapshot`)."""
+        wanted = [str(i) for i in ids or () if i]
+        total = 0
+        with self._lock:
+            for start in range(0, len(wanted), 400):
+                chunk = wanted[start:start + 400]
+                row = self._conn.execute(
+                    "SELECT COUNT(*) FROM cards WHERE column_name = 'done'"
+                    " AND id IN (%s)" % ",".join("?" * len(chunk)),
+                    tuple(chunk)).fetchone()
+                total += int(row[0]) if row else 0
+        return total
+
     def done_awaiting_review(self, limit: int = 50) -> list:
         """Agent-closed Done cards no human has acknowledged, newest first.
 

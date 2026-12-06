@@ -283,11 +283,18 @@ enum DashboardRules {
     /// else every card (`counts`). `working` is the fleet's working
     /// sessions: with no card running they are work off the board, not an
     /// idle pipeline.
+    ///
+    /// Then the road's last two stages (docs/deploy.md): **Deploy**, the
+    /// cards merged but not yet on the remote, and **Live**, the cards on
+    /// the remote this week. `liveDone` — the Done cards that moved on to
+    /// Live — is taken off Done, as the board's Done heading does.
     static func stages(counts: [String: Int], openCounts: [String: Int]?,
-                       working: Int) -> [Stage] {
+                       working: Int, deploy: Int = 0, live: Int = 0,
+                       liveDone: Int = 0) -> [Stage] {
         let shown = (openCounts?.isEmpty == false) ? openCounts! : counts
         func value(_ table: [String: Int], _ column: String) -> Int {
             if column == "backlog" { return table["backlog"] ?? table["ready"] ?? 0 }
+            if column == "done" { return max(0, (table["done"] ?? 0) - max(0, liveDone)) }
             return table[column] ?? 0
         }
         func closed(_ column: String) -> String? {
@@ -320,6 +327,11 @@ enum DashboardRules {
             Stage(column: "done", name: "Done", count: done, warn: done > 0,
                   note: done > 0 ? "awaiting your review" : "nothing to review",
                   closed: closed("done")),
+            Stage(column: "deploy", name: "Deploy", count: max(0, deploy), warn: false,
+                  note: deploy > 0 ? "merged, not yet on the remote" : "nothing to push",
+                  closed: nil),
+            Stage(column: "live", name: "Live", count: max(0, live), warn: false,
+                  note: "on the remote this week", closed: nil),
         ]
     }
 

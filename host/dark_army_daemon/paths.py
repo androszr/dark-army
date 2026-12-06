@@ -144,6 +144,10 @@ REVIEW_MERGE_STATE_PATH = STATE_DIR / 'review-merge.json'
 # strip says what they chose across a restart. Project roots, so 0600 in the
 # private ring below; a missing or damaged file reads as no choice at all.
 BOARD_PROJECTS_PATH = STATE_DIR / 'board-projects.json'
+# The board's Live group (live_cards.py, docs/deploy.md *Live*): card ids,
+# titles and the moment each was first seen on the remote. Card titles, so
+# 0600 in the private ring below; a missing or damaged file reads as empty.
+LIVE_CARDS_PATH = STATE_DIR / 'live-cards.json'
 # Mission Control's identity (mission.py): the pty broker handle of the one
 # standing chief-of-staff terminal, the checkout it runs in and the last
 # session id bound to it. A handle and a root are private facts, so 0600 in
@@ -259,6 +263,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # The board strip's added and removed projects
                   # (daemon_board.py): project roots, so the same ring.
                   "board-projects.json",
+                  # The board's Live group (live_cards.py): card ids and
+                  # titles, so the same ring.
+                  "live-cards.json",
                   # The last Rebuild & restart (rebuild_state.py): it holds
                   # the press's one-time command token, so the same ring.
                   "rebuild-stamp.json",
