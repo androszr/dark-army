@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import dispatch, steering
+from dark_army_daemon import daemon_steering, dispatch, steering
 from tests.test_steering_daemon import World
 
 
@@ -78,12 +78,34 @@ async def test_a_stale_queued_reply_is_not_delivered(relaunch):
     assert w.store.steer_counts() == {"not_delivered": 1}
 
 
+class _Clock:
+    """`daemon_steering`'s wall clock, held by the test: `time()` answers
+    `now`, everything else (`monotonic`, `sleep`) is the real module's."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def time(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 @pytest.mark.asyncio
 async def test_a_replay_that_waits_out_its_freshness_is_dropped_at_its_turn(
         relaunch, monkeypatch):
-    w = relaunch(lambda dead: _rows(dead, created_at=_age(119.8)))
+    seeded = 1_000_000.0
+    w = relaunch(lambda dead: _rows(dead, created_at=seeded))
     monkeypatch.setattr(steering, "STEER_REPLAY_SETTLE_SECONDS", 0.5)
-    rep = await _recover(w)
+    clock = _Clock(seeded + 60)
+    # Only the module's own name: asyncio and the store keep the real clock.
+    monkeypatch.setattr(daemon_steering, "time", clock)
+    rep = await w.d.recover_steering()
+    # Nothing awaited since recovery queued the replay, so the lane has not
+    # had its turn: its freshness is now spent while it waits the pause.
+    clock.now = seeded + steering.STEER_REPLAY_FRESH_SECONDS + 1
+    await w.d._steering_lanes().drained()
     assert rep["replayed"] == 1
     assert w.sent == []
     assert _kinds(w) == ["steer_not_delivered"]

@@ -343,7 +343,7 @@ Run gates reached by the final delta:
   across workers, about three minutes; nine to ten single-process under
   fleet load, which is where the two-hour runs went
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
-- Swift: `cd panel && swift build -c release`
+- Swift: `cd panel && swift build --build-tests && swift test --skip-build`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
 
 Development packaging uses `--allow-untagged` for the version gate alone;

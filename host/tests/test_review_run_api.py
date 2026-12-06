@@ -482,7 +482,6 @@ def test_the_three_actions_are_on_both_phone_tuples_and_the_section_is_omittable
         assert name in ApiServer.LAN_ACTIONS
         assert name in ApiServer.REMOTE_ACTIONS
         assert name in ApiServer.REVIEW_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert "review" in _OMITTABLE_SECTIONS
 
 

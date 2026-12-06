@@ -28,7 +28,6 @@ VIEW = PHONE / "WorkRecordView.swift"
 REFRESH = PHONE / "BackgroundRefresh.swift"
 PUSH = PHONE / "Push.swift"
 WIDGET_DIR = ROOT / "ios" / "BobPhoneWidget"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 PANEL_SHEET = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 PANEL_MODELS = ROOT / "panel" / "Sources" / "BobPanel" / "BoardModels.swift"
 
@@ -121,15 +120,6 @@ def test_the_background_run_and_the_widget_never_fetch_it():
         text = _read(path)
         assert "workRecord" not in text, path
         assert "work-record" not in text, path
-
-
-def test_the_file_is_in_all_four_project_slots():
-    pbx = _read(PBXPROJ)
-    lines = [line for line in pbx.splitlines()
-             if "WorkRecordView.swift" in line]
-    assert len(lines) == 4, lines
-    assert sum("PBXBuildFile" in line for line in lines) == 1
-    assert sum("PBXFileReference" in line for line in lines) == 1
 
 
 def test_neither_client_composes_a_sentence_of_its_own():

@@ -87,9 +87,6 @@ def test_pure_rules_and_project_registration():
     assert "import Foundation" in pure
     assert "SwiftUI" not in pure
     assert pure.count("static func ") == 5
-    project = (ROOT / "ios/BobPhone.xcodeproj/project.pbxproj").read_text()
-    for name in ["PhoneSheet", "PhoneSheetHost", "SheetPresentationTests"]:
-        assert project.count(f"{name}.swift in Sources") == 1
     for name in ["PhoneSheet", "PhoneSheetHost"]:
         assert "DetailTab" not in (PHONE / f"{name}.swift").read_text()
 

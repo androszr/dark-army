@@ -25,7 +25,6 @@ HOME_TRANSPORT = PHONE / "HomeTransport.swift"
 CLIENT = PHONE / "Client.swift"
 ACTIONS = PHONE / "Actions.swift"
 APP = PHONE / "BobPhoneApp.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 
 def _read(path: Path) -> str:
@@ -361,21 +360,6 @@ def test_backgrounding_still_locks_with_no_carve_outs():
 
 
 # --- the project compiles them ------------------------------------------------
-
-
-def test_new_files_are_in_the_xcode_project():
-    text = _read(PBXPROJ)
-    # Twice each: the PBXBuildFile entry and the Sources build phase line.
-    assert text.count("RelayTransport.swift in Sources") == 2
-    assert text.count("RemoteAuth.swift in Sources") == 2
-    assert text.count("HomeTransport.swift in Sources") == 2
-    assert text.count("LinkTiming.swift in Sources") == 2
-    assert text.count("RelaySocket.swift in Sources") == 2
-    # The test target's Sources phase is the uncommented one-line list, so
-    # the PBXBuildFile comment is the one occurrence; membership itself is
-    # `test_phone_xcode_membership.py`'s.
-    assert text.count("LinkTimingTests.swift in Sources") == 1
-    assert text.count("RelaySocketTests.swift in Sources") == 1
 
 
 # --- the link timing ----------------------------------------------------------

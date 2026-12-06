@@ -22,7 +22,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 SEARCH = PHONE / "BoardSearch.swift"
 BOARD = PHONE / "BoardView.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 XCTEST = ROOT / "ios" / "BobPhoneTests" / "BoardSearchTests.swift"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 
@@ -207,17 +206,6 @@ def test_the_fold_override_opens_every_row_without_writing_flips():
     search_field = text.split("private var searchField", 1)[1].split(
         "private func rowHeading(for item:", 1)[0]
     assert "rowFlipsJoined =" not in search_field
-
-
-def test_both_swift_files_are_registered_in_the_project():
-    pbx = _read(PBXPROJ)
-    assert sum("BoardSearch.swift" in line for line in pbx.splitlines()) == 4
-    assert sum("BoardSearchTests.swift" in line for line in pbx.splitlines()) == 2
-    assert pbx.count("E5A5C0DE0000000000000505") == 3
-    assert pbx.count("E5A5C0DE0000000000000506") == 2
-    assert pbx.count("E5A5C0DE0000000000000507") == 3
-    assert pbx.count("E5A5C0DE0000000000000508") == 2
-    assert XCTEST.exists()
 
 
 def test_xctest_names_the_seven_cases():

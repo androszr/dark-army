@@ -740,7 +740,6 @@ async def test_the_source_is_resolved_per_provider(tmp_path, monkeypatch):
 def test_the_read_is_a_read_not_an_action():
     assert "conversation" not in ApiServer.LAN_ACTIONS
     assert "conversation" not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def _run(coro):

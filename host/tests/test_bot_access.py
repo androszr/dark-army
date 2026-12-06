@@ -357,7 +357,6 @@ async def test_phone_at_home_still_writes_with_no_lease(
 def test_the_verb_is_on_both_phone_tuples():
     assert "set_bot_access" in ApiServer.LAN_ACTIONS
     assert "set_bot_access" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio

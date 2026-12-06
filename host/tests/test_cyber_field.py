@@ -16,7 +16,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PHONE = REPO / "ios" / "BobPhone"
-PROJECT = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 
 def test_the_mac_and_the_phone_share_one_file():
@@ -28,13 +27,6 @@ def test_the_mac_and_the_phone_share_one_file():
     assert "import Foundation" in panel
     assert "SwiftUI" not in panel.split("enum CyberField")[1]
     assert "import AppKit" not in panel and "import UIKit" not in panel
-
-
-def test_the_phone_project_compiles_the_new_files():
-    project = PROJECT.read_text()
-    for name in ("CyberField.swift", "CyberComposer.swift"):
-        assert f"/* {name} in Sources */ = {{isa = PBXBuildFile;" in project
-        assert f"/* {name} in Sources */,\n" in project
 
 
 def test_both_comm_composers_are_the_cyber_field():

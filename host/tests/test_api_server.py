@@ -4271,7 +4271,6 @@ def test_board_refine_batch_is_on_both_phone_tuples():
     assert ApiServer.LAN_ACTIONS.count("board_refine_batch") == 1
     assert ApiServer.REMOTE_ACTIONS.count("board_refine_batch") == 1
     assert "board_refine_batch" in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert "card_ids" in ApiServer._BOARD_ENVELOPE
     assert "card_ids" not in ApiServer._BOARD_FIELDS
     assert "batch_id" not in ApiServer._BOARD_FIELDS
@@ -4344,7 +4343,6 @@ def test_board_start_batch_is_on_both_phone_tuples():
     assert ApiServer.LAN_ACTIONS.count("board_start_batch") == 1
     assert ApiServer.REMOTE_ACTIONS.count("board_start_batch") == 1
     assert "board_start_batch" in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio

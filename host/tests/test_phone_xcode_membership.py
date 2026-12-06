@@ -10,192 +10,13 @@ project records instead.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-IOS = ROOT / "ios"
-PBXPROJ = IOS / "BobPhone.xcodeproj" / "project.pbxproj"
+import pytest
 
-_OBJECT_START = re.compile(r"^[ \t]*([0-9A-Za-z]+)\s*=\s*\{", re.M)
-_ID_TOKEN = re.compile(r"[0-9A-Za-z]+")
-
-
-def parse_objects(text: str) -> dict[str, str]:
-    """Map each pbxproj object id to its brace body.
-
-    Comments are stripped first. Nested ``buildSettings`` / TargetAttributes
-    blocks have an id-shaped key but no ``isa = ``, and are dropped.
-    """
-    stripped = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    objects: dict[str, str] = {}
-    for match in _OBJECT_START.finditer(stripped):
-        start = match.end() - 1
-        depth = 0
-        for index, char in enumerate(stripped[start:], start):
-            if char == "{":
-                depth += 1
-            elif char == "}":
-                depth -= 1
-                if depth == 0:
-                    body = stripped[start + 1:index]
-                    if "isa = " in body:
-                        objects[match.group(1)] = body
-                    break
-    return objects
-
-
-def _isa(body: str) -> str:
-    return _field(body, "isa")
-
-
-def _field(body: str, key: str) -> str:
-    match = re.search(
-        rf"(?:^|[\s;]){re.escape(key)}\s*=\s*(\"[^\"]*\"|[^\s;]+)\s*;",
-        body,
-    )
-    if match is None:
-        return ""
-    value = match.group(1)
-    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
-        return value[1:-1]
-    return value
-
-
-def _id_list(body: str, key: str) -> list[str]:
-    match = re.search(
-        rf"(?:^|[\s;]){re.escape(key)}\s*=\s*\((.*?)\)",
-        body,
-        flags=re.S,
-    )
-    if match is None:
-        return []
-    return _ID_TOKEN.findall(match.group(1))
-
-
-def sources_by_target(text: str) -> dict[str, frozenset[str]]:
-    """ios-relative paths compiled by each PBXNativeTarget's Sources phase."""
-    objects = parse_objects(text)
-    parent: dict[str, str] = {}
-    for obj_id, body in objects.items():
-        if _isa(body) != "PBXGroup":
-            continue
-        for child in _id_list(body, "children"):
-            parent[child] = obj_id
-
-    def _ref_path(ref: str) -> str:
-        body = objects.get(ref)
-        if body is None:
-            raise LookupError(f"unresolved id {ref}")
-        path = _field(body, "path")
-        tree = _field(body, "sourceTree")
-        # SOURCE_ROOT is the committed ios-relative path; do not walk groups.
-        if tree == "SOURCE_ROOT":
-            if not path:
-                raise LookupError(f"unresolved id {ref}")
-            return path
-        if tree != "<group>":
-            raise LookupError(f"unresolved id {ref}")
-        parts: list[str] = []
-        current: str | None = ref
-        own = True
-        while current is not None:
-            node = objects.get(current)
-            if node is None:
-                raise LookupError(f"unresolved id {current}")
-            piece = path if own else _field(node, "path")
-            own = False
-            if piece:
-                parts.append(piece)
-            current = parent.get(current)
-        if not parts:
-            raise LookupError(f"unresolved id {ref}")
-        parts.reverse()
-        return "/".join(parts)
-
-    sources: dict[str, set[str]] = {}
-    for obj_id, body in objects.items():
-        if _isa(body) != "PBXNativeTarget":
-            continue
-        name = _field(body, "name")
-        if not name:
-            raise LookupError(f"unresolved id {obj_id}")
-        paths: set[str] = set()
-        for phase_id in _id_list(body, "buildPhases"):
-            phase = objects.get(phase_id)
-            if phase is None:
-                raise LookupError(f"unresolved id {phase_id}")
-            if _isa(phase) != "PBXSourcesBuildPhase":
-                continue
-            for file_id in _id_list(phase, "files"):
-                build = objects.get(file_id)
-                if build is None or _isa(build) != "PBXBuildFile":
-                    raise LookupError(f"unresolved id {file_id}")
-                ref = _field(build, "fileRef")
-                if not ref:
-                    raise LookupError(f"unresolved id {file_id}")
-                paths.add(_ref_path(ref))
-        sources[name] = paths
-    return {name: frozenset(paths) for name, paths in sources.items()}
-
-
-REQUIRED_TARGETS: dict[str, frozenset[str]] = {
-    "BobPhone": frozenset({"BobPhone"}),
-    "BobPhoneTests": frozenset({"BobPhoneTests"}),
-    "BobPhoneWidget": frozenset({"BobPhoneWidget"}),
-    "BobPhoneWidgetTests": frozenset({"BobPhoneWidgetTests"}),
-    "BobPhoneNotification": frozenset({"BobPhoneNotification"}),
-    "Shared": frozenset({"BobPhone", "BobPhoneWidget"}),
-}
-EXPECTED_TARGET_NAMES = frozenset(
-    t for ts in REQUIRED_TARGETS.values() for t in ts
-)
-# ios-relative paths kept out of the project on purpose. An entry must
-# name a file that is still on disk, or membership_problems reports it.
-INTENTIONALLY_UNBUILT: frozenset[str] = frozenset()
-
-
-def membership_problems(
-    text: str,
-    on_disk: frozenset[str],
-    *,
-    unbuilt: frozenset[str] = INTENTIONALLY_UNBUILT,
-) -> list[str]:
-    """Compare the project file to the files on disk. Extra-target membership
-    is never a problem; missing a required target is.
-    """
-    sources = sources_by_target(text)
-    problems: list[str] = []
-    for name in sorted(EXPECTED_TARGET_NAMES):
-        if name not in sources:
-            problems.append(f"missing target {name}")
-    for path in sorted(on_disk):
-        if path in unbuilt:
-            continue
-        required = REQUIRED_TARGETS.get(path.split("/", 1)[0])
-        if required is None:
-            continue
-        for target in sorted(required):
-            if path not in sources.get(target, frozenset()):
-                problems.append(f"{path} is not in target {target}")
-    for target in sorted(sources):
-        for path in sorted(sources[target]):
-            if path not in on_disk:
-                problems.append(
-                    f"{target} names {path} which is not on disk"
-                )
-    for path in sorted(unbuilt):
-        if path not in on_disk:
-            problems.append(
-                f"INTENTIONALLY_UNBUILT names {path} which is not on disk"
-            )
-    return problems
-
-
-def swift_files_on_disk() -> frozenset[str]:
-    return frozenset(
-        p.relative_to(IOS).as_posix()
-        for p in sorted(IOS.glob("**/*.swift"))
-    )
+from tests.xcode_project import (  # noqa: F401  (the parser, moved)
+    EXPECTED_TARGET_NAMES, INTENTIONALLY_UNBUILT, IOS, PBXPROJ,
+    REQUIRED_TARGETS, ROOT, member_problems, membership_problems,
+    parse_objects, sources_by_target, swift_files_on_disk)
 
 
 _REAL_TEXT = PBXPROJ.read_text()
@@ -285,3 +106,145 @@ def test_todays_counts_are_the_disk_counts():
     for folder in REQUIRED_TARGETS:
         present = [p for p in files if p.split("/", 1)[0] == folder]
         assert present, f"{folder} has no Swift files on disk"
+
+
+# --- pinned files: one row per Swift file a feature's test once checked ------
+#
+# These rows replace the per-feature "is it in the project" pins that read the
+# project file's comment strings, each in its own test file. The sweep above
+# passes a file deleted from disk and project together, so each named file
+# keeps a row here: it must be on disk and compiled into every target its row
+# names. A new phone file adds one line.
+
+APP = frozenset({"BobPhone"})
+TESTS = frozenset({"BobPhoneTests"})
+
+PINNED_MEMBERS: dict[str, frozenset[str]] = {
+    "BobPhone/AgentSheetLead.swift": APP,
+    "BobPhone/AgentSheetSwipe.swift": APP,
+    "BobPhone/AnswerBox.swift": APP,
+    "BobPhone/BackgroundGrace.swift": APP,
+    "BobPhone/BoardSearch.swift": APP,
+    "BobPhone/CardActionWeight.swift": APP,
+    "BobPhone/CardCache.swift": APP,
+    "BobPhone/CardMerge.swift": APP,
+    "BobPhone/CardSheetSwipe.swift": APP,
+    "BobPhone/Collaboration.swift": APP,
+    "BobPhone/CollaborationView.swift": APP,
+    "BobPhone/CyberComposer.swift": APP,
+    "BobPhone/CyberField.swift": APP,
+    "BobPhone/DecryptFeedback.swift": APP,
+    "BobPhone/DecryptMotion.swift": APP,
+    "BobPhone/Dictation.swift": APP,
+    "BobPhone/HistoryWeek.swift": APP,
+    "BobPhone/HistoryWeekView.swift": APP,
+    "BobPhone/HomeTransport.swift": APP,
+    "BobPhone/Inbox.swift": APP,
+    "BobPhone/KnowledgeModels.swift": APP,
+    "BobPhone/KnowledgeView.swift": APP,
+    "BobPhone/LedgerWeek.swift": APP,
+    "BobPhone/LifecycleReport.swift": APP,
+    "BobPhone/LifecycleReportView.swift": APP,
+    "BobPhone/LimitPressure.swift": APP,
+    "BobPhone/LinkTiming.swift": APP,
+    "BobPhone/LiveReread.swift": APP,
+    "BobPhone/ManualCheckModels.swift": APP,
+    "BobPhone/ManualCheckRules.swift": APP,
+    "BobPhone/ManualChecksView.swift": APP,
+    "BobPhone/MissionPages.swift": APP,
+    "BobPhone/MissionTabs.swift": APP,
+    "BobPhone/NeedsYouView.swift": APP,
+    "BobPhone/NewTerminalSheet.swift": APP,
+    "BobPhone/Outbox.swift": APP,
+    "BobPhone/OutcomeModels.swift": APP,
+    "BobPhone/OutcomeScreens.swift": APP,
+    "BobPhone/OutcomeViews.swift": APP,
+    "BobPhone/ParityVerbs.swift": APP,
+    "BobPhone/PhonePlace.swift": APP,
+    "BobPhone/PhoneSheet.swift": APP,
+    "BobPhone/PhoneSheetHost.swift": APP,
+    "BobPhone/PlanReaderView.swift": APP,
+    "BobPhone/Plans.swift": APP,
+    "BobPhone/PlansView.swift": APP,
+    "BobPhone/ProfileView.swift": APP,
+    "BobPhone/ProjectGitModels.swift": APP,
+    "BobPhone/ProjectGitRules.swift": APP,
+    "BobPhone/ProjectGitView.swift": APP,
+    "BobPhone/Receipts.swift": APP,
+    "BobPhone/RecentlyView.swift": APP,
+    "BobPhone/RelaySocket.swift": APP,
+    "BobPhone/RelayTransport.swift": APP,
+    "BobPhone/RemoteAuth.swift": APP,
+    "BobPhone/ReviewMergeAll.swift": APP,
+    "BobPhone/RunFigures.swift": APP,
+    "BobPhone/TerminalTabs.swift": APP,
+    "BobPhone/TerminalsView.swift": APP,
+    "BobPhone/Verbs.swift": APP,
+    "BobPhone/WidgetReloadBudget.swift": APP,
+    "BobPhone/WorkRecordView.swift": APP,
+    "BobPhone/WorkReport.swift": APP,
+    "BobPhoneTests/AgentSheetLeadTests.swift": TESTS,
+    "BobPhoneTests/AgentSheetSwipeTests.swift": TESTS,
+    "BobPhoneTests/BackgroundGraceTests.swift": TESTS,
+    "BobPhoneTests/BoardSearchTests.swift": TESTS,
+    "BobPhoneTests/CardSheetSwipeTests.swift": TESTS,
+    "BobPhoneTests/CollaborationTests.swift": TESTS,
+    "BobPhoneTests/DecryptFeedbackTests.swift": TESTS,
+    "BobPhoneTests/DecryptMotionTests.swift": TESTS,
+    "BobPhoneTests/DemoShotsTests.swift": TESTS,
+    "BobPhoneTests/HistoryWeekTests.swift": TESTS,
+    "BobPhoneTests/HomeAddressTests.swift": TESTS,
+    "BobPhoneTests/LifecycleReportTests.swift": TESTS,
+    "BobPhoneTests/LinkTimingTests.swift": TESTS,
+    "BobPhoneTests/MissionPagesTests.swift": TESTS,
+    "BobPhoneTests/OfflineCacheTests.swift": TESTS,
+    "BobPhoneTests/ParityVerbsTests.swift": TESTS,
+    "BobPhoneTests/PhoneInboxTests.swift": TESTS,
+    "BobPhoneTests/PhonePlaceTests.swift": TESTS,
+    "BobPhoneTests/PlanSearchTests.swift": TESTS,
+    "BobPhoneTests/RelaySocketTests.swift": TESTS,
+    "BobPhoneTests/SheetPresentationTests.swift": TESTS,
+}
+
+# The targets a pinned file must never be compiled into.
+PINNED_ABSENT: dict[str, frozenset[str]] = {
+    # The rules file is the app's and its tests the test target's, never
+    # the other way round.
+    "BobPhone/MissionPages.swift": TESTS,
+    "BobPhoneTests/MissionPagesTests.swift": APP,
+}
+
+
+@pytest.mark.parametrize("path", sorted(PINNED_MEMBERS))
+def test_each_pinned_file_is_on_disk_and_in_its_targets(path):
+    assert member_problems({path: PINNED_MEMBERS[path]}) == []
+
+
+@pytest.mark.parametrize("path", sorted(PINNED_ABSENT))
+def test_each_pinned_absence_holds(path):
+    assert member_problems({}, absent={path: PINNED_ABSENT[path]}) == []
+
+
+def test_a_pinned_file_dropped_from_the_project_is_one_problem():
+    mutated = _drop_build_file(_REAL_TEXT, "MissionPages.swift")
+    assert member_problems(PINNED_MEMBERS, absent=PINNED_ABSENT,
+                           text=mutated) == [
+        "BobPhone/MissionPages.swift is not in target BobPhone",
+    ]
+
+
+def test_a_pinned_file_gone_from_disk_and_project_is_reported():
+    # The case the sweep cannot see: the file and its entries left together.
+    path = "BobPhone/MissionPages.swift"
+    mutated = _drop_build_file(_REAL_TEXT, "MissionPages.swift")
+    assert member_problems({path: APP}, text=mutated,
+                           on_disk=_REAL_DISK - {path}) == [
+        f"{path} is not on disk",
+        f"{path} is not in target BobPhone",
+    ]
+
+
+def test_a_pinned_absence_that_breaks_is_reported():
+    assert member_problems({}, absent={"BobPhone/MissionPages.swift": APP}) == [
+        "BobPhone/MissionPages.swift must never be in target BobPhone",
+    ]

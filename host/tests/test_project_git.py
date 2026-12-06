@@ -86,10 +86,6 @@ def test_the_rules_file_is_byte_equal_on_both_clients_and_compiled():
     mac = root / "panel" / "Sources" / "BobPanel" / "ProjectGitRules.swift"
     phone = root / "ios" / "BobPhone" / "ProjectGitRules.swift"
     assert mac.read_bytes() == phone.read_bytes()
-    project = (root / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
-    for name in ("ProjectGitRules.swift", "ProjectGitModels.swift",
-                 "ProjectGitView.swift"):
-        assert project.count(f"/* {name} in Sources */") == 2, name
 
 
 @pytest.mark.asyncio

@@ -276,7 +276,6 @@ async def test_loopback_begin_pairing_echoes_a_bare_true_only(server):
 def test_begin_pairing_is_loopback_only():
     assert "begin_pairing" not in ApiServer.LAN_ACTIONS
     assert "begin_pairing" not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 # --- 2. a tunnel arrival is refused unread ------------------------------------

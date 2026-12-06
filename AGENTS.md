@@ -18,7 +18,7 @@ No Bluetooth or embedded device.
 ## Setup
 
 ```bash
-cd panel && swift build -c release
+cd panel && swift build --build-tests
 cd ../host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
