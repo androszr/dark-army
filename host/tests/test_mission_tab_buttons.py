@@ -27,7 +27,8 @@ def test_plus_sits_right_of_the_spacer_in_close_style():
 def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
     code = RAIL.read_text()
     assert "private var busy: Bool { adding || closing != nil }" in code
-    assert _strip().count(".disabled(busy)") == 2
+    # +, Close, each extra tab's × and its right-click Close terminal.
+    assert _strip().count(".disabled(busy)") == 4
     add = code[code.index("private func addTab()"):code.index("private func closeTab()")]
     assert "await settle { mission.tabs.contains" in add
     assert add.index("await settle") < add.index("adding = false"), \
@@ -93,3 +94,21 @@ def test_end_and_close_confirm_with_an_inline_pair_away_from_the_arming_spot():
     assert "guard !working, endArmed else { return }" in end[:end.index("\n    }\n")]
     bars = (RAIL.parent / "RowBars.swift").read_text()
     assert "\nstruct ArmedVerbStrip<Control: View>: View {" in bars
+
+
+def test_every_extra_tab_closes_from_the_tab_itself():
+    """6 Dec 2026: Close showed only on the chosen extra tab, so with main
+    chosen nothing on screen closed a terminal. Each extra tab now carries
+    its own × and a right-click Close terminal; both arm the same inline
+    confirm through `armClose`, and main gets neither."""
+    code = RAIL.read_text()
+    strip = _strip()
+    assert strip.count("armClose(id)") == 2, "the × and the menu item"
+    assert strip.count("if !id.isEmpty {") >= 2, "main has no ×, no menu close"
+    assert "Button(MissionTabRules.closeVerb) { armClose(id) }" in strip
+    at = code.index("private func armClose(_ id: String)")
+    arm = code[at:code.index("private func closeTab()", at)]
+    assert "guard !busy, !id.isEmpty" in arm
+    assert "tabChoice.selected = id" in arm
+    assert "closeArmed = true" in arm
+    assert "missionTabClose" not in arm, "arming never closes on its own"

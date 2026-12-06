@@ -41,6 +41,7 @@ from . import access_log
 from . import agents_poll
 from . import image_preview
 from . import alerts as alerting
+from . import backups
 from . import board
 from . import buzz_ledger
 from . import board_workflow
@@ -1249,6 +1250,14 @@ SCRATCH_END_REASONS = frozenset({"ended", "stopped", "closed", "no process",
 #: "untouched for 12 hours" has no event at all.
 SCRATCH_SWEEP_SECONDS = 300
 
+#: The board's daily copy (`backups.py`, `docs/backups.md`). The first look
+#: waits ten minutes, so it never meets the store's own start-up work and a
+#: crash-looping app does not copy the board on every launch; then hourly,
+#: so a Mac asleep or off at night still gets one copy for any day Dark Army
+#: is open. `take_daily` takes at most one per local day.
+BACKUP_FIRST_DELAY_SECONDS = 600
+BACKUP_CHECK_SECONDS = 3600
+
 # Leader connect is a loop-owned watch, not a hook side-effect. Seconds,
 # not events — a failed connect backs off inside LeaderClient.
 LEADER_WATCH_SECONDS = 2.0
@@ -1960,6 +1969,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             scratch_sweep.default_roots(), owner_alive=_still_our_process)
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
+        # The board's daily copy (`_backup_keeper`), on its own one-worker
+        # executor; the event is how a quit stops a copy in progress.
+        self._backup_executor = None
+        self._backup_task: Optional[asyncio.Task] = None
+        self._backup_stop = threading.Event()
         # Live Grok sessions from ~/.grok/active_sessions.json. Same role as
         # _agent_records, without forking a CLI — the file is the roster.
         self._grok_records: dict[str, grok_roster.GrokRecord] = {}
@@ -13923,6 +13937,43 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 logger.warning("The scratch sweep failed; trying again next pass",
                                exc_info=True)
 
+    def _backup_pool(self):
+        """The board backup's own one-worker executor, made on first use: a
+        copy of seconds must never park a worker `_board_call` hops need."""
+        if self._backup_executor is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self._backup_executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="backup")
+        return self._backup_executor
+
+    def _start_backup_keeper(self) -> None:
+        """Start `_backup_keeper` on the loop, only when the board opened:
+        with no store there is nothing to copy. `run` calls it once, after
+        the board block."""
+        if self._board is not None:
+            self._backup_task = asyncio.create_task(self._backup_keeper())
+
+    async def _backup_keeper(self) -> None:
+        """After `BACKUP_FIRST_DELAY_SECONDS`, every `BACKUP_CHECK_SECONDS`:
+        today's board copy if there is none yet, then the retention prune,
+        both on the backup worker; the loop only sleeps and awaits. A failed
+        pass is a warning and the next hour tries again."""
+        loop = asyncio.get_running_loop()
+        await asyncio.sleep(BACKUP_FIRST_DELAY_SECONDS)
+        while self._running:
+            try:
+                result = await loop.run_in_executor(
+                    self._backup_pool(),
+                    functools.partial(backups.take_daily,
+                                      stop=self._backup_stop))
+                if result == backups.TAKEN:
+                    await loop.run_in_executor(self._backup_pool(),
+                                               backups.prune)
+            except Exception:
+                logger.warning("The board backup failed; trying again in an "
+                               "hour", exc_info=True)
+            await asyncio.sleep(BACKUP_CHECK_SECONDS)
+
     def _record_finished(self, sid: str, state: dict, reason: str) -> None:
         """Freeze what we know about a session that just stopped, so the panel can
         keep showing it for FINISHED_RETENTION_SECONDS.
@@ -14532,7 +14583,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
     #: The loops `run` starts, stopped in this order by `_shutdown`. A name
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
-                         "_prune_task", "_scan_task", "_scratch_task")
+                         "_prune_task", "_scan_task", "_scratch_task",
+                         "_backup_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -14566,6 +14618,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         scratch = getattr(self, "_scratch", None)
         if scratch is not None:
             scratch.stop()
+        # The backup worker checks this between SQLite steps and between
+        # compressed chunks, and abandons its partial copy.
+        backup_stop = getattr(self, "_backup_stop", None)
+        if backup_stop is not None:
+            backup_stop.set()
 
         relay_stops = []
         if self._relay_socket is not None:
@@ -14584,6 +14641,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)
             self._scratch_executor = None
+        pool = getattr(self, "_backup_executor", None)
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+            self._backup_executor = None
         # A call_later handle rather than a task: cancelling is all it needs.
         armed = self.__dict__.get("_hysteresis_timer")
         if armed is not None:
@@ -14781,6 +14842,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             logger.warning("board unavailable; cards will not be shown",
                            exc_info=True)
             self._board = None
+
+        # The board's daily copy, only after the board block: `connect` may
+        # run the coalesce VACUUM.
+        self._start_backup_keeper()
 
         # Grok leader client: constructed here, not in __init__, for the
         # same reason history is — tests construct BobDaemon constantly.
