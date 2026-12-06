@@ -931,6 +931,9 @@ async def test_an_uncommitted_file_in_the_folder_is_refused(
     assert got["merge_state"] == "blocked"
     assert got["merge_note"] == merges.DIRTY_FOLDER_REFUSAL
     assert _rev(repo) == old
+    # Stored as `blocked`; every surface reads the composed state.
+    snap = d._decorate_card_for_snapshot(d._trim_card_for_snapshot(got), {})
+    assert snap["merge_state"] == merges.SNAPSHOT_FOLDER_DIRTY
 
 
 @pytest.mark.asyncio
@@ -1443,7 +1446,7 @@ async def test_an_edited_carried_copy_refuses_and_nothing_is_touched(
     assert ok
     got = store.get(card["id"])
     assert got["merge_state"] == "blocked"
-    assert got["merge_note"] == merges.DIRTY_FOLDER_REFUSAL
+    assert got["merge_note"] == merges.CARRIED_COPY_EDITED_REFUSAL
     assert _rev(repo) == old
     assert open(os.path.join(path, NEW)).read() == "edited by the agent\n"
     assert os.path.exists(manifest)

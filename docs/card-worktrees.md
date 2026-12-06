@@ -622,8 +622,9 @@ uncommitted in it shows in the `git status` the merge reads first). The marks ar
 the folder's `HEAD` bytes (`checkout HEAD --`), new copies whose bytes still
 match the manifest are deleted, and the manifest goes; a path this `HEAD` tracks
 is never `rm --cached` (no deletion is staged). A copy whose bytes no longer
-match was edited in the folder: the press is refused (`DIRTY_FOLDER_REFUSAL`)
-before anything is touched. It then verifies no `S` entry remains. On every way
+match was edited in the folder: the press is refused
+(`CARRIED_COPY_EDITED_REFUSAL`, its own words and no Fix: `git status` cannot
+see the edit) before anything is touched. It then verifies no `S` entry remains. On every way
 back to the branch the carry is applied again by the routine Start uses
 (`_sync_pack_copies`), so the folder is as a Start would leave it; after a
 landed merge the folder is already clean and the release removes it. The Fix
@@ -746,9 +747,37 @@ is the person's own edits, made at their Fix press — the second exception to
 branch tip moved after the stop and the trunk is inside it, the stop clears
 and the card offers Review & merge / MERGE again; the merge itself stays Dark
 Army's.
+The 1 Dec 2026 model-trains report of this stop with no Fix (card
+`71e6a619`) predates `edc61aa0`, which added the offer; it is pinned with its
+exact words by `test_merge_fix_uncommitted.py`.
+
+**Fix also answers uncommitted work in the card's folder** (5 Dec 2026,
+`plans/2026-12-05-fix-button-on-unsaved-merge-stop.md`). A merge stopped by
+`DIRTY_FOLDER_REFUSAL` — the folder's `git status` is not empty before the
+merge or after the checks, the folder on the card's branch (a dirty detached
+folder reads `DETACHED_NOTE`, a failed status read `GIT_FAILED_REFUSAL`) — is
+stored as `blocked` with that note; `fix_state`
+reads it, by exact equality, as the snapshot-only `folder_dirty`
+(`SNAPSHOT_FOLDER_DIRTY`, in `FIXABLE_STATES`, never in `STATES`). The line
+adds `PRESS_FIX_FOLDER_SUFFIX` (which also says the press commits clashing
+unsaved edits on main first, when there are any); `CardMerge` offers Fix and MERGE (the word
+`UNCOMMITTED IN FOLDER`). The helper's orders (`MERGE_FIX_FOLDER_PREAMBLE`):
+in the folder, `git add` by name only the card's own work and commit it on the
+card branch; leave build output and anything not plainly the card's under
+`## Merge needs you`; never delete, stash, reset or restore, never touch the
+main checkout. At the press the main checkout is looked at too
+(`_unsaved_clash_sync`): when its unsaved edits clash with the branch, the
+same helper gets the unsaved Fix's orders after the folder's, the carried
+copies are released first, and one press covers both; with no clash the carry
+stays (a skip-worktree copy never shows in `git status`). A press on a folder
+not on the card's branch is refused (`FOLDER_OFF_BRANCH_REFUSAL`) and starts
+nothing. It settles once the
+folder reads clean or is gone (`_folder_settled_sync`). An edited carried
+copy is `CARRIED_COPY_EDITED_REFUSAL` and offers no Fix, so a Fix never
+loops.
 
 **While a Fix helper works, the card says FIXING…** (`merge_fix_running`,
-set by `_decorate_merge` while the state is `conflict` / `checks_failed` and
+set by `_decorate_merge` while the state is in `merges.FIXABLE_STATES` and
 the helper holds the folder): no Fix and no MERGE is offered, and FIX is the
 row's outlined verb otherwise (`CardActionWeight.fix`). Once the helper has
 committed and the trunk is contained in the card branch,
@@ -797,6 +826,14 @@ agents push, calls `merge_card(expected_tip=tip)` once the busy gate passes; it
 drops with a `blocked` note when the tip moved, a merge refused or 15 minutes
 passed. The snapshot adds `review_merge_offered` and `review_merge_running`;
 `review_running` stays true, so MERGE, Fix and Run review wait.
+**The press is drawn as its own rail** (6 Dec 2026): `review_merge_phase`
+(`_review_merge_phase`, absent where none) names the in-memory step —
+`waiting` (a held press), `reviewing` (the consult), `approved` (a SHIP's
+pending merge) — and `CardJourney.reviewMergeRail` (byte-pinned Mac/phone,
+`test_card_journey_parity.py`, `test_run_rails.py`) folds it with
+`merge_state` and `review_verdict` into START → REVIEW → VERDICT → MERGE →
+MERGED, beside the build's journey and the Prep and Deploy rails
+(`docs/deploy.md`, *What each client draws*).
 **A SHIP the main line overtakes goes round again by itself** (30 Nov 2026:
 cards pressed together each needed Fix, a new review and another press once
 the first landed). The flush remembers the round in `_review_merge_auto`;
@@ -812,14 +849,33 @@ the card's own `sleeping`/`finished` sessions closes them (not `by_person`) and
 waits in `_card_press_waiting`; `_flush_card_press_waiting` presses again. A
 link still `live` only because its session left inside `BOARD_SESSION_GRACE`
 (`_card_link_gone_sync`: no live own session, none in the folder, no launch)
-waits the same way with nothing to close. A transient Review & merge refusal waits there too, up to `REVIEW_MERGE_WAIT_SECONDS`.
+waits the same way with nothing to close.
+
+**One Review & merge per project at a time, in a line** (6 Dec 2026).
+Several presses — one by one or *Review & merge all*, Mac or phone — form a
+first-come line per project in `_card_press_waiting` (`why: "queued"`, its
+`since` the order, its `root` the line). Under `_dispatch_lock`,
+`_review_merge_turn_taken` holds a press while another card of the project
+has a Review & merge helper (bound or not), a SHIP waiting to merge, a merge
+under way, or an earlier press waiting; a transient `helper_guard` refusal
+and `PROJECT_MERGING_REFUSAL` queue it too. `_flush_card_press_waiting`
+presses the line in `since` order on every agents push, so the next card
+starts the push after the one before has merged, stopped or failed. **No
+time limit**: `REVIEW_MERGE_WAIT_SECONDS` bounds only a SHIP waiting for its
+terminal; a queued press leaves by starting, by its card leaving Done, by a
+lasting refusal, or by `board_unqueue` (*Take out of the line* on the Mac
+card and window and the phone's card screen). Dark Army's own next round
+after an overtaken merge joins at the front. The line rides the persisted
+`review-merge.json` (a missing `root` is counted in every line until the
+next pass fills it). Each waiting card publishes `review_merge_place`
+(1 = next) and a `merge_line` naming it, "queued, 2nd in line".
 
 **The card says so.** Decoration (`_decorate_merge`) publishes `merge_state`
 (`merging` while the task runs), `merge_line` (composed on the daemon, with
 `HELPER_AT_WORK_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
 and `review_running` where non-empty; the stored `merge_note` and `review_tip`
 never ride a snapshot. No git runs on the snapshot path. `_worktree_note`
-returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` stop.
+returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` or `folder_dirty` stop.
 
 **The Changes read** (`card_changes`, loopback `GET /api/card-changes?card=`
 and the sealed kind on both doors, `docs/sealed-reads-contract.md`) is on demand

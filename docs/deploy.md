@@ -173,6 +173,18 @@ disarms, and old refusals clear, whenever `DeployRules.signature` changes
 (a project's offer, what it would push or its run). On the phone both verbs
 are on `neverReplayed`: a lost reply is never sent again.
 
+**Each run is its own rail** (6 Dec 2026). `CardJourney.runRails` — inside
+the byte-pinned `CardJourney` rule — draws, beside a card's build journey,
+a **Prep** rail (START → INTERVIEW → PLAN → FILED, from `refine_state`,
+`bc-planner` on the trail and `plan_path`), a **Review & merge** rail
+(`docs/card-worktrees.md`) and, for a card listed here, a **Deploy** rail
+(REVIEW → FIX → SECURITY → COMMIT → PUSH from the run's state and step
+lines, FIX skipped with no findings, caption `DeployRules.runLine`). Drawn on
+the Mac's opened tile, card window and agent detail (a deploy run's own
+terminal, origin `review`, draws the Deploy rail alone) and on the phone's
+agent and card screens; nothing is derived on the daemon but
+`review_merge_phase`.
+
 ## Not here
 
 Fetching before reading (the group trusts the last fetch). Pushing one card
