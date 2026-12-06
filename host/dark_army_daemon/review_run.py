@@ -286,6 +286,9 @@ def prompt(run: dict) -> str:
     if run.get("mode") == "deploy":
         from . import deploys
         return deploys.prompt(run)
+    if run.get("mode") == "merge":
+        from . import branch_merges
+        return branch_merges.prompt(run)
     folder = f"~/.dark-army/review-runs/{run['id']}/"
     steps = list(run.get("steps") or [])
     ticked = {s["id"] for s in steps}
@@ -368,7 +371,14 @@ RECORD_DEFAULTS = {
     # A deploy run (`deploys.MODE`) skips the picks pause; `""` is a review.
     # The remote and its visibility ride the prompt and the Deploy group.
     "mode": "", "remote": "", "visibility": "",
+    # A merge run (`branch_merges.MODE`) reviews one branch with no card,
+    # fixes it and merges it into the trunk; never pushes.
+    "branch": "", "trunk": "", "worktree": "",
 }
+
+#: The modes that fix their own BLOCK and FIX findings: no picks pause, so
+#: no `review_picks` Needs you entry and no picks buzz.
+AUTO_FIX_MODES = ("deploy", "merge")
 
 
 def new_record(*, run_id: str, root: str, project: str, tool: str, scope: str,

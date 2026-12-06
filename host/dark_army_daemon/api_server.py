@@ -2531,6 +2531,9 @@ class ApiServer:
     #: The Deploy group's two presses (docs/deploy.md): each opens a review
     #: run in deploy mode, so they share the review verbs' route.
     DEPLOY_ACTIONS = ("deploy_start", "deploy_all")
+    #: The Deploy group's REVIEW & MERGE on a branch no card owns (a review
+    #: run in merge mode). Loopback only: on neither phone tuple.
+    BRANCH_MERGE_ACTIONS = ("branch_merge_start",)
     #: The review steps that rebuild or replace the installed app: refused
     #: on every door but home, because the person chose the Rebuild & restart
     #: press, not a review run ticking it.
@@ -2548,7 +2551,8 @@ class ApiServer:
         payload = request.json()
         action = payload.get("action")
         if action not in self.REVIEW_ACTIONS \
-                and action not in self.DEPLOY_ACTIONS:
+                and action not in self.DEPLOY_ACTIONS \
+                and action not in self.BRANCH_MERGE_ACTIONS:
             return None
         return str(action), payload
 
@@ -2605,6 +2609,12 @@ class ApiServer:
                 return 404, "application/json", b'{"error":"not found"}'
             ok, detail = await self._daemon.start_deploy(
                 str(payload.get("root") or ""))
+        elif action == "branch_merge_start":
+            if not hasattr(self._daemon, "start_branch_merge"):
+                return 404, "application/json", b'{"error":"not found"}'
+            ok, detail = await self._daemon.start_branch_merge(
+                str(payload.get("root") or ""),
+                str(payload.get("branch") or ""))
         elif action == "deploy_all":
             if not hasattr(self._daemon, "deploy_all"):
                 return 404, "application/json", b'{"error":"not found"}'

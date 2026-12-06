@@ -285,6 +285,13 @@ extension DaemonClient {
         await post(["action": "deploy_start", "root": root])
     }
 
+    /// REVIEW & MERGE on a branch no card owns: a review run in merge mode
+    /// that reviews the branch, fixes what it finds and merges it into the
+    /// trunk — never pushes (docs/deploy.md, *Branches not merged*).
+    func branchMergeStart(root: String, branch: String) async -> ActionResult {
+        await post(["action": "branch_merge_start", "root": root, "branch": branch])
+    }
+
     /// Deploy every project the group offers, one after another. The
     /// reply's detail says which, in words.
     /// `roots`, when given, narrows the press to the projects the rail is
