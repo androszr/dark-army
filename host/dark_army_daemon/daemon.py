@@ -11048,6 +11048,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             handle = self._review_handle_if_named(session_id)
             if handle is not None:
                 return handle
+        if row is not None and row.get("_category") in ("finished", "abandoned"):
+            # A finished row never takes a terminal by its pid. After `/clear`
+            # the old id's *Recently finished* row carries the same pid as
+            # the live successor, and naming the pane after it every frame
+            # left the live row with no terminal and no Jump. Its own
+            # terminal, if it still wears its name, was found above.
+            return None
         st = self._session_states.get(session_id)
         pid = st.get("pid") if st else None
         if not pid:
@@ -11061,13 +11068,44 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if term is None:
             return None
         if term.session_id and term.session_id != session_id:
-            return None
+            if not self._pty_name_is_stale(term, session_id, pid, row):
+                return None
+            # The name belongs to a session Dark Army no longer holds, and
+            # this live row is the terminal's own child: the `/clear`
+            # successor. Re-point it — the repair for a name a missed unbind
+            # left behind, persisted in the broker across restarts.
+            logger.info("pty %s: re-naming from forgotten session %s to %s",
+                        handle, term.session_id[:12], session_id[:12])
+            self._pty.unbind(term.session_id)
+            if term.session_id:
+                return None
         if row is not None:
             if not self._bindable_candidate(row):
                 return None
             self._pty.bind(handle, session_id)
             self._mark_hosted(session_id)
         return handle
+
+    def _pty_name_is_stale(self, term, session_id: str, pid,
+                           row: Optional[dict]) -> bool:
+        """Whether a terminal named for another session may be re-pointed at
+        `session_id`. All four must hold, so a background agent that merely
+        descends from the same child can never take the pane:
+
+        - a snapshot `row` is in hand (the row-driven leg alone ever names),
+          and `_bindable_candidate` admits it;
+        - the row's pid **is** the terminal's child, not a descendant: the
+          same process now runs a new session id, which is what `/clear` does;
+        - the name's session is no longer one Dark Army holds — forgotten,
+          ended, or never restored after a restart;
+        - the terminal is still running."""
+        if row is None or not self._bindable_candidate(row):
+            return False
+        if term.exited or not pid or term.pid != pid:
+            return False
+        holder = term.session_id
+        return bool(holder) and holder != session_id \
+            and holder not in self._session_states
 
     def _mark_hosted(self, session_id: str) -> None:
         """Remember, on the session's own state, that it runs in a terminal

@@ -93,6 +93,20 @@ pid is the identity check's, as before — a session resumed in an editor after
 its terminal went is not re-judged by a list it is no longer on. Pinned by
 `test_hosted_terminal_gone.py`.
 
+**A terminal's name follows `/clear` to the live successor.** `/clear` keeps
+the process and changes the session id; `_forget_session` unbinds the old
+name so the next enrich names the successor. Two rules in
+`BobDaemon._pty_handle_for` keep that true. First, a *finished* or
+*abandoned* row never names a terminal by its pid: the old id's Recently
+finished row has the same pid as the successor, and before this rule it
+re-took the pane every frame, which left the live row with no terminal and
+no Jump. Second, a name the broker still holds for a session Dark Army no
+longer tracks — a missed unbind, or one kept across a restart — is re-pointed
+by `_pty_name_is_stale`. That happens only when a bindable snapshot row
+whose pid **is** the terminal's own child asks for it, so a descendant or
+background agent can never take the pane. Pinned by
+`test_pty_clear_successor.py`.
+
 ## The daemon's backstop sweep
 
 For a broker too wedged to notice, `PtyHost._sweep_strays()` runs **one shot**
