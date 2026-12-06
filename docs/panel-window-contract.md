@@ -180,6 +180,47 @@ this platform Return presses the default button, never a focused one, and a
 child's Return never bubbles into its parent. Pinned by
 `test_panel_keyboard_reach.py`.
 
+**The detail remembers its tab, and ⌥⌘1 / ⌥⌘2 switch it** (6 Dec 2026,
+`plans/2026-12-06-remember-detail-tab.md`). Each session reopens on the tab
+(Summary or Terminal) and the Terminal view (chat or raw) it was last left
+on. The memory is `DetailMemory` (`DetailMemory.swift`): keyed by session
+id, held in the panel process only — never a preference, a file or a
+snapshot key — and pruned when the snapshot stops listing the session, so a
+restart or a `/clear` (a new id) lands on Summary, `DetailTab.defaultTab`,
+which keeps its byte-pinned meaning: where a session with no memory lands.
+The view is stored as the one chosen by hand, not as a flip, so a session
+left raw stays raw when `comm_chat` changes. `PanelView` keeps **two**: the
+Agents detail's and the Terminals view's, whose constant Jump puts every
+session it shows on Terminal and would otherwise rewrite the Agents memory.
+Both are held in `@State` and not observed — a tab press redraws the pane,
+not the panel — and every write assigns only on a change, so a snapshot
+that prunes nothing publishes nothing. The place is derived from the
+session id on every pass, never copied into `@State`, so no frame draws one
+row on another's tab. A Jump still wins (`AgentDetailPane.landing`).
+
+The old rule — every open lands on Details, nothing remembered, no key —
+had three reasons, and each still holds. Details is where reading starts:
+it still is for every session the person has not left on Terminal. Drawing
+`TerminalPane` *is* the stream and the Mac's claim on the pty's width: it
+still is, and selecting a session left on Terminal now attaches at once and
+quiets its banners while drawn — the consequence of the person's own
+earlier press, intended. Banners follow what is drawn: unchanged. And a
+waiting ask is on every drawing — Details draws the whole `StdoutPane`, both
+Terminal views the answer strip under `showsActions`, which says yes first
+for an open prompt (`test_detail_tabs.py::test_a_waiting_ask_is_drawn_on_every_tab`).
+
+The keys are **⌥⌘1** (Summary) and **⌥⌘2** (Terminal), `TriageKeys.detailChords`,
+matched by **key code** (18, 19) with ⌘ and ⌥ down and ⌃ and ⇧ up — a
+layout with Shifted digits still works, and `charactersIgnoringModifiers`
+keeps Shift. Not ⌘1 / ⌘2: those are the project rail's (`ProjectRail.numberShortcuts`)
+and the settings window's sections. Not ⌃ digits, which reach a pty as
+control bytes, nor ⌥ digits, which compose. ⌥⌘ together types nothing, so
+the rung sits below the switcher guard and above Escape and the caret
+guards, gated on `KeyRouter.detailTabsShown`, and works with the caret in a
+reply box; inside the terminal branch it is the fifth verdict, `.triage`.
+The tab cells' tooltips and the `?` legend are drawn from the same list.
+An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
+
 A local `NSEvent` monitor (`installKeyMonitor`, `KeyMonitor.swift` — an
 extension of `AppDelegate`, split out of `main.swift` on 20 Sep 2026 beside
 `StdinCommands.swift`), not `onKeyPress`; it asks the
@@ -232,10 +273,11 @@ Inside the branch nothing is decided: `TerminalKeys.verdict(keyCode:flags:
 characters:)` is one pure table — no AppKit event in its signature, so every
 row is a test case without a window
 (`panel/Tests/BobPanelTests/TerminalKeyTests.swift`) — and the monitor only
-performs it. Four verdicts: **`.type`** bytes handed to the view's own
+performs it. Five verdicts: **`.type`** bytes handed to the view's own
 delegate (`TerminalFocus.send`, the route every other keystroke takes),
 **`.app`** a SwiftTerm method called directly, **`.swiftTerm`** the event
-returned to AppKit, **`.nobody`** consumed and dropped.
+returned to AppKit, **`.nobody`** consumed and dropped, **`.triage`** an
+intent sent to the view (`KeyRouter.send`).
 
 | Combination | Verdict | Why |
 |---|---|---|
@@ -245,6 +287,7 @@ returned to AppKit, **`.nobody`** consumed and dropped.
 | ⌥⌫ / ⌥⌦ / ⌥← / ⌥→ | `.type` `ESC DEL` / `ESC d` / `ESC b` / `ESC f` | the four things Option gave as Meta, restored by name |
 | ⌘K | `.type` `^L` | the clear a shell performs itself, so the daemon's emulator sees it and it survives a reattach |
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
+| ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Mission Control's column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
 | ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; closing the panel hides it and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |

@@ -105,6 +105,14 @@ struct PanelView: View {
     /// chips beside Mission Control's own terminal, in place of the
     /// project tabs' sessions.
     @State private var terminalsMission = false
+    /// Where each agent's detail was left — its tab and its Terminal view —
+    /// one memory for the Agents detail and one for the Terminals view,
+    /// which puts every session it shows on Terminal and would otherwise
+    /// rewrite what the Agents detail remembers. References held, **not
+    /// observed**: a tab press redraws the pane that observes it, never this
+    /// view. Panel memory only, pruned with the snapshot (`DetailMemory`).
+    @State private var detailMemory = DetailMemory()
+    @State private var terminalsMemory = DetailMemory()
     /// Reduce Motion, read once here and handed to every `Motion` call.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// History's own lenses. They do not refetch: the report is already
@@ -769,6 +777,17 @@ struct PanelView: View {
             // gone from the snapshot entirely.
             let live = Set(liveRows.filter { $0.agent.alive != false }.map(\.agent.id))
             actions.pruneStopping(live)
+            // A session the snapshot no longer lists is forgotten by both
+            // detail memories — against the whole snapshot, never
+            // `processRows`, which is one project tab's slice. Each assigns
+            // only on a change, so a snapshot that prunes nothing publishes
+            // nothing.
+            let agents = client.snapshot.agents
+            detailMemory.prune(keeping: { agents.row(session: $0) != nil })
+            terminalsMemory.prune(keeping: { agents.row(session: $0) != nil })
+            // A row that gained or lost its hosted terminal gains or loses
+            // the tabs the two chords switch.
+            keys.detailTabsShown = shownDetail() != nil
             // And a confirmed Wrap up clears on the same evidence: `/clear` ends
             // the session id and starts a new one, so the row this was pressed
             // on stops being listed. Its own 12s backstop covers a clear that
@@ -1002,6 +1021,10 @@ struct PanelView: View {
             leaveWorktrees()
         case .closeTerminals:
             if terminalsOpen { toggleTerminals() }
+        case .showSummary:
+            if let shown = shownDetail() { shown.memory.setTab(.details, for: shown.session) }
+        case .showTerminal:
+            if let shown = shownDetail() { shown.memory.setTab(.terminal, for: shown.session) }
         case .open:
             if openHighlightedReport() { break }
             if let item = selectedItem {
@@ -1195,6 +1218,26 @@ struct PanelView: View {
         keys.reviewOpen = page == .review
         keys.worktreesOpen = page == .worktrees
         keys.terminalsOpen = terminalsOpen
+        keys.detailTabsShown = shownDetail() != nil
+    }
+
+    /// The agent detail with two tabs that is on show, and the memory it
+    /// reads: the Terminals view's session while that view shows a project's
+    /// terminals, else the Agents detail's row when Dark Army hosts its
+    /// terminal, else nil — where ⌥⌘1 / ⌥⌘2 have nothing to switch.
+    private func shownDetail() -> (session: String, memory: DetailMemory)? {
+        if terminalsOpen {
+            guard !terminalsMission, !terminalsShowGit else { return nil }
+            let entries = scopedTerminalEntries
+            let project = TerminalTabs.project(selected: terminalsProject, in: entries)
+            guard let sid = TerminalTabs.session(selected: terminalsSession,
+                                                 project: project, in: entries),
+                  let row = liveRows.first(where: { $0.agent.sessionId == sid }),
+                  row.agent.ownTerminal else { return nil }
+            return (sid, terminalsMemory)
+        }
+        guard let row = detailRow, row.agent.ownTerminal else { return nil }
+        return (row.agent.sessionId, detailMemory)
     }
 
     /// Leave History the way the Board control does: the board comes back,
@@ -1355,6 +1398,10 @@ struct PanelView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The flags follow what the view shows: its Mission Control
+                // group and its git switch draw no agent detail.
+                .onChange(of: terminalsMission) { _, _ in syncKeyFlags() }
+                .onChange(of: terminalsShowGit) { _, _ in syncKeyFlags() }
                 // A row picked in the rail while the view is up is a request
                 // for that row's terminal, when Dark Army hosts it; a row it
                 // does not host closes the view so the row's detail shows.
@@ -1492,6 +1539,7 @@ struct PanelView: View {
                     prompt: prompt(for: row.agent),
                     actions: actions,
                     client: client,
+                    memory: terminal ? terminalsMemory : detailMemory,
                     onJump: {
                         followProject(of: row.agent)
                         actions.jump(row.agent, client: client)

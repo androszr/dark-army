@@ -118,6 +118,13 @@ extension AppDelegate {
                 case .type(let bytes):
                     return TerminalFocus.send(bytes, to: terminalWindow)
                         ? nil : event
+                case .triage(let intent):
+                    // ⌥⌘1 / ⌥⌘2: the detail's tabs. Consumed even where no
+                    // tabs are on show (Mission Control's column), so the
+                    // press never reaches SwiftTerm's unhandled-selector
+                    // print; the view does nothing with it there.
+                    self.keys.send(intent)
+                    return nil
                 case .app(let action):
                     guard let view = TerminalFocus.terminal(in: terminalWindow) else {
                         return event
@@ -159,6 +166,22 @@ extension AppDelegate {
             // here, the arrows would move the row selection and the switcher
             // would look focused and do nothing.
             if self.keys.controlFocused { return event }
+            // **⌥⌘1 / ⌥⌘2 show the agent detail's Summary and Terminal
+            // tabs**, while a detail with tabs is on show. Above the
+            // modifier and caret guards on purpose: the chord types nothing,
+            // so it works with the caret in a reply box or the chat
+            // composer. Any other press falls through unchanged.
+            if self.keys.detailTabsShown {
+                let flags = event.modifierFlags
+                if let intent = TriageKeys.detailChord(keyCode: event.keyCode,
+                                                       command: flags.contains(.command),
+                                                       option: flags.contains(.option),
+                                                       control: flags.contains(.control),
+                                                       shift: flags.contains(.shift)) {
+                    self.keys.send(intent)
+                    return nil
+                }
+            }
             // Anything with a command or control modifier belongs to the system
             // or to the field editor (⌘A, ⌘V, ⌘Q), never to triage.
             let modified = event.modifierFlags

@@ -81,8 +81,12 @@ def test_the_monitor_performs_the_verdicts_and_decides_nothing():
 
 
 def test_every_verdict_is_performed(monitor):
-    for arm in ("case .type(", "case .app(", "case .nobody:", "case .swiftTerm:"):
+    for arm in ("case .type(", "case .triage(", "case .app(", "case .nobody:",
+                "case .swiftTerm:"):
         assert arm in monitor, arm
+    # The tab chord's arm sits before `.app`, outside the `.nobody` …
+    # `.swiftTerm` slice the caret-left pin reads.
+    assert monitor.index("case .triage(") < monitor.index("case .app(")
     for action in ("view.copy(", "view.paste(", "view.selectAll("):
         assert action in monitor, action
 
