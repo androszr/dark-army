@@ -283,7 +283,8 @@ re-derived in Swift. Queue reordering is the phone's alone. Every ⌗ / `card �
 the project filter, writes the `#card` query **and scrolls the card into
 view** (vertical alone; every row draws open while a search is up). **The
 scroll is AppKit on the card's own frame**: the revealed card reports its
-frame (`RevealFrameKey`) and `scrollRevealed` centres it in the
+frame straight to `revealLanded` — never a preference key, which made
+SwiftUI combine it across every tile on each layout — and `scrollRevealed` centres it in the
 `NSScrollView` `ScrollViewFinder` found, once per reveal
 (`pendingScrollCard`).
 

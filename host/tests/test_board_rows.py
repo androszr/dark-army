@@ -123,7 +123,10 @@ def test_the_tiles_wrap_between_the_two_metrics_and_measure_no_window():
     tiles = _block(code, "private func rowTiles(_ column: BoardColumn)")
     assert code.count("GeometryReader") == 1
     assert "GeometryReader" in tiles
-    assert "RevealFrameKey" in tiles
+    assert "revealLanded(card.id" in tiles
+    # Never a preference on every tile: SwiftUI combined it board-wide on
+    # each layout, the largest cost of folding a row (6 Dec 2026).
+    assert "PreferenceKey" not in code
 
 
 def test_a_folded_heading_still_takes_a_drop_and_the_rules_are_untouched():

@@ -284,7 +284,7 @@ def test_show_card_asks_the_board_to_reveal_and_writes_no_query_itself():
     # The scroll is AppKit on the revealed card's own reported frame:
     # `ScrollViewProxy.scrollTo` left a card off the pane's edge while
     # reporting success. The reveal arms the scroll and the frame the
-    # revealed card reports (`RevealFrameKey`) fires it once, clamped to the
+    # revealed card reports (`revealLanded`) fires it once, clamped to the
     # document, with no guessed delay.
     assert "pendingScrollCard = id" in reveal
     assert "scrollTo(" not in _code(board_view)
@@ -293,7 +293,8 @@ def test_show_card_asks_the_board_to_reveal_and_writes_no_query_itself():
     assert "clip.animator().setBoundsOrigin(target)" in scroll
     flat = " ".join(scroll.split())
     assert "max(0, doc.height - viewport.height)" in flat
-    assert ".onPreferenceChange(RevealFrameKey.self)" in board_view
+    assert "private func revealLanded(_ id: String, _ frame: CGRect)" in board_view
+    assert "onPreferenceChange" not in board_view
     assert "if state.revealedCard == card.id" in board_view
     state = _read(PANEL / "BoardState.swift")
     assert "func requestReveal(_ cardId: String)" in state

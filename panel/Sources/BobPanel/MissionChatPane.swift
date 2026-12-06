@@ -348,6 +348,7 @@ struct CommTypingText: View {
         if settled {
             MarkdownText(source: text, base: 13).equatable()
                 .textSelection(.enabled)
+                .measuredOnce(text)
         } else {
             TimelineView(.periodic(from: arrived, by: Self.step)) { context in
                 MarkdownText(source: Self.revealedPrefix(
@@ -724,6 +725,7 @@ struct MissionChatPane: View {
                     } else {
                         MarkdownText(source: bubble.text, base: 13).equatable()
                             .textSelection(.enabled)
+                            .measuredOnce(bubble.text)
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -997,6 +999,60 @@ private struct CommNewPill: View {
 /// the reader scrolls (6 Dec 2026). The macOS 14 branch still carries that
 /// risk; at most `shownAtFirst` bubbles plus each *Show earlier* page are
 /// drawn, so eager layout stays cheap on 15.
+/// A settled message's size, measured once per proposal (6 Dec 2026). The
+/// chat's stack is eager on macOS 15, so any re-layout anywhere in it — a new
+/// message, the working row, a scroll — asked every drawn bubble for its
+/// size again, and a long answer is a `Text` per paragraph, bullet and table
+/// cell: hundreds of text measurements a pass. A finished message's size is a
+/// pure function of its words and the width offered, so it is remembered by
+/// both. `key` must change whenever the content does; a message still
+/// revealing itself is never wrapped.
+struct CommMeasuredOnce: Layout {
+    let key: String
+
+    struct Proposal: Hashable {
+        var width: CGFloat?
+        var height: CGFloat?
+    }
+
+    struct Cache {
+        var key: String
+        var sizes: [Proposal: CGSize] = [:]
+    }
+
+    /// Enough for the widths SwiftUI probes in a pass plus a resize.
+    static let held = 8
+
+    func makeCache(subviews: Subviews) -> Cache { Cache(key: key) }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        if cache.key != key { cache = Cache(key: key) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let at = Proposal(width: proposal.width, height: proposal.height)
+        if let held = cache.sizes[at] { return held }
+        let size = child.sizeThatFits(proposal)
+        if cache.sizes.count >= Self.held { cache.sizes.removeAll(keepingCapacity: true) }
+        cache.sizes[at] = size
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout Cache) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
+extension View {
+    /// `CommMeasuredOnce` around this view, for content fixed by `key`.
+    func measuredOnce(_ key: String) -> some View {
+        CommMeasuredOnce(key: key) { self }
+    }
+}
+
 private struct CommChatStack<Content: View>: View {
     @ViewBuilder let content: Content
 
