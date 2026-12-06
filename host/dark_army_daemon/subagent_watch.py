@@ -109,8 +109,11 @@ END_MARKER = re.compile(rb'"stop_reason"\s*:\s*"end_turn"')
 INTERRUPT_MARKER = re.compile(rb'"\[Request interrupted')
 
 # How much of the tail to read. Generous, because one assistant record is not
-# small — a thinking block carries a signature of several kilobytes. Once per
-# Stop, per pending child.
+# small — a thinking block carries a signature of several kilobytes. Read by
+# two callers at two rates: the park rung (`running_ids`) reads it fresh once
+# per card decision, per pending child; the enrich pass
+# (`BackgroundSpawns.running`) looks on every push, but reads it again only
+# when the child's file changed since its last look (`_tail_unless_same`).
 TAIL_BYTES = 256 * 1024
 
 
@@ -142,6 +145,27 @@ def transcript_for(transcript_path: str, agent_id: str) -> Optional[Path]:
     return parent / f"agent-{agent_id}.jsonl"
 
 
+def _read_tail(fd: int, st: os.stat_result) -> Optional[bytes]:
+    """The last non-blank line within `TAIL_BYTES` of the open regular file
+    `fd`, or None. Shared by `_tail` and `_tail_unless_same` so the two
+    readings cannot drift; raises what `os.lseek` / `os.read` raise."""
+    if st.st_size > TAIL_BYTES:
+        os.lseek(fd, -TAIL_BYTES, os.SEEK_END)
+    chunks = []
+    remaining = TAIL_BYTES
+    while remaining > 0:
+        block = os.read(fd, remaining)
+        if not block:
+            break
+        chunks.append(block)
+        remaining -= len(block)
+    tail = b"".join(chunks)
+    lines = [line for line in tail.split(b"\n") if line.strip()]
+    if not lines:
+        return None
+    return lines[-1]
+
+
 def _tail(path: Path) -> Optional[tuple]:
     """`(st, last non-blank line)` for a regular file, or None.
 
@@ -158,17 +182,7 @@ def _tail(path: Path) -> Optional[tuple]:
         st = os.fstat(fd)
         if not stat_mod.S_ISREG(st.st_mode):
             return None
-        if st.st_size > TAIL_BYTES:
-            os.lseek(fd, -TAIL_BYTES, os.SEEK_END)
-        chunks = []
-        remaining = TAIL_BYTES
-        while remaining > 0:
-            block = os.read(fd, remaining)
-            if not block:
-                break
-            chunks.append(block)
-            remaining -= len(block)
-        tail = b"".join(chunks)
+        last = _read_tail(fd, st)
     except (OSError, ValueError):
         return None
     finally:
@@ -177,10 +191,44 @@ def _tail(path: Path) -> Optional[tuple]:
                 os.close(fd)
             except OSError:
                 pass
-    lines = [line for line in tail.split(b"\n") if line.strip()]
-    if not lines:
+    if last is None:
         return None
-    return st, lines[-1]
+    return st, last
+
+
+def _tail_unless_same(path: Path, prior: Optional[tuple]) -> Optional[tuple]:
+    """`(st, last non-blank line or None, key)` for a regular file, or None.
+
+    `_tail` for a caller that looks often: `prior` is the `(key, last)` this
+    function handed back on the previous look, and when the file's identity,
+    size and mtime still equal `key` the remembered `last` is returned with
+    the **fresh** `st` and nothing is read. The memo is consulted only after
+    the same `O_NONBLOCK` open and the same regular-file test on the
+    **descriptor** as `_tail`, so a FIFO or device swapped in at the name is
+    refused on every look, never waved through on a remembered answer.
+
+    `last` may be None (a file with no non-blank line yet); the caller treats
+    that as `_tail`'s None for display while still remembering the key. The
+    park rung keeps `_tail`: its reading must be fresh at every Stop.
+    """
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        st = os.fstat(fd)
+        if not stat_mod.S_ISREG(st.st_mode):
+            return None
+        key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        if prior is not None and prior[0] == key:
+            return st, prior[1], key
+        return st, _read_tail(fd, st), key
+    except (OSError, ValueError):
+        return None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def still_running(path: Optional[Path], since: Optional[float] = None,
@@ -288,6 +336,23 @@ SPAWN_WINDOW_BYTES = 4 * 1024 * 1024
 SPAWN_MAX_SECONDS = 6 * 60 * 60
 # Bound on how many unanswered launches one session keeps.
 MAX_PENDING_SPAWNS = 64
+# A notification is not always the child's return. When a helper ends its own
+# turn with background shells of its own still out (a long `pytest`), the
+# harness sends an *interim* `<task-notification>` — `completed`, with a note
+# that it is waiting on that work and that the same task-id notifies again
+# when it resumes (Claude Code 2.1.337, 6 Dec 2026). Its transcript ends on
+# `end_turn` and goes quiet for as long as the shells run. Read as an ending,
+# it dropped both of a card run's re-verify helpers off the chat while they
+# waited on their tests. Such a child is *parked*: kept until a notification
+# without this note arrives, whatever its transcript's last record says.
+NOTIFICATION_OPEN = b"<task-notification>"
+PARKED_NOTE = re.compile(
+    rb"stopped with background work of its own still running"
+    rb"|is waiting on its own background work")
+# A parked child's transcript is silent while its shells run, so the
+# fifteen-minute staleness test cannot apply; this longer one still lets a
+# child that died parked go.
+PARKED_STALE_SECONDS = 2 * 60 * 60
 
 
 def _async_launch_id(line: bytes) -> Optional[str]:
@@ -310,16 +375,54 @@ def _async_launch_id(line: bytes) -> Optional[str]:
     return None
 
 
+def _settle(line: bytes, pending: "dict[str, float]", parked: set) -> None:
+    """Apply every `<task-notification>` on this record, in order.
+
+    A notification carrying `PARKED_NOTE` parks a child still pending; any
+    other one is its return and forgets it. A parked note never brings back
+    a child already returned: a later record (an API request blob) quotes
+    the whole conversation, the interim note before the final one.
+    """
+    blocks = line.split(NOTIFICATION_OPEN)
+    if len(blocks) == 1:
+        # No notification envelope: every id named is a return, as before.
+        for m in NOTIFIED_ID.finditer(line):
+            aid = m.group(1).decode("ascii", "replace")
+            pending.pop(aid, None)
+            parked.discard(aid)
+        return
+    for block in blocks[1:]:
+        m = NOTIFIED_ID.search(block)
+        if m is None:
+            continue
+        aid = m.group(1).decode("ascii", "replace")
+        if aid not in pending:
+            continue
+        if PARKED_NOTE.search(block) is not None:
+            parked.add(aid)
+        else:
+            pending.pop(aid, None)
+            parked.discard(aid)
+
+
 class BackgroundSpawns:
     """Per-transcript reader of a parent's unanswered async spawns.
 
-    `{transcript path: [offset read to, {agent_id: first seen}]}`. One
+    `{transcript path: [offset read to, {agent_id: first seen},
+    {agent_ids parked on their own background work}]}`. One
     instance lives on the daemon and is touched only by the enrich pass,
-    which runs one at a time.
+    which runs one at a time, so neither memo needs a lock.
+
+    `_tails` is `{transcript path: {agent_id: (key, last line)}}`, each
+    pending child's last reading, so a child whose file has not changed since
+    the previous push is not read again (`_tail_unless_same`). It holds only
+    the children `running` saw on its latest look and is dropped with the
+    transcript by `keep_only`.
     """
 
     def __init__(self) -> None:
         self._seen: "dict[str, list]" = {}
+        self._tails: "dict[str, dict[str, tuple]]" = {}
 
     def _advance(self, transcript_path: str, now: float) -> "dict[str, float]":
         fd = None
@@ -331,9 +434,9 @@ class BackgroundSpawns:
                 return {}
             got = self._seen.get(transcript_path)
             if got is None or st.st_size < got[0]:
-                got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}]
+                got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}, set()]
                 self._seen[transcript_path] = got
-            offset, pending = got
+            offset, pending, parked = got
             if st.st_size > offset:
                 os.lseek(fd, offset, os.SEEK_SET)
                 want = min(st.st_size - offset, SPAWN_WINDOW_BYTES)
@@ -356,8 +459,7 @@ class BackgroundSpawns:
                                         or len(pending) < MAX_PENDING_SPAWNS):
                                 pending.setdefault(aid, now)
                         if b"task-id>" in line:
-                            for m in NOTIFIED_ID.finditer(line):
-                                pending.pop(m.group(1).decode("ascii", "replace"), None)
+                            _settle(line, pending, parked)
                     got[0] = offset + cut + 1
                 elif len(data) == SPAWN_WINDOW_BYTES:
                     # One record longer than the whole window (a pasted
@@ -369,6 +471,7 @@ class BackgroundSpawns:
             for aid, at in list(pending.items()):
                 if now - at > SPAWN_MAX_SECONDS:
                     pending.pop(aid, None)
+                    parked.discard(aid)
             return pending
         except (OSError, ValueError):
             return {}
@@ -387,17 +490,41 @@ class BackgroundSpawns:
             return []
         now = time.time() if now is None else now
         out: "list[str]" = []
-        for aid in self._advance(transcript_path, now):
-            got = _tail(transcript_for(transcript_path, aid) or Path("/nonexistent"))
+        memo = self._tails.get(transcript_path) or {}
+        fresh: "dict[str, tuple]" = {}
+        pending = self._advance(transcript_path, now)
+        seen = self._seen.get(transcript_path)
+        parked = seen[2] if seen else set()
+        for aid in pending:
+            got = _tail_unless_same(
+                transcript_for(transcript_path, aid) or Path("/nonexistent"),
+                memo.get(aid))
             if got is None:
+                # Refused or unreadable: no memo, so a regular file later put
+                # at that name is read whole.
                 continue
-            st, last = got
+            st, last, key = got
+            fresh[aid] = (key, last)
+            if last is None:
+                continue
+            # Judged on the fresh `st` every pass, never the memo's: a child
+            # that stopped writing must still age out.
+            if aid in parked:
+                # Its turn ended on `end_turn` while its own shells run on;
+                # only silence far past any test run lets it go.
+                if now - st.st_mtime <= PARKED_STALE_SECONDS:
+                    out.append(aid)
+                continue
             if now - st.st_mtime > STALE_SECONDS:
                 continue
             if (END_MARKER.search(last) is not None
                     or INTERRUPT_MARKER.search(last) is not None):
                 continue
             out.append(aid)
+        if fresh:
+            self._tails[transcript_path] = fresh
+        else:
+            self._tails.pop(transcript_path, None)
         return out
 
     def keep_only(self, transcript_paths: Iterable[str]) -> None:
@@ -406,3 +533,6 @@ class BackgroundSpawns:
         for path in list(self._seen):
             if path not in keep:
                 del self._seen[path]
+        for path in list(self._tails):
+            if path not in keep:
+                del self._tails[path]
