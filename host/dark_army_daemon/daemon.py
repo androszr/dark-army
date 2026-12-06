@@ -2212,6 +2212,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._inbox_acks.load()
         # (session_id, opening request) the shop has just decided to name.
         self._title_queue: list[tuple[str, str]] = []
+        #: Sessions whose title is asked for in `mission.TITLE_WORDS` words
+        #: rather than six (Mission Control's rows). Drained by `_make_title`.
+        self._short_title_sids: set[str] = set()
         self._title_task = None
         # How important a new card is (card_priority.py). The filer's sibling
         # in every respect — one attempt per card ever, a queue filled on the
@@ -9575,18 +9578,17 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         for stub, transcript, stats in parsed:
             sid = stub["session_id"]
             reg = registry.get(sid)
-            # Mission Control is always called Mission Control. It is one
-            # standing chat, so a title drawn from its latest question (or
-            # from the first message after a `/clear`) would rename it every
-            # few turns and hide it among the fleet. The origin stamp — live
-            # state first, then the tombstone's copy — is the same test the
-            # origin line below uses, and it also spares the title helper a
-            # call it would only have thrown away.
+            # Mission Control names itself by what it is on: `[MC]: ` and
+            # at most five words, drawn from the first thing a person asked
+            # since spawn or the last `/clear`, and `Mission Control - Ready`
+            # until then (`mission.row_name`). The origin stamp — live state
+            # first, then the tombstone's copy — is the same test the origin
+            # line below uses.
             origin_raw = _origin_raw(
                 (self._session_states.get(sid) or {}).get("origin")
                 or stub.get("origin") or "", stub, own_root)
             if origin.parse(origin_raw).get("by") == "mission":
-                name = mission.NAME
+                name = self._mission_row_name(sid, stub, transcript)
             else:
                 name = self._session_name(sid, stub, transcript, reg)
             entry = {k: v for k, v in stub.items()
@@ -10394,6 +10396,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                     self._compact_queue.append((sid, pid, provider))
         policy.forget(live)
 
+    def _mission_row_name(self, sid: str, stub: dict, transcript) -> str:
+        """Mission Control's row name (`mission.row_name`). The request is the
+        first turn a person typed — the spawn's `OPENING_PROMPT` is skipped —
+        and it is queued for a five-word title once, like any session's."""
+        request = ""
+        if transcript:
+            try:
+                request = first_user_prompt(
+                    transcript, skip_prefixes=(mission.OPENING_PROMPT,))
+            except Exception:                       # a transcript we cannot read
+                request = ""
+        if request:
+            self._short_title_sids.add(sid)
+            self._consider_title(sid, transcript, stub, request=request)
+        return mission.row_name(request, self._titles_shop.title_for(sid))
+
     def _consider_title(self, sid: str, transcript: str, stub: dict,
                         request: str = "") -> None:
         """Queue a session for naming, at most once, from the snapshot thread.
@@ -10451,6 +10469,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         A daemon that cannot find the CLI would otherwise fork one per session
         per snapshot, forever, to be told the same thing.
         """
+        words = mission.TITLE_WORDS if sid in self._short_title_sids else 0
+        self._short_title_sids.discard(sid)
         claude_bin = agents_poll.find_claude_binary()
         if not claude_bin:
             self._titles_shop.note_failed(sid)

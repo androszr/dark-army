@@ -1258,17 +1258,69 @@ def _row_named(d, sid):
     raise AssertionError(f"no row for {sid}")
 
 
-def test_a_mission_row_is_always_called_mission_control():
-    """Neither a generated title nor the first message after a `/clear`
-    renames it; a session without the stamp keeps its own name."""
+def test_a_mission_row_with_nothing_asked_reads_ready():
+    """Neither the CLI's `--name` (the statusline's session name) nor an
+    empty chat names it: before anybody asks anything — at spawn and after
+    a `/clear` — it reads `Mission Control - Ready`. A session without the
+    stamp keeps its own name."""
     d = BobDaemon()
     d._session_states["s-m"] = {"state": "idle", "last_event": 1e12, "pid": 1,
                                 "origin": origin.stamp("mission")}
     d._session_states["s-x"] = {"state": "idle", "last_event": 1e12, "pid": 2}
-    d._session_metrics["s-m"] = {"session_name": "Phone helper tab strip UI"}
+    d._session_metrics["s-m"] = {"session_name": "Mission Control"}
     d._session_metrics["s-x"] = {"session_name": "Phone helper tab strip UI"}
-    assert _row_named(d, "s-m")["name"] == "Mission Control"
+    assert _row_named(d, "s-m")["name"] == "Mission Control - Ready"
     assert _row_named(d, "s-x")["name"] == "Phone helper tab strip UI"
+
+
+def _mc_transcript(tmp_path, *prompts):
+    path = tmp_path / "mc.jsonl"
+    path.write_text("".join(
+        json.dumps({"type": "user", "message": {"content": p}}) + "\n"
+        for p in prompts))
+    return str(path)
+
+
+def test_row_name_rules():
+    assert mission.row_name("") == "Mission Control - Ready"
+    assert mission.row_name("   ") == "Mission Control - Ready"
+    assert mission.row_name("what is everyone working on right now please",
+                            "") == "[MC]: what is everyone working on"
+    assert mission.row_name("anything", "Fleet status overview") \
+        == "[MC]: Fleet status overview"
+    # A generated title that ignored the limit is clipped, not trusted.
+    assert mission.row_name("x", "One two three four five six seven") \
+        == "[MC]: One two three four five"
+
+
+def test_the_opening_prompt_alone_reads_ready(tmp_path):
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    t = _mc_transcript(tmp_path, mission.OPENING_PROMPT)
+    assert d._mission_row_name("s-m", {"_category": "running"}, t) \
+        == "Mission Control - Ready"
+    assert d._title_queue == []
+
+
+def test_the_first_question_names_it_in_five_words(tmp_path):
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    t = _mc_transcript(tmp_path, mission.OPENING_PROMPT,
+                       "find the card about the phone widget timeline")
+    name = d._mission_row_name("s-m", {"_category": "running"}, t)
+    assert name == "[MC]: find the card about the"
+    # Queued once for a title, asked for in five words.
+    assert d._title_queue == [("s-m", "find the card about the phone "
+                                      "widget timeline")]
+    assert "s-m" in d._short_title_sids
+    d._titles_shop.note("s-m", "Phone widget card lookup")
+    assert d._mission_row_name("s-m", {"_category": "running"}, t) \
+        == "[MC]: Phone widget card lookup"
+
+
+def test_a_five_word_title_is_asked_for():
+    from dark_army_daemon import session_title
+    args = session_title.argv("claude", "hi", mission.TITLE_WORDS)
+    assert "at most 5 words" in args[args.index("-p") + 1]
+    assert "at most six words" in session_title.argv("claude", "hi")[2]
 
 
 # --- a /clear after an eviction ---------------------------------------------
