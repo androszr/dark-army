@@ -29,7 +29,7 @@ minutes; Dark Army answers each one where you already look.
   working, a red count for the ones waiting on you, the cards still to do, and
   how full each assistant's usage window is.
 
-  <img src="docs/images/menubar-strip.png" alt="The menu-bar strip: three agents working, one waiting on you in red, five cards to do, and three usage meters." width="350">
+  <img src="docs/images/menubar-strip.png" alt="The menu-bar strip: three agents working, one waiting on you in red, five cards to do, and three usage meters." width="217">
 
 - **Who is stuck waiting on me?** The window's **Inbox** lists everything
   waiting on a person, and nothing else: a question, a permission prompt, a
@@ -116,7 +116,12 @@ start, and whether it's done.
    banner and on your phone. Answer from any of them.
 5. The agent ends with a `## Work done` report. The card reaches **Done**
    when the agent closes it, when you drag it there, or when you press
-   *Close terminal* on the finished session.
+   *Close terminal* on the finished session. Closing a run that built
+   nothing (no commit, no edits) sends the card back to **Backlog** instead.
+
+A plan can name the cards it depends on. START holds a card whose
+prerequisites are not built yet, and refuses one whose prerequisite names
+no card or branch at all, rather than building on missing work.
 
 Nothing starts without a press. *Agents per project* (Settings → **Board**,
 1 by default, up to 4) sets how many agents may work in one project at once; a
@@ -135,9 +140,14 @@ frees.
   attempts, plus a one-line reading of how the run is going (typical, large or
   worrying), on the board and in the card's window. A cost Dark Army cannot
   measure says "cost unknown" rather than $0.
-- **History** (the window's fourth tab) is the ledger of what finished runs
-  cost, per project and per assistant.
-- **The phone's Usage tab** carries the same meters.
+- **History** (a chip on the window's top bar) is the ledger of what
+  finished runs cost: a filter bar (range, project, person, assistants),
+  four tiles that switch the chart, a daily chart with its scale and
+  average, the chosen day pinned beside it, the costliest cards, and
+  breakdowns by project, model and helper. The phone has a compact copy
+  under its Menu.
+- **The phone's top bar** carries a usage ring (Claude's five-hour window, or
+  the seven-day one when that is nearly full); a tap opens the same meters.
 - Session titles, card priorities and **Prepare** use small helper calls on
   your own Claude account (Haiku). A card set to Codex or Grok prepares on that
   assistant's own cheap model instead.
@@ -149,7 +159,16 @@ frees.
 Pair once: Settings → **Devices** → *Pair a device…*, and scan the QR code with
 the phone. The app asks for Face ID on every open and has five tabs: Needs you,
 Fleet, Board, Comm and a Menu. A home-screen widget and a Lock Screen card show
-the agent at the top of Needs you. At home it talks to the Mac over your Wi-Fi
+the agent at the top of Needs you.
+
+Most answers never need the app open: a question's buzz carries its options
+and a reply box, and a permission prompt can be allowed or denied from the
+Lock Screen card, the Dynamic Island or the widget (each asks you to unlock
+first). Control Center gets a Needs you count and a New card button, and
+*Quick decisions* on Needs you walks finished and planned cards one at a
+time. Comm on the phone can send Mission Control a photo or a screenshot.
+
+At home it talks to the Mac over your Wi-Fi
 (*Phone access*). Away from home it goes through a relay you deploy yourself
 (*Away access*; the mailbox in `relay/`, plus the optional live line in
 `relay-ws/` behind *Socket link*). Every frame is sealed with a key only your
@@ -169,8 +188,21 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
 - **Where cards run.** Settings → **Board** → *Where Start opens its terminal*
   picks Dark Army's own terminal (hosted, shown in the window) or a Terminal.app
   window.
-- **Mission Control.** The **Comm** tab is a standing chief-of-staff session
-  you can ask about the whole board.
+- **Mission Control.** **Comm** (a group in the window's Terminals view, and
+  a tab on the phone) is a standing chief-of-staff session, wearing Captcha's
+  face, that you can ask about the whole board or tell to file a card, start
+  one or set up a new project folder. Four shortcuts sit above the field:
+  *Clear*, *Stop*, *Needs me* and *Continue*.
+- **Goals and autopilot.** `/goal` asks what done means, the deadline and a
+  budget, and files a goal card. Its START turns on a pilot that plans and
+  files the next few cards, which Dark Army starts one at a time inside that
+  deadline and budget. Every finished card still waits for your merge, and
+  autopilot never pushes or answers a permission prompt.
+- **Terminals as a chat.** Every hosted terminal, Mission Control's included,
+  reads as a conversation: your words on the right, the agent's under its
+  name, tool calls folded into one line, and questions and permission prompts
+  answered in place. Settings → **General** → *Hosted terminal* → *Terminals
+  as a chat* switches back to the raw screen on the Mac.
 - **Auto-compact.** Settings → **Sessions** → *Compact full sessions* types
   `/compact` into a session that has filled its context.
 - **Per-assistant models.** Settings → **Models**.
@@ -185,8 +217,8 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   through them is sealed.
 - Only folders you enrol are watched.
 - Agents start only from your own press: START, a drag, a card you ticked to
-  start when planned, or Mission Control; *Dark Army may start sessions*
-  removes that entirely.
+  start when planned, a goal you started, or Mission Control; *Dark Army
+  may start sessions* removes that entirely.
 - A phone buzz shows the agent's question and the card's title on your Lock
   Screen and travels through Apple's push service in plaintext.
 - The reply channel is the sharp edge, and it is off unless you turn it on.
