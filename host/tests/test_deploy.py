@@ -374,6 +374,17 @@ async def test_a_finished_run_with_its_terminal_open_is_not_offered(
     entry = daemon.deploy_snapshot()["projects"][0]
     assert not entry["offered"]
     assert entry["reason"] == deploys.TERMINAL_OPEN_REFUSAL
+    # The refusal is never a dead end: the row names the run to End.
+    assert entry["held_run"] == run_id
+    # Once that terminal is gone, the next pass offers DEPLOY again and
+    # names no held run.
+    monkeypatch.setattr(daemon, "_review_terminal_open", lambda rec: False)
+    daemon._deploy_note_terminals()
+    daemon._deploy_forget()
+    daemon._reconcile_deploy()
+    entry = daemon.deploy_snapshot()["projects"][0]
+    assert entry["held_run"] == ""
+    assert entry["reason"] != deploys.TERMINAL_OPEN_REFUSAL
 
 
 @pytest.mark.asyncio

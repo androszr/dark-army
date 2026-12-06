@@ -65,7 +65,7 @@ NO_UPSTREAM_REFUSAL = ("{branch} tracks no remote branch — choose the remote "
 UNSAFE_NAME_REFUSAL = ("the remote or branch name is not one Dark Army will "
                        "put in a git command")
 TERMINAL_OPEN_REFUSAL = ("the last deploy or review of this project still "
-                         "has its terminal open — End it, then deploy again")
+                         "has its terminal open — End that run to start again")
 NO_PUSH_STEP_REFUSAL = ("this project's review steps leave the push out, so "
                         "Dark Army will not push it")
 

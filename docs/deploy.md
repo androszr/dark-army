@@ -172,6 +172,13 @@ DEPLOY is then not offered and says nothing (`reason` empty). `merge_offered`
 needs rows and the main checkout on the trunk (`NOT_ON_TRUNK_REFUSAL`); a live
 deploy or merge run turns both offers off (`BUSY_REFUSAL`), a finished one
 with its terminal open turns REVIEW & MERGE off as it does DEPLOY.
+That refusal (`TERMINAL_OPEN_REFUSAL`) is never a dead end: the entry's
+`held_run` names the run holding the terminal (`""` otherwise), and the Mac
+group draws **End that run** beside the refusal — armed, then confirmed — which
+sends `review_end {run_id}`. `end_review` re-checks the terminal's name before
+closing it; once it is ended, the next pass offers DEPLOY and REVIEW & MERGE
+again, so a run stopped halfway (a `/clear`, a skipped step) is restarted with
+the same press that started it.
 
 **REVIEW & MERGE** (armed, then confirmed: "Review, fix and merge?") sends
 `branch_merge_start {root, branch}`. `start_branch_merge` takes a fresh

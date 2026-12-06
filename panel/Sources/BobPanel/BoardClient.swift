@@ -292,6 +292,13 @@ extension DaemonClient {
         await post(["action": "branch_merge_start", "root": root, "branch": branch])
     }
 
+    /// End a finished review run whose terminal is still open — the Deploy
+    /// group's "End that run". The daemon re-checks the terminal's name
+    /// before it closes anything (docs/deploy.md).
+    func reviewEnd(runId: String) async -> ActionResult {
+        await post(["action": "review_end", "run_id": runId])
+    }
+
     /// Deploy every project the group offers, one after another. The
     /// reply's detail says which, in words.
     /// `roots`, when given, narrows the press to the projects the rail is
