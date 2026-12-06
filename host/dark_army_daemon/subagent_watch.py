@@ -288,6 +288,23 @@ SPAWN_WINDOW_BYTES = 4 * 1024 * 1024
 SPAWN_MAX_SECONDS = 6 * 60 * 60
 # Bound on how many unanswered launches one session keeps.
 MAX_PENDING_SPAWNS = 64
+# A notification is not always the child's return. When a helper ends its own
+# turn with background shells of its own still out (a long `pytest`), the
+# harness sends an *interim* `<task-notification>` — `completed`, with a note
+# that it is waiting on that work and that the same task-id notifies again
+# when it resumes (Claude Code 2.1.337, 6 Dec 2026). Its transcript ends on
+# `end_turn` and goes quiet for as long as the shells run. Read as an ending,
+# it dropped both of a card run's re-verify helpers off the chat while they
+# waited on their tests. Such a child is *parked*: kept until a notification
+# without this note arrives, whatever its transcript's last record says.
+NOTIFICATION_OPEN = b"<task-notification>"
+PARKED_NOTE = re.compile(
+    rb"stopped with background work of its own still running"
+    rb"|is waiting on its own background work")
+# A parked child's transcript is silent while its shells run, so the
+# fifteen-minute staleness test cannot apply; this longer one still lets a
+# child that died parked go.
+PARKED_STALE_SECONDS = 2 * 60 * 60
 
 
 def _async_launch_id(line: bytes) -> Optional[str]:
@@ -310,10 +327,41 @@ def _async_launch_id(line: bytes) -> Optional[str]:
     return None
 
 
+def _settle(line: bytes, pending: "dict[str, float]", parked: set) -> None:
+    """Apply every `<task-notification>` on this record, in order.
+
+    A notification carrying `PARKED_NOTE` parks a child still pending; any
+    other one is its return and forgets it. A parked note never brings back
+    a child already returned: a later record (an API request blob) quotes
+    the whole conversation, the interim note before the final one.
+    """
+    blocks = line.split(NOTIFICATION_OPEN)
+    if len(blocks) == 1:
+        # No notification envelope: every id named is a return, as before.
+        for m in NOTIFIED_ID.finditer(line):
+            aid = m.group(1).decode("ascii", "replace")
+            pending.pop(aid, None)
+            parked.discard(aid)
+        return
+    for block in blocks[1:]:
+        m = NOTIFIED_ID.search(block)
+        if m is None:
+            continue
+        aid = m.group(1).decode("ascii", "replace")
+        if aid not in pending:
+            continue
+        if PARKED_NOTE.search(block) is not None:
+            parked.add(aid)
+        else:
+            pending.pop(aid, None)
+            parked.discard(aid)
+
+
 class BackgroundSpawns:
     """Per-transcript reader of a parent's unanswered async spawns.
 
-    `{transcript path: [offset read to, {agent_id: first seen}]}`. One
+    `{transcript path: [offset read to, {agent_id: first seen},
+    {agent_ids parked on their own background work}]}`. One
     instance lives on the daemon and is touched only by the enrich pass,
     which runs one at a time.
     """
@@ -331,9 +379,9 @@ class BackgroundSpawns:
                 return {}
             got = self._seen.get(transcript_path)
             if got is None or st.st_size < got[0]:
-                got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}]
+                got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}, set()]
                 self._seen[transcript_path] = got
-            offset, pending = got
+            offset, pending, parked = got
             if st.st_size > offset:
                 os.lseek(fd, offset, os.SEEK_SET)
                 want = min(st.st_size - offset, SPAWN_WINDOW_BYTES)
@@ -356,8 +404,7 @@ class BackgroundSpawns:
                                         or len(pending) < MAX_PENDING_SPAWNS):
                                 pending.setdefault(aid, now)
                         if b"task-id>" in line:
-                            for m in NOTIFIED_ID.finditer(line):
-                                pending.pop(m.group(1).decode("ascii", "replace"), None)
+                            _settle(line, pending, parked)
                     got[0] = offset + cut + 1
                 elif len(data) == SPAWN_WINDOW_BYTES:
                     # One record longer than the whole window (a pasted
@@ -369,6 +416,7 @@ class BackgroundSpawns:
             for aid, at in list(pending.items()):
                 if now - at > SPAWN_MAX_SECONDS:
                     pending.pop(aid, None)
+                    parked.discard(aid)
             return pending
         except (OSError, ValueError):
             return {}
@@ -387,11 +435,20 @@ class BackgroundSpawns:
             return []
         now = time.time() if now is None else now
         out: "list[str]" = []
-        for aid in self._advance(transcript_path, now):
+        pending = self._advance(transcript_path, now)
+        seen = self._seen.get(transcript_path)
+        parked = seen[2] if seen else set()
+        for aid in pending:
             got = _tail(transcript_for(transcript_path, aid) or Path("/nonexistent"))
             if got is None:
                 continue
             st, last = got
+            if aid in parked:
+                # Its turn ended on `end_turn` while its own shells run on;
+                # only silence far past any test run lets it go.
+                if now - st.st_mtime <= PARKED_STALE_SECONDS:
+                    out.append(aid)
+                continue
             if now - st.st_mtime > STALE_SECONDS:
                 continue
             if (END_MARKER.search(last) is not None

@@ -19,11 +19,13 @@ import SwiftUI
 /// the platform for its inline half. That split is also why this is small: the
 /// hard part of Markdown is emphasis nesting, and it is not ours.
 ///
-/// **Links are stripped to their label, deliberately.** A referenced document
-/// may have been written by an agent through the channel, and `AttributedString`
-/// hands `Text` a live `.link` that opens on a click — turning a reader into a
-/// URL opener aimed by untrusted text. The label is what a reader needs; the
-/// destination is a capability, and this pane does not need it.
+/// **Only web links are live.** A referenced document or a chat reply may have
+/// been written by an agent, and `AttributedString` hands `Text` a live
+/// `.link` that opens on a click. An `http`/`https` address opens in the
+/// default browser, which is what a person clicking it wants; every other
+/// scheme (`file:`, an app's own) is stripped to its label, so untrusted text
+/// cannot aim the Mac at a local file or another app. Bare web addresses in
+/// prose are made live too (`autolinkBareURLs`).
 ///
 /// **Only `.md` is rendered.** A card can point at source, and source drawn as
 /// Markdown is mangled — `# comment` becomes a headline, `*` becomes emphasis.
@@ -321,11 +323,16 @@ enum Markdown {
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         else { return AttributedString(text) }
-        // See the type comment: the label stays, the destination goes.
+        // See the type comment: a web link stays live and opens in the
+        // default browser; any other destination is stripped to its label.
         for run in attributed.runs where run.link != nil {
-            attributed[run.range].link = nil
+            if !isWebLink(run.link) { attributed[run.range].link = nil }
             attributed[run.range].foregroundColor = .accentColor
         }
+        // A bare `https://…` in prose is a link too — an agent pasting an
+        // address writes it plain far more often than as `[label](url)`.
+        // Code spans keep their text: a URL inside backticks is quoted.
+        autolinkBareURLs(&attributed)
         // A code span in a pane that is already monospaced is invisible
         // without a tint: `HEAD` and HEAD drew the same. The platform keeps
         // the monospaced face; this adds the ground.
@@ -334,6 +341,42 @@ enum Markdown {
             attributed[run.range].backgroundColor = Color.secondary.opacity(0.18)
         }
         return attributed
+    }
+
+    // MARK: - Links
+
+    /// Only `http` and `https` may be live: a click hands the address to the
+    /// default browser, and nothing else — `file:`, `x-apple…`, an app's own
+    /// scheme — can be aimed by text an agent wrote.
+    static func isWebLink(_ url: URL?) -> Bool {
+        guard let scheme = url?.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    private static let linkDetector = try? NSDataDetector(
+        types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// Finds bare web addresses in the plain (not code, not already linked)
+    /// runs and makes them live links.
+    static func autolinkBareURLs(_ attributed: inout AttributedString) {
+        guard let detector = linkDetector else { return }
+        let plain = String(attributed.characters)
+        guard plain.contains("://") else { return }
+        let ns = plain as NSString
+        for match in detector.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+            guard let url = match.url, isWebLink(url),
+                  let textRange = Range(match.range, in: plain),
+                  let lower = AttributedString.Index(textRange.lowerBound, within: attributed),
+                  let upper = AttributedString.Index(textRange.upperBound, within: attributed)
+            else { continue }
+            let range = lower..<upper
+            let untouched = attributed[range].runs.allSatisfy {
+                $0.link == nil && $0.inlinePresentationIntent?.contains(.code) != true
+            }
+            guard untouched else { continue }
+            attributed[range].link = url
+            attributed[range].foregroundColor = .accentColor
+        }
     }
 
     // MARK: - Tables

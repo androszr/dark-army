@@ -174,7 +174,7 @@ def test_the_screen_posts_no_verb_beyond_the_approval():
     assert named <= {"boardUpdate", "boardReset", "boardDelete",
                      "boardDispatch", "boardRefine", "boardApprovePlan",
                      "boardMessage", "boardManualClear", "boardReview",
-                     "boardPromote", "closeTerminal",
+                     "boardPromote", "closeTerminal", "boardUnqueue",
                      "boardManualOutcome", "boardMerge", "boardMergeFix",
                      "boardReviewRun", "boardReviewMerge"}, named
 

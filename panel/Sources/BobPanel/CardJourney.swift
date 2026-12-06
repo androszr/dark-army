@@ -33,7 +33,9 @@ enum CardJourney {
         var spoken: String { label.capitalized }
     }
 
-    enum Mark: Equatable { case passed, current, ahead }
+    /// `stopped` and `skipped` are the run rails' alone (below): the
+    /// build's journey never draws either.
+    enum Mark: Equatable { case passed, current, ahead, stopped, skipped }
 
     struct Step: Identifiable, Equatable {
         let stage: Stage
@@ -144,9 +146,261 @@ enum CardJourney {
                 return step.stage.spoken + (step.stage == .done ? ", reached" : ", now")
             case .ahead:
                 return step.stage.spoken + ", ahead"
+            case .stopped:
+                return step.stage.spoken + ", stopped"
+            case .skipped:
+                return step.stage.spoken + ", skipped"
             }
         }
         return "Journey. " + parts.joined(separator: "; ")
+    }
+
+    // MARK: The other runs' rails
+
+    /// The other runs a card goes through, each drawn as its own rail beside
+    /// the build's journey and labelled by its kind: the planning run
+    /// (Refine), Review & merge, and Deploy. A rail's stops are the steps
+    /// Dark Army itself sees that run take — never a step only the
+    /// assistant's own words could tell — and where it stands comes from the
+    /// board card (for Deploy, the project's newest run), never a clock. A
+    /// step the run passed by without taking (a merge nobody reviewed) is
+    /// `.skipped`; the step a run ended on without finishing is `.stopped`.
+    enum RunKind: String, CaseIterable {
+        case prep, reviewMerge, deploy
+
+        var title: String {
+            switch self {
+            case .prep: return "PREP"
+            case .reviewMerge: return "REVIEW & MERGE"
+            case .deploy: return "DEPLOY"
+            }
+        }
+    }
+
+    struct Stop: Identifiable, Equatable {
+        let index: Int
+        let label: String
+        let mark: Mark
+        var id: Int { index }
+    }
+
+    struct RunRail: Identifiable, Equatable {
+        let kind: RunKind
+        let stops: [Stop]
+        /// One line under the rail: the daemon's own words where it wrote
+        /// some (`merge_line`, the deploy run's line), else nil.
+        let caption: String?
+        var id: String { kind.rawValue }
+    }
+
+    static let prepLabels = ["START", "INTERVIEW", "PLAN", "FILED"]
+    static let reviewMergeLabels = ["START", "REVIEW", "VERDICT", "MERGE", "MERGED"]
+    static let deployLabels = ["REVIEW", "FIX", "SECURITY", "COMMIT", "PUSH"]
+
+    /// The stops before `at` passed, `at` itself `mark`, the rest ahead; an
+    /// index in `skipped` reads skipped wherever it falls.
+    static func stops(_ labels: [String], at: Int, mark: Mark,
+                      skipped: Set<Int> = []) -> [Stop] {
+        labels.enumerated().map { index, label in
+            let drawn: Mark
+            if skipped.contains(index) {
+                drawn = .skipped
+            } else if index < at {
+                drawn = .passed
+            } else if index == at {
+                drawn = mark
+            } else {
+                drawn = .ahead
+            }
+            return Stop(index: index, label: label, mark: drawn)
+        }
+    }
+
+    /// The planning run's rail, on a Prep or Backlog card being or already
+    /// planned: START (Refine pressed, the terminal opening) → INTERVIEW (the
+    /// session live, no planner yet) → PLAN (`bc-planner` seen on the card's
+    /// trail) → FILED (the plan attached). `planner` is whether the trail
+    /// names the planner: the two clients keep the trail in different shapes.
+    static func prepRail(card: BoardCard, planner: Bool,
+                         report: CardTimelineReport?) -> RunRail? {
+        guard !card.isScout, card.column == "prep" || card.column == "backlog" else {
+            return nil
+        }
+        let labels = prepLabels
+        if !card.planPath.isEmpty {
+            return RunRail(kind: .prep, stops: stops(labels, at: 3, mark: .current),
+                           caption: planningTook(report).map { "Planned in " + $0 })
+        }
+        let reached = planner ? 2 : 1
+        switch card.refineState {
+        case "dispatching":
+            return RunRail(kind: .prep, stops: stops(labels, at: 0, mark: .current),
+                           caption: nil)
+        case "live":
+            return RunRail(kind: .prep, stops: stops(labels, at: reached, mark: .current),
+                           caption: nil)
+        case "ended":
+            return RunRail(kind: .prep, stops: stops(labels, at: reached, mark: .stopped),
+                           caption: "Planning ended without a plan")
+        default:
+            return nil
+        }
+    }
+
+    /// How long the planning took, where the timeline witnessed both its
+    /// start and the plan's attaching; nil otherwise.
+    static func planningTook(_ report: CardTimelineReport?) -> String? {
+        let steps = report?.steps ?? []
+        guard let start = steps.first(where: { $0.kind == "refine_started" && $0.observed })?.at,
+              let end = steps.last(where: { $0.kind == "plan_attached" && $0.observed })?.at,
+              end > start else { return nil }
+        return CardTimeline.elapsed(end - start)
+    }
+
+    /// The Review & merge rail, on a Done card once a Review & merge or a
+    /// merge has begun: START (pressed, waiting its turn or for the card's
+    /// finished assistant to close) → REVIEW (the helper at work — the main
+    /// line brought in, the review, its fixes and the tests, one terminal
+    /// Dark Army sees as one step) → VERDICT (SHIP or STOP) → MERGE →
+    /// MERGED. `review_merge_phase` names the step a running press is on;
+    /// the stored merge state and verdict name the rest. A merge pressed
+    /// with no review skips the first three.
+    static func reviewMergeRail(card: BoardCard) -> RunRail? {
+        guard card.column == "done" else { return nil }
+        let labels = reviewMergeLabels
+        let line: String? = card.mergeLine.isEmpty ? nil : card.mergeLine
+        let verdict = card.reviewVerdict
+        let unreviewed: Set<Int> = verdict.isEmpty ? [0, 1, 2] : []
+        if card.mergeState == "merged" {
+            return RunRail(kind: .reviewMerge,
+                           stops: stops(labels, at: 4, mark: .current, skipped: unreviewed),
+                           caption: line)
+        }
+        if card.mergeState == "merging" || card.mergeState == "queued" || card.mergeFixRunning {
+            return RunRail(kind: .reviewMerge,
+                           stops: stops(labels, at: 3, mark: .current, skipped: unreviewed),
+                           caption: line)
+        }
+        switch card.reviewMergePhase {
+        case "waiting":
+            return RunRail(kind: .reviewMerge, stops: stops(labels, at: 0, mark: .current),
+                           caption: line)
+        case "reviewing":
+            return RunRail(kind: .reviewMerge, stops: stops(labels, at: 1, mark: .current),
+                           caption: line ?? "Bringing main in, reviewing, fixing and testing on the card branch")
+        case "approved":
+            return RunRail(kind: .reviewMerge, stops: stops(labels, at: 3, mark: .current),
+                           caption: line)
+        default:
+            break
+        }
+        if verdict == "stop" {
+            return RunRail(kind: .reviewMerge, stops: stops(labels, at: 2, mark: .stopped),
+                           caption: line ?? "The review said STOP")
+        }
+        if ["blocked", "conflict", "checks_failed", "unsaved"].contains(card.mergeState) {
+            return RunRail(kind: .reviewMerge,
+                           stops: stops(labels, at: 3, mark: .stopped, skipped: unreviewed),
+                           caption: line)
+        }
+        if verdict == "ship" {
+            return RunRail(kind: .reviewMerge, stops: stops(labels, at: 3, mark: .current),
+                           caption: line ?? "The review said SHIP — ready to merge")
+        }
+        return nil
+    }
+
+    /// The Deploy rail, from a project's newest deploy run (docs/deploy.md):
+    /// REVIEW → FIX (every BLOCK and FIX finding; skipped where the review
+    /// found none) → SECURITY → COMMIT → PUSH, each the run's own step line.
+    /// With no run yet every stop is ahead. The caption is the Deploy
+    /// group's own line (`DeployRules.runLine`).
+    static func deployRail(run: DeployRun) -> RunRail {
+        let labels = deployLabels
+        guard !run.id.isEmpty else {
+            return RunRail(kind: .deploy, stops: stops(labels, at: -1, mark: .ahead),
+                           caption: "Merged to main, not yet on the remote")
+        }
+        let security = run.steps.first(where: { $0.id == "security" })?.status ?? ""
+        let commit = run.steps.first(where: { $0.id == "commit" })?.status ?? ""
+        let push = run.steps.first(where: { $0.id == "push" })?.status ?? ""
+        var at = 0
+        if run.state != "reviewing" {
+            if commit == "done" {
+                at = 4
+            } else if security == "done" {
+                at = 3
+            } else if security == "started" || security == "failed" || run.findings == 0 {
+                at = 2
+            } else {
+                at = 1
+            }
+        }
+        let failed = security == "failed" || commit == "failed" || commit == "skipped"
+            || push == "failed" || push == "skipped"
+        let working = run.state == "reviewing" || run.state == "fixing"
+        let mark: Mark = push == "done" ? .current
+            : (failed || !working ? .stopped : .current)
+        let noFix: Set<Int> = at >= 2 && run.findings == 0 ? [1] : []
+        return RunRail(kind: .deploy, stops: stops(labels, at: at, mark: mark, skipped: noFix),
+                       caption: DeployRules.runLine(run))
+    }
+
+    /// Every run rail a card draws beside its journey, in the order the runs
+    /// happen. `deploy` is the board's Deploy group: a card listed there
+    /// draws its project's rail.
+    static func runRails(card: BoardCard, planner: Bool,
+                         report: CardTimelineReport?, deploy: DeployGroup) -> [RunRail] {
+        var out: [RunRail] = []
+        if let rail = prepRail(card: card, planner: planner, report: report) {
+            out.append(rail)
+        }
+        if let rail = reviewMergeRail(card: card) {
+            out.append(rail)
+        }
+        if let project = deploy.projects.first(where: { project in
+            project.cards.contains(where: { $0.id == card.id })
+        }) {
+            out.append(deployRail(run: project.run))
+        }
+        return out
+    }
+
+    /// The rail of a session that is itself a deploy run — its row's
+    /// origin is `review`, naming the run — or nil.
+    static func deployRail(runId: String, deploy: DeployGroup) -> RunRail? {
+        guard !runId.isEmpty,
+              let project = deploy.projects.first(where: { $0.run.id == runId })
+        else { return nil }
+        return deployRail(run: project.run)
+    }
+
+    /// The word under a run rail's stop: "now" on the current one, a tick
+    /// where the run has reached its last stop, "stopped", a dash on a
+    /// skipped stop, nothing on a passed or an ahead one.
+    static func stopWords(_ stop: Stop, last: Bool) -> String {
+        switch stop.mark {
+        case .current: return last ? "✓" : "now"
+        case .stopped: return "stopped"
+        case .skipped: return "–"
+        case .passed, .ahead: return ""
+        }
+    }
+
+    /// A run rail as one sentence for a screen reader.
+    static func spoken(_ rail: RunRail) -> String {
+        let parts = rail.stops.map { stop -> String in
+            let name = stop.label.capitalized
+            switch stop.mark {
+            case .passed: return name + ", passed"
+            case .current:
+                return name + (stop.index == rail.stops.count - 1 ? ", reached" : ", now")
+            case .ahead: return name + ", ahead"
+            case .stopped: return name + ", stopped"
+            case .skipped: return name + ", skipped"
+            }
+        }
+        return rail.kind.title.capitalized + ". " + parts.joined(separator: "; ")
     }
 }
 
@@ -160,9 +414,27 @@ enum CardJourney {
 /// one card at a time, so one timeline read at a time. The stage comes
 /// from the board card at once; the times arrive with the card's timeline,
 /// read again only when `CardJourney.fetchKey` changes, never on a clock.
+///
+/// Under it, each other run the card is going through draws its own rail,
+/// labelled by kind (`CardJourney.runRails`: Prep, Review & merge, Deploy).
+/// `held` is a timeline the caller already read (the card window's): with
+/// `fetches` false the rail reads nothing and draws no open line, which the
+/// caller draws itself.
 struct CardJourneyRail: View {
     let client: DaemonClient
     let card: BoardCard
+    var held: CardTimelineReport? = nil
+    var fetches = true
+    @ObservedObject private var feed: BoardFeed
+
+    init(client: DaemonClient, card: BoardCard,
+         held: CardTimelineReport? = nil, fetches: Bool = true) {
+        self.client = client
+        self.card = card
+        self.held = held
+        self.fetches = fetches
+        _feed = ObservedObject(wrappedValue: client.boardFeed)
+    }
 
     @State private var report: CardTimelineReport?
     @State private var reportCardId = ""
@@ -174,19 +446,26 @@ struct CardJourneyRail: View {
 
     var body: some View {
         let key = CardJourney.fetchKey(card)
-        let held = reportCardId == card.id ? report : nil
-        let current = heldKey == key ? held : nil
-        TimelineView(.everyMinute) { context in
-            JourneyRailFace(
-                steps: CardJourney.steps(card: card, report: held),
-                caption: current.flatMap { report in
-                    report.generatedAt <= 0 ? nil : CardTimeline.openLine(
-                        report,
-                        now: report.generatedAt
-                            + max(0, context.date.timeIntervalSince(fetchedAt)))
-                })
+        let read = fetches ? (reportCardId == card.id ? report : nil) : held
+        let current = fetches && heldKey == key ? read : nil
+        VStack(alignment: .leading, spacing: 8) {
+            TimelineView(.everyMinute) { context in
+                JourneyRailFace(
+                    steps: CardJourney.steps(card: card, report: read),
+                    caption: current.flatMap { report in
+                        report.generatedAt <= 0 ? nil : CardTimeline.openLine(
+                            report,
+                            now: report.generatedAt
+                                + max(0, context.date.timeIntervalSince(fetchedAt)))
+                    })
+            }
+            ForEach(CardJourney.runRails(card: card,
+                                         planner: card.agentTrail.contains("bc-planner"),
+                                         report: read, deploy: feed.board.deploy)) { rail in
+                RunRailFace(rail: rail)
+            }
         }
-        .task(id: key) { await load(key: key) }
+        .task(id: key) { if fetches { await load(key: key) } }
     }
 
     private func load(key: String) async {
@@ -261,8 +540,10 @@ struct JourneyRailFace: View {
             Circle().stroke(Theme.phosphorBright, lineWidth: 2)
                 .background(Circle().fill(Theme.bg))
                 .frame(width: 12, height: 12)
-        case .ahead:
+        case .ahead, .skipped:
             Circle().stroke(Theme.faint, lineWidth: 1).frame(width: 10, height: 10)
+        case .stopped:
+            Circle().fill(Theme.amber).frame(width: 10, height: 10)
         }
     }
 
@@ -270,7 +551,88 @@ struct JourneyRailFace: View {
         switch mark {
         case .passed: return Theme.phosphor
         case .current: return Theme.phosphorBright
-        case .ahead: return Theme.faint
+        case .ahead, .skipped: return Theme.faint
+        case .stopped: return Theme.amber
+        }
+    }
+}
+
+/// One other run's rail (`CardJourney.RunRail`) drawn as the journey is:
+/// its kind as the heading, the stops on one line — passed filled and
+/// joined, the current one ringed, a stopped one amber, skipped and ahead
+/// faint — the stop's word under its name, and the run's own line under
+/// the rail.
+struct RunRailFace: View {
+    let rail: CardJourney.RunRail
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(rail.kind.title)
+                .font(Theme.mono(10))
+                .tracking(0.8)
+                .foregroundStyle(Theme.dim)
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(rail.stops) { stop in
+                    let last = stop.index == rail.stops.count - 1
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 0) {
+                            dot(stop.mark)
+                            if !last {
+                                Rectangle()
+                                    .fill(stop.mark == .passed ? Theme.phosphor : Theme.hair)
+                                    .frame(height: 2)
+                            }
+                        }
+                        .frame(height: 12)
+                        Text(stop.label)
+                            .font(Theme.mono(10, weight: stop.mark == .current ? .semibold : .regular))
+                            .tracking(0.6)
+                            .foregroundStyle(color(stop.mark))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(CardJourney.stopWords(stop, last: last))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(stop.mark == .current ? Theme.phosphorBright
+                                             : (stop.mark == .stopped ? Theme.amber : Theme.dim))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            if let caption = rail.caption, !caption.isEmpty {
+                Text("> " + caption)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(rail.stops.contains { $0.mark == .stopped }
+                                     ? Theme.amber : Theme.phosphorBright)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(CardJourney.spoken(rail)
+                            + ((rail.caption ?? "").isEmpty ? "" : ". " + (rail.caption ?? "")))
+    }
+
+    @ViewBuilder private func dot(_ mark: CardJourney.Mark) -> some View {
+        switch mark {
+        case .passed:
+            Circle().fill(Theme.phosphor).frame(width: 10, height: 10)
+        case .current:
+            Circle().stroke(Theme.phosphorBright, lineWidth: 2)
+                .background(Circle().fill(Theme.bg))
+                .frame(width: 12, height: 12)
+        case .ahead, .skipped:
+            Circle().stroke(Theme.faint, lineWidth: 1).frame(width: 10, height: 10)
+        case .stopped:
+            Circle().fill(Theme.amber).frame(width: 10, height: 10)
+        }
+    }
+
+    private func color(_ mark: CardJourney.Mark) -> Color {
+        switch mark {
+        case .passed: return Theme.phosphor
+        case .current: return Theme.phosphorBright
+        case .ahead, .skipped: return Theme.faint
+        case .stopped: return Theme.amber
         }
     }
 }
