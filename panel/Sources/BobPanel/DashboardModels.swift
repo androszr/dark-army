@@ -331,6 +331,47 @@ enum DashboardRules {
         warn ? .warn : empty ? .empty : .normal
     }
 
+    /// One Mission Control session on the dashboard's Mission Control panel:
+    /// which tab it is and, in one sentence, what it is on.
+    struct MissionLine: Equatable {
+        let tab: String
+        let line: String
+    }
+
+    /// The Mission Control panel's heading count: "1 active", "3 active",
+    /// "none open".
+    static func missionCount(_ n: Int) -> String {
+        n == 0 ? "none open" : "\(n) active"
+    }
+
+    /// What a Mission Control session is on, in one sentence: its title with
+    /// the `[MC]:` prefix the title hook adds taken off, else its live
+    /// activity, else a plain "waiting for a message". Read off the row the
+    /// daemon published — never composed from the transcript here.
+    static func missionLine(title: String, activity: String) -> String {
+        var text = title.trimmingCharacters(in: .whitespaces)
+        for prefix in ["[MC]:", "[MC]"] where text.hasPrefix(prefix) {
+            text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+            break
+        }
+        if text.isEmpty || text == "Mission Control" || text == "Mission Control - Ready" {
+            return activity == "busy" ? "working on a request" : "waiting for a message"
+        }
+        return text
+    }
+
+    /// The tab a Mission Control session sits in: the main terminal (its
+    /// person-given name, else "main"), or an extra tab (its name, else
+    /// "tab N" counted from 2 in the order the Comm tab's + opened them).
+    static func missionTab(sessionId: String, mainSessionId: String,
+                           mainName: String, tabs: [MissionTab]) -> String {
+        if sessionId == mainSessionId { return mainName.isEmpty ? "main" : mainName }
+        if let i = tabs.firstIndex(where: { $0.sessionId == sessionId }) {
+            return tabs[i].name.isEmpty ? "tab \(i + 2)" : tabs[i].name
+        }
+        return "tab"
+    }
+
     /// Sessions working, from the live-fleet rows' categories — the rows the
     /// dashboard lists, Mission Control already left out.
     static func workingCount(_ categories: [Category]) -> Int {

@@ -274,4 +274,37 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.workingCount([.running, .waiting, .sleeping, .running]), 2)
         XCTAssertEqual(DashboardRules.workingCount([.waiting, .sleeping]), 0)
     }
+
+    // MARK: - Mission Control panel
+
+    func testMissionCountWords() {
+        XCTAssertEqual(DashboardRules.missionCount(0), "none open")
+        XCTAssertEqual(DashboardRules.missionCount(1), "1 active")
+        XCTAssertEqual(DashboardRules.missionCount(4), "4 active")
+    }
+
+    func testMissionLineStripsThePrefixAndFallsBack() {
+        XCTAssertEqual(DashboardRules.missionLine(title: "[MC]: Simplify chat tool display",
+                                                  activity: "busy"),
+                       "Simplify chat tool display")
+        XCTAssertEqual(DashboardRules.missionLine(title: "Mission Control - Ready", activity: "idle"),
+                       "waiting for a message")
+        XCTAssertEqual(DashboardRules.missionLine(title: "", activity: "busy"),
+                       "working on a request")
+        XCTAssertEqual(DashboardRules.missionLine(title: "Audit the board", activity: "idle"),
+                       "Audit the board")
+    }
+
+    func testMissionTabNamesMainAndExtraTabs() {
+        let tabs = [MissionTab(id: "a", sessionId: "s2"),
+                    MissionTab(id: "b", sessionId: "s3", name: "review")]
+        XCTAssertEqual(DashboardRules.missionTab(sessionId: "s1", mainSessionId: "s1",
+                                                 mainName: "", tabs: tabs), "main")
+        XCTAssertEqual(DashboardRules.missionTab(sessionId: "s1", mainSessionId: "s1",
+                                                 mainName: "chief", tabs: tabs), "chief")
+        XCTAssertEqual(DashboardRules.missionTab(sessionId: "s2", mainSessionId: "s1",
+                                                 mainName: "", tabs: tabs), "tab 2")
+        XCTAssertEqual(DashboardRules.missionTab(sessionId: "s3", mainSessionId: "s1",
+                                                 mainName: "", tabs: tabs), "review")
+    }
 }
