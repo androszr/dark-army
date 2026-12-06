@@ -418,6 +418,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `aee5a611d5c2` | - **Start** (armed, then confirmed) or a | `docs/context-board.md` (the Terminal launcher, 29 Nov 2026: `_launcher_for` picks the spawner) | 76 → 90 |
 | `4d925876cccc` | Do not end the turn on "shall I build it?" | `CLAUDE.md` (the product-name sweep, 22 Sep 2026) | 53 → 54 |
 | `2f8029f1db92` | A card may name the model | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 89 → 90 |
+| `ec32208975d6` | A `.md` file is drawn as a document | `docs/context-panel.md` (live web links in Markdown, 6 Dec 2026) | 79 → 95 |
 | `4088b45f3aef` | `ptyhost.py` and `pty_broker.py` keep a hosted terminal | `docs/context-host.md` (the product-name sweep, 22 Sep 2026) | 166 → 167 |
 | `4577b76a0050` | Every card carries a change number | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 164 → 166 |
 | `59180d68faf7` | Two splits are deliberate | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 88 → 89 |

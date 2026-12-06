@@ -621,6 +621,14 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// waiting merge in flight. Absent — an older daemon — is false.
     var reviewMergeOffered = false
     var reviewMergeRunning = false
+    /// Which of Review & merge's steps a running press is on
+    /// (`review_merge_phase`): `waiting`, `reviewing` or `approved` (SHIP
+    /// recorded, the merge waiting). Absent — none, or an older daemon — is "".
+    var reviewMergePhase = ""
+    /// Its place in the project's Review & merge line
+    /// (`review_merge_place`, 1 = next to start); 0 when it is not
+    /// waiting, or from an older daemon. Keys "Take out of the line".
+    var reviewMergePlace = 0
     /// The reviewing helper's session once it has bound
     /// (`review_session_id`), so a Done card can jump to the terminal doing
     /// the review. Absent — not bound yet, or an older daemon — is `""`.
@@ -1014,6 +1022,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case mergeOffered = "merge_offered"
         case reviewMergeOffered = "review_merge_offered"
         case reviewMergeRunning = "review_merge_running"
+        case reviewMergePhase = "review_merge_phase"
+        case reviewMergePlace = "review_merge_place"
         case reviewSessionId = "review_session_id"
         case mergeFixRunning = "merge_fix_running"
         case mergeFixSessionId = "merge_fix_session_id"
@@ -1118,6 +1128,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         mergeOffered = c.value(.mergeOffered, false)
         reviewMergeOffered = c.value(.reviewMergeOffered, false)
         reviewMergeRunning = c.value(.reviewMergeRunning, false)
+        reviewMergePhase = c.value(.reviewMergePhase, "")
+        reviewMergePlace = c.value(.reviewMergePlace, 0)
         reviewSessionId = c.value(.reviewSessionId, "")
         mergeFixRunning = c.value(.mergeFixRunning, false)
         mergeFixSessionId = c.value(.mergeFixSessionId, "")

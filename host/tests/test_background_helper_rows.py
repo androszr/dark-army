@@ -121,3 +121,56 @@ def test_keep_only_forgets_other_transcripts(tmp_path):
     spawns.running(path)
     spawns.keep_only([])
     assert spawns._seen == {}
+
+
+# A helper that ends its turn while its own shells run sends an interim
+# notification (6 Dec 2026): it stays on screen until its real return.
+def _parked(aid: str) -> str:
+    return json.dumps({
+        "type": "user",
+        "message": {"role": "user", "content": (
+            f"<task-notification>\n<task-id>{aid}</task-id>\n"
+            "<status>completed</status>\n<summary>Agent \"Re-verify\" is "
+            "waiting on its own background work</summary>\n<note>This agent "
+            "stopped with background work of its own still running. It may "
+            "resume on its own.</note>\n</task-notification>")},
+    })
+
+
+def test_a_child_parked_on_its_own_shells_stays_shown(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _launch("a2"), _parked("a1"),
+                             _parked("a2")],
+                  {"a1": ENDED, "a2": ENDED})
+    child = tmp_path / "sess" / "subagents" / "agent-a2.jsonl"
+    quiet = time.time() - 40 * 60          # silent past STALE_SECONDS
+    os.utime(child, (quiet, quiet))
+    assert w.BackgroundSpawns().running(path) == ["a1", "a2"]
+
+
+def test_a_parked_child_goes_on_its_real_return(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _parked("a1")], {"a1": ENDED})
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1"]
+    with open(path, "a") as fh:
+        fh.write(_notified("a1") + "\n")
+    assert spawns.running(path) == []
+    # A later record quoting the interim note again does not bring it back.
+    with open(path, "a") as fh:
+        fh.write(_parked("a1") + "\n")
+    assert spawns.running(path) == []
+
+
+def test_a_parked_child_silent_for_hours_is_let_go(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _parked("a1")], {"a1": ENDED})
+    child = tmp_path / "sess" / "subagents" / "agent-a1.jsonl"
+    dead = time.time() - w.PARKED_STALE_SECONDS - 60
+    os.utime(child, (dead, dead))
+    assert w.BackgroundSpawns().running(path) == []
+
+
+def test_interim_and_final_on_one_record_settle_in_order(tmp_path):
+    both = json.dumps({"type": "api-request-blob", "content": (
+        json.loads(_parked("a1"))["message"]["content"]
+        + json.loads(_notified("a1"))["message"]["content"])})
+    path = _setup(tmp_path, [_launch("a1"), both], {"a1": ENDED})
+    assert w.BackgroundSpawns().running(path) == []
