@@ -315,6 +315,9 @@ struct BoardView: View {
                           onShow: PhoneProjectShow.onShow(board: board, client: client,
                                                           choice: choice,
                                                           surface: PhoneTab.board.rawValue),
+                          onHide: PhoneProjectShow.onHide(board: board, client: client,
+                                                          choice: choice,
+                                                          surface: PhoneTab.board.rawValue),
                           surface: PhoneTab.board.rawValue,
                           press: { choice.handle($0, on: .board) })
     }
