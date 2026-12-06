@@ -12,6 +12,7 @@ struct ScoutReportsRail: View {
     var onEditing: (Bool) -> Void = { _ in }
     var onRefresh: () -> Void = {}
     var onBoard: () -> Void = {}
+    var boardTitle = "Board"
 
     @FocusState private var searchFocused: Bool
     /// The pane reads the same key.
@@ -29,7 +30,8 @@ struct ScoutReportsRail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     PageColumnHeader(page: "reports", readAt: page.readAt, loading: page.listLoading,
-                                     onRefresh: onRefresh, onBoard: onBoard)
+                                     onRefresh: onRefresh, onBoard: onBoard,
+                                     boardTitle: boardTitle)
                     searchField
                     Text("\(index.rows.count) reports · \(shown) shown"
                          + (searching ? " · searching…" : ""))

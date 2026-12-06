@@ -80,6 +80,13 @@ struct PanelView: View {
     /// and every other view takes it away (`showBoard`, `openPage`, `toggleTerminals`). The
     /// board and the rail stay mounted underneath, covered.
     @State private var dashboardOpen = false
+    /// The view covering the board was opened from the dashboard, so its
+    /// way back (‹ Dashboard, Escape, the Terminals view's close) returns
+    /// there rather than to the board. Cleared by any bar press and
+    /// whenever the board itself comes back.
+    @State private var backToDashboard = false
+    /// The back button's words for the view covering the board.
+    private var backTitle: String { backToDashboard ? "Dashboard" : "Board" }
     /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
     private var shownTab: Tab { page ?? tab }
     /// The one-line shortcut legend under the brand bar, opened by the
@@ -718,6 +725,10 @@ struct PanelView: View {
                 .opacity(dashboardOpen ? 0 : 1)
                 .allowsHitTesting(!dashboardOpen)
                 .accessibilityHidden(dashboardOpen)
+                // Its hands off too: the covered rail and detail kept their
+                // tracking areas live, so the pointer over a dashboard
+                // button was answered by whatever lay underneath it.
+                .cursorAffordances(!dashboardOpen)
                 .overlay {
                     if dashboardOpen {
                         dashboard(inbox: inbox)
@@ -727,6 +738,11 @@ struct PanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        // The board back by any route (a row's second click, a project
+        // tab): nothing covers it, so no way back leads to the dashboard.
+        .onChange(of: workspacePane) { _, pane in
+            if pane == .board { backToDashboard = false }
+        }
         // The window's content runs under its hidden title row and the
         // brand bar is drawn there (`BrandBar`, `fullSizeContentView`).
         .ignoresSafeArea(.container, edges: .top)
@@ -1002,6 +1018,7 @@ struct PanelView: View {
         case .back:
             popDrill()
         case .deselect:
+            if returnToDashboard() { break }
             deselect()
         case .closeHistoryRun:
             history.run = ""
@@ -1010,13 +1027,16 @@ struct PanelView: View {
             history.day = ""
             syncKeyFlags()
         case .leaveHistory:
+            if returnToDashboard() { break }
             leaveHistory()
         case .closeReport:
             openReportPath = ""
             syncKeyFlags()
         case .leaveReports:
+            if returnToDashboard() { break }
             leaveReports()
         case .closeTerminals:
+            if returnToDashboard() { break }
             if terminalsOpen { toggleTerminals() }
         case .showSummary:
             if let shown = shownDetail() { shown.memory.setTab(.details, for: shown.session) }
@@ -1291,7 +1311,9 @@ struct PanelView: View {
                 .opacity(boardCovered ? 0 : 1)
                 .allowsHitTesting(!boardCovered)
                 .accessibilityHidden(boardCovered)
-                .cursorAffordances(!boardCovered)
+                // Under the dashboard too: a covered card's hand would fight
+                // the dashboard's own over the same pixels.
+                .cursorAffordances(!boardCovered && !dashboardOpen)
                 // Out of the focus chain too, and claiming nothing: Return
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
@@ -1308,7 +1330,11 @@ struct PanelView: View {
                     ScoutReportsRail(page: reports,
                                      onEditing: setStripEditing,
                                      onRefresh: { reportsReload += 1 },
-                                     onBoard: leaveReports)
+                                     onBoard: {
+                                         if returnToDashboard() { return }
+                                         leaveReports()
+                                     },
+                                     boardTitle: backTitle)
                 } pane: {
                     ScoutReportsPane(client: client, page: reports,
                                      openPath: $openReportPath,
@@ -1336,7 +1362,10 @@ struct PanelView: View {
                                   snapshot.board.openProjectRoots,
                                   selected: boardMirror.projectFilter),
                               client: client,
-                              onClose: { toggleTerminals() },
+                              onClose: {
+                                  if returnToDashboard() { return }
+                                  toggleTerminals()
+                              },
                               mission: {
                                   // The terminal alone, full width: the
                                   // composer rail beside it is gone (30 Nov
@@ -1423,6 +1452,7 @@ struct PanelView: View {
 
     private func toggleTerminals() {
         terminalsOpen.toggle()
+        backToDashboard = false
         if terminalsOpen { dashboardOpen = false }
         // Closed, the view forgets Mission Control: the brand bar's
         // Terminals opens on the projects' terminals, the rail's tile on
@@ -1505,7 +1535,11 @@ struct PanelView: View {
                         let path = flagged.manualCheckPath
                         return { board.onOpenManualCheck?(path) }
                     },
-                    onBack: { if terminal { toggleTerminals() } else { deselect() } },
+                    onBack: {
+                        if returnToDashboard() { return }
+                        if terminal { toggleTerminals() } else { deselect() }
+                    },
+                    backTitle: backTitle,
                     collaborationHelper: collaborationHelper,
                     onCollaborationSession: { provider, sid, helper in
                         showCollaboration(provider: provider, session: sid, helper: helper)
@@ -2699,6 +2733,7 @@ struct PanelView: View {
     private func openPage(_ page: Tab) {
         actions.disarm()
         dashboardOpen = false
+        backToDashboard = false
         selected = nil
         // The bar lights one view at a time: a page opened over the
         // Terminals view takes its place rather than hiding under it.
@@ -2713,11 +2748,15 @@ struct PanelView: View {
         DashboardView(
             client: client, inbox: inbox,
             live: liveRows,
-            onOpenItem: { item in leaveDashboard(); open(item: item) },
-            onOpenAgent: { row in leaveDashboard(); show(row) },
+            onOpenItem: { item in leaveDashboard(); open(item: item); markCameFromDashboard() },
+            onOpenAgent: { row in leaveDashboard(); show(row); markCameFromDashboard() },
             onBoard: { leaveDashboard(); showBoard() },
             onInbox: { leaveDashboard(); openInbox() },
-            onTerminals: { leaveDashboard(); if !terminalsOpen { toggleTerminals() } },
+            onTerminals: {
+                leaveDashboard()
+                if !terminalsOpen { toggleTerminals() }
+                markCameFromDashboard()
+            },
             onPage: { target in
                 leaveDashboard()
                 if Tab.tucked.contains(target) {
@@ -2727,6 +2766,7 @@ struct PanelView: View {
                     tab = target
                     syncKeyFlags()
                 }
+                markCameFromDashboard()
             })
     }
 
@@ -2734,7 +2774,29 @@ struct PanelView: View {
     /// it when it is already up.
     private func toggleDashboard() {
         actions.disarm()
+        backToDashboard = false
         dashboardOpen.toggle()
+    }
+
+    /// After a dashboard press has opened its target: the way back from it
+    /// leads to the dashboard — only when something now covers the board
+    /// (a press that lands on the board itself has no way back to show).
+    private func markCameFromDashboard() {
+        backToDashboard = boardCovered
+    }
+
+    /// The way back from a view the dashboard opened: everything covering
+    /// the board goes, as the bar's board does, and the dashboard comes up
+    /// again. False, and nothing done, when the view was not opened from
+    /// the dashboard.
+    private func returnToDashboard() -> Bool {
+        guard backToDashboard, !dashboardOpen else { return false }
+        if page == .history { history.run = ""; history.day = ""; history.person = "" }
+        if page == .reports { openReportPath = "" }
+        showBoard()
+        deselect()
+        dashboardOpen = true
+        return true
     }
 
     /// Any other view's press takes the dashboard away first.
@@ -2747,6 +2809,7 @@ struct PanelView: View {
     private func showBoard() {
         actions.disarm()
         dashboardOpen = false
+        backToDashboard = false
         selected = nil
         if terminalsOpen { terminalsOpen = false; terminalsMission = false }
         page = nil

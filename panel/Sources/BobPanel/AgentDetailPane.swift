@@ -52,6 +52,9 @@ struct AgentDetailPane: View {
     var manualCheckCard: BoardCard? = nil
     var onOpenManualCheck: (() -> Void)? = nil
     var onBack: () -> Void = {}
+    /// Where `onBack` lands, for the back button's words: "Board", or
+    /// "Dashboard" when the dashboard opened this detail.
+    var backTitle = "Board"
     var collaborationHelper = ""
     var onCollaborationSession: (String, String, String) -> Void = { _, _, _ in }
     var onCollaborationCard: (BoardCard) -> Void = { _ in }
@@ -98,7 +101,7 @@ struct AgentDetailPane: View {
             AgentDetailHeader(agent: agent, category: category,
                               asOf: client.snapshot.agentsStamp,
                               ticking: client.visible,
-                              onBack: onBack, onJump: onJump,
+                              onBack: onBack, backTitle: backTitle, onJump: onJump,
                               onShowCard: onShowCard, boardCard: boardCard,
                               part: terminalUp ? .navWithTitle : .nav)
             // The tabs sit at the top: Summary (the hero and the details)
@@ -365,6 +368,7 @@ struct AgentDetailHeader: View {
     var asOf: Double = 0
     var ticking: Bool = true
     var onBack: () -> Void = {}
+    var backTitle = "Board"
     var onJump: () -> Void = {}
     var onShowCard: (() -> Void)? = nil
     /// The board card this session is on, drawn as the header's lead line.
@@ -437,13 +441,13 @@ struct AgentDetailHeader: View {
     private var navRow: some View {
             HStack(spacing: 10) {
                 Button(action: onBack) {
-                    Text("‹ Board")
+                    Text("‹ \(backTitle)")
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.phosphor)
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .accessibilityLabel("Back to the board")
+                .accessibilityLabel("Back to the \(backTitle.lowercased())")
                 if part == .navWithTitle {
                     Text(titleLine.isEmpty ? name : titleLine)
                         .font(Theme.prose(15, weight: .semibold))
