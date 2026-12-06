@@ -62,6 +62,48 @@ final class SettingsProjectsPageTests: XCTestCase {
         }
     }
 
+    /// Each project carries its quiet switch: two picks on
+    /// `set_alerts_quiet_root`, the stored choice selected, keyed by root.
+    func testEachProjectCarriesItsQuietSwitch() {
+        var settings = DaemonClient.Settings(
+            ["alerts_quiet_by_root": ["/a/proj": true, "/c/off": false]],
+            base: DaemonClient.Settings())
+        XCTAssertEqual(settings.quietRoots, ["/a/proj"])
+        let row = SettingsMenuModel.rows(
+            settings: settings, context: DaemonClient.PanelContext(),
+            enrollment: enrolled([("/a/proj", "proj"), ("/b/other", "other")]),
+            recordingShortcut: false, unenrolArmed: nil)
+            .first { $0.id == "submenu:projects" }!
+        let layout = SettingsProjectsPage.build(projectsRow: row, selectedRoot: nil)
+
+        func quietPicks(_ root: String) -> [(title: String, value: SettingsRow.SendValue,
+                                             selected: Bool)] {
+            let item = layout.projects.first { $0.root == root }!
+            return item.rows.compactMap { row in
+                guard case .pick(let action, let value, let selected) = row.kind,
+                      action == "set_alerts_quiet_root" else { return nil }
+                return (row.title, value, selected)
+            }
+        }
+
+        let proj = quietPicks("/a/proj")
+        XCTAssertEqual(proj.map(\.title),
+                       ["Sound and banners", "Quiet — no sound, banner or phone buzz"])
+        XCTAssertEqual(proj.map(\.selected), [false, true])
+        XCTAssertEqual(SettingsMenuModel.pickId(proj[1].value), "quiet=true;root=/a/proj")
+        XCTAssertEqual(SettingsMenuModel.pickId(proj[0].value), "quiet=false;root=/a/proj")
+
+        let other = quietPicks("/b/other")
+        XCTAssertEqual(other.map(\.selected), [true, false])
+
+        // An absent key keeps what is held; Un-enrol stays last.
+        settings = DaemonClient.Settings(["notification_sound": true], base: settings)
+        XCTAssertEqual(settings.quietRoots, ["/a/proj"])
+        for item in layout.projects {
+            XCTAssertEqual(item.rows.last?.id, "custom:unenrol:\(item.root)")
+        }
+    }
+
     func testAnythingButASubmenuYieldsAnEmptyLayout() {
         let layout = SettingsProjectsPage.build(
             projectsRow: SettingsRow(id: "info:x", title: "x", kind: .info),

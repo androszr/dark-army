@@ -312,3 +312,76 @@ def test_unavailable_selection_stays_unavailable(panel_layout):
     assert not panel.available
     assert not panel._spawn()
     assert PanelProcess().executable_path == str(panel_layout.nested)
+
+
+# --- the Dock badge (`set_badge`) -------------------------------------------
+
+
+def _badge_panel(alive=True):
+    """A panel with `alive`, `_enqueue` and `_spawn` stubbed: what the badge
+    queues, and whether it ever reached for the spawning path."""
+    panel = object.__new__(PanelProcess)
+    queued, spawned = [], []
+    panel.alive = lambda: alive
+    panel._enqueue = lambda payload: queued.append(payload) or True
+    panel._spawn = lambda: spawned.append(True) or True
+    return panel, queued, spawned
+
+
+def test_set_badge_queues_the_count_on_a_live_panel():
+    panel, queued, spawned = _badge_panel()
+    assert panel.set_badge(3) is True
+    assert queued == [{"action": "badge", "count": 3}]
+    assert spawned == []
+
+
+def test_set_badge_skips_a_repeat_of_the_last_value():
+    panel, queued, _ = _badge_panel()
+    panel.set_badge(3)
+    assert panel.set_badge(3) is False
+    assert queued == [{"action": "badge", "count": 3}]
+    panel.set_badge(4)
+    assert queued[-1] == {"action": "badge", "count": 4}
+    panel.set_badge(0)
+    assert queued[-1] == {"action": "badge", "count": 0}
+    assert len(queued) == 3
+
+
+def test_set_badge_never_spawns_a_dead_panel():
+    panel, queued, spawned = _badge_panel(alive=False)
+    assert panel.set_badge(2) is False
+    assert queued == [] and spawned == []
+
+
+def test_a_fresh_process_gets_the_next_badge_even_if_unchanged(monkeypatch):
+    panel = PanelProcess()
+    panel._path = "/nonexistent/BobPanel"
+    queued = []
+    panel._enqueue = lambda payload: queued.append(payload) or True
+    proc = SimpleNamespace(pid=7, poll=lambda: None)
+    monkeypatch.setattr(panel_process.subprocess, "Popen", lambda argv, **kw: proc)
+    monkeypatch.setattr(panel_process.threading.Thread, "start", lambda self: None)
+    assert panel._spawn()
+    panel.set_badge(5)
+    panel.set_badge(5)
+    assert queued == [{"action": "badge", "count": 5}]
+    assert panel._spawn()  # a respawn: the new process has no badge yet
+    panel.set_badge(5)
+    assert queued == [{"action": "badge", "count": 5}] * 2
+
+
+def test_a_context_push_is_the_last_badge_the_panel_was_given():
+    """`dock_badge` on the context push updates what `set_badge` compares
+    with, so the Dock never lags the strip after a push."""
+    panel, queued, _ = _badge_panel()
+    panel._send = lambda payload: queued.append(payload) or True
+    panel.set_badge(3)
+    panel.set_context(dock_badge=4)
+    panel.set_badge(3)
+    assert queued[-1] == {"action": "badge", "count": 3}
+    assert [q for q in queued if q.get("action") == "badge"] == [
+        {"action": "badge", "count": 3}, {"action": "badge", "count": 3}]
+    panel.set_badge(3)
+    assert len([q for q in queued if q.get("action") == "badge"]) == 2
+    panel.set_context(dock_badge=3)
+    assert panel.set_badge(3) is False

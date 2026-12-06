@@ -32,7 +32,10 @@ The rules, in the order they matter:
   (`battery_buzz`), re-armed by the Mac being on power or a 5-point rise.
   It is about the machine, so it names no agent and reaches the phone alone.
 * **Muted agents say nothing at all**, and muting is per session because the
-  agent you have decided to ignore is rarely the whole fleet.
+  agent you have decided to ignore is rarely the whole fleet. A quiet project
+  (`alerts_quiet_by_root`, handed in each tick through `set_project_quiet`)
+  mutes every agent working in it the same way; the agent still lands in
+  Needs you and still counts, only the delivery is withheld.
 * **A review waiting on picks is its own alert.** A run in the `picks`
   state (the published `review` section, `docs/review-runs.md`) raises one
   `picks`-kind alert (`REVIEW_PICKS_RULE`), once per entry into `picks`
@@ -386,6 +389,10 @@ class AlertPolicy:
     _last_per_session: dict[str, float] = field(default_factory=dict)
     #: sessions the user has silenced
     _muted: set[str] = field(default_factory=set)
+    #: sessions working in a quiet project — replaced whole on every
+    #: evaluation by the daemon (`set_project_quiet`), never mutated, so it
+    #: needs no forgetting of its own
+    _project_quiet: frozenset = field(default_factory=frozenset)
     _counter: int = 0
     #: When this daemon started (wall clock; 0 = unknown). A work report
     #: whose row went quiet before then was news for a previous run — its
@@ -399,8 +406,15 @@ class AlertPolicy:
     def unmute(self, session_id: str) -> None:
         self._muted.discard(session_id)
 
+    def set_project_quiet(self, session_ids: Iterable[str]) -> None:
+        """The sessions whose project is quiet, as of this tick. Replaced
+        whole: a session that leaves a quiet project, or a project switched
+        back to sound, speaks again on the next evaluation."""
+        self._project_quiet = frozenset(sid for sid in session_ids or () if sid)
+
     def is_muted(self, session_id: str) -> bool:
-        return session_id in self._muted
+        """Silenced by the person: this session alone, or its whole project."""
+        return session_id in self._muted or session_id in self._project_quiet
 
     # ── the gate ─────────────────────────────────────────────────────────────
     def evaluate(self, snapshot: dict, cards: dict, now: float,
@@ -471,9 +485,18 @@ class AlertPolicy:
                 # here so looking away, or dismissing the card, raises no
                 # second "finished" banner for the same report.
                 if isinstance(entry.get("work_report"), dict) and (
-                        sid in self._muted or sid in skip or card):
+                        self.is_muted(sid) or sid in skip or card):
                     self._fired.setdefault((sid, REPORT_RULE), now)
-                if sid in self._muted or sid in skip:
+                if sid in self._project_quiet:
+                    # Withheld, not postponed: what would have fired while
+                    # the project was quiet is stamped as fired, so turning
+                    # sound back on does not banner and buzz every card that
+                    # is still open. `clear_resolved` re-arms each key once
+                    # its card, prompt or signal is gone.
+                    self._stamp_withheld(sid, entry, card, category,
+                                         (prompts or {}).get(sid),
+                                         sid in review_bound, now)
+                if self.is_muted(sid) or sid in skip:
                     continue
 
                 nickname = entry.get("nickname") or ""
@@ -611,7 +634,7 @@ class AlertPolicy:
         # `findings_at` is published as whole seconds; compare like with like.
         if self.started_at > 0 and 0 < landed < int(self.started_at):
             return None             # news for a previous daemon's run
-        if sid and (sid in self._muted or sid in skip):
+        if sid and (self.is_muted(sid) or sid in skip):
             return None
         row: dict = {}
         if sid:
@@ -639,6 +662,28 @@ class AlertPolicy:
             character=cast.character_for(nickname, sid) if sid else "",
             state="", kind=KIND_PICKS, run_id=run_id,
             need=f"Pick the fixes: {count} finding" + ("" if count == 1 else "s"))
+
+    def _stamp_withheld(self, sid: str, entry: dict, card, category: str,
+                        prompt, review_bound: bool, now: float) -> None:
+        """Mark as fired every key this entry would have raised this tick —
+        the open prompt, the card, the interrupting signals — without raising
+        anything and without touching the per-session cooldown. The same
+        tests as the raising path below, so nothing is stamped that would not
+        have fired."""
+        if prompt:
+            rid = str(prompt.get("request_id") or "")
+            if rid:
+                self._fired.setdefault((sid, f"permission:{rid}"), now)
+        if card and category == "waiting" and not review_bound:
+            self._fired.setdefault((sid, "card"), now)
+        for signal in entry.get("signals") or []:
+            rule = signal.get("rule") or ""
+            severity = signal.get("severity") or ""
+            if not rule or rule in NEVER_INTERRUPT or signal.get("handled"):
+                continue
+            if severity not in INTERRUPT_SEVERITIES and rule not in INTERRUPT_RULES:
+                continue
+            self._fired.setdefault((sid, rule), now)
 
     def _maybe(self, sid: str, rule: str, now: float, nickname: str,
                title: str, body: str, severity: str,
