@@ -122,7 +122,7 @@ struct PhoneTerminalPane: View {
                 if !note.isEmpty {
                     Text(note)
                         .font(Theme.mono(11))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)

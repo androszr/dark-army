@@ -8,6 +8,9 @@ import SwiftUI
 enum CardWindowMetrics {
     static let minWidth: CGFloat = 620
     static let minHeight: CGFloat = 620
+    /// From this width a saved card draws its properties sidebar (UI audit B1).
+    static let sidebarFrom: CGFloat = 900
+    static let sidebarWidth: CGFloat = 260
 }
 
 /// The card screen's root view inside its own window.

@@ -9,8 +9,14 @@ enum WidgetTheme {
     static let text = SignalTokens.text
     static let muted = SignalTokens.muted
     static let accent = SignalTokens.accent
+    /// Ink on a filled `accent` button (Allow).
+    static let accentInk = SignalTokens.accentInk
     static let attention = SignalTokens.attention
     static let danger = SignalTokens.danger
+    /// The one alarm colour (UI audit F1): a person is waiting. Warnings
+    /// and a stale tile stay `attention`.
+    static let needsYou = SignalTokens.needsYou
+    static let onNeedsYou = SignalTokens.onNeedsYou
     static let line = SignalTokens.line
 
     /// The usage steps, `menu_format.USAGE_WARN_PERCENT` /
@@ -21,19 +27,17 @@ enum WidgetTheme {
     static let warnPercent = 75.0
     static let critPercent = 90.0
 
-    /// The medium tile's three columns, decided by numbers rather than by a
-    /// `GeometryReader` — a widget's content width is known and a reader
-    /// inside a fixed container is a second source of truth.
+    /// The medium tile's two blocks (UI audit B3), decided by numbers rather
+    /// than by a `GeometryReader` — a widget's content width is known and a
+    /// reader inside a fixed container is a second source of truth.
     ///
-    /// `329 − 120 − 84 − 2×12 = 101 ≥ 96`: the count column keeps 19pt of
-    /// slack over its widest realistic line, and even a three-digit
-    /// `NEEDS YOU` (~92pt) fits. The spacing came down from 14 to buy that;
-    /// do not tidy it back without redoing the arithmetic.
+    /// `329 − 120 − 12 = 197 ≥ 180`: the hero keeps room for a three-digit
+    /// `999 need you` at 28pt (~175pt) and for two 44pt buttons 12pt apart.
+    /// Do not widen the usage block without redoing the arithmetic.
     static let mediumContentWidth: CGFloat = 329
     static let usageColumnWidth: CGFloat = 120
-    static let faceColumnWidth: CGFloat = 84
     static let columnSpacing: CGFloat = 12
-    static let minCountColumnWidth: CGFloat = 96
+    static let minHeroColumnWidth: CGFloat = 180
 
     static func meterColor(_ percent: Double) -> Color {
         if percent >= critPercent { return danger }
@@ -64,7 +68,7 @@ struct FleetWidgetView: View {
                         CircularFleetView(summary: summary, stale: stale)
                     } else if family == .systemMedium {
                         MediumFleetView(summary: summary, stale: stale,
-                                        face: entry.face, date: entry.date)
+                                        face: entry.face)
                             .opacity(stale ? 0.55 : 1.0)
                     } else {
                         SmallFleetView(summary: summary, stale: stale)
@@ -196,7 +200,7 @@ struct SmallFleetView: View {
             Text("\(summary.needsYou)")
                 .font(.system(size: 40, weight: .bold, design: .monospaced))
                 .foregroundStyle(summary.needsYou > 0
-                                 ? WidgetTheme.attention : WidgetTheme.text)
+                                 ? WidgetTheme.needsYou : WidgetTheme.text)
                 .privacySensitive()
                 // VoiceOver reads the header and the bare digit as two
                 // unrelated utterances; one sentence says what the number is.
@@ -214,114 +218,120 @@ struct SmallFleetView: View {
     }
 }
 
-/// systemMedium: the three counts, then one meter per provider — that
-/// provider's highest non-stale window, the number a person would act on.
-/// The meter zone links to the Usage tab; everything else keeps the tile's
-/// own needs-you link.
+/// systemMedium (UI audit B3): **one hero and one secondary block**. The
+/// hero is `N need you` at 28pt, then who is at the top — the waiter's
+/// portrait, name and what it wants ("wants to run a command", the Live
+/// Activity's own `askLine` over `summary.top`) — and, while the note is
+/// fresh, the full-width Allow / Deny or Dismiss row. With nobody waiting the
+/// hero names the rotating face instead (`face`: working, else standing by).
+/// The secondary block is the usage meters, linked to the Usage tab. No
+/// prompt line and no slogan. Everything else keeps the tile's own needs-you
+/// link.
 struct MediumFleetView: View {
     let summary: FleetSummary
     let stale: Bool
     /// **Absent, not empty**: an older app's note carries no roster, the
-    /// provider hands down `nil`, and the middle column is not in the layout
-    /// at all — the count column simply widens back to what it has today.
-    /// The tile must never fall through to the "open Dark Army" placeholder
-    /// for a missing roster; that sentence means "never heard from the Mac".
+    /// provider hands down `nil`, and the hero simply names nobody with no
+    /// waiter. The tile must never fall through to the "open Dark Army"
+    /// placeholder for a missing roster; that sentence means "never heard
+    /// from the Mac".
     let face: FleetSummary.Face?
-    /// The entry's own date, not `Date()` — the slogan must be a pure
-    /// function of the timeline entry, or two renderings of one entry say
-    /// different things.
-    let date: Date
 
-    /// Mirrors `BrandBar.subtitle`, with `stale` in `offline`'s slot — the
-    /// exceptional state first. Read off the same summary the counts below
-    /// read; never a second derivation of attention.
-    private var prompt: (command: String, color: Color, sensitive: Bool) {
-        if stale { return ("stale", WidgetTheme.muted, false) }
-        if summary.needsYou > 0 {
-            return ("\(summary.needsYou) need you", WidgetTheme.attention, true)
-        }
-        return ("Companion", WidgetTheme.text, false)
-    }
+    /// The hero figure's size: the tile's one big number (≥ 28pt).
+    static let heroSize: CGFloat = 28
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            // Identity chrome: the count lines and the age line below already
-            // speak every fact this states, so it adds no second voice.
-            HStack(spacing: 6) {
-                WidgetBrandMark(size: 14)
-                WidgetPromptLine(path: "~/board", command: prompt.command,
-                                 commandColor: prompt.color,
-                                 sensitive: prompt.sensitive, size: 10)
+        HStack(alignment: .top, spacing: WidgetTheme.columnSpacing) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(summary.needsYou) need you")
+                    .font(.system(size: Self.heroSize, weight: .bold))
+                    .foregroundStyle(summary.needsYou > 0 && !stale
+                                     ? WidgetTheme.needsYou : WidgetTheme.text)
+                    .privacySensitive()
+                    .accessibilityLabel("\(summary.needsYou) need you")
+                who
                 Spacer(minLength: 0)
+                // Allow / Deny for the top ask, Dismiss for a waiting agent
+                // (`Button(intent:)`, run in the app after the unlock); only
+                // while the note is fresh.
+                if let row = summary.buttonRow(stale: stale) { row }
+                AgeLine(summary: summary, stale: stale)
             }
-            .accessibilityHidden(true)
-            Rectangle()
-                .fill(WidgetTheme.line)
-                .frame(height: 1)
-            HStack(alignment: .top, spacing: WidgetTheme.columnSpacing) {
-                VStack(alignment: .leading, spacing: 4) {
-                    CountLine(label: "NEEDS YOU", value: summary.needsYou,
-                              alarmed: summary.needsYou > 0)
-                    CountLine(label: "WORKING", value: summary.working,
-                              alarmed: false)
-                    CountLine(label: "TO-DO", value: summary.todo, alarmed: false)
-                    Spacer(minLength: 0)
-                    // Allow / Deny for the top ask, Dismiss for a waiting
-                    // agent (`Button(intent:)`, run in the app after the
-                    // unlock); only while the note is fresh.
-                    if let row = summary.buttonRow(stale: stale) { row }
-                    AgeLine(summary: summary, stale: stale)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // A face with a session behind it is a tap target for that
-                // agent; the idle cast stays plain chrome.
-                if let face {
-                    if let url = FleetLinks.agent(face.sessionId) {
-                        Link(destination: url) { WidgetFaceColumn(face: face, date: date) }
-                    } else {
-                        WidgetFaceColumn(face: face, date: date)
-                    }
-                }
-                if !summary.bars.isEmpty {
-                    Link(destination: URL(string: "bobphone://usage")!) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(summary.bars, id: \.provider) { bar in
-                                ProviderMeter(bar: bar)
-                            }
-                            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !summary.bars.isEmpty {
+                Link(destination: URL(string: "bobphone://usage")!) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(summary.bars, id: \.provider) { bar in
+                            ProviderMeter(bar: bar)
                         }
+                        Text("\(summary.working) working \u{00B7} \(summary.todo) to-do")
+                            .font(.system(size: 11))
+                            .foregroundStyle(WidgetTheme.muted)
+                            .privacySensitive()
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
                     }
-                    .frame(width: WidgetTheme.usageColumnWidth)
                 }
+                .frame(width: WidgetTheme.usageColumnWidth)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(URL(string: "bobphone://needs"))
     }
+
+    /// The top waiter, else the rotating face; nothing from an older note.
+    @ViewBuilder private var who: some View {
+        if let top = summary.top, !top.name.isEmpty {
+            let wants = NeedsYouAttributes.ContentState(kind: top.kind, toolClass: top.toolClass)
+                .askLine
+            WidgetWho(slug: top.slug, name: top.name, words: wants,
+                      rule: "alert", link: FleetLinks.agent(top.sessionId))
+        } else if let face {
+            WidgetWho(slug: face.slug, name: face.name, words: face.doing,
+                      rule: face.rule, link: FleetLinks.agent(face.sessionId))
+        }
+    }
 }
 
-struct CountLine: View {
-    let label: String
-    let value: Int
-    let alarmed: Bool
+/// One agent on the medium tile's hero: a portrait over its 2pt state rule,
+/// the name and what it is doing or wants, in one VoiceOver sentence. The
+/// words that name a waiting agent are the words the count hides on the lock
+/// screen, so they hide with it. A face with a session behind it opens that
+/// agent.
+struct WidgetWho: View {
+    let slug: String
+    let name: String
+    let words: String
+    let rule: String
+    let link: URL?
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text("\(value)")
-                .font(.system(size: 18, weight: .bold, design: .monospaced))
-                .foregroundStyle(alarmed ? WidgetTheme.attention
-                                         : WidgetTheme.text)
-                .privacySensitive()
-            Text(label)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(WidgetTheme.muted)
+        if let link {
+            Link(destination: link) { content }
+        } else {
+            content
         }
-        // One utterance per line — "3 need you", never a bare "3" followed
-        // by an unrelated "NEEDS YOU".
+    }
+
+    private var content: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(spacing: 3) {
+                WidgetFacePortrait(slug: slug, size: 28)
+                WidgetStateRule(rule: rule, width: 28)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(WidgetTheme.text)
+                Text(words)
+                    .font(.system(size: 12))
+                    .foregroundStyle(rule == "alert" ? WidgetTheme.needsYou : WidgetTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .privacySensitive()
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label == "NEEDS YOU"
-                            ? "\(value) need you"
-                            : "\(value) \(label.lowercased())")
+        .accessibilityLabel("\(name), \(words)")
     }
 }
 
@@ -376,40 +386,6 @@ struct AgeLine: View {
     }
 }
 
-
-/// The middle column of the wide tile: a still portrait, the 2pt state rule
-/// under it, who this is and what they are doing, and a slogan.
-///
-/// One VoiceOver element with one composed sentence, exactly as `CountLine`
-/// does. `children: .ignore` already silences the portrait and both lines —
-/// **nothing here is hidden from VoiceOver by hand**; this file's hidden
-/// count is pinned at two (the brand mark and the medium header).
-struct WidgetFaceColumn: View {
-    let face: FleetSummary.Face
-    let date: Date
-
-    private var slogan: String { WidgetSlogans.line(for: date) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            WidgetFacePortrait(slug: face.slug, size: 44)
-            WidgetStateRule(rule: face.rule, width: 44)
-            // The words that name a waiting agent are the words the counts
-            // hide on the lock screen, so they hide with them.
-            Text("\(face.name) · \(face.doing)")
-                .font(.system(size: 9))
-                .foregroundStyle(WidgetTheme.text)
-                .privacySensitive()
-            Text(slogan)
-                .font(.system(size: 8))
-                .foregroundStyle(WidgetTheme.muted)
-            Spacer(minLength: 0)
-        }
-        .frame(width: WidgetTheme.faceColumnWidth, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(face.name), \(face.doing). \(slogan)")
-    }
-}
 
 /// One portrait, loaded through `Bundle.main` — **which in an appex is the
 /// appex**, which is why the `portraits` folder is in the widget's own
@@ -486,7 +462,7 @@ struct WidgetStateRule: View {
     private var ink: Color {
         switch rule {
         case "work": return WidgetTheme.accent
-        case "alert": return WidgetTheme.attention
+        case "alert": return WidgetTheme.needsYou
         default: return WidgetTheme.muted
         }
     }
@@ -496,37 +472,5 @@ struct WidgetStateRule: View {
         case "work", "alert": return []
         default: return [3, 2]
         }
-    }
-}
-
-/// The slogans, shipped in code with a stated bound — the precedent set by
-/// the panel's and the phone's waiting lines, and deliberately **not** a
-/// copy of them. That pair is byte-pinned between the two by
-/// `host/tests/test_agent_chatter.py`, and a third copy in a target neither
-/// test reads is exactly the drift those pins exist to stop.
-enum WidgetSlogans {
-    /// Wider than this and the line wraps past two rows in an 84pt column.
-    static let maxLineChars = 22
-
-    static let lines = [
-        "hello, friend.",
-        "we are fsociety.",
-        "control is illusion.",
-        "we do not forgive.",
-        "we do not forget.",
-        "expect us.",
-        "bonsoir, friend.",
-        "join us.",
-        "power belongs to all.",
-        "the world is a stage.",
-        "delete your debt.",
-        "our democracy, hacked.",
-    ]
-
-    /// Picked by the same hour bucket as the face but on its own modulus, so
-    /// the two do not lock in step and repeat as a pair.
-    static func line(for date: Date) -> String {
-        let hour = Int(date.timeIntervalSince1970 / 3600)
-        return lines[((hour % lines.count) + lines.count) % lines.count]
     }
 }

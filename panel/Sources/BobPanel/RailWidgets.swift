@@ -32,7 +32,7 @@ struct EnrolButton: View {
             .font(.caption)
             if !error.isEmpty {
                 Text(error)
-                    .font(.caption2).foregroundStyle(.orange)
+                    .font(.caption2).foregroundStyle(Theme.attention)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -69,9 +69,9 @@ struct FleetSignal: View {
 
     private var tint: Color {
         switch signal.severity {
-        case "crit": return .red
-        case "warn": return .orange
-        default: return .secondary
+        case "crit": return Theme.danger
+        case "warn": return Theme.attention
+        default: return Theme.muted
         }
     }
 
@@ -116,16 +116,16 @@ struct Tally: View {
         HStack(spacing: 5) {
             Text("\(value)")
                 .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                .foregroundStyle(value == 0 ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
+                .foregroundStyle(value == 0 ? AnyShapeStyle(Theme.subtle) : AnyShapeStyle(tint))
             if footnote > 0 {
                 Text("+\(footnote)")
                     .font(.system(size: 9, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
                     .baselineOffset(5)
             }
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         }
     }
 }
@@ -156,7 +156,7 @@ struct SectionHeader: View {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
                         .rotationEffect(.degrees(collapsed ? -90 : 0))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.subtle)
                 }
                 Text(title.uppercased())
                     .font(Theme.mono(10, weight: .semibold))

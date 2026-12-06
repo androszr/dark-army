@@ -36,7 +36,9 @@ struct FleetMapPane: View {
         Color(red: 0.85, green: 0.88, blue: 0.90),
     ]
 
-    private var side: Double { Double(PanelMetrics.width - 24) }
+    /// The rail's drawn width, dragged between 360 and 640 (`FleetRailLayout`).
+    @Environment(\.fleetRailWidth) private var railWidth
+    private var side: Double { Double(railWidth - 24) }
     private var ids: [String] { agents.map(\.agent.sessionId) }
     private var stations: [FleetStation] { activity.stations }
 

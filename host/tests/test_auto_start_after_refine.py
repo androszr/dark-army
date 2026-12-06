@@ -101,8 +101,8 @@ def test_the_panel_sheet_draws_both_ticks():
     text = _read(PANEL_SHEET)
     # The saved card's immediate toggle.
     assert "if let live, canRefine(live) {" in text
-    # The composer's draft tick.
-    assert "editor.draft.startWhenPlanned.toggle()" in text
+    # The composer's draft tick, a real checkbox (UI audit F6).
+    assert 'Toggle("Start when planned", isOn: $editor.draft.startWhenPlanned)' in text
 
 
 def test_the_phone_gates_both_ticks_on_the_marker():

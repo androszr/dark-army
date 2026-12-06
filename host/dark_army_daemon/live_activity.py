@@ -51,7 +51,9 @@ said so when it registered — carries those six plus the fleet: `working`,
 `needs_you`, `standing_by`, and `cost_usd` / `tokens_k` only when the Mac
 measured them. Absent is not zero. The closed set is the contract
 (`docs/transport-contract.md`, *The buzz has a live-card leg*). The ask's
-own words never travel.
+own words never travel: a permission card adds at most its `request_id`
+(an opaque id) and its `tool_class` (one word of `TOOL_CLASSES`, classed
+from the tool's name alone).
 
 ``since`` is the row's own ``quiet_since`` — the moment it went quiet,
 stamped once by the daemon when the snapshot was built (`_collect_agent_stubs`)
@@ -102,6 +104,31 @@ STATE_KEYS = FACE_KEYS + COUNT_KEYS + FIGURE_KEYS
 #: draws no Allow / Deny. `relay_client.ACTIVITY_ACTION_KEYS` and `push.js`
 #: restate it.
 ACTION_KEYS = ("request_id",)
+
+#: What kind of thing a permission ask wants to do, as a closed set of short
+#: words the card turns into a sentence ("wants to run a command", "edit a
+#: file", …). `ASK_KEYS` carries it; `tool_class` derives it.
+TOOL_CLASSES = ("bash", "edit", "write", "web", "mcp", "other")
+
+#: The second optional extra beyond `STATE_KEYS`: the ask's `tool_class`.
+#: Present only on a `permission` card and only from `TOOL_CLASSES`; absent
+#: on every other card. Derived on the Mac from the tool's **name** alone
+#: (`tool_class`), never from the command, the file path or the model's
+#: description — those never leave the Mac. An older relay drops the key and
+#: an older phone ignores it; the card then reads its kind word as before.
+#: `relay_client.ACTIVITY_ASK_KEYS` and `push.js` restate it.
+ASK_KEYS = ("tool_class",)
+
+# Tool names, case-folded, by class. A name nobody listed is `other`; an
+# `mcp__<server>__<tool>` name is `mcp` whatever the server.
+_TOOL_NAMES = {
+    "bash": frozenset({"bash", "bashoutput", "killshell", "killbash", "shell",
+                       "local_shell", "exec_command", "run_shell_command"}),
+    "edit": frozenset({"edit", "multiedit", "notebookedit", "apply_patch",
+                       "str_replace", "str_replace_editor"}),
+    "write": frozenset({"write", "write_file", "create_file"}),
+    "web": frozenset({"webfetch", "websearch", "web_fetch", "web_search"}),
+}
 
 #: Which card a phone draws. 1 is the face-only card (an older phone, and
 #: the default for an entry that never said); 2 is the fleet card.
@@ -182,6 +209,9 @@ def fleet_state(counts, figures, face) -> dict:
     request_id = str(base.get("request_id") or "")
     if request_id and state["kind"] == "permission":
         state["request_id"] = request_id
+    ask = _ask_class(state["kind"], base.get("tool_class"))
+    if ask:
+        state["tool_class"] = ask
     # `FIGURE_KEYS` order, so the wire order is the contract's.
     for key in FIGURE_KEYS:
         value = figures.get(key)
@@ -195,6 +225,32 @@ def fleet_state(counts, figures, face) -> dict:
         elif isinstance(value, int):
             state[key] = value
     return state
+
+
+def tool_class(tool_name) -> str:
+    """The ask's class in `TOOL_CLASSES`, from the tool's name and nothing
+    else: ``Bash`` is ``bash``, ``Edit`` / ``MultiEdit`` / ``NotebookEdit``
+    are ``edit``, ``Write`` is ``write``, ``WebFetch`` / ``WebSearch`` are
+    ``web``, any ``mcp__…`` name is ``mcp``, and everything else — an empty
+    name, a name this build does not know, a non-string — is ``other``.
+    The answer is always one of the six words, so whatever the name held
+    never reaches the wire."""
+    name = tool_name.strip().casefold() if isinstance(tool_name, str) else ""
+    if not name:
+        return "other"
+    if name.startswith("mcp__"):
+        return "mcp"
+    for word, names in _TOOL_NAMES.items():
+        if name in names:
+            return word
+    return "other"
+
+
+def _ask_class(kind: str, value) -> str:
+    """A carried `tool_class`, or ``""`` where the card is not a permission
+    card or the value is off the closed set."""
+    word = str(value or "")
+    return word if kind == "permission" and word in TOOL_CLASSES else ""
 
 
 def _answerable_request_id(prompt) -> str:
@@ -401,9 +457,13 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
                 "quiet_since": _finite_stamp(row.get("quiet_since")),
             }
             if kind == "permission":
-                request_id = _answerable_request_id(prompts.get(sid))
+                prompt = prompts.get(sid)
+                request_id = _answerable_request_id(prompt)
                 if request_id:
                     item["request_id"] = request_id
+                # The tool's name, classed; never its command or path.
+                item["tool_class"] = tool_class(
+                    prompt.get("tool_name") if isinstance(prompt, dict) else "")
             candidates.append((KINDS.index(kind), title_key(nickname or name or sid), sid, item))
     for run in picks_runs:
         bound = str(run.get("session_id") or "")
@@ -578,6 +638,9 @@ def content_state(subject: dict, work: str, now: float) -> dict:
     request_id = str(subject.get("request_id") or "")
     if kind == "permission" and request_id:
         state["request_id"] = request_id
+    ask = _ask_class(kind, subject.get("tool_class"))
+    if ask:
+        state["tool_class"] = ask
     return state
 
 
@@ -593,7 +656,7 @@ def same(a: dict | None, b: dict | None) -> bool:
     """
     if not a or not b:
         return (not a) and (not b)
-    for key in STATE_KEYS + ACTION_KEYS:
+    for key in STATE_KEYS + ACTION_KEYS + ASK_KEYS:
         if key == "since":
             continue
         if a.get(key) != b.get(key):
@@ -617,7 +680,7 @@ def figures_only_change(a: dict | None, b: dict | None) -> bool:
     if same(a, b):
         return False
     figures = set(FIGURE_KEYS)
-    for key in STATE_KEYS + ACTION_KEYS:
+    for key in STATE_KEYS + ACTION_KEYS + ASK_KEYS:
         if key == "since" or key in figures:
             continue
         if a.get(key) != b.get(key):
@@ -626,7 +689,7 @@ def figures_only_change(a: dict | None, b: dict | None) -> bool:
 
 
 __all__ = ["KINDS", "LIVE_BUCKETS", "FACE_KEYS", "COUNT_KEYS", "FIGURE_KEYS",
-           "STATE_KEYS", "ACTION_KEYS", "SHAPES", "SINCE_TOLERANCE_SECONDS",
+           "STATE_KEYS", "ACTION_KEYS", "ASK_KEYS", "TOOL_CLASSES", "SHAPES", "SINCE_TOLERANCE_SECONDS",
            "listed_sessions", "shown_sessions", "waiters", "subject", "carded_sessions", "content_state", "same",
-           "title_key", "is_up", "empty_face", "fleet_state",
+           "title_key", "tool_class", "is_up", "empty_face", "fleet_state",
            "figures_only_change"]

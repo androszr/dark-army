@@ -171,6 +171,12 @@ extension View {
     func resizableVertically(_ enabled: Bool = true) -> some View {
         overlay(CursorArea(cursor: .resizeUpDown, enabled: enabled))
     }
+
+    /// The left-right resize arrows over a divider dragged sideways — the
+    /// fleet rail's (`FleetRailDivider`).
+    func resizableHorizontally(_ enabled: Bool = true) -> some View {
+        overlay(CursorArea(cursor: .resizeLeftRight, enabled: enabled))
+    }
 }
 
 /// Make a block of drawn text press like the chevron beside it.

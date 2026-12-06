@@ -293,8 +293,8 @@ final class CardSectionsTests: XCTestCase {
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true)), .review)
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canStart: true, canMarkDone: true)), .none)
         // The labels the surfaces draw for the plain buttons.
-        XCTAssertEqual(CardSections.NextAction.start.rawValue, "START")
-        XCTAssertEqual(CardSections.NextAction.reply.rawValue, "SEND A MESSAGE")
+        XCTAssertEqual(CardSections.NextAction.start.rawValue, "Start")
+        XCTAssertEqual(CardSections.NextAction.reply.rawValue, "Send a message")
         XCTAssertEqual(CardSections.NextAction.none.rawValue, "")
     }
 

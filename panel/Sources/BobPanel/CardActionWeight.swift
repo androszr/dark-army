@@ -1,17 +1,17 @@
 import Foundation
 
 /// Which one verb a board card outlines, chosen by its column — with one
-/// kind-aware exception: a scout in Prep outlines START, because it has no
+/// kind-aware exception: a scout in Prep outlines Start, because it has no
 /// plan to refine.
 ///
 /// `plans/2026-09-20-one-primary-button-per-card.md`. Two rules: a column
-/// names exactly one primary verb — Refine in Prep, START in Backlog, Done in
+/// names exactly one primary verb — Refine in Prep, Start in Backlog, Done in
 /// In progress, Review & merge in Done where the daemon offers it
 /// (`review_merge_offered`), none otherwise — and a card whose column's primary is absent
 /// (a Backlog card that already has a session, a Prep card already planned)
 /// draws **no** primary rather than promoting another: `isPrimary` is false
-/// for every other verb, so nothing else ever asks for the outline. HERE is
-/// never primary. Foundation only, column ids as the daemon's plain strings,
+/// for every other verb, so nothing else ever asks for the outline. Start in
+/// a new tab (`.startHere`) is never primary. Foundation only, column ids as the daemon's plain strings,
 /// so the phone compiles the same block with no panel column type in reach.
 enum CardActionWeight {
     enum Verb: String { case refine, start, startHere, done, reviewMerge, fix }

@@ -358,13 +358,13 @@ struct ComposerView: View {
                 .focused($focusedField, equals: "composer.priority")
                 .hidesKeyboard(when: focusedField == "composer.priority")
                 .padding(6)
-                .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                 .accessibilityLabel("Priority, 0 to 100, empty for no opinion")
         }
         if !note.isEmpty {
             Text(note)
                 .font(Theme.mono(12))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.attention)
         }
         saveFooter
     }
@@ -386,7 +386,7 @@ struct ComposerView: View {
                 .font(Theme.mono(12))
                 .foregroundStyle(Theme.faint)
         }
-        DecryptButton(saving && !refinePressed ? "SAVING…" : "SAVE") {
+        DecryptButton(saving && !refinePressed ? "SAVING…" : "Save") {
             // An armed refine must not outlive a plain save.
             arm.disarm()
             Task { await save() }
@@ -657,7 +657,7 @@ struct ComposerView: View {
             if let id, dictation.noteField == id, !dictation.note.isEmpty {
                 Text(dictation.note)
                     .font(Theme.mono(12))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
             }
         }
     }
@@ -722,7 +722,7 @@ struct ComposerView: View {
                     .foregroundStyle(Theme.phosphor)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
-                    .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
             }
         }
     }
@@ -743,7 +743,7 @@ struct ComposerView: View {
                     .foregroundStyle(Theme.phosphor)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
-                    .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
             }
         }
     }
@@ -769,7 +769,7 @@ struct ComposerView: View {
                     .foregroundStyle(Theme.phosphor)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
-                    .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
             }
             if let previous = revertProject { suggestionRow(previous) }
         }
@@ -834,7 +834,7 @@ struct ComposerView: View {
     private var prepareBlock: some View {
         if board.prepareEnabled {
             VStack(alignment: .leading, spacing: 6) {
-                DecryptButton(preparing ? "WRITING…" : "PREPARE") {
+                DecryptButton(preparing ? "WRITING…" : "Prepare") {
                     Task { await prepare() }
                 }
                 .disabled(!canPrepare || preparing || saving || uploading || staging || !prepareRouteAvailable)
@@ -903,12 +903,12 @@ struct ComposerView: View {
                 .foregroundStyle(Theme.faint)
             if remainingSlots > 0 {
                 DecryptButton { showingPhotos = true } label: {
-                    Text(uploading ? "SENDING…" : (staging ? "SAVING…" : "ADD PHOTOS"))
+                    Text(uploading ? "SENDING…" : (staging ? "SAVING…" : "Add photos"))
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.phosphor)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 6)
-                        .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                        .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                 }
                 .disabled(uploading || staging)
                 // Mid-press the words on it are "SENDING…" alone.
@@ -922,7 +922,7 @@ struct ComposerView: View {
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    DecryptButton("REMOVE") {
+                    DecryptButton("Remove") {
                         localPhotos.removeAll { $0 == name }
                         outbox.dropPhoto(stagingId: stagingId, name: name)
                     }
@@ -945,7 +945,7 @@ struct ComposerView: View {
                         .foregroundStyle(Theme.phosphor)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    DecryptButton("REMOVE") {
+                    DecryptButton("Remove") {
                         // List-local. The Mac's copy is referenced by no card
                         // and ages out of the orphan sweep; there is
                         // deliberately no LAN verb for deleting a staged file.
@@ -1147,7 +1147,7 @@ struct ComposerView: View {
 
     private var saveRefineLabel: String {
         if saving && refinePressed { return "SAVING…" }
-        return arm.refine != nil ? "Really refine?" : "SAVE & REFINE"
+        return arm.refine != nil ? "Really refine?" : "Save & refine"
     }
 
     /// `refine` asks the Mac to open a planning session on the card it has

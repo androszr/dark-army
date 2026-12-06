@@ -141,7 +141,7 @@ person presses Start. So:
 - **"Start this card", "start it for me"** — call `dark_army_request_start`
   with the card's id (from `/api/board` or `/api/state`). It starts
   nothing: the card goes onto the person's Needs you list as *start asked*,
-  and it starts only when they open it and press START (Dismiss is no).
+  and it starts only when they open it and press Start (Dismiss is no).
   Say exactly that, in one line, and do not ask twice.
 - **Never** commit, push, tag, install or release, and never kill the pty
   broker — those are a person's own verbs unless they asked for exactly

@@ -15,10 +15,11 @@ EXPECTED = {
     "BoardProjectControls.swift": 2,
     "InboxView.swift": 2,
     "ProcessTable.swift": 3,
+    "ProjectRail.swift": 4,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 3,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 3,
+    "SettingsSection.swift": 4,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
 }
@@ -45,10 +46,14 @@ def test_tooltip_allowlist_is_exactly_the_named_survivors():
     # (or that the build is older than the source) in its tooltip. 26 since
     # 5 Dec 2026: Terminals' session tabs are one width, so a cut title is
     # whole on hover. 27 since 6 Dec 2026: each agent-detail tab names its
-    # key, ⌥⌘1 / ⌥⌘2 (`plans/2026-12-06-remember-detail-tab.md`).
-    assert sum(EXPECTED.values()) == 27
-    assert sum(counts.values()) == 27, (
-        f"whole-tree {HELP} count is {sum(counts.values())}, not 27: {counts}"
+    # key, ⌥⌘1 / ⌥⌘2 (`plans/2026-12-06-remember-detail-tab.md`). 31 since
+    # 6 Dec 2026: every project-rail tile names its whole project and its
+    # key (`dark-army — ⌘1`), plus ALL, + and Mission Control (UI audit, Q4).
+    # 32 since 6 Dec 2026: the brand bar's fleet-rail button is a glyph
+    # alone, and its hover names the verb and its chord, ⌥⌘0 (UI audit, B4).
+    assert sum(EXPECTED.values()) == 32
+    assert sum(counts.values()) == 32, (
+        f"whole-tree {HELP} count is {sum(counts.values())}, not 32: {counts}"
     )
     assert counts == EXPECTED, (
         f"{HELP} sites drifted from the allowlist.\n"
@@ -67,7 +72,10 @@ def test_every_file_outside_the_allowlist_has_zero_tooltips():
 
 def test_each_keeper_still_carries_its_text():
     row_bars = _read("RowBars.swift")
-    assert row_bars.count("Press twice to confirm.") == 2
+    # Low priority still presses twice; Close terminal confirms with the
+    # inline pair (UI audit B2), so its tooltip says it asks once more.
+    assert row_bars.count("Press twice to confirm.") == 1
+    assert row_bars.count("Asks once more first.") == 1
     assert "sendHelp(replyVia:" in row_bars
 
     provider = _read("ProviderSwitch.swift")
@@ -117,7 +125,14 @@ def test_each_keeper_still_carries_its_text():
 
     inbox = _read("InboxView.swift")
     assert "Hide every entry here until it changes. " in inbox
-    assert "Hide this until it changes. Nothing is answered, moved or closed." in inbox
+    # The row's Dismiss is a quiet × (Q1): the hover names it, the hint
+    # keeps the sentence for VoiceOver.
+    assert '.help("Dismiss")' in inbox
+    assert "Hides this until it changes. Nothing is answered, moved or closed." in inbox
+
+    rail = _read("ProjectRail.swift")
+    assert ".help(ProjectRailRules.tooltip(tile))" in rail
+    assert '"\\(tile.name) — ⌘\\($0)"' in rail
 
 
 def test_icon_only_controls_keep_a_spoken_label():

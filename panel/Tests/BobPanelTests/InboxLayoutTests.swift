@@ -21,12 +21,25 @@ final class InboxLayoutTests: XCTestCase {
         XCTAssertGreaterThan(InboxLayout.entryVPad, InboxLayout.textSpacing)
     }
 
+    /// UI audit F4: the action chrome is the `meta` type role.
     func testActionChromeSize() {
-        XCTAssertEqual(InboxLayout.actionSize, 10)
+        XCTAssertEqual(InboxLayout.actionSize, Theme.Text.meta.size)
     }
 
-    func testArmedInkIsTheAlarmAndPlainInkIsPhosphor() {
-        XCTAssertEqual(InboxLayout.actionInk(armed: true), Theme.alarm)
-        XCTAssertEqual(InboxLayout.actionInk(armed: false), Theme.phosphor)
+    /// UI audit Q1: `Dismiss all` is quiet at rest and a danger outline
+    /// once armed (the wording changes too, so red is never the only clue).
+    func testDismissAllIsQuietAtRestAndDangerWhenArmed() {
+        XCTAssertEqual(InboxLayout.dismissAllVariant(armed: false), .quiet)
+        XCTAssertEqual(InboxLayout.dismissAllVariant(armed: true), .danger)
+    }
+
+    /// UI audit Q1: the primary button is named by what the press lets
+    /// the person do.
+    func testThePrimaryVerbIsNamedByKind() {
+        XCTAssertEqual(InboxLayout.verb(for: .question), "Answer")
+        XCTAssertEqual(InboxLayout.verb(for: .permission), "Answer")
+        XCTAssertEqual(InboxLayout.verb(for: .endedWork), "Review")
+        XCTAssertEqual(InboxLayout.verb(for: .manualCheck), "Check")
+        XCTAssertEqual(InboxLayout.verb(for: .waiting), "Open")
     }
 }

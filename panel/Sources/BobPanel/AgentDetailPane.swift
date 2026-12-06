@@ -310,6 +310,7 @@ struct DetailTabBar: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .background(tab == item ? Theme.well : Color.clear)
+                        .quietHover()
                 }
                 .buttonStyle(.plain)
                 .clickable()
@@ -319,7 +320,7 @@ struct DetailTabBar: View {
                 .accessibilityAddTraits(tab == item ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+        .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
         .padding(.horizontal, 14)
         .padding(.top, 2)
         .padding(.bottom, 8)
@@ -440,6 +441,9 @@ struct AgentDetailHeader: View {
                     Text("‹ Board")
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.phosphor)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .quietHover()
                 }
                 .buttonStyle(.plain)
                 .clickable()
@@ -457,6 +461,9 @@ struct AgentDetailHeader: View {
                         Text("card ⌗")
                             .font(Theme.mono(10))
                             .foregroundStyle(Theme.phosphor)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .quietHover()
                     }
                     .buttonStyle(.plain)
                     .clickable()
@@ -467,6 +474,9 @@ struct AgentDetailHeader: View {
                         Text("jump ↗")
                             .font(Theme.mono(10))
                             .foregroundStyle(Theme.phosphor)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .quietHover()
                     }
                     .buttonStyle(.plain)
                     .clickable()
@@ -522,7 +532,7 @@ struct AgentDetailHeader: View {
                             .foregroundStyle(Theme.faint)
                         Text(category.rawValue)
                             .font(Theme.mono(11, weight: .medium))
-                            .foregroundStyle(category == .waiting ? Theme.alarm : Theme.dim)
+                            .foregroundStyle(category == .waiting ? Theme.needsYou : Theme.dim)
                         Spacer(minLength: 4)
                     }
                     // Where this session came from, in the daemon's own
@@ -654,7 +664,7 @@ struct AgentFactTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(tile.label)
-                .font(Theme.mono(9, weight: .medium))
+                .font(Theme.Text.micro.mono(.medium))
                 .foregroundStyle(Theme.faint)
                 .tracking(0.6)
             Text(tile.value)
@@ -665,7 +675,7 @@ struct AgentFactTile: View {
             }
             if !tile.note.isEmpty {
                 Text(tile.note)
-                    .font(Theme.mono(9))
+                    .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.faint)
             }
         }

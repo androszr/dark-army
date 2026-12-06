@@ -55,7 +55,7 @@ def test_start_here_is_absent_when_start_already_opens_bob():
     assert "canSpawnHere" in phone
     assert "board.ownTerminalSpawnSupported" in phone
     assert "!board.ownTerminalEnabled" in phone
-    assert "START HERE" in phone
+    assert "Start in a new tab" in phone
 
 
 def test_the_press_sends_own_terminal_and_not_a_new_verb():

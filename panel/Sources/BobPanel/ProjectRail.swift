@@ -72,6 +72,13 @@ enum ProjectRailRules {
         return letters.uppercased()
     }
 
+    /// Open the **+** tile's picker from elsewhere — the ⌘K palette's
+    /// *More projects…*, the same list ⌘P opens.
+    static let openPicker = Foundation.Notification.Name("bob.panelOpenProjectPicker")
+    static func requestPicker() {
+        NotificationCenter.default.post(name: openPicker, object: nil)
+    }
+
     enum Press: Equatable { case solo, toggle }
 
     /// What a press on a tile does to the selection. `solo` on the project
@@ -155,6 +162,16 @@ enum ProjectRailRules {
         -> (terminalsOpen: Bool, missionShown: Bool) {
         terminalsOpen && missionShown ? (false, false) : (true, true)
     }
+
+    /// A tile's hover words (Q4): the project's whole name — the caption
+    /// under the square is cut to the rail's width — and its key while it
+    /// has one, `dark-army — ⌘1`.
+    static func tooltip(_ tile: Tile) -> String {
+        tile.number.map { "\(tile.name) — ⌘\($0)" } ?? tile.name
+    }
+
+    /// The rail's captions, never below the `micro` role (Q4).
+    static let captionSize: CGFloat = Theme.Text.micro.size
 
     /// What VoiceOver says for a tile.
     static func spoken(_ tile: Tile) -> String {
@@ -243,6 +260,7 @@ struct ProjectRail: View {
             .contentShape(Rectangle())
         }
         .railPress()
+        .help("All projects")
         .accessibilityLabel("All projects")
         .accessibilityAddTraits(lit ? .isSelected : [])
     }
@@ -253,11 +271,14 @@ struct ProjectRail: View {
                 square(text: tile.monogram, lit: tile.selected, size: 12)
                     .overlay(alignment: .topTrailing) {
                         if tile.needsYou > 0 {
+                            // The one alarm colour and the ink drawn on it
+                            // (Q4): `onNeedsYou` on `needsYou`, never white
+                            // on the destructive-verb red.
                             Text("\(tile.needsYou)")
                                 .font(Theme.mono(9, weight: .semibold))
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(Theme.onNeedsYou)
                                 .frame(minWidth: 15, minHeight: 15)
-                                .background(Circle().fill(Theme.alarm))
+                                .background(Circle().fill(Theme.needsYou))
                                 .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
                                 .offset(x: 6, y: -6)
                         }
@@ -276,6 +297,7 @@ struct ProjectRail: View {
             .contentShape(Rectangle())
         }
         .railPress()
+        .help(ProjectRailRules.tooltip(tile))
         .accessibilityLabel(ProjectRailRules.spoken(tile))
         .accessibilityHint(hint(tile))
         .accessibilityAddTraits(tile.selected ? .isSelected : [])
@@ -304,7 +326,7 @@ struct ProjectRail: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim))
                 Text("mission\ncontrol")
-                    .font(Theme.mono(8))
+                    .font(Theme.mono(ProjectRailRules.captionSize))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
                     .lineLimit(2)
@@ -313,6 +335,7 @@ struct ProjectRail: View {
             .contentShape(Rectangle())
         }
         .railPress()
+        .help("Mission Control")
         .accessibilityLabel("Mission Control")
         .accessibilityHint(lit ? "Closes Mission Control's terminals and shows the board"
                                : "Opens Mission Control's terminals")
@@ -331,12 +354,16 @@ struct ProjectRail: View {
         // ⌘P lives here since the top bar's path stopped being a picker
         // (5 Dec 2026): the rail is where the project is chosen.
         .keyboardShortcut("p", modifiers: .command)
+        .help("More projects — ⌘P")
         .accessibilityLabel("More projects")
         .accessibilityHint("Find, bring back or add a project")
         .popover(isPresented: $pickerOpen, arrowEdge: .trailing) {
             ProjectPickerView(client: client, board: board, close: { pickerOpen = false })
         }
         .onChange(of: pickerOpen) { _, shown in ProjectPickerKeys.isOpen = shown }
+        .onReceive(NotificationCenter.default.publisher(for: ProjectRailRules.openPicker)) { _ in
+            pickerOpen = true
+        }
     }
 
     private func square(text: String, lit: Bool, size: CGFloat) -> some View {
@@ -352,7 +379,7 @@ struct ProjectRail: View {
 
     private func caption(_ text: String, lit: Bool) -> some View {
         Text(text)
-            .font(Theme.mono(8))
+            .font(Theme.mono(ProjectRailRules.captionSize))
             .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim)
             .lineLimit(1)
             .truncationMode(.tail)

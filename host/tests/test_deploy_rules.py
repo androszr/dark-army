@@ -103,9 +103,9 @@ def test_the_group_words(rules_bin):
     ]})
     assert got["COUNT"] == ["2"]          # one card + one other-changes line
     assert got["ROOTS"] == ["/p"]
-    assert got["ALL"] == ["DEPLOY ALL (2)"]
+    assert got["ALL"] == ["Deploy all (2)"]
     assert got["ALLARMED"] == ["Deploy all 1 project to their remotes?"]
-    assert got["ONE"] == ["DEPLOY"]
+    assert got["ONE"] == ["Deploy"]  # sentence case (UI audit F6)
     assert got["SIG"] == ["/p|true|3|2||,/q|false|3|0|r1|fixing"]
     assert got["REMOTE"] == ["→ origin · main · private",
                              "→ origin · main · not marked — checked as public"]

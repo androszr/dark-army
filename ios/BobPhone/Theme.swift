@@ -8,13 +8,25 @@ enum Theme {
     static let raised = SignalTokens.raised
     static let field = SignalTokens.well
     static let text = SignalTokens.text
-    static let muted = SignalTokens.muted
+    /// Second text tier; under Increase Contrast it becomes `text` (B7).
+    static let muted = SignalTokens.muted.increasedContrast(SignalTokens.text)
+    /// The third text tier (F2): quieter than `muted`, still 4.5:1 on the
+    /// canvas. `faint` maps here; `dim` stays `muted`.
+    static let subtle = SignalTokens.subtle
     static let accent = SignalTokens.accent
     static let accentInk = SignalTokens.accentInk
-    static let line = SignalTokens.line
+    /// Dividers; under Increase Contrast they take the stronger `control`
+    /// edge (B7), so every `hair` and `rule` follows too.
+    static let line = SignalTokens.line.increasedContrast(SignalTokens.control)
     static let control = SignalTokens.control
     static let attention = SignalTokens.attention
     static let danger = SignalTokens.danger
+    /// The one alarm colour (F1): a person is waiting. Never a destructive
+    /// verb (`danger`) and never a warning (`attention`); raw `Color.red`
+    /// is refused by `test_no_raw_system_colours.py`.
+    static let needsYou = SignalTokens.needsYou
+    /// Ink drawn on a `needsYou` fill — a badge count, a pill.
+    static let onNeedsYou = SignalTokens.onNeedsYou
     static let controlRadius = SignalTokens.Radii.control
     static let cardRadius = SignalTokens.Radii.card
 
@@ -24,13 +36,28 @@ enum Theme {
     static let phosphor = accent
     static let phosphorBright = text
     static let dim = muted
-    static let faint = muted
+    static let faint = subtle
     static let hair = line
     static let rule = line
     static let alarm = danger
     static let amber = attention
     static let card = raised
     static let corner: CGFloat = 6
+
+    /// One colour that swaps when the person turns on Settings ›
+    /// Accessibility › Display & Text Size › Increase Contrast (UI audit
+    /// B7; the Mac reads `colorSchemeContrast == .increased`). A dynamic
+    /// `UIColor` resolved against the trait collection, so every view that
+    /// draws the token follows the switch live without reading the
+    /// environment itself — and the token values stay exactly what
+    /// `test_phone_theme_drift.py` compares.
+    static func increasedContrast(_ standard: Color, _ increased: Color) -> Color {
+        let normal = UIColor(standard)
+        let high = UIColor(increased)
+        return Color(UIColor { traits in
+            traits.accessibilityContrast == .high ? high : normal
+        })
+    }
 
     static var uiBg: UIColor {
         // Derived, never typed: the scanner ground follows `tokens.json`.
@@ -67,6 +94,34 @@ enum Theme {
         let scaled = UIFontMetrics(forTextStyle: textStyle(for: size))
             .scaledValue(for: size)
         return .system(size: scaled, weight: weight, design: .default)
+    }
+
+    /// One type role: a size from `tokens.json`, drawn in either face, and
+    /// scaled with Dynamic Type because it calls the `prose(_:)` / `mono(_:)`
+    /// seam above. Sentences use `prose`; `mono` is for identifiers, counts,
+    /// the prompt and the terminal.
+    struct Role {
+        let size: CGFloat
+
+        func prose(_ weight: Font.Weight = .regular) -> Font {
+            Theme.prose(size, weight: weight)
+        }
+
+        func mono(_ weight: Font.Weight = .regular) -> Font {
+            Theme.mono(size, weight: weight)
+        }
+    }
+
+    /// The six type roles (F4). The phone's scale — `micro 11, meta 13,
+    /// body 15, title 17, heading 22, display 28` — is the Mac's one step
+    /// up; `micro` is `typeFloor`.
+    enum Text {
+        static let micro = Role(size: SignalTokens.Typography.phoneMicro)
+        static let meta = Role(size: SignalTokens.Typography.phoneMeta)
+        static let body = Role(size: SignalTokens.Typography.phoneBody)
+        static let title = Role(size: SignalTokens.Typography.phoneTitle)
+        static let heading = Role(size: SignalTokens.Typography.phoneHeading)
+        static let display = Role(size: SignalTokens.Typography.phoneDisplay)
     }
 
     /// Nearest by the style's own default point size at `.large`:
@@ -258,22 +313,56 @@ struct ScanlineOverlay: View {
     }
 }
 
-/// Square outlined chrome, at touch measure. The panel's `AlarmOutline` with
-/// bigger padding: `hPad`/`vPad` are chrome sizing and may differ from the
-/// Mac's — only the colour tokens above are pinned by the drift test.
+/// The one button chrome at touch measure, in four variants (F5). The
+/// panel's `AlarmOutline` with bigger padding: `hPad`/`vPad` are chrome
+/// sizing and may differ from the Mac's — only the colour tokens above are
+/// pinned by the drift test.
+///
+/// - `.primary` — filled accent, `accentInk` words.
+/// - `.secondary` — the accent outline, the default.
+/// - `.quiet` — words only; a `raised` fill while held.
+/// - `.danger` — the outline in `danger`.
+///
+/// Every variant is at least `SignalTokens.Size.phoneControl` (48) tall
+/// **inside** the chrome, so the drawn box and the touch target grow
+/// together. The older `color:` / `filled:` spelling still works.
 struct AlarmOutline: ButtonStyle {
+    enum Variant {
+        case primary, secondary, quiet, danger
+    }
+
     var color: Color = Theme.accent
     var size: CGFloat = 14
     var filled: Bool = false
+    var quiet: Bool = false
+
+    init(color: Color = Theme.accent, size: CGFloat = 14, filled: Bool = false) {
+        self.color = color
+        self.size = size
+        self.filled = filled
+    }
+
+    init(variant: Variant, size: CGFloat = 14) {
+        self.size = size
+        switch variant {
+        case .primary: self.filled = true
+        case .secondary: break
+        case .quiet: self.quiet = true
+        case .danger: self.color = Theme.danger
+        }
+    }
 
     static let heldInk: Double = 0.65
     static let heldEdge: Double = 0.45
     static let hPad: CGFloat = 14
     static let vPad: CGFloat = 10
     static let stroke: CGFloat = 1
+    /// The chrome's own floor: the box a thumb sees is the box it hits.
+    static let minHeight: CGFloat = SignalTokens.Size.phoneControl
 
     func makeBody(configuration: Configuration) -> some View {
-        Chrome(configuration: configuration, color: color, size: size, filled: filled)
+        Chrome(configuration: configuration, color: color, size: size,
+               filled: filled, quiet: quiet)
     }
 
     /// A `ButtonStyle` is not a `View`, so an `@Environment` read declared on
@@ -283,10 +372,23 @@ struct AlarmOutline: ButtonStyle {
         let color: Color
         let size: CGFloat
         let filled: Bool
+        let quiet: Bool
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         private var ink: Color { filled ? Theme.accentInk : color }
+
+        private var fill: Color {
+            if quiet { return configuration.isPressed ? Theme.raised : Color.clear }
+            return filled
+                ? (isEnabled ? color : color.opacity(AlarmOutline.heldEdge))
+                : color.opacity(0.12)
+        }
+
+        private var edge: Color {
+            if quiet { return Color.clear }
+            return isEnabled ? color : color.opacity(AlarmOutline.heldEdge)
+        }
 
         var body: some View {
             configuration.label
@@ -301,16 +403,14 @@ struct AlarmOutline: ButtonStyle {
                 .foregroundStyle(isEnabled ? ink : ink.opacity(AlarmOutline.heldInk))
                 .padding(.horizontal, AlarmOutline.hPad)
                 .padding(.vertical, AlarmOutline.vPad)
-                .background(filled
-                    ? (isEnabled ? color : color.opacity(AlarmOutline.heldEdge))
-                    : color.opacity(0.12))
+                .frame(minHeight: AlarmOutline.minHeight)
+                .background(fill)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(
-                        isEnabled ? color : color.opacity(AlarmOutline.heldEdge),
-                        lineWidth: AlarmOutline.stroke)
+                        edge, lineWidth: AlarmOutline.stroke)
                 )
-                .opacity(configuration.isPressed ? 0.65 : 1)
+                .opacity(configuration.isPressed && !quiet ? 0.65 : 1)
                 .contentShape(Rectangle())
         }
     }
@@ -326,7 +426,8 @@ struct AlarmOutline: ButtonStyle {
 /// drifting again.
 ///
 /// **No colour of its own.** The fill is `Theme.well`, the resting edge
-/// `Theme.faint`, the focused edge `Theme.phosphor` — all existing tokens, so
+/// `Theme.control` (an interactive edge at rest, UI audit F3), the focused
+/// edge `Theme.phosphor` — all existing tokens, so
 /// the palette stays exactly what `test_phone_theme_drift.py` compares. The
 /// affordance is the *stroke*; the fill is depth, and a lighter fill would be
 /// a palette change owed to both surfaces or neither.
@@ -356,7 +457,7 @@ struct FieldWell: ViewModifier {
             .background(Theme.well)
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(
-                    focused ? Theme.phosphor : Theme.faint,
+                    focused ? Theme.phosphor : Theme.control,
                     lineWidth: FieldWell.stroke)
             )
             .contentShape(Rectangle())
@@ -446,5 +547,13 @@ extension View {
 
     func hidesKeyboard() -> some View {
         modifier(HidesKeyboardOwnFocus())
+    }
+}
+
+extension Color {
+    /// The Mac's spelling of the B7 swap (`Theme.increasedContrast`), so the
+    /// token lines read `SignalTokens.x.increasedContrast(…)` on both clients.
+    func increasedContrast(_ increased: Color) -> Color {
+        Theme.increasedContrast(self, increased)
     }
 }

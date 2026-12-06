@@ -207,6 +207,17 @@ test('a permission card carries the ask id, in shape, and no other card does',as
   const none=harness(); assert.equal((await activity(none)).statusCode,200);
   assert.equal('request_id' in none.sent[0].body.aps['content-state'],false);
 });
+test('a permission card carries its tool class from the closed set, and no other card does',async()=>{
+  const h=harness(); assert.equal((await activity(h,{tool_class:'bash'})).statusCode,200);
+  assert.equal(h.sent[0].body.aps['content-state'].tool_class,'bash');
+  const off=harness(); assert.equal((await activity(off,{tool_class:'rm -rf /'})).statusCode,200);
+  assert.equal('tool_class' in off.sent[0].body.aps['content-state'],false);
+  assert(!JSON.stringify(off.sent[0]).includes('rm -rf'));
+  const other=harness(); assert.equal((await activity(other,{kind:'question',tool_class:'edit'})).statusCode,200);
+  assert.equal('tool_class' in other.sent[0].body.aps['content-state'],false);
+  const none=harness(); assert.equal((await activity(none)).statusCode,200);
+  assert.equal('tool_class' in none.sent[0].body.aps['content-state'],false);
+});
 test('an end carries a dismissal date and the last state, kind optional',async()=>{
   const h=harness(); assert.equal((await activity(h,{event:'end'})).statusCode,200);
   assert.equal(h.sent[0].body.aps.event,'end');

@@ -143,7 +143,8 @@ window is **unscaled**.
 
 ↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in
 the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
-terminal, `/` filters, `?` opens the key legend, ⌃Tab / ⌃⇧Tab walk the
+terminal, `/` filters, `?` opens the shortcut sheet, ⌘K the command
+palette, ⌥⌘0 hides or shows the fleet rail, ⌃Tab / ⌃⇧Tab walk the
 rail's tabs (Inbox → Agents → Map → History → Reports, wrapping), and
 Escape climbs `RailLayout.escapeRung`: give up a text box (reply,
 terminal input or filter), then close an open History run, then a chosen
@@ -156,8 +157,9 @@ view, then close the detail
 (`TriageKeys.swift`, Foundation only) maps each character to its
 `TriageIntent` and its word; the monitor performs `TriageKeys.intent(for:)`
 and hands anything the table does not name back to AppKit, and the **?**
-button in the brand bar (or the `?` key) opens `TriageLegend.line`, composed from the
-same table, under the bar — a view, never a tooltip. The words are
+button in the brand bar (or the `?` key) opens the shortcut sheet,
+composed from the same table — a view, never a tooltip (*The palette, the
+sheet and the rail*, below). The words are
 `Verbs.swift`'s, the list the phone shares. **A plain Tab is AppKit's**:
 it walks the keyboard focus between the drawn buttons (Full Keyboard
 Access) and is never consumed; the rail's tabs moved to ⌃Tab, handled only
@@ -218,8 +220,59 @@ control bytes, nor ⌥ digits, which compose. ⌥⌘ together types nothing, so
 the rung sits below the switcher guard and above Escape and the caret
 guards, gated on `KeyRouter.detailTabsShown`, and works with the caret in a
 reply box; inside the terminal branch it is the fifth verdict, `.triage`.
-The tab cells' tooltips and the `?` legend are drawn from the same list.
+The tab cells' tooltips and the `?` sheet are drawn from the same list.
 An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
+
+**The palette, the sheet and the rail** (6 Dec 2026, UI audit B4,
+`plans/2026-12-06-ui-audit-pass.md`; pinned by
+`host/tests/test_mac_keyboard_and_layout.py`).
+
+- **⌘K opens the command palette and ⌥⌘0 hides or shows the fleet rail**:
+  `TriageKeys.windowChords`, matched by key code (40, 29) with ⌘ down, ⌃
+  and ⇧ up and ⌥ exactly as the row says. **Never ⌘J** — the jump list is
+  its own card. The monitor's rung sits below the hosted-terminal branch
+  and above the switcher, Escape and caret guards (neither chord types).
+  With the caret in a hosted terminal ⌘K stays the terminal's clear (`^L`,
+  the table below) and ⌥⌘0 is its `.triage` verdict, so the rail still
+  hides.
+- **The palette owns no verb** (`CommandPalette.swift`, Foundation only;
+  `CommandPaletteView`). It lists doors onto verbs the panel already
+  performs, each with the key that does the same: the selected agent's
+  letter verbs, Jump and the ⌥⌘1 / ⌥⌘2 tabs (from `TriageKeys`, listed
+  only while an agent is selected, so Stop and Delete still arm first);
+  the views (Inbox, Agents, Map, Board, Terminals, Reports, History); the
+  window's rail toggle, the sheet and the filter; the rail's projects
+  (⌘1…⌘9, All, More projects… ⌘P); every agent row; every card (opened in
+  the card window, `openEditor`); and Settings and its eight sections (the
+  `.panelOpenSettings` post carries the section). Every word of the query
+  must match; a title starting with the query sorts first. It is a sheet:
+  the monitor's palette rung, **above** the sheet guard, takes ↑ / ↓
+  (wrapping), Return and Escape (`CommandPalette.key`); every other key
+  types. The choice runs from the sheet's `onDismiss`, so a verb that
+  opens another sheet never presents over one still leaving. An empty
+  result is a `Blankslate`.
+- **The shortcut sheet** (`ShortcutSheet`) replaced the one-line legend
+  under the bar: `TriageLegend.groups` — **Navigation, Agent, Board,
+  Window** — every key a keycap chip (`KeyCaps`) beside its word at 12pt,
+  each table key named exactly once; Done or Escape closes it.
+  `TriageLegend.line` stays as the flattened text for VoiceOver and tests.
+- **The fleet rail is dragged between 360 and 640pt** (`FleetRailLayout`,
+  `FleetRailDivider`): the hairline has a 7pt grab with the left-right
+  resize cursor, the width moves live and is saved once on release, a
+  double click puts back the standard 520 (`PanelMetrics.width`, still the
+  default). The width is kept in `panel-position.json` under the **new**
+  key `fleet_rail_width` and the hidden state under `fleet_rail_hidden`,
+  merge writes beside the frames and folds: an absent, malformed or
+  out-of-bounds width reads as 520, an absent or non-boolean hidden flag
+  as shown, the defaults remove their keys, and an older build ignores
+  both. The map sizes off the drawn width (`EnvironmentValues.fleetRailWidth`).
+  The window's floor still assumes the standard rail; a wider rail takes
+  its room from the board.
+- **A bar button and ⌥⌘0 hide the rail** — the brand bar's `sidebar.right`
+  button beside **?**, its hover naming the chord
+  (`FleetRailLayout.tooltip`), lit while the rail is drawn and dim while it
+  is hidden; hidden, the wide pane takes the room, and `/` (the rail's
+  filter) brings it back.
 
 A local `NSEvent` monitor (`installKeyMonitor`, `KeyMonitor.swift` — an
 extension of `AppDelegate`, split out of `main.swift` on 20 Sep 2026 beside
@@ -441,6 +494,52 @@ empty provider for an empty or missing path), so they drop on a terminal or
 the chat exactly as from Finder. `TerminalDropTests`,
 `CommComposerSupportTests` and `PanelFileDragTests` table it.
 
+## Card verbs and one confirmation rule
+
+The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross),
+on the board tile, the card window and the phone alike.
+
+- **Verbs are sentence case** (F6): Start, Done, Refine, Review & merge,
+  Merge, Fix, Leave batch, Start project, Start n together; section headers
+  may stay caps. HERE is the `Start ▾` split: Start, and a menu whose one
+  item is **Start in a new tab** (`.startHere`, Dark Army's own terminal,
+  never primary). `[ ] auto` / `[ ] start when planned` is a real checkbox,
+  **Start when planned**. `CardActionWeight` keeps its rule byte-equal on
+  both platforms; only labels moved (`test_card_action_weight.py`).
+- **One confirmation rule** (B2): a reversible, expected verb fires at once
+  — Refine, Start on a planned card, Done that clears nothing, Reviewed —
+  and Done and Reviewed leave a 5-second **Undo** on the tile
+  (`BoardState.offerUndo`; Done's Undo moves the card back to In progress;
+  Reviewed has no reversing verb, so `BoardState.hold` delays it 5 s
+  client-side and Undo cancels it). An irreversible verb — Delete, Done that
+  types `/clear`, Start unplanned, Merge, Fix, Review & merge, Clear all
+  done, a batch Start — arms, and an inline pair (the question, Cancel, then
+  the verb: `Delete card? [Cancel] [Delete]`) takes the verbs' place
+  (`BoardCardView.pendingConfirm`, `RowBatchControl`), never a second press
+  on the arming spot. Clear all done keeps its two confirmations against the
+  exact set, its final confirm one place further right. Off the card, Stop,
+  Delete and Close terminal arm into `[Cancel] [Verb]` on a line under the
+  question, clear of the trailing arming spot (`RowBars.swift`); keys press twice. Inbox Dismiss fires at
+  once with a 5-second Undo, held client-side (`InboxView.holdDismiss`).
+  Every button verb is sentence case; in-flight marks stay caps.
+- **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep
+  (the composer) and a `⋯` holding Select…, Review & merge all and Clear
+  done…, each only where it can act (the menu is absent when none can). The
+  caption (`BoardColumn.caption`) shows only while the row is empty and says
+  what fills it — In progress: "Press Start, or drop a card here"; the
+  phone copies the four verbatim except In progress, "Being worked on now"
+  (`test_phone_theme_drift.py`).
+- **The card window** (B1): the header is the card's title (prose title
+  role), its column as a chip, the stage's one `CardSections.nextAction` as
+  a `.primary` button (the message box stays in the body) and a `⋯` for
+  Start in a new tab, Promote and Delete. Under it, outside the scroll, the
+  armed verb's inline pair and the last refusal as an amber banner
+  (`refusalNote`). At 900pt and wider (`CardWindowMetrics.sidebarFrom`) a
+  260pt properties sidebar: column, assistant, model, priority, area,
+  waits-on, cost and time. Section titles are one style, prose and sentence
+  case (`CardSectionTitle`), the shared `CardSections` words re-cased at the
+  draw.
+
 ## The user sizes the window; content scrolls inside it
 
 `PanelMetrics` sizes drawn bands from constants; the old popover's `Layout`
@@ -448,7 +547,8 @@ and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the
 window from the window. `PanelView` still measures process-list content through
 `ListHeightKey` into its own `listMeasured`; `tableHeight` uses that measurement
 for the inner list, not for the outer window. The fleet rail is 520 logical
-points, while adaptive board tiles use 420–600 points in the remaining pane.
+points by default and dragged between 360 and 640 (above), while adaptive
+board tiles use 420–600 points in the remaining pane.
 Very narrow board panes can clip as documented in `PanelMetrics.boardTileMin`;
 ordinary-width usability and native accessibility still require observation
 (see [R24 protocol](research/r24-desktop-usability-protocol.md)).
@@ -472,6 +572,41 @@ resizable, `.normal`, `.darkAqua` asserted. `hide()` and `windowWillClose`
 `forceClose` it with card, settings and pairing. Occlusion ORs into
 `publishSeen()`. The key monitor's knowledge-window guard sits beside the
 card-window guard (`owns()` narrow, `isKey` total, below the sheet test).
+
+## One empty state, a bare prompt, a contrast swap
+
+Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by
+`host/tests/test_mac_rail_bar_and_empty_states.py` and
+`test_inbox_drawing.py`):
+
+- **One empty state.** Inbox (*All clear — nobody is waiting*, **Open
+  board**), Agents (Overwatch's still and quote, *Nothing running*),
+  Terminals and the board's empty (**+ New card**) and unavailable (**Open
+  log**) states draw `Blankslate`: a portrait or SF Symbol, a heading, one
+  line, at most one `.primary` action; the words are `BlankslateCopy`.
+- **A loading sentence wears a live mark** (`LoadingLine`): the house caret
+  (`AgentChatterView(.caret)`), never a spinner — `ProgressView` stays at
+  zero (`docs/agent-chatter.md`).
+- **The inbox row** lights `raised` under the pointer, draws its press as
+  one `.primary` verb named by kind (`InboxLayout.verb`: Answer for a
+  question, permission ask or start request; Review for finished work or a
+  review report; Check for a manual check; Open otherwise), and Dismiss as
+  a quiet × (`.help("Dismiss")`). **Dismiss all** is `.quiet`, `.danger`
+  once armed.
+- **The top bar's prompt is the path alone**, `~/board/<scope>`
+  (`PromptLine(host: false)`, no `$`); the view switch's segments are 26pt
+  at 12pt (`BrandBarRules.segmentHeight` / `segmentType`) and the settings
+  press is 28×28 (`SettingsButton.hit`).
+- **A rail tile** wears its badge in `onNeedsYou` on `needsYou`, captions
+  at the `micro` role or larger, and a hover naming the whole project and
+  its key, `dark-army — ⌘1` (`ProjectRailRules.tooltip`); ALL, + and
+  Mission Control name themselves.
+- **The first run, centred**: while no folder of the person's own is
+  enrolled the checklist is the wide pane (`FirstRunChecklist.centred`,
+  `docs/first-run-checklist.md`) and the board is covered (`boardCovered`).
+- **Increase Contrast** (`colorSchemeContrast == .increased`): `Theme.line`
+  draws as `control` and `Theme.muted` as `text`, resolved by the appearance
+  AppKit draws under (`Color.increasedContrast`), so every alias follows.
 
 ## The pointer is an affordance too
 
@@ -506,8 +641,13 @@ screen). Mission Control is not listed; it has Comm.
 **Mission Control has up to four terminal tabs** (`MAX_MISSION_TABS`):
 `mission_tab_open` / `mission_tab_close` (both phone tuples), drawn as a strip
 with **+** above the Comm column, a *terminal* / *chat* flip beside it
-(`docs/context-panel.md`, *Comm talks to Mission Control*), and an armed
-*close? yes* (a confirmation dialog on the phone); `mission_snapshot()["tabs"]` carries id, session,
+(`docs/context-panel.md`, *Comm talks to Mission Control*), and **Close**
+on an extra tab, which arms only: the confirm is an inline
+`Close this Mission Control terminal? [Cancel] [Close]` on its own line
+under the strip (`ArmedVerbStrip`, UI audit B2), never a second press on the
+same button (a confirmation dialog on the phone). End confirms the same way,
+`End Mission Control? [Cancel] [End]` under the controls (`CommRules.endQuestion`,
+both platforms); `mission_snapshot()["tabs"]` carries id, session,
 alive and opened-at, never a handle; Send goes to the chosen tab.
 **A tab can be renamed on the Mac and the name shows on the phone**:
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,

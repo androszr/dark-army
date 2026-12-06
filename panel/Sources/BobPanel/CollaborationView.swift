@@ -28,7 +28,7 @@ struct CollaborationView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(evidence.coverage).foregroundStyle(.secondary)
+                        Text(evidence.coverage).foregroundStyle(Theme.muted)
                         Text("Counts describe observed attempts, without delivery or outcome evidence. State labels describe when this picture was observed.")
                         if rows.isEmpty && evidence.supported {
                             Text("No relationships observed in the retained coverage.")
@@ -43,7 +43,7 @@ struct CollaborationView: View {
                                 endpoint(edge.target)
                                 if edge.kind == "message" {
                                     Text(verbatim: "Address: " + edge.address).textSelection(.enabled)
-                                    Text(edge.lastObserved).foregroundStyle(.secondary)
+                                    Text(edge.lastObserved).foregroundStyle(Theme.muted)
                                 }
                             }
                             .padding(8)
@@ -54,7 +54,7 @@ struct CollaborationView: View {
                             Button("Show \(rows.count + isolatedNodes.count - 20) more evidence rows") { showAll = true }
                                 .clickable()
                         }
-                        if !routeNote.isEmpty { Text(routeNote).foregroundStyle(.secondary) }
+                        if !routeNote.isEmpty { Text(routeNote).foregroundStyle(Theme.muted) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -91,7 +91,7 @@ struct CollaborationView: View {
                 case .session:
                     Button(node.kind == "helper" ? "Open owning agent" : "Open agent") { navigate(node) }
                         .accessibilityLabel("Open \(node.label), \(node.stateLabel)").clickable()
-                case .unavailable(let reason): Text(reason).foregroundStyle(.secondary)
+                case .unavailable(let reason): Text(reason).foregroundStyle(Theme.muted)
                 default: EmptyView()
                 }
                 if node.cards.count > 1 {
@@ -101,8 +101,8 @@ struct CollaborationView: View {
                     switch cardRoute(link) {
                     case .card:
                         Button("Open card: " + link.title) { navigate(link) }.clickable()
-                        Text(verbatim: link.kind).foregroundStyle(.secondary)
-                    case .unavailable(let reason): Text(reason).foregroundStyle(.secondary)
+                        Text(verbatim: link.kind).foregroundStyle(Theme.muted)
+                    case .unavailable(let reason): Text(reason).foregroundStyle(Theme.muted)
                     default: EmptyView()
                     }
                 }

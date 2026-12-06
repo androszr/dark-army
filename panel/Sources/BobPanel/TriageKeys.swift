@@ -1,9 +1,9 @@
 import Foundation
 
 // The triage letters, once. The key monitor (`KeyMonitor.swift`) looks a
-// typed character up here, and the **keys** legend under the brand bar is
-// composed from the same list, so a key the legend names is a key the
-// monitor performs and the two cannot disagree. Foundation only: the
+// typed character up here, and the grouped shortcut sheet the **?** button
+// opens is composed from the same list, so a key the sheet names is a key
+// the monitor performs and the two cannot disagree. Foundation only: the
 // table is run under `swiftc` by `host/tests/test_panel_keyboard_reach.py`.
 // The words come from `Verbs`, the word list the phone shares.
 
@@ -53,6 +53,42 @@ enum TriageKeys {
         return detailChords.first { $0.keyCode == keyCode }?.intent
     }
 
+    /// The window's own chords, by key code: 40 is K and 29 is 0 wherever
+    /// the layout puts them. ⌘K opens the command palette and ⌥⌘0 hides or
+    /// shows the fleet rail (UI audit B4, 6 Dec 2026). **Never ⌘J**: the
+    /// jump list is its own card. With the caret in a hosted terminal ⌘K
+    /// stays the terminal's clear (`TerminalKeys`), and ⌥⌘0 still reaches
+    /// the rail.
+    static let windowChords: [(keyCode: UInt16, option: Bool, intent: TriageIntent,
+                               glyph: String, word: String)] = [
+        (keyCode: 40, option: false, intent: .openPalette, glyph: "⌘K", word: "commands"),
+        (keyCode: 29, option: true, intent: .toggleFleetRail, glyph: "⌥⌘0", word: "fleet rail"),
+    ]
+
+    /// The window chord a press is, or nil. ⌘ down, ⌃ and ⇧ up, and ⌥
+    /// exactly as the row asks: ⌘K is not ⌥⌘K, ⌥⌘0 is not ⌘0.
+    static func windowChord(keyCode: UInt16, command: Bool, option: Bool,
+                            control: Bool, shift: Bool) -> TriageIntent? {
+        guard command, !control, !shift else { return nil }
+        return windowChords.first { $0.keyCode == keyCode && $0.option == option }?.intent
+    }
+
+    /// The board's keys, performed where they are drawn (the project
+    /// rail's `.keyboardShortcut`s and a focused tile), listed here so the
+    /// sheet names them.
+    static let board: [(glyph: String, word: String)] = [
+        (glyph: "⌘1–⌘9", word: "one project"),
+        (glyph: "⌘P", word: "more projects"),
+        (glyph: "⇥", word: "next control"),
+        (glyph: "⏎", word: "open focused card"),
+    ]
+
+    /// The window's keys the app menu performs, named for the sheet.
+    static let window: [(glyph: String, word: String)] = [
+        (glyph: "⌘,", word: "settings"),
+        (glyph: "⌘W", word: "close window"),
+    ]
+
     /// The intent a typed character sends, or nil where it is not a triage
     /// key — nil is the monitor handing the press back to AppKit.
     static func intent(for character: String) -> TriageIntent? {
@@ -95,13 +131,47 @@ enum TriageKeys {
     }
 }
 
-/// The one-line shortcut legend the **keys** chip opens.
+/// The shortcut sheet the **?** button and the `?` key open: four groups,
+/// Navigation, Agent, Board and Window, every key drawn as a keycap chip.
+/// Composed from the tables above, so every key the monitor performs by
+/// table is named exactly once (`test_panel_keyboard_reach.py`).
 enum TriageLegend {
+    struct Key: Equatable {
+        let glyph: String
+        let word: String
+    }
+
+    struct Group: Equatable {
+        let title: String
+        let keys: [Key]
+    }
+
+    static let titles = ["Navigation", "Agent", "Board", "Window"]
+
+    /// The table rows each group takes, by intent.
+    private static let navigationIntents: [TriageIntent] = [.focusFilter]
+    private static let windowIntents: [TriageIntent] = [.toggleKeys]
+
+    static var groups: [Group] {
+        func rows(_ keep: (TriageIntent) -> Bool) -> [Key] {
+            TriageKeys.table.filter { keep($0.intent) }
+                .map { Key(glyph: TriageKeys.glyph(for: $0.key), word: $0.word) }
+        }
+        let navigation = TriageKeys.leading.map { Key(glyph: $0.glyph, word: $0.word) }
+            + rows { navigationIntents.contains($0) }
+            + TriageKeys.trailing.map { Key(glyph: $0.glyph, word: $0.word) }
+        let agent = rows { !navigationIntents.contains($0) && !windowIntents.contains($0) }
+            + TriageKeys.detailChords.map { Key(glyph: $0.glyph, word: $0.word) }
+        let board = TriageKeys.board.map { Key(glyph: $0.glyph, word: $0.word) }
+        let window = TriageKeys.windowChords.map { Key(glyph: $0.glyph, word: $0.word) }
+            + rows { windowIntents.contains($0) }
+            + TriageKeys.window.map { Key(glyph: $0.glyph, word: $0.word) }
+        return zip(titles, [navigation, agent, board, window])
+            .map { Group(title: $0.0, keys: $0.1) }
+    }
+
+    /// The whole sheet as one line, for VoiceOver and for the tests.
     static var line: String {
-        let parts = TriageKeys.leading.map { "\($0.glyph) \($0.word)" }
-            + TriageKeys.table.map { "\(TriageKeys.glyph(for: $0.key)) \($0.word)" }
-            + TriageKeys.detailChords.map { "\($0.glyph) \($0.word)" }
-            + TriageKeys.trailing.map { "\($0.glyph) \($0.word)" }
-        return parts.joined(separator: " · ")
+        groups.flatMap(\.keys).map { "\($0.glyph) \($0.word)" }.joined(separator: " · ")
     }
 }

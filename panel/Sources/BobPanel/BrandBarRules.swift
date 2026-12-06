@@ -4,6 +4,11 @@ import Foundation
 /// bar says is showing, the words of the status tally, and when the rebuild
 /// button earns its place. `BrandBar` draws these and decides none of them.
 enum BrandBarRules {
+    /// The view switch's segments (Q7): 26pt tall, words at 12pt — a target
+    /// the size of the bar's other presses, inside `PanelMetrics.brandBar`.
+    static let segmentHeight: CGFloat = 26
+    static let segmentType: CGFloat = 12
+
     /// The views the bar's switch offers, in drawing order. The board is the
     /// first and the home: every other view covers it, and pressing it takes
     /// whatever covers it away.

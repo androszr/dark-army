@@ -136,18 +136,18 @@ struct ProjectTabStrip: View {
                     // Form before colour: the red dot alone is invisible to
                     // a colour-blind reader, so a mark stands beside it.
                     Circle()
-                        .fill(Color.red)
+                        .fill(Theme.needsYou)
                         .frame(width: 5, height: 5)
                     Text("!")
-                        .font(Theme.mono(9, weight: .semibold))
-                        .foregroundStyle(Color.red)
+                        .font(Theme.Text.micro.mono(.semibold))
+                        .foregroundStyle(Theme.needsYou)
                 }
                 Text(tab.title)
                     .font(.system(size: 11.5, weight: isOn ? .semibold : .regular))
                     .lineLimit(1)
                 Text("\(count)")
                     .font(.system(size: 10, weight: .regular).monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
@@ -155,7 +155,7 @@ struct ProjectTabStrip: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isOn ? Color.primary.opacity(0.10) : .clear)
             )
-            .foregroundStyle(isOn ? Color.primary : Color.secondary)
+            .foregroundStyle(isOn ? Theme.text : Theme.muted)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -12,10 +12,12 @@ COLORS = json.loads((ROOT / "design-system/tokens.json").read_text())["colors"]
 PAIRS = (
     ("text", "canvas"), ("text", "surface"), ("text", "raised"),
     ("muted", "canvas"), ("muted", "surface"), ("muted", "raised"),
+    ("subtle", "canvas"), ("subtle", "surface"), ("subtle", "raised"),
     ("accent", "canvas"), ("accent", "raised"),
     ("attention", "surface"), ("attention", "raised"),
     ("danger", "surface"), ("danger", "raised"),
-    ("accentInk", "accent"),
+    ("needsYou", "surface"), ("needsYou", "raised"),
+    ("accentInk", "accent"), ("onNeedsYou", "needsYou"),
 )
 
 
@@ -48,6 +50,30 @@ def test_native_aliases_keep_danger_and_attention_distinct():
         assert "static let alarm = danger" in theme
         assert "static let amber = attention" in theme
         assert "static let phosphorBright = text" in theme
+
+
+def test_the_alarm_colour_is_loud_and_distinct_from_danger():
+    """F1 (UI audit, 6 Dec 2026): one red means "needs you" — at least 5:1
+    on the canvas, with its own dark ink — and it is not `danger`, which
+    stays the colour of a destructive verb."""
+    assert contrast(COLORS["needsYou"], COLORS["canvas"]) >= 5.0
+    assert contrast(COLORS["onNeedsYou"], COLORS["needsYou"]) >= 4.5
+    assert COLORS["needsYou"] != COLORS["danger"]
+    for side in ("panel/Sources/BobPanel", "ios/BobPhone"):
+        theme = (ROOT / side / "Theme.swift").read_text()
+        assert "static let needsYou = SignalTokens.needsYou" in theme
+        assert "static let onNeedsYou = SignalTokens.onNeedsYou" in theme
+
+
+def test_the_third_text_tier_is_subtle_not_muted():
+    """F2: `faint` is its own quieter tier (`subtle`, 4.5:1 on canvas),
+    while `dim` stays `muted`."""
+    assert contrast(COLORS["subtle"], COLORS["canvas"]) >= 4.5
+    assert COLORS["subtle"] != COLORS["muted"]
+    for side in ("panel/Sources/BobPanel", "ios/BobPhone"):
+        theme = (ROOT / side / "Theme.swift").read_text()
+        assert "static let faint = subtle" in theme
+        assert "static let dim = muted" in theme
 
 
 @pytest.mark.parametrize("background", ("canvas", "surface"))
@@ -88,16 +114,27 @@ def test_the_macs_irreversible_buttons_are_red():
     for good names `Theme.danger` itself (review, 25 Sep 2026)."""
     panel = ROOT / "panel/Sources/BobPanel"
     board = (panel / "BoardView.swift").read_text()
-    for words in ('Text("Clear all done items")', 'Button("Confirm clear all")',
+    # UI audit B6: the first press is the heading's `⋯` ▸ Clear done…, a
+    # menu item, which carries no style; both confirms stay red.
+    assert 'Button("Clear done…")' in board
+    for words in ('Button("Confirm clear all")',
                   'Button("Clear all \\(scope.count) now")'):
         after = board.split(words)[1]
         style = after[after.index(".buttonStyle("):].split("\n")[0]
         assert "AlarmOutline(color: Theme.danger)" in style, words
     drafts = (panel / "DraftsSheet.swift").read_text()
-    for words in ('"Delete \\(deletableCount) drafts?"', '"Sure?" : "DELETE"'):
+    # UI audit B2: the arming buttons stay red, and the inline pair's
+    # confirming verb wears the danger variant.
+    for words in ('Text("Clear all")', 'Text("Delete")'):
         after = drafts.split(words)[1]
         style = after[after.index(".buttonStyle("):].split("\n")[0]
         assert "AlarmOutline(color: Theme.danger)" in style, words
+    pair = drafts.split("private func confirmPair(", 1)[1]
+    after = pair.split("Button(verb, action: act)")[1]
+    style = after[after.index(".buttonStyle("):].split("\n")[0]
+    assert "AlarmOutline(variant: .danger" in style
+    for gone in ('"Sure?"', 'drafts?"'):
+        assert gone not in drafts, gone
 
 
 @pytest.mark.parametrize("side", ("panel/Sources/BobPanel", "ios/BobPhone"))
@@ -109,3 +146,25 @@ def test_no_theme_colour_is_typed_by_hand(side: str):
     theme = (ROOT / side / "Theme.swift").read_text()
     typed = re.findall(r"(?:NS|UI)?Color\((?:srgbRed|red):", theme)
     assert typed == [], typed
+
+
+def test_increase_contrast_strengthens_lines_and_muted_text_on_the_phone():
+    """B7 (phone part): under Increase Contrast `line → control` and
+    `muted → text`, through one dynamic colour, so every `hair`, `rule` and
+    `dim` follows; the token values themselves never move."""
+    theme = (ROOT / "ios/BobPhone/Theme.swift").read_text()
+    # Spelled as on the Mac, so `test_no_raw_system_colours` finds each
+    # role's `static let <role> = SignalTokens.<role>` on both clients.
+    assert ("static let muted = SignalTokens.muted.increasedContrast("
+            "SignalTokens.text)") in theme
+    assert ("static let line = SignalTokens.line.increasedContrast("
+            "SignalTokens.control)") in theme
+    assert "traits.accessibilityContrast == .high ? high : normal" in theme
+    for alias in ("static let dim = muted", "static let hair = line",
+                  "static let rule = line"):
+        assert alias in theme, alias
+    # The swap is a real strengthening on the canvas, not a sideways move.
+    assert contrast(COLORS["control"], COLORS["canvas"]) > contrast(
+        COLORS["line"], COLORS["canvas"])
+    assert contrast(COLORS["text"], COLORS["canvas"]) > contrast(
+        COLORS["muted"], COLORS["canvas"])

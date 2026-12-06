@@ -240,7 +240,7 @@ struct PipelineView: View {
                     }
                 }
             } label: {
-                Text(mark ?? "START PROJECT")
+                Text(mark ?? "Start project")
                     .font(Theme.mono(13, weight: .semibold))
                     .tracking(0.8)
                     .foregroundStyle(Theme.phosphor)
@@ -303,7 +303,7 @@ struct PipelineView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(minWidth: 120, minHeight: 44, alignment: .leading)
                         .padding(.horizontal, 8)
-                        .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                        .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                 }
                 .accessibilityLabel("How many run at once in this project")
             }
@@ -392,7 +392,7 @@ struct PipelineView: View {
             if let notice = client.boardNotices[card.id], !notice.isEmpty {
                 Text(notice)
                     .font(Theme.mono(11))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.attention)
             }
         }
         .padding(.vertical, 2)
@@ -466,7 +466,7 @@ struct PipelineView: View {
                 .font(Theme.mono(13))
                 .foregroundStyle(enabled ? Theme.phosphor : Theme.rule)
                 .frame(minWidth: 44, minHeight: 44)
-                .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -484,7 +484,7 @@ struct PipelineView: View {
            !text.isEmpty {
             Text(text)
                 .font(Theme.mono(11))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.attention)
                 // Drawn is read: a queued press's refusal ages off the
                 // QUEUE list as finished business.
                 .onAppear { client.readQueueNote(for: key) }

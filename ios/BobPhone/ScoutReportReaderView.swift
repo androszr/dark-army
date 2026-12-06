@@ -103,12 +103,12 @@ struct ScoutReportReaderView: View {
     private var actions: some View {
         VStack(alignment: .leading, spacing: 10) {
             if card != nil {
-                DecryptButton("OPEN CARD") { showCard = true }
+                DecryptButton("Open card") { showCard = true }
                     .buttonStyle(AlarmOutline())
                     .accessibilityLabel("Open this report's card")
             }
             if canPromote {
-                DecryptButton(promoted ? "PROMOTED" : (promoting ? "PROMOTING…" : "PROMOTE TO A BUILD CARD")) {
+                DecryptButton(promoted ? "Promoted" : (promoting ? "Promoting…" : "Promote to a build card")) {
                     pressPromote()
                 }
                 .buttonStyle(AlarmOutline())
@@ -136,8 +136,9 @@ struct ScoutReportReaderView: View {
         }
     }
 
-    /// File as card (R6): the first press arms, the second creates a Prep
-    /// card in the report's project through `board_create`.
+    /// File as card (R6): the first press arms and the inline pair under the
+    /// line (`followUpConfirm`, UI audit B2) is the second, which creates a
+    /// Prep card in the report's project through `board_create`.
     private func pressFollowUp(_ line: String) {
         let step = ScoutFollowUp.press(armed: armedFollowUp, line: line)
         armedFollowUp = step.armed
@@ -168,8 +169,28 @@ struct ScoutReportReaderView: View {
 
     private func followUpLabel(_ line: String) -> String {
         if filedFollowUps.contains(line) { return "FILED IN PREP" }
-        if filingFollowUp == line { return "FILING…" }
-        return armedFollowUp == line ? "PRESS AGAIN TO FILE" : "FILE AS CARD"
+        if filingFollowUp == line { return "Filing…" }
+        return "File as card"
+    }
+
+    /// The armed follow-up's inline pair (UI audit B2): the question, then
+    /// Cancel and File side by side under the line, while the arming button
+    /// goes inert — never a second press on the same spot.
+    private func followUpConfirm(_ line: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("File this as a card in Prep?")
+                .font(Theme.Text.meta.prose(.medium))
+                .foregroundStyle(Theme.attention)
+            HStack(spacing: 12) {
+                DecryptButton("Cancel") { armedFollowUp = nil }
+                    .buttonStyle(AlarmOutline(variant: .quiet))
+                    .frame(maxWidth: .infinity)
+                DecryptButton("File") { pressFollowUp(line) }
+                    .buttonStyle(AlarmOutline(variant: .primary))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("File this follow-up as a card in Prep")
+            }
+        }
     }
 
     private var meta: String {
@@ -197,9 +218,13 @@ struct ScoutReportReaderView: View {
                                 if line.label == "Follow-up" {
                                     DecryptButton(followUpLabel(line.value)) { pressFollowUp(line.value) }
                                         .buttonStyle(AlarmOutline())
-                                        .disabled(filedFollowUps.contains(line.value) || filingFollowUp != nil)
+                                        .disabled(filedFollowUps.contains(line.value) || filingFollowUp != nil
+                                                  || armedFollowUp == line.value)
                                         .accessibilityLabel(followUpLabel(line.value).capitalized
                                                             + " for this follow-up")
+                                    if armedFollowUp == line.value {
+                                        followUpConfirm(line.value)
+                                    }
                                 }
                             }
                             .accessibilityElement(children: .contain)

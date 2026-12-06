@@ -4,8 +4,8 @@ import XCTest
 /// time.
 ///
 /// `host/tests/test_phone_widget.py` asserts that `TickRing.spoken(` is
-/// *called*, that `rotationHours = 12`, and that the slogan literals are
-/// short. None of that reaches the arithmetic: the 30° comfort step, the
+/// *called*, that `rotationHours = 12`, and the hero's literals. None of
+/// that reaches the arithmetic: the 30° comfort step, the
 /// `min`/`max` clamps, the three-way centre, the double-modulus that keeps a
 /// pre-1970 bucket in range, or the deliberate exclusion of `faces` from
 /// `figures`.
@@ -163,29 +163,44 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertNotNil(FaceRotation.face(roster, at: ancient))
     }
 
-    // MARK: - the slogans
+    // MARK: - the hero's words (UI audit B3: the slogan went)
 
-    func testASloganIsStableWithinAnHourAndMovesAcrossOne() {
-        let date = Date(timeIntervalSince1970: 1_700_000_000)
-        XCTAssertEqual(WidgetSlogans.line(for: date),
-                       WidgetSlogans.line(for: date.addingTimeInterval(60)))
-        var seen: Set<String> = []
-        for step in 0..<WidgetSlogans.lines.count {
-            seen.insert(WidgetSlogans.line(
-                for: date.addingTimeInterval(Double(step) * 3_600)))
+    func testTheHeroSaysWhatTheTopAskWants() {
+        func line(_ kind: String, _ tool: String = "") -> String {
+            NeedsYouAttributes.ContentState(kind: kind, toolClass: tool).askLine
         }
-        XCTAssertEqual(seen.count, WidgetSlogans.lines.count)
+        XCTAssertEqual(line("permission", "bash"), "wants to run a command")
+        XCTAssertEqual(line("permission", "edit"), "wants to edit a file")
+        XCTAssertEqual(line("permission", "write"), "wants to write a file")
+        XCTAssertEqual(line("permission", "web"), "wants to use the web")
+        XCTAssertEqual(line("permission", "mcp"), "wants to use a connected tool")
+        XCTAssertEqual(line("permission", "other"), "wants to use a tool")
+        // An older Mac (no class) or a word this build does not know.
+        XCTAssertEqual(line("permission"), "wants permission")
+        XCTAssertEqual(line("permission", "rm -rf /"), "wants permission")
+        XCTAssertEqual(line("question"), "has a question")
+        XCTAssertEqual(line("attention"), "needs you")
     }
 
-    func testANegativeHourStillPicksALine() {
-        XCTAssertFalse(
-            WidgetSlogans.line(for: Date(timeIntervalSince1970: -7_200)).isEmpty)
+    func testTheTopItemCarriesTheWaiterAndAnOlderNoteHasNone() throws {
+        let note = try summary("""
+        {"needsYou":1,"top":{"kind":"permission","session_id":"s1","request_id":"r1",\
+        "name":"Cipher","slug":"cipher","tool_class":"bash"}}
+        """)
+        XCTAssertEqual(note.top?.name, "Cipher")
+        XCTAssertEqual(note.top?.slug, "cipher")
+        XCTAssertEqual(note.top?.toolClass, "bash")
+        let old = try summary(#"{"needsYou":1,"top":{"kind":"permission","session_id":"s1"}}"#)
+        XCTAssertEqual(old.top?.name, "")
+        XCTAssertEqual(old.top?.toolClass, "")
     }
 
-    func testEveryShippedSloganFitsTheColumn() {
-        for line in WidgetSlogans.lines {
-            XCTAssertLessThanOrEqual(line.count, WidgetSlogans.maxLineChars, line)
-        }
+    func testTheHeroColumnArithmeticFits() {
+        XCTAssertGreaterThanOrEqual(
+            WidgetTheme.mediumContentWidth - WidgetTheme.usageColumnWidth
+                - WidgetTheme.columnSpacing,
+            WidgetTheme.minHeroColumnWidth)
+        XCTAssertGreaterThanOrEqual(MediumFleetView.heroSize, 28)
     }
 
     // MARK: - the note the app leaves for the tile

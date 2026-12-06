@@ -110,7 +110,10 @@ def test_the_header_draws_the_mark_as_a_run_of_the_title():
     assert header.count("titleText(position)") == 1
     assert header.count(".accessibilityLabel(spokenTitle(position))") == 1
     assert "Text(router.top?.title" not in header
-    assert 'Text("Close")' in header
+    # UI audit B1: one 44×44 xmark, spoken as Close, top-trailing.
+    assert 'Image(systemName: "xmark")' in header
+    assert ".frame(width: 44, height: 44)" in header
+    assert '.accessibilityLabel("Close")' in header
     assert ".accessibilityHidden" not in header
     assert text.count("DecryptCaption(") == 1
     title = _block(text, "private func titleText(")

@@ -138,6 +138,8 @@ struct BoardCardSheet: View {
     /// number and nothing else; cleared by a successful save or by Leave it.
     @State private var cardChangedAt: Int?
     @State private var deleteArmed = false
+    /// The window's width, read off the layout, for the properties sidebar.
+    @State private var windowWidth: CGFloat = 0
     @State private var preparing = false
     @State private var prepareNote = ""
     /// The root Prepare last suggested, or `""` for "no question on screen".
@@ -182,7 +184,12 @@ struct BoardCardSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            // Refusals and an armed verb's confirmation pair sit under the
+            // header, outside the scroll, so neither is ever scrolled away
+            // (UI audit B1, B2).
+            headerBanners
             Divider()
+            HStack(alignment: .top, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // The composer keeps its one unfolded form and reads no
@@ -208,9 +215,22 @@ struct BoardCardSheet: View {
                     return true
                 }
             }
+            // At 900pt and wider a saved card keeps its properties in a
+            // 260pt sidebar beside the sections (UI audit B1).
+            if !isComposer, windowWidth >= CardWindowMetrics.sidebarFrom, let live {
+                Divider()
+                propertiesSidebar(live)
+                    .frame(width: CardWindowMetrics.sidebarWidth)
+            }
+            }
             Divider()
             footer
         }
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { windowWidth = geo.size.width }
+                .onChange(of: geo.size.width) { _, width in windowWidth = width }
+        })
         // The type name is a leftover: this view lives in its own ordinary
         // window now (`CardWindow.swift`), not in a panel-attached sheet. A
         // rename would touch every call site and test for zero behaviour, so
@@ -286,33 +306,260 @@ struct BoardCardSheet: View {
 
     // MARK: - Header
 
+    /// The card's own title in the header (prose title role), its column as
+    /// a chip, the stage's one primary verb pinned on the trailing side as
+    /// `.primary`, and the destructive and rare verbs behind `⋯` (UI audit B1).
     private var header: some View {
-        HStack(spacing: 10) {
-            Text(isComposer ? "New card" : "Card")
-                .font(Theme.mono(13, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-            if let live, !isComposer {
+        HStack(alignment: .center, spacing: 10) {
+            if isComposer {
+                Text("New card")
+                    .font(Theme.Text.title.prose(.semibold))
+                    .foregroundStyle(Theme.text)
+            } else if let live {
+                Text(live.title.isEmpty ? "Untitled card" : live.title)
+                    .font(Theme.Text.title.prose(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                    .layoutPriority(1)
                 Text(columnLabel(live.column))
-                    .font(Theme.mono(10, weight: .medium))
+                    .font(Theme.Text.micro.prose(.medium))
                     .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
+                    .background(Capsule().fill(Theme.raised))
+                    .overlay(Capsule().strokeBorder(Theme.control, lineWidth: 1))
                 if live.isAgentAuthored {
                     let name = live.authorName.isEmpty ? live.author : live.authorName
                     HStack(spacing: 6) {
                         AvatarView(character: Cast.character(forNickname: name),
                                    state: .sleep, size: 20)
                         Text("written by \(name)")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                            .font(Theme.Text.meta.prose())
+                            .foregroundStyle(Theme.muted)
                     }
                 }
+            } else {
+                Text("Card")
+                    .font(Theme.Text.title.prose(.semibold))
+                    .foregroundStyle(Theme.text)
             }
             Spacer()
+            if let live, !isComposer {
+                headerVerb(live)
+                headerMore(live)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+    }
+
+    /// The stage's one next action (`CardSections.nextAction`) as the
+    /// window's `.primary` button. Send a message is the band's box, not a
+    /// button, so it stays in the body; every other next action is drawn
+    /// here and nowhere else on the screen.
+    @ViewBuilder
+    private func headerVerb(_ live: BoardCard) -> some View {
+        switch nextAction {
+        case .refine:
+            Button("Refine") {
+                state.disarm()
+                state.refineCard(live, client: client)
+            }
+            .buttonStyle(AlarmOutline(variant: .primary))
+            .disabled(state.refining.contains(live.id))
+            .clickable(!state.refining.contains(live.id))
+        case .start:
+            startButton(live, ownTerminal: false)
+        case .markChecked:
+            Button("Mark checked") { clearManual(live.id) }
+                .buttonStyle(AlarmOutline(variant: .primary))
+                .accessibilityHint("Clears the badge. The card does not move.")
+                .clickable()
+        case .done:
+            doneButton(live, primary: true)
+        case .review:
+            Button("Reviewed") { review(live) }
+                .buttonStyle(AlarmOutline(variant: .primary))
+                .clickable()
+        case .reply, .none:
+            EmptyView()
+        }
+    }
+
+    /// `⋯`: the rare and destructive verbs, out of the way of the one
+    /// primary. Delete arms; the inline pair under the header confirms.
+    private func headerMore(_ live: BoardCard) -> some View {
+        Menu {
+            if reach.canStart && !board.ownTerminalEnabled {
+                Button("Start in a new tab") { pressStart(live, ownTerminal: true) }
+            }
+            if canPromote(live) {
+                Button("Promote to a build card") { promote(live) }
+            }
+            Divider()
+            Button("Delete card…", role: .destructive) {
+                state.disarm()
+                deleteArmed = true
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 28, height: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityHint("Start in a new tab, Promote, Delete")
+        .accessibilityLabel("More card actions")
+    }
+
+    /// The window's banners, under the header: an armed irreversible verb's
+    /// inline `[Cancel] [Verb]` pair, then the last refusal in amber.
+    @ViewBuilder
+    private var headerBanners: some View {
+        if let ask = pendingConfirm {
+            HStack(spacing: 10) {
+                Text(ask.question)
+                    .font(Theme.Text.body.prose(.medium))
+                    .foregroundStyle(Theme.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Cancel") {
+                    deleteArmed = false
+                    state.disarm()
+                }
+                .buttonStyle(AlarmOutline(variant: .quiet))
+                .keyboardShortcut(.cancelAction)
+                .clickable()
+                Button(ask.verb) {
+                    deleteArmed = false
+                    state.disarm()
+                    ask.act()
+                }
+                .buttonStyle(AlarmOutline(variant: ask.danger ? .danger : .primary))
+                .clickable()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Theme.attention.opacity(0.10))
+        }
+        if let note = refusalNote {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Theme.attention)
+                    .accessibilityHidden(true)
+                Text(note)
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Theme.attention.opacity(0.12))
+        }
+    }
+
+    /// The last refusal this card (or the composer) drew, else the card's
+    /// dispatch error — the daemon's words, verbatim.
+    private var refusalNote: String? {
+        if isComposer,
+           let note = state.refusals[BoardState.newCard], !note.isEmpty {
+            return note
+        } else if let live, let note = state.refusals[live.id], !note.isEmpty {
+            return note
+        } else if let live, !live.dispatchError.isEmpty {
+            return live.dispatchError
+        }
+        return nil
+    }
+
+    private struct ConfirmAsk {
+        let question: String
+        let verb: String
+        let danger: Bool
+        let act: () -> Void
+    }
+
+    /// The one armed irreversible verb this window confirms (UI audit B2):
+    /// Delete, Done that clears a session, Start unplanned, Merge, Fix,
+    /// Review & merge. The arm slots are `BoardState`'s, shared with the tile,
+    /// except Delete's, which is this window's own (`dangerZone`'s reason).
+    private var pendingConfirm: ConfirmAsk? {
+        guard let live, !isComposer else { return nil }
+        if deleteArmed {
+            return ConfirmAsk(question: "Delete card? The card and instructions go; "
+                                + "outcome evidence and measurements remain in history.",
+                              verb: "Delete", danger: true) { deleteCard() }
+        }
+        if state.doneArmed == live.id {
+            return ConfirmAsk(question: "Done, and clear its session?",
+                              verb: "Done & clear", danger: true) {
+                state.moveCard(live, to: .done, client: client)
+            }
+        }
+        if state.armed == live.id || state.armedHere == live.id {
+            let here = state.armedHere == live.id
+            return ConfirmAsk(question: here ? "Start in a new tab without a plan?"
+                                             : "Start without a plan?",
+                              verb: "Start unplanned", danger: false) {
+                state.startCard(live, client: client, skipPlanGate: true,
+                                ownTerminal: here)
+            }
+        }
+        if state.mergeArmed == live.id {
+            return ConfirmAsk(question: CardMerge.mergeLabel(mergeState: "", armed: true),
+                              verb: "Merge", danger: false) { merge(live) }
+        }
+        if state.fixArmed == live.id {
+            return ConfirmAsk(question: CardMerge.fixLabel(armed: true),
+                              verb: "Fix", danger: false) { fixMerge(live) }
+        }
+        if state.reviewMergeArmed == live.id {
+            return ConfirmAsk(question: CardMerge.reviewMergeLabel(running: false, armed: true),
+                              verb: "Review & merge", danger: false) { reviewAndMerge(live) }
+        }
+        return nil
+    }
+
+    /// The properties sidebar (UI audit B1), at `CardWindowMetrics.sidebarFrom`
+    /// and wider: what the card is, at a glance, read off the snapshot.
+    private func propertiesSidebar(_ live: BoardCard) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Properties")
+                    .font(Theme.Text.meta.prose(.semibold))
+                    .foregroundStyle(Theme.muted)
+                property("Column", columnLabel(live.column))
+                property("Assistant", live.tool.isEmpty ? "None chosen" : live.tool)
+                property("Model", live.model.isEmpty ? "Default" : live.model)
+                property("Priority", live.priority.isEmpty ? "None" : live.priority)
+                property("Area", live.area.isEmpty ? "None" : live.area)
+                property("Waits on", live.dependencies.isEmpty ? "Nothing"
+                         : live.dependencies.map { $0.title.isEmpty ? $0.id : $0.title }
+                            .joined(separator: ", "))
+                property("Cost and time", RunFigures.line(live.runFigures) ?? "Not run yet")
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Theme.card)
+    }
+
+    private func property(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(Theme.Text.micro.prose(.medium))
+                .foregroundStyle(Theme.subtle)
+            Text(value)
+                .font(Theme.Text.meta.prose())
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
     }
 
     private func columnLabel(_ raw: String) -> String {
@@ -380,11 +627,12 @@ struct BoardCardSheet: View {
         case .manualCheck: return live.needsManualCheck
         case .closeSignature: return live.isAgentClosed
         case .objective: return true
-        case .verbs: return nextAction != .none
+        // The header carries every next action but the message box.
+        case .verbs: return nextAction == .reply
         case .otherVerbs:
             return canRefine(live) || (reach.canStart && nextAction != .start)
                 || (reach.canMarkDone && nextAction != .done)
-                || canPromote(live) || mergeControls(live)
+                || mergeControls(live)
         case .collaboration: return feed.hasCollaboration
         case .more: return CardSections.hidden(for: stage).contains { hasContent($0) }
         case .plan: return !live.planPath.isEmpty
@@ -408,7 +656,8 @@ struct BoardCardSheet: View {
         case .timeline: return timeline != nil
         case .documents: return !documentPaths.isEmpty
         case .attachments: return !live.attachments.isEmpty
-        case .danger: return true
+        // Delete is in the header's ⋯ menu and confirmed under the header.
+        case .danger: return false
         }
     }
 
@@ -596,7 +845,7 @@ struct BoardCardSheet: View {
                 if !live.summary.isEmpty {
                     Text(live.summary)
                         .font(Theme.prose(14))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
@@ -724,7 +973,7 @@ struct BoardCardSheet: View {
                       ? String(row.sessionId.prefix(8)) : row.nickname)
                      + " — " + bucketLabel(row, bucket))
                     .font(.system(size: 12))
-                    .foregroundStyle(bucket == "waiting" ? Color.red : Color.secondary)
+                    .foregroundStyle(bucket == "waiting" ? Theme.needsYou : Theme.muted)
             }
             // The tile's refining line, from the one rule on the model: the card
             // stays in Prep for the whole refinement and "Not planned yet" above
@@ -761,12 +1010,12 @@ struct BoardCardSheet: View {
                 branch: live.worktreeBranch, mergeState: live.mergeState) {
                 Text(line)
                     .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(live.mergeState == "merged" ? Theme.phosphor : Color.secondary)
+                    .foregroundStyle(live.mergeState == "merged" ? Theme.phosphor : Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if live.mergeFixRunning {
-                Text("FIXING… — the card's assistant is settling the merge")
+                Text("Fixing… — the card's assistant is settling the merge")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.phosphor)
             }
@@ -774,7 +1023,7 @@ struct BoardCardSheet: View {
                 Text(live.mergeLine)
                     .font(.system(size: 12))
                     .foregroundStyle(CardMerge.stopStates
-                        .contains(live.mergeState) ? Theme.amber : Color.secondary)
+                        .contains(live.mergeState) ? Theme.amber : Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if live.reviewMergePlace > 0 {
@@ -789,7 +1038,7 @@ struct BoardCardSheet: View {
                 current: changes?.review.current ?? true) {
                 Text(verdict)
                     .font(.system(size: 12))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // The journey and each other run's own rail (Prep, Review &
@@ -877,70 +1126,41 @@ struct BoardCardSheet: View {
     /// appears twice and none is lost.
     @ViewBuilder
     private var verbsSection: some View {
-        if let live {
+        if live != nil {
             switch nextAction {
-            case .refine:
-                Button("Refine") {
-                    state.disarm()
-                    state.refineCard(live, client: client)
-                }
-                .buttonStyle(AlarmOutline())
-                .disabled(state.refining.contains(live.id))
-                .clickable(!state.refining.contains(live.id))
-            case .start:
-                startButton(live, ownTerminal: false)
             case .reply:
                 messageBox
                 if !sendNote.isEmpty {
                     Text(sendNote)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Text.meta.prose())
+                        .foregroundStyle(Theme.muted)
                 }
-            case .markChecked:
-                HStack(spacing: 10) {
-                    Button("Mark checked") { clearManual(live.id) }
-                        .controlSize(.small)
-                        .clickable()
-                    Text("Clears the badge. The card does not move.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-            case .done:
-                doneButton(live)
-            case .review:
-                Button("Reviewed") { review(live) }
-                    .buttonStyle(.link)
-                    .font(.system(size: 11))
-                    .clickable()
-            case .none:
+            case .refine, .start, .markChecked, .done, .review, .none:
+                // Pinned in the header (`headerVerb`).
                 EmptyView()
             }
         }
     }
 
-    /// The tile's Start, armed then confirmed, with the armed label saying
-    /// what the confirmed press will skip. The arm slot is `BoardState`'s so
+    /// The tile's Start and its confirmation rule (UI audit B2): a planned
+    /// card starts at once; an unplanned one arms, and the pair under the
+    /// header confirms with the skip flag. The arm slot is `BoardState`'s so
     /// the tile and this window share one.
     private func startButton(_ live: BoardCard, ownTerminal: Bool) -> some View {
-        let armed = state.armed == live.id
         let starting = state.starting.contains(live.id)
-        return Button(armed ? (startsUnplanned ? "Start unplanned?" : "Really start?")
-                            : "START") {
-            if armed {
-                state.disarm()
-                // The confirmed press *is* the plan gate's confirmation on
-                // this route, so it carries the flag.
-                state.startCard(live, client: client,
-                                skipPlanGate: startsUnplanned,
-                                ownTerminal: ownTerminal)
-            } else {
-                state.arm(live.id)
-            }
+        return Button("Start") { pressStart(live, ownTerminal: ownTerminal) }
+            .buttonStyle(AlarmOutline(variant: .primary))
+            .disabled(starting)
+            .clickable(!starting)
+    }
+
+    private func pressStart(_ live: BoardCard, ownTerminal: Bool) {
+        if startsUnplanned {
+            if ownTerminal { state.armHere(live.id) } else { state.arm(live.id) }
+            return
         }
-        .buttonStyle(AlarmOutline())
-        .disabled(starting)
-        .clickable(!starting)
+        state.disarm()
+        state.startCard(live, client: client, ownTerminal: ownTerminal)
     }
 
     // MARK: - The fields
@@ -970,7 +1190,7 @@ struct BoardCardSheet: View {
                         .scrollContentBackground(.hidden)
                         .padding(4)
                         .overlay(Rectangle()
-                            .strokeBorder(Theme.hair, lineWidth: 1))
+                            .strokeBorder(Theme.control, lineWidth: 1))
                 }
             }
             // Directly under the box it reads, so the fields it writes sit
@@ -983,7 +1203,7 @@ struct BoardCardSheet: View {
                     if !prepareNote.isEmpty {
                         Text(prepareNote)
                             .font(.system(size: 10))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !preparing,
@@ -1193,7 +1413,7 @@ struct BoardCardSheet: View {
                     .scrollContentBackground(.hidden)
                     .padding(4)
                     .overlay(Rectangle()
-                        .strokeBorder(Theme.hair, lineWidth: 1))
+                        .strokeBorder(Theme.control, lineWidth: 1))
             }
         }
         specialistObservation
@@ -1521,7 +1741,7 @@ struct BoardCardSheet: View {
             if isComposer {
                 Text("Observed specialists appear only after the card starts.")
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
             } else {
                 let observed = live?.agentTrail ?? []
                 let expected = live?.workflow ?? []
@@ -1530,9 +1750,7 @@ struct BoardCardSheet: View {
                     // of the job, who took it and whether it is finished,
                     // running or expected. Same view as the card face, one
                     // style along.
-                    Text("CREW")
-                        .font(Theme.mono(10, weight: .semibold))
-                        .foregroundStyle(Theme.dim)
+                    CardSectionTitle("CREW", tint: Theme.dim)
                     CrewBand(workflow: expected,
                              trail: observed,
                              live: [],
@@ -1543,11 +1761,11 @@ struct BoardCardSheet: View {
                 } else if expected.isEmpty {
                     Text("No specialists were declared or observed.")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.subtle)
                 } else {
                     Text("None observed yet. Dark Army adds one only when it runs.")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.subtle)
                 }
             }
         }
@@ -1603,7 +1821,7 @@ struct BoardCardSheet: View {
             if preparing {
                 Text("Dark Army is writing…")
                     .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
         }
     }
@@ -1658,7 +1876,7 @@ struct BoardCardSheet: View {
             if !attachNote.isEmpty {
                 Text(attachNote)
                     .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1693,10 +1911,10 @@ struct BoardCardSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Dark Army could not find this file.")
                                 .font(.system(size: 11))
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Theme.attention)
                             Text(rel)
                                 .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.muted)
                                 .textSelection(.enabled)
                         }
                     }
@@ -1887,7 +2105,7 @@ struct BoardCardSheet: View {
                      + "checked nothing — Reopen sends it back and throws the "
                      + "claim away.")
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
                     .fixedSize(horizontal: false, vertical: true)
                 if live.awaitsReview, nextAction != .review {
                     // Reading and acting on a close are one surface, like
@@ -1912,14 +2130,18 @@ struct BoardCardSheet: View {
     private var runSection: some View {
         if let live, !live.sessionId.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("WHAT RAN")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
+                CardSectionTitle("WHAT RAN", tint: Theme.phosphor)
                 if let line = SessionRecordFormat.absenceLine(
                     report: runReport, fetchFailed: runFetchFailed) {
-                    Text(line)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    // Still loading: the sentence wears `LoadingLine`'s
+                    // caret (Q9); every other absence is a plain fact.
+                    if runReport == nil && !runFetchFailed {
+                        LoadingLine(text: line, font: .system(size: 12), color: Theme.muted)
+                    } else {
+                        Text(line)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.muted)
+                    }
                 } else if let rec = runReport?.session {
                     runRecordRows(rec, live: runReport?.live == true)
                 }
@@ -1934,7 +2156,7 @@ struct BoardCardSheet: View {
             if live {
                 Text("Still working — figures so far.")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             runDetail("Duration", SessionRecordFormat.durationText(
                 firstSeen: rec.firstSeen, endedAt: rec.endedAt,
@@ -1952,19 +2174,19 @@ struct BoardCardSheet: View {
             if !SessionRecordFormat.toolsLine(rec.tools).isEmpty {
                 Text(SessionRecordFormat.toolsLine(rec.tools))
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !rec.attribution.isEmpty {
                 Text(rec.attribution.joined(separator: " · "))
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !rec.title.isEmpty {
                 Text(rec.title)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1981,7 +2203,7 @@ struct BoardCardSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Theme.subtle)
                 .frame(width: 72, alignment: .leading)
             Text(value)
                 .font(.system(size: 12))
@@ -1996,10 +2218,15 @@ struct BoardCardSheet: View {
         // left over from an earlier failed press would otherwise outlive a
         // later success, since only a failure writes this slot.
         state.refusals[live.id] = ""
-        Task { @MainActor in
-            let result = await client.boardReview(live.id)
-            if !result.ok { state.refusals[live.id] = result.detail }
-            await client.refresh()
+        // No verb un-reviews a card: held 5 seconds client-side, Undo
+        // cancels it (UI audit B2; the board tile draws the Undo).
+        let id = live.id
+        state.hold(id, words: "Marked reviewed") { [state, client] in
+            Task { @MainActor in
+                let result = await client.boardReview(id)
+                if !result.ok { state.refusals[id] = result.detail }
+                await client.refresh()
+            }
         }
     }
 
@@ -2032,32 +2259,21 @@ struct BoardCardSheet: View {
         if let live, reach.canMarkDone, nextAction != .done {
             doneButton(live)
         }
-        if let live, canPromote(live) {
-            Button("Promote") { promote(live) }
-                .buttonStyle(.plain)
-                .controlSize(.small)
-                .foregroundStyle(Theme.faint)
-                .clickable()
-        }
         if let live, mergeControls(live) {
             mergeVerbs(live)
         }
         if let live, canRefine(live) {
             VStack(alignment: .leading, spacing: 6) {
-                Button(live.startWhenPlanned
-                       ? "[x] Start it when the plan lands"
-                       : "[ ] Start it when the plan lands") {
-                    setStartWhenPlanned(live, on: !live.startWhenPlanned)
-                }
-                .buttonStyle(.plain)
-                .controlSize(.small)
-                .foregroundStyle(live.startWhenPlanned
-                                 ? Theme.phosphor : Theme.faint)
-                .clickable()
+                Toggle("Start when planned", isOn: Binding(
+                    get: { live.startWhenPlanned },
+                    set: { setStartWhenPlanned(live, on: $0) }))
+                    .toggleStyle(.checkbox)
+                    .font(Theme.Text.meta.prose())
+                    .clickable()
                 Text("Dark Army takes the ordinary Start route, once, as soon as "
                      + "this card's plan is attached.")
-                    .font(Theme.mono(9))
-                    .foregroundStyle(Theme.faint)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.subtle)
             }
         }
     }
@@ -2068,22 +2284,22 @@ struct BoardCardSheet: View {
     /// run is still working it sits under the other actions, so a card a
     /// person judges finished can be closed from its own screen without
     /// waiting for the session to stop.
-    private func doneButton(_ live: BoardCard) -> some View {
-        let doneArmed = state.doneArmed == live.id
-        return Button(doneClears && doneArmed ? "Done & clear?" : "Done") {
-            if doneClears && !doneArmed {
+    private func doneButton(_ live: BoardCard, primary: Bool = false) -> some View {
+        let held = state.verbPressed[live.id] != nil
+        return Button("Done") {
+            if doneClears {
                 state.armDone(live.id)
             } else {
                 state.disarm()
                 state.moveCard(live, to: .done, client: client)
+                state.offerUndo(live.id, words: "Moved to Done") { [state, client] in
+                    state.moveCard(live, to: .inProgress, client: client)
+                }
             }
         }
-        .buttonStyle(.plain)
-        .controlSize(.small)
-        .foregroundStyle(doneArmed ? Color.orange : Theme.phosphor)
-        .disabled(state.verbPressed[live.id] != nil)
-        .opacity(state.verbPressed[live.id] != nil ? 0.45 : 1)
-        .clickable(state.verbPressed[live.id] == nil)
+        .buttonStyle(AlarmOutline(variant: primary ? .primary : .quiet))
+        .disabled(held)
+        .clickable(!held)
     }
 
     /// `BoardCardView.canRefine`'s terms, against the sheet's own live copy.
@@ -2155,18 +2371,14 @@ struct BoardCardSheet: View {
         HStack(spacing: 10) {
             if reviewMergeOffered(live) {
                 let armed = state.reviewMergeArmed == live.id
-                Button(CardMerge.reviewMergeLabel(running: false, armed: armed)) {
-                    if armed {
-                        state.disarm()
-                        reviewAndMerge(live)
-                    } else {
-                        state.armReviewMerge(live.id)
-                    }
+                // Arms; the pair under the header confirms (UI audit B2).
+                Button(CardMerge.reviewMergeLabel(running: false, armed: false)) {
+                    state.armReviewMerge(live.id)
                 }
                 .buttonStyle(.plain)
                 .controlSize(.small)
                 // Fix leads while a merge stands stopped (`CardActionWeight`).
-                .foregroundStyle(armed ? Color.orange
+                .foregroundStyle(armed ? Theme.attention
                     : (CardMerge.fixOffered(mergeState: live.mergeState,
                                             daemonOffers: live.mergeOffered,
                                             fixRunning: live.mergeFixRunning)
@@ -2179,17 +2391,12 @@ struct BoardCardSheet: View {
             }
             if mergeOffered(live) {
                 let armed = state.mergeArmed == live.id
-                Button(CardMerge.mergeLabel(mergeState: live.mergeState, armed: armed)) {
-                    if armed {
-                        state.disarm()
-                        merge(live)
-                    } else {
-                        state.armMerge(live.id)
-                    }
+                Button(CardMerge.mergeLabel(mergeState: live.mergeState, armed: false)) {
+                    state.armMerge(live.id)
                 }
                 .buttonStyle(.plain)
                 .controlSize(.small)
-                .foregroundStyle(armed ? Color.orange : Theme.faint)
+                .foregroundStyle(armed ? Theme.attention : Theme.faint)
                 .clickable()
             } else if live.mergeState == "merging" {
                 Text(CardMerge.mergeLabel(mergeState: "merging", armed: false))
@@ -2200,17 +2407,12 @@ struct BoardCardSheet: View {
                                     daemonOffers: live.mergeOffered,
                                     fixRunning: live.mergeFixRunning) {
                 let armed = state.fixArmed == live.id
-                Button(CardMerge.fixLabel(armed: armed)) {
-                    if armed {
-                        state.disarm()
-                        fixMerge(live)
-                    } else {
-                        state.armFix(live.id)
-                    }
+                Button(CardMerge.fixLabel(armed: false)) {
+                    state.armFix(live.id)
                 }
                 .buttonStyle(.plain)
                 .controlSize(.small)
-                .foregroundStyle(armed ? Color.orange : Theme.phosphor)
+                .foregroundStyle(armed ? Theme.attention : Theme.phosphor)
                 .clickable()
             }
             if CardMerge.reviewOffered(column: live.column, branch: live.worktreeBranch,
@@ -2316,19 +2518,16 @@ struct BoardCardSheet: View {
     private var changesSection: some View {
         if let live, showsChanges(live) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("CHANGES")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
+                CardSectionTitle("CHANGES", tint: Theme.phosphor)
                 if let report = changes {
                     changesBody(report)
                 } else if changesFailed {
                     Text("Dark Army could not read this branch's changes.")
                         .font(.system(size: 12))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                 } else {
-                    Text("Reading the branch…")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    LoadingLine(text: "Reading the branch…",
+                                font: .system(size: 12), color: Theme.muted)
                 }
                 if mergeControls(live) {
                     mergeVerbs(live)
@@ -2343,17 +2542,17 @@ struct BoardCardSheet: View {
         if !report.available {
             Text(report.reason)
                 .font(.system(size: 12))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text("\(report.ahead) ahead of \(report.trunk), \(report.behind) behind")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
             ForEach(report.commits) { commit in
                 HStack(spacing: 8) {
                     Text(commit.sha8)
                         .font(Theme.mono(11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                     Text(commit.subject)
                         .font(.system(size: 12))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2362,7 +2561,7 @@ struct BoardCardSheet: View {
             if report.commitsTruncated {
                 Text("· more commits than are listed")
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
             }
             ForEach(Array(report.files.enumerated()), id: \.offset) { pair in
                 changeFileRow(pair.offset, pair.element)
@@ -2370,12 +2569,12 @@ struct BoardCardSheet: View {
             if report.filesTruncated {
                 Text("· \(report.filesTotal) files changed, not all listed")
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
             }
             if !report.mergeOffered, !report.mergeRefusal.isEmpty {
                 Text(report.mergeRefusal)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -2390,7 +2589,7 @@ struct BoardCardSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(file.binary ? "binary" : "+\(file.added) \u{2212}\(file.removed)")
                     .font(Theme.mono(11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             .contentShape(Rectangle())
             .onTapGesture { openChange(index) }
@@ -2408,17 +2607,16 @@ struct BoardCardSheet: View {
                         if diff.truncated {
                             Text("· cut short")
                                 .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(Theme.subtle)
                         }
                     } else {
                         Text(diff.reason)
                             .font(.system(size: 11))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                     }
                 } else {
-                    Text("Reading that file…")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    LoadingLine(text: "Reading that file…",
+                                font: .system(size: 11), color: Theme.muted)
                 }
             }
         }
@@ -2483,10 +2681,7 @@ struct BoardCardSheet: View {
                                             .font(.system(size: 8, weight: .semibold))
                                             .rotationEffect(.degrees(planDetailOpen ? 0 : -90))
                                             .foregroundStyle(Theme.faint)
-                                        Text("TECHNICAL DETAIL")
-                                            .font(Theme.mono(10, weight: .semibold))
-                                            .tracking(0.8)
-                                            .foregroundStyle(Theme.phosphor)
+                                        CardSectionTitle("TECHNICAL DETAIL", tint: Theme.phosphor)
                                         Spacer()
                                     }
                                 }
@@ -2516,10 +2711,10 @@ struct BoardCardSheet: View {
                 } else if planMissing {
                     Text("The plan file is not where the card says it is.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                     Text(live.planPath)
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .textSelection(.enabled)
                 }
             }
@@ -2564,7 +2759,7 @@ struct BoardCardSheet: View {
                          ? "Scouting — the report lands here when the investigation finishes."
                          : "No report yet — the scout writes one when it is started.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 } else if let reportText {
                     ScrollView {
                         MarkdownText(source: reportText)
@@ -2590,16 +2785,16 @@ struct BoardCardSheet: View {
                         }
                         Text(BoardDocuments.display(live.reportPath, root: live.root))
                             .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                             .textSelection(.enabled)
                     }
                 } else if reportMissing {
                     Text("The report file is not where the card says it is.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                     Text(live.reportPath)
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .textSelection(.enabled)
                 }
             }
@@ -2764,7 +2959,7 @@ struct BoardCardSheet: View {
                             Text(BoardDocuments.display(openedPath,
                                                         root: editor.draft.root))
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.muted)
                             Spacer()
                             Button("Close") { self.openedPath = nil }
                                 .buttonStyle(.borderless)
@@ -2871,7 +3066,7 @@ struct BoardCardSheet: View {
                     Text(bucketLabel(row, bucket))
                         .font(.system(size: 11))
                         .foregroundStyle(bucket == "waiting"
-                                         ? Color.red : Color.secondary)
+                                         ? Theme.needsYou : Theme.muted)
                     Spacer()
                     if row.isJumpable {
                         Button("Jump to it") { jump(row) }
@@ -2882,7 +3077,7 @@ struct BoardCardSheet: View {
                     Text("session \(String(sessionId.prefix(8))) — "
                          + "the fleet no longer lists it")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                     Spacer()
                 }
             }
@@ -2960,19 +3155,16 @@ struct BoardCardSheet: View {
     private var workRecordSection: some View {
         if let live, live.workRecord != nil {
             VStack(alignment: .leading, spacing: 6) {
-                Text("WHAT CHANGED")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
+                CardSectionTitle("WHAT CHANGED", tint: Theme.phosphor)
                 Text("Dark Army watched this run and wrote this down; nothing here is the assistant's own claim. The files are what changed in this project since the work started, which can include another agent working in the same folder.")
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.subtle)
                     .fixedSize(horizontal: false, vertical: true)
                 if let record = workRecord {
                     workRecordBody(record)
                 } else {
-                    Text("Dark Army is fetching what it wrote down…")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    LoadingLine(text: "Dark Army is fetching what it wrote down…",
+                                font: .system(size: 12), color: Theme.muted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2985,7 +3177,7 @@ struct BoardCardSheet: View {
             if !verdictWords(record.verdict).isEmpty {
                 Text(verdictWords(record.verdict))
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             if !record.report.isEmpty {
                 // The report is somebody else's words: rendered through the
@@ -2997,14 +3189,14 @@ struct BoardCardSheet: View {
             Text(WorkRecordFormat.summary(record))
                 .font(.system(size: 12))
                 .foregroundStyle(record.filesAvailable
-                                 ? Color.secondary : Color.orange)
+                                 ? Theme.muted : Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
             // What the shunt helper did — the daemon's own sentence
             // (`shuntWords`), drawn only where something was delegated.
             if record.shuntDelegations > 0 && !record.shuntWords.isEmpty {
                 Text(record.shuntWords)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(record.files.enumerated()), id: \.offset) { pair in
@@ -3022,7 +3214,7 @@ struct BoardCardSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(WorkRecordFormat.counts(file))
                     .font(Theme.mono(11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             .contentShape(Rectangle())
             .onTapGesture { openDiff(index) }
@@ -3043,17 +3235,16 @@ struct BoardCardSheet: View {
                         if diff.truncated {
                             Text("· cut short")
                                 .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(Theme.subtle)
                         }
                     } else {
                         Text(diff.reason)
                             .font(.system(size: 11))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                     }
                 } else {
-                    Text("Reading that file…")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    LoadingLine(text: "Reading that file…",
+                                font: .system(size: 11), color: Theme.muted)
                 }
             }
         }
@@ -3118,7 +3309,7 @@ struct BoardCardSheet: View {
                 if !sendNote.isEmpty, nextAction != .reply {
                     Text(sendNote)
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 if messagesTerminal {
                     // The band draws the box while the card is being
@@ -3131,7 +3322,7 @@ struct BoardCardSheet: View {
                     Text("Dark Army may not start sessions, so there is no way "
                          + "to ask this card right now.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 } else {
                     HStack(spacing: 8) {
                         TextField("Ask a question about this card",
@@ -3158,7 +3349,7 @@ struct BoardCardSheet: View {
                          : "Sent down this session's own channel, for it to "
                            + "read between turns.")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             }
         }
@@ -3201,9 +3392,9 @@ struct BoardCardSheet: View {
             Text("Typed straight onto that terminal's input line — the same "
                  + "as typing it there yourself.")
                 .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         } else {
-            Button("SEND A MESSAGE") {
+            Button("Send a message") {
                 sendNote = ""
                 messageOpen = true
             }
@@ -3211,7 +3402,7 @@ struct BoardCardSheet: View {
             Text("Typed straight onto that terminal's input line — the same "
                  + "as typing it there yourself.")
                 .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         }
     }
 
@@ -3227,13 +3418,13 @@ struct BoardCardSheet: View {
                         .background(Theme.hair.opacity(0.5))
                     Text("you")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                     // Which of the two acts this was. An older daemon writes
                     // no `terminal` via and falls straight past this.
                     if msg.via == "terminal" {
                         Text("typed into the session's terminal")
                             .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                 }
             }
@@ -3247,13 +3438,13 @@ struct BoardCardSheet: View {
                 if msg.via == "consultant" {
                     Text(consultantCaption)
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             }
         } else {
             Text(msg.text)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         }
     }
 
@@ -3406,14 +3597,11 @@ struct BoardCardSheet: View {
         if let live, live.isQueued {
             VStack(alignment: .leading, spacing: 6) {
                 Divider()
-                Text("QUEUED")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .tracking(0.6)
+                CardSectionTitle("QUEUED", tint: Theme.muted)
                 HStack(spacing: 10) {
                     Text(queuedExplanation)
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Button("Take out of the queue") { unqueue(live.id) }
@@ -3435,10 +3623,7 @@ struct BoardCardSheet: View {
         if let live {
             VStack(alignment: .leading, spacing: 6) {
                 Divider()
-                Text(CardSections.Section.dependencies.rawValue)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .tracking(0.6)
+                CardSectionTitle(CardSections.Section.dependencies.rawValue, tint: Theme.muted)
                 DependencyEditor(
                     selected: Binding(
                         get: { live.linkedIds.joined(separator: "\n") },
@@ -3449,14 +3634,14 @@ struct BoardCardSheet: View {
                 if !live.dependentsLine.isEmpty {
                     Text(live.dependentsLine)
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if live.dependencies.isEmpty, live.dependents.isEmpty,
                    live.column == "done" || dependencyChoices(live).isEmpty {
                     Text("Waits on nothing.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             }
         }
@@ -3525,17 +3710,14 @@ struct BoardCardSheet: View {
         if let live, live.needsManualCheck {
             VStack(alignment: .leading, spacing: 6) {
                 Divider()
-                Text("MANUAL CHECK NEEDED")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Theme.amber)
-                    .tracking(0.6)
+                CardSectionTitle("MANUAL CHECK NEEDED", tint: Theme.amber)
                 // As written, verbatim and unparsed. The steps are somebody's
                 // sentences about their own work — numbering them again here,
                 // or reflowing them into a list, would be this view inventing
                 // structure it cannot know is there.
                 Text(live.manualSteps)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if !live.manualCheckPath.isEmpty && !manualCheckMissing {
@@ -3549,7 +3731,7 @@ struct BoardCardSheet: View {
                              ? "The check file cannot be read."
                              : "The check file cannot be read — \(manualCheckReason).")
                             .font(.system(size: 11))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.attention)
                             .textSelection(.enabled)
                     }
                     manualClearRow(live)
@@ -3569,7 +3751,7 @@ struct BoardCardSheet: View {
                             .clickable()
                         Text("Clears the badge. The card does not move.")
                             .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                         Spacer()
                     }
         }
@@ -3592,7 +3774,7 @@ struct BoardCardSheet: View {
         } else if manualCheckFetchFailed {
             Text(ManualCheckRules.fetchFailedLine)
                 .font(.system(size: 11))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.attention)
         }
         HStack(spacing: 10) {
             ManualCheckButton(action: { revealInEditor(live.manualCheckPath) }) {
@@ -3605,7 +3787,7 @@ struct BoardCardSheet: View {
             }
             Text(BoardDocuments.display(live.manualCheckPath, root: live.root))
                 .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .textSelection(.enabled)
         }
         HStack(spacing: 10) {
@@ -3662,38 +3844,14 @@ struct BoardCardSheet: View {
 
     // MARK: - Deleting
 
-    /// Armed, then confirmed, in the sheet as well as on the card. Two surfaces
-    /// for one destructive verb both need the gate — the arm is per-view state
-    /// here rather than `BoardState.deleteArmed` on purpose: this sheet is
-    /// modal, the card behind it cannot be pressed while it is up, and sharing
-    /// the slot would leave the board's own Delete armed after the sheet closed.
+    /// Delete lives in the header's `⋯` menu and is confirmed by the inline
+    /// pair under the header (`pendingConfirm`). The arm is per-view state
+    /// here rather than `BoardState.deleteArmed` on purpose: this window is
+    /// in front, the card behind it cannot be pressed while it is up, and
+    /// sharing the slot would leave the board's own Delete armed after the
+    /// window closed. The section draws nothing (`hasContent(.danger)`).
     private var dangerZone: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Divider()
-            HStack(spacing: 10) {
-                Button(deleteArmed ? "Really delete this card?" : "Delete card") {
-                    if deleteArmed {
-                        deleteCard()
-                    } else {
-                        deleteArmed = true
-                    }
-                }
-                .controlSize(.small)
-                .foregroundStyle(Color.red)
-                .clickable()
-                if deleteArmed {
-                    Button("Keep it") { deleteArmed = false }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
-                        .clickable()
-                    Text("The card and instructions go. Outcome evidence and measurements remain in history.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-        }
-        .padding(.top, 4)
+        EmptyView()
     }
 
     private func deleteCard() {
@@ -3719,25 +3877,8 @@ struct BoardCardSheet: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            if isComposer,
-               let note = state.refusals[BoardState.newCard], !note.isEmpty {
-                Text(note)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
-            } else if let live, let note = state.refusals[live.id], !note.isEmpty {
-                Text(note)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
-            } else if let live, !live.dispatchError.isEmpty {
-                Text(live.dispatchError)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
-            }
-            // The one press out of a refused Save, beside the words that
-            // refused it.
+            // The refusal itself is the amber banner under the header
+            // (`headerBanners`); the one press out of a refused Save stays here.
             cardChangedRow
             Spacer()
             // Two pieces of news, both of which can be true at once, so they
@@ -3771,16 +3912,10 @@ struct BoardCardSheet: View {
                 if editor.draft.kind != "scout" {
                     // A draft tick rather than an immediate write — the card does
                     // not exist yet, so it rides the create.
-                    Button(editor.draft.startWhenPlanned
-                           ? "[x] start when planned"
-                           : "[ ] start when planned") {
-                        editor.draft.startWhenPlanned.toggle()
-                    }
-                    .buttonStyle(.plain)
-                    .controlSize(.small)
-                    .foregroundStyle(editor.draft.startWhenPlanned
-                                     ? Theme.phosphor : Theme.faint)
-                    .clickable()
+                    Toggle("Start when planned", isOn: $editor.draft.startWhenPlanned)
+                        .toggleStyle(.checkbox)
+                        .font(Theme.Text.meta.prose())
+                        .clickable()
                     Button("Add & Refine") { saveAndRefine() }
                         .buttonStyle(AlarmOutline(color: Theme.phosphor))
                         .disabled(saveHeld)
@@ -4027,6 +4162,35 @@ struct BoardCardSheet: View {
 
 // MARK: - The fold row
 
+/// The card window's one section-title style (UI audit B1): prose, sentence
+/// case, at the body role. The words are the shared rule's (`CardSections`,
+/// whose labels stay caps for the phone's section headers); only the part
+/// before a ` · ` is re-cased here, so a count, a word or a path after it is
+/// drawn as the card wrote it.
+struct CardSectionTitle: View {
+    let text: String
+    var tint: Color = Theme.phosphor
+
+    init(_ text: String, tint: Color = Theme.phosphor) {
+        self.text = text
+        self.tint = tint
+    }
+
+    static func sentence(_ text: String) -> String {
+        let parts = text.components(separatedBy: " · ")
+        guard let head = parts.first, !head.isEmpty else { return text }
+        let lowered = head.lowercased()
+        let cased = lowered.prefix(1).uppercased() + lowered.dropFirst()
+        return ([cased] + parts.dropFirst()).joined(separator: " · ")
+    }
+
+    var body: some View {
+        Text(Self.sentence(text))
+            .font(Theme.Text.body.prose(.semibold))
+            .foregroundStyle(tint)
+    }
+}
+
 /// One folded section's closed row: a chevron, the label and, where the card
 /// already knows it, a count or a word (`CardSections.rowText`). The plan's
 /// `TECHNICAL DETAIL` idiom, lifted to a type so every section draws it the
@@ -4044,10 +4208,7 @@ private struct CardFoldRow: View {
                     .rotationEffect(.degrees(open ? 0 : -90))
                     .foregroundStyle(Theme.faint)
                     .accessibilityHidden(true)
-                Text(label)
-                    .font(Theme.mono(11, weight: .semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(Theme.phosphor)
+                CardSectionTitle(label, tint: Theme.phosphor)
                 Spacer()
             }
             .contentShape(Rectangle())
@@ -4224,7 +4385,7 @@ private struct SpecialistGrid: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let role {
                     Text(role)
-                        .font(Theme.mono(9))
+                        .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
                 }

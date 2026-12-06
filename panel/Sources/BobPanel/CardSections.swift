@@ -234,8 +234,8 @@ enum CardSections {
     /// where the surface draws a plain one; `none` draws no band at all.
     enum NextAction: String {
         case refine = "Refine"
-        case start = "START"
-        case reply = "SEND A MESSAGE"
+        case start = "Start"
+        case reply = "Send a message"
         case markChecked = "Mark checked"
         case done = "Done"
         case review = "Reviewed"

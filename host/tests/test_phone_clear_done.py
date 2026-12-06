@@ -216,7 +216,11 @@ def test_the_done_page_posts_the_verb_with_id_and_token():
     assert "AgentChatterView(.caret, wait: .clearingDone" in src
     start = src.index("private var clearDoneChrome")
     chrome = src[start:src.index("private func armClearDone")]
-    assert chrome.count(".frame(minWidth: 44, minHeight: 44)") == 2
+    # UI audit B2/F5: the confirm is an inline Cancel / Clear pair, each an
+    # `AlarmOutline` variant, whose own floor is the 48pt phone control
+    # (`SignalTokens.Size.phoneControl`) — larger than the old 44pt frames.
+    assert chrome.count(".buttonStyle(AlarmOutline(variant: .quiet))") == 1
+    assert chrome.count(".buttonStyle(AlarmOutline(variant: .danger))") == 1
     assert "board_delete" not in chrome
     assert "delete_card" not in chrome
     assert ".lineLimit(" not in chrome

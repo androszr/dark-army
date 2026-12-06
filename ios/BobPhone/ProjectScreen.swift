@@ -274,7 +274,7 @@ struct ProjectScreen: View {
                 if !choice.refusal(on: "project:\(name)").isEmpty {
                     Text(choice.refusal(on: "project:\(name)"))
                         .font(Theme.mono(12))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Dark Army says: \(choice.refusal(on: "project:\(name)"))")
                 }

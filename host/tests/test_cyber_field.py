@@ -106,3 +106,38 @@ def test_the_rules_run(tmp_path):
                    check=True, capture_output=True, timeout=300)
     assert subprocess.run([str(out)], capture_output=True, text=True,
                           check=True).stdout.strip() == "ok"
+
+
+def test_the_phone_composers_scale_with_dynamic_type():
+    """UI audit Q6: the cyber field's UIKit font rides `UIFontMetrics` and
+    follows a text-size change live; both phone call sites use it."""
+    composer = (PHONE / "CyberComposer.swift").read_text()
+    assert "UIFontMetrics(forTextStyle: style)" in composer
+    assert ".scaledFont(for: UIFont.monospacedSystemFont(ofSize: size, weight: weight))" in composer
+    assert "view.textView.adjustsFontForContentSizeCategory = true" in composer
+    assert "view.placeholder.adjustsFontForContentSizeCategory = true" in composer
+    # Set only when the caller hands in a new font, so UIKit's own rescale
+    # is never undone on the next update.
+    assert "if coordinator.appliedFont != font {" in composer
+    for name in ("CommView.swift", "AnswerBox.swift"):
+        text = (PHONE / name).read_text()
+        assert "font: CyberTextField.scaledMono(13)," in text, name
+        assert "UIFont.monospacedSystemFont(ofSize: 13" not in text, name
+
+
+def test_the_comm_dock_mic_and_photo_are_two_squares_in_a_row():
+    comm = (PHONE / "CommView.swift").read_text()
+    row = comm.split("HStack(spacing: 4) {\n                MicButton(id: \"comm.ask\"", 1)
+    assert len(row) == 2, "the mic and photo sit in one HStack"
+    assert row[1].lstrip().split("\n", 2)[1].strip() == "photoButton"
+    photo = comm.split("private var photoButton: some View {", 1)[1].split("\n    }\n", 1)[0]
+    assert ".frame(width: 44, height: 44)" in photo
+    mic = (PHONE / "Dictation.swift").read_text()
+    assert ".frame(width: compact ? 44 : nil, height: compact ? 44 : nil)" in mic
+
+
+def test_the_persons_bubble_is_prose_at_body_size():
+    chat = (PHONE / "CommChatView.swift").read_text()
+    bubble = chat.split("struct ChatPersonBubble: View {", 1)[1].split("\nstruct ", 1)[0]
+    assert ".font(Theme.Text.body.prose())" in bubble
+    assert "Text(text)\n                    .font(Theme.Text.meta.mono())" not in bubble

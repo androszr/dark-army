@@ -43,6 +43,7 @@ PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum AgentChatter {"
 
 PANEL_CALL_SITES = 8  # + the card window's refining caret (3 Oct 2026)
+PANEL_CALL_SITES += 1  # `LoadingLine`'s caret beside every loading sentence (Q9, 6 Dec 2026)
 # Comm's chat drew Mission Control thinking under the replies (MissionChatPane,
 # 5 Dec 2026); the cyber composer took it out the same day — the header says it.
 #: 4 non-action waits (BoardView `.clearingDone`, BrandBar `.connecting`,
@@ -361,4 +362,5 @@ def test_the_captions_that_are_facts_survive():
     assert 'if pressed == .delete { return mark }' in card
     assert 'if settlingHere { return "SENDING…" }' in card
     assert "Text(PhoneClient.cardLeavingLine)" in _read(PHONE_DIR / "BoardView.swift")
-    assert "ReconnectBar(sentence: sentence, link: link, phase: phase)" in _read(PHONE_DIR / "BrandBar.swift")
+    assert ("ReconnectBar(sentence: sentence, link: link, phase: phase,\n"
+            "                             onRetry: onRetry)") in _read(PHONE_DIR / "BrandBar.swift")

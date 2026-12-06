@@ -174,11 +174,12 @@ def test_the_counts_speak_in_sentences_not_bare_digits():
     utterances (or, `.privacySensitive`, nothing useful at all): every
     count line carries one label saying what the number is."""
     views = _read(VIEWS)
-    assert 'accessibilityLabel("\\(summary.needsYou) need you")' in views
+    # The small tile and the medium tile's hero (UI audit B3) both say it.
+    assert views.count('accessibilityLabel("\\(summary.needsYou) need you")') == 2
     assert 'accessibilityLabel("\\(summary.working) working")' in views
-    # The medium tile's CountLine speaks as one element per line.
+    # The medium hero's waiter speaks as one element.
     assert ".accessibilityElement(children: .ignore)" in views
-    assert '"\\(value) need you"' in views
+    assert 'accessibilityLabel("\\(name), \\(words)")' in views
 
 
 def test_the_tile_publishes_each_providers_headline_window():
@@ -316,29 +317,36 @@ def test_the_mark_loads_through_the_appex_bundle():
 
 
 def test_the_prompt_line_matches_the_brand_bars():
+    """The prompt line survives only on the never-heard placeholder (UI audit
+    B3 / Q3): the medium tile and the Lock Screen card dropped theirs."""
     views = _read(VIEWS)
     assert '"root@darkarmy:"' in views
     assert '"root@bob:"' not in views
-    assert '"~/board"' in views
-    assert '"\\(summary.needsYou) need you"' in views
-    assert '"Companion"' in views
-    assert '"stale"' in views
+    assert views.count("WidgetPromptLine(") == 1
+    assert 'command: "open Dark Army"' in views
+    for gone in ('"~/board"', '"Companion"', '"stale"'):
+        assert gone not in views, gone
+    medium = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
+    assert "WidgetPromptLine" not in medium
+    activity = _read(WIDGET_DIR / "NeedsYouActivityViews.swift")
+    assert "WidgetPromptLine" not in activity and '"~/fleet"' not in activity
 
 
 def test_the_header_adds_no_second_voice():
-    # Exactly two hidden elements: the mark itself, and the medium header
-    # row — whose words the count lines below already speak. A third would
-    # silence something that has no other voice; a missing one doubles
-    # "3 need you".
+    # Exactly one hidden element: the mark itself. The medium header row it
+    # used to share the count with went with the prompt line (UI audit B3);
+    # a second would silence something that has no other voice.
     views = _read(VIEWS)
-    assert views.count("accessibilityHidden(true)") == 2
+    assert views.count("accessibilityHidden(true)") == 1
     assert ".accessibilityElement(children: .combine)" in views
 
 
 def test_the_prompt_count_redacts_on_the_lock_screen():
     views = _read(VIEWS)
     assert "sensitive: Bool = false" in views
-    assert '("\\(summary.needsYou) need you", WidgetTheme.attention, true)' in views
+    hero = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
+    count = hero.split('Text("\\(summary.needsYou) need you")')[1].split(".accessibilityLabel")[0]
+    assert ".privacySensitive()" in count
     assert views.count(".privacySensitive()") >= 5
 
 
@@ -362,21 +370,26 @@ def test_widget_signal_roles_keep_attention_and_failures_distinct():
     views = _read(VIEWS)
     theme = views.split("enum WidgetTheme {")[1].split("struct FleetWidgetView")[0]
     assert "Color(red:" not in theme
-    for role in ("surface", "text", "muted", "accent", "attention", "danger", "line"):
+    for role in ("surface", "text", "muted", "accent", "attention", "danger",
+                 "needsYou", "onNeedsYou", "line"):
         assert f"SignalTokens.{role}" in theme
     assert "if percent >= critPercent { return danger }" in theme
     assert "if percent >= warnPercent { return attention }" in theme
     assert "return text" in theme
-    assert "case \"alert\": return WidgetTheme.attention" in views
-    assert "alarmed ? WidgetTheme.attention" in views
+    # "Needs you" is the one alarm colour (UI audit F1, 6 Dec 2026); amber
+    # is left for warnings and a stale tile.
+    assert "case \"alert\": return WidgetTheme.needsYou" in views
+    assert "? WidgetTheme.needsYou : WidgetTheme.text" in views
+    assert 'rule == "alert" ? WidgetTheme.needsYou' in views
     assert "stale ? WidgetTheme.attention : WidgetTheme.muted" in views
 
     activity = _read(WIDGET_DIR / "NeedsYouActivityViews.swift")
     assert ".activityBackgroundTint(WidgetTheme.bg)" in activity
     assert ".activitySystemActionForegroundColor(WidgetTheme.accent)" in activity
-    assert ".keylineTint(WidgetTheme.attention)" in activity
+    assert ".keylineTint(WidgetTheme.needsYou)" in activity
     assert "stale ? WidgetTheme.muted : WidgetTheme.text" in activity
-    assert "stale ? WidgetTheme.muted : WidgetTheme.attention" in activity
+    assert "stale ? WidgetTheme.muted : WidgetTheme.needsYou" in activity
+    assert "WidgetTheme.attention" not in activity
 
 
 def test_the_widget_never_asks_for_the_diary():
@@ -515,20 +528,24 @@ def test_the_idle_rotation_is_the_whole_cast_including_the_art_only_face():
 
 
 def test_the_face_column_arithmetic_fits():
-    """The middle column comes out of the flexible count column, so the
-    layout is decided by numbers rather than by a `GeometryReader`."""
+    """UI audit B3: the medium tile is one hero and one secondary block
+    (usage), decided by numbers rather than by a `GeometryReader`. The hero
+    holds a ≥ 28pt `N need you` and two 44pt buttons."""
     content = _widget_constant("mediumContentWidth")
     usage = _widget_constant("usageColumnWidth")
-    face = _widget_constant("faceColumnWidth")
     spacing = _widget_constant("columnSpacing")
-    floor = _widget_constant("minCountColumnWidth")
-    assert content - usage - face - 2 * spacing >= floor
+    floor = _widget_constant("minHeroColumnWidth")
+    assert content - usage - spacing >= floor
+    assert floor >= 2 * 44 + 12
     views = _read(VIEWS)
-    medium = views.split("struct MediumFleetView")[1].split("struct CountLine")[0]
+    assert "faceColumnWidth" not in views and "minCountColumnWidth" not in views
+    medium = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
     assert "spacing: WidgetTheme.columnSpacing" in medium
     assert "width: WidgetTheme.usageColumnWidth" in medium
     assert ".frame(width: 120)" not in medium
-    assert "spacing: 14" not in medium
+    assert "static let heroSize: CGFloat = 28" in medium
+    assert "size: Self.heroSize" in medium
+    assert "CountLine" not in views
 
 
 def test_the_face_column_is_absent_rather_than_empty():
@@ -537,27 +554,31 @@ def test_the_face_column_is_absent_rather_than_empty():
     "open Dark Army" placeholder, which means "never heard from the Mac"."""
     views = _read(VIEWS)
     assert "let face: FleetSummary.Face?" in views
-    # Absent, and wrapped in the face's own link where it has a session.
-    assert "if let face {\n                    if let url = FleetLinks.agent(face.sessionId) {" in views
+    # Absent, and wrapped in the face's own link where it has a session; the
+    # top waiter, when the note names one, comes first (UI audit B3).
+    who = views.split("@ViewBuilder private var who: some View {")[1].split("\n    }\n")[0]
+    assert "if let top = summary.top, !top.name.isEmpty {" in who
+    assert "} else if let face {" in who
+    assert "link: FleetLinks.agent(face.sessionId)" in who
     assert "let face: FleetSummary.Face?" in _read(WIDGET)
 
 
 def test_the_face_column_speaks_as_one_element():
     views = _read(VIEWS)
-    column = views.split("struct WidgetFaceColumn")[1]
-    column = column.split("struct WidgetFacePortrait")[0]
+    column = views.split("struct WidgetWho")[1]
+    column = column.split("struct ProviderMeter")[0]
     assert ".accessibilityElement(children: .ignore)" in column
     assert ".accessibilityLabel(" in column
     # `children: .ignore` already silences the portrait and both lines.
-    assert views.count("accessibilityHidden(true)") == 2
+    assert views.count("accessibilityHidden(true)") == 1
 
 
 def test_the_face_line_redacts_on_the_lock_screen():
-    column = _read(VIEWS).split("struct WidgetFaceColumn")[1]
-    column = column.split("struct WidgetFacePortrait")[0]
+    column = _read(VIEWS).split("struct WidgetWho")[1]
+    column = column.split("struct ProviderMeter")[0]
     assert ".privacySensitive()" in column
-    assert "\\(face.name) · \\(face.doing)" in column
-    # The two new prose lines wrap inside the column; they are not clipped.
+    assert "Text(name)" in column and "Text(words)" in column
+    # The two prose lines wrap; they are not clipped.
     assert "lineLimit" not in column
     assert _read(VIEWS).count("lineLimit") == 1
 
@@ -598,16 +619,13 @@ def test_the_portraits_load_through_the_appex_bundle():
         assert (PORTRAITS / f"{slug}.png").is_file(), slug
 
 
-def test_the_slogans_ship_in_code_and_are_short():
+def test_the_slogans_are_gone_and_no_chatter_copy_moved_in():
+    """UI audit B3: the medium tile lost its slogan with the prompt line. The
+    widget still holds no third copy of `AgentChatter`, whose panel/phone
+    pair is byte-pinned."""
     views = _read(VIEWS)
-    body = re.search(r"static let lines = \[(.*?)\n    \]", views, re.S)
-    assert body, "WidgetSlogans.lines moved"
-    lines = re.findall(r'"([^"]*)"', body.group(1))
-    assert len(lines) >= 8
-    assert "static let maxLineChars = 22" in views
-    assert all(len(line) <= 22 for line in lines), lines
-    # Not a third copy of `AgentChatter`, whose panel/phone pair is
-    # byte-pinned; a copy in a target neither test reads is that drift.
+    assert "WidgetSlogans" not in views
+    assert "hello, friend." not in views
     for path in sorted(WIDGET_DIR.glob("*.swift")):
         assert "AgentChatter" not in path.read_text(), path.name
 

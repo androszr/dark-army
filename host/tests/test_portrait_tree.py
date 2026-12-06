@@ -246,12 +246,13 @@ def test_the_panel_avatar_view_is_a_still_with_the_state_rule():
 
 
 def test_the_state_rule_carries_form_before_colour():
-    """Solid for work, dashed for sleep, red for alert — on both surfaces."""
+    """Solid for work, dashed for sleep, the one alarm red (`needsYou`,
+    UI audit F1) for alert — on both surfaces."""
     for path in (PANEL_CAST, PHONE_CAST):
         region = _read(path).split("struct StateRule")[1].split("\n}\n")[0]
         assert "case .work: return Theme.phosphor" in region, path
         assert "case .sleep: return Theme.faint" in region, path
-        assert "case .alert: return Theme.alarm" in region, path
+        assert "case .alert: return Theme.needsYou" in region, path
         assert "state == .sleep ? [3, 2] : []" in region, path
 
 

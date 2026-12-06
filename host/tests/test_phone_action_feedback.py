@@ -485,7 +485,7 @@ def test_the_needs_you_note_is_a_refusal_in_the_macs_words():
     says nothing. Nothing rides `PhoneBoardCard.notice`."""
     text = _read(NEEDS_YOU)
     assert "notes[item.id] = result.ok ? \"\" : result.detail" in text
-    assert ".foregroundStyle(.orange)" in text
+    assert ".foregroundStyle(Theme.attention)" in text
     assert "PhoneClient.cardMarkedDoneLine" not in text
     assert "PhoneClient.cardSentBackLine" not in text
     assert "notice:" not in text

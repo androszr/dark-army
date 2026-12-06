@@ -69,7 +69,7 @@ def test_the_strip_is_declared_once_and_drawn_by_both_tabs():
     # The Board draws no chip of its own: the chip view, its count text and
     # its cap live in the shared strip alone.
     for copied in ("private func chip(", 'Text("\\(count)")', "the chip's own text grows past it",
-                   "Circle().fill(Color.red)", ".lineLimit("):
+                   "Circle().fill(Color.red)", "Circle().fill(Theme.needsYou)", ".lineLimit("):
         assert copied not in board, copied
 
 
