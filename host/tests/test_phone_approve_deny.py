@@ -152,9 +152,11 @@ def test_dismiss_holds_five_seconds_before_it_is_queued():
         "\n    }\n", 1)[0]
     assert "heldDismisses.insert(item.id)" in hold
     assert hold.index("Task.sleep(") < hold.index("cancelledDismisses.remove(seq)")
-    assert hold.index("cancelledDismisses.remove(seq)") < hold.index("sendDismiss(item)")
+    assert hold.index("cancelledDismisses.remove(seq)") < hold.index("sendDismiss(item, fields: fields)")
     assert "PhoneActions.inboxAck" not in hold
-    send = needs.split("    private func sendDismiss(_ item: PhoneInboxItem) {", 1)[1].split(
+    # Stamped at the press, before the hold's sleep.
+    assert hold.index("let fields = ackFields(item)") < hold.index("Task.sleep(")
+    send = needs.split("    private func sendDismiss(_ item: PhoneInboxItem, fields: [String: String]) {", 1)[1].split(
         "\n    }\n", 1)[0]
     assert "PhoneActions.inboxAck" in send
     assert "cancelledDismisses.insert(offer.seq)" in needs
