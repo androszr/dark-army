@@ -619,11 +619,12 @@ written `System.Notification`** in that delegate — this module has its own
 `Notification` model, so a callback declared against it compiles, warns and
 is never called. **A saved card's sections follow `CardSections`** (Foundation
 only; `stage` over `column`, `link_state`, `manual_check_due`, `run_active`
-(bound, not running: `ended`), never the tool): the name and the
-assistant row, then `aboveTabs` (status, the message box, queued) in a
-raised panel, then **five tabs** — Overview, Work, Plan, Messages, Edit
-(`CardSections.tabs(for:)`, `tab(for:)`; the timeline is part of Work) —
-pinned at the top of the scroll; no chevrons. A tab with nothing to show is
+(bound, not running: `ended`), never the tool): **five tabs** —
+Summary, Work, Plan, Messages, Edit (`CardSections.tabs(for:)`,
+`tab(for:)`; the timeline is part of Work) — in a bar **fixed under the
+header, never in the scroll**; Summary opens with the name, the assistant
+row and `summaryHead` (status, the message box, queued) in a raised panel,
+and a tab change starts at the top (`.id(shownTab)`); no chevrons. A tab with nothing to show is
 not drawn; the picked tab is `@State` cleared on card swap and stage change;
 the header is the column chip, the one verb and `⋯`, each `fixedSize`; the lead's assistant row writes at once, like the
 tile's; `closeEditor()` disarms. Phone copy byte-equal

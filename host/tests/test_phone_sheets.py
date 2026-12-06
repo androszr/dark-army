@@ -259,7 +259,7 @@ def test_an_in_progress_card_leads_with_the_band():
     assert body.index("statusPanel") < body.index("if statusFirst {")
     assert body.index("if statusFirst {") < body.index("tabBar")
     panel = _block(src, "private var statusPanel: some View {")
-    assert "ForEach(CardSections.aboveTabs, id: \\.self) { s in" in panel
+    assert "ForEach(CardSections.summaryHead, id: \\.self) { s in" in panel
     assert "if s == .status, showsDoneClose {" in panel
     assert body.count("identityLead") == 2
     lead = _block(src, "private var identityLead: some View {")

@@ -188,13 +188,17 @@ struct BoardCardSheet: View {
             // (UI audit B1, B2).
             headerBanners
             Divider()
+            // A saved card's tab bar is fixed here, over the scroll, so it
+            // never moves while the tab under it scrolls.
+            if !isComposer, live != nil {
+                tabBar
+            }
             HStack(alignment: .top, spacing: 0) {
             ScrollView {
                 // The composer keeps its one unfolded form and reads no
-                // rule. A saved card draws its name and the sections over
-                // the tab bar (`CardSections.aboveTabs`) on every tab, then
-                // the tab bar pinned to the top of the scroll, then the
-                // picked tab's sections in the stage's order — no chevrons.
+                // rule. A saved card draws the picked tab's sections in the
+                // stage's order — Summary opening with the card's name and
+                // its status panel (`CardSections.summaryHead`) — no chevrons.
                 if isComposer {
                     VStack(alignment: .leading, spacing: 16) {
                         fields
@@ -207,24 +211,11 @@ struct BoardCardSheet: View {
                         return true
                     }
                 } else if live != nil {
-                    LazyVStack(alignment: .leading, spacing: 0,
-                               pinnedViews: [.sectionHeaders]) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            identityLine
-                            statusPanel
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 18)
-                        .padding(.bottom, 14)
-                        Section {
-                            tabBody
-                        } header: {
-                            tabBar
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    tabBody
                 }
             }
+            // A new tab starts at its top, not at the last tab's offset.
+            .id(shownTab)
             // At 900pt and wider a saved card keeps its properties in a
             // 260pt sidebar beside the sections (UI audit B1).
             if !isComposer, windowWidth >= CardWindowMetrics.sidebarFrom, let live {
@@ -693,8 +684,10 @@ struct BoardCardSheet: View {
     /// The tabs with something to show on this card, from each section's
     /// own presence gate — a tab is never a press that opens nothing.
     private var availableTabs: Set<CardSections.Tab> {
+        // Summary always has the card's name.
         Set(CardSections.Tab.allCases.filter { tab in
-            CardSections.sections(in: tab, stage: stage).contains { hasContent($0) }
+            tab == .summary
+                || CardSections.sections(in: tab, stage: stage).contains { hasContent($0) }
         })
     }
 
@@ -710,12 +703,12 @@ struct BoardCardSheet: View {
         .crew, .run, .changes, .workRecord, .queue, .dependencies, .manualCheck,
     ]
 
-    /// Where the card stands and its one next action, in a raised panel
-    /// over the tab bar, drawn on every tab.
+    /// Where the card stands and its one next action, in a raised panel at
+    /// the top of Summary, under the card's name.
     @ViewBuilder
     private var statusPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(CardSections.aboveTabs, id: \.self) { s in
+            ForEach(CardSections.summaryHead, id: \.self) { s in
                 if hasContent(s) {
                     section(s)
                 }
@@ -727,7 +720,7 @@ struct BoardCardSheet: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.hair, lineWidth: 1))
     }
 
-    /// The tab bar, pinned to the top of the scroll once it reaches it.
+    /// The tab bar, fixed over the scroll under the header.
     private var tabBar: some View {
         let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
         let current = shownTab
@@ -756,9 +749,15 @@ struct BoardCardSheet: View {
         if let tab = shownTab {
             let list = CardSections.sections(in: tab, stage: stage).filter { hasContent($0) }
             VStack(alignment: .leading, spacing: 22) {
+                if tab == .summary {
+                    VStack(alignment: .leading, spacing: 14) {
+                        identityLine
+                        statusPanel
+                    }
+                }
                 ForEach(list, id: \.self) { s in
                     VStack(alignment: .leading, spacing: 8) {
-                        if list.count > 1, !Self.selfTitled.contains(s) {
+                        if list.count > 1 || tab == .summary, !Self.selfTitled.contains(s) {
                             CardSectionTitle(CardSections.rowText(s, facts: foldFacts))
                         }
                         section(s)

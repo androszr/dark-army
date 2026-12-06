@@ -333,31 +333,31 @@ enum CardSections {
     // MARK: Tabs
 
     /// The card screen's tabs (6 Dec 2026), which replace the MORE row and
-    /// its chevrons on both screens. The sections in `aboveTabs` are drawn
-    /// over the tab bar on every tab; every other section lives in exactly
+    /// its chevrons on both screens. The bar is fixed at the top of the
+    /// screen, never in the scroll; Summary opens with the card's name and
+    /// the raised panel of `summaryHead`, and every section lives in exactly
     /// one tab, in the stage's own `order`. The raw value is the tab's label.
     /// `pinned`, `leads`, `isOpen`, `shown` and `hidden` stay tabled for the
     /// stage's emphasis; the screens draw through the tabs.
     enum Tab: String, CaseIterable {
-        case overview = "Overview"
+        case summary = "Summary"
         case work = "Work"
         case plan = "Plan"
         case messages = "Messages"
         case edit = "Edit"
     }
 
-    /// Over the tab bar on every tab: where the card stands, the box of the
-    /// one next action, and the queued line.
-    static let aboveTabs: [Section] = [.status, .verbs, .queue]
+    /// The raised panel at the top of Summary, under the card's name: where
+    /// the card stands, the box of the one next action, and the queued line.
+    static let summaryHead: [Section] = [.status, .verbs, .queue]
 
-    /// The one tab a section lives in; nil for the sections over the bar
-    /// and for MORE, which the tabs replace.
+    /// The one tab a section lives in; nil for MORE, which the tabs replace.
     static func tab(for s: Section) -> Tab? {
         switch s {
-        case .status, .verbs, .queue, .more: return nil
-        case .manualCheck, .closeSignature, .report, .objective,
-             .dependencies, .otherVerbs:
-            return .overview
+        case .more: return nil
+        case .status, .verbs, .queue, .manualCheck, .closeSignature, .report,
+             .objective, .dependencies, .otherVerbs:
+            return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:
             return .work
         case .plan, .instructions, .crew, .documents, .attachments: return .plan
@@ -366,24 +366,25 @@ enum CardSections {
         }
     }
 
-    /// The tab bar's order at this stage: Overview first always, then what
+    /// The tab bar's order at this stage: Summary first always, then what
     /// the stage is about — the plan before a run, the work during and after.
     /// Five tabs, no more: the timeline is part of Work, the edit form and
     /// Delete share Edit.
     static func tabs(for stage: Stage) -> [Tab] {
         switch stage {
         case .prep, .backlog:
-            return [.overview, .plan, .messages, .work, .edit]
+            return [.summary, .plan, .messages, .work, .edit]
         case .running:
-            return [.overview, .work, .messages, .plan, .edit]
+            return [.summary, .work, .messages, .plan, .edit]
         case .manualCheck, .ended, .done:
-            return [.overview, .work, .plan, .messages, .edit]
+            return [.summary, .work, .plan, .messages, .edit]
         }
     }
 
-    /// One tab's sections, in the stage's order.
+    /// One tab's sections under its head, in the stage's order: Summary's
+    /// `summaryHead` is drawn in its own panel above them, never twice.
     static func sections(in tab: Tab, stage: Stage) -> [Section] {
-        order(for: stage).filter { self.tab(for: $0) == tab }
+        order(for: stage).filter { self.tab(for: $0) == tab && !summaryHead.contains($0) }
     }
 
     /// The tab on screen: the one picked while it still has something to

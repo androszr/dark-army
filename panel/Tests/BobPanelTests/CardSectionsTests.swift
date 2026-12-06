@@ -424,12 +424,16 @@ final class CardSectionsChangesTests: XCTestCase {
 /// The tabs (6 Dec 2026) that replace the MORE row and its chevrons.
 final class CardSectionsTabTests: XCTestCase {
 
-    /// Every section but MORE is over the bar or in exactly one tab, and
-    /// every section of every order is reachable that way.
+    /// Every section but MORE is in exactly one tab — Summary's head is
+    /// Summary's — and every section of every order is reachable that way.
     func testEverySectionHasOneHome() {
         for s in CardSections.Section.allCases where s != .more {
-            let above = CardSections.aboveTabs.contains(s)
-            XCTAssertNotEqual(above, CardSections.tab(for: s) != nil, s.rawValue)
+            XCTAssertNotNil(CardSections.tab(for: s), s.rawValue)
+        }
+        for s in CardSections.summaryHead {
+            XCTAssertEqual(CardSections.tab(for: s), .summary, s.rawValue)
+            XCTAssertFalse(CardSections.sections(in: .summary, stage: .running).contains(s),
+                           "the head is drawn once, in its panel")
         }
         XCTAssertNil(CardSections.tab(for: .more))
         for stage in CardSections.Stage.allCases {
@@ -437,17 +441,17 @@ final class CardSectionsTabTests: XCTestCase {
                 CardSections.sections(in: $0, stage: stage)
             }
             let expected = CardSections.order(for: stage).filter {
-                $0 != .more && !CardSections.aboveTabs.contains($0)
+                $0 != .more && !CardSections.summaryHead.contains($0)
             }
             XCTAssertEqual(Set(inTabs), Set(expected), stage.rawValue)
             XCTAssertEqual(inTabs.count, expected.count, stage.rawValue)
         }
     }
 
-    func testFiveTabsOverviewFirst() {
+    func testFiveTabsSummaryFirst() {
         for stage in CardSections.Stage.allCases {
             let tabs = CardSections.tabs(for: stage)
-            XCTAssertEqual(tabs.first, .overview, stage.rawValue)
+            XCTAssertEqual(tabs.first, .summary, stage.rawValue)
             XCTAssertEqual(Set(tabs), Set(CardSections.Tab.allCases), stage.rawValue)
         }
         XCTAssertEqual(CardSections.Tab.allCases.count, 5)
@@ -463,11 +467,11 @@ final class CardSectionsTabTests: XCTestCase {
 
     func testShownTabFallsBackToTheFirstWithContent() {
         XCTAssertEqual(CardSections.shownTab(picked: .plan, stage: .done,
-                                             available: [.overview, .plan]), .plan)
+                                             available: [.summary, .plan]), .plan)
         XCTAssertEqual(CardSections.shownTab(picked: .messages, stage: .done,
                                              available: [.work, .edit]), .work)
         XCTAssertEqual(CardSections.shownTab(picked: nil, stage: .backlog,
-                                             available: [.overview, .edit]), .overview)
+                                             available: [.summary, .edit]), .summary)
         XCTAssertNil(CardSections.shownTab(picked: nil, stage: .done, available: []))
     }
 

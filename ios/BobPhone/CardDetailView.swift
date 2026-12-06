@@ -447,28 +447,30 @@ struct PhoneCardDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+            VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                      spoken: "Checking with the Mac")
                         .id("refresh")
                 }
-                // The lead first — the portrait and the card's name, its
-                // summary, the meta line and the assistant row — then where
-                // it stands and the one next action (`CardSections.aboveTabs`),
-                // then the tab bar and the picked tab's sections in the order
-                // `CardSections` gives this stage. A card in In progress is
-                // answered from half height, so its lead sits under the
-                // status instead (`statusFirst`, the sheet table's own rule):
-                // the status and the message box are the first screen. The
-                // refusal lines stay over the tabs whatever the tab.
-                if !statusFirst {
-                    identityLead
-                }
-                statusPanel
-                if statusFirst {
-                    identityLead
+                // Summary opens with the lead — the portrait and the card's
+                // name, its summary, the meta line and the assistant row —
+                // then where it stands and the one next action
+                // (`CardSections.summaryHead`); every tab then draws its
+                // sections in the order `CardSections` gives this stage. A
+                // card in In progress is answered from half height, so its
+                // lead sits under the status instead (`statusFirst`, the
+                // sheet table's own rule): the status and the message box are
+                // the first screen. The refusal lines show whatever the tab.
+                if shownTab == .summary {
+                    if !statusFirst {
+                        identityLead
+                    }
+                    statusPanel
+                    if statusFirst {
+                        identityLead
+                    }
                 }
                 if !note.isEmpty {
                     Text(note)
@@ -483,15 +485,15 @@ struct PhoneCardDetailView: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
-            .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Section {
-                tabBody
-            } header: {
-                tabBar
-            }
+            tabBody
             }
         }
+        // A new tab starts at its top, not at the last tab's offset.
+        .id(shownTab)
+        // The tab bar is fixed at the top of the screen, never in the
+        // scroll, so it never moves while the tab under it scrolls.
+        .safeAreaInset(edge: .top, spacing: 0) { tabBar }
         .scrollDismissesKeyboard(.interactively)
         // The one next action, in a 48pt bar pinned to the bottom of the
         // sheet, above the home indicator (UI audit B1).
@@ -658,8 +660,10 @@ struct PhoneCardDetailView: View {
     /// The tabs with something to show on this card, from each section's
     /// own presence gate — a tab is never a press that opens nothing.
     private var availableTabs: Set<CardSections.Tab> {
+        // Summary always has the card's name.
         Set(CardSections.Tab.allCases.filter { tab in
-            CardSections.sections(in: tab, stage: stage).contains { hasContent($0) }
+            tab == .summary
+                || CardSections.sections(in: tab, stage: stage).contains { hasContent($0) }
         })
     }
 
@@ -673,10 +677,10 @@ struct PhoneCardDetailView: View {
     private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .crew, .plan]
 
     /// Where the card stands, DONE & CLOSE where a run has finished, and the
-    /// message box while it is worked — in one raised panel over the tabs.
+    /// message box while it is worked — in one raised panel atop Summary.
     private var statusPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(CardSections.aboveTabs, id: \.self) { s in
+            ForEach(CardSections.summaryHead, id: \.self) { s in
                 if hasContent(s) {
                     section(s)
                 }
@@ -691,8 +695,8 @@ struct PhoneCardDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hair, lineWidth: 1))
     }
 
-    /// The tab bar, a row of pills that scrolls sideways and pins to the
-    /// top of the screen once it reaches it.
+    /// The tab bar, a row of pills that scrolls sideways, fixed at the top
+    /// of the screen over the scroll.
     private var tabBar: some View {
         let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
         let current = shownTab
@@ -724,7 +728,7 @@ struct PhoneCardDetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 ForEach(list, id: \.self) { s in
                     VStack(alignment: .leading, spacing: 8) {
-                        if list.count > 1, !Self.selfTitled.contains(s) {
+                        if list.count > 1 || tab == .summary, !Self.selfTitled.contains(s) {
                             Text(CardSections.rowText(s, facts: foldFacts))
                                 .font(Theme.Text.micro.mono())
                                 .tracking(0.8)
@@ -3712,31 +3716,31 @@ enum CardSections {
     // MARK: Tabs
 
     /// The card screen's tabs (6 Dec 2026), which replace the MORE row and
-    /// its chevrons on both screens. The sections in `aboveTabs` are drawn
-    /// over the tab bar on every tab; every other section lives in exactly
+    /// its chevrons on both screens. The bar is fixed at the top of the
+    /// screen, never in the scroll; Summary opens with the card's name and
+    /// the raised panel of `summaryHead`, and every section lives in exactly
     /// one tab, in the stage's own `order`. The raw value is the tab's label.
     /// `pinned`, `leads`, `isOpen`, `shown` and `hidden` stay tabled for the
     /// stage's emphasis; the screens draw through the tabs.
     enum Tab: String, CaseIterable {
-        case overview = "Overview"
+        case summary = "Summary"
         case work = "Work"
         case plan = "Plan"
         case messages = "Messages"
         case edit = "Edit"
     }
 
-    /// Over the tab bar on every tab: where the card stands, the box of the
-    /// one next action, and the queued line.
-    static let aboveTabs: [Section] = [.status, .verbs, .queue]
+    /// The raised panel at the top of Summary, under the card's name: where
+    /// the card stands, the box of the one next action, and the queued line.
+    static let summaryHead: [Section] = [.status, .verbs, .queue]
 
-    /// The one tab a section lives in; nil for the sections over the bar
-    /// and for MORE, which the tabs replace.
+    /// The one tab a section lives in; nil for MORE, which the tabs replace.
     static func tab(for s: Section) -> Tab? {
         switch s {
-        case .status, .verbs, .queue, .more: return nil
-        case .manualCheck, .closeSignature, .report, .objective,
-             .dependencies, .otherVerbs:
-            return .overview
+        case .more: return nil
+        case .status, .verbs, .queue, .manualCheck, .closeSignature, .report,
+             .objective, .dependencies, .otherVerbs:
+            return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:
             return .work
         case .plan, .instructions, .crew, .documents, .attachments: return .plan
@@ -3745,24 +3749,25 @@ enum CardSections {
         }
     }
 
-    /// The tab bar's order at this stage: Overview first always, then what
+    /// The tab bar's order at this stage: Summary first always, then what
     /// the stage is about — the plan before a run, the work during and after.
     /// Five tabs, no more: the timeline is part of Work, the edit form and
     /// Delete share Edit.
     static func tabs(for stage: Stage) -> [Tab] {
         switch stage {
         case .prep, .backlog:
-            return [.overview, .plan, .messages, .work, .edit]
+            return [.summary, .plan, .messages, .work, .edit]
         case .running:
-            return [.overview, .work, .messages, .plan, .edit]
+            return [.summary, .work, .messages, .plan, .edit]
         case .manualCheck, .ended, .done:
-            return [.overview, .work, .plan, .messages, .edit]
+            return [.summary, .work, .plan, .messages, .edit]
         }
     }
 
-    /// One tab's sections, in the stage's order.
+    /// One tab's sections under its head, in the stage's order: Summary's
+    /// `summaryHead` is drawn in its own panel above them, never twice.
     static func sections(in tab: Tab, stage: Stage) -> [Section] {
-        order(for: stage).filter { self.tab(for: $0) == tab }
+        order(for: stage).filter { self.tab(for: $0) == tab && !summaryHead.contains($0) }
     }
 
     /// The tab on screen: the one picked while it still has something to
