@@ -75,6 +75,11 @@ struct PanelView: View {
     /// page draws its own controls in a column at its left edge; the right
     /// rail is not touched (5 Dec 2026).
     @State private var page: Tab?
+    /// The dashboard (`DashboardView`) covering both the wide pane and the
+    /// rail. Not a `Tab`: it is neither a rail tab nor a wide-pane page,
+    /// and every other view takes it away (`showBoard`, `openPage`, `toggleTerminals`). The
+    /// board and the rail stay mounted underneath, covered.
+    @State private var dashboardOpen = false
     /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
     private var shownTab: Tab { page ?? tab }
     /// The one-line shortcut legend under the brand bar, opened by the
@@ -647,7 +652,9 @@ struct PanelView: View {
                      shownPage: page,
                      onPage: { openPage($0) },
                      onBoard: { showBoard() },
-                     onStatus: { openInbox() })
+                     onStatus: { openInbox() },
+                     dashboardShown: dashboardOpen,
+                     onDashboard: { toggleDashboard() })
             .onChange(of: boardMirror.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
             }
@@ -695,15 +702,27 @@ struct PanelView: View {
                 // sheet up when a banner tap opens
                 // a detail would stay modal with every button, Cancel
                 // included, greyed out: a wedge only Quit recovers.
-                widePane
-                Rectangle()
-                    .fill(Theme.rule)
-                    .frame(width: 1)
-                AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
-                    rail(inbox: inbox)
+                HStack(spacing: 0) {
+                    widePane
+                    Rectangle()
+                        .fill(Theme.rule)
+                        .frame(width: 1)
+                    AgentFilterRail(filter: agentFilter, onText: { _ in reaimIfSelectionLeft() }) {
+                        rail(inbox: inbox)
+                    }
+                        .frame(width: PanelMetrics.width)
+                        .frame(maxHeight: .infinity, alignment: .top)
                 }
-                    .frame(width: PanelMetrics.width)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                // Covered, never unmounted — the same rule as the board
+                // under a detail: opacity, no hits, no VoiceOver.
+                .opacity(dashboardOpen ? 0 : 1)
+                .allowsHitTesting(!dashboardOpen)
+                .accessibilityHidden(dashboardOpen)
+                .overlay {
+                    if dashboardOpen {
+                        dashboard(inbox: inbox)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1404,6 +1423,7 @@ struct PanelView: View {
 
     private func toggleTerminals() {
         terminalsOpen.toggle()
+        if terminalsOpen { dashboardOpen = false }
         // Closed, the view forgets Mission Control: the brand bar's
         // Terminals opens on the projects' terminals, the rail's tile on
         // Mission Control's.
@@ -2678,6 +2698,7 @@ struct PanelView: View {
     /// toggles. The rail keeps its tab either way.
     private func openPage(_ page: Tab) {
         actions.disarm()
+        dashboardOpen = false
         selected = nil
         // The bar lights one view at a time: a page opened over the
         // Terminals view takes its place rather than hiding under it.
@@ -2686,10 +2707,46 @@ struct PanelView: View {
         syncKeyFlags()
     }
 
+    /// The dashboard across both halves, with every press routed through
+    /// the panel's own navigation so it opens nothing its own way.
+    private func dashboard(inbox: [InboxItem]) -> some View {
+        DashboardView(
+            client: client, inbox: inbox,
+            live: liveRows,
+            onOpenItem: { item in leaveDashboard(); open(item: item) },
+            onOpenAgent: { row in leaveDashboard(); show(row) },
+            onBoard: { leaveDashboard(); showBoard() },
+            onInbox: { leaveDashboard(); openInbox() },
+            onTerminals: { leaveDashboard(); if !terminalsOpen { toggleTerminals() } },
+            onPage: { target in
+                leaveDashboard()
+                if Tab.tucked.contains(target) {
+                    if page != target { openPage(target) }
+                } else {
+                    showBoard()
+                    tab = target
+                    syncKeyFlags()
+                }
+            })
+    }
+
+    /// The bar's **dashboard** segment: open it over everything, or close
+    /// it when it is already up.
+    private func toggleDashboard() {
+        actions.disarm()
+        dashboardOpen.toggle()
+    }
+
+    /// Any other view's press takes the dashboard away first.
+    private func leaveDashboard() {
+        dashboardOpen = false
+    }
+
     /// The bar's **board** segment: whatever covers the board goes — the
     /// Terminals view, a tucked page and a selected row's detail.
     private func showBoard() {
         actions.disarm()
+        dashboardOpen = false
         selected = nil
         if terminalsOpen { terminalsOpen = false; terminalsMission = false }
         page = nil

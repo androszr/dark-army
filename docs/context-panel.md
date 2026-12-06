@@ -17,6 +17,19 @@ bar's context push (never from disk), GETs `/api/state`, holds `/api/events` (SS
 with a per-agent face from `assets/cast`. Launched and driven over stdin by the
 menu bar (`panel_process.py`), not respawned per click.
 
+**The dashboard covers both halves** (`DashboardView.swift`,
+`DashboardModels.swift`): the top bar's first segment, **dashboard**,
+draws one page over the wide pane *and* the rail — a green live light
+(`LivePulse`: breathing while anything works, still when quiet, red
+offline, still under Reduce Motion), the machine strip (CPU, RAM, net,
+battery from the `vitals` and `power` sections), the headline tiles,
+Decide now (the Inbox list, wide), the live fleet, the usage row, the
+pipeline and quick jumps. It decides nothing itself (`DashboardRules`,
+`DashboardRulesTests`) and opens nothing its own way: every press goes
+through `PanelView`'s own navigation, and every other view's press takes
+it away. Wide pane and rail stay mounted under it, covered (opacity 0, no
+hits, hidden from VoiceOver).
+
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
 project rail (`ProjectRail.swift`), a hairline, the wide pane taking every

@@ -1,0 +1,163 @@
+"""The host Mac's vitals — how busy its processors are, how full its memory
+is, and how quickly the internet answers.
+
+Published as the omittable `vitals` section of `ApiServer.state()`, beside
+`power`, for the Mac panel's dashboard and the phone's Fleet tab
+(`docs/phone-contract.md`, *The Fleet tab names the Mac's vitals*).
+
+Read on the snapshot executor, never on the loop
+(`BobDaemon._vitals_refresh`), at most once per `VITALS_INTERVAL`.
+
+**Quantised, so it is news only when it moves.** The phone's delta answer
+digests each section; a reading that changed its last digit every pass would
+re-send the section every pass. CPU is rounded to 5%, memory to a whole
+percent, the round trip to 5 ms under 100 ms and 10 ms above. No clock rides
+the result.
+
+**CPU and memory** come from psutil, already a dependency
+(`codex_rollouts`). `cpu_percent(interval=None)` measures since its previous
+call, so the first reading after start is `None` (drawn as nothing), never a
+false 0%.
+
+**The round trip** is one ICMP echo by `/sbin/ping` (setuid on macOS, no
+root needed) to `PING_HOST`, with a one-second wait: the whole of the
+outbound traffic this module makes, a few dozen bytes every
+`VITALS_INTERVAL`. No answer is `ping_ms: None` with `online: False`.
+
+A capability probe, not a platform test: any failure of one reading leaves
+that one field `None`; nothing here raises. `subprocess` and `psutil` are
+module globals so a test can stand in.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+
+try:  # psutil is in requirements.txt; a missing wheel only blanks CPU/RAM.
+    import psutil
+except Exception:  # pragma: no cover - the bundle always freezes it
+    psutil = None
+
+#: How often the daemon re-reads the vitals, in seconds.
+VITALS_INTERVAL = 15.0
+
+#: The address pinged for the internet round trip: Cloudflare's resolver,
+#: an anycast address near every network. An address, not a name, so a
+#: broken resolver does not read as a slow internet.
+PING_HOST = "1.1.1.1"
+
+#: The one command run for the round trip, by absolute path, fixed argv:
+#: one echo, wait at most 1000 ms for it, quiet summary.
+PING_ARGV = ("/sbin/ping", "-c", "1", "-W", "1000", "-q", PING_HOST)
+
+#: How long the whole `ping` may take before it is given up.
+PING_TIMEOUT_SECONDS = 2.5
+
+_RTT_RE = re.compile(r"=\s*([\d.]+)/([\d.]+)/([\d.]+)")
+
+
+def unavailable() -> dict:
+    """The reading before the first one: clients draw nothing."""
+    return {"available": False}
+
+
+def quantise_cpu(value) -> int | None:
+    """CPU percent rounded to 5, clamped 0–100; `None` stays `None`."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(max(0, min(100, 5 * round(v / 5))))
+
+
+def quantise_ram(value) -> int | None:
+    """Memory percent as a whole number, clamped 0–100."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(max(0, min(100, round(v))))
+
+
+def quantise_ping(value) -> int | None:
+    """The round trip in ms: 5 ms steps under 100 ms, 10 ms steps above,
+    never below 1 ms (a LAN answer is not "0 ms")."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if v < 0:
+        return None
+    step = 5 if v < 100 else 10
+    return int(max(1, step * round(v / step)))
+
+
+def parse_ping(text: str) -> float | None:
+    """The average round trip from `ping -q`'s summary line
+    (`round-trip min/avg/max/stddev = 12.1/12.1/12.1/0.000 ms`), or None."""
+    if not isinstance(text, str):
+        return None
+    match = _RTT_RE.search(text)
+    if not match:
+        return None
+    try:
+        return float(match.group(2))
+    except ValueError:
+        return None
+
+
+def read_ping(run=None) -> float | None:
+    """One echo to `PING_HOST`; the round trip in ms, or None."""
+    runner = run if run is not None else subprocess.run
+    try:
+        done = runner(list(PING_ARGV), capture_output=True, text=True,
+                      timeout=PING_TIMEOUT_SECONDS)
+    except Exception:
+        return None
+    if getattr(done, "returncode", 1) != 0:
+        return None
+    return parse_ping(getattr(done, "stdout", "") or "")
+
+
+def read_cpu() -> float | None:
+    if psutil is None:
+        return None
+    try:
+        return psutil.cpu_percent(interval=None)
+    except Exception:
+        return None
+
+
+def read_ram() -> float | None:
+    if psutil is None:
+        return None
+    try:
+        return psutil.virtual_memory().percent
+    except Exception:
+        return None
+
+
+def compose(cpu, ram, ping, *, first: bool = False) -> dict:
+    """The `vitals` section from three raw readings. `first` marks the
+    reading straight after start, whose CPU figure measures nothing."""
+    ping_ms = quantise_ping(ping)
+    return {
+        "available": True,
+        "cpu_pct": None if first else quantise_cpu(cpu),
+        "ram_pct": quantise_ram(ram),
+        "ping_ms": ping_ms,
+        "online": ping_ms is not None,
+    }
+
+
+def read(*, first: bool = False, run=None) -> dict:
+    """Take all three readings. Executor only: spawns `ping` and may wait
+    up to `PING_TIMEOUT_SECONDS`."""
+    return compose(read_cpu(), read_ram(), read_ping(run), first=first)
