@@ -99,15 +99,18 @@ def test_the_rule_is_tabled_in_swift():
 
 
 def test_both_views_hold_the_open_set_as_screen_state_only():
+    """The picked tab is screen state: one `@State` on each view, kept
+    nowhere else — not in the router's per-card draft, not on disk."""
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
-    assert panel.count("@State private var openedSections: Set<CardSections.Section> = []") == 1
-    assert phone.count("@State private var openedSections: Set<CardSections.Section> = []") == 1
-    # Kept nowhere else: not in the router's per-card draft, not on disk.
+    assert panel.count("@State private var pickedTab: CardSections.Tab?") == 1
+    assert phone.count("@State private var pickedTab: CardSections.Tab?") == 1
+    for text in (panel, phone):
+        assert "openedSections" not in text
     for path in (PHONE / "PhoneSheetHost.swift", PHONE / "CardCache.swift",
                  PANEL / "Drafts.swift"):
         text = _read(path)
-        assert "openedSections" not in text, path.name
+        assert "pickedTab" not in text, path.name
         assert "CardSections" not in text, path.name
 
 
@@ -115,30 +118,38 @@ def test_both_views_reset_the_open_set_on_card_swap_and_stage_change():
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
     swap = _block(panel, '.onChange(of: live?.id ?? "")')
-    assert "openedSections = []" in swap
-    assert ".onChange(of: stage)" in panel
-    assert "openedSections = []" in _block(panel, ".onChange(of: stage)")
-    assert "openedSections = []" in _block(phone, ".onChange(of: seed.id)")
-    assert ".onChange(of: stage) { _, _ in openedSections = [] }" in phone
+    assert "pickedTab = nil" in swap
+    assert "pickedTab = nil" in _block(panel, ".onChange(of: stage)")
+    assert "pickedTab = nil" in _block(phone, ".onChange(of: seed.id)")
+    assert ".onChange(of: stage) { _, _ in pickedTab = nil }" in phone
 
 
 def test_both_views_draw_through_the_order_and_ask_the_stage_once():
+    """Both screens draw the sections over the bar from `aboveTabs` and the
+    picked tab's sections from `sections(in:stage:)` — the stage's order —
+    and neither keeps a fixed list."""
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
     for text, name in ((panel, "panel"), (phone, "phone")):
-        assert text.count("ForEach(CardSections.order(for: stage), id: \\.self)") == 1, name
         assert text.count("CardSections.stage(") == 1, name
-        assert "CardSections.isOpen(" in text, name
+        assert text.count("ForEach(CardSections.aboveTabs, id: \\.self)") == 1, name
+        assert "CardSections.sections(in: tab, stage: stage)" in _block(
+            text, "private var tabBody: some View {"), name
+        assert "CardSections.tabs(for: stage)" in _block(
+            text, "private var tabBar: some View {"), name
+        assert "CardSections.shownTab(picked: pickedTab, stage: stage, available: availableTabs)" in text, name
         assert "CardSections.rowText(" in text, name
-    # The Mac's body is the rule's, not a fixed list.
+        assert "CardSections.tabText(" in text, name
+        # A tab is never a press that opens nothing.
+        assert "hasContent($0)" in _block(text, "private var availableTabs: Set<CardSections.Tab> {"), name
     body = _block(panel, "var body: some View {")
-    assert "ForEach(CardSections.order" in body
+    assert "tabBody" in body and "tabBar" in body and "statusPanel" in body
     assert "queueSection\n" not in body
     assert "manualCheckSection\n" not in body
     assert "dangerZone\n" not in body
     # The composer keeps its form and reads no rule.
     assert "if isComposer {" in body
-    assert body.index("if isComposer {") < body.index("ForEach(CardSections.order")
+    assert body.index("if isComposer {") < body.index("tabBody")
 
 
 def test_neither_view_re_derives_a_stage():
@@ -168,18 +179,21 @@ def test_the_status_line_is_the_rules_on_both_sides():
     assert '"Finished — waiting on your check"' not in phone[: phone.index(ENUM)]
 
 
-def test_a_fold_row_is_a_header_that_says_whether_it_is_open():
-    panel = _code(_block(_read(PANEL_VIEW), "private struct CardFoldRow: View {"))
-    phone = _code(_block(_read(PHONE_VIEW), "struct PhoneCardFoldRow: View {"))
-    for row in (panel, phone):
-        assert ".accessibilityLabel(label)" in row
-        assert '.accessibilityValue(open ? "shown" : "hidden")' in row
-        assert ".accessibilityAddTraits(.isHeader)" in row
-        assert ".buttonStyle(.plain)" in row
+def test_a_tab_says_whether_it_is_the_one_on_screen():
+    panel = _code(_block(_read(PANEL_VIEW), "private struct CardTabButton: View {"))
+    phone = _code(_block(_read(PHONE_VIEW), "struct PhoneCardTab: View {"))
+    for tab in (panel, phone):
+        assert ".accessibilityLabel(label)" in tab
+        assert ".isSelected" in tab
+        assert ".buttonStyle(.plain)" in tab
+        assert "chevron" not in tab
     # The phone's is at touch measure, with a hint; the Mac's takes the cursor.
-    assert ".frame(minHeight: 44, alignment: .leading)" in phone
+    assert ".frame(minHeight: 44)" in phone
     assert ".accessibilityHint(" in phone
     assert ".clickable()" in panel
+    # No fold row survives on either screen.
+    assert "CardFoldRow" not in _read(PANEL_VIEW)
+    assert "PhoneCardFoldRow" not in _read(PHONE_VIEW)
 
 
 def test_the_phone_moved_delete_out_of_the_acting_row():
@@ -209,16 +223,16 @@ def test_the_phone_keeps_its_text_rules():
     assert phone.count("frame(minHeight: 44") >= 3
 
 
-def test_a_pinned_section_never_draws_a_chevron():
-    """A chevron is a promise. `foldedSection` draws the body straight for a
-    section the rule opens with nothing pressed, and a row only otherwise."""
-    for path, row in ((PANEL_VIEW, "CardFoldRow("), (PHONE_VIEW, "PhoneCardFoldRow(")):
-        text = _code(_read(path))
-        fold = _block(text, "private func foldedSection(_ s: CardSections.Section) -> some View {")
-        assert "if CardSections.isOpen(s, stage: stage, opened: []) {" in fold
-        assert "if hasContent(s) {" in fold
-        assert row in fold
-        assert fold.index("if CardSections.isOpen(s, stage: stage, opened: []) {") < fold.index(row)
+def test_every_section_lives_in_one_tab_or_over_the_bar():
+    """`aboveTabs` and `tab(for:)` partition every section but MORE, which
+    the tabs replace."""
+    rule = _code(_block(_read(RULE), ENUM))
+    assert "static let aboveTabs: [Section] = [.status, .verbs, .queue]" in rule
+    tab = _block(rule, "static func tab(for s: Section) -> Tab? {")
+    assert "case .status, .verbs, .queue, .more: return nil" in tab
+    cases = re.findall(r"case \.(\w+)", _block(rule, "enum Section: String, CaseIterable {"))
+    for name in cases:
+        assert f".{name}" in tab, name
 
 
 # --- the daemon has never heard of it ---------------------------------------
@@ -284,9 +298,7 @@ def test_both_views_ask_the_rule_for_the_next_action_and_the_state_once():
         assert text.count("CardSections.nextAction(") == 1, name
         assert text.count("CardSections.stateWords(") == 1, name
         assert "CardSections.stateWords(" in _block(text, "private var statusSection: some View {"), name
-        assert "CardSections.shown(s, stage: stage, opened: openedSections)" in _block(
-            text, "private func foldedSection(_ s: CardSections.Section) -> some View {"), name
-        # More rides `openedSections`; no second slot.
+        # The tab rides `pickedTab`; no second slot.
         assert "@State private var moreOpen" not in text, name
 
 
@@ -403,8 +415,7 @@ def test_the_phone_band_confirms_an_arm_raised_off_screen():
     for slot in ("arm.start != nil", "arm.startHere != nil", "arm.done != nil"):
         assert slot in gate, slot
     on_screen = _block(phone, "private var otherVerbsOnScreen: Bool {")
-    assert "CardSections.shown(.otherVerbs, stage: stage, opened: openedSections)" in on_screen
-    assert "CardSections.isOpen(.otherVerbs, stage: stage, opened: openedSections)" in on_screen
+    assert "shownTab == CardSections.tab(for: .otherVerbs)" in on_screen
     has = _block(phone, "private func hasContent(_ s: CardSections.Section) -> Bool {")
     assert "case .verbs: return nextAction == .reply" in has
     # The same three buttons, once each, in OTHER ACTIONS.

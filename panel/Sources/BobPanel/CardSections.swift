@@ -329,4 +329,81 @@ enum CardSections {
         let tail = summary(s, facts: facts)
         return tail.isEmpty ? s.rawValue : s.rawValue + " · " + tail
     }
+
+    // MARK: Tabs
+
+    /// The card screen's tabs (6 Dec 2026), which replace the MORE row and
+    /// its chevrons on both screens. The sections in `aboveTabs` are drawn
+    /// over the tab bar on every tab; every other section lives in exactly
+    /// one tab, in the stage's own `order`. The raw value is the tab's label.
+    /// `pinned`, `leads`, `isOpen`, `shown` and `hidden` stay tabled for the
+    /// stage's emphasis; the screens draw through the tabs.
+    enum Tab: String, CaseIterable {
+        case overview = "Overview"
+        case work = "Work"
+        case plan = "Plan"
+        case messages = "Messages"
+        case edit = "Edit"
+    }
+
+    /// Over the tab bar on every tab: where the card stands, the box of the
+    /// one next action, and the queued line.
+    static let aboveTabs: [Section] = [.status, .verbs, .queue]
+
+    /// The one tab a section lives in; nil for the sections over the bar
+    /// and for MORE, which the tabs replace.
+    static func tab(for s: Section) -> Tab? {
+        switch s {
+        case .status, .verbs, .queue, .more: return nil
+        case .manualCheck, .closeSignature, .report, .objective,
+             .dependencies, .otherVerbs:
+            return .overview
+        case .workRecord, .changes, .run, .session, .collaboration, .timeline:
+            return .work
+        case .plan, .instructions, .crew, .documents, .attachments: return .plan
+        case .thread: return .messages
+        case .editor, .danger: return .edit
+        }
+    }
+
+    /// The tab bar's order at this stage: Overview first always, then what
+    /// the stage is about — the plan before a run, the work during and after.
+    /// Five tabs, no more: the timeline is part of Work, the edit form and
+    /// Delete share Edit.
+    static func tabs(for stage: Stage) -> [Tab] {
+        switch stage {
+        case .prep, .backlog:
+            return [.overview, .plan, .messages, .work, .edit]
+        case .running:
+            return [.overview, .work, .messages, .plan, .edit]
+        case .manualCheck, .ended, .done:
+            return [.overview, .work, .plan, .messages, .edit]
+        }
+    }
+
+    /// One tab's sections, in the stage's order.
+    static func sections(in tab: Tab, stage: Stage) -> [Section] {
+        order(for: stage).filter { self.tab(for: $0) == tab }
+    }
+
+    /// The tab on screen: the one picked while it still has something to
+    /// show, else the first tab in the stage's order that does. nil only
+    /// when no tab has anything.
+    static func shownTab(picked: Tab?, stage: Stage, available: Set<Tab>) -> Tab? {
+        if let picked, available.contains(picked) { return picked }
+        return tabs(for: stage).first { available.contains($0) }
+    }
+
+    /// The tab's label with a count where the card already knows one:
+    /// `"Messages · 3"`, `"Work · 4"`, or the bare label.
+    static func tabText(_ t: Tab, facts: Facts) -> String {
+        var tail = ""
+        switch t {
+        case .messages: tail = facts.messages > 0 ? "\(facts.messages)" : ""
+        case .work: tail = facts.filesTotal > 0 ? "\(facts.filesTotal)" : ""
+        case .plan: tail = facts.planMissing ? "missing" : (facts.planApproved ? "approved" : "")
+        default: tail = ""
+        }
+        return tail.isEmpty ? t.rawValue : t.rawValue + " · " + tail
+    }
 }

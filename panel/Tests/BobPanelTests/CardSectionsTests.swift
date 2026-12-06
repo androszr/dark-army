@@ -420,3 +420,68 @@ final class CardSectionsChangesTests: XCTestCase {
                        "CHANGES")
     }
 }
+
+/// The tabs (6 Dec 2026) that replace the MORE row and its chevrons.
+final class CardSectionsTabTests: XCTestCase {
+
+    /// Every section but MORE is over the bar or in exactly one tab, and
+    /// every section of every order is reachable that way.
+    func testEverySectionHasOneHome() {
+        for s in CardSections.Section.allCases where s != .more {
+            let above = CardSections.aboveTabs.contains(s)
+            XCTAssertNotEqual(above, CardSections.tab(for: s) != nil, s.rawValue)
+        }
+        XCTAssertNil(CardSections.tab(for: .more))
+        for stage in CardSections.Stage.allCases {
+            let inTabs = CardSections.tabs(for: stage).flatMap {
+                CardSections.sections(in: $0, stage: stage)
+            }
+            let expected = CardSections.order(for: stage).filter {
+                $0 != .more && !CardSections.aboveTabs.contains($0)
+            }
+            XCTAssertEqual(Set(inTabs), Set(expected), stage.rawValue)
+            XCTAssertEqual(inTabs.count, expected.count, stage.rawValue)
+        }
+    }
+
+    func testFiveTabsOverviewFirst() {
+        for stage in CardSections.Stage.allCases {
+            let tabs = CardSections.tabs(for: stage)
+            XCTAssertEqual(tabs.first, .overview, stage.rawValue)
+            XCTAssertEqual(Set(tabs), Set(CardSections.Tab.allCases), stage.rawValue)
+        }
+        XCTAssertEqual(CardSections.Tab.allCases.count, 5)
+        XCTAssertEqual(CardSections.tabs(for: .running)[1], .work)
+        XCTAssertEqual(CardSections.tabs(for: .backlog)[1], .plan)
+    }
+
+    func testSectionsKeepTheStageOrder() {
+        XCTAssertEqual(CardSections.sections(in: .work, stage: .done),
+                       [.workRecord, .changes, .run, .session, .collaboration, .timeline])
+        XCTAssertEqual(CardSections.sections(in: .edit, stage: .prep), [.editor, .danger])
+    }
+
+    func testShownTabFallsBackToTheFirstWithContent() {
+        XCTAssertEqual(CardSections.shownTab(picked: .plan, stage: .done,
+                                             available: [.overview, .plan]), .plan)
+        XCTAssertEqual(CardSections.shownTab(picked: .messages, stage: .done,
+                                             available: [.work, .edit]), .work)
+        XCTAssertEqual(CardSections.shownTab(picked: nil, stage: .backlog,
+                                             available: [.overview, .edit]), .overview)
+        XCTAssertNil(CardSections.shownTab(picked: nil, stage: .done, available: []))
+    }
+
+    func testTabText() {
+        var f = CardSections.Facts()
+        XCTAssertEqual(CardSections.tabText(.messages, facts: f), "Messages")
+        f.messages = 3
+        f.filesTotal = 4
+        f.planApproved = true
+        XCTAssertEqual(CardSections.tabText(.messages, facts: f), "Messages · 3")
+        XCTAssertEqual(CardSections.tabText(.work, facts: f), "Work · 4")
+        XCTAssertEqual(CardSections.tabText(.plan, facts: f), "Plan · approved")
+        f.planMissing = true
+        XCTAssertEqual(CardSections.tabText(.plan, facts: f), "Plan · missing")
+        XCTAssertEqual(CardSections.tabText(.edit, facts: f), "Edit")
+    }
+}

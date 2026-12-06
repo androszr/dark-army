@@ -67,12 +67,11 @@ struct BoardCardSheet: View {
     /// reset in `loadPlan()` so every open and every card swap in the
     /// reused window starts at the plain half.
     @State private var planDetailOpen = false
-    /// Which folded sections the person has opened on *this* card. Screen
-    /// state and nothing more — `CardSections` decides what is open by
-    /// default per stage, this holds only the presses on top of it, and it
-    /// is cleared on a card swap and on a stage change so every open starts
-    /// back at the rule. Never banked, never sent.
-    @State private var openedSections: Set<CardSections.Section> = []
+    /// The tab the person picked on *this* card. Screen state and nothing
+    /// more — `CardSections.shownTab` falls back to the stage's first tab
+    /// with something in it — cleared on a card swap and on a stage change
+    /// so every open starts back at the rule. Never banked, never sent.
+    @State private var pickedTab: CardSections.Tab?
     @State private var planMissing = false
     /// A scout's report, read once per path like `planText`, through the
     /// same containment and bounded read. `reportMissing` is the card
@@ -191,28 +190,39 @@ struct BoardCardSheet: View {
             Divider()
             HStack(alignment: .top, spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // The composer keeps its one unfolded form and reads no
-                    // rule; a saved card is drawn through `CardSections`'
-                    // order for its stage: the lead five — title, summary,
-                    // the assistant row, where it stands, the one next
-                    // action — then one MORE row with everything else
-                    // behind it, Delete always last.
-                    if isComposer {
+                // The composer keeps its one unfolded form and reads no
+                // rule. A saved card draws its name and the sections over
+                // the tab bar (`CardSections.aboveTabs`) on every tab, then
+                // the tab bar pinned to the top of the scroll, then the
+                // picked tab's sections in the stage's order — no chevrons.
+                if isComposer {
+                    VStack(alignment: .leading, spacing: 16) {
                         fields
-                    } else if live != nil {
-                        identityLine
-                        ForEach(CardSections.order(for: stage), id: \.self) { s in
-                            foldedSection(s)
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .dropDestination(for: URL.self) { urls, _ in
+                        guard isComposer, !state.composerSaving else { return false }
+                        attach(urls: urls)
+                        return true
+                    }
+                } else if live != nil {
+                    LazyVStack(alignment: .leading, spacing: 0,
+                               pinnedViews: [.sectionHeaders]) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            identityLine
+                            statusPanel
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 18)
+                        .padding(.bottom, 14)
+                        Section {
+                            tabBody
+                        } header: {
+                            tabBar
                         }
                     }
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .dropDestination(for: URL.self) { urls, _ in
-                    guard isComposer, !state.composerSaving else { return false }
-                    attach(urls: urls)
-                    return true
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             // At 900pt and wider a saved card keeps its properties in a
@@ -268,7 +278,7 @@ struct BoardCardSheet: View {
             messageOpen = false
             message = ""
             sendNote = ""
-            openedSections = []
+            pickedTab = nil
             // An armed Delete belongs to the card it was armed on; left up,
             // its bar (which names no card) would delete the next one.
             deleteArmed = false
@@ -276,7 +286,7 @@ struct BoardCardSheet: View {
         // A card that moves to another column while its window is up starts
         // back at the rule for where it is now.
         .onChange(of: stage) {
-            openedSections = []
+            pickedTab = nil
         }
         // `message` is shared between the two acts that occupy this corner —
         // typing at the session working the card, and asking a helper — and
@@ -313,25 +323,33 @@ struct BoardCardSheet: View {
     /// a chip, the stage's one primary verb pinned on the trailing side as
     /// `.primary`, and the destructive and rare verbs behind `⋯` (UI audit B1).
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 8) {
             if isComposer {
                 Text("New card")
                     .font(Theme.Text.title.prose(.semibold))
                     .foregroundStyle(Theme.text)
             } else if let live {
-                Text(live.title.isEmpty ? "Untitled card" : live.title)
-                    .font(Theme.Text.title.prose(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(2)
-                    .textSelection(.enabled)
-                    .layoutPriority(1)
+                // The card's name is the first line of the scroll and the
+                // window's title; the header is the chips and the verbs, so
+                // nothing here is ever squeezed into a column of letters.
                 Text(columnLabel(live.column))
-                    .font(Theme.Text.micro.prose(.medium))
+                    .font(Theme.Text.meta.prose(.semibold))
                     .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
                     .background(Capsule().fill(Theme.raised))
                     .overlay(Capsule().strokeBorder(Theme.control, lineWidth: 1))
+                    .fixedSize()
+                if live.isScout {
+                    Text("Scout")
+                        .font(Theme.Text.meta.prose(.medium))
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .overlay(Capsule().strokeBorder(Theme.hair, lineWidth: 1))
+                        .fixedSize()
+                        .accessibilityLabel("scout card")
+                }
                 if live.isAgentAuthored {
                     let name = live.authorName.isEmpty ? live.author : live.authorName
                     HStack(spacing: 6) {
@@ -340,6 +358,8 @@ struct BoardCardSheet: View {
                         Text("written by \(name)")
                             .font(Theme.Text.meta.prose())
                             .foregroundStyle(Theme.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
             } else {
@@ -347,14 +367,15 @@ struct BoardCardSheet: View {
                     .font(Theme.Text.title.prose(.semibold))
                     .foregroundStyle(Theme.text)
             }
-            Spacer()
+            Spacer(minLength: 8)
             if let live, !isComposer {
                 headerVerb(live)
+                    .fixedSize()
                 headerMore(live)
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
     }
 
     /// The stage's one next action (`CardSections.nextAction`) as the
@@ -644,7 +665,10 @@ struct BoardCardSheet: View {
         case .changes: return showsChanges(live)
         case .run: return !live.sessionId.isEmpty
         case .editor: return true
-        case .instructions, .crew: return false
+        // Instructions read on the Plan tab; editing them is the Edit tab's
+        // form. The crew lives inside that form.
+        case .instructions: return !editor.draft.prompt.isEmpty
+        case .crew: return false
         case .session:
             return !live.sessionId.isEmpty
                 || (live.refineState == "live" && !live.refineSessionId.isEmpty)
@@ -664,33 +688,87 @@ struct BoardCardSheet: View {
         }
     }
 
-    /// The fold row and, when open, the section under it. A section the
-    /// rule opens — pinned or a lead for this stage — draws its body with no
-    /// row at all, under its own heading: a chevron is a promise that a
-    /// press folds something, and `CardSections.isOpen` keeps those open
-    /// whatever is pressed. Everything else is a labelled row behind the one
-    /// MORE row (`CardSections.shown`), its body drawn beneath it only once
-    /// the row has been pressed. MORE's own open state rides
-    /// `openedSections` like any section's, so the card-swap and
-    /// stage-change resets cover it.
+    // MARK: - Tabs
+
+    /// The tabs with something to show on this card, from each section's
+    /// own presence gate — a tab is never a press that opens nothing.
+    private var availableTabs: Set<CardSections.Tab> {
+        Set(CardSections.Tab.allCases.filter { tab in
+            CardSections.sections(in: tab, stage: stage).contains { hasContent($0) }
+        })
+    }
+
+    /// The tab on screen: the pick while it has content, else the stage's
+    /// first tab that does.
+    private var shownTab: CardSections.Tab? {
+        CardSections.shownTab(picked: pickedTab, stage: stage, available: availableTabs)
+    }
+
+    /// Sections whose body already draws its own heading, so the tab does
+    /// not draw a second one over it.
+    private static let selfTitled: Set<CardSections.Section> = [
+        .crew, .run, .changes, .workRecord, .queue, .dependencies, .manualCheck,
+    ]
+
+    /// Where the card stands and its one next action, in a raised panel
+    /// over the tab bar, drawn on every tab.
     @ViewBuilder
-    private func foldedSection(_ s: CardSections.Section) -> some View {
-        if hasContent(s) {
-            if CardSections.isOpen(s, stage: stage, opened: []) {
-                section(s)
-            } else if CardSections.shown(s, stage: stage, opened: openedSections) {
-                let open = CardSections.isOpen(s, stage: stage, opened: openedSections)
-                CardFoldRow(label: CardSections.rowText(s, facts: foldFacts), open: open) {
-                    if open {
-                        openedSections.remove(s)
-                    } else {
-                        openedSections.insert(s)
-                    }
-                }
-                if open, s != .more {
+    private var statusPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(CardSections.aboveTabs, id: \.self) { s in
+                if hasContent(s) {
                     section(s)
                 }
             }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.hair, lineWidth: 1))
+    }
+
+    /// The tab bar, pinned to the top of the scroll once it reaches it.
+    private var tabBar: some View {
+        let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
+        let current = shownTab
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ForEach(tabs, id: \.self) { tab in
+                    CardTabButton(label: CardSections.tabText(tab, facts: foldFacts),
+                                  selected: tab == current) {
+                        pickedTab = tab
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.bg)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    /// The tab's sections, in the stage's order, each under its heading
+    /// where its body draws none and the tab holds more than one.
+    @ViewBuilder
+    private var tabBody: some View {
+        if let tab = shownTab {
+            let list = CardSections.sections(in: tab, stage: stage).filter { hasContent($0) }
+            VStack(alignment: .leading, spacing: 22) {
+                ForEach(list, id: \.self) { s in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if list.count > 1, !Self.selfTitled.contains(s) {
+                            CardSectionTitle(CardSections.rowText(s, facts: foldFacts))
+                        }
+                        section(s)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(tab)
         }
     }
 
@@ -715,7 +793,21 @@ struct BoardCardSheet: View {
         case .changes: changesSection
         case .run: runSection
         case .editor: fields
-        case .instructions, .crew: EmptyView()
+        case .instructions:
+            // The draft's copy: the full instructions once the card's own
+            // read lands (the snapshot's is clipped), and any unsaved edit.
+            if live != nil {
+                Text(editor.draft.prompt + (editor.draft.promptTruncated ? "…" : ""))
+                    .font(Theme.prose(13))
+                    .foregroundStyle(Theme.text)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+            }
+        case .crew: EmptyView()
         case .session: sessionSection
         case .thread: threadSection
         case .queue: queueSection
@@ -842,7 +934,8 @@ struct BoardCardSheet: View {
         if let live {
             VStack(alignment: .leading, spacing: 4) {
                 Text(live.title.isEmpty ? "untitled" : live.title)
-                    .font(Theme.prose(17, weight: .semibold))
+                    .font(Theme.prose(20, weight: .semibold))
+                    .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 if !live.summary.isEmpty {
@@ -1051,14 +1144,7 @@ struct BoardCardSheet: View {
             CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
             // The card face's cost-and-time line, under the status here:
             // `RunFigures.line`, absent where the card has never run.
-            if live.isScout {
-                Text("SCOUT")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
-                    .accessibilityLabel("scout card")
-            }
+            // The SCOUT tag is the header's chip.
             if let figures = RunFigures.line(live.runFigures) {
                 Text(figures)
                     .font(Theme.mono(11))
@@ -2469,7 +2555,7 @@ struct BoardCardSheet: View {
     }
 
     private var changesOpen: Bool {
-        openedSections.contains(.changes)
+        shownTab == .work
     }
 
     /// One request per open and per moment the page can go stale — never
@@ -4194,33 +4280,35 @@ struct CardSectionTitle: View {
     }
 }
 
-/// One folded section's closed row: a chevron, the label and, where the card
-/// already knows it, a count or a word (`CardSections.rowText`). The plan's
-/// `TECHNICAL DETAIL` idiom, lifted to a type so every section draws it the
-/// same. A header for VoiceOver, with the open state as its value.
-private struct CardFoldRow: View {
+/// One tab of the card window: the label (`CardSections.tabText`), a
+/// phosphor underline under the one on screen. Spoken as a selected or
+/// unselected tab.
+private struct CardTabButton: View {
     let label: String
-    let open: Bool
-    let toggle: () -> Void
+    let selected: Bool
+    let pick: () -> Void
+    @State private var hovering = false
 
     var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-                    .rotationEffect(.degrees(open ? 0 : -90))
-                    .foregroundStyle(Theme.faint)
-                    .accessibilityHidden(true)
-                CardSectionTitle(label, tint: Theme.phosphor)
-                Spacer()
-            }
-            .contentShape(Rectangle())
+        Button(action: pick) {
+            Text(label)
+                .font(Theme.Text.body.prose(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.text : (hovering ? Theme.text : Theme.muted))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(selected ? Theme.phosphor : Color.clear)
+                        .frame(height: 2)
+                }
+                .contentShape(Rectangle())
+                .fixedSize()
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .clickable()
         .accessibilityLabel(label)
-        .accessibilityValue(open ? "shown" : "hidden")
-        .accessibilityAddTraits(.isHeader)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

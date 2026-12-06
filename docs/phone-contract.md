@@ -214,8 +214,17 @@ the Checks window on `manual_check_path` (the card itself where the flag has ste
 on the phone it opens that card over the agent sheet, Back returning. An unflagged
 report keeps today's caption.
 
-**A card opens with five things and one MORE row, in `CardSections`' order,
-and the phone re-derives none of it.** On a card in Prep, Backlog or Done
+**A card opens with five things over five tabs, in `CardSections`' order,
+and the phone re-derives none of it.** Since 6 Dec 2026 the MORE row and its
+fold rows are gone: the lead and `CardSections.aboveTabs` (status, DONE &
+CLOSE, the message box, queued) sit in a raised panel, then a row of
+`PhoneCardTab` pills at 44pt — Overview, Work, Plan, Messages, Edit
+(`CardSections.tabs(for:)`; every section lives in one tab by
+`CardSections.tab(for:)`, the timeline in Work) — pinned to the top of the
+scroll, and the picked tab's sections in the stage's order, each under its
+`rowText` heading. OTHER ACTIONS is on screen when Overview is; CHANGES is
+fetched when Work is shown. What follows describes the sections' content
+and the stage's emphasis; read "row under MORE" as "section in its tab". On a card in Prep, Backlog or Done
 the card screen leads with the title, the summary, the assistant row (`PhoneProviderSwitch` where `canRetool`,
 else the inert mark and name of what ran — `assistantRecord` — so a bound
 or finished card still says which assistant has it), one line saying where
