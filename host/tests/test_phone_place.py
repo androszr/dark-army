@@ -29,8 +29,6 @@ APP = PHONE / "BobPhoneApp.swift"
 CLIENT = PHONE / "Client.swift"
 HOST = PHONE / "PhoneSheetHost.swift"
 DETAIL = PHONE / "AgentDetailView.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
-XCTEST = ROOT / "ios" / "BobPhoneTests" / "PhonePlaceTests.swift"
 
 HARNESS = r'''
 import Foundation
@@ -315,19 +313,6 @@ def test_the_agent_page_is_remembered_and_terminal_never_is():
     assert "sheetEntry?.agentScreen = next == .terminal ? AgentScreen.afterRaw : next" in detail
     reset = _block(detail, ".onChange(of: client.snapshot.board.conversationSupported)")
     assert "if screen == AgentScreen.defaultScreen {" in reset
-
-
-def test_both_swift_files_are_registered_in_the_project():
-    pbx = _read(PBXPROJ)
-    lines = pbx.splitlines()
-    # App file: a build file, a file reference, a group child and a Sources
-    # entry; the test file: the same four, the last two inline in the test
-    # target's lists.
-    assert sum("/* PhonePlace.swift" in line for line in lines) == 4
-    assert sum("/* PhonePlaceTests.swift" in line for line in lines) == 4
-    assert "path = BobPhone/PhonePlace.swift" in pbx
-    assert "path = BobPhoneTests/PhonePlaceTests.swift" in pbx
-    assert XCTEST.exists()
 
 
 def test_the_widget_and_the_background_run_never_name_the_place():

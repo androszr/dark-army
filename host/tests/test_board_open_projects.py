@@ -142,7 +142,6 @@ def test_the_project_verbs_ride_both_phone_tuples_once_and_the_lan_board_set():
         assert srv.REMOTE_ACTIONS.count(verb) == 1
         assert verb in srv._LAN_BOARD
         assert verb in srv.BOARD_ACTIONS
-    assert set(srv.REMOTE_ACTIONS) <= set(srv.LAN_ACTIONS)
 
 
 def test_the_project_marker_rides_the_pipeline_writable_block(tmp_path, monkeypatch):

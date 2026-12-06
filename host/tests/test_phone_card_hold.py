@@ -24,6 +24,7 @@ import pytest
 
 from dark_army_daemon.api_server import ApiServer
 from tests.test_phone_action_queue import SOURCES
+from tests.xcode_project import member_problems
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -31,7 +32,6 @@ RULE = PHONE / "CardHold.swift"
 ROW_RULE = PHONE / "RowSelection.swift"
 BOARD = PHONE / "BoardView.swift"
 XCTEST = ROOT / "ios" / "BobPhoneTests" / "CardHoldTests.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 PANEL_DOC = ROOT / "docs" / "context-panel.md"
 
@@ -371,14 +371,12 @@ def test_the_three_writes_are_already_on_both_phone_tuples():
 
 
 def test_the_project_lists_both_new_files():
-    pbx = _read(PBXPROJ)
-    lines = pbx.splitlines()
-    assert sum("CardHold.swift" in line for line in lines) == 4
-    assert sum("CardHoldTests.swift" in line for line in lines) == 2
-    assert pbx.count("BA7C4E1F0000000000000201") == 3
-    assert pbx.count("BA7C4E1F0000000000000202") == 2
-    assert pbx.count("BA7C4E1F0000000000000203") == 3
-    assert pbx.count("BA7C4E1F0000000000000204") == 2
+    # Membership read from the project's records (`tests/xcode_project.py`),
+    # not its comment strings.
+    assert member_problems({
+        "BobPhone/CardHold.swift": frozenset({"BobPhone"}),
+        "BobPhoneTests/CardHoldTests.swift": frozenset({"BobPhoneTests"}),
+    }) == []
     assert XCTEST.exists()
 
 

@@ -159,6 +159,17 @@ def test_the_host_job_runs_the_suite_across_workers():
         assert "|" not in line, line
 
 
+
+def test_the_host_job_lists_its_slowest_tests():
+    # The 25 slowest tests close the log, so a file that grows past its share
+    # is visible on every run. Comment lines are dropped first: the comment
+    # explaining the flag must not satisfy the pin.
+    lines = [line for line in _job("host").splitlines()
+             if not line.lstrip().startswith("#")]
+    assert "\n".join(lines).count("--durations=25") == 1
+    flagged = [line for line in lines if "--durations=25" in line]
+    assert len(flagged) == 1 and "python -m pytest" in flagged[0], flagged
+
 def test_the_phone_job_does_not_throw_away_its_own_log():
     # Comment lines are dropped first: the job carries a comment saying why
     # neither flag is there, and a test that could not tell the two apart

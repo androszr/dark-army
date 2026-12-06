@@ -33,12 +33,13 @@ from pathlib import Path
 
 import pytest
 
+from tests.xcode_project import member_problems
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL_DIR = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE_DIR = ROOT / "ios" / "BobPhone"
 PANEL_CHATTER = PANEL_DIR / "AgentChatter.swift"
 PHONE_CHATTER = PHONE_DIR / "AgentChatter.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 MARKER = "enum AgentChatter {"
 
@@ -277,13 +278,12 @@ def test_the_phone_project_file_carries_the_source_four_times():
     """PBXBuildFile, PBXFileReference, the group, and the Sources phase —
     the `Specialists.swift` shape. Three means the file exists and is not
     compiled, which TestFlight would be the first to notice."""
-    text = _read(PBXPROJ)
-    lines = text.splitlines()
-    # Line counts, `grep -c`'s figure: each entry line names the file twice.
-    assert sum("AgentChatter.swift" in line for line in lines) == 4
-    assert sum("Specialists.swift" in line for line in lines) == 4, "the template entry moved"
-    assert "/* AgentChatter.swift in Sources */ = {isa = PBXBuildFile;" in text
-    assert "path = AgentChatter.swift;" in text
+    # Membership read from the project's records (`tests/xcode_project.py`),
+    # not its comment strings.
+    assert member_problems({
+        "BobPhone/AgentChatter.swift": frozenset({"BobPhone"}),
+        "BobPhone/Specialists.swift": frozenset({"BobPhone"}),
+    }) == []
 
 
 def test_the_refreshing_pool_shares_no_line_with_opening():

@@ -71,7 +71,7 @@ strict build, the flags, the phone job and the asset pipelines is
 `docs/context-development.md`.
 
 ```bash
-cd panel && swift build -c release                      # the panel
+cd panel && swift build --build-tests && swift test   # check the panel (debug); build.sh makes the release
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
 cd host && .venv/bin/pytest -q                          # the host suite (venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt)
 ```

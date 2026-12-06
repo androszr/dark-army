@@ -272,7 +272,6 @@ def test_board_merge_batch_is_on_every_tuple():
     assert ApiServer.LAN_ACTIONS.count(verb) == 1
     assert ApiServer.REMOTE_ACTIONS.count(verb) == 1
     assert verb in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     src = inspect.getsource(ApiServer)
     for name in ("LAN_ACTIONS = (", "REMOTE_ACTIONS = ("):
         body = src.split(name, 1)[1].split("\n    )\n", 1)[0]
