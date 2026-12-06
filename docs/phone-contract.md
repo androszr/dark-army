@@ -2203,9 +2203,26 @@ section is news only when the battery moved. `MacPower.line`
 (`FleetView.swift`) owns the words — charging, on battery, charged, on
 power, on power, not charging, finishing charge — drawn as one label
 between the refresh notice and **Catch up across projects**, spoken the
-same. A desktop (`present` false) or an older Mac draws nothing; the panel
-does not decode it. Pinned by `test_power_source.py` and
-`test_phone_mac_power.py`.
+same. A desktop (`present` false) or an older Mac draws nothing. The
+panel decodes it since 6 Dec 2026 for the dashboard's machine strip.
+Pinned by `test_power_source.py` and `test_phone_mac_power.py`.
+
+## The Fleet tab names the Mac's vitals
+
+`machine_vitals.py` reads CPU and memory (psutil) and one ICMP echo to
+`1.1.1.1` (`/sbin/ping`, one second's wait) on the snapshot executor,
+memoised `VITALS_INTERVAL` (15s) on both clocks, and publishes the omittable
+`vitals` section beside `power`: `available`, `cpu_pct` (rounded to 5),
+`ram_pct` (whole), `ping_ms` (5 ms steps under 100, 10 above) and `online`.
+**Quantised and clock-free** so it is news only when a figure moves; the
+first CPU reading after start measures nothing and is `null`. The echo is
+the only outbound traffic: a few dozen bytes every 15 seconds. `MacVitals.line`
+(`FleetView.swift`) owns the phone's words — `mac cpu 35% · ram 64% · net
+15 ms`, or `net offline` — drawn as a label under the battery line; an
+unmeasured figure is left out, never said as zero, and an older Mac draws
+nothing. The Mac panel draws the same section on the dashboard
+(`DashboardRules.gauges`). Pinned by `test_machine_vitals.py` and
+`DashboardRulesTests`.
 
 ## Deliberate interactions have finite decrypt decoration
 

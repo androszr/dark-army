@@ -8,6 +8,7 @@ enum BrandBarRules {
     /// first and the home: every other view covers it, and pressing it takes
     /// whatever covers it away.
     enum View: Equatable {
+        case dashboard
         case board
         case terminals
         case page(String)
@@ -16,6 +17,7 @@ enum BrandBarRules {
         /// that is not on screen.
         var path: String {
             switch self {
+            case .dashboard: return "~/dashboard"
             case .board: return "~/board"
             case .terminals: return "~/terminals"
             case .page(let name): return "~/" + name.lowercased()
@@ -23,10 +25,13 @@ enum BrandBarRules {
         }
     }
 
-    /// What covers the board now. Terminals cover a page (opening them sends
+    /// What covers the board now. The dashboard covers everything, the
+    /// rail too, so it wins first. Terminals cover a page (opening them sends
     /// a wide page away), so they win; a page counts only when it is one of
     /// the bar's own pages.
-    static func shown(terminals: Bool, page: String?, pages: [String]) -> View {
+    static func shown(terminals: Bool, page: String?, pages: [String],
+                      dashboard: Bool = false) -> View {
+        if dashboard { return .dashboard }
         if terminals { return .terminals }
         if let page, pages.contains(page) { return .page(page) }
         return .board
