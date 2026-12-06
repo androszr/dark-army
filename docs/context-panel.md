@@ -22,17 +22,17 @@ menu bar (`panel_process.py`), not respawned per click.
 draws one page over the wide pane *and* the rail — `LivePulse`, machine
 charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
 now over the live fleet, limits, pipeline, jumps. **It follows the project
-rail**: Decide now, the fleet, the tiles and the pipeline keep only the
+rail**: Decide now, the fleet, the tiles and the pipeline keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
-limits, spend, Mission Control and the pulse stay fleet-wide and say "all
-projects". Waits, ages and "last change" ride `Clocks.SecondHand` as leaf
+limits, spend, Mission Control and the pulse stay fleet-wide ("all
+projects"). Waits, ages and "last change" ride `Clocks.SecondHand` as leaf
 `TimelineView`s gated on `client.visible`. It decides nothing itself
 (`DashboardRules`, `MachineChartRules`) and opens nothing its own way:
 every press goes through `PanelView`'s navigation and leaves a ‹ at the
 bar's leading edge back to it (`BrandBarRules.showsBackToDashboard`).
-Wide pane and rail stay mounted under it, covered (opacity 0, no hits,
-hidden from VoiceOver). Long form: `docs/panel-window-contract.md`.
+Wide pane and rail stay mounted beneath (opacity 0, no hits, no
+VoiceOver). Long form: `docs/panel-window-contract.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
@@ -292,7 +292,7 @@ is refused as unknown). Acknowledge, Clear all and the phone's
 swipe-to-delete are gone; snooze stays absent. **Every entry draws the
 agent's own face** (`inboxFace(for:)`; never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
-`Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (pushed from its Dashboard tab) is
+`Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (off its Dashboard tab) is
 the same list as **compact rows** (`InboxRow`; a card entry is undated),
 **Catch up across projects** sits on the Fleet tab
 (`docs/phone-contract.md`), and its session entries come from the live
