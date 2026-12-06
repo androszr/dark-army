@@ -1423,8 +1423,9 @@ the next fresh open of that same agent or card (`takeOrphanDraft`, on Main);
 a tap arriving after a restore still wins. **The Terminal page comes back
 as Details**: the cover is a live socket claiming the pty's width and is
 never re-attached by an unlock. A fresh open still lands on Main; the rung
-remembers its page for Back and for the place, which is the one exception
-to the Mac's "every open lands" rule. Scroll positions are not kept. The
+remembers its page for Back and for the place. That memory is the phone's
+own and separate from the Mac's per-session tab memory, which it does not
+share. Scroll positions are not kept. The
 widget and `BackgroundRefresh` never name the store. Pinned by
 `test_phone_place.py` and `PhonePlaceTests.swift`.
 

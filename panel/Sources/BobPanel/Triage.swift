@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 /// What a key press asks for, named for the intent rather than the key. The
-/// mapping from keys to intents lives in `main.swift` beside the monitor that
-/// reads them; everything below this line only ever sees the intent.
+/// mapping from keys to intents is `TriageKeys.swift`'s table, performed by
+/// the monitor in `KeyMonitor.swift`; everything below this line only ever
+/// sees the intent.
 enum TriageIntent: Equatable {
     case up, down
     case left, right
@@ -41,6 +42,11 @@ enum TriageIntent: Equatable {
     case leaveWorktrees
     /// Close the Terminals view.
     case closeTerminals
+    /// Show the agent detail's Summary tab, or its Terminal tab — ⌥⌘1 and
+    /// ⌥⌘2 (`TriageKeys.detailChords`). Plain cases, no payload: this enum
+    /// is compiled on its own beside `TriageKeys.swift` by
+    /// `test_panel_keyboard_reach.py`.
+    case showSummary, showTerminal
 }
 
 /// One press. The sequence number is what makes two identical presses in a row
@@ -95,6 +101,9 @@ final class KeyRouter: ObservableObject {
     /// The Worktrees tab is the wide pane.
     var worktreesOpen = false { willSet { announce(worktreesOpen, newValue) } }
     var terminalsOpen = false { willSet { announce(terminalsOpen, newValue) } }
+    /// An agent detail with two tabs is on show, in the Agents pane or the
+    /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.
+    var detailTabsShown = false { willSet { announce(detailTabsShown, newValue) } }
     /// The hosted native terminal holds the caret. Escape must reach the
     /// pty (vim, grok, a cancel) rather than close the detail.
     @Published var terminalFocused = false
