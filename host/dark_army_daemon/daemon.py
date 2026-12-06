@@ -42,6 +42,7 @@ from . import agents_poll
 from . import image_preview
 from . import alerts as alerting
 from . import backups
+from . import cpu_watch
 from . import board
 from . import buzz_ledger
 from . import board_workflow
@@ -14613,6 +14614,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                          exc_info=True)
         self._running = False
         self._shutdown_event.set()
+        cpu = getattr(self, "_cpu_watch", None)
+        if cpu is not None:
+            cpu.stop()
         # The scratch worker checks this between folders and between a
         # folder's children, so a quit waits for one child's delete at most.
         scratch = getattr(self, "_scratch", None)
@@ -14710,6 +14714,44 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         value keeps them on the port."""
         self._pty.hook_sock = self._socket.unix_path
 
+    def _start_cpu_watch(self) -> None:
+        """The CPU ledger (`cpu_watch.py`): a measuring instrument, off when
+        `DARK_ARMY_CPU_WATCH=0`, paused while `cpu-watch.off` exists."""
+        self._cpu_watch = None
+        if not cpu_watch.CpuWatch.enabled():
+            return
+        try:
+            watch = cpu_watch.CpuWatch(
+                paths_mod.CPU_WATCH_PATH, labeller=self._cpu_watch_labels,
+                pause_flag=paths_mod.CPU_WATCH_OFF_PATH)
+            watch.start()
+            self._cpu_watch = watch
+        except Exception:  # noqa: BLE001 - an instrument never blocks startup
+            logger.warning("cpu-watch not started", exc_info=True)
+
+    def _cpu_watch_labels(self) -> dict[int, str]:
+        """pid → "project · title" for every tracked session; called from
+        the watch's own thread, so it copies before it walks."""
+        out: dict[int, str] = {}
+        for _ in range(3):
+            try:
+                entries = list(self._session_states.values())
+                break
+            except RuntimeError:  # resized under us; try again
+                continue
+        else:
+            return out
+        for entry in entries:
+            try:
+                pid = int(entry.get("pid") or 0)
+            except (TypeError, ValueError):
+                continue
+            if pid > 0:
+                project = str(entry.get("project") or "")
+                title = str(entry.get("title") or "")[:48]
+                out[pid] = " · ".join(x for x in (project, title) if x) or str(pid)
+        return out
+
     async def run(self) -> None:
         """Take the lock, open every door and loop, and serve until shut down.
 
@@ -14747,6 +14789,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._refresh_task = asyncio.create_task(self._snapshot_refresher())
         self._scratch_task = asyncio.create_task(self._scratch_sweeper())
         self._agents_poller.start()
+        self._start_cpu_watch()
 
         # History is opened here, not in __init__: constructing a BobDaemon must
         # not create a database as a side effect (the tests do it constantly).
