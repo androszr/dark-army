@@ -259,22 +259,21 @@ struct WrapUpBar: View {
         return VStack(spacing: 0) {
             Divider().opacity(0.6)
             // One confirmation rule (UI audit B2): the first press arms and
-            // the inline pair confirms — the question, then Cancel and the
-            // verb on their own line at the leading edge, away from the
-            // trailing spot that armed it, so a double click lands on nothing.
+            // the inline pair confirms, on the same line and at the same
+            // trailing edge, so nothing jumps across the pane. The verb moves
+            // one place left and Cancel takes the spot that armed it, so a
+            // double click lands on Cancel, never on the close.
             if armed {
-                VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     caption(armed: true)
-                    HStack(spacing: 8) {
-                        Button("Cancel") { actions.disarm() }
-                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
-                            .clickable()
-                            .reportsKeyboardFocus()
-                        closeButton(armed: true, busy: busy)
-                        if busy { closing }
-                    }
+                    Spacer(minLength: 8)
+                    if busy { closing }
+                    closeButton(armed: true, busy: busy)
+                    Button("Cancel") { actions.disarm() }
+                        .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
+                        .clickable()
+                        .reportsKeyboardFocus()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -496,9 +495,9 @@ struct DeleteBar: View {
 /// The strip `StopBar` and `DeleteBar` share: a hairline, the sentence that
 /// says what the press does (alarm ink once armed, so the armed state is
 /// words as well as colour), and the verb. Armed, the inline pair (UI audit
-/// B2) takes its own line under the question at the leading edge — Cancel,
-/// then the verb — so the confirming press is never on the trailing spot
-/// that armed it and a double click cannot stop or delete. Mission
+/// B2) stays on the question's line at the trailing edge — the verb, then
+/// Cancel — so nothing jumps across the pane, and Cancel sits on the spot
+/// that armed it, so a double click cannot stop or delete. Mission
 /// Control's End and its extra-tab Close (`CommRail.swift`) confirm through
 /// it too, drawn only while armed.
 struct ArmedVerbStrip<Control: View>: View {
@@ -512,18 +511,16 @@ struct ArmedVerbStrip<Control: View>: View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.hair).frame(height: 1)
             if let cancel {
-                VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     question
-                    HStack(spacing: 8) {
-                        Button("Cancel", action: cancel)
-                            .buttonStyle(AlarmOutline(variant: .quiet, size: 10))
-                            .clickable()
-                            .reportsKeyboardFocus()
-                        control()
-                            .reportsKeyboardFocus()
-                    }
+                    Spacer(minLength: 8)
+                    control()
+                        .reportsKeyboardFocus()
+                    Button("Cancel", action: cancel)
+                        .buttonStyle(AlarmOutline(variant: .quiet, size: 10))
+                        .clickable()
+                        .reportsKeyboardFocus()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

@@ -518,8 +518,9 @@ on the board tile, the card window and the phone alike.
   (`BoardCardView.pendingConfirm`, `RowBatchControl`), never a second press
   on the arming spot. Clear all done keeps its two confirmations against the
   exact set, its final confirm one place further right. Off the card, Stop,
-  Delete and Close terminal arm into `[Cancel] [Verb]` on a line under the
-  question, clear of the trailing arming spot (`RowBars.swift`); keys press twice. Inbox Dismiss fires at
+  Delete and Close terminal arm in place: the question keeps its line and
+  the trailing pair becomes `[Verb] [Cancel]`, Cancel on the arming spot so
+  a double click cancels and nothing jumps across the pane (`RowBars.swift`); keys press twice. Inbox Dismiss fires at
   once with a 5-second Undo, held client-side (`InboxView.holdDismiss`).
   Every button verb is sentence case; in-flight marks stay caps.
 - **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep
