@@ -39,11 +39,15 @@ struct DashboardView: View {
                 headline
                 machine
                 tiles
+                // What needs a person and what is running share the left
+                // column; Mission Control and the limits sit on the right.
                 HStack(alignment: .top, spacing: 14) {
-                    decisions
-                        .frame(minWidth: 0, maxWidth: .infinity)
                     VStack(spacing: 14) {
+                        decisions
                         fleet
+                    }
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    VStack(spacing: 14) {
                         missionControl
                         limits
                     }
