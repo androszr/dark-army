@@ -58,6 +58,20 @@ _TOOL_BRIEF_KEYS = (
 COMPACTED_NOTE = "context compacted — the agent continues from a summary"
 #: The close of the wrapper Dark Army's channel puts around a reply.
 CHANNEL_CLOSE_TAG = "</channel>"
+#: The note a usage-limit refusal folds to when Claude Code gave no words.
+LIMIT_NOTE = "usage limit reached — the agent resumes when it resets"
+
+
+def _is_usage_limit(obj: dict) -> bool:
+    """Claude Code's synthetic line for a turn the plan's limit refused:
+    `apiError` names it, and older builds said "usage limit reached" or
+    "You've hit your … limit" in the text alone."""
+    if obj.get("apiError") == "usage_limit_reached":
+        return True
+    msg = obj.get("message")
+    text = _join_text_blocks(msg.get("content")) if isinstance(msg, dict) else ""
+    lead = str(text or "").lstrip().lower()
+    return lead.startswith("you've hit your") or "usage limit reached" in lead[:80]
 
 
 def _ts_epoch(value) -> float:
@@ -329,6 +343,15 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
     if otype != "assistant":
         return
     model = msg.get("model")
+    if model == "<synthetic>" and _is_usage_limit(obj):
+        # "You've hit your 5-hour limit · resets 2:20pm": Claude Code's own
+        # line when the plan's limit refuses a turn. Dropped with every other
+        # synthetic line, the chat sat on the person's message with no answer
+        # while the terminal said why (6 Dec 2026). One note, Claude Code's
+        # words verbatim.
+        text = _collapse(_join_text_blocks(content)) or LIMIT_NOTE
+        _push(acc, "note", ts, text=f"⚠ {text}")
+        return
     if not isinstance(model, str) or model == "<synthetic>":
         return
     parts = []
