@@ -8,6 +8,10 @@ import SwiftUI
 /// drawn only against a Mac whose board says `deploy_writable`.
 struct PhoneDeployGroupView: View {
     @ObservedObject var client: PhoneClient
+    /// The Board tab's project choice (`""` = all): the group shows that
+    /// project only, as every column does, and DEPLOY ALL reaches only what
+    /// is shown — the Mac's `DeployGroupView` rule.
+    var activeProject: String = ""
     /// A card row's press: open that card, when the phone holds it.
     var onCard: (String) -> Void = { _ in }
 
@@ -21,7 +25,13 @@ struct PhoneDeployGroupView: View {
     private static let allKey = "\u{1}all"
 
     private var board: Board { client.snapshot.board }
-    private var group: DeployGroup { board.deploy }
+    private var group: DeployGroup {
+        var shown = board.deploy
+        shown.projects = shown.projects.filter {
+            BoardProjects.matches(project: $0.project, active: activeProject)
+        }
+        return shown
+    }
 
     var body: some View {
         if group.available && !group.projects.isEmpty {
@@ -221,7 +231,13 @@ struct PhoneDeployGroupView: View {
             let result: PhoneActionResult
             if key == Self.allKey {
                 report = ""
+                // Under a chosen project only the shown roots go, one per
+                // line (the daemon's `roots` route); an older Mac ignores
+                // the key and deploys every offered project, as before.
+                let fields: [String: String] = activeProject.isEmpty ? [:]
+                    : ["roots": DeployRules.offeredRoots(group).joined(separator: "\n")]
                 result = await client.post(action: PhoneActions.deployAll,
+                                           fields: fields,
                                            scope: "deploy:all")
                 report = result.detail
             } else {

@@ -79,8 +79,10 @@ def test_no_bare_animation_outside_motion():
         if "withAnimation(" in code:
             offenders.append(f"{path.name}: withAnimation(")
         # A modifier `.animation(` whose argument is not `Motion.animation(`;
-        # the `(?<!Motion)` keeps the helper's own name out of the count.
-        for match in re.finditer(r"(?<!Motion)\.animation\(", code):
+        # the `(?<!Motion)` keeps the helper's own name out of the count, and
+        # `TimelineView(.animation(` is a timeline schedule, not the modifier
+        # (the matrix rain pauses it under Reduce Motion itself).
+        for match in re.finditer(r"(?<!Motion)(?<!TimelineView\()\.animation\(", code):
             if not code.startswith(".animation(Motion.animation(", match.start()):
                 offenders.append(f"{path.name}: .animation(")
     assert offenders == []
