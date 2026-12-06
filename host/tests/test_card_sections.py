@@ -125,14 +125,17 @@ def test_both_views_reset_the_open_set_on_card_swap_and_stage_change():
 
 
 def test_both_views_draw_through_the_order_and_ask_the_stage_once():
-    """Both screens draw the sections over the bar from `aboveTabs` and the
+    """Both screens draw Summary's head panel from `summaryHead` and the
     picked tab's sections from `sections(in:stage:)` — the stage's order —
     and neither keeps a fixed list."""
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
     for text, name in ((panel, "panel"), (phone, "phone")):
         assert text.count("CardSections.stage(") == 1, name
-        assert text.count("ForEach(CardSections.aboveTabs, id: \\.self)") == 1, name
+        assert text.count("ForEach(CardSections.summaryHead, id: \\.self)") == 1, name
+        # The bar is fixed over the scroll, never a pinned header inside it.
+        assert "pinnedViews" not in _block(text, "var body: some View {"), name
+        assert ".id(shownTab)" in text, name
         assert "CardSections.sections(in: tab, stage: stage)" in _block(
             text, "private var tabBody: some View {"), name
         assert "CardSections.tabs(for: stage)" in _block(
@@ -143,7 +146,10 @@ def test_both_views_draw_through_the_order_and_ask_the_stage_once():
         # A tab is never a press that opens nothing.
         assert "hasContent($0)" in _block(text, "private var availableTabs: Set<CardSections.Tab> {"), name
     body = _block(panel, "var body: some View {")
-    assert "tabBody" in body and "tabBar" in body and "statusPanel" in body
+    assert "tabBody" in body and "tabBar" in body
+    # The status panel opens Summary, under the card's name.
+    summary = _block(panel, "private var tabBody: some View {")
+    assert "if tab == .summary {" in summary and "statusPanel" in summary
     assert "queueSection\n" not in body
     assert "manualCheckSection\n" not in body
     assert "dangerZone\n" not in body
@@ -223,13 +229,16 @@ def test_the_phone_keeps_its_text_rules():
     assert phone.count("frame(minHeight: 44") >= 3
 
 
-def test_every_section_lives_in_one_tab_or_over_the_bar():
-    """`aboveTabs` and `tab(for:)` partition every section but MORE, which
-    the tabs replace."""
+def test_every_section_lives_in_one_tab():
+    """`tab(for:)` places every section but MORE, which the tabs replace;
+    `summaryHead` is Summary's own panel, drawn once."""
     rule = _code(_block(_read(RULE), ENUM))
-    assert "static let aboveTabs: [Section] = [.status, .verbs, .queue]" in rule
+    assert "static let summaryHead: [Section] = [.status, .verbs, .queue]" in rule
+    assert 'case summary = "Summary"' in rule
     tab = _block(rule, "static func tab(for s: Section) -> Tab? {")
-    assert "case .status, .verbs, .queue, .more: return nil" in tab
+    assert "case .more: return nil" in tab
+    assert "!summaryHead.contains($0)" in _block(
+        rule, "static func sections(in tab: Tab, stage: Stage) -> [Section] {")
     cases = re.findall(r"case \.(\w+)", _block(rule, "enum Section: String, CaseIterable {"))
     for name in cases:
         assert f".{name}" in tab, name
