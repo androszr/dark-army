@@ -67,6 +67,8 @@ extension DaemonClient {
         /// existing one does — with it off, Start is absent from every card.
         var boardDispatch = true
         var boardAutostart = true
+        /// Group cards into epics automatically; "Regroup now" works either way.
+        var boardEpics = true
         /// How many agents may work at once in one project. The menu ticks
         /// this row; the daemon clamps what it is told, so a stored figure
         /// outside 1...4 simply fails to match any row rather than drawing a
@@ -176,6 +178,7 @@ extension DaemonClient {
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
             if let v = raw["board_dispatch"] as? Bool { boardDispatch = v }
             if let v = raw["board_autostart"] as? Bool { boardAutostart = v }
+            if let v = raw["board_epics"] as? Bool { boardEpics = v }
             if let v = raw["board_parallel"] as? Int { boardParallel = v }
             if let v = raw["battery_buzz_percent"] as? Int { batteryBuzzPercent = v }
             if let v = raw["panel_scale"] as? Int { panelScale = v }

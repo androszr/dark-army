@@ -105,6 +105,7 @@ from . import session_store
 from . import session_title
 from . import inbox_ack
 from . import card_prepare
+from . import card_epics
 from . import card_priority
 from . import attachments
 from . import worktrees
@@ -989,6 +990,19 @@ def _start_project_report(started: int, queued: int, already: int,
                          "were: one press walks at most "
                          f"{max(1, int(max_cards or 1))}")
     return "\n".join(lines)
+
+
+def _start_epic_report(detail: str, left_prep: int, left_over: int) -> str:
+    """`_start_batch_report`'s words for an epic press, then what it left
+    behind: Prep cards without a plan, and planned cards past the eight."""
+    lines = [str(detail or "").strip()]
+    if left_prep > 0:
+        lines.append(f"{left_prep} still in Prep without a plan "
+                     f"{'was' if left_prep == 1 else 'were'} left behind")
+    if left_over > 0:
+        lines.append(f"{left_over} past the eight "
+                     f"{'was' if left_over == 1 else 'were'} left for next time")
+    return "\n".join(l for l in lines if l)
 
 
 def _start_batch_report(head_title: str, waiting: int, skips: list) -> str:
@@ -2249,6 +2263,20 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # about.
         self._priority_queue: list = []
         self._priority_task = None
+        # Epics (`docs/epics.md`): arrivals noted on the executor, deadlines
+        # and the one detached task on the loop, the ledger beside
+        # sessions.json (`EPIC_REGROUP_PATH` is where it lives in life).
+        self.board_epics_enabled = True
+        self._epic_arrivals: list = []
+        self._epic_due: dict = {}
+        self._epic_seen: set = set()
+        self._epic_live = False
+        self._epic_ran_once = False
+        self._epic_started_at = 0.0
+        self._epic_running = ""
+        self._epic_task = None
+        self._epic_state = card_epics.RegroupLedger(
+            self._sessions_path.parent / "epic-regroup.json")
         # What Dark Army observed a run do (`work_record.py`, the store's
         # `card_runs` verbs). Same split as the filer: the reconcile queues
         # on the executor, the loop runs the two bounded `git` calls
@@ -12340,6 +12368,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             await self._flush_card_priorities()
         except Exception:
             logger.debug("card priority request failed", exc_info=True)
+        # And the epic regroups the reconcile noted, the scorer's sibling:
+        # at most one detached task, never a burst.
+        try:
+            await self._flush_epic_regroups()
+        except Exception:
+            logger.debug("epic regroup request failed", exc_info=True)
         # And the records the reconcile asked for. The filer's sibling, same
         # shape for the same reason: serial, detached, one card per snapshot
         # cycle, never a burst of git processes.

@@ -589,7 +589,8 @@ struct BoardView: View {
             // even a heading — until something else rebuilt it (1 Dec 2026).
             .id(RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) },
                                  revealEpoch: revealEpoch,
-                                 projects: state.projectFilter.sorted()))
+                                 projects: state.projectFilter.sorted(),
+                                 epicFolds: state.epicFolds.sorted()))
             .background(ScrollViewFinder { scroller = $0 })
         }
         .coordinateSpace(name: Self.scrollSpace)
@@ -953,52 +954,12 @@ struct BoardView: View {
         }
     }
 
-    /// One row's cards, as tiles that wrap to the pane: an adaptive grid
-    /// between `PanelMetrics.boardTileMin` and `PanelMetrics.boardColumn`
-    /// wide, as many per line as fit, one per line on a narrow window. No
-    /// `GeometryReader` — the grid measures nothing, it is offered the
-    /// pane's width and reflows. **No `ScrollView` of its own** — the
-    /// scroll is `rows`', or four scroll views would let the rows scroll
-    /// independently, and a card is read against its neighbours.
-    ///
-    /// A row is natural height and its whole area is a drop target by
-    /// construction: the grid, the trailing gap and the padding all sit
-    /// inside the one `.contentShape`, so a release anywhere in the row —
-    /// beside the last tile on a half-filled line included — lands on
-    /// `.column`.
-    private func rowTiles(_ column: BoardColumn) -> some View {
-        let all = visible.cards(column)
-        // A compact row draws every card: a line is cheap to lay out, and
-        // a row held back at `rowTileCap` could not be read for what is
-        // worth starting, which is what the lines are for.
-        let compact = state.rowCompact(column)
-        let (cards, held) = BoardVisible.shown(
-            all, column: column,
-            expanded: compact || state.expandedRows.contains(column),
-            searching: !state.query.isEmpty)
-        // With cards held back, the row's trailing gap drops before the first
-        // of them — where the drop visibly lands — never after the last card
-        // of the whole column, which is off the screen.
-        let tailBefore = held > 0 ? all[cards.count].id : ""
-        let targeted = state.drag.dropTarget?.row == column
-        // The facts ride in the data, never only in the closure: the grid
-        // skips content whose data is unchanged (`BoardTileItem`), and so
-        // does `RowCardStack`, which is handed the same items for that
-        // reason.
-        let items = cards.map { card in
-            BoardTileItem(card: card,
-                          facts: BoardTileFacts(card: card, state: state,
-                                                chrome: feed.chrome),
-                          chrome: feed.chrome,
-                          face: BoardRowDensity.face(
-                              compact: compact, card: card.id,
-                              opened: state.openedLine,
-                              revealed: state.revealedCard))
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            RowCardStack(compact: compact, items: items) {
-                ForEach(items) { item in
-                    let card = item.card
+    /// One tile with its gap, drag and drop — what each row's grid draws,
+    /// whether the row is grouped under epics or not.
+    @ViewBuilder
+    private func tileCell(_ item: BoardTileItem, column: BoardColumn,
+                          compact: Bool) -> some View {
+        let card = item.card
                     HStack(alignment: .top, spacing: 0) {
                         // A compact row has no gap beside a card: a release
                         // on a line lands before it (`.card`), which is the
@@ -1059,7 +1020,213 @@ struct BoardView: View {
                             } isTargeted: { hovering in
                                 state.noteHover(.card(card.id), row: column, hovering: hovering)
                             }
+                            .contextMenu { epicMenu(card, column: column) }
                     }
+    }
+
+    /// The right-click verbs that place a card in an epic, in Prep and
+    /// Backlog only. Each is a person's placement: the daemon pins the card
+    /// so a later regroup never undoes it.
+    @ViewBuilder
+    private func epicMenu(_ card: BoardCard, column: BoardColumn) -> some View {
+        if BoardEpics.groups(column.rawValue) {
+            let mine = board.epics.filter {
+                $0.id != card.epicId && ($0.root == card.root || $0.project == card.project)
+            }
+            if !mine.isEmpty {
+                Menu("Move to epic") {
+                    ForEach(mine) { epic in
+                        Button(epic.title.isEmpty ? "Epic" : epic.title) {
+                            state.moveCardToEpic(card.id, epicId: epic.id, client: client)
+                        }
+                    }
+                }
+            }
+            Button("New epic from this card") { state.createEpic(from: card, client: client) }
+            if !card.epicId.isEmpty {
+                Button("Take out of epic") {
+                    state.moveCardToEpic(card.id, epicId: "", client: client)
+                }
+                let order = epicOrder(card.epicId)
+                if let at = order.firstIndex(of: card.id) {
+                    if at > 0 {
+                        Button("Move earlier in epic") {
+                            state.moveCardToEpic(card.id, epicId: card.epicId,
+                                                 before: order[at - 1], client: client)
+                        }
+                    }
+                    if at < order.count - 1 {
+                        Button("Move later in epic") {
+                            // Inserted before the card two places on, or last.
+                            state.moveCardToEpic(
+                                card.id, epicId: card.epicId,
+                                before: at + 2 < order.count ? order[at + 2] : "",
+                                client: client)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The epic's cards in its own order: rank, unranked last, then the
+    /// board's order.
+    private func epicOrder(_ epicId: String) -> [String] {
+        board.cards.enumerated()
+            .filter { $0.element.epicId == epicId }
+            .sorted { a, b in
+                let ra = BoardEpics.rank(a.element.epicRank)
+                let rb = BoardEpics.rank(b.element.epicRank)
+                let ka = ra == 0 ? Int.max : ra
+                let kb = rb == 0 ? Int.max : rb
+                return ka != kb ? ka < kb : a.offset < b.offset
+            }
+            .map { $0.element.id }
+    }
+
+    /// The "No epic" section a row with epics ends in: its own foldable
+    /// heading (no START, no menu) over every card that belongs to none.
+    @ViewBuilder
+    private func looseSection(_ column: BoardColumn, all: [BoardCard],
+                              mine: [BoardTileItem], compact: Bool,
+                              known: Set<String>) -> some View {
+        let key = BoardEpics.looseKey(column.rawValue)
+        let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
+                                            searching: !state.query.isEmpty)
+        EpicHeading(
+            epicId: key, title: "No epic", count: mine.count, folded: folded,
+            showsStart: false, startArmed: false, inPrep: 0, renaming: false,
+            showsMenu: false, report: "",
+            onToggle: { state.toggleEpicFold(key, known: known) },
+            onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
+            onDropCards: { ids in
+                for id in ids where all.contains(where: { $0.id == id }) {
+                    state.moveCardToEpic(id, epicId: "", client: client)
+                }
+            })
+        if !folded {
+            RowCardStack(compact: compact, items: mine) {
+                ForEach(mine) { item in
+                    tileCell(item, column: column, compact: compact)
+                }
+            }
+        }
+    }
+
+    /// One epic's heading and, unless folded, its tiles.
+    @ViewBuilder
+    private func epicSection(_ epicId: String, column: BoardColumn,
+                             all: [BoardCard], mine: [BoardTileItem],
+                             compact: Bool, known: Set<String>) -> some View {
+        let epic = board.epics.first { $0.id == epicId }
+        let members = all.filter { $0.epicId == epicId }
+        let planned = column == .backlog
+            && members.contains { !$0.planPath.isEmpty && $0.batchRank.isEmpty }
+        let others = board.cards.filter {
+            $0.epicId == epicId && $0.column == BoardColumn.prep.rawValue
+        }.count
+        let folded = BoardEpics.drawnFolded(epicId, folds: state.epicFolds,
+                                            searching: !state.query.isEmpty)
+        EpicHeading(
+            epicId: epicId,
+            title: epic?.title ?? "",
+            count: members.count,
+            folded: folded,
+            showsStart: planned && board.dispatchEnabled && board.startEpicSupported,
+            startArmed: state.epicStartArmed == epicId,
+            inPrep: column == .backlog ? others : 0,
+            renaming: state.renamingEpic == epicId,
+            report: state.refusals[epicId] ?? "",
+            onToggle: { state.toggleEpicFold(epicId, known: known) },
+            onStart: { state.pressStartEpic(epicId, client: client) },
+            onRename: { state.renameEpic(epicId, to: $0, client: client) },
+            onBeginRename: { state.renamingEpic = epicId },
+            onDelete: { state.deleteEpic(epicId, client: client) },
+            onDropCards: { ids in
+                for id in ids where all.contains(where: { $0.id == id }) {
+                    state.moveCardToEpic(id, epicId: epicId, client: client)
+                }
+            })
+        if !folded {
+            RowCardStack(compact: compact, items: mine) {
+                ForEach(mine) { item in
+                    tileCell(item, column: column, compact: compact)
+                }
+            }
+        }
+    }
+
+    /// One row's cards, as tiles that wrap to the pane: an adaptive grid
+    /// between `PanelMetrics.boardTileMin` and `PanelMetrics.boardColumn`
+    /// wide, as many per line as fit, one per line on a narrow window. No
+    /// `GeometryReader` — the grid measures nothing, it is offered the
+    /// pane's width and reflows. **No `ScrollView` of its own** — the
+    /// scroll is `rows`', or four scroll views would let the rows scroll
+    /// independently, and a card is read against its neighbours.
+    ///
+    /// A row is natural height and its whole area is a drop target by
+    /// construction: the grid, the trailing gap and the padding all sit
+    /// inside the one `.contentShape`, so a release anywhere in the row —
+    /// beside the last tile on a half-filled line included — lands on
+    /// `.column`.
+    private func rowTiles(_ column: BoardColumn) -> some View {
+        let all = visible.cards(column)
+        // A compact row draws every card: a line is cheap to lay out, and
+        // a row held back at `rowTileCap` could not be read for what is
+        // worth starting, which is what the lines are for.
+        let compact = state.rowCompact(column)
+        let (cards, held) = BoardVisible.shown(
+            all, column: column,
+            expanded: compact || state.expandedRows.contains(column),
+            searching: !state.query.isEmpty)
+        // With cards held back, the row's trailing gap drops before the first
+        // of them — where the drop visibly lands — never after the last card
+        // of the whole column, which is off the screen.
+        let tailBefore = held > 0 ? all[cards.count].id : ""
+        let targeted = state.drag.dropTarget?.row == column
+        // The facts ride in the data, never only in the closure: the grid
+        // skips content whose data is unchanged (`BoardTileItem`), and so
+        // does `RowCardStack`, which is handed the same items for that
+        // reason.
+        let items = cards.map { card in
+            BoardTileItem(card: card,
+                          facts: BoardTileFacts(card: card, state: state,
+                                                chrome: feed.chrome),
+                          chrome: feed.chrome,
+                          face: BoardRowDensity.face(
+                              compact: compact, card: card.id,
+                              opened: state.openedLine,
+                              revealed: state.revealedCard))
+        }
+        let known = Set(board.epics.map(\.id))
+        let grouped = BoardEpics.groups(column.rawValue) && !known.isEmpty
+        let sections: [BoardEpics.Section] = grouped
+            ? BoardEpics.sections(cards.map {
+                BoardEpics.Member(id: $0.id, epic: $0.epicId,
+                                  rank: BoardEpics.rank($0.epicRank))
+            }, known: known)
+            : [.loose(cards.map(\.id))]
+        let byId = Dictionary(items.map { ($0.card.id, $0) },
+                              uniquingKeysWith: { first, _ in first })
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                switch section {
+                case .loose(let ids):
+                    let mine = ids.compactMap { byId[$0] }
+                    if BoardEpics.hasEpics(sections) {
+                        looseSection(column, all: all, mine: mine, compact: compact,
+                                     known: known)
+                    } else {
+                        RowCardStack(compact: compact, items: mine) {
+                            ForEach(mine) { item in
+                                tileCell(item, column: column, compact: compact)
+                            }
+                        }
+                    }
+                case .epic(let epicId, let ids):
+                    let mine = ids.compactMap { byId[$0] }
+                    epicSection(epicId, column: column, all: all, mine: mine,
+                                compact: compact, known: known)
                 }
             }
             gapView(column, beforeId: tailBefore, axis: .horizontal)
@@ -1742,6 +1909,9 @@ private struct RowStackIdentity: Hashable {
     let revealEpoch: Int
     /// The project filter, sorted: a project choice lays the stack out afresh.
     let projects: [String]
+    /// The folded epics, sorted: a fold changes the stack's height as a row
+    /// fold does, and left a blank pane on 1 Dec 2026 without this.
+    let epicFolds: [String]
 }
 
 /// Hands back the `NSScrollView` a SwiftUI `ScrollView` is built on, found

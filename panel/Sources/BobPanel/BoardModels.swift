@@ -803,6 +803,12 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// for an implement batch. `""` for no batch, for an older daemon, and
     /// once the plan attaches or the planning session ends.
     var batchRank = ""
+    /// The epic this card belongs to, its place in that epic's order (a
+    /// 1-based string, `""` unranked) and whether a person placed it
+    /// (`docs/epics.md`). All `""` from an older daemon and on a loose card.
+    var epicId = ""
+    var epicRank = ""
+    var epicPinned = ""
     /// The one line the tile draws for `batch`: `BATCH 2/3 · working`, or
     /// `""` where there is no batch. Composed from the daemon's three
     /// fields; nothing is counted here.
@@ -1063,6 +1069,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case runHealth = "run_health"
         case batch
         case batchRank = "batch_rank"
+        case epicId = "epic_id"
+        case epicRank = "epic_rank"
+        case epicPinned = "epic_pinned"
         case blockedBy = "blocked_by"
         case dependencies, dependents
         case dependencyLine = "dependency_line"
@@ -1211,6 +1220,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // (`"batch": 3`) is nil rather than a thrown frame.
         batch = c.maybe(.batch)
         batchRank = c.value(.batchRank, "")
+        epicId = c.value(.epicId, "")
+        epicRank = c.value(.epicRank, "")
+        epicPinned = c.value(.epicPinned, "")
         // The dependency five, each through the tolerant helper with an
         // empty default: an older daemon sends none of them, and a card with
         // no links sends none of the four derived ones either.
@@ -1386,6 +1398,88 @@ struct RunHealth: Decodable, Equatable {
 /// ships in the same bundle as its daemon and never can, so it decodes none
 /// of them (20 Sep 2026). `dispatchEnabled`, `ownTerminalEnabled` and
 /// `autostartEnabled` are live preferences, not markers, and stay.
+/// One epic (`docs/epics.md`): a named group of cards in one project. Every
+/// key through `c.value`, so a missing `title` still decodes.
+struct BoardEpic: Decodable, Equatable, Identifiable {
+    var id = ""
+    var root = ""
+    var project = ""
+    var title = ""
+    /// `daemon` or `person`.
+    var madeBy = ""
+
+    enum CodingKeys: String, CodingKey {
+        case id, root, project, title
+        case madeBy = "made_by"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        title = c.value(.title, "")
+        madeBy = c.value(.madeBy, "")
+    }
+
+    /// Decodes an element without ever throwing, so one malformed epic is
+    /// dropped and the rest survive.
+    struct Box: Decodable {
+        var epic: BoardEpic?
+        init(from decoder: Decoder) throws {
+            epic = try? BoardEpic(from: decoder)
+            if epic?.id.isEmpty == true { epic = nil }
+        }
+    }
+}
+
+/// What the last epic regroup did, for Settings' status line.
+struct EpicRegroupStatus: Decodable, Equatable {
+    var running = false
+    var lastAt: Double = 0
+    var note = ""
+    var enabled = true
+
+    static let none = EpicRegroupStatus()
+
+    enum CodingKeys: String, CodingKey {
+        case running, note, enabled
+        case lastAt = "last_at"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        running = c.value(.running, false)
+        lastAt = c.value(.lastAt, 0)
+        note = c.value(.note, "")
+        enabled = c.value(.enabled, true)
+    }
+
+    /// The Settings line: "Regrouping now…", "Last regrouped <when> — <note>"
+    /// or "Not regrouped yet". `when` formats the stamp, so the line is a
+    /// pure function a test can pin.
+    static func line(_ status: EpicRegroupStatus,
+                     when: (Double) -> String = EpicRegroupStatus.absolute) -> String {
+        if status.running { return "Regrouping now…" }
+        if status.lastAt <= 0 { return "Not regrouped yet" }
+        let stamp = when(status.lastAt)
+        return status.note.isEmpty
+            ? "Last regrouped \(stamp)"
+            : "Last regrouped \(stamp) — \(status.note)"
+    }
+
+    static func absolute(_ at: Double) -> String {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f.string(from: Date(timeIntervalSince1970: at))
+    }
+}
+
 struct Board: Decodable, Equatable {
     var generatedAt: Double = 0
     var cards: [BoardCard] = []
@@ -1397,6 +1491,12 @@ struct Board: Decodable, Equatable {
     /// that sends whole boards, and the merge never runs.
     var cardsDelta = false
     var cardOrder: [String] = []
+    /// The project's epics (`docs/epics.md`), decoded element by element so
+    /// one bad epic never blanks the rest, and what the last regroup did.
+    var epics: [BoardEpic] = []
+    var epicRegroup = EpicRegroupStatus()
+    /// Whether this daemon takes `board_start_epic`; false from an older one.
+    var startEpicSupported = false
     var counts: [String: Int] = [:]
     /// `counts` over the projects with an open window only (`open_counts`).
     /// Nil when absent; empty means "no window is open — count everything".
@@ -1706,6 +1806,9 @@ struct Board: Decodable, Equatable {
         case live
         case cardsDelta = "cards_delta"
         case cardOrder = "card_order"
+        case epics
+        case epicRegroup = "epic_regroup"
+        case startEpicSupported = "start_epic_supported"
     }
 
     init(from decoder: Decoder) throws {
@@ -1715,6 +1818,10 @@ struct Board: Decodable, Equatable {
         cards = c.value(.cards, [])
         cardsDelta = c.value(.cardsDelta, false)
         cardOrder = c.value(.cardOrder, [])
+        let epicBoxes: [BoardEpic.Box] = c.value(.epics, [])
+        epics = epicBoxes.compactMap { $0.epic }
+        epicRegroup = c.value(.epicRegroup, EpicRegroupStatus())
+        startEpicSupported = c.value(.startEpicSupported, false)
         counts = c.value(.counts, [:])
         openCounts = c.maybe(.openCounts)
         doneClearToken = c.value(.doneClearToken, "")

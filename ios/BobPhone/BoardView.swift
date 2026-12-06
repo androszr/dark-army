@@ -20,6 +20,11 @@ struct BoardView: View {
     /// (`BoardRowFold.encode(joined:)`); "" is the defaults. `RecentlyView`'s
     /// `fleet.recently.collapsed` is the precedent for a remembered fold.
     @AppStorage("board.rowFlips") private var rowFlipsJoined: String = ""
+    /// The epics a person folded, comma-joined (`BoardEpics.encode(joined:)`).
+    @AppStorage("board.epicFolds") private var epicFoldsJoined: String = ""
+    /// What each epic's last START EPIC answered, and the one in flight.
+    @State private var epicReports: [String: String] = [:]
+    @State private var epicSending: String?
     @StateObject private var arm = Arm()
     @State private var armedClear: ClearDoneScope?
     @State private var pendingClear: ClearDoneScope?
@@ -629,9 +634,158 @@ struct BoardView: View {
             CommentLine(text: BoardProjects.rowLine(project: activeProject))
         } else if visible.isEmpty {
             CommentLine(text: "no cards match")
+        } else if BoardEpics.groups(id) && !board.epics.isEmpty {
+            groupedStack(tickedFirst(visible, in: id), row: id, all)
         } else {
             cardsStack(tickedFirst(visible, in: id), all)
         }
+    }
+
+    /// Prep and Backlog under their epic headings (`BoardEpics`), every
+    /// other row — and a Mac that sends no epics — as the flat stack.
+    @ViewBuilder
+    private func groupedStack(_ cards: [BoardCard], row id: String,
+                              _ all: BoardVisibleCards<BoardCard>) -> some View {
+        let known = Set(board.epics.map(\.id))
+        let sections = BoardEpics.sections(cards.map {
+            BoardEpics.Member(id: $0.id, epic: $0.epicId,
+                              rank: BoardEpics.rank($0.epicRank))
+        }, known: known)
+        let byId = Dictionary(cards.map { ($0.id, $0) },
+                              uniquingKeysWith: { first, _ in first })
+        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+            switch section {
+            case .loose(let ids):
+                if BoardEpics.hasEpics(sections) {
+                    looseHeading(row: id, count: ids.count)
+                }
+                if !BoardEpics.hasEpics(sections)
+                    || !BoardEpics.drawnFolded(BoardEpics.looseKey(id), folds: epicFolds,
+                                               searching: !query.isEmpty) {
+                    cardsStack(ids.compactMap { byId[$0] }, all)
+                }
+            case .epic(let epicId, let ids):
+                epicHeading(epicId, row: id, members: ids.compactMap { byId[$0] })
+                if !BoardEpics.drawnFolded(epicId, folds: epicFolds,
+                                           searching: !query.isEmpty) {
+                    cardsStack(ids.compactMap { byId[$0] }, all)
+                }
+            }
+        }
+    }
+
+    /// The "No epic" heading a row with epics ends in: foldable like an epic,
+    /// with no START and no report.
+    @ViewBuilder
+    private func looseHeading(row id: String, count: Int) -> some View {
+        let key = BoardEpics.looseKey(id)
+        let folded = BoardEpics.drawnFolded(key, folds: epicFolds,
+                                            searching: !query.isEmpty)
+        DecryptButton(action: {
+            epicFoldsJoined = BoardEpics.encode(
+                joined: BoardEpics.toggled(epicFolds, key))
+        }) {
+            HStack(spacing: 6) {
+                Image(systemName: folded ? "chevron.right" : "chevron.down")
+                    .font(Theme.Text.meta.mono(.bold))
+                    .foregroundStyle(Theme.dim)
+                    .accessibilityHidden(true)
+                Text(BoardEpics.countLine(title: "No epic", count: count))
+                    .font(Theme.Text.meta.mono(.semibold))
+                    .foregroundStyle(Theme.dim)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(folded ? "Open cards with no epic" : "Fold cards with no epic")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var epicFolds: Set<String> { BoardEpics.decode(joined: epicFoldsJoined) }
+
+    /// An epic's heading: fold chevron, name and count, and in Backlog an
+    /// armed-then-confirmed START EPIC where the Mac says it takes the verb.
+    @ViewBuilder
+    private func epicHeading(_ epicId: String, row id: String,
+                             members: [BoardCard]) -> some View {
+        let title = board.epics.first { $0.id == epicId }?.title ?? ""
+        let folded = BoardEpics.drawnFolded(epicId, folds: epicFolds,
+                                            searching: !query.isEmpty)
+        let canStart = id == "backlog" && board.startEpicSupported
+            && board.dispatchEnabled
+            && members.contains { !$0.planPath.isEmpty && $0.batchRank.isEmpty }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                DecryptButton(action: {
+                    epicFoldsJoined = BoardEpics.encode(
+                        joined: BoardEpics.toggled(epicFolds, epicId))
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: folded ? "chevron.right" : "chevron.down")
+                            .font(Theme.Text.meta.mono(.bold))
+                            .foregroundStyle(Theme.dim)
+                            .accessibilityHidden(true)
+                        Text(BoardEpics.countLine(title: title, count: members.count))
+                            .font(Theme.Text.meta.mono(.semibold))
+                            .foregroundStyle(Theme.phosphorBright)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(folded ? "Open epic \(title)" : "Fold epic \(title)")
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if canStart {
+                    let armed = arm.startEpic == epicId
+                    DecryptButton(action: { pressStartEpic(epicId) }) {
+                        Text(epicSending == epicId ? "Starting…"
+                             : armed ? "CONFIRM START EPIC" : "START EPIC")
+                            .font(Theme.Text.meta.mono(.semibold))
+                            .foregroundStyle(armed ? Theme.amber : Theme.dim)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(epicSending != nil)
+                    .accessibilityLabel(armed
+                        ? "Confirm: start every planned card in epic \(title)"
+                        : "Start epic \(title)")
+                }
+            }
+            if let report = epicReports[epicId], !report.isEmpty {
+                Text(report)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(report)
+            }
+        }
+    }
+
+    /// Armed on the first press, sent on the second, keyed on the epic's id.
+    private func pressStartEpic(_ epicId: String) {
+        if arm.confirm(.startEpic, id: epicId) {
+            Task { @MainActor in await sendStartEpic(epicId) }
+        } else {
+            arm.arm(.startEpic, id: epicId)
+        }
+    }
+
+    /// Sent synchronously and never banked, `sendStartBatch`'s rule: it opens
+    /// a terminal, so it happens at the person's press or not at all. The
+    /// reply's words — including what it left behind — are drawn under the
+    /// heading whether or not the press landed.
+    private func sendStartEpic(_ epicId: String) async {
+        arm.disarm()
+        epicSending = epicId
+        epicReports[epicId] = ""
+        let result = await client.post(action: PhoneActions.boardStartEpic,
+                                       fields: ["epic_id": epicId],
+                                       scope: PhoneRowSelection.startScope)
+        epicSending = nil
+        epicReports[epicId] = result.detail
     }
 
     /// The selecting row draws its ticked cards first, in the row's own
@@ -2993,5 +3147,114 @@ private struct CardSwipePan: UIGestureRecognizerRepresentable {
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
             other is UIPanGestureRecognizer && other.view is UIScrollView
         }
+    }
+}
+
+/// How Prep and Backlog group their cards under epics — a **byte-equal copy**
+/// of the panel's `panel/Sources/BobPanel/BoardEpics.swift` from the `enum`
+/// line down (`host/tests/test_board_epics_pin.py` pins the two equal; edit
+/// both copies together). Foundation only; plain strings and integers.
+enum BoardEpics {
+    /// The rows that draw epic headings; In progress and Done stay flat.
+    static let groupedRows = ["prep", "backlog"]
+
+    /// Folds kept on disk, a bound so a long-lived board cannot grow the file.
+    static let foldCap = 200
+
+    static func groups(_ row: String) -> Bool {
+        groupedRows.contains(row)
+    }
+
+    /// A card's place in its epic: the daemon's string as a positive number,
+    /// 0 for empty or garbage (unranked, drawn after the ranked ones).
+    static func rank(_ raw: String) -> Int {
+        guard let n = Int(raw.trimmingCharacters(in: .whitespaces)), n > 0 else { return 0 }
+        return n
+    }
+
+    struct Member: Equatable {
+        var id: String
+        var epic: String
+        var rank: Int
+    }
+
+    enum Section: Equatable {
+        case epic(id: String, members: [String])
+        case loose([String])
+    }
+
+    /// Cut one row's cards, in the order given, into sections: every epic
+    /// first, in the order of its best-placed member, its members by
+    /// `(rank, index)` with unranked last; then **one** loose section holding
+    /// every card with no epic (or an epic the board does not know), in the
+    /// order given. A row with no epic card at all is that one loose section
+    /// and is drawn flat; with epics, the loose section gets its own
+    /// collapsible heading (`looseKey`, `hasEpics`).
+    static func sections(_ cards: [Member], known: Set<String>) -> [Section] {
+        var out: [Section] = []
+        var done = Set<String>()
+        var loose: [String] = []
+        for card in cards {
+            if known.contains(card.epic) && !card.epic.isEmpty {
+                if done.contains(card.epic) { continue }
+                done.insert(card.epic)
+                let mine = cards.enumerated().filter { $0.element.epic == card.epic }
+                let ordered = mine.sorted { a, b in
+                    let ra = a.element.rank == 0 ? Int.max : a.element.rank
+                    let rb = b.element.rank == 0 ? Int.max : b.element.rank
+                    return ra != rb ? ra < rb : a.offset < b.offset
+                }
+                out.append(.epic(id: card.epic, members: ordered.map { $0.element.id }))
+            } else {
+                loose.append(card.id)
+            }
+        }
+        if !loose.isEmpty { out.append(.loose(loose)) }
+        return out
+    }
+
+    /// Whether any section is an epic, i.e. whether the loose section needs
+    /// its own heading rather than being the whole row.
+    static func hasEpics(_ sections: [Section]) -> Bool {
+        sections.contains { if case .epic = $0 { return true } else { return false } }
+    }
+
+    /// The fold key of a row's "No epic" section; never an epic id.
+    static func looseKey(_ row: String) -> String {
+        "none:" + row
+    }
+
+    /// Whether an epic's cards are hidden: folded, unless a search is on, in
+    /// which case every matching card is shown inside its epic.
+    static func drawnFolded(_ epic: String, folds: Set<String>, searching: Bool) -> Bool {
+        !searching && folds.contains(epic)
+    }
+
+    static func toggled(_ folds: Set<String>, _ epic: String) -> Set<String> {
+        var next = folds
+        if next.contains(epic) { next.remove(epic) } else { next.insert(epic) }
+        return next
+    }
+
+    /// Folds for epics the board still knows, so a deleted epic's fold does
+    /// not linger on disk.
+    static func pruned(_ folds: Set<String>, known: Set<String>) -> Set<String> {
+        folds.filter { known.contains($0) || $0.hasPrefix("none:") }
+    }
+
+    /// The stored form: sorted, comma-joined, at most `foldCap` ids.
+    static func encode(joined folds: Set<String>) -> String {
+        folds.filter { !$0.isEmpty && !$0.contains(",") }
+            .sorted().prefix(foldCap).joined(separator: ",")
+    }
+
+    static func decode(joined text: String) -> Set<String> {
+        Set(text.split(separator: ",").map(String.init).filter { !$0.isEmpty }.prefix(foldCap))
+    }
+
+    /// The heading's count: `Login flow · 3`.
+    static func countLine(title: String, count: Int) -> String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(name.isEmpty ? "Epic" : name) · \(max(0, count))"
     }
 }
