@@ -74,28 +74,56 @@ enum CommDrafts {
 // MARK: drops and pastes
 
 /// Files, screenshots and images given to the chat — dropped on the dock or
-/// the field, or pasted — become paths in the message, as a terminal types
-/// a dragged file's path. A file of a kind cards may carry
-/// (`CardAttachments.allowedExtensions`) is copied into Dark Army's
-/// attachments folder first, which Mission Control may read without a
-/// prompt and which outlives the original being moved; any other file goes
-/// by its own path. Image data with no file behind it (a screenshot from
-/// the clipboard, a picture dragged out of a browser) is written there as a
-/// PNG. Paths are escaped as Terminal escapes a drag, so a space in a name
-/// survives.
+/// the field, or pasted — become paths in the message, **by the hosted
+/// terminal's rule** (`TerminalDrop`): escaped as it escapes, a file inside
+/// the session's folder named relative, one anywhere else as it is, one in a
+/// folder macOS guards typed as a readable copy. One difference, for the
+/// phone: a **picture** (an image kind cards may carry) is copied into Dark
+/// Army's attachments folder first, which Mission Control may read without a
+/// prompt, which outlives the original being moved and which the phone's
+/// thumbnails are served from; it keeps its full path. Image data with no
+/// file behind it (a screenshot from the clipboard, a picture dragged out of
+/// a browser) is written as a PNG and copied there the same way. A drop
+/// only edits the draft; only the person's Send leaves the panel.
 enum CommDrop {
     static let dropTypes: [UTType] = [.fileURL, .png, .tiff, .image]
     static let pasteTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff]
 
-    /// One path, backslash-escaped where a shell would split or expand it.
-    static func escape(_ path: String) -> String {
-        let special = Set(" \t\\'\"()[]{}&;$!*?<>|#`~")
-        var out = ""
-        for ch in path {
-            if special.contains(ch) { out.append("\\") }
-            out.append(ch)
+    /// The kinds copied into the attachments folder: the picture kinds
+    /// cards may carry. Every other file is named in place.
+    static let pictureExtensions: Set<String> =
+        CardAttachments.allowedExtensions.intersection(
+            TerminalDrop.imageExtensions.union(["heic"]))
+
+    /// `text` with a space before it where the character before would touch
+    /// it, and one after it where the character after would — the field's
+    /// rule for a path landing among words.
+    static func spaced(_ text: String, before: Character?, after: Character?) -> String {
+        var piece = text
+        if let before, !before.isWhitespace, piece.first?.isWhitespace != true {
+            piece = " " + piece
         }
-        return out
+        if let after, !after.isWhitespace, piece.last?.isWhitespace != true {
+            piece += " "
+        }
+        return piece
+    }
+
+    /// `text` put into `draft` at the caret (a UTF-16 offset, as the text
+    /// view counts, clamped to the draft), spaced by `spaced`. No caret
+    /// known keeps `appending`'s rule: at the end.
+    static func inserting(_ text: String, into draft: String, at caret: Int?) -> String {
+        guard let caret else { return appending(text, to: draft) }
+        let whole = draft as NSString
+        let at = min(max(0, caret), whole.length)
+        let before = at > 0
+            ? Character(whole.substring(with: whole.rangeOfComposedCharacterSequence(at: at - 1)))
+            : nil
+        let after = at < whole.length
+            ? Character(whole.substring(with: whole.rangeOfComposedCharacterSequence(at: at)))
+            : nil
+        let piece = spaced(text, before: before, after: after)
+        return whole.replacingCharacters(in: NSRange(location: at, length: 0), with: piece)
     }
 
     /// `text` after `draft`, one space between them, the draft's own
@@ -114,23 +142,24 @@ enum CommDrop {
     }
 
     /// The paths for whatever the pasteboard holds, `""` for nothing usable.
+    /// `folder` is the session's working folder (`Agent.cwd`).
     @MainActor
-    static func text(from pb: NSPasteboard) async -> String {
+    static func text(from pb: NSPasteboard, folder: String = "") async -> String {
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL],
            !urls.isEmpty {
-            return await paths(for: urls)
+            return await paths(for: urls, folder: folder)
         }
         if let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
            let url = writeImage(data) {
-            return await paths(for: [url])
+            return await paths(for: [url], folder: folder)
         }
         return ""
     }
 
     /// The paths for a SwiftUI drop's providers.
     @MainActor
-    static func text(from providers: [NSItemProvider]) async -> String {
+    static func text(from providers: [NSItemProvider], folder: String = "") async -> String {
         var urls: [URL] = []
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
@@ -140,13 +169,14 @@ enum CommDrop {
                 urls.append(url)
             }
         }
-        return urls.isEmpty ? "" : await paths(for: urls)
+        return urls.isEmpty ? "" : await paths(for: urls, folder: folder)
     }
 
-    /// Copy what may be copied into the attachments folder, then escape.
-    static func paths(for urls: [URL], root: URL? = nil) async -> String {
+    /// Copy the pictures into the attachments folder, name every other file
+    /// by the terminal's rule against `folder`, then escape as it does.
+    static func paths(for urls: [URL], root: URL? = nil, folder: String = "") async -> String {
         let copyable = urls.filter {
-            CardAttachments.allowedExtensions.contains($0.pathExtension.lowercased())
+            pictureExtensions.contains($0.pathExtension.lowercased())
         }
         var stored: [URL: String] = [:]
         if !copyable.isEmpty {
@@ -163,26 +193,35 @@ enum CommDrop {
                 }
             }
         }
-        return urls.map { escape(stored[$0] ?? $0.path) }.joined(separator: " ")
+        let home = NSHomeDirectory()
+        return urls.map { url -> String in
+            if let copy = stored[url] { return TerminalDrop.escaped(copy) }
+            let typed = TerminalDrop.typedPaths(
+                [url.path], home: home,
+                inProject: { TerminalDrop.inProject($0, home: home) },
+                stage: { TerminalDrop.stage($0) },
+                folder: folder)
+            return TerminalDrop.escaped(typed.first ?? url.path)
+        }.joined(separator: " ")
     }
 
     /// Image bytes with no file behind them, as a PNG in a temporary folder
     /// (`paths(for:)` then copies it into the attachments folder).
     static func writeImage(_ data: Data) -> URL? {
-        let png: Data
-        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
-            png = data
-        } else if let rep = NSBitmapImageRep(data: data),
-                  let encoded = rep.representation(using: .png, properties: [:]) {
-            png = encoded
-        } else {
-            return nil
-        }
+        guard let png = pngData(data) else { return nil }
         let stamp = Int(Date().timeIntervalSince1970)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("dark-army-comm-\(stamp)-\(UUID().uuidString.prefix(6)).png")
         do { try png.write(to: url) } catch { return nil }
         return url
+    }
+
+    /// Picture bytes as PNG: PNG as it is, anything `NSBitmapImageRep` reads
+    /// (TIFF, JPEG) re-encoded, `nil` for bytes that are no picture.
+    static func pngData(_ data: Data) -> Data? {
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return data }
+        guard let rep = NSBitmapImageRep(data: data) else { return nil }
+        return rep.representation(using: .png, properties: [:])
     }
 
     private static func fileURL(from provider: NSItemProvider) async -> URL? {
