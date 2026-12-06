@@ -21,10 +21,15 @@ menu bar (`panel_process.py`), not respawned per click.
 `DashboardModels.swift`): the top bar's first segment, **dashboard**,
 draws one page over the wide pane *and* the rail — a green live light
 (`LivePulse`: breathing while anything works, still when quiet, red
-offline, still under Reduce Motion), the machine strip (CPU, RAM, net,
-battery from the `vitals` and `power` sections), the headline tiles,
-Decide now (the Inbox list, wide), the live fleet, the usage row, the
-pipeline and quick jumps. It decides nothing itself (`DashboardRules`,
+offline, still under Reduce Motion), **machine · last hour** (four line
+charts polled every 15 s from `GET /api/vitals-history` while shown, a
+dashed 85% line, offline gaps; under two samples the `vitals`/`power`
+strip and "collecting"), the headline tiles (spend is the `spend`
+section's day at API prices, else `fleet_figures`), Decide now (the Inbox
+list, wide), the live fleet, the usage row ("resets 19:20", `en_US_POSIX`),
+the pipeline (`open_counts` when sent, "+N in closed projects") and quick
+jumps, each box with a circled SF Symbol (`IconBadge`). It decides
+nothing itself (`DashboardRules`, `MachineChartRules`,
 `DashboardRulesTests`) and opens nothing its own way: every press goes
 through `PanelView`'s own navigation, and every other view's press takes
 it away. Wide pane and rail stay mounted under it, covered (opacity 0, no

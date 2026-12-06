@@ -3,6 +3,7 @@ the panel."""
 
 import asyncio
 import base64
+import datetime
 import functools
 import hashlib
 import hmac
@@ -70,6 +71,7 @@ from . import mission
 from . import origin
 from . import power_source
 from . import machine_vitals
+from . import spend_today
 from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
@@ -9490,6 +9492,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._vitals = dict(reading)
         self._vitals_at = now
         self._vitals_wall = wall
+        # One sample per read into the hour the dashboard charts, with the
+        # battery from the power memo this same hop just refreshed. Made on
+        # first use through `__dict__`, so a bare test object has one too.
+        self.__dict__.setdefault(
+            "_vitals_history", machine_vitals.VitalsHistory()).append(
+            machine_vitals.history_sample(
+                reading, self.__dict__.get("_power"), wall))
         return self._vitals
 
     def vitals_snapshot(self) -> dict:
@@ -9498,6 +9507,54 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         `{"available": False}` before the first read."""
         return dict(self.__dict__.get("_vitals")
                     or machine_vitals.unavailable())
+
+    def vitals_history_snapshot(self) -> dict:
+        """The loopback-only `GET /api/vitals-history` body: the last hour
+        of readings, oldest first (`machine_vitals.VitalsHistory`); an
+        empty hour before the first read. Never persisted."""
+        ring = self.__dict__.get("_vitals_history")
+        if ring is None:
+            return machine_vitals.VitalsHistory().snapshot()
+        return ring.snapshot()
+
+    def _spend_refresh(self) -> dict:
+        """Today's spend at API prices, re-composed at most once per
+        `spend_today.SPEND_MEMO_SECONDS`. Executor-only:
+        `daily_report` scans `history.db`.
+
+        `_vitals_refresh`'s shape: the memo is rebound, never mutated; a
+        raising report keeps the last section; no store yet is
+        `{"available": False}`."""
+        store = self.__dict__.get("_history")
+        if store is None:
+            self._spend = spend_today.unavailable()
+            return self._spend
+        cache = self.__dict__.get("_spend")
+        at = self.__dict__.get("_spend_at")
+        now = time.monotonic()
+        today = datetime.date.today()
+        if (cache is not None and cache.get("available") and at is not None
+                and 0 <= now - at < spend_today.SPEND_MEMO_SECONDS
+                and self.__dict__.get("_spend_day") == today):
+            return cache
+        try:
+            # One day past the window, so the oldest day is whole whatever
+            # the hour; `compose` keeps only the days it names.
+            daily = store.daily_report(spend_today.SPEND_DAYS + 1)
+        except Exception:
+            logger.debug("spend report failed", exc_info=True)
+            return cache if cache is not None else spend_today.unavailable()
+        self._spend = spend_today.compose(daily, today)
+        self._spend_at = now
+        self._spend_day = today
+        return self._spend
+
+    def spend_snapshot(self) -> dict:
+        """The `spend` section of `/api/state` (Mac panel only). On the
+        loop; a copy of the executor's memo, `{"available": False}` before
+        the store is ready or the first composition."""
+        return dict(self.__dict__.get("_spend")
+                    or spend_today.unavailable())
 
     def _registry_cached(self) -> dict:
         """`session_registry.read_registry()`, reused for up to
@@ -10329,6 +10386,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # CPU, memory and the internet round trip, on the same hop and
         # the same side-effect shape (`vitals_snapshot`).
         self._vitals_refresh()
+        # Today's spend at API prices, memoised (`spend_snapshot`).
+        self._spend_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:

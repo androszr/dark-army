@@ -453,6 +453,7 @@ final class DaemonClient: ObservableObject {
         case .power: target.power = source.power
         case .vitals: target.vitals = source.vitals
         case .fleetActivity: target.fleetActivity = source.fleetActivity
+        case .spend: target.spend = source.spend
         }
     }
 

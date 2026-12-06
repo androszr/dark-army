@@ -108,6 +108,21 @@ extension DaemonClient {
                             ? "Dark Army refused it (HTTP \(http.statusCode))." : detail)
     }
 
+    /// The dashboard's last hour of machine readings
+    /// (`GET /api/vitals-history`, an ungated loopback read). Nil on any
+    /// transport failure, a non-200 — an older daemon answers 404 — or a
+    /// body that will not decode; the caller keeps what it holds. A 5s
+    /// timeout so a hung daemon never wedges the dashboard's poll.
+    func vitalsHistory() async -> VitalsHistory? {
+        var req = request("/api/vitals-history")
+        req.timeoutInterval = 5
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(VitalsHistory.self, from: data)
+    }
+
     /// Poll the account's limit windows. Separate from the SSE stream because
     /// `/api/events` fires on *structural* change and a session quietly burning
     /// budget makes none — the same reason the menu bar polls rather than waits.

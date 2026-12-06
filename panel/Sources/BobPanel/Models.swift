@@ -109,6 +109,10 @@ struct Snapshot: Decodable {
     /// Spend across the fleet. Rides every frame like the clock, so it
     /// keeps the tolerant helper; absent decodes as unmeasured.
     var fleetFigures = FleetFigures()
+    /// Today's spend at API prices (`spend_today.py`, loopback-only), for
+    /// the dashboard's spend tile. Absent from an older daemon:
+    /// `available == false`, and the tile falls back to `fleetFigures`.
+    var spend = SpendSection()
 
     /// The top-level sections a slim frame may omit — `_OMITTABLE_SECTIONS`
     /// in `api_server.py`, in the same order, minus `mesh`: the daemon still
@@ -127,6 +131,7 @@ struct Snapshot: Decodable {
         case vitals
         case review
         case fleetActivity
+        case spend
     }
 
     enum CodingKeys: String, CodingKey {
@@ -135,6 +140,7 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
         case fleetActivity = "fleet_activity"
+        case spend
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -210,6 +216,9 @@ struct Snapshot: Decodable {
             fleetActivity = try c.decode(FleetActivitySection.self,
                                          forKey: .fleetActivity)
         } else { carried.insert(.fleetActivity) }
+        if c.contains(.spend) {
+            spend = try c.decode(SpendSection.self, forKey: .spend)
+        } else { carried.insert(.spend) }
     }
 
     init() {}
