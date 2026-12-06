@@ -155,6 +155,9 @@ struct BrandBar: View {
     var dashboardShown: Bool = false
     /// The **dashboard** segment's press; nil draws no segment.
     var onDashboard: (() -> Void)? = nil
+    /// The ‹ back arrow's press, back to the dashboard; nil draws no arrow
+    /// (`BrandBarRules.showsBackToDashboard` decides, `PanelView` hands it).
+    var onBackToDashboard: (() -> Void)? = nil
 
     private var needsYou: Bool { client.connected && attention > 0 }
     private var snapshotBoard: Board { client.snapshot.board }
@@ -192,13 +195,32 @@ struct BrandBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
+                if let onBackToDashboard {
+                    // One fixed place for the way back from anything the
+                    // dashboard opened: right after the traffic lights.
+                    Button(action: onBackToDashboard) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.phosphor)
+                            .frame(width: SettingsButton.hit, height: SettingsButton.hit)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .quietHover()
+                    .clickable()
+                    .help(BrandBarRules.backToDashboardLabel)
+                    .accessibilityLabel(BrandBarRules.backToDashboardLabel)
+                    .reportsKeyboardFocus()
+                }
                 BrandMark(size: 20)
                 // The switch sits on the left, beside the mask: it decides
                 // what fills the window's left side, so it reads first.
                 viewSwitch
-                if shown == .board, snapshotBoard.available {
-                    // On the board the path names the projects shown. It is
-                    // read-only: the project is chosen on the rail.
+                if shown == .board || shown == .dashboard, snapshotBoard.available {
+                    // On the board and the dashboard the path names the
+                    // projects shown (`~/dashboard/<scope>`: the dashboard
+                    // follows the rail too). It is read-only: the project
+                    // is chosen on the rail.
                     // Q7: the path alone, `~/board/<scope>` — the host and
                     // the `$` were a shell costume the bar has no room for.
                     HStack(spacing: 0) {

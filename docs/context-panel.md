@@ -19,21 +19,20 @@ menu bar (`panel_process.py`), not respawned per click.
 
 **The dashboard covers both halves** (`DashboardView.swift`,
 `DashboardModels.swift`): the top bar's first segment, **dashboard**,
-draws one page over the wide pane *and* the rail — a green live light
-(`LivePulse`: breathing while anything works, still when quiet, red
-offline, still under Reduce Motion), **machine · last hour** (four line
-charts polled every 15 s from `GET /api/vitals-history` while shown, a
-dashed 85% line, offline gaps; under two samples the `vitals`/`power`
-strip and "collecting"), the headline tiles (spend is the `spend`
-section's day at API prices, else `fleet_figures`), Decide now over the
-live fleet (left column), the usage row ("resets 19:20", `en_US_POSIX`),
-the pipeline (`open_counts` when sent, "+N in closed projects") and quick
-jumps, each box with a circled SF Symbol (`IconBadge`). It decides
-nothing itself (`DashboardRules`, `MachineChartRules`,
-`DashboardRulesTests`) and opens nothing its own way: every press goes
-through `PanelView`'s own navigation, and every other view's press takes
-it away. Wide pane and rail stay mounted under it, covered (opacity 0, no
-hits, hidden from VoiceOver).
+draws one page over the wide pane *and* the rail — `LivePulse`, machine
+charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
+now over the live fleet, limits, pipeline, jumps. **It follows the project
+rail**: Decide now, the fleet, the tiles and the pipeline keep only the
+rail's choice (`DashboardRules.inScope`), "N more waiting in other
+projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
+limits, spend, Mission Control and the pulse stay fleet-wide and say "all
+projects". Waits, ages and "last change" ride `Clocks.SecondHand` as leaf
+`TimelineView`s gated on `client.visible`. It decides nothing itself
+(`DashboardRules`, `MachineChartRules`) and opens nothing its own way:
+every press goes through `PanelView`'s navigation and leaves a ‹ at the
+bar's leading edge back to it (`BrandBarRules.showsBackToDashboard`).
+Wide pane and rail stay mounted under it, covered (opacity 0, no hits,
+hidden from VoiceOver). Long form: `docs/panel-window-contract.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
