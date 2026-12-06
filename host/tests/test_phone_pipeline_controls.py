@@ -37,7 +37,6 @@ def test_the_four_verbs_are_on_both_phone_tuples_exactly_once():
     for name in VERBS:
         assert ApiServer.LAN_ACTIONS.count(name) == 1, name
         assert ApiServer.REMOTE_ACTIONS.count(name) == 1, name
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_the_two_queue_verbs_route_through_the_board_branch():

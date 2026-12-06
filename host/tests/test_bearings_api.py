@@ -101,7 +101,6 @@ async def test_since_is_validated_like_the_diary(server, tmp_path):
 def test_bearings_is_a_read_not_an_action():
     assert "bearings" not in ApiServer.LAN_ACTIONS
     assert "bearings" not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio

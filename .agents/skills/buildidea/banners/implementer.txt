@@ -8,7 +8,7 @@ IMPLEMENTER -- bc-implementer  |  Phase 6  |  default model  |  DARK ARMY
   |                                                    |
   |  the plan is the scope. the scope is the plan.     |
   |                                                    |
-  |  $ pytest -q && swift build -c release             |
+  |  $ pytest -q && swift test                         |
   |  ##############################  100%              |
   |                                                    |
   |  $ git commit                                      |

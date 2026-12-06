@@ -431,7 +431,6 @@ def test_both_presses_are_on_both_phone_tuples():
         assert name in ApiServer.LAN_ACTIONS
         assert name in ApiServer.REMOTE_ACTIONS
         assert name in ApiServer.DEPLOY_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio

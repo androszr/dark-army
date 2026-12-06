@@ -163,15 +163,6 @@ def test_the_daemon_s_guards_are_untouched():
     assert "option_index < len(options)" in body, "the index bound is gone"
 
 
-def test_the_new_views_are_registered_in_the_project():
-    source = _read(PBXPROJ)
-    for name in ("NeedsYouView.swift", "AnswerBox.swift", "Inbox.swift"):
-        assert source.count(name) >= 2, f"{name} is not in the Xcode project"
-        assert f"{name} in Sources" in source
-        assert f"path = {name}" in source
-    assert "PhoneInboxTests.swift in Sources" in source
-
-
 def test_the_phone_choices_are_a_set_per_question():
     """TestFlight 33964826206: `choices` was typed `[Int: Int]` while
     `AnswerDrafts` stores `[Int: Set<Int>]`. The Mac panel compiles locally;

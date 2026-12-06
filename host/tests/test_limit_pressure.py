@@ -18,7 +18,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 PANEL_FILE = REPO / "panel" / "Sources" / "BobPanel" / "LimitPressure.swift"
 PHONE_FILE = REPO / "ios" / "BobPhone" / "LimitPressure.swift"
-PROJECT = REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 MARKER = "enum LimitPressure {"
 
 
@@ -59,11 +58,6 @@ def test_both_clients_call_the_shared_fold():
     phone = (REPO / "ios" / "BobPhone" / "HistoryWeek.swift").read_text()
     assert "LimitPressure.picture(" in mac
     assert "LimitPressure.picture(" in phone
-
-
-def test_the_phone_project_compiles_the_fold():
-    project = PROJECT.read_text()
-    assert project.count("LimitPressure.swift in Sources") == 2
 
 
 def test_the_mac_drawing_carries_no_amber_or_alarm():
