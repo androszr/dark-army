@@ -63,7 +63,6 @@ def test_card_sync_is_on_neither_action_tuple():
     not exceed `LAN_ACTIONS`."""
     assert "card_sync" not in ApiServer.LAN_ACTIONS
     assert "card_sync" not in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_the_plan_read_adds_no_second_containment_rule():

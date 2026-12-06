@@ -136,7 +136,7 @@ struct BrandBar: View {
     var onTerminals: (() -> Void)? = nil
     /// Hosted terminals open now, said beside the terminals segment.
     var terminalCount: Int = 0
-    /// The rail's rarely-opened pages — Reports, Review, History
+    /// The rail's rarely-opened pages — Reports, History
     /// (`PanelView.Tab.tucked`) — drawn as segments here, not on the tab strip.
     var pages: [PanelView.Tab] = []
     /// The rail tab showing, so its segment lights.
@@ -147,6 +147,10 @@ struct BrandBar: View {
     var onBoard: (() -> Void)? = nil
     /// The status tally's press: open Inbox, where Needs you is.
     var onStatus: (() -> Void)? = nil
+    /// Whether the dashboard covers the window.
+    var dashboardShown: Bool = false
+    /// The **dashboard** segment's press; nil draws no segment.
+    var onDashboard: (() -> Void)? = nil
 
     private var needsYou: Bool { client.connected && attention > 0 }
     private var snapshotBoard: Board { client.snapshot.board }
@@ -154,7 +158,8 @@ struct BrandBar: View {
     private var shown: BrandBarRules.View {
         BrandBarRules.shown(terminals: terminalsShown,
                             page: shownPage?.rawValue,
-                            pages: pages.map(\.rawValue))
+                            pages: pages.map(\.rawValue),
+                            dashboard: dashboardShown)
     }
 
     private var statusParts: [BrandBarRules.Part] {
@@ -275,6 +280,12 @@ struct BrandBar: View {
     /// Board, terminals and the pages, one outlined row with one segment lit.
     private var viewSwitch: some View {
         HStack(spacing: 0) {
+            if let onDashboard {
+                // First: the overview every other view is a drill into.
+                segment("dashboard", count: 0, lit: shown == .dashboard,
+                        label11y: "Dashboard", action: onDashboard)
+                divider
+            }
             if let onBoard {
                 segment("board", count: 0, lit: shown == .board,
                         label11y: "Board", action: onBoard)
@@ -287,7 +298,7 @@ struct BrandBar: View {
                         label11y: "Terminals", action: onTerminals)
             }
             if let onPage {
-                // Reports, Review, History: whole pages in the board's
+                // Reports, History: whole pages in the board's
                 // place, opened from here so the rail's strip stays four.
                 ForEach(pages, id: \.self) { page in
                     divider

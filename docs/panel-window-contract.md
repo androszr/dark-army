@@ -144,11 +144,11 @@ window is **unscaled**.
 ↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in
 the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
 terminal, `/` filters, `?` opens the key legend, ⌃Tab / ⌃⇧Tab walk the
-rail's tabs (Inbox → Agents → Comm → Review → History → Reports → Worktrees, wrapping), and
+rail's tabs (Inbox → Agents → Map → History → Reports, wrapping), and
 Escape climbs `RailLayout.escapeRung`: give up a text box (reply,
 terminal input or filter), then close an open History run, then a chosen
-History day, then leave History, an open report, Reports, an open review run,
-Review or Worktrees, then close the detail
+History day, then leave History, an open report, Reports, the Terminals
+view, then close the detail
 (`KeyRouter.detailOpen`), then pop the drill, then close the panel.
 
 **The letters are one table, read twice** (25 Sep 2026,

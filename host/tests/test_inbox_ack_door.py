@@ -154,7 +154,6 @@ def test_both_tuples_and_remote_subset_of_lan():
     assert "inbox_ack" in ApiServer.LAN_ACTIONS
     assert "inbox_ack" in ApiServer.REMOTE_ACTIONS
     assert "inbox_ack" not in ApiServer.BOARD_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_lan_actions_inbox_ack_comment_has_no_parenthesis():

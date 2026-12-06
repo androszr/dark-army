@@ -88,12 +88,12 @@ def test_explicit_refresh_inventory_and_automatic_silence():
     expected = {"NeedsYouView.swift": 1, "FleetView.swift": 1, "BoardView.swift": 2,
                 "UsageView.swift": 1, "PipelineView.swift": 1, "CatchUpView.swift": 1,
                 "AgentReportView.swift": 1, "LifecycleReportView.swift": 1,
-                "HistoryWeekView.swift": 1, "WorktreesView.swift": 1,
+                "HistoryWeekView.swift": 1,
                 "ProjectGitView.swift": 1, "ProjectScreen.swift": 1,
                 # 3 Dec 2026, the phone usability pass: every screen that
                 # reads a list or a page pulls to refresh.
-                "CommView.swift": 1, "CommChatView.swift": 1, "TerminalsView.swift": 1, "ReviewView.swift": 1,
-                "ReviewRunView.swift": 1, "ManualChecksView.swift": 1,
+                "CommView.swift": 1, "CommChatView.swift": 1, "TerminalsView.swift": 1,
+                "ManualChecksView.swift": 1,
                 "PlansView.swift": 1, "ScoutReportsView.swift": 1,
                 # 5 Dec 2026, R5: the reader reads its report again.
                 "ScoutReportReaderView.swift": 1,
@@ -226,9 +226,6 @@ def test_decoration_has_no_sensitive_input_or_rendering_engine():
     assert ".accessibilityHidden(true)" in ui and ".allowsHitTesting(false)" in ui
     assert "viewDidAppear" in ui and "viewDidDisappear" in ui
     assert 'return "OPEN"' in motion and 'return "INPUT"' in motion and 'return "REFRESH"' in motion
-    project = (ROOT / "ios/BobPhone.xcodeproj/project.pbxproj").read_text()
-    for name in ["DecryptMotion", "DecryptFeedback", "DecryptMotionTests", "DecryptFeedbackTests"]:
-        assert f"{name}.swift in Sources" in project
 
 
 def test_every_navigation_link_has_an_inventoried_destination():

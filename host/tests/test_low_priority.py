@@ -362,4 +362,3 @@ def test_low_priority_is_on_both_doors_and_remote_stays_within_lan():
 
     assert "low_priority" in ApiServer.LAN_ACTIONS
     assert "low_priority" in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)

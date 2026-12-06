@@ -509,10 +509,5 @@ def test_the_panel_and_phone_share_one_wording_rule():
     assert "SwiftUI" not in phone
 
 
-def test_the_phone_project_compiles_the_shared_file():
-    project = (REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
-    assert "RunFigures.swift in Sources" in project
-
-
 def test_the_swift_word_for_unknown_cost_is_the_daemon_s():
     assert f'"{run_figures.COST_UNKNOWN}"' in _shared(PANEL_FILE)

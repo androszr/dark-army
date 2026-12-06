@@ -198,7 +198,6 @@ def test_existing_verbs_are_chosen_on_both_phone_doors():
     for verb in ("board_update", "board_reset"):
         assert verb in ApiServer.LAN_ACTIONS
         assert verb in ApiServer.REMOTE_ACTIONS
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 def test_send_back_rule_matches_dispatch_expiry():

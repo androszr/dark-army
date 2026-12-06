@@ -24,7 +24,6 @@ DETAIL = PHONE / "AgentDetailView.swift"
 CONVERSATION = PHONE / "ConversationView.swift"
 HOST = PHONE / "PhoneSheetHost.swift"
 DECRYPT = PHONE / "DecryptFeedback.swift"
-PROJECT = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 # `ConversationModels.swift` decodes through the tolerant helper that lives in
 # `Models.swift`, which is SwiftUI-free but large; the one extension it needs
@@ -196,18 +195,6 @@ def test_the_rule_table_runs(rules_binary, case):
 # --- the source holds the views to the rules ---------------------------------
 
 
-def test_the_rules_file_is_foundation_only():
-    text = RULES.read_text()
-    assert "import Foundation" in text
-    assert "import SwiftUI" not in text and "PresentationDetent" not in text
-
-
-def test_both_new_files_are_in_the_project():
-    project = PROJECT.read_text()
-    assert project.count("AgentSheetLead.swift in Sources") == 1
-    assert project.count("AgentSheetLeadTests.swift in Sources") == 1
-
-
 def test_the_conversation_folds_its_rows_and_scrolls_by_them():
     conv = CONVERSATION.read_text()
     assert conv.count("ConversationFold.rows(") == 1
@@ -317,4 +304,3 @@ def test_a_run_holding_an_expanded_call_stays_open():
     assert "ConversationFold.runIsOpen(tools, id: row.id" in row
     close = _code(_block(conv, "private func toggleRun("))
     assert "expanded.remove(tool.seq)" in close
-

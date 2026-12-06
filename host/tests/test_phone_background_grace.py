@@ -30,7 +30,6 @@ GRACE = PHONE / "BackgroundGrace.swift"
 CLIENT = PHONE / "Client.swift"
 APP = PHONE / "BobPhoneApp.swift"
 REFRESH = PHONE / "BackgroundRefresh.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 XCTEST = ROOT / "ios" / "BobPhoneTests" / "BackgroundGraceTests.swift"
 
 HARNESS = r'''
@@ -368,17 +367,8 @@ def test_a_check_in_that_lands_while_departed_fires_no_onlive():
 
 
 def test_both_swift_files_are_registered_in_the_project():
-    pbx = _read(PBXPROJ)
-    # Lines, `grep -c`'s count: a file reference, a build file, a group
-    # child and a Sources entry for the app; the test target lists its
-    # ids inline, so its file shows on the first two alone.
-    assert sum("BackgroundGrace.swift" in line for line in pbx.splitlines()) == 4
-    assert sum("BackgroundGraceTests.swift" in line for line in pbx.splitlines()) == 2
-    # The test's file-reference id: its own line, the build file's `fileRef`
-    # and the group's inline list; the build-file id: its own line and the
-    # test target's Sources list.
-    assert pbx.count("E5A5C0DE0000000000000503") == 3
-    assert pbx.count("E5A5C0DE0000000000000504") == 2
+    # Membership is `test_phone_xcode_membership.py`'s PINNED_MEMBERS rows;
+    # this keeps the XCTest cases the rule's tests must hold.
     assert XCTEST.exists()
     xctest = _read(XCTEST)
     for case in ("testExactlyTheWindowKeeps", "testOneSecondPastTheWindowRestarts",

@@ -629,6 +629,26 @@ def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     assert "pytest-xdist" in dev and "pytest-timeout" in dev
 
 
+# The agents check a panel change with the debug build plus the panel's own
+# tests; the release build (about nine minutes) stays in host/build.sh, which
+# makes the installed app.
+@pytest.mark.parametrize("path", [
+    IMPLEMENTER, VERIFIER, IMPLEMENT, REPO / "AGENTS.md", REPO / "CLAUDE.md",
+], ids=lambda p: p.name)
+def test_the_panel_check_is_the_debug_build_everywhere_it_is_named(path):
+    text = _flat(path)
+    assert "swift build -c release" not in text, f"{path}: the release build is still the panel check"
+    assert "swift build --build-tests" in text, f"{path}: the debug panel check is not named"
+
+
+def test_the_two_implementer_banners_are_one_text_and_run_the_panel_tests():
+    claude = REPO / ".claude/skills/buildidea/banners/implementer.txt"
+    agents = REPO / ".agents/skills/buildidea/banners/implementer.txt"
+    assert claude.read_bytes() == agents.read_bytes()
+    text = claude.read_text(encoding="utf-8")
+    assert "swift test" in text and "swift build -c release" not in text
+
+
 def test_the_briefs_name_the_helper_and_the_three_classes():
     for path in (IMPLEMENTER, VERIFIER):
         text = _flat(path)

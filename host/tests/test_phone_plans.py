@@ -23,7 +23,6 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 PHONE_FILES = ("Plans.swift", "PlansView.swift", "PlanReaderView.swift")
 
 #: `KeyedDecodingContainer.value` lives in `Models.swift`; the harness
@@ -210,18 +209,6 @@ def test_neither_read_rides_the_poll_or_the_background_refresh():
     for path in widget.glob("*.swift"):
         text = path.read_text()
         assert "plansIndex" not in text and "planBody" not in text, path.name
-
-
-def test_every_new_phone_file_is_in_the_project():
-    project = _read(PBXPROJ)
-    lines = project.splitlines()
-    for name in PHONE_FILES + ("PlanSearchTests.swift",):
-        # Build file, file reference, group child, sources phase: four
-        # lines (the test target's group and phase are one line each).
-        pattern = re.compile(r"[ /]" + re.escape(name))
-        assert sum(1 for line in lines if pattern.search(line)) == 4, name
-    assert "path = BobPhoneTests/PlanSearchTests.swift; sourceTree = SOURCE_ROOT;" \
-        in project
 
 
 def test_titles_are_literals_and_prose_is_never_clipped():

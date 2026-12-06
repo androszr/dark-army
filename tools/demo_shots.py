@@ -282,15 +282,12 @@ def strip_findings(data: dict) -> list[str]:
     strip = data.get("strip") or {}
     main = (data.get("frames") or {}).get("main") or {}
     agents = main.get("agents") or {}
-    cards = ((main.get("board") or {}).get("cards")) or []
     expect = {
         "working": len(agents.get("running") or []),
         "attention": len(agents.get("waiting") or []),
         "idle": len(agents.get("sleeping") or []),
         "subagents": sum(int(row.get("subagents") or 0)
                          for row in agents.get("running") or []),
-        "todo": sum(1 for card in cards
-                    if card.get("column_name") in ("prep", "backlog")),
     }
     return [f"strip.{key} is {strip.get(key)!r}, the frame says {value}"
             for key, value in expect.items() if strip.get(key) != value]
@@ -358,7 +355,7 @@ def cmd_strip(args) -> None:
 
     app = object.__new__(app_module.BobCompanionApp)
     for attr, value in (("_usage_cache", {}), ("_frame_cache", {}),
-                        ("_todo_cache", {}), ("_fonts", None),
+                        ("_fonts", None),
                         ("_strip_sig", None), ("_strip_width", None),
                         ("_strip_key", None), ("_strip_level", 0),
                         ("_anim_i", -1), ("_daemon_thread", _Alive())):
@@ -367,7 +364,6 @@ def cmd_strip(args) -> None:
     app._idle_count = day["idle"]
     app._attention_count = day["attention"]
     app._subagent_count = day["subagents"]
-    app._todo_count = day["todo"]
     app._limits = day["limits"]
     app._grok_limits = day["grok_limits"]
     app._codex_limits = day["codex_limits"]

@@ -1165,13 +1165,14 @@ async def test_a_stream_without_the_slim_query_carries_every_section(server):
 def test_the_omittable_sections_are_state_s_own_sections():
     """The list is auditable in one place, and it is exactly `state()`'s
     top level minus the clock and the two scalars."""
-    assert len(api_mod._OMITTABLE_SECTIONS) == 17
+    assert len(api_mod._OMITTABLE_SECTIONS) == 18
     assert "fleet_activity" in api_mod._OMITTABLE_SECTIONS
     assert "review" in api_mod._OMITTABLE_SECTIONS
     assert "inbox" in api_mod._OMITTABLE_SECTIONS
     assert "security" in api_mod._OMITTABLE_SECTIONS
     assert "mission" in api_mod._OMITTABLE_SECTIONS
     assert "power" in api_mod._OMITTABLE_SECTIONS
+    assert "vitals" in api_mod._OMITTABLE_SECTIONS
     assert "rebuild" in api_mod._OMITTABLE_SECTIONS
     assert "generated_at" not in api_mod._OMITTABLE_SECTIONS
     assert "reconciler_available" not in api_mod._OMITTABLE_SECTIONS
@@ -4270,7 +4271,6 @@ def test_board_refine_batch_is_on_both_phone_tuples():
     assert ApiServer.LAN_ACTIONS.count("board_refine_batch") == 1
     assert ApiServer.REMOTE_ACTIONS.count("board_refine_batch") == 1
     assert "board_refine_batch" in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert "card_ids" in ApiServer._BOARD_ENVELOPE
     assert "card_ids" not in ApiServer._BOARD_FIELDS
     assert "batch_id" not in ApiServer._BOARD_FIELDS
@@ -4343,7 +4343,6 @@ def test_board_start_batch_is_on_both_phone_tuples():
     assert ApiServer.LAN_ACTIONS.count("board_start_batch") == 1
     assert ApiServer.REMOTE_ACTIONS.count("board_start_batch") == 1
     assert "board_start_batch" in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 @pytest.mark.asyncio

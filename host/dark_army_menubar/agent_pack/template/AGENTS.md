@@ -146,6 +146,17 @@ for: a session started from a Dark Army card was handed its plan path, a
 card's `plan_path` is on the board (the `dark_army_*` board tools or Dark
 Army's panel), and otherwise ask the person for the path.
 
+## Build output
+
+Keep build output — Xcode's `-derivedDataPath`, `swift build
+--scratch-path`, test build products and any copy of a project you build
+from — inside a folder named `build`: in a `/buildidea` run, `$SCRATCH/build`,
+which the close-out empties; in a Claude session, in its own scratch folder
+(the scratchpad directory its environment names), which Dark Army clears
+after the session ends; otherwise a git-ignored `build` folder in the
+project, which you remove yourself when you finish. Never put them in bare
+`/tmp` or `/private/tmp`: nothing cleans those up.
+
 ## Finishing a piece of work
 
 When the task is complete and you are not waiting on anything, the final

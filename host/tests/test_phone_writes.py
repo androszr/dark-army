@@ -56,14 +56,6 @@ ARM_SLOTS = (
     # Rebuild & restart (3 Oct 2026): its own slot, so nothing else armed can
     # confirm a restart of the Mac's Dark Army.
     "rebuild",
-    # The Worktrees screen's batch MERGE (3 Oct 2026): its own slot, so a
-    # MERGE armed on a card screen can never confirm a batch, nor the reverse.
-    "mergeBatch",
-    "worktreeRemove",
-    # Continue and End on a Review run (docs/review-runs.md): their own
-    # slots, armed on the run id, so no other arm can confirm either.
-    "reviewContinue",
-    "reviewEnd",
     # The Done page's Review & merge all (28 Nov 2026): its own slot, armed
     # on the joined id list, never a card screen's Review & merge.
     "reviewMergeAll",

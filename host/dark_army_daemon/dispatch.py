@@ -1072,6 +1072,40 @@ def objective_block(card: dict) -> str:
     return OBJECTIVE_BLOCK_HEAD + "\n".join(lines)
 
 
+#: The head of `resume_block`, so a test and a reader can find it.
+RESUME_BLOCK_HEAD = "\n\nThis card was started before and its folder still holds that run's work"
+
+
+def resume_block(*, branch: str, commits: int, changed: int) -> str:
+    """The pick-up-where-it-left-off note for a Start that reopens a card's
+    folder holding an earlier run's work, or `""` when there is none.
+
+    Pure. `commits` is how many commits the card branch has that the trunk
+    lacks, `changed` how many paths `git status` lists in the folder (the
+    carried pack copies are skip-worktree and never counted). A folder just
+    prepared has neither, so a first Start's prompt is byte-for-byte
+    unchanged. Appended by the daemon after `guard` judged the prompt, like
+    `objective_block`.
+    """
+    commits = max(0, int(commits or 0))
+    changed = max(0, int(changed or 0))
+    if not commits and not changed:
+        return ""
+    held = []
+    if commits:
+        held.append(f"{commits} commit{'s' if commits != 1 else ''} on "
+                    f"branch {branch or 'the card branch'}")
+    if changed:
+        held.append(f"{changed} uncommitted "
+                    f"file{'s' if changed != 1 else ''}")
+    return (RESUME_BLOCK_HEAD + " (" + " and ".join(held) + ").\n"
+            "Pick up where it left off: first read `git status`, `git log` "
+            "and `git diff` in this folder, compare them with the plan, and "
+            "continue from there. Keep what is already done and correct; "
+            "redo only what is missing or wrong. Never reset, stash, check "
+            "out over or delete that work.")
+
+
 def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
                  now: float, last_attempt: Optional[float] = None) -> tuple:
     """Whether this card may be *refined* right now. `(ok, detail)`.

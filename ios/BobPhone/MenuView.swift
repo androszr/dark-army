@@ -7,10 +7,12 @@ import WebKit
 /// still names it. Usage has since left the grid for the top bar's ring
 /// (`UsageSheet`): the case stays only so the old word still parses, and a
 /// link naming it opens the sheet. Comm is a tab again and has no tile.
+/// Review and Worktrees have no section; a link still naming either lands
+/// on the tab that holds what it named (`PhoneTab.retired`).
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
-    case usage, history, scouting, checks, plans, rebuild, designSystem, review, worktrees, terminals, files
+    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files
 
     var id: String { rawValue }
 
@@ -28,8 +30,6 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .plans: return "Plans"
         case .rebuild: return "Rebuild & restart"
         case .designSystem: return "Design system"
-        case .review: return "Review"
-        case .worktrees: return "Worktrees"
         case .terminals: return "Terminals"
         case .files: return "Files"
         }
@@ -44,8 +44,6 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .plans: return "doc.text"
         case .rebuild: return "arrow.triangle.2.circlepath"
         case .designSystem: return "square.grid.2x2"
-        case .review: return "doc.text.magnifyingglass"
-        case .worktrees: return "arrow.triangle.branch"
         case .terminals: return "terminal"
         case .files: return "doc.text.below.ecg"
         }
@@ -58,9 +56,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// light through `lit(scoutReports:manualChecks:plans:historyWeek:)`.
     var built: Bool {
         switch self {
-        case .usage, .designSystem, .review, .terminals: return true
+        case .usage, .designSystem, .terminals: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
-        case .worktrees, .files: return false
+        case .files: return false
         }
     }
 
@@ -74,12 +72,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// away (`RebuildRules.offered`), every other section as `built`.
     func lit(scoutReports: Bool, manualChecks: Bool = false,
              plans: Bool = false, historyWeek: Bool = false,
-             rebuild: Bool = false, review: Bool = true,
-             worktrees: Bool = false, files: Bool = false) -> Bool {
+             rebuild: Bool = false, files: Bool = false) -> Bool {
         switch self {
         case .files: return files
-        case .review: return review
-        case .worktrees: return worktrees
         case .scouting: return scoutReports
         case .checks: return manualChecks
         case .plans: return plans
@@ -147,8 +142,6 @@ struct MenuView: View {
                 section: client.snapshot.rebuild,
                 away: client.via == .relay,
                 awayAllowed: client.snapshot.board.rebuildAwaySupported),
-            review: client.snapshot.board.reviewSupported,
-            worktrees: client.snapshot.board.worktreesSupported,
             files: client.snapshot.board.projectGitSupported)
         return DecryptButton(action: { open = section }) {
             VStack(spacing: 8) {
@@ -261,9 +254,6 @@ struct MenuSectionScreen: View {
         case .designSystem:
             SignalWorkshopPhone()
                 .navigationTitle("Design system")
-        case .review:
-            ReviewView(client: client)
-                .navigationTitle("review")
         case .terminals:
             TerminalsView(client: client)
                 .navigationTitle("terminals")
@@ -275,16 +265,6 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/files",
                            sentence: "Files open here once the Mac's Dark Army serves a project's git.")
                     .navigationTitle("files")
-            }
-        case .worktrees:
-            // The list only against a Mac that serves it, Scouting's rule.
-            if client.snapshot.board.worktreesSupported {
-                WorktreesView(client: client)
-                    .navigationTitle("worktrees")
-            } else {
-                MenuNotYet(path: "~/worktrees",
-                           sentence: "Worktrees open here once the Mac's Dark Army lists them.")
-                    .navigationTitle("worktrees")
             }
         }
     }

@@ -3272,3 +3272,22 @@ async def test_a_press_queued_by_the_in_flight_bound_still_links_its_plan(
     assert got["blocked_by"] == blocker["id"]
     assert got["queue_state"] == "queued"
     assert '"Give Eastgate a station street"' in detail
+
+
+# --- resume_block: a restarted card continues its earlier run's work ------------
+
+
+def test_resume_block_is_empty_when_the_folder_holds_no_earlier_work():
+    assert dispatch.resume_block(branch="card/x", commits=0, changed=0) == ""
+    assert dispatch.resume_block(branch="card/x", commits=None,
+                                 changed=-3) == ""
+
+
+def test_resume_block_names_the_commits_and_the_uncommitted_files():
+    text = dispatch.resume_block(branch="card/x", commits=2, changed=1)
+    assert text.startswith(dispatch.RESUME_BLOCK_HEAD)
+    assert "2 commits on branch card/x and 1 uncommitted file)" in text
+    assert "Pick up where it left off" in text
+    assert "Never reset, stash" in text
+    only_edits = dispatch.resume_block(branch="", commits=0, changed=4)
+    assert "(4 uncommitted files)" in only_edits

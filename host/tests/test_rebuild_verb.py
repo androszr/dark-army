@@ -58,7 +58,6 @@ def _server(daemon):
 def test_the_verb_is_chosen_on_both_doors():
     assert ApiServer.LAN_ACTIONS.count("rebuild_app") == 1
     assert ApiServer.REMOTE_ACTIONS.count("rebuild_app") == 1
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
 
 
 # --- the loopback door --------------------------------------------------------

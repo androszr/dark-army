@@ -19,8 +19,12 @@ from . import work_record
 
 #: At most this many changed files are listed; the rest are counted.
 MAX_FILES = 300
-#: The last commits shown under the files.
+#: The last commits shown under the files when the branch has no upstream.
 MAX_COMMITS = 15
+#: With an upstream: every commit not yet pushed, up to this many …
+MAX_UNPUSHED = 200
+#: … then this many of the commits the upstream already holds.
+MAX_PUSHED = 3
 #: An untracked file is shown as all-added text up to this many bytes.
 MAX_UNTRACKED_BYTES = 200_000
 
@@ -54,11 +58,41 @@ def argv_numstat(root: str) -> list:
     return work_record._git(root) + ["diff", "HEAD", "--numstat", "-z", "--no-renames"]
 
 
+_LOG_FORMAT = "--format=%h%x1f%s%x1f%ct%x1f%an"
+
+
 def argv_log(root: str) -> list:
     """The last commits: short hash, subject, commit time, author — unit
-    separated, one per line."""
+    separated, one per line. Used when the branch has no upstream."""
     return work_record._git(root) + [
-        "log", "-n", str(MAX_COMMITS), "--format=%h%x1f%s%x1f%ct%x1f%an"]
+        "log", "-n", str(MAX_COMMITS), _LOG_FORMAT]
+
+
+def argv_log_unpushed(root: str) -> list:
+    """Every commit on `HEAD` its upstream does not hold yet — the local
+    ones, newest first. `@{upstream}` is git's own spelling, so no branch
+    name from the status line ever reaches argv."""
+    return work_record._git(root) + [
+        "log", "-n", str(MAX_UNPUSHED), _LOG_FORMAT, "@{upstream}..HEAD"]
+
+
+def argv_merge_base(root: str) -> list:
+    """The newest commit both `HEAD` and its upstream hold."""
+    return work_record._git(root) + ["merge-base", "HEAD", "@{upstream}"]
+
+
+def argv_log_pushed(root: str, base: str) -> list:
+    """The last commits the upstream already holds, from the merge base
+    down — so a branch that is behind never lists the remote's own new
+    commits as if they were here. `base` is `argv_merge_base`'s hash."""
+    return work_record._git(root) + [
+        "log", "-n", str(MAX_PUSHED), _LOG_FORMAT, base]
+
+
+def is_sha(text: str) -> bool:
+    """A full or short hex object name, nothing else."""
+    text = str(text or "").strip()
+    return 4 <= len(text) <= 64 and all(c in "0123456789abcdef" for c in text)
 
 
 def argv_stash(root: str) -> list:
@@ -168,14 +202,20 @@ def parse_numstat(raw: bytes) -> dict:
     return out
 
 
-def parse_log(raw: bytes) -> list:
+def parse_log(raw: bytes, pushed=None) -> list:
+    """Each commit `{sha, subject, at, author}`; with `pushed` given, each
+    also carries `pushed` (True: the upstream holds it; False: local only).
+    Without an upstream the key is left off — nobody can say."""
     out = []
     for line in bytes(raw or b"").decode("utf-8", "replace").splitlines():
         fields = line.split("\x1f")
         if len(fields) != 4:
             continue
-        out.append({"sha": fields[0], "subject": fields[1][:120],
-                    "at": float(_int(fields[2])), "author": fields[3][:60]})
+        row = {"sha": fields[0], "subject": fields[1][:120],
+               "at": float(_int(fields[2])), "author": fields[3][:60]}
+        if pushed is not None:
+            row["pushed"] = bool(pushed)
+        out.append(row)
     return out
 
 

@@ -1,8 +1,8 @@
-"""Formatting helpers for the menu-bar strip's usage stack *and the strip's
+"""Formatting helpers for the menu-bar strip's usage ring *and the strip's
 spoken words*.
 
 Pure string formatting kept out of the AppKit/rumps layer so it can be unit
-tested: the usage stack's rows (`usage_text`, `grok_usage_text`,
+tested: the usage ring's lanes (`usage_text`, `grok_usage_text`,
 `codex_usage_text`, their percents and tiers) and `strip_words`, the sentence
 the strip's tooltip and accessibility label carry.
 
@@ -127,19 +127,19 @@ def codex_usage_text(snapshot: dict) -> str:
     return f"{round(percent)}%" if percent is not None else ""
 
 
-# The providers the usage stack draws, top to bottom, with the name a person
+# The providers the usage ring draws, outside in, with the name a person
 # reads in the strip's words.
 PROVIDER_NAMES = (("claude", "Claude"), ("grok", "Grok"), ("codex", "Codex"))
 
 
-def strip_words(groups, todo: int, readings) -> str:
+def strip_words(groups, readings) -> str:
     """The whole strip in words, for its tooltip and accessibility label.
 
-    ``groups`` are `_compose_strip`'s ``(key, count, suffix)`` tuples; ``todo``
-    is the to-do count the strip drew (0 when it drew none); ``readings`` is
-    ``[(brand, label)]`` in strip order, only the providers with a label.
+    ``groups`` are `_compose_strip`'s ``(key, count, suffix)`` tuples;
+    ``readings`` is ``[(brand, label)]`` in strip order, only the providers
+    with a label.
 
-    The usage stack has no digits, so this is where its percentages are read.
+    The usage ring has no digits, so this is where its percentages are read.
     An accessibility label *replaces* the title VoiceOver would read, so the
     counts are here too — words carrying only the percentages would take the
     counts away from the one reader this exists for. Offline says only that.
@@ -172,8 +172,6 @@ def strip_words(groups, todo: int, readings) -> str:
         parts.append(f"{attention} {'needs' if attention == 1 else 'need'} you")
     if not live:
         parts.append("nothing working")
-    if todo and todo > 0:
-        parts.append(f"{todo} {'card' if todo == 1 else 'cards'} to do")
     for brand, label in readings or []:
         name = names.get(brand, brand.capitalize())
         if label == USAGE_UNKNOWN:

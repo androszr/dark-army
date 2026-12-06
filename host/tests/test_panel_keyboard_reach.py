@@ -457,7 +457,8 @@ def test_a_selection_change_and_a_covered_board_claim_nothing():
 def test_rarely_opened_pages_are_top_bar_chips_not_strip_tabs():
     view = _code(_read(PANEL_VIEW))
     assert "static let primary: [Tab] = [.inbox, .agents, .map]" in view
-    assert "static let tucked: [Tab] = [.reports, .review, .history, .worktrees]" in view
+    assert "static let tucked: [Tab] = [.reports, .history]" in view
+    assert "case review" not in view and "case worktrees" not in view
     assert "case comm" not in view, "Comm is a group in the Terminals view, not a rail tab"
     assert "tuckedTabsMenu" not in view, "the strip's ⋯ menu is gone"
     assert "pages: Tab.tucked," in view
@@ -480,11 +481,11 @@ def test_a_page_draws_its_controls_in_the_wide_pane_not_the_rail():
     view = _code(_read(PANEL_VIEW))
     rail = view[view.index("private func rail(inbox: [InboxItem]) -> some View {"):]
     rail = rail[:rail.index("\n    private var offersAdhocTerminal")]
-    for name in ("HistoryView(", "ReviewRail(", "WorktreesRail(", "ScoutReportsRail("):
+    for name in ("HistoryView(", "ScoutReportsRail("):
         assert name not in rail, f"{name} must not take over the rail"
     wide = view[view.index("private var widePane: some View {"):]
     wide = wide[:wide.index("\n    private var terminalEntries")]
-    for name in ("HistoryView(", "ReviewRail(", "WorktreesRail(", "ScoutReportsRail("):
+    for name in ("HistoryView(", "ScoutReportsRail("):
         assert name in wide, f"{name} belongs in the wide pane's column"
     assert "pageWithColumn {" in wide
     assert "RailLayout.leftPane(tab: shownTab," in view
@@ -602,5 +603,9 @@ def test_reports_column_header_and_open_card_are_wired():
     rail_src = _read(PANEL_VIEW.parent / "ScoutReportsRail.swift")
     assert "readAt: page.readAt, loading: page.listLoading" in rail_src
     rail = view[view.index("ScoutReportsRail(page: reports"):]
-    rail = rail[:rail.index("onBoard: leaveReports)")]
+    # Back to the board goes to the dashboard first when it opened the
+    # reports, and otherwise leaves them; either way it still ends here.
+    rail = rail[:rail.index("leaveReports()")]
+    assert "onBoard: {" in rail
+    assert "if returnToDashboard() { return }" in rail
     assert "onRefresh: { reportsReload += 1 }" in rail

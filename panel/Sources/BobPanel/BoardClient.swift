@@ -295,23 +295,6 @@ extension DaemonClient {
         return await post(body)
     }
 
-    func reviewStart(root: String, tool: String, steps: [String]) async -> ActionResult {
-        await post(["action": "review_start", "root": root, "tool": tool,
-                    "steps": steps.joined(separator: ",")])
-    }
-
-    /// The second deliberate press: the ticked finding numbers (the daemon
-    /// checks each is on the list), comma-joined.
-    func reviewContinue(runId: String, fix: [Int]) async -> ActionResult {
-        await post(["action": "review_continue", "run_id": runId,
-                    "fix": fix.map(String.init).joined(separator: ",")])
-    }
-
-    /// End a run: closes its terminal and nothing else.
-    func reviewEnd(runId: String) async -> ActionResult {
-        await post(["action": "review_end", "run_id": runId])
-    }
-
     /// Dispatch a *planning* session onto a Prep card — the Refine button.
     /// The daemon guards it exactly as a dispatch (same preference, same
     /// bounds), and the card does not move: `refine_state` is what changes.
@@ -463,24 +446,6 @@ extension DaemonClient {
         await post(["action": "board_review_merge", "card_id": cardId])
     }
 
-    /// Every card's side folder and branch across the enrolled projects, each
-    /// with the daemon's own status word (`GET /api/worktrees`, the desk
-    /// token). Git on demand: read when the Worktrees tab opens, on Refresh
-    /// and briefly after a merge on it moves, never on a poll. `scoutReportsIndex`'s
-    /// shape; a longer timeout, because the daemon runs up to three bounded git
-    /// reads per row. `nil` on a non-200 or a body that will not decode.
-    func worktreesPage() async -> WorktreesPage? {
-        var req = request("/api/worktrees")
-        req.timeoutInterval = 30
-        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
-            return nil
-        }
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        noteAuthRefused(code)
-        guard code == 200 else { return nil }
-        return try? JSONDecoder().decode(WorktreesPage.self, from: data)
-    }
-
     /// One project's own git state for the Files view (`GET /api/project-git`,
     /// the desk token). On demand only: when the view opens, on Refresh and
     /// on a project change. `nil` on a non-200 or a body that will not decode.
@@ -509,26 +474,6 @@ extension DaemonClient {
         noteAuthRefused(code)
         guard code == 200 else { return nil }
         return data
-    }
-
-    /// Merge several finished cards onto main one after another, in the order
-    /// given (`board_merge_batch`). Synchronous and never banked; the daemon
-    /// re-gates each card at its turn and answers its report on a 200.
-    /// `tips` echo each card's branch tip, in the same order.
-    func boardMergeBatch(_ ids: [String], tips: [String]) async -> ActionResult {
-        await postReporting(["action": "board_merge_batch",
-                             "card_ids": ids.joined(separator: ","),
-                             "expected_tips": tips.joined(separator: ",")])
-    }
-
-    /// Delete a merged or orphaned card folder (`board_worktree_remove`). The
-    /// daemon decides again at the moment it fires — nothing inside, no
-    /// unmerged work lost, never forced — and answers its own sentence; this
-    /// sends the row's three strings and nothing else.
-    func boardWorktreeRemove(cardId: String, folder: String, project: String) async -> ActionResult {
-        await postReporting(["action": "board_worktree_remove",
-                             "card_id": cardId, "folder": folder,
-                             "project": project])
     }
 
     /// A Done card's branch against the main line — commits and files with

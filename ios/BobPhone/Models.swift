@@ -45,13 +45,17 @@ struct Snapshot: Decodable {
     /// which decodes `available == false` and draws the Comm tab's one
     /// sentence.
     var mission = MissionSection()
-    /// The Review section: runs with their findings, picks and step ledger.
-    /// Older Macs send none, which decodes `available == false` and the
-    /// Review screen draws one sentence.
+    /// The Review section: runs with their findings, picks and step ledger,
+    /// read for the Needs you entry a run waiting on picks makes. Older Macs
+    /// send none, which decodes `available == false`.
     var review = ReviewSection()
     /// The host Mac's battery for the Fleet tab. Older Macs send none,
     /// which decodes `available == false` and Fleet draws nothing.
     var power = PowerSection()
+    /// The host Mac's CPU, memory and internet round trip for the Fleet
+    /// tab. Older Macs send none, which decodes `available == false` and
+    /// Fleet draws nothing.
+    var vitals = VitalsSection()
     /// Rebuild & restart: whether this Mac can rebuild, what the button says,
     /// whether one is running and how the last one ended. Older Macs send
     /// none, which decodes `available == false` and the Menu tile stays dim.
@@ -68,7 +72,7 @@ struct Snapshot: Decodable {
         case generatedAt = "generated_at"
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
-        case enrollment, inbox, security, mission, power, rebuild, review
+        case enrollment, inbox, security, mission, power, vitals, rebuild, review
         case stateDigest = "state_digest"
     }
 
@@ -89,6 +93,7 @@ struct Snapshot: Decodable {
         security = c.value(.security, SecuritySection())
         mission = c.value(.mission, MissionSection())
         power = c.value(.power, PowerSection())
+        vitals = c.value(.vitals, VitalsSection())
         rebuild = c.value(.rebuild, RebuildSection())
         review = c.value(.review, ReviewSection())
         stateDigest = c.value(.stateDigest, "")
@@ -104,7 +109,7 @@ struct Snapshot: Decodable {
     /// sections and are never carried.
     enum Section: String, CaseIterable {
         case counts, notifications, agents, collaboration, permissions, board
-        case enrollment, devices, inbox, security, mission, power, rebuild, review
+        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -128,6 +133,7 @@ struct Snapshot: Decodable {
         case .security: security = held.security
         case .mission: mission = held.mission
         case .power: power = held.power
+        case .vitals: vitals = held.vitals
         case .rebuild: rebuild = held.rebuild
         case .review: review = held.review
         }
@@ -436,43 +442,49 @@ struct ReviewLedgerLine: Decodable, Equatable, Identifiable {
     }
 }
 
-/// What a review of one project would cover and may do afterwards, read
-/// through the sealed `review_offer` kind (`BobDaemon.review_offer`).
-struct ReviewOffer: Decodable, Equatable {
-    var available = false
-    var root = ""
-    var project = ""
-    var scope = ""
-    var scopeLine = ""
-    var upstream = ""
-    var reason = ""
-    var steps: [ReviewStep] = []
-
-    enum CodingKeys: String, CodingKey {
-        case available, root, project, scope, upstream, reason, steps
-        case scopeLine = "scope_line"
-    }
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        available = c.value(.available, false)
-        root = c.value(.root, "")
-        project = c.value(.project, "")
-        scope = c.value(.scope, "")
-        scopeLine = c.value(.scopeLine, "")
-        upstream = c.value(.upstream, "")
-        reason = c.value(.reason, "")
-        let rows: [ReviewLossy<ReviewStep>] = c.value(.steps, [])
-        steps = rows.compactMap(\.value)
-    }
-}
-
 /// One ragged element: a malformed one decodes to nil and is dropped.
 struct ReviewLossy<T: Decodable>: Decodable {
     let value: T?
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+/// The `vitals` section of the state (`BobDaemon.vitals_snapshot`,
+/// `machine_vitals.py`): the host Mac's CPU (rounded to 5%), memory (whole
+/// percent) and internet round trip (rounded to 5 ms). A nil figure is
+/// unmeasured; `online == false` means the echo went unanswered. Absent
+/// decodes `available == false` and Fleet draws nothing. `MacVitals.line`
+/// (`FleetView.swift`) owns the words.
+struct VitalsSection: Decodable, Equatable {
+    var available = false
+    var cpuPct: Int? = nil
+    var ramPct: Int? = nil
+    var pingMs: Int? = nil
+    var online = false
+
+    enum CodingKeys: String, CodingKey {
+        case available, online
+        case cpuPct = "cpu_pct"
+        case ramPct = "ram_pct"
+        case pingMs = "ping_ms"
+    }
+
+    init(available: Bool = false, cpuPct: Int? = nil, ramPct: Int? = nil,
+         pingMs: Int? = nil, online: Bool = false) {
+        self.available = available
+        self.cpuPct = cpuPct
+        self.ramPct = ramPct
+        self.pingMs = pingMs
+        self.online = online
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        cpuPct = c.maybe(.cpuPct)
+        ramPct = c.maybe(.ramPct)
+        pingMs = c.maybe(.pingMs)
+        online = c.value(.online, false)
+    }
 }
 
 /// The `power` section of the state (`BobDaemon.power_snapshot`): the host
@@ -1800,17 +1812,9 @@ struct Board: Decodable {
     /// (`board_manual_outcome`). Its own marker, so the list can be drawn
     /// against a Mac that refuses the press.
     var manualOutcomeWritable = false
-    /// Whether this Mac serves the Review section (`state.review`, the
-    /// sealed `review_offer` read). Absent means **false**: the Menu tile is
-    /// dim and the screen says so in a sentence.
-    var reviewSupported = false
-    /// Whether this Mac takes `review_start`, `review_continue` and
-    /// `review_end` from a phone — its own marker on `reviewSupported`'s
-    /// argument, because the older `review_writable` is "Mark reviewed" and
-    /// `review_run_writable` is a Done card's Run review.
-    var reviewSectionWritable = false
-    /// Its twin for Mark reviewed — `board_review`. Two flags, not one, so a
-    /// Mac that honours one verb and not the other hides exactly one button.
+    /// Whether this Mac takes Mark reviewed — `board_review` — from a phone.
+    /// Its own flag, so a Mac that honours `board_manual_clear` and not this
+    /// verb hides exactly one button.
     var reviewWritable = false
     /// Review and merge on a Done card (`docs/card-worktrees.md`). Three
     /// markers, `manualOutcomeWritable`'s argument: whether this Mac serves
@@ -1826,19 +1830,8 @@ struct Board: Decodable {
     /// an older Mac: no group, and DEPLOY drawn absent, never inert.
     var deploy = DeployGroup()
     var deployWritable = false
-    /// The Menu's Worktrees screen (`docs/card-worktrees.md`, *Several
-    /// finished cards merge one after another*). Two more markers on the
-    /// same argument: whether this Mac serves the sealed `worktrees` read,
-    /// and whether it honours `board_merge_batch` from a phone. Absent from
-    /// an older Mac is **false**: the tile is dim and MERGE is drawn absent.
-    var worktreesSupported = false
     /// This Mac serves a project's own git page (`project_git`).
     var projectGitSupported = false
-    var mergeBatchWritable = false
-    /// Whether this Mac honours `board_worktree_remove` (the Worktrees
-    /// screen's DELETE). Absent from an older Mac is **false**: DELETE is
-    /// drawn absent.
-    var worktreeRemoveWritable = false
     /// Whether the next Start opens Dark Army's own terminal. START HERE
     /// is drawn only while this is off, so the two buttons cannot do the
     /// same thing. Absent from an older Mac is **false**.
@@ -1929,13 +1922,8 @@ struct Board: Decodable {
         case mergeWritable = "merge_writable"
         case deploy
         case deployWritable = "deploy_writable"
-        case reviewSupported = "review_supported"
         case reviewRunWritable = "review_run_writable"
-        case worktreesSupported = "worktrees_supported"
         case projectGitSupported = "project_git_supported"
-        case mergeBatchWritable = "merge_batch_writable"
-        case worktreeRemoveWritable = "worktree_remove_writable"
-        case reviewSectionWritable = "review_section_writable"
         case ownTerminalEnabled = "own_terminal_enabled"
         case ownTerminalSpawnSupported = "own_terminal_spawn_supported"
         case doneClearToken = "done_clear_token"
@@ -2006,13 +1994,8 @@ struct Board: Decodable {
         mergeWritable = c.value(.mergeWritable, false)
         deploy = c.value(.deploy, DeployGroup())
         deployWritable = c.value(.deployWritable, false)
-        reviewSupported = c.value(.reviewSupported, false)
         reviewRunWritable = c.value(.reviewRunWritable, false)
-        worktreesSupported = c.value(.worktreesSupported, false)
         projectGitSupported = c.value(.projectGitSupported, false)
-        mergeBatchWritable = c.value(.mergeBatchWritable, false)
-        worktreeRemoveWritable = c.value(.worktreeRemoveWritable, false)
-        reviewSectionWritable = c.value(.reviewSectionWritable, false)
         ownTerminalEnabled = c.value(.ownTerminalEnabled, false)
         ownTerminalSpawnSupported = c.value(.ownTerminalSpawnSupported, false)
         doneClearToken = c.value(.doneClearToken, "")

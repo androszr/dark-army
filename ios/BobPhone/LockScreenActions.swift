@@ -16,8 +16,8 @@ import UserNotifications
 /// **Option 1..3**: each is one `reply` write, the Reply's typed line or the
 /// option's number, which the Mac resolves against the agent's current offer.
 /// A picks buzz also carries **Open review**, a `.foreground` button that
-/// writes nothing: it asks for the unlock, opens the app and hands the run's
-/// short id to `PhoneRouter.openReview` (`opens`), on every paired phone.
+/// writes nothing: it asks for the unlock and opens the app on Needs you,
+/// where the run's entry is listed (`opens`), on every paired phone.
 /// A buzz without the fields (the switch off, an older Mac) carries no
 /// category and taps open the app exactly as before.
 enum LockScreenActions {

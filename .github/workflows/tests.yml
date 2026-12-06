@@ -132,9 +132,10 @@ jobs:
       # only under workers is fixed (its own temp path, no reliance on
       # order), never marked serial, and `-n` is never dropped for it.
       # No `| tail`: a failed worker's traceback is in the middle of the log.
+      # The durations flag lists the 25 slowest tests, so a file that grows past its share is visible.
       - name: Test
         working-directory: host
-        run: python -m pytest -q -n auto -p no:cacheprovider
+        run: python -m pytest -q -n auto -p no:cacheprovider --durations=25
 
   panel:
     name: Panel (swift test)

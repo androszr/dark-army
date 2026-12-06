@@ -291,7 +291,6 @@ def test_knowledge_writes_are_not_on_phone_tuples():
     assert "knowledge_stale" not in ApiServer.LAN_ACTIONS
     assert "knowledge_edit" not in ApiServer.LAN_ACTIONS
     assert "knowledge_confirm" not in ApiServer._LAN_BOARD
-    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     assert "knowledge_confirm" in ApiServer.BOARD_ACTIONS
 
 

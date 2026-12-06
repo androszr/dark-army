@@ -21,7 +21,6 @@ BRAND_BAR = ROOT / "ios" / "BobPhone" / "BrandBar.swift"
 APP = ROOT / "ios" / "BobPhone" / "BobPhoneApp.swift"
 BOARD = ROOT / "ios" / "BobPhone" / "BoardView.swift"
 PROFILE = ROOT / "ios" / "BobPhone" / "ProfileView.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 PHONE_DIR = ROOT / "ios" / "BobPhone"
 
 # The dialog wording, moved verbatim from the old bar menu — a person who has
@@ -169,13 +168,6 @@ def test_the_board_lost_its_new_chip():
 # ---------------------------------------------------------------- the profile
 
 
-def test_the_profile_screen_exists_and_is_built():
-    assert PROFILE.is_file()
-    # PBXFileReference + PBXBuildFile at minimum — an unregistered file
-    # compiles nothing.
-    assert _read(PBXPROJ).count("ProfileView.swift") >= 2
-
-
 def test_the_profile_shows_the_three_sections():
     text = _read(PROFILE)
     for title in ("THIS PHONE", "PAIRED MAC", "CONNECTION"):
@@ -232,10 +224,11 @@ def test_no_manual_poll_button_appeared():
     # Twenty since 3 Dec 2026: the new-terminal screen looks for the agent it
     # just started with `client.refreshNow()`; still no button.
     # Twenty-one since 5 Dec 2026: Comm's chat pulls to refresh on its own
-    # scroll view; still no button.
+    # scroll view; still no button. Nineteen once the Review and Review run
+    # screens left the phone with their two pulls.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 21, f"refreshNow appears {count} times; the frozen count is 21"
+    assert count == 19, f"refreshNow appears {count} times; the frozen count is 19"

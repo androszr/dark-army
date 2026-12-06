@@ -106,9 +106,13 @@ def test_cursor_modifier_still_exists():
 def test_covered_board_turns_cursor_affordances_off():
     # History covers the board the same way a detail does, so the affordance
     # follows `boardCovered`, not only an open detail.
+    # The dashboard covers board, detail and rail at once, so their hands go
+    # dark under it — and before its overlay, which keeps its own.
     text = (PANEL / "PanelView.swift").read_text()
-    assert ".cursorAffordances(!boardCovered)" in text
+    assert ".cursorAffordances(!boardCovered && !dashboardOpen)" in text
     assert "case .detail, .history: return true" in text
+    covered = text.index(".cursorAffordances(!dashboardOpen)")
+    assert covered < text.index("dashboard(inbox: inbox)", covered)
 
 
 def _method_body(src, signature):
