@@ -52,6 +52,16 @@ both writers idempotent through `didSet`. The occluded edge closes the gate afte
 `OcclusionGrace.seconds` (4 s), cancelled by any seen edge, the fire
 recomputing the union; hide, close and quit stay immediate. Appearance stays `.darkAqua`.
 
+**The Dock icon carries the Needs you number** (`DockBadge.swift`, the only
+writer of `NSApp.dockTile.badgeLabel`): the strip's own figure,
+`_activity_counts()["attention"]`, never `snapshot` and never the brand
+bar's inbox length (which also lists ended work and hand-checks, and freezes
+while `hide()` has stopped the SSE client). The menu bar sends it over stdin
+as `badge` from `on_activity_change`'s `callAfter` hop
+(`PanelProcess.set_badge`: `alive()` + `_enqueue`, never `_send`, so a dead
+panel is skipped, not respawned) and as `dock_badge` on every context push,
+so it stays current with the window closed; blank at zero, `99+` above 99.
+
 ## A frame per screen
 
 `Placement.swift` holds **a frame per screen** and the board's tick/fold sets:
@@ -409,7 +419,9 @@ the footer's `dispatchError`, once. Pinned by
 `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
 the board's place, the rail kept — project tabs on top, one tab per session
 under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
-with the phone's `TerminalsView`, `test_terminal_tabs.py`), the chosen
+with the phone's `TerminalsView`, `test_terminal_tabs.py`) beside a mark in
+the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, the bucket's
+own, on Mission Control's tabs too) — the chosen
 session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`

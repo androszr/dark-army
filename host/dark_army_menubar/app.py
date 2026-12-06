@@ -799,6 +799,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 dict(prefs.get("board_isolation_by_root") or {})
                 if isinstance(prefs.get("board_isolation_by_root"), dict)
                 else {}),
+            # And the quiet projects: no chime, banner or phone buzz. Held
+            # raw; the daemon's setter keeps only real `True` entries.
+            "alerts_quiet_by_root": (
+                dict(prefs.get("alerts_quiet_by_root") or {})
+                if isinstance(prefs.get("alerts_quiet_by_root"), dict)
+                else {}),
             # And where each project deploys to (`docs/deploy.md`). Held
             # raw; the daemon's setter cleans every entry.
             "deploy_remote_by_root": (
@@ -998,6 +1004,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # daemon's own setter, so a switch survives a restart.
         self._daemon.set_board_isolation_overrides(
             self._settings.get("board_isolation_by_root", {}))
+        # And the quiet projects, so a quiet switch survives a restart.
+        self._daemon.set_alerts_quiet_roots(
+            self._settings.get("alerts_quiet_by_root", {}))
         # And where each project deploys to, through the daemon's cleaning
         # setter so a hand-edited remote that could reach git as an option
         # is dropped here.
@@ -1082,6 +1091,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             getattr(self, "_working_count", 0), getattr(self, "_idle_count", 0),
             getattr(self, "_attention_count", 0),
             getattr(self, "_subagent_count", 0))
+        previous_attention = getattr(self, "_attention_count", 0)
         self._working_count = working_count
         self._idle_count = idle_count
         self._attention_count = attention_count
@@ -1091,6 +1101,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # rather than waiting out the resting tick. No timer is touched here.
         if changed:
             callAfter(self._strip_wake)
+        # The same figure rides to the panel's Dock icon, on the same hop:
+        # `_badge_wake` only queues a line, never blocks and never spawns.
+        if attention_count != previous_attention:
+            callAfter(self._badge_wake)
 
     def on_board_change(self, board: dict) -> None:
         """The Kanban board changed. One scalar write, off the main thread.
@@ -1625,6 +1639,19 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             timer.stop()
         timer.interval = interval
         timer.start()
+
+    def _badge_wake(self) -> None:
+        """Put the strip's Needs you count on the panel's Dock icon. Main
+        thread, reached from `on_activity_change` through `callAfter`.
+        `PanelProcess.set_badge` skips a dead panel rather than spawning one
+        and only queues the line, so this never waits on the panel."""
+        panel = getattr(self, "_panel", None)
+        if panel is None:
+            return
+        try:
+            panel.set_badge(int(getattr(self, "_attention_count", 0) or 0))
+        except Exception:
+            logger.exception("Could not update the Dock badge")
 
     def _strip_wake(self) -> None:
         """Draw the new counts now and put the clock on the right cadence.
@@ -2671,6 +2698,38 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _set_alerts_quiet_root(self, value) -> None:
+        """One project's quiet switch, set from Settings ▸ Projects:
+        `{root, quiet}`.
+
+        `_set_board_isolation_root`'s shape — store, save, daemon setter.
+        Only *quiet* is stored (`{root: True}`); `quiet` false removes the
+        row. The settings picks send `quiet` as the string "true" / "false";
+        a real bool is accepted too. Nothing is republished: the quiet set
+        changes no bucket, card or count, only whether a chime, banner or
+        phone buzz is delivered. Touches no AppKit.
+        """
+        if not isinstance(value, dict):
+            logger.info("ignoring a quiet switch that is not a root/quiet pair")
+            return
+        root = str(value.get("root") or "").strip()
+        if not root:
+            logger.info("ignoring a quiet switch with no project")
+            return
+        flag = value.get("quiet")
+        if isinstance(flag, str):
+            flag = flag.strip().lower() == "true"
+        quiet = flag is True
+        current = dict(self._settings.get("alerts_quiet_by_root") or {})
+        if quiet:
+            current[root] = True
+        else:
+            current.pop(root, None)
+        self._settings["alerts_quiet_by_root"] = current
+        save_preferences(updates={"alerts_quiet_by_root": current})
+        if self._daemon:
+            self._daemon.set_alerts_quiet_root(root, quiet)
+
     def _set_board_isolation_root(self, value) -> None:
         """One project's card-isolation switch, set from the board's In
         progress heading: `{root, enabled}`.
@@ -3366,6 +3425,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
+        "set_alerts_quiet_root":      lambda app, v: app._set_alerts_quiet_root(v),
         "set_deploy_remote_root":     lambda app, v: app._set_deploy_remote_root(v),
         "set_agent_model":            lambda app, v: app._set_agent_model(v),
         "set_agent_effort":           lambda app, v: app._set_agent_effort(v),
@@ -3502,6 +3562,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         percent = grok.get("percent") if not grok.get("stale") else None
         resets = grok.get("resets_at")
         self._panel.set_context(
+            # The strip's Needs you count, for the Dock icon: a freshly
+            # spawned panel shows it at once, before the next change.
+            dock_badge=int(getattr(self, "_attention_count", 0) or 0),
             # The loopback door's desk token, memory only: this pipe is the one
             # road it takes out of the process — never a file, the
             # environment, an argv, a snapshot or a log line. A cross-thread

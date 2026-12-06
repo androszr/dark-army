@@ -144,6 +144,11 @@ extension DaemonClient {
         /// from an older menu bar: empty, and every project reads "the
         /// branch's own upstream, not said".
         var deployRemotes: [String: DeployRemoteSetting] = [:]
+        /// The quiet projects (`alerts_quiet_by_root`), keyed by root: their
+        /// agents chime nothing, post no banner and buzz no phone. Only the
+        /// roots stored `true`. Absent from an older menu bar: empty, every
+        /// project on sound and banners.
+        var quietRoots: Set<String> = []
         /// What this launch did to hooks and the
         /// login item — `launch_report`'s vocabulary, one outcome each. An
         /// older menu bar omits the block and every field stays `pending`,
@@ -196,6 +201,11 @@ extension DaemonClient {
             }
             if let table = raw["deploy_remote_by_root"] as? [String: Any] {
                 deployRemotes = DeployRemoteSetting.table(table)
+            }
+            if let table = raw["alerts_quiet_by_root"] as? [String: Any] {
+                quietRoots = Set(table.compactMap { root, value in
+                    (value as? Bool) == true && !root.isEmpty ? root : nil
+                })
             }
             if AgentModels.carried(raw) {
                 agentModels = AgentModels(raw)
