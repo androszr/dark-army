@@ -117,24 +117,20 @@ def test_strip_nothing_active_shows_resting_idle():
 # macOS never tells a status item that its neighbours are crowding it, so the
 # strip measures itself and steps down. What each rung gives up is the point.
 
-def test_the_ladder_gives_up_the_todo_count_last():
-    """The board's to-do count is why the strip was narrowed: a face each had
-    been crowding it off, so it must survive every concession except the floor.
-    The red attention count is not a ladder flag at all and cannot be dropped.
+def test_the_ladder_gives_up_the_footnote_then_the_ring():
+    """The red attention count is not a ladder flag at all and cannot be
+    dropped; the footnote goes first, then the usage ring, and the floor is
+    faces and counts.
 
-    Pinned by *rung order*, by name. The positions used to be pinned too, and a
-    dummy column was kept alive for years so those numbers would not move. Names
-    are the pin now: a reordered or renamed field fails `_fields` below, and a
-    reordered rung fails the concession sequence."""
+    Pinned by *rung order*, by name: a reordered or renamed field fails
+    `_fields` below, and a reordered rung fails the concession sequence."""
     from dark_army_menubar.app import STRIP_LADDER, StripRung
-    assert StripRung._fields == ("suffix", "usage", "todo")
-    assert len(STRIP_LADDER) == 4
-    assert [rung.todo for rung in STRIP_LADDER] == [True, True, True, False]
+    assert StripRung._fields == ("suffix", "usage")
+    assert len(STRIP_LADDER) == 3
     # The first step down takes *exactly* the subagent suffix and nothing else.
     assert STRIP_LADDER[0].suffix is True and STRIP_LADDER[1].suffix is False
     assert STRIP_LADDER[0]._replace(suffix=False) == STRIP_LADDER[1]
-    # The usage stack goes whole, after the footnote and before the to-do card.
-    assert [rung.usage for rung in STRIP_LADDER] == [True, True, False, False]
+    assert [rung.usage for rung in STRIP_LADDER] == [True, True, False]
 
 
 def _bare_app():
@@ -142,89 +138,15 @@ def _bare_app():
     return object.__new__(BobCompanionApp)
 
 
-def test_on_board_change_reads_backlog():
+def test_the_strip_no_longer_listens_to_the_board():
+    """The board's to-do count left the strip: the panel's board shows it,
+    and on the bar it was a number nobody could read without the tooltip.
+    The daemon's observer call is optional, so no handler is the contract."""
     from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, {"counts": {"backlog": 3}})
-    assert app._todo_count == 3
-
-
-def test_on_board_change_falls_back_to_ready():
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, {"counts": {"ready": 4}})
-    assert app._todo_count == 4
-
-
-def test_on_board_change_counts_open_projects_only():
-    """The to-do figure is the open projects' Prep + Backlog; an empty
-    `open_counts` (no window open, or an older daemon) counts the store."""
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, {
-        "counts": {"prep": 120, "backlog": 9},
-        "open_counts": {"prep": 4, "backlog": 2}})
-    assert app._todo_count == 6
-    BobCompanionApp.on_board_change(app, {
-        "counts": {"prep": 120, "backlog": 9}, "open_counts": {}})
-    assert app._todo_count == 129
-
-
-def test_on_board_change_prefers_backlog_over_ready():
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, {"counts": {"backlog": 2, "ready": 9}})
-    assert app._todo_count == 2
-
-
-def test_on_board_change_zero_backlog_is_not_missing():
-    """`or 0` would treat a real zero as missing and fall through to ready."""
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, {"counts": {"backlog": 0, "ready": 9}})
-    assert app._todo_count == 0
-
-
-def test_on_board_change_sums_backlog_and_prep():
-    """A card waiting to be refined is still on the user's plate, so the bar's
-    to-do figure is Prep + Backlog."""
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, {"counts": {"backlog": 3, "prep": 2}})
-    assert app._todo_count == 5
-
-
-def test_on_board_change_tolerates_a_daemon_with_no_prep():
-    """A daemon one generation behind sends no `prep` key at all; the sum
-    degrades to the backlog figure rather than blanking."""
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, {"counts": {"backlog": 3}})
-    assert app._todo_count == 3
-
-
-def test_on_board_change_junk_prep_does_not_zero_backlog():
-    """Each term is parsed on its own — one junk value must not zero the
-    other."""
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(
-        app, {"counts": {"backlog": 3, "prep": "nope"}})
-    assert app._todo_count == 3
-
-
-@pytest.mark.parametrize("payload", [
-    {},
-    {"counts": None},
-    {"counts": {"backlog": None}},
-    {"counts": {"backlog": "nope"}},
-    None,
-])
-def test_on_board_change_junk_is_zero(payload):
-    from dark_army_menubar.app import BobCompanionApp
-    app = _bare_app()
-    BobCompanionApp.on_board_change(app, payload)
-    assert app._todo_count == 0
+    from dark_army_daemon.daemon import DaemonObserver
+    # Only the protocol's own empty default is left.
+    assert BobCompanionApp.on_board_change is DaemonObserver.on_board_change
+    assert not hasattr(_bare_app(), "_todo_count")
 
 
 def test_the_attention_count_survives_every_rung():
@@ -268,12 +190,12 @@ def test_every_rung_only_ever_takes_away():
         assert kept == sorted(kept, reverse=True), (field, kept)
     assert STRIP_LADDER[0] == (True,) * len(STRIP_LADDER[0])
     assert STRIP_LADDER[-1].usage is False, (
-        "the last rung must give up the usage stack")
+        "the last rung must give up the usage ring")
 
 
-# --- the usage stack is given up whole -----------------------------------------
-# Its rows share one track width, so dropping a provider buys height and no
-# width; the ladder gives the whole stack up in one rung.
+# --- the usage ring is given up whole -------------------------------------------
+# Its lanes share one circle, so dropping a provider buys no width; the ladder
+# gives the whole ring up in one rung.
 
 
 def _three_limits(instance):
@@ -290,11 +212,10 @@ def _strip_instance():
 
     instance = object.__new__(A.BobCompanionApp)
     for attr, value in (("_usage_cache", {}), ("_frame_cache", {}),
-                        ("_todo_cache", {}), ("_fonts", None),
+                        ("_fonts", None),
                         ("_strip_sig", None), ("_strip_width", None),
                         ("_anim_i", 0), ("_limits", None),
-                        ("_grok_limits", {}), ("_codex_limits", {}),
-                        ("_todo_count", 0)):
+                        ("_grok_limits", {}), ("_codex_limits", {})):
         setattr(instance, attr, value)
     button = MagicMock()
     button.image.return_value = None
@@ -329,7 +250,7 @@ def test_animate_icon_passes_the_rungs_usage_flag():
     app._render_strip = MagicMock(side_effect=[over, over, under])
 
     BobCompanionApp._animate_icon(app, None)     # counts changed -> searches
-    assert app._strip_level == 2
+    assert app._strip_level == 2 == len(STRIP_LADDER) - 1
     app._render_strip.reset_mock()
     app._render_strip.side_effect = None
     app._render_strip.return_value = under
@@ -338,23 +259,22 @@ def test_animate_icon_passes_the_rungs_usage_flag():
     settled = STRIP_LADDER[app._strip_level]
     kwargs = app._render_strip.call_args.kwargs
     assert kwargs["show_usage"] is settled.usage is False
-    assert kwargs["show_todo"] is settled.todo is True
+    assert "show_todo" not in kwargs
 
 
 def test_the_full_reading_fits_with_room_to_spare():
-    """The success criterion. Two faces with counts and a footnote, 132 cards to
-    do and three providers: ~303pt as three usage clusters and a card-stack
-    mark, about 190 as one stack and a number printed on a card. Measured on a
-    real attributed string, not assumed."""
+    """The success criterion. Two faces with counts and a footnote and three
+    providers: about 190pt with a to-do card and a two-row stack, under 120
+    as faces, counts and one ring. Measured on a real attributed string, not
+    assumed."""
     instance, _button = _strip_instance()
     _three_limits(instance)
-    instance._todo_count = 132
     width = instance._render_strip([("work", "2", "+1"), ("attn", "1", "")],
                                    measure=True)
-    assert width <= 205.0, width
+    assert width <= 120.0, width
 
 
-def test_shedding_the_usage_stack_narrows_the_strip():
+def test_shedding_the_usage_ring_narrows_the_strip():
     """The usage rung has to reach the rendered run, not just the flag."""
     def width(show_usage):
         instance, button = _strip_instance()
@@ -363,17 +283,16 @@ def test_shedding_the_usage_stack_narrows_the_strip():
                                measure=True)
         return button.setAttributedTitle_.call_args[0][0].size().width
 
-    assert width(True) > width(False) + 30.0
+    assert width(True) > width(False) + 25.0
 
 
 def test_the_strip_speaks_its_readings():
-    """The stack has no digits, so the words are where the percentages are
+    """The ring has no digits, so the words are where the percentages are
     read — on the tooltip and on the accessibility label, which replaces the
     title for VoiceOver and so carries the counts too. Set once per change:
     a tooltip written every tick dirties the button five times a second."""
     instance, button = _strip_instance()
     _three_limits(instance)
-    instance._todo_count = 132
     groups = [("work", "2", "+1"), ("attn", "1", "")]
     instance._render_strip(groups, measure=True)
     assert button.setToolTip_.call_count == 1
@@ -381,7 +300,7 @@ def test_the_strip_speaks_its_readings():
     for call in (button.setToolTip_.call_args, button.setAccessibilityLabel_.call_args):
         words = call[0][0]
         assert "Claude 9% · Grok 47% · Codex 29%" in words, words
-        assert "132 cards to do" in words, words
+        assert "to do" not in words, words
         assert "2 working" in words and "1 needs you" in words, words
 
     instance._render_strip(groups, measure=True)          # same inputs
@@ -398,43 +317,34 @@ def test_the_strip_speaks_its_readings():
 
 
 def test_the_strip_words_drop_what_the_strip_drops():
-    """To-do 0 draws no card and says nothing about cards; offline draws no
-    stack and no card and says only that it is offline."""
+    """Offline draws no ring and says only that it is offline."""
     instance, button = _strip_instance()
     _three_limits(instance)
-    instance._todo_count = 0
-    instance._render_strip([("work", "2", "")], measure=True)
-    assert "to do" not in button.setToolTip_.call_args[0][0]
-
-    instance, button = _strip_instance()
-    _three_limits(instance)
-    instance._todo_count = 5
-    stacks, cards = [], []
-    instance._usage_stack_image = lambda rows, dark: stacks.append(rows)
-    instance._todo_image = lambda count, dark: cards.append(count)
+    rings = []
+    instance._usage_ring_image = lambda rows, dark: rings.append(rows)
     instance._render_strip([("off", "", "")], measure=True)
-    assert stacks == [] and cards == []
+    assert rings == []
     assert button.setToolTip_.call_args[0][0] == "Dark Army is offline"
 
 
 def test_a_collapsed_strip_still_speaks_every_usage_reading():
-    """The ladder's usage rung drops the stack from the strip, not from the
+    """The ladder's usage rung drops the ring from the strip, not from the
     words: they are the only place the percentages are read, and a tooltip
     is not width-bound."""
     instance, button = _strip_instance()
     _three_limits(instance)
-    stacks = []
-    instance._usage_stack_image = lambda rows, dark: stacks.append(rows)
+    rings = []
+    instance._usage_ring_image = lambda rows, dark: rings.append(rows)
     instance._render_strip([("work", "2", "")], show_usage=False, measure=True)
-    assert stacks == []
+    assert rings == []
     words = button.setAccessibilityLabel_.call_args[0][0]
     assert "Claude" in words and "Grok" in words and "Codex" in words
     assert words == button.setToolTip_.call_args[0][0]
 
 
-def test_the_stack_rows_follow_the_labels_in_a_fixed_order():
-    """Claude, Grok, Codex top to bottom; a stale Grok between two fresh rows
-    is a None row; a Codex with no reading draws no row."""
+def test_the_ring_lanes_follow_the_labels_in_a_fixed_order():
+    """Claude, Grok, Codex outside in; a stale Grok is a None lane; a Codex
+    with no reading draws no lane."""
     from dark_army_menubar import app as A
 
     instance, _button = _strip_instance()
@@ -442,87 +352,62 @@ def test_the_stack_rows_follow_the_labels_in_a_fixed_order():
     instance._grok_limits = {"percent": 47.0, "stale": True}
     instance._codex_limits = {}
     seen = []
-    real = instance._usage_stack_image
+    real = instance._usage_ring_image
 
     def spy(rows, dark):
         seen.append(rows)
         return real(rows, dark)
 
-    instance._usage_stack_image = spy
+    instance._usage_ring_image = spy
     instance._render_strip([("work", "2", "")], measure=True)
     assert seen == [(("claude", 9.0), ("grok", None))]
-    assert A.GAP_USAGE == 14.0 and A.GAP_TODO == 12.0
+    assert A.GAP_USAGE == 14.0 and not hasattr(A, "GAP_TODO")
 
 
 def test_the_floor_is_faces_counts_and_nothing_else():
     """The last rung did not silently gain a column."""
     from dark_army_menubar.app import STRIP_LADDER
 
-    assert STRIP_LADDER[-1].usage is False
-    assert STRIP_LADDER[-1].todo is False
+    assert STRIP_LADDER[-1] == (False, False)
 
 
 def test_strip_frame_keys_exist():
-    from dark_army_menubar.app import ICON_STRIP_FRAMES, ICON_IDLE_FRAMES
-    for key in ("work", "attn"):
-        assert ICON_STRIP_FRAMES[key], key
-        assert all(isinstance(f, str) for f in ICON_STRIP_FRAMES[key])
-    # idle has per-appearance (light/dark) variants of equal length
-    assert ICON_IDLE_FRAMES["light"] and ICON_IDLE_FRAMES["dark"]
-    assert len(ICON_IDLE_FRAMES["light"]) == len(ICON_IDLE_FRAMES["dark"])
+    from dark_army_menubar.app import ICON_STRIP_FRAMES
+    from dark_army_menubar import strip_art
+    assert ICON_STRIP_FRAMES["work"] == list(range(strip_art.WORK_FRAMES))
+    assert ICON_STRIP_FRAMES["attn"] == ICON_STRIP_FRAMES["idle"] == [0]
 
 
-def test_frames_for_idle_picks_variant_by_appearance():
-    """The sleeping face holds one frame, and *which* one still depends on the
-    bar's appearance — a hold that collapsed the two variants would put a black
-    Zzz on a black menu bar."""
+def test_every_face_names_the_bars_appearance():
+    """The figure is drawn in the bar's own ink and attachments are never
+    tinted, so every frame name — working, waiting, idle, offline — carries
+    the appearance, and the two bars never share a picture."""
     import dark_army_menubar.app as appmod
-    assert appmod.BobCompanionApp._frames_for("idle", dark=True) == [
-        appmod.ICON_IDLE_FRAMES["dark"][-1]
-    ]
-    assert appmod.BobCompanionApp._frames_for("idle", dark=False) == [
-        appmod.ICON_IDLE_FRAMES["light"][-1]
-    ]
-    assert (appmod.BobCompanionApp._frames_for("idle", dark=True)
-            != appmod.BobCompanionApp._frames_for("idle", dark=False))
-    # non-idle categories ignore appearance, and working still animates whole
-    assert appmod.BobCompanionApp._frames_for("work", dark=True) == appmod.ICON_STRIP_FRAMES["work"]
-    assert len(appmod.BobCompanionApp._frames_for("work", dark=True)) == 8
+    for key in ("work", "attn", "idle", "off", "cast:cipher:attn"):
+        dark = appmod.BobCompanionApp._frames_for(key, dark=True)
+        light = appmod.BobCompanionApp._frames_for(key, dark=False)
+        assert all(name.endswith("-dark") for name in dark), dark
+        assert all(name.endswith("-light") for name in light), light
+        assert len(dark) == len(light)
+    work = appmod.BobCompanionApp._frames_for("work", dark=True)
+    assert len(work) == len(set(work)) == 24
 
 
-def test_the_waiting_face_holds_the_frame_that_carries_its_red():
-    """`attn` freezes on slot 0 because that is where the red alert is drawn.
-    Later slots of the cycle carry none, so holding the last frame would leave
-    "needs you" carried by the count alone."""
+def test_the_quiet_faces_hold_one_frame():
+    """Only work moves: waiting and idle are states, one pose each."""
     import dark_army_menubar.app as appmod
-    assert appmod.BobCompanionApp._frames_for("attn") == [appmod.ICON_STRIP_FRAMES["attn"][0]]
-
-    Image = pytest.importorskip("PIL.Image", reason="Pillow not installed")
-    from pathlib import Path
-    icons = Path(appmod.__file__).parent / "icons"
-
-    def red_pixels(name):
-        with Image.open(icons / name) as im:
-            data = list(im.convert("RGBA").getdata())
-        return sum(1 for px in data
-                   if px[3] > 128 and px[0] > 150 and px[0] - px[1] > 60 and px[0] - px[2] > 60)
-
-    assert red_pixels("dark-army-attn-0.png") > 0
-    assert red_pixels("dark-army-attn-2.png") == 0
+    assert appmod.BobCompanionApp._frames_for("attn") == ["cipher-attn-light"]
+    assert appmod.BobCompanionApp._frames_for("idle", dark=True) == ["cipher-idle-dark"]
 
 
-def test_the_cast_faces_freeze_with_the_aggregate_ones():
-    """One table freezes both paths: a named agent's own face holds the same
-    slot its aggregate glyph does."""
+def test_a_named_agent_wears_its_categorys_pose():
+    """The vector figure is the cast's one character, so a named agent's key
+    draws its category's pose — never a blank, never a stale PNG."""
     import dark_army_menubar.app as appmod
-    with patch.object(appmod, "_icon_exists", lambda name: True):
-        assert appmod.BobCompanionApp._frames_for("cast:cipher:attn") == [
-            "cast-cipher-attn-light-0"
-        ]
-        assert appmod.BobCompanionApp._frames_for("cast:cipher:idle", dark=True) == [
-            "cast-cipher-idle-dark-3"
-        ]
-        assert len(appmod.BobCompanionApp._frames_for("cast:cipher:work")) == 8
+    frames = appmod.BobCompanionApp._frames_for
+    assert frames("cast:cipher:attn") == frames("attn")
+    assert frames("cast:somebody:work", dark=True) == frames("work", dark=True)
+    assert frames("cast:cipher:idle") == frames("idle")
 
 
 def test_a_quiet_strip_stops_repainting_altogether():
@@ -558,29 +443,6 @@ def test_a_quiet_strip_stops_repainting_altogether():
         assert button.setAttributedTitle_.call_count == 1, groups
 
 
-def test_the_held_frames_are_on_disk():
-    """`_frame_image` resolves by name at render time and a missing file fails
-    silently as a blank menu bar, so the frames the hold names have to exist."""
-    import dark_army_menubar.app as appmod
-    from pathlib import Path
-    icons = Path(appmod.__file__).parent / "icons"
-
-    for path in icons.glob("cast-*-idle-light-0.png"):
-        assert (icons / path.name.replace("-0.png", "-3.png")).is_file(), path.name
-    for path in icons.glob("cast-*-idle-dark-0.png"):
-        assert (icons / path.name.replace("-0.png", "-3.png")).is_file(), path.name
-    # The waiting hold is slot 0 in *both* appearances, and `_frames_for` picks
-    # the dark one whenever the bar is dark, so each has to name the other's
-    # sibling. Globbing a name and asserting that name exists proves nothing.
-    for path in icons.glob("cast-*-attn-light-0.png"):
-        assert (icons / path.name.replace("-light-0.png", "-dark-0.png")).is_file(), path.name
-    for path in icons.glob("cast-*-attn-dark-0.png"):
-        assert (icons / path.name.replace("-dark-0.png", "-light-0.png")).is_file(), path.name
-
-    for name in ("dark-army-idle-light-3.png", "dark-army-idle-dark-3.png", "dark-army-attn-0.png"):
-        assert (icons / name).is_file(), name
-
-
 # --- Menu-bar strip: one rendering path only ---------------------------------
 
 def test_offline_glyph_has_frames_like_any_other_category():
@@ -589,31 +451,17 @@ def test_offline_glyph_has_frames_like_any_other_category():
     carries both at once, so the stale strip stayed visible under the offline
     icon (two frogs, no counts)."""
     import dark_army_menubar.app as appmod
-    assert appmod.BobCompanionApp._frames_for("off") == [appmod.ICON_DISCONNECTED["light"]]
+    assert appmod.BobCompanionApp._frames_for("off") == ["cipher-off-light"]
 
 
 def test_offline_glyph_picks_variant_by_appearance():
-    """The glyph is pure black ink. Under rumps' template mode AppKit tinted it
-    for a dark bar; strip frames are NSTextAttachments and are never tinted, so
-    without a white variant the offline state is invisible in dark mode — the one
-    state the user most needs to see."""
+    """Strip frames are NSTextAttachments and are never tinted, so without a
+    light variant the offline state is invisible in dark mode — the one state
+    the user most needs to see."""
     import dark_army_menubar.app as appmod
     light = appmod.BobCompanionApp._frames_for("off", dark=False)
     dark = appmod.BobCompanionApp._frames_for("off", dark=True)
-    assert light == [appmod.ICON_DISCONNECTED["light"]]
-    assert dark == [appmod.ICON_DISCONNECTED["dark"]]
     assert light != dark, "offline glyph must not reuse one ink colour for both bars"
-
-
-def test_offline_glyph_assets_exist():
-    """Both variants must be on disk — _frame_image resolves them by name at
-    render time, so a missing file fails silently as a blank menu bar."""
-    from pathlib import Path
-    import dark_army_menubar.app as appmod
-
-    icons = Path(appmod.__file__).parent / "icons"
-    for variant, name in appmod.ICON_DISCONNECTED.items():
-        assert (icons / f"{name}.png").is_file(), f"missing {variant} offline glyph: {name}.png"
 
 
 def test_no_button_image_assignments_remain():
@@ -759,7 +607,6 @@ def _usage_app():
     from dark_army_menubar.app import BobCompanionApp
     app = BobCompanionApp.__new__(BobCompanionApp)
     app._usage_cache = {}
-    app._todo_cache = {}
     app._fonts = None
     return app
 
@@ -778,118 +625,109 @@ def _pixel(img, x_pt: float, y_from_top_pt: float):
             color.alphaComponent())
 
 
-def _fill_start_x():
-    """A point a little inside the start of a row's meter."""
-    from dark_army_menubar.app import USAGE_STACK_MARK_PT, USAGE_STACK_MARK_GAP
-    return USAGE_STACK_MARK_PT + USAGE_STACK_MARK_GAP + 2.0
+def _on_lane(brand: str, degrees: float):
+    """A point on a provider's lane, `degrees` clockwise from twelve o'clock,
+    as (x, y from top) in points."""
+    import math
+    from dark_army_menubar import strip_art
+    c = strip_art.RING_PT / 2.0
+    r = strip_art.RING_RADII[brand]
+    a = math.radians(degrees)
+    return c + r * math.sin(a), c - r * math.cos(a)
 
 
-def _usage_bar_color(percent, dark: bool = False):
-    """The colour of a one-row stack's fill at `percent`, sampled from the
-    drawing.
-
-    Rendered rather than asserted on a constant: the thresholds matter only if
-    they reach the pixels, and the colour is chosen inside the draw."""
-    img, _ = _usage_app()._usage_stack_image((("claude", percent),), dark)
-    r, g, b, _a = _pixel(img, _fill_start_x(), img.size().height / 2.0)
+def _usage_arc_color(percent, dark: bool = False):
+    """The colour of a one-lane ring's arc 45 degrees in, sampled from the
+    drawing. Rendered rather than asserted on a constant: the thresholds
+    matter only if they reach the pixels."""
+    img, _ = _usage_app()._usage_ring_image((("claude", percent),), dark)
+    r, g, b, _a = _pixel(img, *_on_lane("claude", 45.0))
     return r, g, b
 
 
 def test_a_healthy_budget_is_monochrome():
-    """The old chip was green from 0% to 74%. Colour that is present whenever
-    nothing is wrong has nothing left to say when something is — and the strip's
-    genuinely urgent number, the attention count, had none at all."""
+    """Colour that is present whenever nothing is wrong has nothing left to say
+    when something is."""
     from dark_army_menubar import menu_format as mf
-    r, g, b = _usage_bar_color(mf.USAGE_WARN_PERCENT - 1)
+    r, g, b = _usage_arc_color(mf.USAGE_WARN_PERCENT - 1)
     assert abs(r - g) < 0.02 and abs(g - b) < 0.02, (r, g, b)
 
 
-def test_the_meter_turns_amber_at_the_warning_mark():
+def test_the_arc_turns_amber_at_the_warning_mark():
     from dark_army_menubar import menu_format as mf
-    r, g, b = _usage_bar_color(mf.USAGE_WARN_PERCENT)
+    r, g, b = _usage_arc_color(mf.USAGE_WARN_PERCENT)
     assert r > 0.8 and b < 0.3 and g > b, (r, g, b)
 
 
-def test_the_meter_turns_red_at_the_critical_mark():
+def test_the_arc_turns_red_at_the_critical_mark():
     from dark_army_menubar import menu_format as mf
-    r, g, b = _usage_bar_color(mf.USAGE_CRIT_PERCENT)
+    r, g, b = _usage_arc_color(mf.USAGE_CRIT_PERCENT)
     assert r > 0.8 and g < 0.4 and r > g, (r, g, b)
 
 
-def test_a_full_window_fills_the_track_in_red():
-    """100%: the fill reaches the end of the track, and it is red there."""
-    from dark_army_menubar.app import (
-        USAGE_STACK_MARK_PT, USAGE_STACK_MARK_GAP, USAGE_STACK_TRACK_PT)
-    img, _ = _usage_app()._usage_stack_image((("claude", 100.0),), False)
-    end = USAGE_STACK_MARK_PT + USAGE_STACK_MARK_GAP + USAGE_STACK_TRACK_PT - 1.5
-    r, g, b, _a = _pixel(img, end, img.size().height / 2.0)
-    assert r > 0.8 and g < 0.4, (r, g, b)
+def test_a_full_window_closes_the_ring_in_red():
+    """100%: the arc comes all the way round to twelve o'clock, red there."""
+    img, _ = _usage_app()._usage_ring_image((("claude", 100.0),), False)
+    r, g, b, a = _pixel(img, *_on_lane("claude", 350.0))
+    assert a > 0.5 and r > 0.8 and g < 0.4, (r, g, b, a)
 
 
-def test_the_usage_stack_fits_the_menu_bar():
-    """22pt is all there is; a taller image is scaled down or clipped. Three 6pt
-    rows with the mockup's 2.5pt gaps came to 23pt — the row gap is 1pt."""
-    img, _ = _usage_app()._usage_stack_image(
+def test_the_arc_runs_clockwise_from_twelve():
+    """At 25% the arc covers twelve to three o'clock and nothing past it."""
+    img, _ = _usage_app()._usage_ring_image((("claude", 25.0),), False)
+    filled = _pixel(img, *_on_lane("claude", 45.0))
+    empty = _pixel(img, *_on_lane("claude", 200.0))
+    assert filled[3] > empty[3] + 0.2, (filled, empty)
+
+
+def test_the_usage_ring_fits_the_menu_bar():
+    """22pt is all there is, and the ring replaces a 36.5pt stack."""
+    from dark_army_menubar import strip_art
+    img, _ = _usage_app()._usage_ring_image(
         (("claude", 7.0), ("grok", 70.0), ("codex", 95.0)), False)
-    assert img.size().height <= 20.0
-    assert 36.0 <= img.size().width <= 38.0
+    assert img.size().height == img.size().width == strip_art.RING_PT <= 20.0
 
 
-def test_a_missing_provider_shrinks_the_stack():
-    """A provider with no reading takes its row away: the stack gets shorter,
-    never narrower — every row shares one track width."""
+def test_each_provider_keeps_its_own_lane():
+    """The lane is the legend: Grok is drawn in the middle lane whether or not
+    Claude has a reading, so a missing provider never shifts another."""
     app_ = _usage_app()
-    three, _ = app_._usage_stack_image(
-        (("claude", 7.0), ("grok", 70.0), ("codex", 95.0)), False)
-    two, _ = app_._usage_stack_image((("claude", 7.0), ("grok", 70.0)), False)
-    assert two.size().height < three.size().height
-    assert two.size().width == three.size().width
+    alone, _ = app_._usage_ring_image((("grok", 51.0),), False)
+    assert _pixel(alone, *_on_lane("grok", 45.0))[3] > 0.5
+    assert _pixel(alone, *_on_lane("claude", 45.0))[3] < 0.05
 
 
-def test_a_stale_row_draws_its_mark_and_an_empty_track():
-    """A reset window holds its row and promises nothing: the mark over an
-    empty track, as the bare dash did before. No fill, so no tier hue."""
+def test_a_stale_lane_is_a_dashed_track_with_no_tier_hue():
+    """A reset window holds its lane and promises nothing: no arc, so no
+    colour, but the lane is still drawn."""
     app_ = _usage_app()
-    stale, _ = app_._usage_stack_image((("grok", None),), False)
-    fresh, _ = app_._usage_stack_image((("grok", 51.0),), False)
-    assert stale.size().height == fresh.size().height
-    r, g, b, a = _pixel(stale, _fill_start_x(), stale.size().height / 2.0)
-    assert abs(r - g) < 0.02 and abs(g - b) < 0.02, (r, g, b)
-    fr, fg, fb, fa = _pixel(fresh, _fill_start_x(), fresh.size().height / 2.0)
-    assert 0 < a < fa, (a, fa)                    # the track, lighter than a fill
-    # The mark is still drawn.
-    blank, _ = app_._usage_stack_image((("grok", 0.0),), False)
+    stale, _ = app_._usage_ring_image((("grok", None),), False)
+    blank, _ = app_._usage_ring_image((), False)
     assert stale.TIFFRepresentation() != blank.TIFFRepresentation()
+    for degrees in range(0, 360, 15):
+        r, g, b, a = _pixel(stale, *_on_lane("grok", degrees))
+        if a > 0.05:
+            assert abs(r - g) < 0.05 and abs(g - b) < 0.05, (degrees, r, g, b)
 
 
-def test_the_three_marks_differ():
-    """Each row is led by its provider's mark, and at six points the three
-    marks still have to tell the rows apart."""
-    app_ = _usage_app()
-    tiffs = [app_._usage_stack_image(((brand, 51.0),), False)[0].TIFFRepresentation()
-             for brand in ("claude", "grok", "codex")]
-    assert tiffs[0] != tiffs[1] != tiffs[2] and tiffs[0] != tiffs[2]
-
-
-def test_the_stack_is_cached_per_rows_and_appearance():
+def test_the_ring_is_cached_per_lanes_and_appearance():
     app = _usage_app()
     rows = (("claude", 8.0), ("grok", 30.0))
-    first = app._usage_stack_image(rows, False)
-    assert app._usage_stack_image(rows, False) is first
-    assert app._usage_stack_image(rows, True) is not first                 # appearance
-    assert app._usage_stack_image((("claude", 9.0), ("grok", 30.0)),
-                                  False) is not first                      # a percent
-    assert app._usage_stack_image(tuple(reversed(rows)), False) is not first  # order
+    first = app._usage_ring_image(rows, False)
+    assert app._usage_ring_image(rows, False) is first
+    assert app._usage_ring_image(rows, True) is not first                 # appearance
+    assert app._usage_ring_image((("claude", 9.0), ("grok", 30.0)),
+                                 False) is not first                      # a percent
 
 
-def test_the_stack_cache_stays_bounded():
+def test_the_ring_cache_stays_bounded():
     """The key is three readings together, so a long-running app meets new
     keys forever; the cache must not grow with them."""
-    from dark_army_menubar.app import USAGE_STACK_CACHE_MAX
+    from dark_army_menubar.app import USAGE_RING_CACHE_MAX
     app = _usage_app()
     for pct in range(0, 101):
-        app._usage_stack_image((("claude", float(pct)), ("grok", 100.0 - pct)), False)
-        assert len(app._usage_cache) <= USAGE_STACK_CACHE_MAX
+        app._usage_ring_image((("claude", float(pct)), ("grok", 100.0 - pct)), False)
+        assert len(app._usage_cache) <= USAGE_RING_CACHE_MAX
 
 
 def test_crossing_a_tier_inside_one_rounded_percent_redraws():
@@ -897,64 +735,24 @@ def test_crossing_a_tier_inside_one_rounded_percent_redraws():
     89.6% and 90.2% both round to 90, but one is amber and one red. The
     cached image must follow the tier, not the rounded figure."""
     app = _usage_app()
-    below, _ = app._usage_stack_image((("claude", 74.6),), False)
-    above, _ = app._usage_stack_image((("claude", 75.2),), False)
+    below, _ = app._usage_ring_image((("claude", 74.6),), False)
+    above, _ = app._usage_ring_image((("claude", 75.2),), False)
     assert below is not above
-    r, g, b, _a = _pixel(above, _fill_start_x(), above.size().height / 2.0)
+    r, g, b, _a = _pixel(above, *_on_lane("claude", 45.0))
     assert r > 0.8 and b < 0.3 and g > b, (r, g, b)            # amber
 
-    app._usage_stack_image((("claude", 89.6),), False)
-    red, _ = app._usage_stack_image((("claude", 90.2),), False)
-    r, g, b, _a = _pixel(red, _fill_start_x(), red.size().height / 2.0)
+    app._usage_ring_image((("claude", 89.6),), False)
+    red, _ = app._usage_ring_image((("claude", 90.2),), False)
+    r, g, b, _a = _pixel(red, *_on_lane("claude", 45.0))
     assert r > 0.8 and g < 0.4 and r > g, (r, g, b)            # red
 
 
-def test_the_stack_baseline_centres_on_the_cap_height():
-    """_render_strip sets the attachment at -baseline, so the stack's centre
+def test_the_ring_baseline_centres_on_the_cap_height():
+    """_render_strip sets the attachment at -baseline, so the ring's centre
     lands on the counts' cap-height centre, as the faces do."""
-    img, baseline = _usage_app()._usage_stack_image(
+    img, baseline = _usage_app()._usage_ring_image(
         (("claude", 8.0), ("grok", 30.0), ("codex", 50.0)), False)
     assert 0 <= baseline < img.size().height
-
-
-def test_the_todo_card_is_narrower_than_the_old_stack():
-    img, baseline = _usage_app()._todo_image(132, False)
-    assert img.size().width <= 26.0, img.size().width
-    assert img.size().height <= 20.0
-    assert 0 <= baseline < img.size().height
-
-
-def test_the_todo_card_prints_the_number():
-    app_ = _usage_app()
-    one, _ = app_._todo_image(1, False)
-    many, _ = app_._todo_image(132, False)
-    many_dark, _ = app_._todo_image(132, True)
-    assert one.TIFFRepresentation() != many.TIFFRepresentation()
-    assert many.TIFFRepresentation() != many_dark.TIFFRepresentation()
-
-
-def test_the_todo_card_front_is_not_washed():
-    """The back card is filled even-odd with the front card cut out, so the
-    front card's interior stays clear where the two overlap — a 45% wash there
-    turns the number grey on a translucent bar. Sampled just under the front
-    card's right outline at mid-height, beside the digit and inside the back
-    card's rect."""
-    from dark_army_menubar.app import TODO_CARD_OFFSET, TODO_CARD_STROKE
-    img, _ = _usage_app()._todo_image(1, False)
-    inset = 0.6                                  # the back card's inset
-    card_w = img.size().width - TODO_CARD_OFFSET + inset
-    card_h = img.size().height - TODO_CARD_OFFSET + inset
-    x = card_w - TODO_CARD_STROKE - 1.0
-    y_from_top = (TODO_CARD_OFFSET - inset) + card_h / 2.0
-    assert x > TODO_CARD_OFFSET + inset          # inside the back card's rect
-    assert _pixel(img, x, y_from_top)[3] < 0.05
-    # And where the front card does not overlap the back one: filling the two
-    # cards together even-odd inks exactly this strip.
-    left = TODO_CARD_STROKE + 0.8
-    assert left < TODO_CARD_OFFSET + inset       # outside the back card's rect
-    assert _pixel(img, left, y_from_top)[3] < 0.05
-    # ...and the back card's crescent is inked where it peeks out.
-    assert _pixel(img, img.size().width - 1.5, 1.0)[3] > 0.2
 
 
 def test_grok_usage_text_is_bare_digits_like_claudes():
@@ -990,28 +788,28 @@ def test_codex_usage_text_uses_the_worst_live_window():
 def test_strip_words_spells_every_reading():
     from dark_army_menubar import menu_format as mf
     words = mf.strip_words(
-        [("work", "3", "+2"), ("cast:relay:attn", "1", "")], 132,
+        [("work", "3", "+2"), ("cast:relay:attn", "1", "")],
         [("claude", "7%"), ("grok", "70%"), ("codex", "95%")])
-    assert words == ("3 working (+2 helpers) · 1 needs you · 132 cards to do · "
+    assert words == ("3 working (+2 helpers) · 1 needs you · "
                      "Claude 7% · Grok 70% · Codex 95%")
-    assert mf.strip_words([("attn", "2", "")], 1, []) == "2 need you · 1 card to do"
+    assert mf.strip_words([("attn", "2", "")], []) == "2 need you"
     assert mf.strip_words(
-        [("work", "1", "")], 0,
+        [("work", "1", "")],
         [("claude", "7%"), ("grok", mf.USAGE_UNKNOWN)]) == (
         "1 working · Claude 7% · Grok: window reset, no reading")
 
 
 def test_strip_words_offline_says_only_offline():
     from dark_army_menubar import menu_format as mf
-    assert mf.strip_words([("off", "", "")], 132,
+    assert mf.strip_words([("off", "", "")],
                           [("claude", "7%")]) == "Dark Army is offline"
 
 
 def test_strip_words_idle():
     from dark_army_menubar import menu_format as mf
-    assert mf.strip_words([("idle", "", "")], 0, []) == "nothing working"
-    assert mf.strip_words([("idle", "", "")], 4, [("codex", "12%")]) == (
-        "nothing working · 4 cards to do · Codex 12%")
+    assert mf.strip_words([("idle", "", "")], []) == "nothing working"
+    assert mf.strip_words([("idle", "", "")], [("codex", "12%")]) == (
+        "nothing working · Codex 12%")
     assert [name for _brand, name in mf.PROVIDER_NAMES] == ["Claude", "Grok", "Codex"]
 
 
@@ -1309,7 +1107,7 @@ def test_an_undrawn_cast_member_falls_back_to_the_aggregate_glyph():
     if instance._strip_faces()["work"]:
         pytest.skip("nyx has been drawn and baked")
     assert _faces(working=1, faces=instance._strip_faces()) == [("work", "1", "")]
-    assert BobCompanionApp._frames_for("cast:nyx:work")[0] == "dark-army-work-0"
+    assert BobCompanionApp._frames_for("cast:nyx:work")[0] == BobCompanionApp._frames_for("work")[0]
 
 
 def test_strip_faces_empties_the_category_when_one_nickname_has_no_icon():
@@ -1341,7 +1139,7 @@ def test_a_newcomer_with_no_pixel_art_still_counts(nickname):
     if faces["work"]:
         pytest.skip(f"{nickname} has been drawn and baked")
     assert _faces(working=1, faces=faces) == [("work", "1", "")]
-    assert BobCompanionApp._frames_for(f"cast:{nickname.lower()}:work")[0] == "dark-army-work-0"
+    assert BobCompanionApp._frames_for(f"cast:{nickname.lower()}:work")[0] == BobCompanionApp._frames_for("work")[0]
 
 
 def test_newcomers_working_beside_a_drawn_face_still_add_up(monkeypatch):
@@ -1364,7 +1162,7 @@ def test_newcomers_working_beside_a_drawn_face_still_add_up(monkeypatch):
 
 def test_a_face_without_art_falls_back_rather_than_rendering_nothing():
     from dark_army_menubar.app import BobCompanionApp
-    assert BobCompanionApp._frames_for("cast:nobody:work")[0] == "dark-army-work-0"
+    assert BobCompanionApp._frames_for("cast:nobody:work")[0] == BobCompanionApp._frames_for("work")[0]
 
 
 def test_the_footnote_renders_without_a_count():
