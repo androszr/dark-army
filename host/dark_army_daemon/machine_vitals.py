@@ -30,12 +30,18 @@ outbound traffic this module makes, a few dozen bytes every
 A capability probe, not a platform test: any failure of one reading leaves
 that one field `None`; nothing here raises. `subprocess` and `psutil` are
 module globals so a test can stand in.
+
+**The last hour is kept in memory** (`VitalsHistory`): one sample per
+reading, at most `HISTORY_SECONDS` old and `HISTORY_MAX_SAMPLES` long, served
+on the loopback-only `GET /api/vitals-history` for the dashboard's charts.
+Nothing is persisted; a restart starts an empty hour.
 """
 
 from __future__ import annotations
 
 import re
 import subprocess
+import threading
 
 try:  # psutil is in requirements.txt; a missing wheel only blanks CPU/RAM.
     import psutil
@@ -189,3 +195,67 @@ def read(*, first: bool = False, run=None) -> dict:
     """Take all three readings. Executor only: spawns `ping` and may wait
     up to `PING_TIMEOUT_SECONDS`."""
     return compose(read_cpu(), read_ram(), read_ping(run), first=first)
+
+
+#: How far back the in-memory history reaches, in seconds.
+HISTORY_SECONDS = 3600.0
+
+#: The ring's length cap: an hour of readings at `VITALS_INTERVAL`, plus
+#: headroom for a refresh that lands a little early.
+HISTORY_MAX_SAMPLES = int(HISTORY_SECONDS / VITALS_INTERVAL) + 16
+
+
+def history_sample(reading: dict, power: dict | None, ts: float) -> dict:
+    """One history row from a `compose` reading and the `power` section:
+    `ts` (wall clock, whole seconds), the three vitals, `online`, and the
+    battery's `percent` / `source` (`power`'s own names: `ac`, `battery`)
+    when the Mac has one, else `None` / `""`."""
+    power = power if isinstance(power, dict) else {}
+    has_battery = bool(power.get("available")) and bool(power.get("present"))
+    percent = power.get("percent") if has_battery else None
+    return {
+        "ts": int(ts),
+        "cpu_pct": reading.get("cpu_pct"),
+        "ram_pct": reading.get("ram_pct"),
+        "ping_ms": reading.get("ping_ms"),
+        "online": bool(reading.get("online")),
+        "percent": percent if isinstance(percent, int) else None,
+        "source": str(power.get("source") or "") if has_battery else "",
+    }
+
+
+class VitalsHistory:
+    """The last hour of vitals, oldest first, in memory only.
+
+    Appended on the snapshot executor (`BobDaemon._vitals_refresh`) and
+    read on the loop, so both sides take the lock; a reader gets a copy.
+    Bounded twice: by count (`max_samples`) and by age (`seconds` behind
+    the newest sample), so a Mac that slept does not show yesterday's
+    hour."""
+
+    def __init__(self, seconds: float = HISTORY_SECONDS,
+                 max_samples: int = HISTORY_MAX_SAMPLES) -> None:
+        self._seconds = float(seconds)
+        self._max = int(max_samples)
+        self._rows: list[dict] = []
+        self._lock = threading.Lock()
+
+    def append(self, sample: dict) -> None:
+        with self._lock:
+            # A wall clock that stepped backwards would leave the ring out
+            # of order; start again from the new reading rather than draw
+            # time running backwards.
+            if self._rows and sample["ts"] < self._rows[-1]["ts"]:
+                self._rows = []
+            self._rows.append(dict(sample))
+            floor = sample["ts"] - self._seconds
+            keep = [r for r in self._rows if r["ts"] >= floor]
+            self._rows = keep[-self._max:]
+
+    def samples(self) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self._rows]
+
+    def snapshot(self) -> dict:
+        """`/api/vitals-history`'s body."""
+        return {"interval_s": int(VITALS_INTERVAL), "samples": self.samples()}

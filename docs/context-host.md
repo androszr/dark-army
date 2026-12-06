@@ -308,6 +308,14 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `available: false` are never cached, and `generated_at` is the
     computation's time.
 
+    **The dashboard's two loopback-only reads**: the `spend` section
+    (`spend_today.py`; `daily_report` priced at API rates, composed on the
+    executor beside `_vitals_refresh`, memoised 60 s, `{"available":
+    false}` before the store) and `GET /api/vitals-history`, the last hour
+    of `_vitals_refresh` readings in memory (`machine_vitals.VitalsHistory`,
+    never persisted). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; the route
+    is on no sealed door.
+
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
     the panel's `snapshot` line behind `Trace.verbose`
     (`BOB_COMPANION_LOG_LEVEL=DEBUG`, `BOB_PANEL_TRACE=1` via `launchctl

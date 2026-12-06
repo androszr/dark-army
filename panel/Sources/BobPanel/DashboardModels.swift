@@ -87,6 +87,130 @@ struct FleetFigures: Decodable, Equatable {
     }
 }
 
+/// The `spend` section (`spend_today.py`, loopback-only): today's spend
+/// priced from every recorded turn at API prices, and the last five local
+/// days, oldest first. `available` is stated by the daemon; absent decodes
+/// false and the spend tile falls back to `fleet_figures`.
+struct SpendSection: Decodable, Equatable {
+    struct Day: Decodable, Equatable {
+        var day = ""
+        var costUsd: Double = 0
+
+        enum CodingKeys: String, CodingKey {
+            case day
+            case costUsd = "cost_usd"
+        }
+
+        init(day: String = "", costUsd: Double = 0) {
+            self.day = day
+            self.costUsd = costUsd
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            day = c.value(.day, "")
+            costUsd = c.value(.costUsd, 0)
+        }
+    }
+
+    var available = false
+    /// Nil when today has turns but none could be priced.
+    var todayUsd: Double? = nil
+    var todayTurns = 0
+    var days: [Day] = []
+    var priced = ""
+
+    enum CodingKeys: String, CodingKey {
+        case available, days, priced
+        case todayUsd = "today_usd"
+        case todayTurns = "today_turns"
+    }
+
+    init() {}
+
+    init(available: Bool, todayUsd: Double?, todayTurns: Int, days: [Day]) {
+        self.available = available
+        self.todayUsd = todayUsd
+        self.todayTurns = todayTurns
+        self.days = days
+        self.priced = "api"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        todayUsd = c.maybe(.todayUsd)
+        todayTurns = c.value(.todayTurns, 0)
+        days = c.value(.days, [])
+        priced = c.value(.priced, "")
+    }
+}
+
+/// `GET /api/vitals-history` (`machine_vitals.VitalsHistory`): the last
+/// hour of readings, oldest first, one per `interval_s`. Loopback-only and
+/// held in the daemon's memory alone, so a restart starts an empty hour.
+struct VitalsHistory: Decodable, Equatable {
+    struct Sample: Decodable, Equatable {
+        var ts: Double = 0
+        var cpuPct: Int? = nil
+        var ramPct: Int? = nil
+        var pingMs: Int? = nil
+        var online = false
+        /// The battery, when the Mac has one.
+        var percent: Int? = nil
+        /// `ac` or `battery`; `""` on a desktop.
+        var source = ""
+
+        enum CodingKeys: String, CodingKey {
+            case ts, online, percent, source
+            case cpuPct = "cpu_pct"
+            case ramPct = "ram_pct"
+            case pingMs = "ping_ms"
+        }
+
+        init(ts: Double, cpuPct: Int? = nil, ramPct: Int? = nil, pingMs: Int? = nil,
+             online: Bool = true, percent: Int? = nil, source: String = "") {
+            self.ts = ts
+            self.cpuPct = cpuPct
+            self.ramPct = ramPct
+            self.pingMs = pingMs
+            self.online = online
+            self.percent = percent
+            self.source = source
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            ts = c.value(.ts, 0)
+            cpuPct = c.maybe(.cpuPct)
+            ramPct = c.maybe(.ramPct)
+            pingMs = c.maybe(.pingMs)
+            online = c.value(.online, false)
+            percent = c.maybe(.percent)
+            source = c.value(.source, "")
+        }
+    }
+
+    var intervalS: Double = 15
+    var samples: [Sample] = []
+
+    enum CodingKeys: String, CodingKey {
+        case samples
+        case intervalS = "interval_s"
+    }
+
+    init(intervalS: Double = 15, samples: [Sample] = []) {
+        self.intervalS = intervalS
+        self.samples = samples
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        intervalS = c.value(.intervalS, 15)
+        samples = c.value(.samples, [])
+    }
+}
+
 /// The dashboard's rules, Foundation-only so a test can table them. The
 /// view draws these and decides none of them.
 enum DashboardRules {
@@ -132,42 +256,124 @@ enum DashboardRules {
     struct Stage: Equatable {
         let column: String
         let name: String
+        /// Cards in the open projects (`open_counts`), else every card.
         let count: Int
-        /// Amber: work is stuck here waiting on a person, or nothing is
-        /// running while planned work waits.
+        /// Amber: work is stuck here waiting on a person, or nothing at all
+        /// is running while planned work waits.
         let warn: Bool
         let note: String
+        /// "+N in closed projects", or nil when nothing is hidden.
+        let closed: String?
     }
 
-    /// Prep → Backlog → In progress → Done, from the card columns. `ready`
-    /// is Backlog's older id (`Board.todoCount`'s rule).
-    static func stages(columns: [String]) -> [Stage] {
+    /// The board's counts by column from the cards themselves — the
+    /// fallback for a board that publishes no `counts`. `ready` is
+    /// Backlog's older id (`Board.todoCount`'s rule).
+    static func columnCounts(_ columns: [String]) -> [String: Int] {
         var counts: [String: Int] = [:]
         for column in columns {
             counts[column == "ready" ? "backlog" : column, default: 0] += 1
         }
-        let prep = counts["prep"] ?? 0
-        let backlog = counts["backlog"] ?? 0
-        let running = counts["in_progress"] ?? 0
-        let done = counts["done"] ?? 0
+        return counts
+    }
+
+    /// Prep → Backlog → In progress → Done. The figure is the open
+    /// projects' count (`open_counts`) when the daemon sends one that is
+    /// not empty — empty means no window is open, which counts everything —
+    /// else every card (`counts`). `working` is the fleet's working
+    /// sessions: with no card running they are work off the board, not an
+    /// idle pipeline.
+    static func stages(counts: [String: Int], openCounts: [String: Int]?,
+                       working: Int) -> [Stage] {
+        let shown = (openCounts?.isEmpty == false) ? openCounts! : counts
+        func value(_ table: [String: Int], _ column: String) -> Int {
+            if column == "backlog" { return table["backlog"] ?? table["ready"] ?? 0 }
+            return table[column] ?? 0
+        }
+        func closed(_ column: String) -> String? {
+            let hidden = value(counts, column) - value(shown, column)
+            return hidden > 0 ? "+\(hidden) in closed projects" : nil
+        }
+        let prep = value(shown, "prep")
+        let backlog = value(shown, "backlog")
+        let running = value(shown, "in_progress")
+        let done = value(shown, "done")
+        let inProgress: (warn: Bool, note: String)
+        if running > 0 {
+            inProgress = (false, "assistants on cards")
+        } else if working > 0 {
+            inProgress = (false, working == 1 ? "1 session working off the board"
+                                              : "\(working) sessions working off the board")
+        } else if backlog > 0 {
+            inProgress = (true, "idle while Backlog waits")
+        } else {
+            inProgress = (false, "nothing running")
+        }
         return [
             Stage(column: "prep", name: "Prep", count: prep, warn: false,
-                  note: "to refine into a plan"),
+                  note: "to refine into a plan", closed: closed("prep")),
             Stage(column: "backlog", name: "Backlog", count: backlog, warn: false,
-                  note: "planned, ready to START"),
+                  note: "planned, ready to START", closed: closed("backlog")),
             Stage(column: "in_progress", name: "In progress", count: running,
-                  warn: running == 0 && backlog > 0,
-                  note: running == 0 && backlog > 0 ? "idle while Backlog waits" : "assistants on cards"),
+                  warn: inProgress.warn, note: inProgress.note,
+                  closed: closed("in_progress")),
             Stage(column: "done", name: "Done", count: done, warn: done > 0,
-                  note: done > 0 ? "awaiting your review" : "nothing to review"),
+                  note: done > 0 ? "awaiting your review" : "nothing to review",
+                  closed: closed("done")),
         ]
     }
 
-    /// The spend tile's figure and line: `$31.83` and `$60/h now`; a dash
-    /// when unmeasured.
-    static func spend(_ figures: FleetFigures) -> (value: String, line: String) {
+    /// How a box's circled icon is inked: amber when the box warns, dim on
+    /// a neutral fill when it has nothing to show, phosphor otherwise.
+    enum IconTone: Equatable { case normal, warn, empty }
+
+    static func tone(warn: Bool, empty: Bool) -> IconTone {
+        warn ? .warn : empty ? .empty : .normal
+    }
+
+    /// Sessions working, from the live-fleet rows' categories — the rows the
+    /// dashboard lists, Mission Control already left out.
+    static func workingCount(_ categories: [Category]) -> Int {
+        categories.filter { $0 == .running }.count
+    }
+
+    /// The working tile's line: "1 helper · 2 idle", "3 helpers · 0 idle".
+    static func workingLine(helpers: Int, idle: Int) -> String {
+        (helpers == 1 ? "1 helper" : "\(helpers) helpers") + " · \(idle) idle"
+    }
+
+    /// The spend tile: its figure, its line and the five-day bars.
+    struct Spend: Equatable {
+        let value: String
+        let line: String
+        /// The last five local days, oldest first; empty draws no sparkline.
+        let bars: [Double]
+        /// Nothing measured: the tile is drawn as empty.
+        var empty: Bool { value == "—" }
+    }
+
+    /// Dollars as the tile shows them: whole from $100, cents below.
+    static func money(_ usd: Double) -> String {
+        usd >= 100 ? "$" + String(Int(usd.rounded())) : String(format: "$%.2f", usd)
+    }
+
+    /// A turn count as "820 turns" or "7.3k turns".
+    static func turns(_ n: Int) -> String {
+        n >= 1000 ? String(format: "%.1fk turns", Double(n) / 1000) : "\(n) turns"
+    }
+
+    /// Today's spend at API prices when the daemon has it (`spend`), with
+    /// the five-day sparkline; otherwise the live fleet's figures
+    /// (`fleet_figures`), whose line never says "not measured yet" under a
+    /// real figure.
+    static func spend(_ figures: FleetFigures, section: SpendSection = SpendSection()) -> Spend {
+        if section.available, let today = section.todayUsd {
+            return Spend(value: money(today),
+                         line: "API-priced · " + turns(section.todayTurns),
+                         bars: section.days.map(\.costUsd))
+        }
         let value = figures.costUsd.map { String(format: "$%.2f", $0) } ?? "—"
-        var line = "not measured yet"
+        var line = figures.costUsd == nil ? "not measured yet" : "live sessions only"
         if let rate = figures.costUsdHour {
             line = String(format: "$%.0f/h now", rate)
             if let k = figures.tokensK {
@@ -175,7 +381,7 @@ enum DashboardRules {
                                   : " · \(k)k tokens"
             }
         }
-        return (value, line)
+        return Spend(value: value, line: line, bars: [])
     }
 
     /// The live pulse's state: green and beating while the daemon answers
@@ -186,5 +392,182 @@ enum DashboardRules {
     static func pulse(connected: Bool, working: Int) -> Pulse {
         guard connected else { return .offline }
         return working > 0 ? .live : .quiet
+    }
+}
+
+/// The machine panel's rules ("machine · last hour"): four series out of
+/// `VitalsHistory`, their notes, the threshold split and the offline gaps.
+/// Foundation-only, tabled in `DashboardRulesTests`; `MachineChart` draws
+/// them and decides none.
+enum MachineChartRules {
+    /// CPU and memory above this are drawn amber, under a dashed line.
+    static let threshold: Double = 85
+    /// How far back the charts reach, in seconds.
+    static let window: Double = 3600
+
+    /// A point in chart space: `x` 0…1 across the hour, `y` the reading.
+    struct Point: Equatable {
+        let x: Double
+        let y: Double
+    }
+
+    /// One small chart.
+    struct Series: Equatable {
+        let label: String
+        /// The newest reading in words; "—" when unmeasured.
+        let now: String
+        /// The dim note on the right: "peak 92%", "low 81% · on power".
+        let note: String
+        /// The unbroken stretches of the line, oldest first.
+        let runs: [[Point]]
+        /// The y value at the top of the chart.
+        let top: Double
+        /// The dashed line, or nil for none.
+        let threshold: Double?
+        /// The offline stretches as x ranges, drawn as gaps.
+        let gaps: [ClosedRange<Double>]
+    }
+
+    /// Fewer than two samples: the panel says it is collecting instead.
+    static func collecting(_ history: VitalsHistory) -> Bool {
+        history.samples.count < 2
+    }
+
+    /// CPU, memory, the internet round trip and the battery, in that order.
+    static func series(_ history: VitalsHistory) -> [Series] {
+        let samples = history.samples
+        guard let last = samples.last?.ts else { return [] }
+        let start = last - window
+        let x = { (ts: Double) in max(0, min(1, (ts - start) / window)) }
+        // A missed reading longer than this breaks the line (the Mac slept).
+        let breakAfter = max(history.intervalS, 1) * 3
+        let cpu = samples.map { $0.cpuPct.map(Double.init) }
+        let ram = samples.map { $0.ramPct.map(Double.init) }
+        let net = samples.map { $0.online ? $0.pingMs.map(Double.init) : nil }
+        let bat = samples.map { $0.percent.map(Double.init) }
+        let ts = samples.map(\.ts)
+        let offlineCount = samples.filter { !$0.online }.count
+        let offlineMinutes = Int((Double(offlineCount) * history.intervalS / 60).rounded())
+        let netPeak = net.compactMap { $0 }.max()
+        var netNote = netPeak.map { "peak \(Int($0)) ms" } ?? "no answer"
+        if offlineCount > 0 {
+            netNote += " · offline \(max(1, offlineMinutes))m"
+        }
+        let newest = samples[samples.count - 1]
+        return [
+            Series(label: "cpu", now: percent(newest.cpuPct), note: peakNote(cpu, unit: "%"),
+                   runs: runs(cpu, ts: ts, x: x, breakAfter: breakAfter), top: 100,
+                   threshold: threshold, gaps: []),
+            Series(label: "ram", now: percent(newest.ramPct), note: peakNote(ram, unit: "%"),
+                   runs: runs(ram, ts: ts, x: x, breakAfter: breakAfter), top: 100,
+                   threshold: threshold, gaps: []),
+            Series(label: "net round trip",
+                   now: newest.online ? newest.pingMs.map { "\($0) ms" } ?? "—" : "offline",
+                   note: netNote,
+                   runs: runs(net, ts: ts, x: x, breakAfter: breakAfter),
+                   top: max(50, (netPeak ?? 0) * 1.1), threshold: nil,
+                   gaps: offlineGaps(samples, x: x, interval: history.intervalS)),
+            Series(label: "battery", now: percent(newest.percent),
+                   note: batteryNote(samples),
+                   runs: runs(bat, ts: ts, x: x, breakAfter: breakAfter), top: 100,
+                   threshold: nil, gaps: []),
+        ]
+    }
+
+    private static func percent(_ value: Int?) -> String {
+        value.map { "\($0)%" } ?? "—"
+    }
+
+    /// "peak 92%" — the highest reading of the hour; "—" when there is none.
+    static func peakNote(_ values: [Double?], unit: String) -> String {
+        guard let peak = values.compactMap({ $0 }).max() else { return "—" }
+        return "peak \(Int(peak))\(unit)"
+    }
+
+    /// "low 81% · on power" / "low 40% · on battery"; "no battery" on a
+    /// desktop. The source is the newest sample's.
+    static func batteryNote(_ samples: [VitalsHistory.Sample]) -> String {
+        guard let low = samples.compactMap(\.percent).min() else { return "no battery" }
+        let source = samples.last?.source ?? ""
+        let word = source == "ac" ? " · on power" : source == "battery" ? " · on battery" : ""
+        return "low \(low)%" + word
+    }
+
+    /// The unbroken stretches of a series: a `nil` reading (offline, or
+    /// unmeasured) or a missed stretch longer than `breakAfter` seconds
+    /// ends one.
+    static func runs(_ values: [Double?], ts: [Double], x: (Double) -> Double,
+                     breakAfter: Double) -> [[Point]] {
+        var out: [[Point]] = []
+        var current: [Point] = []
+        var lastTs: Double? = nil
+        for (i, value) in values.enumerated() {
+            let t = i < ts.count ? ts[i] : 0
+            if let lastTs, t - lastTs > breakAfter, !current.isEmpty {
+                out.append(current)
+                current = []
+            }
+            if let value {
+                current.append(Point(x: x(t), y: value))
+                lastTs = t
+            } else {
+                if !current.isEmpty { out.append(current) }
+                current = []
+                lastTs = nil
+            }
+        }
+        if !current.isEmpty { out.append(current) }
+        return out
+    }
+
+    /// The stretches with no answer, as x ranges: each run of offline
+    /// samples, widened by half an interval either side so one missed echo
+    /// still shows.
+    static func offlineGaps(_ samples: [VitalsHistory.Sample], x: (Double) -> Double,
+                            interval: Double) -> [ClosedRange<Double>] {
+        var out: [ClosedRange<Double>] = []
+        var from: Double? = nil
+        var to: Double = 0
+        for sample in samples {
+            if !sample.online {
+                if from == nil { from = sample.ts }
+                to = sample.ts
+            } else if let start = from {
+                out.append(x(start - interval / 2)...x(to + interval / 2))
+                from = nil
+            }
+        }
+        if let start = from {
+            out.append(x(start - interval / 2)...x(to))
+        }
+        return out
+    }
+
+    /// The parts of one run above `threshold`, each a polyline that starts
+    /// and ends on the threshold where the line crosses it — drawn amber
+    /// over the green line.
+    static func above(_ run: [Point], threshold: Double) -> [[Point]] {
+        var out: [[Point]] = []
+        var current: [Point] = []
+        for (i, point) in run.enumerated() {
+            if i > 0 {
+                let prev = run[i - 1]
+                let crosses = (prev.y - threshold) * (point.y - threshold) < 0
+                if crosses {
+                    let t = (threshold - prev.y) / (point.y - prev.y)
+                    let cross = Point(x: prev.x + t * (point.x - prev.x), y: threshold)
+                    if prev.y > threshold {
+                        current.append(cross)
+                        if current.count > 1 { out.append(current) }
+                        current = []
+                    } else {
+                        current = [cross]
+                    }
+                }
+            }
+            if point.y >= threshold { current.append(point) }
+        }
+        if current.count > 1 { out.append(current) }
+        return out
     }
 }
