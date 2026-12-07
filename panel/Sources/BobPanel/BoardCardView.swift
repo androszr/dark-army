@@ -60,7 +60,7 @@ struct BoardCardView: View {
     /// Start is held disabled while the press is in flight and while the
     /// card sits in the queue: a second press there re-queues to no effect,
     /// and an enabled Start beside QUEUED reads as a click that did nothing.
-    private var startHeld: Bool { isStarting || card.isQueued }
+    private var startHeld: Bool { isStarting || card.isQueued || card.isPreparingFolder }
     /// Confirmed Delete, not yet gone from a snapshot. Same rule as
     /// `RowActions.stopping`: the press has to change the screen immediately or
     /// it reads as dropped, and the second or so before the board agrees is
