@@ -200,11 +200,12 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
     chat = body.index("if terminalUp && showsChat {")
     raw = body.index("} else if terminalUp {")
     detached = body.index("} else {", raw)
-    # The chat hands the strip over as its answers, under `showsActions`.
+    # The chat hands the strip over as its answers, under `showsActions`:
+    # the plain inputs (`CommAnswers`) the chat builds the same bars from.
     chat_branch = body[chat:raw]
     assert "answers: showsActions" in chat_branch
-    assert "stdout(messageHidden: true" in chat_branch
-    assert chat_branch.index("answers: showsActions") < chat_branch.index("stdout(messageHidden: true")
+    assert "CommAnswers(" in chat_branch
+    assert chat_branch.index("answers: showsActions") < chat_branch.index("CommAnswers(")
     # The raw terminal draws the strip above the screen, under `showsActions`.
     raw_branch = body[raw:detached]
     assert "if showsActions {" in raw_branch
