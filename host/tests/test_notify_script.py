@@ -302,6 +302,12 @@ def _grok(event, **fields):
 
 _CROSS_CHECK_HOOKS = [
     _claude("SessionStart", source="startup"),
+    # The journal's path rides every message, so a fresh session's
+    # conversation is found before its first Stop.
+    _claude("SessionStart", source="resume",
+            transcript_path="/Users/p/.claude/projects/-p/abc.jsonl"),
+    _claude("PreToolUse", tool_name="Read",
+            transcript_path="/Users/p/.claude/projects/-p/abc.jsonl"),
     _claude("PreToolUse", tool_name="Bash"),
     _claude("PostToolUse", tool_name="AskUserQuestion"),
     # The dialog's words ride PreToolUse, trimmed by each side: long option
@@ -1670,3 +1676,12 @@ def test_the_real_brief_fits_and_carries_no_marker_literal():
     assert len(brief) <= 32768
     for marker in (b"<!-- bob-tldr", b"<!-- bob-actions", b"<!-- dark-army-next"):
         assert marker not in brief
+
+
+def test_a_fresh_sessions_first_hooks_carry_the_journal_path():
+    path = "/Users/p/.claude/projects/-p/abc.jsonl"
+    for hook in (_claude("SessionStart", source="startup", transcript_path=path),
+                 _claude("PreToolUse", tool_name="Bash", transcript_path=path),
+                 _claude("UserPromptSubmit", transcript_path=path)):
+        msg = _sent_by_script(hook, _free_port())
+        assert msg and msg.get("transcript_path") == path, hook
