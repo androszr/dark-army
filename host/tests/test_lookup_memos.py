@@ -78,3 +78,35 @@ def test_no_ledger_never_holds(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "ENROLLMENT_PATH", tmp_path / "none.json")
     d = _daemon()
     assert d._enrolled_memo_for_pass() is not d._enrolled_memo_for_pass()
+
+
+def test_board_snapshot_resolves_each_folder_once(tmp_path, monkeypatch):
+    """A third lookup, the board snapshot's `dispatch.normalise_root`, is held
+    for one snapshot only: inside `normalise_memo` a folder resolves once, and
+    outside it every call resolves afresh, as all 92 other callers expect."""
+    from dark_army_daemon import dispatch
+    calls = []
+    real = dispatch._normalise_root
+    monkeypatch.setattr(dispatch, "_normalise_root",
+                        lambda r: calls.append(r) or real(r))
+    root = str(tmp_path)
+    with dispatch.normalise_memo():
+        with dispatch.normalise_memo():          # nests onto the outer memo
+            assert dispatch.normalise_root(root) == os.path.realpath(root)
+        assert dispatch.normalise_root(root) == os.path.realpath(root)
+        assert dispatch.normalise_root("") == ""
+    assert calls == [root]
+    dispatch.normalise_root(root)
+    dispatch.normalise_root(root)
+    assert calls == [root, root, root]
+
+
+def test_board_snapshot_is_built_under_the_memo(monkeypatch):
+    from dark_army_daemon import dispatch
+    seen = []
+    d = _daemon()
+    monkeypatch.setattr(BobDaemon, "_build_board_state_unmemoised",
+                        lambda self: seen.append(dispatch._NORMALISE_MEMO.get()) or {})
+    assert d._build_board_state() == {}
+    assert seen == [{}]
+    assert dispatch._NORMALISE_MEMO.get() is None

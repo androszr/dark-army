@@ -139,6 +139,8 @@ from __future__ import annotations
 #   Dark Army's initiative. A dispatched session is an ordinary session.
 
 import asyncio
+import contextlib
+import contextvars
 import logging
 import os
 import re
@@ -497,12 +499,47 @@ def prompt_refusal(tool: str, prompt: str) -> Optional[str]:
     return None
 
 
+#: One board snapshot's answers to `normalise_root`, live only inside
+#: `normalise_memo()`. The snapshot asks the same few project folders once per
+#: card (parallel limit, isolation, epics), and each `realpath` walks the disk
+#: folder by folder — the CPU ledger's top host stack on 7 Dec 2026. Scoped to
+#: one pass, never a clock: a symlink moved between two snapshots is seen by
+#: the next one, and every caller outside a pass resolves afresh as before.
+_NORMALISE_MEMO: "contextvars.ContextVar[Optional[dict]]" = \
+    contextvars.ContextVar("dispatch_normalise_memo", default=None)
+
+
+@contextlib.contextmanager
+def normalise_memo():
+    """Answer repeated `normalise_root` calls from memory for this block. Nests:
+    an inner block reuses the outer one's memo."""
+    if _NORMALISE_MEMO.get() is not None:
+        yield
+        return
+    token = _NORMALISE_MEMO.set({})
+    try:
+        yield
+    finally:
+        _NORMALISE_MEMO.reset(token)
+
+
 def normalise_root(root: str) -> str:
     """A directory as this module compares them: absolute, symlinks resolved, no
     trailing separator. Both sides of the membership test go through here, or
     `/tmp` and `/private/tmp` would be different projects on macOS."""
     if not root:
         return ""
+    memo = _NORMALISE_MEMO.get()
+    if memo is not None:
+        key = str(root)
+        hit = memo.get(key)
+        if hit is None:
+            hit = memo[key] = _normalise_root(key)
+        return hit
+    return _normalise_root(root)
+
+
+def _normalise_root(root: str) -> str:
     return os.path.realpath(os.path.expanduser(str(root))).rstrip(os.sep) or os.sep
 
 

@@ -606,24 +606,3 @@ struct PhoneProjectStrip: View {
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }
-
-/// The long-press menu on one named strip chip: **Hide from the list**,
-/// applied only where there is a hide to offer, so ALL and an older Mac's
-/// strip keep a plain press with no empty menu behind it.
-private struct ProjectChipHideMenu: ViewModifier {
-    let name: String
-    let onHide: ((String) -> Void)?
-
-    func body(content: Content) -> some View {
-        if let onHide, !name.isEmpty {
-            content.contextMenu {
-                Button(role: .destructive) { onHide(name) } label: {
-                    Label("Hide \(name) from the list", systemImage: "eye.slash")
-                }
-                Text("Bring it back with + at the end of the strip")
-            }
-        } else {
-            content
-        }
-    }
-}

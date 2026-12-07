@@ -262,7 +262,13 @@ take `after.json` after a minute, and `compare`.
    known and measured by `tools/daemon_churn_probe.py --threads` (the reading
    is under *Dark Army's own share* above). *The step:* none here;
    a sustained figure above 10% is its own card. *The check:* the `Dark Army`
-   family over a 60-second `watch`.
+   family over a 60-second `watch`. Three repeated lookups the CPU ledger
+   caught (7 Dec 2026) are now held: a transcript's first prompt (until the
+   file changes), a folder's enrolled project (30 s, or until the enrolment
+   ledger changes) and, for one board snapshot only, each project folder's
+   resolved path (`dispatch.normalise_memo` around `_build_board_state`) —
+   outside a snapshot `normalise_root` resolves afresh, as every other
+   caller expects.
 6. **The editor (last, on purpose).**
    *Why:* about 3.6% CPU and 1.35 GB is real but small, and a main process that
    has been up 62 days is worth restarting. *The step:* quit and reopen VS Code,

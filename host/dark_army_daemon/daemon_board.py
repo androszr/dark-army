@@ -745,6 +745,12 @@ class BoardVerbsMixin:
             detail=detail)
 
     def _build_board_state(self) -> dict:
+        """`_build_board_state_unmemoised` with each project folder resolved once
+        for the whole snapshot (`dispatch.normalise_memo`), not once per card."""
+        with dispatch.normalise_memo():
+            return self._build_board_state_unmemoised()
+
+    def _build_board_state_unmemoised(self) -> dict:
         """The board as every surface sees it. **Blocking** — call it on the
         executor or from a thread that is already off the loop.
 
