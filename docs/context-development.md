@@ -64,6 +64,13 @@ cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
 
+**Concurrent suites share the cores.** `host/conftest.py` hands `-n` its
+workers from one machine-wide budget (`host/tests/worker_share.py`): a run
+records its count under `/tmp/dark-army-test-slots-<uid>/`, takes what the
+other live runs left, at most half the cores and at least two, and frees it
+on exit; `-n N` is a ceiling, `DARK_ARMY_TEST_WORKERS=N` overrides. Four card
+runs once stacked 62 workers on 18 cores (load 115, 7 Dec 2026).
+
 Before pushing a Swift change run `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`. The marker is per test, `tools/swift_pin_audit.py report` measures the readers, and `host/tests/swift_pin_keep.py` is the protected list a batch never deletes from.
 
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
