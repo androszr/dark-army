@@ -106,31 +106,48 @@ sends.
 ## The menu-bar strip
 
 Both mouse buttons open the window; there is no dropdown. The strip shows a face
-and a count for the agents working (with a small footnote for their helpers),
-a red count for the agents waiting on you, the cards still to do (Prep and
-Backlog) printed on a small card, then three stacked meters for Claude, Grok
-and Codex, amber past 75% and red past 90% — hover the strip to read the
-percentages (and every other number) in words. Resting sessions are not
-drawn; when nothing is working and nobody needs you, one resting face holds
-the place. When the menu bar is crowded the strip measures itself and drops
-detail in order: the helper footnote, then the usage meters together, then
-the to-do count. The contract is
+and a count for the agents working (their helpers counted in), a red count
+for the agents waiting on you, then one usage ring with a lane each for
+Claude, Grok and Codex, amber past 75% and red past 90% — hover the strip to
+read the percentages (and every other number) in words. A second Claude
+account adds a ring of its own, and the hover names each account's email.
+Resting sessions are not drawn; when nothing is working and nobody needs you,
+one resting face holds the place. The cards still to do are on the board, not
+the strip. When the menu bar is crowded the strip measures itself and drops
+the second account's ring, then the usage ring. The contract is
 [docs/menubar-strip-contract.md](menubar-strip-contract.md).
 
 ## The window
 
-The window is the wide pane on the left and a rail on the right. The rail opens
-with the fleet counts and usage chips, then four tabs:
+The window's top bar switches between **dashboard**, **board** and
+**terminals**, with **reports** and **history** beside them, and shows the
+fleet counts. Below it: the project rail on the left (pick one project or
+all), the wide pane, and a rail on the right.
+
+**The dashboard** covers the whole window: what needs a decision now, the
+live fleet with each run's estimated progress, Mission Control's terminals,
+usage limits per account, the Mac's load and spend, and a pipeline from Prep
+to Live. Its lists follow the project rail; any press on it leaves a ‹ on the
+top bar that returns to it.
+
+The right-hand rail opens with the fleet counts and usage bars, then three
+tabs:
 
 | Tab | What it shows |
 |---|---|
 | **Inbox** | Everything waiting on a person, grouped by project: *answer* (a question or a permission prompt), *look* (a card asking for a hand-check, or one whose assistant has gone), *stopped* (an agent waiting on somebody). Pressing an entry opens its agent or its card. **Dismiss** hides an entry until its subject changes. |
 | **Agents** | One tab per project, then a process table: face, name, state, age, what it is doing, context. Selecting a row opens its detail in the wide pane. |
-| **Comm** | Mission Control, a standing chief-of-staff session, with quick questions and its terminal beside the board. |
-| **History** | The ledger of finished sessions and what they cost, for the project the rail is on. |
+| **Map** | The chosen project's live agents as portraits on a ring of stations, Mission Control's included. |
 
-An agent's detail shows its figures, its last words or its `## Work done`
-report, and the bars that act on it:
+**Comm** (Mission Control, a standing chief-of-staff session) lives under
+**terminals**; **history** is the ledger of finished sessions and what they
+cost; **reports** lists every scout report.
+
+An agent's detail opens on **Summary**: an amber Needs you band holding its
+asks, its progress (the estimate as a ring and bar, a Now line, the card's
+journey), its last words or its `## Work done` report, and one row of
+figures. **Card** holds the card's brief and every fact. The bars that act on
+it:
 
 - **Reply**: a text box, or one button per answer the agent named.
 - **Allow / Deny** a permission prompt, relayed to the live session.
@@ -159,6 +176,17 @@ Four stacked rows, each with a caption, their cards laid out as tiles:
 | **In progress** | Somebody is working on it, usually an agent Dark Army started. |
 | **Done** | Finished, by your drag, the agent closing it, or your press on Close terminal. Folded by default. |
 
+Under Done, **Deploy** lists per project what is merged but not yet pushed
+(see [docs/deploy.md](deploy.md)), and **Live** lists the cards whose merge
+reached the remote, for seven days or until *Clear all*.
+
+In Prep and Backlog, related cards sit under a named, foldable **epic**;
+cards with none gather under *No epic*. A small helper model proposes the
+groups and their order from titles and summaries only, a few minutes after
+new cards stop arriving, every 12 hours and on *Regroup now*; a card you
+placed by hand is never moved. **START EPIC** (twice) builds an epic's
+planned cards in one session, in order ([docs/epics.md](epics.md)).
+
 **+ NEW CARD** opens the composer; **Prepare** writes the title, summary and
 instructions from one sentence, or press *fill in myself*. A half-typed card
 is kept under **DRAFTS (n)**. **Refine** on a Prep card opens a planning
@@ -168,9 +196,17 @@ confirmed) or a drag into In progress opens an agent in the project with the
 card's plan; a card with no plan asks *Start unplanned?* first. **HERE** starts
 it on a terminal Dark Army hosts. **Done** on a running card moves it to Done.
 
-Opening a card shows its summary, its plan drawn as stages and files and then
-rendered in full, the session working it, what the run changed and cost, and
-Delete behind an arm. Clearing Done checks the exact set it showed you; if a
+Opening a card shows its name and status, its message box, then five tabs:
+**Summary**, **Work** (the session working it, what the run changed and
+cost, its timeline), **Plan** (stages and files, then the plan in full),
+**Messages** and **Edit**; Delete sits behind an arm. A running card carries
+a progress ring estimated from similar finished cards.
+
+**Review & merge** on a Done card has a reviewer fill in a rubric (what the
+change is for, whether it can be undone, what to clean up, a recap and the
+risk), keeps it on the card and writes it into the merge commit. A change
+that cannot be undone never merges by itself: it waits for your Merge press.
+Merging counts as reviewing. Clearing Done checks the exact set it showed you; if a
 card arrives or leaves while you decide, nothing is cleared.
 
 ## Projects Dark Army may watch
@@ -249,7 +285,7 @@ switch sections.
 |---|---|
 | **General** | **Notifications** (Sound, Banners, *Open System Settings…*), **Panel size**, **Dictation** (the shortcut that starts dictation). |
 | **Sessions** | *Session channel (new sessions)*, *Compact full sessions*. |
-| **Board** | *Dark Army may start sessions* (off makes Start absent everywhere) with the **Pipeline** under it — *Agents per project*, *Start queued cards automatically*, *Dark Army's own terminal*, dimmed while it is off — then *Close the terminal when a card is done*. |
+| **Board** | *Dark Army may start sessions* (off makes Start absent everywhere) with the **Pipeline** under it — *Agents per project*, *Start queued cards automatically*, *Dark Army's own terminal*, dimmed while it is off — then **Accounts** (the Claude accounts sessions sign in as: *Automatic* starts on Main, or on the first other account under 90% of its five-hour window; see [docs/launch-accounts.md](launch-accounts.md)), *Close the terminal when a card is done*, and *Group cards into epics automatically* with *Regroup now*. |
 | **Models** | A table of which model each assistant runs on for Start, Refine and the helpers, machine-wide; each project has its own under **Projects**. |
 | **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Checks*, its own model table and un-enrol. |
 | **Devices** | *Phone access* with *Away access*, *Relay address…* and *Socket link* under it, *Pair a device…*, and per phone its away window, *Answer from the lock screen* and Un-pair, and for the bot its Read and Write access (Off / 1 hour / 6 hours / 24 hours / No timer). |

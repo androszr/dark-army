@@ -26,11 +26,16 @@ sound. Run three or four at once and the same four questions come back every few
 minutes; Dark Army answers each one where you already look.
 
 - **Who is working?** The menu-bar strip: one face and a count for the agents
-  working, a red count for the ones waiting on you, the cards still to do, and
-  how full each assistant's usage window is.
+  working (their helpers included), a red count for the ones waiting on you,
+  and a ring showing how full each assistant's usage window is, one lane per
+  assistant (a second Claude account gets a ring of its own).
 
-  <img src="docs/images/menubar-strip.png" alt="The menu-bar strip: three agents working, one waiting on you in red, five cards to do, and three usage meters." width="217">
+  <img src="docs/images/menubar-strip.png" alt="The menu-bar strip: five agents working, one waiting on you in red, and the usage ring." width="217">
 
+- **What is the whole picture?** The window opens its top bar on
+  **dashboard**: what needs a decision now, the live fleet with each run's
+  estimated progress, Mission Control, usage limits, the Mac's load and a
+  pipeline from Prep to Live, narrowed to the project you picked on the rail.
 - **Who is stuck waiting on me?** The window's **Inbox** lists everything
   waiting on a person, and nothing else: a question, a permission prompt, a
   card that asks for a hand-check. Press an entry and the **Agents** tab opens
@@ -43,8 +48,9 @@ minutes; Dark Army answers each one where you already look.
   does every card an agent is working on.
 - **Where is the next piece of work written down?** On the board: one card per
   piece of work, from a rough idea in Prep to a plan in Backlog, an agent in
-  In progress and a finished card in Done. Pressing **START** is what opens
-  the agent. Nothing starts on its own.
+  In progress and a finished card in Done, with related cards gathered under
+  a named epic. Pressing **START** is what opens the agent. Nothing starts on
+  its own.
 
 Each agent gets a name and a face from a fixed cast, so "Cipher is blocked" is
 something you can say out loud and act on. A paired iPhone carries the same
@@ -78,7 +84,7 @@ picture when you are away from the desk.
    button) to open the window. **You'll see:** a resting face in the menu bar,
    and the window with a two-step checklist at the top of its rail.
 
-   <img src="docs/images/first-run.png" alt="The checklist a new user sees first." width="584">
+   <img src="docs/images/first-run.png" alt="The two-step checklist a new user sees first." width="584">
 
 3. **Enrol a project.** Press *Enrol a folder…* in the checklist and pick a
    project folder. Dark Army writes a small private key file into it
@@ -118,6 +124,14 @@ start, and whether it's done.
    when the agent closes it, when you drag it there, or when you press
    *Close terminal* on the finished session. Closing a run that built
    nothing (no commit, no edits) sends the card back to **Backlog** instead.
+6. **Review & merge** on a Done card has a reviewer fill in a short rubric
+   (what it was for, whether it can be undone, what to clean up, the risk)
+   and merges the card's branch with that rubric in the commit. A change
+   that cannot be undone always waits for your own Merge press, and a merged
+   card counts as reviewed. **Deploy**, under Done, lists per project what is
+   merged but not pushed; one press reviews it, checks it for secrets,
+   commits it as a numbered release and pushes. Cards that reached the
+   remote sit under **Live** for a week.
 
 A plan can name the cards it depends on. START holds a card whose
 prerequisites are not built yet, and refuses one whose prerequisite names
@@ -129,17 +143,31 @@ press beyond that queues the card and says what it is waiting for. *Start
 queued cards automatically* (on by default) starts the next one when a place
 frees.
 
-<img src="docs/images/board.png" alt="The board with a card open, showing its plan, and running cards showing what each has cost so far." width="880">
+**Epics.** A small helper model groups related cards in Prep and Backlog
+under a named, foldable epic and suggests their order, a few minutes after
+new cards stop arriving and on Settings → **Board** → *Regroup now*. A card you
+placed by hand is never moved. **START EPIC** builds an epic's planned cards
+in one session, in order.
+
+Opening a card shows its status and message box, then five tabs: Summary,
+Work (what the run changed, cost and its timeline), Plan, Messages and Edit.
+
+<img src="docs/images/board.png" alt="The board with a card open on its Plan tab, showing the plan's stages, files and text." width="880">
 
 ## Cost and usage
 
-- **The strip's meters** show the Claude, Grok and Codex usage windows; the
-  window's rail shows the same readings as chips with their reset times. Both
-  turn amber past 75% and red past 90%.
+- **The strip's ring** shows the Claude, Grok and Codex usage windows, one
+  lane each; the window's rail shows the same readings as bars with their
+  reset times. Both turn amber past 75% and red past 90%.
 - **Every running card** carries cost so far, working minutes, context and
   attempts, plus a one-line reading of how the run is going (typical, large or
-  worrying), on the board and in the card's window. A cost Dark Army cannot
-  measure says "cost unknown" rather than $0.
+  worrying), on the board and in the card's window, and a progress ring
+  estimated from similar finished cards. A cost Dark Army cannot measure says
+  "cost unknown" rather than $0.
+- **More than one Claude account.** Settings → **Board** → *Accounts* adds a
+  second subscription. *Automatic* starts the next card on Main, or on the
+  first other account under 90% of its five-hour window; each card says which
+  account it ran on.
 - **History** (a chip on the window's top bar) is the ledger of what
   finished runs cost: a filter bar (range, project, person, assistants),
   four tiles that switch the chart, a daily chart with its scale and
@@ -157,14 +185,17 @@ frees.
 <img src="docs/images/showcase/walk-away-from-the-desk.png" alt="Walk away from the desk: three iPhone screens, Fleet with every agent on one line, Board with the cards, and an agent's screen with its card's journey from idea to done." width="880">
 
 Pair once: Settings → **Devices** → *Pair a device…*, and scan the QR code with
-the phone. The app asks for Face ID on every open and has five tabs: Needs you,
-Fleet, Board, Comm and a Menu. A home-screen widget and a Lock Screen card show
-the agent at the top of Needs you.
+the phone. The app asks for Face ID on every open and has five tabs:
+Dashboard (what needs you now, the live fleet, Mission Control, limits and the
+pipeline, with the full Needs you list one press away), Fleet, Board, Comm and
+a Menu. Long-press a project chip to hide that project on the phone and the
+Mac alike. A home-screen widget and a Lock Screen card show the agent at the
+top of Needs you.
 
 Most answers never need the app open: a question's buzz carries its options
 and a reply box, and a permission prompt can be allowed or denied from the
 Lock Screen card, the Dynamic Island or the widget (each asks you to unlock
-first). Control Center gets a Needs you count and a New card button, and
+first), and *Acknowledge* there takes the agent off the card. Control Center gets a Needs you count and a New card button, and
 *Quick decisions* on Needs you walks finished and planned cards one at a
 time. Comm on the phone can send Mission Control a photo or a screenshot.
 
@@ -192,7 +223,10 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   a tab on the phone) is a standing chief-of-staff session, wearing Captcha's
   face, that you can ask about the whole board or tell to file a card, start
   one or set up a new project folder. Four shortcuts sit above the field:
-  *Clear*, *Stop*, *Needs me* and *Continue*.
+  *Clear*, *Stop*, *Needs me* and *Continue*. Its chat shows the words and
+  their times; the tool steps stay in the terminal. Extra Mission Control
+  terminals close from their own tab (× on the Mac, a long press on the
+  phone).
 - **Goals and autopilot.** `/goal` asks what done means, the deadline and a
   budget, and files a goal card. Its START turns on a pilot that plans and
   files the next few cards, which Dark Army starts one at a time inside that
@@ -246,6 +280,10 @@ installed on every launch; *Restart* at the foot of the Settings sidebar puts it
 Army started in its own terminal (and Jump and Close on a Terminal.app window
 it opened). A session you started by hand in another app, such as VS Code, is
 shown but view-only.
+
+**The board looks wrong after a crash.** Dark Army keeps a checked copy of
+the board and settings for each of the last seven days. Quit it, then follow
+[docs/backups.md](docs/backups.md) to put a day back.
 
 **It will not quit.** *Kill switch — stop everything* at the foot of the Settings sidebar stops every
 Dark Army process at once.

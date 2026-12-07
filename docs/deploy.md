@@ -35,7 +35,10 @@ taken before and after the reading and kept only when they agree) and the
 loose-file count is the same, the reading is reused, up to
 `deploys.REUSE_MAX_SECONDS` (300 s; it also names board cards, which the
 fingerprint does not see). A dirty mark or a run's state change always
-reads in full. The CPU ledger measured ~300 git processes a minute from
+reads in full. Once `git status` has confirmed the count, it is trusted
+for `deploys.STATUS_RECHECK_SECONDS` (60 s) while `.git` stays unmoved, so
+most timed refreshes ask git nothing (`deploy.reading_reused_unasked`); an
+uncommitted edit shows within that minute, a commit at the next pass. The CPU ledger measured ~300 git processes a minute from
 this sweep before the reuse (`deploy.reading_reused` counts it now;
 `test_deploy.py`, `test_git_fingerprint.py`). Per project, through
 `_git_blocking`: the branch (`symbolic-ref`), `status --porcelain` (the loose

@@ -1,12 +1,12 @@
 {
  "menubar-strip.png": {
-  "alt": "The menu-bar strip: three agents working, one waiting on you in red, five cards to do, and three usage meters.",
-  "shows": "The strip alone: working glyph 3 +2, Cipher's face with a red 1, to-do 5, Claude / Grok / Codex meters.",
-  "width_px": 434,
+  "alt": "The menu-bar strip: five agents working, one waiting on you in red, and the usage ring.",
+  "shows": "The strip alone: the working face with 5 (three agents and two helpers), Cipher's face with a red 1, the Claude / Grok / Codex ring.",
+  "width_px": 310,
   "height_px": 128,
   "scale": 2,
-  "display_width": 217,
-  "bytes": 8044,
+  "display_width": 155,
+  "bytes": 5289,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
   "rung": 0
  },
@@ -17,7 +17,7 @@
   "height_px": 1624,
   "scale": 2,
   "display_width": 880,
-  "bytes": 331166,
+  "bytes": 266644,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
   "window_pt": [
    1180,
@@ -25,13 +25,13 @@
   ]
  },
  "board.png": {
-  "alt": "The board with a card open, showing its plan, and running cards showing what each has cost so far.",
-  "shows": "The board pane with the widget card's window open over it, plan rendered; running cards show cost, time and context.",
+  "alt": "The board with a card open on its Plan tab, showing the plan's stages, files and text.",
+  "shows": "The board pane with the widget card's window open over it on the Plan tab, the plan's stages, files and text drawn.",
   "width_px": 2368,
   "height_px": 2128,
   "scale": 2,
   "display_width": 880,
-  "bytes": 431907,
+  "bytes": 421036,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
   "window_pt": [
    1640,
@@ -39,13 +39,13 @@
   ]
  },
  "first-run.png": {
-  "alt": "The three-step checklist a new user sees first.",
+  "alt": "The two-step checklist a new user sees first.",
   "shows": "The rail's first-run checklist with step one ticked.",
   "width_px": 1168,
   "height_px": 722,
   "scale": 2,
   "display_width": 584,
-  "bytes": 68693,
+  "bytes": 70830,
   "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22"
  }
 }

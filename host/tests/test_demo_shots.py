@@ -290,4 +290,4 @@ def test_the_strip_draws_a_real_picture_at_the_top_rung(tmp_path):
     assert reading["rung"] == 0
     assert reading["width_pt"] <= reading["budget_pt"]
     width, height = struct.unpack(">II", strip.read_bytes()[16:24])
-    assert height == 44 and width >= 2 * 100
+    assert height == 44 and width >= 2 * 60

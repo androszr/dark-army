@@ -311,20 +311,14 @@ final class DemoShotsTests: XCTestCase {
         defer { cardWindow.close() }
         cardWindow.settle(0.8)
         try cardWindow.write(to: out.appendingPathComponent("card-window-shut.png"))
-        // The plan sits under MORE, then its own PLAN heading. Both rows are
-        // pressed by their labels (`MORE · n`, `PLAN · attached`), as
-        // VoiceOver would, and each must then say it is open: a picture drawn
-        // with a fold shut is the fault a measured click could not see.
-        let isMore: (String) -> Bool = { $0.hasPrefix("MORE") }
-        let isPlan: (String) -> Bool = { $0.hasPrefix("PLAN") }
-        XCTAssertTrue(cardWindow.press(isMore), "the MORE row must be pressable by its label")
-        cardWindow.settle(0.5)
-        XCTAssertEqual(cardWindow.accessibilityValue(ofLabel: isMore), "shown",
-                       cardWindow.labels())
-        XCTAssertTrue(cardWindow.press(isPlan), "the PLAN row must be pressable by its label")
+        // The plan is the card window's Plan tab (`CardSections.tabs`),
+        // pressed by its label as VoiceOver would; the window must then show
+        // the plan tab's own controls, not the Summary it opened on.
+        let isPlanTab: (String) -> Bool = { $0 == "Plan" }
+        XCTAssertTrue(cardWindow.press(isPlanTab), "the Plan tab must be pressable by its label")
         cardWindow.settle(0.8)
-        XCTAssertEqual(cardWindow.accessibilityValue(ofLabel: isPlan), "shown",
-                       cardWindow.labels())
+        let shown = cardWindow.labels()
+        XCTAssertTrue(shown.contains("Approve this plan"), shown)
         try cardWindow.write(to: out.appendingPathComponent("card-window.png"))
         DemoWindow.stopAccessibility()
 
