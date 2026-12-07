@@ -3360,3 +3360,196 @@ def test_a_minted_desk_token_is_pushed_to_a_running_panel(monkeypatch):
     app._panel.alive = lambda: False
     app.on_desk_token_ready()
     assert app._panel.contexts == []
+
+
+# --- the other Claude accounts (docs/launch-accounts.md) ----------------------
+
+
+class _AccountDaemon:
+    def __init__(self):
+        self.calls = []
+
+    def set_launch_accounts_enabled(self, v):
+        self.calls.append(("enabled", v))
+
+    def set_launch_account_choice(self, v):
+        self.calls.append(("choice", v))
+
+    def set_launch_accounts(self, rows):
+        self.calls.append(("accounts", rows))
+
+    async def open_account_login(self, acc_id):
+        self.calls.append(("login", acc_id))
+        return True, "opened"
+
+
+def _inline_worker(monkeypatch):
+    """The `account-setup` thread, run inline: `threading.Thread` starts
+    the target at once and `callAfter` calls straight through."""
+    from dark_army_menubar import app as A
+
+    class _Now:
+        def __init__(self, target, name="", daemon=False):
+            self.target, self.name = target, name
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(A.threading, "Thread", _Now)
+    monkeypatch.setattr(A, "callAfter", lambda fn, *a: fn(*a))
+
+
+def test_the_account_verbs_are_panel_actions_and_no_door_names_them():
+    from dark_army_menubar.app import BobCompanionApp
+    for name in ("set_launch_accounts_enabled", "set_launch_account_choice",
+                 "add_launch_account", "remove_launch_account",
+                 "repair_launch_account", "open_account_login"):
+        assert name in BobCompanionApp.PANEL_ACTIONS, name
+    from dark_army_daemon import daemon as D
+    assert not any("account" in v for v in D.PHONE_PREFERENCES)
+
+
+def test_switching_accounts_on_saves_and_feeds_the_daemon(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    daemon = _AccountDaemon()
+    instance = _action_app(_daemon=daemon)
+    _dispatch(instance, "set_launch_accounts_enabled", True)
+    assert saved == [{"launch_accounts_enabled": True}]
+    assert daemon.calls == [("enabled", True)]
+
+
+def test_an_unknown_choice_is_refused_with_no_write(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    daemon = _AccountDaemon()
+    instance = _action_app(_daemon=daemon)
+    _dispatch(instance, "set_launch_account_choice", "deadbeef")
+    assert saved == [] and daemon.calls == []
+    assert instance._account_error
+    _dispatch(instance, "set_launch_account_choice", "main")
+    assert saved == [{"launch_account_choice": "main"}]
+    assert daemon.calls == [("choice", "main")]
+
+
+def test_add_runs_the_setup_on_the_worker_then_saves_and_signs_in(
+        monkeypatch, tmp_path):
+    from dark_army_menubar import app as A
+    from dark_army_menubar import account_setup
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    _inline_worker(monkeypatch)
+    folder = tmp_path / "acct"
+    folder.mkdir()
+    ran = []
+    monkeypatch.setattr(account_setup, "set_up",
+                        lambda d: ran.append(("set_up", d)) or (True, ""))
+    monkeypatch.setattr(account_setup, "status", lambda d: "current")
+    daemon = _AccountDaemon()
+    instance = _action_app(_daemon=daemon)
+    logins = []
+    instance._open_account_login = logins.append
+    _dispatch(instance, "add_launch_account",
+              {"label": "Work", "folder": str(folder)})
+    stored = instance._settings["launch_accounts"]
+    assert [a["label"] for a in stored] == ["Work"]
+    assert stored[0]["managed"] is True
+    assert ran == [("set_up", stored[0]["config_dir"])]
+    assert saved[-1] == {"launch_accounts": stored}
+    assert logins == [stored[0]["id"]]
+    assert instance._account_busy == set()
+    assert instance._account_statuses[stored[0]["id"]] == "current"
+
+
+def test_add_refuses_a_bad_name_before_any_work(monkeypatch):
+    from dark_army_menubar import app as A
+    started = []
+    monkeypatch.setattr(A.threading, "Thread",
+                        lambda *a, **k: started.append(1))
+    instance = _action_app(_daemon=_AccountDaemon())
+    _dispatch(instance, "add_launch_account", {"label": "Main"})
+    assert started == []
+    assert "already uses" in instance._account_error
+
+
+def test_removing_the_pinned_account_falls_back_to_main(monkeypatch, tmp_path):
+    from dark_army_menubar import app as A
+    from dark_army_menubar import account_setup
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    _inline_worker(monkeypatch)
+    monkeypatch.setattr(account_setup, "take_down", lambda d: (True, ""))
+    daemon = _AccountDaemon()
+    instance = _action_app(_daemon=daemon)
+    instance._settings.update({
+        "launch_accounts": [{"id": "a1b2c3d4", "label": "Work",
+                             "config_dir": str(tmp_path), "managed": True}],
+        "launch_account_choice": "a1b2c3d4"})
+    _dispatch(instance, "remove_launch_account", "a1b2c3d4")
+    assert instance._settings["launch_accounts"] == []
+    assert instance._settings["launch_account_choice"] == "main"
+    assert ("choice", "main") in daemon.calls
+    assert {"launch_account_choice": "main"} in saved
+
+
+def test_sign_in_crosses_to_the_loop_and_never_waits(monkeypatch):
+    """`run_coroutine_threadsafe` and a done-callback: the AppKit thread
+    never calls `.result()` on the daemon."""
+    import inspect
+    from dark_army_menubar import app as A
+    seen = {}
+
+    class _Future:
+        def add_done_callback(self, fn):
+            seen["callback"] = fn
+
+        def result(self, *a, **k):
+            raise AssertionError("the AppKit thread waited on the daemon")
+
+    def fake_threadsafe(coro, loop):
+        seen["loop"] = loop
+        coro.close()
+        return _Future()
+
+    monkeypatch.setattr(A.asyncio, "run_coroutine_threadsafe", fake_threadsafe)
+    instance = _action_app(_daemon=_AccountDaemon(), _loop="the-loop")
+    instance._open_account_login("a1b2c3d4")
+    assert seen["loop"] == "the-loop"
+    assert callable(seen["callback"])
+    body = inspect.getsource(A.BobCompanionApp._open_account_login)
+    assert ".result()" not in body.split("def done")[0]
+
+
+def test_the_strip_reads_main_alone(monkeypatch):
+    """The menu-bar figure is Main's: the limits worker asks the daemon for
+    Main's payloads, never a pool across accounts."""
+    import inspect
+    from dark_army_menubar import app as A
+    body = inspect.getsource(A.BobCompanionApp._refresh_limits)
+    assert 'account="main"' in body
+
+
+def test_a_set_up_that_worked_with_a_note_is_not_a_refusal(monkeypatch, tmp_path):
+    """"It keeps a status line of its own" is said as a note on a working
+    account, never as "Not done"."""
+    from dark_army_menubar import app as A
+    from dark_army_menubar import account_setup
+    monkeypatch.setattr(A, "save_preferences", lambda updates: None)
+    _inline_worker(monkeypatch)
+    folder = tmp_path / "acct"
+    folder.mkdir()
+    monkeypatch.setattr(account_setup, "set_up",
+                        lambda d: (True, "it keeps a status line of its own"))
+    monkeypatch.setattr(account_setup, "status", lambda d: "foreign_statusline")
+    instance = _action_app(_daemon=_AccountDaemon())
+    instance._open_account_login = lambda _id: None
+    _dispatch(instance, "add_launch_account", {"label": "Work", "folder": str(folder)})
+    assert instance._account_error == ""
+    assert instance._account_note == "it keeps a status line of its own"
+    monkeypatch.setattr(account_setup, "set_up", lambda d: (False, "unreadable"))
+    acc_id = instance._settings["launch_accounts"][0]["id"]
+    _dispatch(instance, "repair_launch_account", acc_id)
+    assert instance._account_error == "unreadable"
+    assert instance._account_note == ""
