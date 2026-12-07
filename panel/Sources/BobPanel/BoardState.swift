@@ -1524,7 +1524,12 @@ final class BoardState: ObservableObject {
     func reconcile(with board: Board) {
         reconcileClearDone(with: board)
         if !starting.isEmpty {
-            let stillWaiting = Set(board.cards.filter { $0.isDispatching }.map(\.id))
+            // Preparing the card's folder is part of starting it: clearing
+            // there re-enabled Start for the seconds the folder took, and
+            // then the card jumped to In progress.
+            let stillWaiting = Set(board.cards.filter {
+                $0.isDispatching || $0.isPreparingFolder
+            }.map(\.id))
             starting.formIntersection(stillWaiting.union(startRequests))
         }
         // A card the board no longer lists is gone: that is the snapshot

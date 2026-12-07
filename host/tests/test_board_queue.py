@@ -63,6 +63,26 @@ def test_a_card_flagged_for_a_manual_check_holds_nothing():
     assert [c["id"] for c in board_queue.claims(cards, "bob")] == ["b"]
 
 
+def test_an_earlier_runs_manual_check_does_not_release_a_restarted_card():
+    """7 Dec 2026: a card started again with an earlier run's check still
+    open (only a person clears `manual_steps`) held no place, and a third
+    agent started in a project limited to two. The flag releases only when
+    the card's current session raised it; a restarted run — bound to a new
+    session, or still `dispatching` with none — holds its place."""
+    steps = "1. Run uptime and read the load."
+    restarted = {"id": "a", "project": "bob", "link_state": "live",
+                 "column_name": "in_progress", "session_id": "s2",
+                 "manual_steps": steps, "manual_session_id": "s1"}
+    assert board_queue.holds(restarted) is True
+    starting = {**restarted, "link_state": "dispatching", "session_id": ""}
+    assert board_queue.holds(starting) is True
+    own = {**restarted, "session_id": "s1"}
+    assert board_queue.holds(own) is False
+    # A flag recorded before the flagging session was kept: the old release.
+    legacy = {**restarted, "manual_session_id": ""}
+    assert board_queue.holds(legacy) is False
+
+
 def test_a_blank_manual_steps_field_still_holds():
     """The field defaults to the empty string on every card, so only a
     non-blank flag may release a claim — whitespace is not a declaration."""
