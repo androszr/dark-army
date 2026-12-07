@@ -487,6 +487,13 @@ TERMINAL_DRAIN_SECONDS = session_io.PTY_DRAIN_SECONDS
 TERMINAL_MAX_RAW_BYTES = 256 * 1024
 #: The most a `terminal_input` press may carry.
 TERMINAL_MAX_INPUT_CHARS = 2000
+#: How long after its Enter a typed line counts as lost when Claude Code
+#: reloads the session (`SessionStart`, `source=resume`) before any
+#: `UserPromptSubmit` — `BobDaemon._typed_line_fate`. Measured: 1.7 s.
+TYPED_LINE_RELOAD_WINDOW_SECONDS = 10.0
+#: The pause before that line is typed again, for the reloaded CLI to draw
+#: its input box.
+TYPED_LINE_RETYPE_DELAY_SECONDS = 1.5
 #: How many bytes of changed rows one terminal frame may carry before `more`
 #: is stated — `CARD_SYNC_MAX_BYTES`' figure and its reason.
 TERMINAL_MAX_BYTES = 200_000
@@ -2120,6 +2127,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # were last ignored, so the refusal is logged once per stream.
         self._panel_pane_size: dict = {}
         self._phone_resize_ignored: set = set()
+        # Lines typed and entered but not yet confirmed by the session's
+        # `UserPromptSubmit`, by session id: (line, monotonic Enter time,
+        # from_phone, was a retype) — `_arm_typed_line`. And the
+        # (session, line) pairs being typed again after a reload, so a
+        # retype is armed as one and never retyped twice.
+        self._typed_unconfirmed: dict = {}
+        self._typed_retyping: set = set()
         # Whether the phone listener should be up. Stashed here before the
         # loop exists (preference apply in `_start_daemon_thread`) and acted
         # on after `await self._api.start()` in `run()`. The AppKit toggle
@@ -3502,6 +3516,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
+        if session_id and session_id in self._typed_unconfirmed:
+            self._typed_line_fate(event, hook, session_id, msg)
         if ((event == "dismiss" and hook == "UserPromptSubmit")
                 or event == "tool_use"):
             state = self._session_states.get(session_id)
@@ -11941,6 +11957,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             # history. `message_card`'s test, for its reason.
             if any((ord(c) < 32 and c != "\n") or ord(c) == 127 for c in text):
                 return False, TERMINAL_CONTROL_REFUSAL
+        # The words as they were asked for, unfenced: what a retype after a
+        # reload sends again (`_typed_line_fate`).
+        line = text
         if multiline:
             text = PASTE_START + text + PASTE_END
         # The words, drained, a pause, then Enter as its own write — under
@@ -11976,7 +11995,82 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         logger.info("typed %d chars into the terminal of %s%s",
                     len(text), (session_id or handle)[:12],
                     " (phone)" if from_phone else "")
+        if session_id:
+            self._arm_typed_line(session_id, line, from_phone)
         return True, ""
+
+    def _arm_typed_line(self, session_id: str, line: str,
+                        from_phone: bool) -> None:
+        """Remember a line typed and entered until the session's own
+        `UserPromptSubmit` says it was taken (`_typed_line_fate`).
+
+        An Enter written is not a prompt submitted. 7 Dec 2026: a Comm line
+        to a Mission Control tab started with Remote Control on was typed and
+        entered, and 1.7 s later Claude Code reloaded the same session
+        (`SessionStart` with `source=resume`, same pid) and the line was
+        gone — no `UserPromptSubmit`, while the chat said *sent*. A line
+        that was itself a retype is armed as such, so it is retyped at most
+        once."""
+        now = time.monotonic()
+        for sid, (_, at, _, _) in list(self._typed_unconfirmed.items()):
+            if now - at > TYPED_LINE_RELOAD_WINDOW_SECONDS:
+                del self._typed_unconfirmed[sid]
+        key = (session_id, line)
+        retyped = key in self._typed_retyping
+        self._typed_retyping.discard(key)
+        self._typed_unconfirmed[session_id] = (line, now, bool(from_phone),
+                                               retyped)
+
+    def _typed_line_fate(self, event: str, hook: str, session_id: str,
+                         msg: dict) -> None:
+        """A hook from a session holding an unconfirmed typed line: its
+        `UserPromptSubmit` confirms it; a `SessionStart` reload
+        (`source=resume`) inside `TYPED_LINE_RELOAD_WINDOW_SECONDS` of the
+        Enter, before any `UserPromptSubmit`, means the reload swallowed it,
+        and it is typed again once, through the steering lane like any line.
+        Claude only: Codex and Grok send no `UserPromptSubmit` to confirm
+        by."""
+        pending = self._typed_unconfirmed.get(session_id)
+        if pending is None:
+            return
+        if event == "dismiss" and hook == "UserPromptSubmit":
+            del self._typed_unconfirmed[session_id]
+            return
+        if event != "session_start" or msg.get("source") != "resume":
+            return
+        del self._typed_unconfirmed[session_id]
+        line, at, from_phone, retyped = pending
+        if msg.get("provider") in ("grok", "codex"):
+            return
+        if retyped or time.monotonic() - at > TYPED_LINE_RELOAD_WINDOW_SECONDS:
+            logger.info("typed line to %s was lost to a session reload; "
+                        "not typed again", session_id[:12])
+            return
+        logger.info("typed line to %s was lost to a session reload "
+                    "before it was submitted; typing it again",
+                    session_id[:12])
+        self._typed_retyping.add((session_id, line))
+        asyncio.get_running_loop().create_task(
+            self._retype_after_reload(session_id, line, from_phone))
+
+    async def _retype_after_reload(self, session_id: str, line: str,
+                                   from_phone: bool) -> None:
+        """`_typed_line_fate`'s retype: a pause for the reloaded CLI to draw
+        its input box, then the line through `terminal_input` with every
+        refusal it has (a dialog up after the reload refuses it, never
+        confirms it)."""
+        await asyncio.sleep(TYPED_LINE_RETYPE_DELAY_SECONDS)
+        try:
+            ok, detail = await self.terminal_input(
+                session_id, line, from_phone=from_phone)
+        except Exception:
+            logger.warning("retype into %s failed", session_id[:12],
+                           exc_info=True)
+            ok, detail = False, ""
+        if not ok:
+            self._typed_retyping.discard((session_id, line))
+            logger.warning("retype into %s refused: %s",
+                           session_id[:12], detail)
 
     def _alert_suppressed(self, snapshot: Optional[dict] = None) -> set:
         """Sessions that must not interrupt right now regardless of their state.
