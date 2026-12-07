@@ -10,6 +10,10 @@ import XCTest
 /// moved only when a heading was pressed, because a fold is what rebuilt
 /// the rows.
 final class BoardFilterRedrawTests: XCTestCase {
+    override func setUpWithError() throws {
+        try PanelTestTier.skipIfFast()
+    }
+
     private struct Host: View {
         let client: DaemonClient
         @ObservedObject var state: BoardState

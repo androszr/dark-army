@@ -3,7 +3,45 @@ import LocalAuthentication
 import SwiftUI
 import UIKit
 
+/// The process entry point. Outside tests it starts `BobPhoneApp` and does
+/// nothing else, so the shipped launch path is unchanged. Under XCTest (both
+/// test bundles are hosted by this app) it starts `PhoneTestHostApp`
+/// instead: no unlock, no client, no poller, no push or background-task
+/// registration running on the main actor beside the tests.
 @main
+enum BobPhoneLaunch {
+    static func main() {
+        if PhoneTestHost.isTesting {
+            PhoneTestHostApp.main()
+        } else {
+            BobPhoneApp.main()
+        }
+    }
+}
+
+/// True while this process is a test host. The same four probes as the
+/// panel's `PanelStateDirectory.isTesting`
+/// (`panel/Sources/BobPanel/StateDirectory.swift`); the shipped app never
+/// loads XCTest, so it always answers false.
+enum PhoneTestHost {
+    static let isTesting: Bool = {
+        if NSClassFromString("XCTestCase") != nil { return true }
+        let env = ProcessInfo.processInfo.environment
+        return env["XCTestConfigurationFilePath"] != nil
+            || env["XCTestSessionIdentifier"] != nil
+            || env["XCTestBundlePath"] != nil
+    }()
+}
+
+/// The app a test run hosts in: one window scene (`DecryptFeedbackTests`
+/// and `CollaborationTests` need a connected `UIWindowScene`) and nothing
+/// else — no state objects, no delegate adaptor, no launch work.
+struct PhoneTestHostApp: App {
+    var body: some Scene {
+        WindowGroup { Color.clear }
+    }
+}
+
 struct BobPhoneApp: App {
     /// The APNs delegate. SwiftUI has no other seat for
     /// `didRegisterForRemoteNotificationsWithDeviceToken`.

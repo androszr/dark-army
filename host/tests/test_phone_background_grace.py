@@ -19,10 +19,11 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -101,18 +102,10 @@ def _code(text: str) -> str:
 
 @pytest.fixture(scope="module")
 def grace_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("phone-grace")
-    main = folder / "main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "phone-grace"
-    built = subprocess.run(
-        [swiftc, str(GRACE), str(main), "-o", str(binary)],
-        capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build([GRACE], name="phone-grace",
+                             harness=HARNESS, timeout=180,
+                             missing="fail", into=folder)
 
 
 def _run(binary: pathlib.Path, cases: list[dict]) -> tuple[int, list[tuple[str, str]]]:

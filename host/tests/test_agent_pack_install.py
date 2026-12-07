@@ -701,6 +701,7 @@ def test_the_testflight_template_builds_on_xcode_27_and_demands_it(
     assert pack_render.project_adapted(".github/workflows/testflight.yml")
 
 
+@pytest.mark.slow
 def test_the_testflight_templates_xcode_27_guard_refuses_26_and_takes_27(
         tmp_path):
     template = (Path(pack_install.pack_root())

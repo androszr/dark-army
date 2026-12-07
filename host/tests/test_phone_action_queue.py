@@ -22,11 +22,12 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import time
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -276,19 +277,11 @@ def _block(text: str, header: str, span: int = 2400) -> str:
 
 @pytest.fixture(scope="module")
 def queue_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("phone-queue")
-    main = folder / "queue_main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "phone-queue"
-    built = subprocess.run(
-        [swiftc] + [str(PHONE / name) for name in SOURCES] + [str(main),
-                                                             "-o", str(binary)],
-        capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build([PHONE / name for name in SOURCES],
+                             name="phone-queue", harness=HARNESS,
+                             harness_name="queue_main.swift", timeout=180,
+                             missing="fail", into=folder)
 
 
 def _run(binary: pathlib.Path, payload: dict) -> dict:

@@ -63,9 +63,9 @@ ALERT_DOT = (12.6, 1.8, 1.3)                   # centre x, y, radius
 SLEEP_Z = ((11.4, 0.3), (13.6, 0.3), (11.4, 2.5), (13.6, 2.5))
 OFF_SLASH = ((0.4, 17.6), (13.6, 0.4))
 
-# The working cycle. The strip ticks every ICON_TICK (0.2s), so one typing
-# loop of eight frames is 1.6s, and the cycle is three loops long so the
-# blink — one frame of shut eyes in the third loop's hold — comes every 4.8s
+# The working cycle. The strip ticks every ICON_TICK (0.25s), so one typing
+# loop of eight frames is 2.0s, and the cycle is three loops long so the
+# blink — one frame of shut eyes in the third loop's hold — comes every 6s
 # rather than every loop, which read as a tic.
 #
 # Each loop types the three lines in turn, holds them, then dims them for a

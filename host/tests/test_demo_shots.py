@@ -53,6 +53,7 @@ def day():
 
 # --- the demo day --------------------------------------------------------------
 
+@pytest.mark.slow
 def test_the_demo_day_passes_the_guard(tool, day):
     assert tool.fixture_findings(day, tool.run_time_denylist()) == []
 
@@ -63,6 +64,7 @@ def test_a_real_home_folder_is_a_finding(tool, day):
     assert any("home folder" in f for f in tool.fixture_findings(day, []))
 
 
+@pytest.mark.slow
 def test_this_machines_account_name_is_a_finding(tool, day):
     me = getpass.getuser()
     if len(me) < tool.MIN_DENY_CHARS:
@@ -84,6 +86,7 @@ def test_a_short_name_matches_whole_words_only(tool, day):
     assert not any("private string" in f for f in tool.fixture_findings(day, ["tom"]))
 
 
+@pytest.mark.slow
 def test_short_machine_strings_never_reach_the_denylist(tool):
     assert all(len(word) >= tool.MIN_DENY_CHARS for word in tool.run_time_denylist())
 
@@ -231,6 +234,7 @@ def test_the_reader_catches_a_phrase_vision_split():
     assert _reads(clean, "Widget for tomorrow")
 
 
+@pytest.mark.slow
 def test_the_card_window_picture_holds_nothing_back():
     """The board picture's card window is a saved, titled card: the Mac's own
     text recognition reads its title and never "Name it first" beside Save."""
@@ -270,6 +274,7 @@ def test_the_tool_cannot_reach_the_running_app():
         assert not re.search(pattern, text), pattern
 
 
+@pytest.mark.slow
 def test_the_strip_draws_a_real_picture_at_the_top_rung(tmp_path):
     """The real ladder walk, in its own process under a throwaway HOME."""
     pytest.importorskip("AppKit")

@@ -81,8 +81,8 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    header lines — `**Who benefits:**`, `**Intended benefit:**`,
    `**Success criterion:**` — from `objective` verbatim when it was given,
    otherwise from the idea and the answers in the person's own words. Dark Army
-   copies them onto the card's empty objective boxes when the plan is
-   attached, so never leave the template's placeholders or `NONE` there.
+   copies them onto the card's empty objective boxes, so never leave a
+   placeholder or `NONE` there; propose `**Door:**` and `**Cleanup:**` too.
    Write `- **Card:** <id>` when `card_id` was given, otherwise omit the
    line: in a batch it is how Dark Army attaches the plan to the right card,
    and a wrong id lands the plan on the wrong card for good.

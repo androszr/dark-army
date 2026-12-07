@@ -8,6 +8,8 @@ cuts against `menu_format.py`, wire-key parity, and the read-only door.
 import re
 from pathlib import Path
 
+import pytest
+
 from dark_army_menubar.menu_format import (
     USAGE_CRIT_PERCENT,
     USAGE_WARN_PERCENT,
@@ -369,6 +371,7 @@ def test_spenders_have_per_provider_cap_measurement_coverage_and_replace_on_both
     assert "attribution = UsageAttribution()" in reset
 
 
+@pytest.mark.slow
 def test_real_swift_spenders_decoder_handles_legacy_empty_malformed_and_groups(tmp_path):
     """Compile the production Foundation types rather than reimplement decoding."""
     import subprocess
@@ -399,11 +402,9 @@ assert(try decode("{}").spenderGroups.isEmpty)
     # Swift's assert autoclosure does not accept a throwing expression.
     program = program.replace('assert(try decode("{}").spenderGroups.isEmpty)',
                               'let absent = try decode("{}"); assert(absent.spenderGroups.isEmpty)')
-    source = tmp_path / "main.swift"
-    source.write_text(program)
-    built = subprocess.run(["swiftc", str(source), "-o", str(tmp_path / "decode")],
-                           capture_output=True, text=True, timeout=60)
-    assert built.returncode == 0, built.stderr
+    from tests import swift_build
+    swift_build.build([], name="decode", harness=program, timeout=60,
+                      missing="fail", into=tmp_path)
     ran = subprocess.run([str(tmp_path / "decode")], capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
 

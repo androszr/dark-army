@@ -4507,6 +4507,17 @@ class ApiServer:
         if action == "stop_session" and payload.get("session_id") \
                 and not payload["session_id"].startswith("codex:"):
             return await self._stop(payload["session_id"])
+        if action == "dismiss" and payload.get("session_id") \
+                and hasattr(self._daemon, "acknowledge_session"):
+            # A phone's Acknowledge: the Needs-you hide plus the card drop,
+            # so the Lock Screen card loses the face (`acknowledge_session`).
+            # Nothing beyond `inbox_ack`, already on both phone tuples.
+            if not isinstance(payload["session_id"], str):
+                return 400, "application/json", b'{"error":"bad session id"}'
+            ok, detail = await self._daemon.acknowledge_session(
+                payload["session_id"])
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail or ""}).encode()
         if action in ("dismiss", "stop_session", "delete_agent"):
             return self._action(payload)
         return 404, "application/json", b'{"error":"not found"}'

@@ -134,6 +134,7 @@ def test_the_removable_table_is_fully_filled_in():
         assert all(cells), f"removable row has an empty cell: {cells[0]!r}"
 
 
+@pytest.mark.slow
 def test_the_matched_pair_has_one_source_of_truth():
     versions = build_check.release_versions(REPO_ROOT)
     for key in ("app", "panel_embedded", "phone"):

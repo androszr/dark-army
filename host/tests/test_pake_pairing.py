@@ -21,7 +21,6 @@ import asyncio
 import base64
 import json
 import logging
-import shutil
 import socket
 import subprocess
 import urllib.error
@@ -44,6 +43,7 @@ from dark_army_daemon.api_server import (
 from dark_army_daemon.daemon import BobDaemon
 from tests.free_ports import free_ports
 from tests.pake_pair import open_pair_reply, pair_typed, typed_exchange
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "pake" / "cross-vector.json"
@@ -907,18 +907,10 @@ FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: out,
 
 @pytest.fixture(scope="module")
 def swift_client(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     tmp = tmp_path_factory.mktemp("srp-probe")
-    harness = tmp / "main.swift"
-    harness.write_text(HARNESS)
-    executable = tmp / "SRPProbe"
-    built = subprocess.run(
-        [swiftc, "-O", str(BIGUINT_SWIFT), str(SRP_SWIFT), str(harness),
-         "-o", str(executable)],
-        capture_output=True, text=True, timeout=300)
-    assert built.returncode == 0, built.stderr
+    executable = swift_build.build([BIGUINT_SWIFT, SRP_SWIFT], name="SRPProbe",
+                                   harness=HARNESS, flags=("-O",), timeout=280,
+                                   missing="skip", into=tmp)
 
     def run(payload: dict) -> dict:
         ran = subprocess.run([str(executable)], input=json.dumps(payload),

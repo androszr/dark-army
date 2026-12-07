@@ -34,9 +34,9 @@ one character.
 somebody is running — so a resting face and a waiting face are states rather
 than activity and each hold **one** pose, named per category by
 `STILL_FRAMES` and applied by `_held` at every return of `_frames_for`. The
-working cycle is 24 frames at `ICON_TICK`: three 1.6s loops in which the
+working cycle is 24 frames at `ICON_TICK`: three 2.0s loops in which the
 three terminal lines type in turn, hold, dim and clear, with one blink in the
-third loop's hold (every 4.8s). Stepped motion is the right cadence for typing.
+third loop's hold (every 6s). Stepped motion is the right cadence for typing.
 Waiting lights the screen red with a dot over the shoulder; idle shuts the
 eyes and adds a faint z; offline is the hood's faint outline, struck through.
 
@@ -48,8 +48,9 @@ a frame name.
 
 **The clock rests when nothing moves.** The strip owns its `rumps.Timer`
 (`_strip_timer`, started in `main()`), and every exit of `_animate_icon`
-re-arms it after the render: `ICON_TICK` (0.2s, closed — 0.4s was tried and
-read as a stutter) while `_strip_animating()` says a live category is absent
+re-arms it after the render: `ICON_TICK` (0.25s, four frames a second since
+7 Dec 2026, when the CPU ledger put the strip at ~12% of the main thread's busy
+time and its repaints in WindowServer; 0.4s was tried and read as a stutter) while `_strip_animating()` says a live category is absent
 from `STILL_FRAMES`, `ICON_TICK_REST` (1s) otherwise, offline included. A slow
 tick, not a stopped one: the faces, the usage limits, the
 bar's appearance and a dead daemon thread land without a wake. A count change

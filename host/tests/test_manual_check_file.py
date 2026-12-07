@@ -211,6 +211,7 @@ def test_matches_folds_accents():
 # --- main ----------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_the_checker_prints_ok_or_its_problems(tmp_path):
     good = _write(tmp_path / "a", GOOD)
     run = subprocess.run([sys.executable, str(COPIES[0]), str(good)],

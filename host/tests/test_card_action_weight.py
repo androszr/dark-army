@@ -17,11 +17,12 @@ how the phone should follow is an open question for the person.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -107,13 +108,11 @@ def test_the_rule_is_pure_and_names_its_statics():
     assert "ProgressView" not in src
 
 
+@pytest.mark.slow
 def test_the_table_by_running_the_rule(tmp_path):
     """The golden is produced by *running* the rule, never by reading it:
     `primary` over the four columns and two strangers, and `.startHere`
     never primary anywhere."""
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     block = _block(_read(RULE), ENUM)
     harness = (
         "import Foundation\n" + block + "\n"
@@ -130,9 +129,9 @@ def test_the_table_by_running_the_rule(tmp_path):
     path = tmp_path / "WeightProbe.swift"
     executable = tmp_path / "WeightProbe"
     path.write_text(harness)
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=120)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=120, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable), *(c for c, _ in TABLE)],
                          capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
