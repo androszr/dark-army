@@ -27,6 +27,7 @@ import os
 import secrets
 import stat as stat_mod
 import subprocess
+import tempfile
 import threading
 import sys
 import time
@@ -41,6 +42,7 @@ from . import areas
 from . import board
 from . import board_queue
 from . import board_workflow
+from . import card_epics
 from . import card_priority
 from . import card_prepare
 from . import channel_server
@@ -448,6 +450,17 @@ BATCH_UNPLANNED_NOTE = ("card {rank} of a batch planning session, and its "
 # wait in Backlog carrying only `batch_id` / `batch_rank`.
 BATCH_START_TOO_FEW_REFUSAL = ("tick at least two planned Backlog cards to "
                                "start them together")
+# --- Epics (`docs/epics.md`) --------------------------------------------------
+EPIC_NOTHING_PLANNED_REFUSAL = ("nothing in this epic is planned yet — refine "
+                                "its Prep cards first")
+EPIC_START_TOO_FEW_REFUSAL = ("an epic starts two or more planned cards "
+                              "together — fewer than two could start")
+EPIC_UNKNOWN_REFUSAL = "no such epic"
+#: Arrival debounce, its cap, and the schedule (`_flush_epic_regroups`).
+EPIC_DEBOUNCE_SECONDS = 120.0
+EPIC_MAX_WAIT_SECONDS = 600.0
+EPIC_SCHEDULE_SECONDS = 43200.0
+EPIC_FIRST_PASS_SECONDS = 600.0
 BATCH_START_TOO_MANY_REFUSAL = ("one session takes at most {limit} cards — "
                                 "start the rest in a second batch")
 BATCH_START_MIXED_ROOT_REFUSAL = ("{title} is in a different project — a "
@@ -775,6 +788,7 @@ class BoardVerbsMixin:
                     "efforts": dispatch.effort_catalogue(),
                     "done_clear_token": "",
                     "done_view_token": "",
+                    "epics": [], "epic_regroup": self._epic_regroup_status(),
                     **self._pipeline_writable()}
         try:
             done_count, done_clear_token, done_view_token = \
@@ -939,10 +953,14 @@ class BoardVerbsMixin:
                                                "efforts": {},
                                                "done_clear_token": "",
                                                "done_view_token": "",
+                                               "epics": [],
+                                               "epic_regroup": self._epic_regroup_status(),
                                                **self._pipeline_writable()}
         return {
             "generated_at": time.time(),
             "cards": cards,
+            "epics": self._epics_for_snapshot(cards),
+            "epic_regroup": self._epic_regroup_status(),
             "counts": counts,
             "open_counts": open_counts,
             "done_clear_token": done_clear_token,
@@ -1295,6 +1313,10 @@ class BoardVerbsMixin:
             # false), so the phone draws the Backlog row's Select control
             # **absent** rather than present and refused.
             "start_batch_supported": True,
+            # This daemon carries `board_start_epic` on both phone tuples;
+            # an older one 404s the verb (and sends no key, which decodes
+            # false), so the phone draws the epic heading's START absent.
+            "start_epic_supported": True,
             # This daemon carries `rebuild_app` on both phone tuples; an
             # older one 404s it from away and sends no key, which decodes
             # false, so the phone draws the away tile dim rather than
@@ -5999,7 +6021,8 @@ class BoardVerbsMixin:
     # --- Batch implementation: several Backlog cards, one session ----------
     # `plans/2026-09-25-batch-implement-backlog-cards.md`.
 
-    async def start_cards(self, card_ids: list) -> tuple:
+    async def start_cards(self, card_ids: list, keep_order: bool = False,
+                          too_few: str = "") -> tuple:
         """Start **one** implementation session on several planned Backlog
         cards, worked one at a time. `(ok, detail)`.
 
@@ -6025,9 +6048,11 @@ class BoardVerbsMixin:
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
-            return await self._start_cards_locked(list(card_ids or []))
+            return await self._start_cards_locked(
+                list(card_ids or []), keep_order=keep_order, too_few=too_few)
 
-    async def _start_cards_locked(self, card_ids: list) -> tuple:
+    async def _start_cards_locked(self, card_ids: list, keep_order: bool = False,
+                                  too_few: str = "") -> tuple:
         """The body of `start_cards`, under `_dispatch_lock`. No other caller.
 
         Whole-press refusals (too few, too many, two projects, two
@@ -6040,8 +6065,11 @@ class BoardVerbsMixin:
             cid = str(raw or "").strip()
             if cid and cid not in ids:
                 ids.append(cid)
+        # An epic's press passes its own words (`start_epic`): "tick at least
+        # two" must never reach it.
+        too_few = too_few or BATCH_START_TOO_FEW_REFUSAL
         if len(ids) < 2:
-            return False, BATCH_START_TOO_FEW_REFUSAL
+            return False, too_few
         if len(ids) > board.MAX_BATCH_CARDS:
             return False, BATCH_START_TOO_MANY_REFUSAL.format(
                 limit=board.MAX_BATCH_CARDS)
@@ -6055,6 +6083,12 @@ class BoardVerbsMixin:
         backlog = await self._board_call("cards", ["backlog"]) or []
         wanted = set(ids)
         named = [c for c in backlog if str(c.get("id") or "") in wanted]
+        if keep_order:
+            # An epic works its own order, which `start_epic` has already
+            # made to respect every `blocked_by`: ordering is the only line
+            # this flag reads; every guard below runs as before.
+            place = {cid: n for n, cid in enumerate(ids)}
+            named.sort(key=lambda c: place.get(str(c.get("id") or ""), 0))
         skips: list = []
         found = {str(c.get("id") or "") for c in named}
         for cid in ids:
@@ -6063,7 +6097,7 @@ class BoardVerbsMixin:
             gone = await self._board_call("get", cid)
             skips.append((title_of(gone or {}), BATCH_NOT_BACKLOG_REFUSAL))
         if len(named) < 2:
-            return False, _skip_lines(BATCH_START_TOO_FEW_REFUSAL, skips)
+            return False, _skip_lines(too_few, skips)
 
         loop = asyncio.get_running_loop()
         card_roots = await loop.run_in_executor(
@@ -6127,7 +6161,7 @@ class BoardVerbsMixin:
             else:
                 survivors.append(card)
         if len(survivors) < 2:
-            return False, _skip_lines(BATCH_START_TOO_FEW_REFUSAL, skips)
+            return False, _skip_lines(too_few, skips)
 
         head = survivors[0]
         held = await loop.run_in_executor(
@@ -8007,6 +8041,9 @@ class BoardVerbsMixin:
             logger.debug("board reconcile could not follow an enrolled rename",
                          exc_info=True)
 
+        # The first reconcile after start only remembers the cards (epics).
+        self._epic_live = self._epic_ran_once
+        self._epic_ran_once = True
         seen = set()
         for card in cards:
             cid = card.get("id") or ""
@@ -8019,6 +8056,11 @@ class BoardVerbsMixin:
                 self._consider_priority(card)
             except Exception:
                 logger.debug("priority consideration failed for %s", cid,
+                             exc_info=True)
+            try:
+                self._consider_epic_arrival(card)
+            except Exception:
+                logger.debug("epic consideration failed for %s", cid,
                              exc_info=True)
             # A Done card still naming a folder whose link is not live — after
             # a restart, or with its folder removed by hand — is looked at
@@ -10319,6 +10361,347 @@ class BoardVerbsMixin:
             # The card went between the read above and this write. A debug
             # line, never an orange one.
             logger.debug("card %s was not scored: %s", card_id[:8], detail)
+
+    # --- Epics (`docs/epics.md`) -----------------------------------------------
+    #
+    # `_consider_priority`'s split: the reconcile (executor) only notes a root
+    # in `_epic_arrivals`; `_flush_epic_regroups` (loop, the agents-push path)
+    # folds arrivals into debounce deadlines, adds the twelve-hour pass, and
+    # starts at most one detached task. The regroup calls no `dispatch_*` and
+    # no `start_*`, writes no `dispatch_error` and moves no column.
+
+    @staticmethod
+    def _epic_eligible(card: dict) -> bool:
+        return (str(card.get("column_name") or "") in ("prep", "backlog")
+                and str(card.get("kind") or "") not in (board.KIND_SCOUT,
+                                                         board.KIND_GOAL)
+                and not str(card.get("batch_id") or "")
+                and bool(str(card.get("title") or "").strip()))
+
+    def _consider_epic_arrival(self, card: dict) -> None:
+        """Executor. Spends nothing: remembers a new Prep / Backlog card and
+        appends its root. The first reconcile after start only fills
+        `_epic_seen` (the goals' "first pass remembers" rule)."""
+        cid = str(card.get("id") or "")
+        if not cid or cid in self._epic_seen:
+            return
+        if not self._epic_eligible(card):
+            return
+        self._epic_seen.add(cid)
+        if not self._epic_live:
+            return
+        root = dispatch.normalise_root(card.get("root") or "")
+        if root:
+            self._epic_arrivals.append((root, str(card.get("project") or "")))
+
+    def _epic_regroup_status(self) -> dict:
+        """The snapshot's `epic_regroup`: drawn verbatim by the panel."""
+        newest = self._epic_state.newest()
+        return {"running": bool(self._epic_running),
+                "last_at": float(newest.get("at") or 0.0),
+                "note": str(newest.get("note") or ""),
+                "enabled": bool(self.board_epics_enabled)}
+
+    def _epics_for_snapshot(self, cards: list) -> list:
+        """The epics of the published cards' roots that still hold a Prep /
+        Backlog / In progress member, plus every person-made one."""
+        roots = {dispatch.normalise_root(c.get("root") or "")
+                 for c in cards if isinstance(c, dict)}
+        roots.discard("")
+        live = {str(c.get("epic_id") or "") for c in cards if isinstance(c, dict)
+                and str(c.get("column_name") or "") in ("prep", "backlog",
+                                                         "in_progress")}
+        out: list = []
+        per_root: dict = {}
+        for e in self._board.epics():
+            if e.get("root") not in roots:
+                continue
+            if e.get("made_by") != "person" and e.get("id") not in live:
+                continue
+            n = per_root.get(e["root"], 0)
+            if n >= 24:
+                continue
+            per_root[e["root"]] = n + 1
+            out.append({k: e.get(k, "") for k in
+                        ("id", "root", "project", "title", "made_by")})
+        return out
+
+    async def _flush_epic_regroups(self, now: Optional[float] = None) -> None:
+        """Loop. Fold arrivals into per-root deadlines, add the schedule, and
+        start at most one detached regroup."""
+        now = time.time() if now is None else float(now)
+        enabled = bool(self.board_epics_enabled)
+        if not self._epic_started_at:
+            self._epic_started_at = now
+        while self._epic_arrivals:
+            root, project = self._epic_arrivals.pop(0)
+            if not enabled:
+                continue
+            row = self._epic_due.get(root)
+            if row is None:
+                row = {"first": now, "due": now + EPIC_DEBOUNCE_SECONDS,
+                       "scheduled": False, "force": False, "project": project}
+                self._epic_due[root] = row
+            row["due"] = min(row["first"] + EPIC_MAX_WAIT_SECONDS,
+                             now + EPIC_DEBOUNCE_SECONDS)
+        if enabled and self._board is not None:
+            last = self._epic_state.last_all_at
+            if not last:
+                last = self._epic_started_at + EPIC_FIRST_PASS_SECONDS \
+                    - EPIC_SCHEDULE_SECONDS
+            if now >= last + EPIC_SCHEDULE_SECONDS:
+                self._epic_state.stamp_all(now)
+                cards = await self._board_call("cards", ["prep", "backlog"]) or []
+                counts: dict = {}
+                names: dict = {}
+                for c in cards:
+                    if not self._epic_eligible(c):
+                        continue
+                    root = dispatch.normalise_root(c.get("root") or "")
+                    counts[root] = counts.get(root, 0) + 1
+                    names.setdefault(root, str(c.get("project") or ""))
+                for root, n in counts.items():
+                    if n >= card_epics.MIN_MEMBERS and root:
+                        row = self._epic_due.setdefault(
+                            root, {"first": now, "due": now, "scheduled": True,
+                                   "force": False, "project": names[root]})
+                        row["scheduled"] = True
+                        row["due"] = min(row["due"], now)
+        if self._epic_task is not None and not self._epic_task.done():
+            return
+        if not enabled:
+            # Switched off: runs already debounced are dropped; only a press
+            # (`force`) survives.
+            self._epic_due = {k: r for k, r in self._epic_due.items()
+                              if r.get("force")}
+        ready = sorted((r["due"], root) for root, r in self._epic_due.items()
+                       if r["due"] <= now)
+        if not ready:
+            return
+        root = ready[0][1]
+        row = self._epic_due.pop(root)
+        self._epic_task = asyncio.ensure_future(self._regroup_epics_for(
+            root, row.get("project", ""), bool(row.get("scheduled")),
+            bool(row.get("force"))))
+
+    async def request_epic_regroup(self, root: str = "") -> bool:
+        """The Settings button: mark every project (or one) due **now**,
+        ignoring the fingerprint and the switch. Returns at once."""
+        if self._board is None:
+            return False
+        want = dispatch.normalise_root(root) if root else ""
+        cards = await self._board_call("cards", ["prep", "backlog"]) or []
+        now = time.time()
+        seen: dict = {}
+        for c in cards:
+            if not self._epic_eligible(c):
+                continue
+            r = dispatch.normalise_root(c.get("root") or "")
+            if r and (not want or r == want):
+                seen.setdefault(r, str(c.get("project") or ""))
+        for r, project in seen.items():
+            self._epic_due[r] = {"first": now, "due": now, "scheduled": False,
+                                 "force": True, "project": project}
+        await self._flush_epic_regroups(now)
+        return True
+
+    async def _run_epic_helper(self, prompt: str) -> Optional[str]:
+        """One `claude -p`; its text, or `None` on any failure (binary
+        missing, `OSError`, timeout, non-zero exit). The one seam tests stub.
+        Runs in an empty scratch folder, never the state folder: the helper
+        reads titles, not secrets, and has no tools (`--tools ""`) besides."""
+        claude_bin = agents_poll.find_claude_binary()
+        if not claude_bin:
+            return None
+        with tempfile.TemporaryDirectory(prefix="dark-army-epics-") as scratch:
+            return await self._run_epic_helper_in(claude_bin, prompt, scratch)
+
+    async def _run_epic_helper_in(self, claude_bin: str, prompt: str,
+                                  cwd: str) -> Optional[str]:
+        proc = None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *card_epics.argv(claude_bin, prompt),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                cwd=cwd,
+                env=subprocess_env.clean_env(),
+            )
+            out, _ = await asyncio.wait_for(
+                proc.communicate(), timeout=card_epics.TIMEOUT_SECONDS)
+        except (asyncio.TimeoutError, OSError, ValueError):
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            logger.debug("epic helper did not finish", exc_info=True)
+            return None
+        if proc.returncode:
+            return None
+        return out.decode("utf-8", "replace")
+
+    async def _regroup_epics_for(self, root: str, project: str,
+                                 scheduled: bool = False,
+                                 force: bool = False) -> None:
+        """One project's regroup. Every failure writes nothing and records a
+        note in words."""
+        self._epic_running = root
+        note, fingerprint = "", ""
+        skipped = False
+        try:
+            cards = await self._board_call("cards", ["prep", "backlog"]) or []
+            eligible = [c for c in cards if self._epic_eligible(c)
+                        and dispatch.normalise_root(c.get("root") or "") == root]
+            eligible = eligible[:card_epics.MAX_INPUT_CARDS]
+            if len(eligible) < card_epics.MIN_MEMBERS:
+                note = "nothing to regroup"
+                fingerprint = card_epics.fingerprint(eligible)
+            else:
+                fp = card_epics.fingerprint(eligible)
+                if (scheduled and not force
+                        and self._epic_state.get(root)["fingerprint"] == fp):
+                    # Nothing changed: keep the stored fingerprint and note.
+                    skipped = True
+                    return
+                epics = await self._board_call("epics", root) or []
+                prompt = card_epics.prompt_for(project, eligible, epics,
+                                               areas.slugs())
+                raw = await self._run_epic_helper(prompt)
+                if raw is None:
+                    note = "could not reach the helper model — nothing changed"
+                else:
+                    tokens = card_epics.tokens_for(eligible, epics)
+                    groups = card_epics.parse(raw, tokens)
+                    if groups is None:
+                        note = ("the helper's answer was not usable — "
+                                "nothing changed")
+                    else:
+                        by_id = {str(c["id"]): c for c in eligible}
+                        plan, mentioned = [], set()
+                        for g in groups:
+                            waits = {i: board.parse_ids(by_id[i].get("blocked_by"))
+                                     for i in g["cards"]}
+                            plan.append({"epic": g["epic"], "title": g["title"],
+                                         "cards": card_epics.order_members(
+                                             g["cards"], waits)})
+                            if g["epic"]:
+                                mentioned.add(g["epic"])
+                        considered = [i for i, c in by_id.items()
+                                      if str(c.get("epic_id") or "") in mentioned
+                                      and not str(c.get("epic_pinned") or "")]
+                        res = await self._board_call(
+                            "apply_epic_regroup", root, project, plan,
+                            considered) or {}
+                        if res.get("moved") or res.get("made") or res.get("freed"):
+                            note = (f"grouped {res.get('moved', 0)} cards into "
+                                    f"{res.get('epics', 0)} epics")
+                        else:
+                            note = "nothing changed — the groups already fit"
+                        after = await self._board_call(
+                            "cards", ["prep", "backlog"]) or []
+                        fingerprint = card_epics.fingerprint(
+                            [c for c in after if self._epic_eligible(c)
+                             and dispatch.normalise_root(
+                                 c.get("root") or "") == root]
+                            [:card_epics.MAX_INPUT_CARDS])
+        except Exception:
+            logger.warning("epic regroup failed", exc_info=True)
+            note = "the regroup failed — nothing changed"
+        finally:
+            self._epic_running = ""
+            if not skipped:
+                self._epic_state.record(root, time.time(), fingerprint, note)
+                logger.info("epic regroup for %s: %s", root, note)
+            try:
+                await self._publish_board()
+            except Exception:
+                logger.debug("epic publish failed", exc_info=True)
+
+    async def epic_create(self, root: str, title: str, card_ids=()) -> tuple:
+        """A person makes an epic, optionally with cards pinned into it."""
+        if self._board is None:
+            return False, "the board is not open"
+        loop = asyncio.get_running_loop()
+        norm = await loop.run_in_executor(None, dispatch.normalise_root, root)
+        project = ""
+        for c in await self._board_call("cards", ["prep", "backlog"]) or []:
+            if dispatch.normalise_root(c.get("root") or "") == norm:
+                project = str(c.get("project") or "")
+                break
+        async with self._board_write_lock:
+            epic, detail = await self._board_call(
+                "create_epic", norm, project, title, "person",
+                list(card_ids or [])) or (None, "the board is not open")
+        if epic is None:
+            return False, detail
+        await self._publish_board()
+        return True, str(epic.get("id") or "")
+
+    async def epic_rename(self, epic_id: str, title: str) -> tuple:
+        async with self._board_write_lock:
+            epic, detail = await self._board_call(
+                "rename_epic", epic_id, title) or (None, "the board is not open")
+        if epic is None:
+            return False, detail
+        await self._publish_board()
+        return True, "ok"
+
+    async def epic_delete(self, epic_id: str) -> tuple:
+        async with self._board_write_lock:
+            ok, detail = await self._board_call(
+                "delete_epic", epic_id) or (False, "the board is not open")
+        if not ok:
+            return False, detail
+        await self._publish_board()
+        return True, "ok"
+
+    async def epic_move(self, card_id: str, epic_id: str,
+                        before: str = "") -> tuple:
+        """Put a card in an epic (or out of any, with `epic_id=''`): the
+        person's placement, which pins it against the helper."""
+        async with self._board_write_lock:
+            card, detail = await self._board_call(
+                "set_card_epic", card_id, epic_id, by="person",
+                before=before) or (None, "the board is not open")
+        if card is None:
+            return False, detail
+        await self._publish_board()
+        return True, "ok"
+
+    async def start_epic(self, epic_id: str) -> tuple:
+        """One press builds an epic: its planned Backlog cards, in its order,
+        through the batch path. `(ok, detail)`. A single Start on a member is
+        untouched."""
+        if not self.board_dispatch_enabled:
+            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+        if self._board is None:
+            return False, "the board is not open"
+        epic = await self._board_call("get_epic", str(epic_id or ""))
+        if not epic:
+            return False, EPIC_UNKNOWN_REFUSAL
+        members = await self._board_call("epic_members", epic["id"]) or []
+        planned = [c for c in members
+                   if str(c.get("column_name") or "") == "backlog"
+                   and str(c.get("plan_path") or "").strip()
+                   and str(c.get("kind") or "") not in (board.KIND_SCOUT,
+                                                         board.KIND_GOAL)
+                   and not str(c.get("batch_id") or "")]
+        left_prep = [c for c in members if str(c.get("column_name") or "") == "prep"]
+        if not planned:
+            return False, EPIC_NOTHING_PLANNED_REFUSAL
+        waits = {str(c["id"]): board.parse_ids(c.get("blocked_by")) for c in planned}
+        ids = card_epics.order_members([str(c["id"]) for c in planned], waits)
+        left_over = ids[board.MAX_BATCH_CARDS:]
+        ids = ids[:board.MAX_BATCH_CARDS]
+        if len(ids) == 1:
+            ok, detail = await self.dispatch_card(ids[0])
+        else:
+            ok, detail = await self.start_cards(
+                ids, keep_order=True, too_few=EPIC_START_TOO_FEW_REFUSAL)
+        if not ok:
+            return False, detail
+        return True, _D._start_epic_report(detail, len(left_prep), len(left_over))
 
     # --- What Dark Army observed a run do (`work_record.py`) -------------------
     #

@@ -707,6 +707,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # same capability: that switch removes launching entirely, this
             # one leaves the gate and the order and removes only the press.
             "board_autostart": bool(prefs.get("board_autostart", True)),
+            # Group cards into epics automatically (`docs/epics.md`); the
+            # "Regroup now" press works whatever this says.
+            "board_epics": bool(prefs.get("board_epics", True)),
             # Where Mission Control makes a new project; "" = inferred.
             "projects_folder": (prefs.get("projects_folder")
                                 if isinstance(prefs.get("projects_folder"), str)
@@ -915,6 +918,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("board_launcher", "") or "")
         self._daemon.board_autostart_enabled = bool(
             self._settings.get("board_autostart", True))
+        self._daemon.board_epics_enabled = bool(
+            self._settings.get("board_epics", True))
         # Where a new project goes; a non-string is read as "not set".
         folder = self._settings.get("projects_folder", "")
         self._daemon.projects_folder_override = (
@@ -2185,6 +2190,28 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _set_board_epics(self, enabled: bool) -> None:
+        """Group cards into epics by themselves (`docs/epics.md`).
+
+        `_set_board_autostart`'s shape: save, tell the daemon, republish so
+        the Settings line reads the new state. Switching it off stops the
+        after-filing and twice-a-day runs; "Regroup now" still works."""
+        self._settings["board_epics"] = enabled
+        save_preferences(updates={"board_epics": enabled})
+        if self._daemon:
+            self._daemon.board_epics_enabled = enabled
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _request_epic_regroup(self) -> None:
+        """Settings' "Regroup now": hand the daemon the request and return.
+        Never waits on the daemon (this runs on the AppKit thread), so the
+        coroutine is scheduled and its result is not read."""
+        if self._daemon and self._loop:
+            asyncio.run_coroutine_threadsafe(
+                self._daemon.request_epic_regroup(), self._loop)
+
     def _set_board_parallel(self, n: int) -> None:
         """How many agents may work at once in any one project.
 
@@ -3062,6 +3089,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_own_terminal":     lambda app, v: app._set_board_own_terminal(bool(v)),
         "set_board_launcher":         lambda app, v: app._set_board_launcher(str(v or "")),
         "set_board_autostart":        lambda app, v: app._set_board_autostart(bool(v)),
+        "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
+        "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),

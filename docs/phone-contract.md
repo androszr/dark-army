@@ -323,7 +323,7 @@ with sessions waiting or working first), then **Hidden** — `addable_projects`,
 enrolled project not on the list, one click from coming back — then the folders Dark Army
 saw sessions in but has not enrolled (`enrollment.pending`), and **Add a project…** or a
 folder dropped on the list, which enrols it, shows it and narrows the board to it. Hiding
-is a row's right-click **Hide from this list**. Removing starts, closes and moves nothing (`test_board_open_projects.py`). A project with neither leaves the strip, its cards stay under ALL, and the
+is a row's right-click **Hide from this list**; on the phone, a long-press on a strip chip (Fleet, Board) offers the same hide, and it comes back from the strip's + (`test_phone_project_chip_hide.py`). Removing starts, closes and moves nothing (`test_board_open_projects.py`). A project with neither leaves the strip, its cards stay under ALL, and the
 phone's write-back forgets it as a choice; the Mac still draws a stale tick
 so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).
@@ -505,6 +505,15 @@ clock. The tile and the card screen draw the Mac's `BATCH r/n · working`,
 above the tab bar; the heading keeps Select…, the report and Cancel (*A held
 card opens the batch bar*). Pinned by `host/tests/test_phone_batch_start.py`
 and `ios/BobPhoneTests/RowSelectionTests.swift`.
+
+## Prep and Backlog draw epics, and Backlog starts one
+
+`docs/epics.md`. Epic headings (fold, name, count) group Prep and Backlog by
+`BoardEpics`, byte-pinned with the Mac (`test_board_epics_pin.py`); folds are
+`@AppStorage("board.epicFolds")`. Backlog's heading carries an armed-then-
+confirmed **START EPIC** behind `start_epic_supported` and `dispatch_enabled`,
+sent synchronously through `PhoneActions.boardStartEpic`, never banked. The
+phone does not rename, move or regroup epics.
 
 ## A held card opens the batch bar
 

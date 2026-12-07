@@ -99,6 +99,9 @@ SHUNT_LEDGER_DIR = STATE_DIR / "shunt"
 # state), this only ever grows — and it outlives the Claude Code transcripts it
 # is partly derived from, which are pruned after about a month.
 HISTORY_PATH = STATE_DIR / "history.db"
+# When each project's cards were last grouped into epics, and what that did
+# (card_epics.RegroupLedger). Names project roots, so it is in _PRIVATE_FILES.
+EPIC_REGROUP_PATH = STATE_DIR / 'epic-regroup.json'
 # The Kanban board (board.py). Machine-local by decision — nothing is written
 # into a user's repository — which makes this the second SQLite file here, and
 # the second one to hold every project path on the machine plus the text of
@@ -269,6 +272,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # (card_priority.py). Card ids and numbers, so it lives in
                   # the 0600 ring beside titles.json.
                   "card-priority.json",
+                  # Dark Army's epic regroup ledger (card_epics.py): when each
+                  # project was last regrouped, keyed by project root.
+                  "epic-regroup.json",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",

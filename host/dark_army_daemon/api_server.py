@@ -231,8 +231,11 @@ HEARTBEAT_SECONDS = 20.0
 REVEAL_TIMEOUT = 12.0
 
 # The floor between two SSE frames, and the wider floor when a frame carries
-# nothing but moving clocks. See `_broadcast`.
-BROADCAST_MIN_INTERVAL = 0.2
+# nothing but moving clocks. See `_broadcast`. One second, not 0.2 s: the CPU
+# ledger (`cpu_watch.py`) measured ~96 frames a minute on a busy fleet, ~22 ms
+# of loop time each, and the panel re-laying out on every one of them (its
+# steady ~27% CPU). News is at most a second late; nothing is dropped.
+BROADCAST_MIN_INTERVAL = 1.0
 BROADCAST_QUIET_INTERVAL = 1.0
 # How long after a bot grant's end the lapse frame is sent, so the grant
 # has certainly read as off when the frame is built.
@@ -3660,6 +3663,13 @@ class ApiServer:
                      # before the card_id check. On both phone tuples since
                      # 25 Sep 2026 — see `LAN_ACTIONS`.
                      "board_start_batch",
+                     # Epics (`docs/epics.md`): a person's verbs on the Mac.
+                     # The four verbs are loopback only and keyed on
+                     # `epic_id` or `root`, handled before the card_id check;
+                     # `board_start_epic` alone is on both phone tuples.
+                     "board_epic_create", "board_epic_rename",
+                     "board_epic_delete", "board_epic_move",
+                     "board_start_epic",
                      # Review and merge on a Done card
                      # (`docs/card-worktrees.md`). Each is keyed on card_id
                      # and on both phone tuples — see `LAN_ACTIONS`.
@@ -3858,6 +3868,14 @@ class ApiServer:
         # is refused outright when board_dispatch is off. Keyed on card_ids.
         # No parenthesis in this block.
         "board_start_batch",
+        # Start one epic's planned Backlog cards in one session from the
+        # phone, in the epic's own order. It is board_start_batch repeated
+        # under the same guards: start_epic picks the planned members and
+        # hands them to start_cards, which re-runs every rung per card under
+        # _dispatch_lock, spawns exactly one process, carries no
+        # skip_plan_gate and is refused outright when board_dispatch is off.
+        # Keyed on epic_id. No parenthesis in this block.
+        "board_start_epic",
         # Switching the bot's read or write access on, off or onto a timer
         # from the phone. It reaches one row only: BobDaemon.set_bot_access
         # refuses any target that is not the headless device, and refuses
@@ -4092,6 +4110,13 @@ class ApiServer:
         # opens. Away it rides the lease, Face ID and the receipt token like
         # every write. No parenthesis in this block.
         "board_start_batch",
+        # Away as well as at home, and its own decision: an epic is a batch
+        # the daemon assembled, and the press can start nothing a person
+        # could not start one card at a time, so the morning's plan can be
+        # set going from the train. Every Start guard runs per card, one
+        # session opens. Away it rides the lease, Face ID and the receipt
+        # token like every write. No parenthesis in this block.
+        "board_start_epic",
         # Away as well as at home, and its own decision: refreshing the
         # bot's timer from the train is exactly the thing the person asked
         # for. Away it rides the phone's lease, Face ID and the receipt
@@ -4178,6 +4203,8 @@ class ApiServer:
         "board_refine_batch",
         # Keyed on `card_ids`, handled above the `card_id` check.
         "board_start_batch",
+        # Keyed on `epic_id`, handled above the `card_id` check.
+        "board_start_epic",
         # `_board_action` reads `card_id` alone, and `expected_tip` for the
         # first, an echo that rides the payload intact.
         "board_merge",
@@ -6307,6 +6334,43 @@ class ApiServer:
             if ids is None:
                 return 400, "application/json", b'{"error":"no card_ids"}'
             ok, detail = await self._daemon.start_cards(ids)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action in ("board_epic_create", "board_epic_rename",
+                      "board_epic_delete", "board_epic_move",
+                      "board_start_epic"):
+            # Epics (`docs/epics.md`): keyed on `epic_id` or `root`, handled
+            # **above** the `no card_id` line. None reaches `_BOARD_FIELDS`,
+            # so no generic `board_update` can set an `epic_*` column.
+            epic_id = str(payload.get("epic_id") or "").strip()[:64]
+            title = str(payload.get("title") or "")
+            if action == "board_epic_create":
+                root = str(payload.get("root") or "").strip()[:400]
+                if not root:
+                    return 400, "application/json", b'{"error":"no root"}'
+                if not title.strip():
+                    return 400, "application/json", b'{"error":"no title"}'
+                ids = self._card_ids(payload) or []
+                ok, detail = await self._daemon.epic_create(
+                    root, title, ids)
+            elif action == "board_epic_move":
+                moving = str(payload.get("card_id") or "").strip()
+                if not moving:
+                    return 400, "application/json", b'{"error":"no card_id"}'
+                ok, detail = await self._daemon.epic_move(
+                    moving, epic_id,
+                    str(payload.get("before") or "").strip()[:64])
+            else:
+                if not epic_id:
+                    return 400, "application/json", b'{"error":"no epic_id"}'
+                if action == "board_epic_rename":
+                    if not title.strip():
+                        return 400, "application/json", b'{"error":"no title"}'
+                    ok, detail = await self._daemon.epic_rename(epic_id, title)
+                elif action == "board_epic_delete":
+                    ok, detail = await self._daemon.epic_delete(epic_id)
+                else:
+                    ok, detail = await self._daemon.start_epic(epic_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_merge_batch":

@@ -174,7 +174,8 @@ final class SettingsActions {
             killArmed: state.killArmed,
             deskTokenArmed: state.deskTokenArmed,
             agentModels: client.context.settings.agentModels,
-            security: client.snapshot.security)
+            security: client.snapshot.security,
+            epicRegroup: client.snapshot.board.epicRegroup)
     }
 
     // MARK: - Sending

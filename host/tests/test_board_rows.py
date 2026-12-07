@@ -108,7 +108,8 @@ def test_a_reveal_over_a_standing_search_lays_the_rows_out_afresh():
     assert "searchFieldFocused = false" in reveal
     flat = " ".join(code.split())
     assert ("RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) }, "
-            "revealEpoch: revealEpoch, projects: state.projectFilter.sorted())") in flat
+            "revealEpoch: revealEpoch, projects: state.projectFilter.sorted(), "
+            "epicFolds: state.epicFolds.sorted())") in flat
 
 
 def test_the_tiles_wrap_between_the_two_metrics_and_measure_no_window():
@@ -120,7 +121,9 @@ def test_the_tiles_wrap_between_the_two_metrics_and_measure_no_window():
     assert "static let boardColumn: CGFloat" in metrics
     # The board's one `GeometryReader` is the revealed card's frame
     # reporter, which measures a card and never the window.
-    tiles = _block(code, "private func rowTiles(_ column: BoardColumn)")
+    # The tile body moved into `tileCell` when Prep and Backlog learned to
+    # draw epic sections (`docs/epics.md`): one cell, whichever stack draws it.
+    tiles = _block(code, "private func tileCell(_ item: BoardTileItem,")
     assert code.count("GeometryReader") == 1
     assert "GeometryReader" in tiles
     assert "revealLanded(card.id" in tiles
