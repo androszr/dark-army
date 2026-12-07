@@ -635,7 +635,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   - **`first_run.py`** — a fresh install writes the marker and enables launch
     at login, exactly once: the preferences file's existence proves a prior
     run, so an upgrade never re-ticks a box the user cleared;
-    `FIRST_RUN_PREFERENCES` is **empty** — nothing else is opted in. The
+    `FIRST_RUN_PREFERENCES` opts in **`channel_enabled` alone** — its
+    launch-time install registers the board server every session's board
+    tools come from; an existing install that never touched it stays off. The
     statusline collector and the title pen are `main()`'s on every launch,
     and a periodic health check shows the disconnected icon on a dead daemon
     thread. `launch_report.py` says truthfully what a launch did to hooks

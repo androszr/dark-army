@@ -71,7 +71,9 @@ def test_a_failing_side_effect_does_not_block_the_others(prefs_file, stubbed, mo
     assert first_run.is_first_run(prefs_file) is False
 
 
-def test_first_run_writes_only_the_marker(prefs_file, stubbed):
+def test_first_run_writes_the_marker_and_the_channel_switch(prefs_file, stubbed):
+    # The channel switch registers the board server every session's board
+    # tools come from; nothing else is opted in.
     first_run.apply_first_run_defaults(prefs_file)
     stored = json.loads(prefs_file.read_text())
-    assert stored == {first_run.FIRST_RUN_KEY: True}
+    assert stored == {first_run.FIRST_RUN_KEY: True, "channel_enabled": True}

@@ -24,9 +24,16 @@ from .preferences import save_preferences
 logger = logging.getLogger("dark-army.menubar")
 
 # Preference keys whose shipped default is off but which a fresh install should
-# start with on. Empty now: nothing here is opted in beyond the marker and
-# launchd below.
-FIRST_RUN_PREFERENCES = {}
+# start with on. An existing install that never touched the row keeps it off.
+#
+# `channel_enabled`: the switch also registers Dark Army's board server with
+# Claude Code (`channel_install.install`), and that server is where every
+# session's board tools come from — `dark_army_add_card`, `…_attach_plan`,
+# `…_close_card`. Off, a new Mac had no board tools in any session: Mission
+# Control could not file a card and `/buildidea` could not attach its plan
+# (7 Dec 2026). The registration is user scope, so it reaches sessions
+# started after it, never one already open.
+FIRST_RUN_PREFERENCES = {"channel_enabled": True}
 
 # Written alongside them so the marker survives even if a future version stops
 # setting one of the keys above.
