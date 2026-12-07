@@ -1439,7 +1439,7 @@ CHANNEL_MESSAGE_TYPES = (
     "channel_attach", "channel_permission_request",
     "board_card_request", "board_close_request", "board_attach_request",
     "board_attach_report_request",
-    "board_manual_request", "board_answer_request",
+    "board_manual_request", "board_decision_request", "board_answer_request",
     # The two knowledge verbs. Answered, like the board verbs and for the same
     # reason: they ride a `tools/call` and an unanswered id is a session
     # waiting for ever.
@@ -3292,7 +3292,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             kind = msg.get("type")
             if kind in ("board_card_request", "board_close_request",
                         "board_attach_request", "board_attach_report_request",
-                        "board_manual_request",
+                        "board_manual_request", "board_decision_request",
                         "board_answer_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
@@ -3342,6 +3342,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return await self._handle_board_attach_report_request(msg)
         if msg.get("type") == "board_manual_request":
             return await self._handle_board_manual_request(msg)
+        if msg.get("type") == "board_decision_request":
+            return await self._handle_board_decision_request(msg)
         if msg.get("type") == "board_answer_request":
             return await self._handle_board_answer_request(msg)
         if msg.get("type") == "knowledge_read_request":

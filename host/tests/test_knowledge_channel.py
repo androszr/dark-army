@@ -85,26 +85,27 @@ def _real_enrolment(monkeypatch, *roots):
 # --- the tool surface ---------------------------------------------------------
 
 
-def test_claude_lists_exactly_eleven_tools_in_order():
+def test_claude_lists_exactly_twelve_tools_in_order():
     """Exhaustive on purpose: every name here is something an agent can do to
-    Dark Army, and a twelfth arriving unnoticed is what this assertion
+    Dark Army, and a thirteenth arriving unnoticed is what this assertion
     prevents."""
     assert [t["name"] for t in cs.tools_for_host(cs.HOST_CLAUDE)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_attach_report", "dark_army_needs_manual_check", "dark_army_answer_card",
+        "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project"]
 
 
-def test_codex_still_lists_exactly_the_six_board_verbs():
+def test_codex_still_lists_exactly_the_seven_board_verbs():
     """Codex gets the verbs that write a board row and type nothing. The
-    knowledge notes are not among them, and a seventh arriving unnoticed is
+    knowledge notes are not among them, and an eighth arriving unnoticed is
     what this assertion prevents."""
     assert [t["name"] for t in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_attach_report", "dark_army_needs_manual_check",
-        "dark_army_next_card"]
+        "dark_army_needs_decision", "dark_army_next_card"]
 
 
 @pytest.mark.parametrize("tool", [cs.KNOWLEDGE_READ_TOOL,

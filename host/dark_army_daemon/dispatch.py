@@ -148,7 +148,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
-from . import goals, merges
+from . import board_queue, goals, merges
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -170,6 +170,12 @@ _STARTABLE_COLUMNS = ("prep", "backlog", "in_progress")
 #: START, and this is the daemon agreeing with that: a scout has no plan to
 #: refine.
 SCOUT_REFINE_REFUSAL = "a scout has no plan to refine — press Start"
+
+#: What a start is refused with while a session's one-way question waits for
+#: the person (`board_queue.decision_pending`). Not transient: a queued card
+#: is dequeued with these words in `dispatch_error`.
+DECISION_PENDING_REFUSAL = ("this card is waiting on your decision — answer "
+                            "the question on the card, then start it")
 
 #: Cards in flight at once, across the whole machine.
 MAX_CONCURRENT_DISPATCH = 2
@@ -627,6 +633,8 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
         # is deliberately absent in exactly these states
         # (`BoardCardView.canRefine`); this is the daemon agreeing with it.
         return False, "this card is being refined — wait for the planner"
+    if board_queue.decision_pending(card):
+        return False, DECISION_PENDING_REFUSAL
 
     tool = str(card.get("tool") or "")
     if not tool:
@@ -1184,6 +1192,65 @@ def objective_block(card: dict) -> str:
     if not lines:
         return ""
     return OBJECTIVE_BLOCK_HEAD + "\n".join(lines)
+
+
+#: The head of `decision_block`, so a test and a reader can find it.
+DECISION_BLOCK_HEAD = ("\n\nThe person answered the question this card's "
+                       "last run asked:\n")
+
+
+def decision_block(card: dict) -> str:
+    """The question this card's last run parked and the person's answer, as a
+    block for the end of a Start prompt, or `""` unless both are non-blank
+    (an undecided card's argv is byte-identical to before).
+
+    Pure; each value collapsed to one line. Appended by the daemon after
+    `guard` judged the prompt, like `objective_block`, so an answer beginning
+    with `-` cannot change what the guard saw.
+    """
+    card = card or {}
+    question = " ".join(str(card.get("decision_question") or "").split())
+    answer = " ".join(str(card.get("decision_answer") or "").split())
+    if not question or not answer:
+        return ""
+    return DECISION_BLOCK_HEAD + f"Question: {question}\nAnswer: {answer}"
+
+
+#: The head of `door_block`, so a test and a reader can find it.
+DOOR_BLOCK_HEAD = "\n\nThis plan declares Door: "
+
+
+def door_block(rubric: dict) -> str:
+    """The orders for a plan that declares Door and Cleanup, or `""` when the
+    plan's rubric names no Door (an older plan, or an unreadable one).
+
+    Pure over the dict `board_workflow.read_plan_rubric` returns
+    (`door`, `cleanup`, `delete`). The orders reach the run through the
+    prompt, not a measured brief: the close report ends with the two lines,
+    a one-way choice the plan does not settle parks through
+    `dark_army_needs_decision`, and leftover cleanup becomes a Prep card that
+    says when it is safe.
+    """
+    rubric = rubric or {}
+    door = " ".join(str(rubric.get("door") or "").split())
+    if not door:
+        return ""
+    cleanup = " ".join(str(rubric.get("cleanup") or "").split())
+    delete = " ".join(str(rubric.get("delete") or "").split())
+    declared = door
+    if cleanup:
+        declared += "; Cleanup: " + cleanup
+        if delete:
+            declared += " — " + delete
+    return (DOOR_BLOCK_HEAD + declared + ".\n"
+            "End your report's Changed list with two bullets restating them "
+            "from what you actually built: `Door: one-way|two-way — why` and "
+            "`Cleanup: none|done|needed — what to delete`. If you reach a "
+            "one-way choice the plan does not settle, call "
+            "dark_army_needs_decision and stop. When Cleanup is needed, file "
+            "one card with dark_army_add_card titled `Cleanup: <what to "
+            "delete>` whose notes start with `Ready when: <a date YYYY-MM-DD, "
+            "or a command in backticks and what it should print>`.")
 
 
 #: The head of `resume_block`, so a test and a reader can find it.

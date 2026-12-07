@@ -139,14 +139,27 @@ final class CardSectionsTests: XCTestCase {
         XCTAssertEqual(CardSections.leads(for: .manualCheck), [.manualCheck])
         XCTAssertEqual(CardSections.leads(for: .ended), [.report])
         XCTAssertEqual(CardSections.leads(for: .done), [.manualCheck, .closeSignature, .report])
-        XCTAssertEqual(CardSections.pinned, [.status, .verbs, .queue, .dependencies])
+        XCTAssertEqual(CardSections.pinned, [.status, .decision, .verbs, .queue, .dependencies])
+    }
+
+    /// The one-way question parked on a card is pinned and sits directly
+    /// after STATUS in every stage's order, and lives in the Summary tab.
+    func testDecisionIsPinnedAndSecondInEveryStage() {
+        XCTAssertTrue(CardSections.pinned.contains(.decision))
+        XCTAssertEqual(CardSections.Section.decision.rawValue, "DECISION")
+        XCTAssertEqual(CardSections.tab(for: .decision), .summary)
+        for stage in CardSections.Stage.allCases {
+            let order = CardSections.order(for: stage)
+            XCTAssertEqual(order.firstIndex(of: .decision), 1, "\(stage)")
+            XCTAssertEqual(order.first, .status, "\(stage)")
+        }
     }
 
     /// A Done card with a check still open opens with the check first, right
     /// after STATUS and before CLOSED BY; REPORT stays right after CLOSED BY.
     func testADoneCardLeadsWithAnOpenCheck() {
         let order = CardSections.order(for: .done)
-        XCTAssertEqual(order.firstIndex(of: .manualCheck), 1)
+        XCTAssertEqual(order.firstIndex(of: .manualCheck), 2)
         XCTAssertLessThan(order.firstIndex(of: .manualCheck)!,
                           order.firstIndex(of: .closeSignature)!)
         XCTAssertEqual(order.firstIndex(of: .report), order.firstIndex(of: .closeSignature)! + 1)
@@ -203,8 +216,8 @@ final class CardSectionsTests: XCTestCase {
     /// the work record the first row behind it — and Delete last.
     func testTheManualCheckOrderLeadsWithTheCheck() {
         let order = CardSections.order(for: .manualCheck)
-        XCTAssertEqual(Array(order.prefix(7)),
-                       [.status, .manualCheck, .verbs, .queue, .dependencies, .more,
+        XCTAssertEqual(Array(order.prefix(8)),
+                       [.status, .decision, .manualCheck, .verbs, .queue, .dependencies, .more,
                         .workRecord])
         XCTAssertEqual(order.last, .danger)
     }

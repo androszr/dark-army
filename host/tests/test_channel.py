@@ -774,19 +774,20 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_eleven_verbs():
-    """Eleven — six board verbs, the two knowledge ones, Mission Control's ask
+def test_tools_list_names_exactly_the_twelve_verbs():
+    """Twelve — seven board verbs, the two knowledge ones, Mission Control's ask
     to start a card, a batch session's move to its next card and Mission
     Control's new project — and the
     list is exhaustive on purpose: every name here is something an agent can
-    do to Dark Army, and a twelfth arriving unnoticed is the thing this
+    do to Dark Army, and a thirteenth arriving unnoticed is the thing this
     assertion exists to prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
                               "method": "tools/list"}])[0]
     tools = reply["result"]["tools"]
     assert [t["name"] for t in tools] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_attach_report", "dark_army_needs_manual_check", "dark_army_answer_card",
+        "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
         "dark_army_create_project"]
@@ -810,11 +811,11 @@ def test_codex_lists_only_the_board_verbs():
     assert [tool["name"] for tool in reply["result"]["tools"]] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_attach_report", "dark_army_needs_manual_check",
-        "dark_army_next_card"]
+        "dark_army_needs_decision", "dark_army_next_card"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_attach_report", "dark_army_needs_manual_check",
-        "dark_army_next_card"]
+        "dark_army_needs_decision", "dark_army_next_card"]
 
 
 def test_codex_may_flag_a_manual_check_on_its_card(monkeypatch):
@@ -1024,7 +1025,7 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
     codex = [t["name"] for t in cs.tools_for_host(cs.HOST_CODEX, name)]
     assert codex == [prefix + verb for verb in
                      ("add_card", "close_card", "attach_plan", "attach_report",
-                      "needs_manual_check", "next_card")]
+                      "needs_manual_check", "needs_decision", "next_card")]
     # The descriptions name siblings in the same spelling, never the other.
     other = "bob_" if prefix == "dark_army_" else "dark_army_"
     for tool in cs.tools_for_host(cs.HOST_CLAUDE, name):

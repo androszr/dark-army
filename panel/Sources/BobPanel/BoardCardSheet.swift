@@ -93,6 +93,11 @@ struct BoardCardSheet: View {
     @State private var manualCheckFetchFailed = false
     @State private var manualNote = ""
     @State private var manualRecording = false
+    /// The answer being typed to the question a session parked on this card,
+    /// and whether the press is in flight. The refusal (a changed or already
+    /// answered question) is drawn verbatim from `state.refusals`.
+    @State private var decisionDraft = ""
+    @State private var decisionSending = false
     /// SHA-256 of the plan text drawn above, computed once beside the read.
     /// It is what an Approve press echoes to the daemon, so the approval is
     /// of the wording actually on screen — the panel never approves a file it
@@ -642,6 +647,8 @@ struct BoardCardSheet: View {
         switch s {
         case .status: return true
         case .manualCheck: return live.needsManualCheck
+        // Draws nothing on a card with no question parked on it.
+        case .decision: return !live.decisionQuestion.isEmpty
         case .closeSignature: return live.isAgentClosed
         case .objective: return true
         // The header carries every next action but the message box.
@@ -703,6 +710,7 @@ struct BoardCardSheet: View {
     /// not draw a second one over it.
     private static let selfTitled: Set<CardSections.Section> = [
         .crew, .run, .changes, .workRecord, .queue, .dependencies, .manualCheck,
+        .decision,
     ]
 
     /// Where the card stands and its one next action, in a raised panel at
@@ -780,6 +788,7 @@ struct BoardCardSheet: View {
         switch s {
         case .status: statusSection
         case .manualCheck: manualCheckSection
+        case .decision: decisionSection
         case .closeSignature: closeSignature
         case .objective:
             if let live {
@@ -3853,6 +3862,75 @@ struct BoardCardSheet: View {
                     manualClearRow(live)
                 }
             }
+        }
+    }
+
+    /// The one-way question a session parked on this card, at the top of the
+    /// card: the question as written (selectable, unparsed), a multi-line
+    /// field and **Answer** — one press, disabled while the field is empty.
+    /// Once answered the section reads "You answered: …" dimmed, with no
+    /// field. The press carries the question it drew, so an answer to a
+    /// question that has since changed is refused rather than misapplied.
+    /// Answering starts nothing: the person still presses Start.
+    @ViewBuilder
+    private var decisionSection: some View {
+        if let live, !live.decisionQuestion.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Divider()
+                CardSectionTitle(live.decisionDue ? "DECISION NEEDED" : "DECISION",
+                                 tint: live.decisionDue ? Theme.amber : Theme.dim)
+                Text(live.decisionQuestion)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                if live.decisionDue {
+                    TextEditor(text: $decisionDraft)
+                        .font(.system(size: 12))
+                        .frame(height: 56)
+                        .scrollContentBackground(.hidden)
+                        .padding(4)
+                        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                        .accessibilityLabel("Your answer")
+                    HStack(spacing: 10) {
+                        Button("Answer") { answerDecision(live) }
+                            .controlSize(.small)
+                            .disabled(decisionSending
+                                      || decisionDraft.trimmingCharacters(
+                                          in: .whitespacesAndNewlines).isEmpty)
+                            .clickable()
+                        Text("Starts nothing — press Start when you are ready.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.muted)
+                        Spacer()
+                    }
+                } else if !live.decisionAnswer.isEmpty {
+                    Text("You answered: \(live.decisionAnswer)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.dim)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func answerDecision(_ live: BoardCard) {
+        let id = live.id
+        let question = live.decisionQuestion
+        let answer = decisionDraft
+        decisionSending = true
+        Task { @MainActor in
+            let result = await client.answerDecision(
+                cardId: id, answer: answer, expectedQuestion: question)
+            decisionSending = false
+            if result.ok {
+                decisionDraft = ""
+                state.refusals[id] = ""
+            } else {
+                state.refusals[id] = result.detail
+            }
+            await client.refresh()
         }
     }
 

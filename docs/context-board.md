@@ -128,7 +128,11 @@ dragging the goal card out of In progress; START resumes. **Autopilot never
 merges**: each card waits for the person's MERGE before the next starts,
 since the next would otherwise start from a main without it. Both clients
 draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
-absent where empty. Pinned by `host/tests/test_goals.py`.
+absent where empty. Pinned by `host/tests/test_goals.py`. **A one-way choice
+parks, never decides**: the child preamble decides two-way choices and lists
+them, but a stored shape, public contract or deletion goes through
+`dark_army_needs_decision`; the goal holds while a child waits and the pilot
+is woken once (`docs/channel-tools.md`).
 
 **Several Prep cards may be refined by one press** (25 Sep 2026):
 `board_refine_batch` (on both phone tuples behind `refine_batch_supported`;
@@ -431,6 +435,7 @@ real columns and to what the prompt builders send.
   | `agent_trail` | `BobDaemon._record_card_stages` alone | a surface that could write it could claim a stage happened that never did |
   | `closed_by`, `close_note` | `declare_done` alone | it could otherwise paint a hand-dragged card with a verifier's signature |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
+  | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person; both in `REVISED_COLUMNS`, neither in `_WRITABLE` or `_BOARD_FIELDS` |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
   | `project` (following a folder rename) | `relabel_root` alone | a rename is Dark Army observing, not a person's edit: one statement over every card of the root, never an `update()` per card |
 

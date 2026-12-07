@@ -463,7 +463,7 @@ fold, and a folded heading takes a drop. Epics: `BoardEpics`
 
 **The board draws one line per card** (`BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
-(MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
+(DECISION, MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
 WORKING, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
 session where one is jumpable, and the column's one

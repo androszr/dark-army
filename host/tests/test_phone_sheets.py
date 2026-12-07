@@ -274,7 +274,7 @@ def test_an_in_progress_card_leads_with_the_band():
     assert len(returns) == 6
     for line in returns:
         assert ".queue, .dependencies," in line, line
-    assert "static let pinned: Set<Section> = [.status, .verbs, .queue, .dependencies]" in src
+    assert "static let pinned: Set<Section> = [.status, .decision, .verbs, .queue, .dependencies]" in src
     host = _code((PHONE / "PhoneSheetHost.swift").read_text())
     assert host.count("cardColumn") >= 2
     rules = (PHONE / "PhoneSheet.swift").read_text()

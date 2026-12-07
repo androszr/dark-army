@@ -114,6 +114,19 @@ def run_active(card: Optional[Mapping],
     return True
 
 
+def decision_pending(card: Optional[Mapping]) -> bool:
+    """Whether a session parked a one-way question on this card and the
+    person has not answered it (`board.py`, `flag_decision`).
+
+    The one predicate the start gate, the hold below, the goal's scheduling
+    and the snapshot's `decision_due` share. An answered question stays on
+    the card (the next start carries it) and is not pending.
+    """
+    card = card or {}
+    return (bool(str(card.get("decision_question") or "").strip())
+            and not str(card.get("decision_answer") or "").strip())
+
+
 def _manual_check_releases(card: Optional[Mapping]) -> bool:
     """Whether the card's hand-check flag releases its place.
 
@@ -146,11 +159,14 @@ def holds(card: Optional[Mapping],
     Delegates to it so the shared releases exist once: two implementations of
     the same release is the drift the module's docstrings already warn about.
     The terms added here are `manual_steps` — a card flagged for a
-    hand-check holds nothing, whatever its session is still doing — and a
+    hand-check holds nothing, whatever its session is still doing — a card
+    parked on a one-way decision (`decision_pending`: the agent has stopped,
+    and a parked card must not wedge the project at a limit of 1) — and a
     goal card, whose pilot only plans (`goals.py`).
     """
     return (run_active(card, active_sessions)
             and not _manual_check_releases(card)
+            and not decision_pending(card)
             # A goal's pilot plans and files cards and waits for them; it
             # edits nothing they edit. Holding a place would wedge a project
             # at a limit of 1 behind its own goal (`goals.py`).

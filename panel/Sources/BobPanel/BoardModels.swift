@@ -722,6 +722,15 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// excludes it, so a surface can say the check has been done
     /// (`boardManualClear`) and can never claim one is outstanding.
     var manualSteps = ""
+    /// The one-way question a session parked on this card, and the person's
+    /// answer (v38). Written by the daemon alone, never by this client's
+    /// card save; `decisionAnswer` goes back only through `answerDecision`.
+    var decisionQuestion = ""
+    var decisionAnswer = ""
+    /// A question waits on the person: the daemon's `decision_due`, with the
+    /// two strings folded in so a question with nothing behind it cannot
+    /// exist and an older daemon (no key) still draws a pending question.
+    var decisionDue = false
     /// The check file the flag named — the realpath of a
     /// `manual-check/<date>-<slug>/check.md` under the card's root — or `""`
     /// for a card flagged with steps alone. With a file, the card window draws
@@ -1070,6 +1079,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case workActive = "work_active"
         case runActive = "run_active"
         case manualSteps = "manual_steps"
+        case decisionQuestion = "decision_question"
+        case decisionAnswer = "decision_answer"
+        case decisionDue = "decision_due"
         case manualCheckPath = "manual_check_path"
         case manualCheckDue = "manual_check_due"
         case needsYou = "needs_you"
@@ -1196,6 +1208,12 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // synthesized `Decodable` would throw on the absence even though the
         // property has a default — one missing field must never blank the board.
         manualSteps = c.value(.manualSteps, "")
+        // Every key tolerant: an older daemon sends none of the three and
+        // the card simply has no decision.
+        decisionQuestion = c.value(.decisionQuestion, "")
+        decisionAnswer = c.value(.decisionAnswer, "")
+        decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
+            && (c.maybe(.decisionDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
         startAskId = c.value(.startAskId, "")

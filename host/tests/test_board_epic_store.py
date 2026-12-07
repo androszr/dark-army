@@ -49,7 +49,7 @@ def test_a_fresh_file_has_the_columns_and_the_table(store):
     tables = {r[0] for r in store._conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert "epics" in tables
-    assert board.SCHEMA_VERSION == 37
+    assert board.SCHEMA_VERSION == 38
 
 
 def test_a_v35_file_migrates_and_a_v35_insert_still_lands(tmp_path):
@@ -72,7 +72,7 @@ def test_a_v35_file_migrates_and_a_v35_insert_still_lands(tmp_path):
         assert s._conn.execute("SELECT COUNT(*) FROM epics").fetchone()[0] == 0
         assert s._conn.execute(
             "SELECT value FROM schema_meta WHERE key='version'"
-        ).fetchone()[0] == "37"
+        ).fetchone()[0] == "38"
         # What a v35 build writes: an INSERT with no epic columns.
         s._conn.execute("INSERT INTO cards(id, project, title, column_name,"
                         " created_at, updated_at)"
