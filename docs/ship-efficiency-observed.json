@@ -1,0 +1,166 @@
+{
+  "generated": "2026-12-06",
+  "kind": "observed",
+  "note": "Bound card runs only (outcome_runs). A phase's cost is the measured amount its runs recorded, graded as the card's cost line grades it; a helper's tokens are history.db turns stamped with its name, and its dollars appear only where every turn carried a measured cost, else unavailable. Turns with no helper name are the session's own, listed as (parent).",
+  "phases": {
+    "implementation": {
+      "cost": {
+        "coverage": "complete",
+        "totals": {
+          "USD": 401.9984127
+        }
+      },
+      "roles": {
+        "(parent)": {
+          "cache_creation": 7579645,
+          "cache_read": 166884051,
+          "dispatches": 0,
+          "in_load_set": false,
+          "input_tokens": 3170,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 741918,
+          "turns": 1316
+        },
+        "bc-bug-auditor": {
+          "cache_creation": 3591916,
+          "cache_read": 48731463,
+          "dispatches": 43,
+          "in_load_set": true,
+          "input_tokens": 1548,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 581391,
+          "turns": 769
+        },
+        "bc-implementer": {
+          "cache_creation": 14551890,
+          "cache_read": 320067539,
+          "dispatches": 38,
+          "in_load_set": true,
+          "input_tokens": 5060,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 1690724,
+          "turns": 2471
+        },
+        "bc-integration-reviewer": {
+          "cache_creation": 1405667,
+          "cache_read": 15885972,
+          "dispatches": 23,
+          "in_load_set": true,
+          "input_tokens": 590,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 159498,
+          "turns": 289
+        },
+        "bc-security-reviewer": {
+          "cache_creation": 1500434,
+          "cache_read": 12502518,
+          "dispatches": 22,
+          "in_load_set": true,
+          "input_tokens": 502,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 185266,
+          "turns": 248
+        },
+        "bc-verifier": {
+          "cache_creation": 8643837,
+          "cache_read": 135974987,
+          "dispatches": 54,
+          "in_load_set": true,
+          "input_tokens": 3472,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 939278,
+          "turns": 1683
+        },
+        "web-fetch": {
+          "cache_creation": 34568,
+          "cache_read": 12140,
+          "dispatches": 1,
+          "in_load_set": false,
+          "input_tokens": 6,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 4991,
+          "turns": 3
+        }
+      },
+      "runs": 39,
+      "sessions": 39,
+      "sessions_with_history": 39
+    },
+    "refinement": {
+      "cost": {
+        "coverage": "partial",
+        "totals": {
+          "USD": 333.43536985500003
+        }
+      },
+      "roles": {
+        "(parent)": {
+          "cache_creation": 5382521,
+          "cache_read": 153749700,
+          "dispatches": 0,
+          "in_load_set": false,
+          "input_tokens": 2718,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 855422,
+          "turns": 1271
+        },
+        "bc-bug-auditor": {
+          "cache_creation": 369666,
+          "cache_read": 8682189,
+          "dispatches": 3,
+          "in_load_set": true,
+          "input_tokens": 196,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 74277,
+          "turns": 98
+        },
+        "bc-planner": {
+          "cache_creation": 10188967,
+          "cache_read": 192919451,
+          "dispatches": 45,
+          "in_load_set": true,
+          "input_tokens": 12108,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 2011974,
+          "turns": 1565
+        },
+        "bc-security-reviewer": {
+          "cache_creation": 132084,
+          "cache_read": 1429245,
+          "dispatches": 2,
+          "in_load_set": true,
+          "input_tokens": 56,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 25127,
+          "turns": 28
+        },
+        "general-purpose": {
+          "cache_creation": 617284,
+          "cache_read": 13563689,
+          "dispatches": 4,
+          "in_load_set": false,
+          "input_tokens": 252,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 74864,
+          "turns": 126
+        },
+        "web-fetch": {
+          "cache_creation": 80297,
+          "cache_read": 81988,
+          "dispatches": 3,
+          "in_load_set": false,
+          "input_tokens": 16,
+          "measured_cost_usd": "unavailable",
+          "output_tokens": 12178,
+          "turns": 8
+        }
+      },
+      "runs": 40,
+      "sessions": 40,
+      "sessions_with_history": 39
+    }
+  },
+  "project": "dark-army",
+  "schema": 1,
+  "window_days": 30
+}

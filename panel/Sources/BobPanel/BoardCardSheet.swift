@@ -2478,7 +2478,7 @@ struct BoardCardSheet: View {
                        ? Theme.faint : Theme.phosphor))
                 .clickable()
             } else if live.reviewMergeRunning {
-                Text(CardMerge.reviewMergeLabel(running: true, armed: false))
+                ReviewMergeRunning(card: live, ring: 12)
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
             }
@@ -2638,6 +2638,17 @@ struct BoardCardSheet: View {
                 .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
+            // The review's pull-request rubric, the daemon's words verbatim,
+            // only while the verdict is for the branch as it stands.
+            if report.review.current {
+                ForEach(Array(report.review.rubricLines.enumerated()), id: \.offset) { pair in
+                    Text(pair.element)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
             Text("\(report.ahead) ahead of \(report.trunk), \(report.behind) behind")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)

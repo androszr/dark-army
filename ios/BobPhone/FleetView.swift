@@ -327,7 +327,11 @@ struct FleetView: View {
                           total: fold.allLiveCount, counts: fold.liveCounts,
                           live: snapshot.projectChipFacts,
                           noun: (one: "agent", many: "agents"),
-                          addable: addable, onShow: onShow, surface: PhoneTab.fleet.rawValue,
+                          addable: addable, onShow: onShow,
+                          onHide: PhoneProjectShow.onHide(board: snapshot.board, client: client,
+                                                          choice: choice,
+                                                          surface: PhoneTab.fleet.rawValue),
+                          surface: PhoneTab.fleet.rawValue,
                           press: { choice.handle($0, on: .fleet) })
     }
 
@@ -498,6 +502,11 @@ struct PhoneProjectStrip: View {
     /// `board_project_show`; absent otherwise, never inert.
     var addable: [BoardProject] = []
     var onShow: ((BoardProject) -> Void)?
+    /// A chip's long-press **Hide from the list**, by the chip's name
+    /// (`PhoneProjectShow.onHide`): off the strip here and off the Mac's
+    /// rail until the + brings it back. Absent where the Mac does not honour
+    /// the hide, and never on ALL.
+    var onHide: ((String) -> Void)?
     /// Which surface this strip is (`PhoneTab.rawValue`): the Mac's refusal of
     /// a + is drawn only on the surface whose press raised it.
     var surface = ""
@@ -588,6 +597,7 @@ struct PhoneProjectStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(ProjectChipHideMenu(name: name, onHide: onHide))
         // On the `Button`, so `.combine`: `.ignore` would drop the press.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(ProjectChipFacts.spoken(title: title, count: count, noun: noun,

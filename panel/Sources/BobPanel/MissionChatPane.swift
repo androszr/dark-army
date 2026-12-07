@@ -348,6 +348,7 @@ struct CommTypingText: View {
         if settled {
             MarkdownText(source: text, base: 13).equatable()
                 .textSelection(.enabled)
+                .measuredOnce(text)
         } else {
             TimelineView(.periodic(from: arrived, by: Self.step)) { context in
                 MarkdownText(source: Self.revealedPrefix(
@@ -392,6 +393,51 @@ struct CommTypingText: View {
 
 // MARK: the pane
 
+/// What the chat's answer bars are built from (`StdoutPane`, message hidden):
+/// the plain facts both callers hand the chat, never a built view, so the
+/// chat can tell an unchanged ask from a changed one and skip its redraw
+/// (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`). Copied from the
+/// caller's own values; nothing here is re-derived.
+struct CommAnswers: Equatable {
+    let agent: Agent
+    let category: Category
+    let card: Notification?
+    let prompt: PermissionPrompt?
+    let actions: RowActions
+    var uncheckedFlagged = false
+    /// Which check `onOpenCheck` opens, so a changed card is a changed key.
+    var checkKey = ""
+    var onReplyFocus: (Bool) -> Void = { _ in }
+    var onOpenCheck: (() -> Void)? = nil
+
+    /// The row without the clocks and meters every fleet frame re-sends for
+    /// every row. No bar draws them (`test_answer_bars_read_no_ticking_agent_field`);
+    /// a bar that starts reading one takes it out of here first.
+    static func steady(_ agent: Agent) -> Agent {
+        var row = agent
+        row.idleSeconds = 0
+        row.stats = Stats()
+        row.metrics = Metrics()
+        row.trend = Trend()
+        return row
+    }
+
+    /// The closures are left out: `onReplyFocus` is the panel's one
+    /// `setStripEditing`, and `onOpenCheck` opens the card `checkKey` names.
+    static func == (l: CommAnswers, r: CommAnswers) -> Bool {
+        steady(l.agent) == steady(r.agent)
+            && l.category == r.category
+            && l.card?.sessionId == r.card?.sessionId
+            && l.card?.message == r.card?.message
+            && l.card?.hook == r.card?.hook
+            && l.card?.errorKind == r.card?.errorKind
+            && l.prompt == r.prompt
+            && ObjectIdentifier(l.actions) == ObjectIdentifier(r.actions)
+            && l.uncheckedFlagged == r.uncheckedFlagged
+            && l.checkKey == r.checkKey
+    }
+}
+
 struct MissionChatPane: View {
     let session: String
     /// Calls only — the journal, the text route, the keys. The pane observes
@@ -410,10 +456,11 @@ struct MissionChatPane: View {
     var canSend: Bool? = nil
     /// Mission Control's suggested questions, in a row above the composer.
     var chips: Bool = true
-    /// The answer bars the agent's detail already draws (permission,
-    /// questions, reply, wrap-up): drawn above the composer in place of the
-    /// plain ask card, so a dialog is answered from the chat itself.
-    var answers: AnyView? = nil
+    /// What the answer bars the agent's detail already draws (permission,
+    /// questions, reply, wrap-up) are built from: drawn above the composer in
+    /// place of the plain ask card, so a dialog is answered from the chat
+    /// itself. Plain values, so an unchanged ask compares equal (`==` below).
+    var answers: CommAnswers? = nil
 
     /// The few facts about this session the pane draws (`CommRowFacts`),
     /// published only when one of them moved.
@@ -435,7 +482,7 @@ struct MissionChatPane: View {
          onInputFocus: @escaping (Bool) -> Void = { _ in },
          onShowTerminal: @escaping () -> Void = {},
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
-         answers: AnyView? = nil) {
+         answers: CommAnswers? = nil) {
         self.session = session
         self.client = client
         self.status = status
@@ -502,7 +549,7 @@ struct MissionChatPane: View {
                 if !permissions.isEmpty || !questions.isEmpty {
                     answerCard(answers)
                 } else {
-                    answers
+                    answerBars(answers)
                 }
             } else if !permissions.isEmpty || !questions.isEmpty {
                 askCard
@@ -724,6 +771,7 @@ struct MissionChatPane: View {
                     } else {
                         MarkdownText(source: bubble.text, base: 13).equatable()
                             .textSelection(.enabled)
+                            .measuredOnce(bubble.text)
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -812,7 +860,17 @@ struct MissionChatPane: View {
     /// at reading size, and the terminal as the route for an answer that is
     /// not on the list. Keyed on the dialog so a new question fades in
     /// rather than morphing out of the last one.
-    private func answerCard(_ answers: AnyView) -> some View {
+    /// The bars themselves: the detail's `StdoutPane`, message hidden, with
+    /// no well of its own — the card around it is the chat's.
+    private func answerBars(_ a: CommAnswers) -> some View {
+        StdoutPane(agent: a.agent, category: a.category, card: a.card, prompt: a.prompt,
+                   actions: a.actions, client: client, onReplyFocus: a.onReplyFocus,
+                   uncheckedFlagged: a.uncheckedFlagged, onOpenCheck: a.onOpenCheck,
+                   messageHidden: true, chrome: false)
+            .environment(\.answerProse, true)
+    }
+
+    private func answerCard(_ answers: CommAnswers) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(CommChat.askLead.uppercased())
                 .font(Theme.mono(10, weight: .semibold))
@@ -824,7 +882,7 @@ struct MissionChatPane: View {
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            answers
+            answerBars(answers)
             Button("Answer in the terminal") { onShowTerminal() }
                 .buttonStyle(.plain)
                 .font(Theme.mono(10))
@@ -905,7 +963,8 @@ struct MissionChatPane: View {
     /// Answers whether the line went out, so the composer clears its draft.
     @discardableResult
     private func send(_ text: String) -> Bool {
-        let line = CommRules.message(from: text)
+        // A picture's `[image-N]` goes out as its path (`CommImageRefs`).
+        let line = CommRules.message(from: CommImageRefs.expand(text, scope: session))
         guard !line.isEmpty, canAsk, !session.isEmpty else { return false }
         let echo = CommChat.Echo(id: UUID().uuidString, text: line,
                                  sentAt: Date().timeIntervalSince1970)
@@ -996,6 +1055,60 @@ private struct CommNewPill: View {
 /// the reader scrolls (6 Dec 2026). The macOS 14 branch still carries that
 /// risk; at most `shownAtFirst` bubbles plus each *Show earlier* page are
 /// drawn, so eager layout stays cheap on 15.
+/// A settled message's size, measured once per proposal (6 Dec 2026). The
+/// chat's stack is eager on macOS 15, so any re-layout anywhere in it — a new
+/// message, the working row, a scroll — asked every drawn bubble for its
+/// size again, and a long answer is a `Text` per paragraph, bullet and table
+/// cell: hundreds of text measurements a pass. A finished message's size is a
+/// pure function of its words and the width offered, so it is remembered by
+/// both. `key` must change whenever the content does; a message still
+/// revealing itself is never wrapped.
+struct CommMeasuredOnce: Layout {
+    let key: String
+
+    struct Proposal: Hashable {
+        var width: CGFloat?
+        var height: CGFloat?
+    }
+
+    struct Cache {
+        var key: String
+        var sizes: [Proposal: CGSize] = [:]
+    }
+
+    /// Enough for the widths SwiftUI probes in a pass plus a resize.
+    static let held = 8
+
+    func makeCache(subviews: Subviews) -> Cache { Cache(key: key) }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        if cache.key != key { cache = Cache(key: key) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let at = Proposal(width: proposal.width, height: proposal.height)
+        if let held = cache.sizes[at] { return held }
+        let size = child.sizeThatFits(proposal)
+        if cache.sizes.count >= Self.held { cache.sizes.removeAll(keepingCapacity: true) }
+        cache.sizes[at] = size
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout Cache) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
+extension View {
+    /// `CommMeasuredOnce` around this view, for content fixed by `key`.
+    func measuredOnce(_ key: String) -> some View {
+        CommMeasuredOnce(key: key) { self }
+    }
+}
+
 private struct CommChatStack<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -1098,6 +1211,7 @@ private struct CommComposerMac: View, Equatable {
                                       fill: NSColor(Theme.well),
                                       accessibilityLabel: "Message for \(name)",
                                       dropFolder: folder,
+                                      dropScope: session,
                                       onSubmit: { submit() },
                                       onCaret: { [caret] at in caret.at = at })
                 }
@@ -1139,7 +1253,11 @@ private struct CommComposerMac: View, Equatable {
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
         .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
-        .onChange(of: draft) { _, text in CommDrafts.set(session, text) }
+        .onChange(of: draft) { _, text in
+            CommDrafts.set(session, text)
+            // Emptied by hand: the next picture is `[image-1]` again.
+            if text.isEmpty { CommImageRefs.forget(session) }
+        }
         // Leaving the chat writes what is held now, not after the pause.
         .onDisappear { CommDrafts.flush() }
         .onReceive(NotificationCenter.default.publisher(for: CommDrafts.restored)) { note in
@@ -1152,7 +1270,8 @@ private struct CommComposerMac: View, Equatable {
         // takes them at the drop point. A drop only edits the draft.
         .onDrop(of: CommDrop.dropTypes, isTargeted: $dropping) { providers in
             Task { @MainActor in
-                let text = await CommDrop.text(from: providers, folder: folder)
+                let text = await CommDrop.text(from: providers, folder: folder,
+                                                scope: session)
                 guard !text.isEmpty else { return }
                 draft = CommDrop.inserting(text, into: draft, at: caret.at)
                 focused = true
@@ -1313,5 +1432,27 @@ enum CommMatrixRain {
                                    y: CGFloat(row) * cell.height + cell.height / 2))
             }
         }
+    }
+}
+
+// MARK: skipped when nothing it draws moved
+
+/// What lets a caller's `.equatable()` skip the pane: `AgentDetailPane`
+/// re-creates it on every frame the client applies, and with nothing here
+/// changed the whole conversation would re-run for another agent's frame.
+/// `facts` and `feed` are observed, so the pane still redraws when they
+/// publish. The two closures are left out: `onInputFocus` is the panel's one
+/// `setStripEditing`, and `onShowTerminal` flips this `session`'s view
+/// through objects held by reference. A closure that captures anything else
+/// must put that thing in this key.
+extension MissionChatPane: Equatable {
+    static func == (l: MissionChatPane, r: MissionChatPane) -> Bool {
+        l.session == r.session
+            && l.status == r.status
+            && l.name == r.name
+            && l.canSend == r.canSend
+            && l.chips == r.chips
+            && l.answers == r.answers
+            && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
 }

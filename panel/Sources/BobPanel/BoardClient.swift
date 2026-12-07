@@ -339,6 +339,39 @@ extension DaemonClient {
                     "card_ids": ids.joined(separator: ",")])
     }
 
+    /// Start one epic's planned Backlog cards in **one** session, in the epic's
+    /// own order (`docs/epics.md`). `boardStartBatch`'s press keyed on the
+    /// epic, not on ticked cards: the daemon picks the planned members, runs
+    /// every Start guard per card and names what it left behind.
+    func boardStartEpic(_ epicId: String) async -> ActionResult {
+        await post(["action": "board_start_epic", "epic_id": epicId])
+    }
+
+    /// Put a card into an epic, before `before` when given, or out of every
+    /// epic when `epicId` is empty. A person's placement: the daemon pins it
+    /// so the helper never undoes it.
+    func boardEpicMove(cardId: String, epicId: String, before: String = "") async -> ActionResult {
+        var fields = ["action": "board_epic_move", "card_id": cardId, "epic_id": epicId]
+        if !before.isEmpty { fields["before"] = before }
+        return await post(fields)
+    }
+
+    /// Make an epic in a project, optionally holding some cards already.
+    /// The reply's `detail` is the new epic's id.
+    func boardEpicCreate(root: String, title: String, cardIds: [String] = []) async -> ActionResult {
+        var fields = ["action": "board_epic_create", "root": root, "title": title]
+        if !cardIds.isEmpty { fields["card_ids"] = cardIds.joined(separator: ",") }
+        return await post(fields)
+    }
+
+    func boardEpicRename(_ epicId: String, title: String) async -> ActionResult {
+        await post(["action": "board_epic_rename", "epic_id": epicId, "title": title])
+    }
+
+    func boardEpicDelete(_ epicId: String) async -> ActionResult {
+        await post(["action": "board_epic_delete", "epic_id": epicId])
+    }
+
     /// Take a card out of its project's work queue.
     ///
     /// Clear-never-set: `queue_state` and `queued_at` are outside the API's

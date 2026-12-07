@@ -221,7 +221,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/sealed-reads-contract.md`'s, *`bearings` is a sealed read*.
 
     **A frame that says nothing is not sent.** `_broadcast` is a
-    **trailing-edge limiter**: `BROADCAST_MIN_INTERVAL` (200ms) floors any
+    **trailing-edge limiter**: `BROADCAST_MIN_INTERVAL` (1s, measured by the CPU ledger) floors any
     two frames; one whose `_news()` (`_CLOCK_FIELDS` stripped) matches the
     last waits `BROADCAST_QUIET_INTERVAL` (1s), then goes to full clients
     only; one moving a `_POLL_ECHO_FIELDS` stamp alone waits
@@ -430,6 +430,11 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     chore on Dark Army's own pty, the ticked steps the only authorised ones,
     nothing written under a project: `docs/review-runs.md`.
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
+  - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
+    gzipped copy of `board.db` (with `preferences.json`) a local day in
+    `~/.dark-army/backups/`, seven kept, on its own one-worker executor;
+    a restore only while the daemon lock is free, never bringing back a
+    consent switch: `docs/backups.md`.
   - **`event_log.py`** — the Mac's diary, for the phone to read *later*: a
     bounded, append-only JSONL journal (`~/.dark-army/event-log.jsonl`,
     in `paths._PRIVATE_FILES`, ≤ 500 lines, 24 h) of session starts and ends,
@@ -442,6 +447,22 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     all three in full in `docs/sealed-reads-contract.md`. Pinned by
     `test_event_log.py`, `test_event_log_hooks.py` and
     `test_phone_event_log.py`.
+  - **`cpu_watch.py`** — the CPU ledger, a measuring instrument: once a
+    minute, one JSON line to `~/.dark-army/cpu-watch.jsonl` (in
+    `paths._PRIVATE_FILES`, ≤ 1440 lines) and one `cpu-watch:` INFO log line —
+    CPU per thread read from the kernel (Mach `thread_info` through ctypes),
+    hot Python stacks of the threads the kernel reports *running* (10 Hz),
+    every `subprocess.Popen` the host spawns by program and sub-command (never
+    an argument or a path), reaped children's CPU, the `count` / `record_time`
+    counters (`sse.*` from `_broadcast` / `_flush`, `api <method> <route>`
+    from `_route`), and a `ps` tally of the whole machine grouping each agent
+    session with every descendant it started. Started by `BobDaemon.run`,
+    stopped in `_shutdown`; `DARK_ARMY_CPU_WATCH=0` keeps it off (the test
+    conftest sets it), `~/.dark-army/cpu-watch.off` pauses it live; it reports
+    its own cost as `watch_overhead_pct`. `tools/cpu_monitor.py` is the
+    outside companion: it keeps `~/.dark-army/cpu-monitor/samples.jsonl`,
+    folds in the ledger and rewrites `report.md` with ranked fixes. Pinned by
+    `test_cpu_watch.py`.
   - **`enrollment.py`** — **which projects Dark Army is allowed to watch at all**.
     The hook socket authenticates nothing. Enrolling a project writes
     `<root>/.dark-army/key` (0600, in a 0700 folder whose own `.gitignore`

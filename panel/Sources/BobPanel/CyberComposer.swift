@@ -26,6 +26,7 @@ final class CyberNSTextView: NSTextView {
     /// The session's working folder (`Agent.cwd`): a dropped or pasted file
     /// inside it is named relative, by the terminal's rule.
     var dropFolder = ""
+    var dropScope: String?
 
     override func didChangeText() {
         super.didChangeText()
@@ -59,7 +60,8 @@ final class CyberNSTextView: NSTextView {
         let at = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
         window?.makeFirstResponder(self)
         Task { @MainActor in
-            let text = await CommDrop.text(from: pb, folder: self.dropFolder)
+            let text = await CommDrop.text(from: pb, folder: self.dropFolder,
+                                           scope: self.dropScope)
             guard !text.isEmpty else { return }
             self.insertPath(text, at: at)
         }
@@ -75,7 +77,8 @@ final class CyberNSTextView: NSTextView {
         }
         let at = selectedRange()
         Task { @MainActor in
-            let text = await CommDrop.text(from: pb, folder: self.dropFolder)
+            let text = await CommDrop.text(from: pb, folder: self.dropFolder,
+                                           scope: self.dropScope)
             guard !text.isEmpty else { return }
             self.insertPath(text, at: at.location, replacing: at.length)
         }
@@ -119,6 +122,9 @@ struct CyberTextFieldMac: NSViewRepresentable {
     var accessibilityLabel: String = "Message"
     /// The session's working folder, for drops and pastes (`CommDrop`).
     var dropFolder: String = ""
+    /// The chat a dropped picture's `[image-N]` token belongs to
+    /// (`CommImageRefs`); nil types the path itself.
+    var dropScope: String? = nil
     var onSubmit: () -> Void = {}
     /// Where the caret is, as a UTF-16 offset, on every selection change —
     /// so a drop beside the field can land there (`CommDrop.inserting`).
@@ -205,6 +211,7 @@ struct CyberTextFieldMac: NSViewRepresentable {
         if tv.insertionPointColor != .clear { tv.insertionPointColor = .clear }
         if tv.accessibilityLabel() != accessibilityLabel { tv.setAccessibilityLabel(accessibilityLabel) }
         tv.dropFolder = dropFolder
+        tv.dropScope = dropScope
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
         tv.onChange = { [weak coordinator = context.coordinator] in coordinator?.edited() }
         tv.onFocus = { isFocused in
@@ -358,34 +365,56 @@ final class CyberFieldNSView: NSView {
         return (textView.layoutManager?.defaultLineHeight(for: font) ?? font.pointSize * 1.25).rounded(.up)
     }
 
+    /// Remembered per font: every SwiftUI layout pass asks for the field's
+    /// height, and measuring "M" and the line height each time was most of
+    /// what a pass spent here (6 Dec 2026).
     var cell: CGSize {
         let font = textView.font ?? NSFont.systemFont(ofSize: 13)
-        return CGSize(width: ("M" as NSString).size(withAttributes: [.font: font]).width * 0.75,
-                      height: lineHeight)
+        if let held = cellMemo, held.font == font { return held.size }
+        let size = CGSize(width: ("M" as NSString).size(withAttributes: [.font: font]).width * 0.75,
+                          height: lineHeight)
+        cellMemo = (font, size)
+        return size
     }
+
+    private var cellMemo: (font: NSFont, size: CGSize)?
 
     /// The height the words need at `width`, measured on a scratch copy of
     /// the text and remembered per (words, width). Measuring on the live
     /// text view re-wrapped what is on screen at every width SwiftUI probed
     /// — several full layouts per keystroke, and the visible text jumping.
+    /// A few widths are held: SwiftUI probes more than one per pass, and a
+    /// single remembered width missed on every alternate probe.
     func fittingHeight(width: CGFloat) -> CGFloat {
-        let inner = max(10, width - cell.width - 2)
+        let size = cell
+        let inner = max(10, width - size.width - 2)
         let text = textView.string
-        if let m = measured, m.width == inner, m.text == text { return m.height }
+        if measuredText != text {
+            measuredText = text
+            measured.removeAll(keepingCapacity: true)
+        }
+        if let held = measured[inner] { return held }
         let font = textView.font ?? NSFont.systemFont(ofSize: 13)
         scratchContainer.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
         scratchStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
         scratchLayout.ensureLayout(for: scratchContainer)
         let used = scratchLayout.usedRect(for: scratchContainer).height
-        let most = lineHeight * CGFloat(maxLines)
-        let height = min(max(used, lineHeight), most).rounded(.up)
-        measured = (text, inner, height)
+        let line = size.height
+        let most = line * CGFloat(maxLines)
+        let height = min(max(used, line), most).rounded(.up)
+        if measured.count >= 4 { measured.removeAll(keepingCapacity: true) }
+        measured[inner] = height
         return height
     }
 
-    func forgetMeasure() { measured = nil }
+    func forgetMeasure() {
+        measured.removeAll()
+        measuredText = nil
+        cellMemo = nil
+    }
 
-    private var measured: (text: String, width: CGFloat, height: CGFloat)?
+    private var measuredText: String?
+    private var measured: [CGFloat: CGFloat] = [:]
     private let scratchStorage = NSTextStorage()
     private let scratchLayout = NSLayoutManager()
     private let scratchContainer: NSTextContainer = {

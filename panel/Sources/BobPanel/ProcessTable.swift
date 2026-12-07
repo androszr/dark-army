@@ -413,6 +413,10 @@ struct StdoutPane: View {
     /// The well background and its top hairline. Off where a host draws its
     /// own card around the bars — the Comm chat's answer card.
     var chrome: Bool = true
+    /// Set where the detail draws the asks itself, above everything (the
+    /// Summary's Needs you band): this pane then keeps only the last
+    /// message and Stop, so nothing is offered twice.
+    var barsAbove: Bool = false
 
     private var stopped: Bool { category == .waiting || category == .sleeping }
 
@@ -477,7 +481,17 @@ struct StdoutPane: View {
                           channel: agent.channel)
     }
 
+    #if DEBUG
+    /// How many times any pane's `body` ran — the redraw tests' probe
+    /// (`AgentTabChatRedrawTests`). Debug builds only; a release panel
+    /// counts nothing.
+    @MainActor static var bodyEvaluations = 0
+    #endif
+
     var body: some View {
+        #if DEBUG
+        let _ = Self.bodyEvaluations += 1
+        #endif
         let layout = self.layout
         return VStack(alignment: .leading, spacing: 0) {
             if !messageHidden {
@@ -511,6 +525,7 @@ struct StdoutPane: View {
                         .font(Theme.mono(10)).foregroundStyle(Theme.faint)
                 }
             }
+            if !barsAbove {
             if layout.options != .none {
                 if agent.questionList.count > 1 || agent.question.multiSelect {
                     // Every question with its own heading and
@@ -563,6 +578,7 @@ struct StdoutPane: View {
                 ReplyBar(agent: agent, actions: actions, client: client,
                          onFocusChange: onReplyFocus)
             }
+            }
             // Stop and Delete are drawn, not only secret letters (S, R):
             // the same `RowActions` gate the keys arm, so the arm shows.
             // Stop sits in the Details pane; on the Terminal tab only
@@ -570,6 +586,7 @@ struct StdoutPane: View {
             if agent.canStop, !messageHidden || actions.armedStop == agent.id {
                 StopBar(agent: agent, actions: actions, client: client)
             }
+            if !barsAbove {
             if category == .abandoned {
                 DeleteBar(agent: agent, actions: actions, client: client)
             }
@@ -605,6 +622,7 @@ struct StdoutPane: View {
                     .foregroundStyle(Theme.attention)
                     .labelStyle(.titleAndIcon)
                     .fixedSize(horizontal: false, vertical: true)
+            }
             }
         }
         .padding(.horizontal, 12)
@@ -644,9 +662,9 @@ struct StdoutPane: View {
     @ViewBuilder
     private func bodyText(_ layout: (options: OptionShape, reply: Bool))
         -> some View {
-        if let card, !card.isGenericWait {
+        if !barsAbove, let card, !card.isGenericWait {
             markdown(card.message, color: Theme.attention)
-        } else if agent.questionList.count > 1 {
+        } else if !barsAbove, agent.questionList.count > 1 {
             // Every question's text, not just the first. Drawn here only
             // while a permission prompt suppresses the per-question section
             // below — everywhere else that section carries each heading and
@@ -657,7 +675,7 @@ struct StdoutPane: View {
                             .joined(separator: "\n\n"),
                          color: Theme.phosphorBright)
             }
-        } else if !agent.question.text.isEmpty {
+        } else if !barsAbove, !agent.question.text.isEmpty {
             markdown(agent.question.text, color: Theme.phosphorBright)
         } else if !agent.lastText.isEmpty || !agent.lastSummary.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -962,15 +980,16 @@ struct EstimateRing: View {
     let fraction: Double
     var over = false
     var size: CGFloat = 12
+    var lineWidth: CGFloat = 2
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Theme.hair, lineWidth: 2)
+                .stroke(Theme.hair, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: max(0.02, min(1, fraction)))
                 .stroke(over ? Theme.amber : Theme.phosphor,
-                        style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)

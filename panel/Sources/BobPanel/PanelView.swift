@@ -1078,6 +1078,8 @@ struct PanelView: View {
             if terminalsOpen { toggleTerminals() }
         case .showSummary:
             if let shown = shownDetail() { shown.memory.setTab(.details, for: shown.session) }
+        case .showCard:
+            if let shown = shownDetail() { shown.memory.setTab(.card, for: shown.session) }
         case .showTerminal:
             if let shown = shownDetail() { shown.memory.setTab(.terminal, for: shown.session) }
         case .open:
@@ -2069,7 +2071,7 @@ struct PanelView: View {
     /// time, and stacking two on a row would say otherwise.
     /// Mission Control's chat answers a dialog in place: the same bars the
     /// agent detail draws, only while something is waiting to be pressed.
-    private func missionAnswers(_ session: String) -> AnyView? {
+    private func missionAnswers(_ session: String) -> CommAnswers? {
         guard let (agent, bucket) = snapshot.agents.row(session: session),
               let category = Category(rawValue: bucket) else { return nil }
         let waiting = prompt(for: agent)
@@ -2079,11 +2081,10 @@ struct PanelView: View {
         let held = snapshot.permissions.contains { $0.sessionId == session }
         guard waiting != nil || held || !agent.questionList.isEmpty
                 || !actions.refusal(for: agent).isEmpty else { return nil }
-        return AnyView(StdoutPane(agent: agent, category: category,
-                                  card: card(for: agent), prompt: waiting,
-                                  actions: actions, client: client,
-                                  messageHidden: true, chrome: false)
-                        .environment(\.answerProse, true))
+        // The chat builds the bars itself (`MissionChatPane.answerBars`)
+        // from these plain values, so an unchanged ask compares equal.
+        return CommAnswers(agent: agent, category: category,
+                           card: card(for: agent), prompt: waiting, actions: actions)
     }
 
     private func prompt(for agent: Agent) -> PermissionPrompt? {

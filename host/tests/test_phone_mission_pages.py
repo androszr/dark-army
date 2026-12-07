@@ -335,3 +335,16 @@ def test_a_late_refusal_stays_on_its_page():
     assert "if id == terminalTab { refusal }" in closed
     page = _between(code, "private func missionPage(", "private var dock")
     assert "closed(id)" in page
+
+
+def test_phone_closes_an_extra_terminal_from_its_name():
+    """6 Dec 2026: press and hold the terminal's name offers Close terminal
+    on an extra terminal (never main), through the same confirmation."""
+    code = (Path(__file__).resolve().parents[2] / "ios" / "BobPhone"
+            / "CommView.swift").read_text()
+    at = code.index("private var terminalHeader: some View")
+    header = code[at:code.index("/// The name a person gave this tab", at)]
+    assert "if !terminalTab.isEmpty {" in header
+    assert "DecryptButton(MissionTabRules.closeVerb, role: .destructive)" in header
+    assert header.count("confirmClose = true") == 2, "menu item and VoiceOver action"
+    assert "accessibilityAction(named: MissionTabRules.closeVerb)" in header

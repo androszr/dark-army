@@ -106,8 +106,9 @@ struct AgentDetailPane: View {
                               part: terminalUp ? .navWithTitle : .nav)
             // The tabs sit at the top: Summary (the hero and the details)
             // and Terminal, each with the pane's full height below.
-            if DetailTab.showsTabBar(hosted: agent.ownTerminal) {
-                DetailTabBar(tab: tabBinding)
+            if DetailTab.showsTabBar(hosted: agent.ownTerminal, carded: boardCard != nil) {
+                DetailTabBar(tab: tabBinding,
+                             tabs: DetailTab.tabs(hosted: agent.ownTerminal, carded: boardCard != nil))
             }
             Rectangle().fill(Theme.hair).frame(height: 1)
             // What waits to be typed and what was not delivered: the daemon's
@@ -120,7 +121,9 @@ struct AgentDetailPane: View {
                 // The same terminal, wrapped in the chat: the conversation
                 // the journal records, typed into the terminal underneath,
                 // with the answer bars (permission, questions, reply)
-                // above the composer.
+                // above the composer. The chat is handed the plain inputs
+                // `stdout(...)` uses and skipped while they compare equal:
+                // this body runs on every frame, any agent's included.
                 VStack(spacing: 0) {
                     viewFlip
                     MissionChatPane(session: agent.sessionId, client: client,
@@ -131,9 +134,16 @@ struct AgentDetailPane: View {
                                     canSend: agent.canTerminalInput,
                                     chips: false,
                                     answers: showsActions
-                                        ? AnyView(stdout(messageHidden: true, chrome: false)
-                                                    .environment(\.answerProse, true))
+                                        ? CommAnswers(
+                                            agent: agent, category: category, card: card,
+                                            prompt: prompt, actions: actions,
+                                            uncheckedFlagged: manualCheckCard != nil,
+                                            checkKey: manualCheckCard.map {
+                                                $0.id + "|" + $0.manualCheckPath } ?? "",
+                                            onReplyFocus: onReplyFocus,
+                                            onOpenCheck: onOpenManualCheck)
                                         : nil)
+                        .equatable()
                 }
             } else if terminalUp {
                 VStack(spacing: 0) {
@@ -150,36 +160,78 @@ struct AgentDetailPane: View {
                             .frame(width: geo.size.width, height: geo.size.height)
                     }
                 }
+            } else if DetailTab.pane(hosted: agent.ownTerminal, tab: place.tab,
+                                     carded: boardCard != nil) == .card,
+                      let boardCard {
+                // The long reading: what the card asks for, its whole
+                // journey, every figure and who this session works with.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        CardBriefBand(card: boardCard, onShowCard: onShowCard)
+                        runRails
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !agent.originLine.isEmpty {
+                                Text(agent.originLine)
+                                    .font(Theme.mono(11))
+                                    .foregroundStyle(Theme.dim)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if !agent.areaLine.isEmpty {
+                                Text(agent.areaLine).font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            AgentFactsGrid(agent: agent, category: category,
+                                           asOf: client.snapshot.agentsStamp,
+                                           ticking: client.visible)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        Rectangle().fill(Theme.hair).frame(height: 1)
+                        CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId),
+                                          helperFocus: collaborationHelper,
+                                          onSession: onCollaborationSession, onCard: onCollaborationCard)
+                    }
+                }
             } else {
+                // Summary: only what a decision needs, most urgent first.
                 AgentDetailHeader(agent: agent, category: category,
                                   asOf: client.snapshot.agentsStamp,
                                   ticking: client.visible,
                                   onShowCard: onShowCard, boardCard: boardCard,
                                   part: .hero)
                 Rectangle().fill(Theme.hair).frame(height: 1)
-                if agent.ownTerminal {
-                    // The terminal Dark Army hosts is one tab away; Summary
-                    // says so and takes you there, as the band below does
-                    // for a terminal somewhere else.
-                    HostedTerminalBand(agent: agent, category: category,
-                                       asOf: client.snapshot.agentsStamp,
-                                       ticking: client.visible,
-                                       onOpen: { memory.setTab(.terminal, for: agent.sessionId) })
-                } else {
+                if needsYou {
+                    NeedsYouBand(agent: agent, prompt: prompt, card: card) {
+                        stdout(messageHidden: true, chrome: false)
+                    }
+                }
+                AgentProgressBand(agent: agent, category: category,
+                                  estimate: (boardCard ?? originCard)?.runEstimate,
+                                  asOf: client.snapshot.agentsStamp,
+                                  ticking: client.visible,
+                                  onHelpers: boardCard == nil ? nil
+                                      : { memory.setTab(.card, for: agent.sessionId) }) {
+                    runRails
+                }
+                if !agent.ownTerminal {
+                    // A hosted row needs no band: its Terminal tab is above.
                     ElsewhereTerminalBand(agent: agent, category: category,
                                           asOf: client.snapshot.agentsStamp,
                                           ticking: client.visible,
                                           onJump: onJump)
                 }
-                if let boardCard {
-                    CardBriefBand(card: boardCard, onShowCard: onShowCard)
-                }
-                runRails
-                CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId),
-                                  helperFocus: collaborationHelper,
-                                  onSession: onCollaborationSession, onCard: onCollaborationCard)
-                stdout(messageHidden: false)
+                stdout(messageHidden: false, barsAbove: needsYou)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                AgentFactsGrid(agent: agent, category: category,
+                               asOf: client.snapshot.agentsStamp,
+                               ticking: client.visible,
+                               only: AgentFacts.vitals, lines: false)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                if let boardCard {
+                    CardFootnote(card: boardCard,
+                                 onOpen: { memory.setTab(.card, for: agent.sessionId) })
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -196,11 +248,16 @@ struct AgentDetailPane: View {
     /// card's, else the card a Review & merge helper was started for, else
     /// — a deploy run's terminal, whose origin names the run — the Deploy
     /// rail alone. Absent where the session is on none of these.
+    /// The card a Review & merge (or other card-started) helper was
+    /// started for, when the session is bound to none.
+    private var originCard: BoardCard? {
+        agent.originBy.hasPrefix("card-") && !agent.originCard.isEmpty
+            ? client.boardFeed.board.cards.first { $0.id == agent.originCard } : nil
+    }
+
     @ViewBuilder private var runRails: some View {
         let board = client.boardFeed.board
-        let origin = agent.originBy.hasPrefix("card-") && !agent.originCard.isEmpty
-            ? board.cards.first { $0.id == agent.originCard } : nil
-        if let card = boardCard ?? origin {
+        if let card = boardCard ?? originCard {
             CardJourneyRail(client: client, card: card)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
@@ -254,6 +311,14 @@ struct AgentDetailPane: View {
         return false
     }
 
+    /// Whether Summary leads with the amber Needs you band: an open
+    /// permission prompt, a question with choices, or a session stopped and
+    /// waiting on a person — and only where there is a bar to press.
+    private var needsYou: Bool {
+        guard showsActions else { return false }
+        return prompt != nil || !agent.question.options.isEmpty || category == .waiting
+    }
+
     /// Who speaks in the chat: the agent's name and its provider.
     private var chatName: String {
         let provider = ProviderMark.displayName(agent.provider)
@@ -274,7 +339,8 @@ struct AgentDetailPane: View {
         .padding(.vertical, 4)
     }
 
-    private func stdout(messageHidden: Bool, chrome: Bool = true) -> some View {
+    private func stdout(messageHidden: Bool, chrome: Bool = true,
+                        barsAbove: Bool = false) -> some View {
         StdoutPane(
             agent: agent,
             category: category,
@@ -286,7 +352,8 @@ struct AgentDetailPane: View {
             uncheckedFlagged: manualCheckCard != nil,
             onOpenCheck: onOpenManualCheck,
             messageHidden: messageHidden,
-            chrome: chrome)
+            chrome: chrome,
+            barsAbove: barsAbove)
     }
 }
 
@@ -301,10 +368,12 @@ struct AgentDetailPane: View {
 /// meaning and Escape's rungs are unchanged.
 struct DetailTabBar: View {
     @Binding var tab: DetailTab
+    /// The tabs this row offers (`DetailTab.tabs`), in order.
+    var tabs: [DetailTab] = DetailTab.allCases
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(DetailTab.allCases, id: \.self) { item in
+            ForEach(tabs, id: \.self) { item in
                 Button { tab = item } label: {
                     Text(Self.label(item).uppercased())
                         .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
@@ -338,7 +407,12 @@ struct DetailTabBar: View {
 
     /// The chord that shows `item`, from the key monitor's own list.
     static func shortcut(_ item: DetailTab) -> String {
-        let intent: TriageIntent = item == .details ? .showSummary : .showTerminal
+        let intent: TriageIntent
+        switch item {
+        case .details: intent = .showSummary
+        case .card: intent = .showCard
+        case .terminal: intent = .showTerminal
+        }
         return TriageKeys.detailChords.first { $0.intent == intent }?.glyph ?? ""
     }
 
@@ -383,7 +457,7 @@ struct AgentDetailHeader: View {
 
     /// The portrait's size in the hero. Large enough to read as a person
     /// rather than a bullet — this is the one place a face has the room.
-    static let avatar: CGFloat = 76
+    static let avatar: CGFloat = 56
 
     private var name: String {
         agent.nickname.isEmpty ? String(agent.sessionId.prefix(8)) : agent.nickname
@@ -391,13 +465,6 @@ struct AgentDetailHeader: View {
 
     private var place: String {
         agent.branch.isEmpty ? agent.project : "\(agent.project) · \(agent.branch)"
-    }
-
-    /// The character's one line under the name — this header is a large
-    /// portrait, the Mac's one place a face carries a quote. Empty for a
-    /// nickname off the roster (`CastQuotes.line(forNickname:)`).
-    private var quote: String {
-        CastQuotes.line(forNickname: agent.nickname)
     }
 
     /// The card's title as the header's lead line. A card *bound* to this
@@ -489,16 +556,20 @@ struct AgentDetailHeader: View {
             }
     }
 
+    /// Summary's header: the portrait, the card's title, and one line
+    /// saying who, where, on what and in which state. The cast quote, the
+    /// origin sentence, the area line and the facts moved to the Card tab
+    /// (the vitals row keeps six figures on Summary).
     private var hero: some View {
             HStack(alignment: .center, spacing: 14) {
                 AvatarView(character: Cast.character(for: agent),
                            state: Cast.state(for: agent, category: category),
                            size: Self.avatar)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     if !titleLine.isEmpty {
                         Button(action: { onShowCard?() }) {
                             Text(titleLine)
-                                .font(Theme.prose(30, weight: .bold))
+                                .font(Theme.prose(24, weight: .bold))
                                 .foregroundStyle(Theme.text)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -509,54 +580,26 @@ struct AgentDetailHeader: View {
                         .accessibilityLabel(onShowCard == nil ? "Card: \(titleLine)"
                                             : "Card: \(titleLine). Show it on the board")
                     }
-                    Text(name)
-                        .font(titleLine.isEmpty ? Theme.prose(24, weight: .semibold)
-                                                : Theme.prose(16, weight: .medium))
-                        .foregroundStyle(titleLine.isEmpty ? Theme.text : Theme.muted)
-                    if !quote.isEmpty {
-                        Text(quote)
-                            .font(Theme.prose(12))
-                            .foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                     HStack(spacing: 6) {
+                        Text(name)
+                            .font(titleLine.isEmpty ? Theme.prose(22, weight: .semibold)
+                                                    : Theme.mono(11, weight: .medium))
+                            .foregroundStyle(titleLine.isEmpty ? Theme.text : Theme.muted)
                         if !place.isEmpty {
-                            Text(place)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.dim)
-                            Text("·")
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.faint)
+                            Text("·").foregroundStyle(Theme.faint)
+                            Text(place).foregroundStyle(Theme.dim)
                         }
+                        Text("·").foregroundStyle(Theme.faint)
                         Text(ProviderMark.displayName(agent.provider))
-                            .font(Theme.mono(11))
                             .foregroundStyle(Theme.dim)
-                        Text("·")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
-                        Text(category.rawValue)
+                        Text("·").foregroundStyle(Theme.faint)
+                        Text("● " + category.rawValue)
                             .font(Theme.mono(11, weight: .medium))
-                            .foregroundStyle(category == .waiting ? Theme.needsYou : Theme.dim)
+                            .foregroundStyle(category == .waiting ? Theme.needsYou
+                                             : category == .running ? Theme.phosphor : Theme.dim)
                         Spacer(minLength: 4)
                     }
-                    // Where this session came from, in the daemon's own
-                    // words and never re-composed here. Absent — not empty —
-                    // on a session the person started themselves, which is
-                    // what makes it worth reading: it appears exactly where
-                    // you did not press the button.
-                    if !agent.originLine.isEmpty {
-                        Text(agent.originLine)
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel(agent.originLine)
-                    }
-                    if !agent.areaLine.isEmpty {
-                        Text(agent.areaLine).font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    AgentFactsGrid(agent: agent, category: category,
-                                   asOf: asOf, ticking: ticking)
+                    .font(Theme.mono(11))
                 }
             }
     }
@@ -581,6 +624,11 @@ struct AgentFactsGrid: View {
     /// Gate the 1s clock on panel visibility — `TimelineView` does not stop
     /// because the window is ordered out. `ProcessRow.ticking`'s rule.
     var ticking: Bool = true
+    /// Only these tiles, by id (`AgentFacts.vitals` on Summary); nil draws
+    /// them all.
+    var only: Set<String>? = nil
+    /// The helpers / tool / cmd lines under the tiles.
+    var lines: Bool = true
 
     /// Narrowest a column may be. The pane divides its width into as many
     /// equal columns of at least this as it can hold, so the tiles are one
@@ -599,6 +647,7 @@ struct AgentFactsGrid: View {
     private func tiles(now: Double) -> [AgentFacts.Tile] {
         AgentFacts.tiles(agent: agent, category: category, live: live,
                          asOf: asOf, now: now)
+            .filter { only?.contains($0.id) ?? true }
     }
 
     private var helpers: String {
@@ -621,13 +670,13 @@ struct AgentFactsGrid: View {
             } else {
                 flow(now: Date().timeIntervalSince1970)
             }
-            if !helpers.isEmpty {
+            if lines, !helpers.isEmpty {
                 factLine(label: "helpers", value: helpers)
             }
-            if !agent.currentTool.isEmpty {
+            if lines, !agent.currentTool.isEmpty {
                 factLine(label: "tool", value: agent.currentTool)
             }
-            if !agent.name.isEmpty {
+            if lines, !agent.name.isEmpty {
                 factLine(label: "cmd", value: agent.name)
             }
         }
@@ -736,6 +785,10 @@ enum AgentFacts {
     /// `test_signals.py`; the menu bar's usage cluster keeps its own 90%,
     /// a different quantity.
     static let ctxCrit: Double = 85
+
+    /// Summary's vitals row: the figures a decision reads. Tool calls,
+    /// files and helpers live on the Card tab and in the Now line.
+    static let vitals: Set<String> = ["ctx", "cost", "elapsed", "waiting", "model", "output", "lines"]
 
     /// A *relative* figure the daemon composed at `asOf`, read at `now`.
     ///

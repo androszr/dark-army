@@ -479,15 +479,16 @@ struct EstimateRing: View {
     let fraction: Double
     var over = false
     var size: CGFloat = 13
+    var lineWidth: CGFloat = 2
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Theme.hair, lineWidth: 2)
+                .stroke(Theme.hair, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: max(0.02, min(1, fraction)))
                 .stroke(over ? Theme.amber : Theme.phosphor,
-                        style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)

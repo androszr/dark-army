@@ -36,11 +36,11 @@ enum TriageIntent: Equatable {
     case leaveReports
     /// Close the Terminals view.
     case closeTerminals
-    /// Show the agent detail's Summary tab, or its Terminal tab — ⌥⌘1 and
-    /// ⌥⌘2 (`TriageKeys.detailChords`). Plain cases, no payload: this enum
+    /// Show the agent detail's Summary, Card or Terminal tab — ⌥⌘1, ⌥⌘2
+    /// and ⌥⌘3 (`TriageKeys.detailChords`). Plain cases, no payload: this enum
     /// is compiled on its own beside `TriageKeys.swift` by
     /// `test_panel_keyboard_reach.py`.
-    case showSummary, showTerminal
+    case showSummary, showCard, showTerminal
     /// The window's two chords (`TriageKeys.windowChords`): ⌘K opens the
     /// command palette, ⌥⌘0 hides or shows the fleet rail. Never ⌘J — the
     /// jump list is its own card.

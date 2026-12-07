@@ -96,6 +96,28 @@ enum PanelPlacement {
         writeBody(body)
     }
 
+    /// The epics a person folded on the board (`BoardEpics`), at most
+    /// `BoardEpics.foldCap` ids, or nil when none were ever saved. A new key,
+    /// never a reuse of `board_row_flips`. A wrong shape decodes as absent.
+    static func boardEpicFolds() -> [String]? {
+        (readBody()["board_epic_folds"] as? [String]).map {
+            Array($0.prefix(BoardEpics.foldCap))
+        }
+    }
+
+    /// Merge the folded epics in, removing the key when empty — the
+    /// all-open board is the default and needs no record. Every other key
+    /// survives.
+    static func saveBoardEpicFolds(_ ids: [String]) {
+        var body = readBody()
+        if ids.isEmpty {
+            body.removeValue(forKey: "board_epic_folds")
+        } else {
+            body["board_epic_folds"] = Array(ids.prefix(BoardEpics.foldCap))
+        }
+        writeBody(body)
+    }
+
     /// The names a person gave the Comm tab's Mission Control terminals
     /// (`MissionTabNames`), keyed by tab id with `main` for the main one, or
     /// nil when none were ever saved. A wrong shape decodes as absent, and a

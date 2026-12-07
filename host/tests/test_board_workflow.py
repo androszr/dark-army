@@ -282,6 +282,9 @@ def test_the_shipped_template_placeholder_header_invents_nothing(tmp_path):
     (root / "plans/work.md").write_text(template, encoding="utf-8")
     card = {"root": str(root), "prompt": "Plan: plans/work.md"}
     assert board_workflow.resolve(card, {root}) == IMPLEMENTATION
+    # Nor does its Door / Cleanup guidance propose a rubric.
+    assert board_workflow.parse_header_rubric(template) == {
+        "door": "", "cleanup": "", "delete": ""}
 
 
 def test_a_prose_header_falls_through_to_the_command_default(tmp_path):
@@ -798,3 +801,46 @@ def test_a_card_line_quoted_in_the_plan_body_is_not_the_header():
     header = "# Title\n\n- **Card:** abc123\n- **Depends on:** One | Two\n\n## Context\n"
     assert bw.parse_header_card(header) == "abc123"
     assert bw.parse_header_depends_on(header) == ["One", "Two"]
+
+
+def test_door_guidance_parity():
+    """All three plan templates carry the same Door and Cleanup lines and
+    their one comment, and both planner briefs ask for them."""
+    root = Path(__file__).resolve().parents[2]
+    paths = [root / p for p in (".claude/skills/buildidea/templates/plan.md", ".agents/skills/buildidea/templates/plan.md", "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/templates/plan.md")]
+    labels = ("- **Door:**", "- **Cleanup:**", "<!-- Door / Cleanup:")
+    blocks = [[line for line in p.read_text().splitlines() if line.startswith(labels)] for p in paths]
+    assert len(blocks[0]) == 3
+    assert blocks[0] == blocks[1] == blocks[2]
+    for brief in (".claude/agents/bc-planner.md",
+                  "host/dark_army_menubar/agent_pack/template/.claude/agents/{{P}}-planner.md"):
+        text = (root / brief).read_text()
+        assert "`**Door:**`" in text and "`**Cleanup:**`" in text, brief
+
+
+def test_parse_header_rubric_reads_the_header_only():
+    plan = ("# Work\n\n- **Door:** one-way — a stored shape\n"
+            "- **Cleanup:** needed — the old column\n\n## Steps\n"
+            "- **Door:** two-way\n")
+    assert board_workflow.parse_header_rubric(plan) == {
+        "door": "one-way", "cleanup": "needed", "delete": "the old column"}
+    # Quoted below the first `## `, it is prose.
+    assert board_workflow.parse_header_rubric(
+        "# Work\n\n## Steps\n- **Door:** one-way\n")["door"] == ""
+    # NONE, a placeholder or an unknown word supplies nothing.
+    assert board_workflow.parse_header_rubric(
+        "- **Door:** NONE\n- **Cleanup:** <none | needed>\n")["door"] == ""
+    assert board_workflow.parse_header_rubric(
+        "- **Door:** sideways\n")["door"] == ""
+
+
+def test_read_plan_rubric_goes_through_the_containment_rule(tmp_path):
+    root = tmp_path / "proj"
+    (root / "plans").mkdir(parents=True)
+    (root / "plans/work.md").write_text("- **Door:** one-way\n\n## Steps\n")
+    outside = tmp_path / "elsewhere.md"
+    outside.write_text("- **Door:** one-way\n")
+    assert board_workflow.read_plan_rubric(
+        "plans/work.md", str(root), {root})["door"] == "one-way"
+    assert board_workflow.read_plan_rubric(str(outside), str(root), {root}) == {}
+    assert board_workflow.read_plan_rubric("plans/none.md", str(root), {root}) == {}

@@ -119,6 +119,10 @@ DEFAULTS = {
     # an action Dark Army will not take. `board_dispatch` above still removes the
     # whole capability, this switch included.
     "board_autostart": True,
+    # Group Prep and Backlog cards into named epics by themselves, a couple of
+    # minutes after new cards arrive and twice a day (`docs/epics.md`). Off
+    # stops those two; the Settings "Regroup now" press still works.
+    "board_epics": True,
     # Where Mission Control makes a new project (`dark_army_create_project`).
     # Empty means "the parent folder holding the most enrolled projects",
     # worked out by the daemon each time (`new_project.resolve_projects_folder`).

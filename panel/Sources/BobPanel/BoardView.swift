@@ -85,7 +85,7 @@ struct BoardView: View {
     /// else uses it.
     @State private var scroller: NSScrollView?
     /// The card the next reported frame should scroll to. Set by `reveal`,
-    /// spent by the first `RevealFrameKey` value that names it, so the scroll
+    /// spent by the first frame the card reports (`revealLanded`), so the scroll
     /// happens once per reveal and never re-runs on every frame the scroll
     /// itself changes.
     @State private var pendingScrollCard: String?
@@ -256,7 +256,7 @@ struct BoardView: View {
         let id = card.id
         // The scroll itself waits for the card's frame: the narrowed board
         // has to be laid out first, and the revealed card reports its frame
-        // (`RevealFrameKey`) once it is — no guessed delay.
+        // (`revealLanded`) once it is — no guessed delay.
         pendingScrollCard = id
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(2500))
@@ -268,6 +268,16 @@ struct BoardView: View {
                 }
             }
         }
+    }
+
+    /// The revealed card's frame, reported by the card itself once the
+    /// narrowed board has laid it out. One shot per reveal: the frame changes
+    /// on every scroll step, and re-aiming on each would restart the
+    /// animation for ever.
+    private func revealLanded(_ id: String, _ frame: CGRect) {
+        guard pendingScrollCard == id else { return }
+        pendingScrollCard = nil
+        scrollRevealed(to: frame)
     }
 
     /// Scroll the board so `frame` — the revealed card, in `scrollSpace` —
@@ -579,7 +589,8 @@ struct BoardView: View {
             // even a heading — until something else rebuilt it (1 Dec 2026).
             .id(RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) },
                                  revealEpoch: revealEpoch,
-                                 projects: state.projectFilter.sorted()))
+                                 projects: state.projectFilter.sorted(),
+                                 epicFolds: state.epicFolds.sorted()))
             .background(ScrollViewFinder { scroller = $0 })
         }
         .coordinateSpace(name: Self.scrollSpace)
@@ -611,15 +622,6 @@ struct BoardView: View {
                 clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: back))
                 scrollView.reflectScrolledClipView(clip)
             }
-        }
-        .onPreferenceChange(RevealFrameKey.self) { frames in
-            // One shot per reveal: the frame changes on every scroll step,
-            // and re-aiming on each would restart the animation for ever.
-            guard let id = pendingScrollCard, let frame = frames[id] else {
-                return
-            }
-            pendingScrollCard = nil
-            scrollRevealed(to: frame)
         }
         .background(Theme.well)
         .overlay { ScanlineOverlay() }
@@ -952,6 +954,208 @@ struct BoardView: View {
         }
     }
 
+    /// One tile with its gap, drag and drop — what each row's grid draws,
+    /// whether the row is grouped under epics or not.
+    @ViewBuilder
+    private func tileCell(_ item: BoardTileItem, column: BoardColumn,
+                          compact: Bool) -> some View {
+        let card = item.card
+                    HStack(alignment: .top, spacing: 0) {
+                        // A compact row has no gap beside a card: a release
+                        // on a line lands before it (`.card`), which is the
+                        // placement the gap gives, and 48 gaps would put
+                        // the air back that the lines took out.
+                        if !compact {
+                            gapView(column, beforeId: card.id, axis: .vertical)
+                        }
+                        BoardCardView(client: client, state: state,
+                                      facts: item.facts,
+                                      card: card,
+                                      chrome: item.chrome,
+                                      agent: agent(for: card),
+                                      authorAgent: authorAgent(for: card),
+                                      refinerAgent: refinerAgent(for: card),
+                                      reviewerAgent: reviewerAgent(for: card),
+                                      face: item.face)
+                            .equatable()
+                            // A line takes the row's width, and so does
+                            // the card opened among them: a tile capped at
+                            // a column's width left most of the row empty
+                            // beside it.
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, item.face == .opened ? 6 : 0)
+                            // The payload is the card id, not the card: a
+                            // drop is resolved against the *current*
+                            // snapshot on the way in, so a card that moved
+                            // or was deleted while the pointer was down
+                            // cannot be acted on as the copy that was
+                            // picked up.
+                            // The revealed card reports where it is, so the
+                            // reveal can scroll it into view once the
+                            // narrowed board has laid it out. Only that
+                            // card: every other card reports nothing. This
+                            // is the board's one `GeometryReader`, and it
+                            // measures the card, never the window. It hands
+                            // the frame straight to `revealLanded`, never
+                            // through a preference: a preference key on every
+                            // tile made SwiftUI combine the key across the
+                            // whole board on each layout, the single largest
+                            // cost of opening or folding a row (6 Dec 2026).
+                            .background {
+                                if state.revealedCard == card.id {
+                                    GeometryReader { geo in
+                                        let frame = geo.frame(in: .named(Self.scrollSpace))
+                                        Color.clear
+                                            .onAppear { revealLanded(card.id, frame) }
+                                            .onChange(of: frame) { _, now in
+                                                revealLanded(card.id, now)
+                                            }
+                                    }
+                                }
+                            }
+                            .draggable(card.id)
+                            .dropDestination(for: String.self) { ids, _ in
+                                handleDrop(ids, fallback: .card(card.id))
+                                return true
+                            } isTargeted: { hovering in
+                                state.noteHover(.card(card.id), row: column, hovering: hovering)
+                            }
+                            .contextMenu { epicMenu(card, column: column) }
+                    }
+    }
+
+    /// The right-click verbs that place a card in an epic, in Prep and
+    /// Backlog only. Each is a person's placement: the daemon pins the card
+    /// so a later regroup never undoes it.
+    @ViewBuilder
+    private func epicMenu(_ card: BoardCard, column: BoardColumn) -> some View {
+        if BoardEpics.groups(column.rawValue) {
+            let mine = board.epics.filter {
+                $0.id != card.epicId && ($0.root == card.root || $0.project == card.project)
+            }
+            if !mine.isEmpty {
+                Menu("Move to epic") {
+                    ForEach(mine) { epic in
+                        Button(epic.title.isEmpty ? "Epic" : epic.title) {
+                            state.moveCardToEpic(card.id, epicId: epic.id, client: client)
+                        }
+                    }
+                }
+            }
+            Button("New epic from this card") { state.createEpic(from: card, client: client) }
+            if !card.epicId.isEmpty {
+                Button("Take out of epic") {
+                    state.moveCardToEpic(card.id, epicId: "", client: client)
+                }
+                let order = epicOrder(card.epicId)
+                if let at = order.firstIndex(of: card.id) {
+                    if at > 0 {
+                        Button("Move earlier in epic") {
+                            state.moveCardToEpic(card.id, epicId: card.epicId,
+                                                 before: order[at - 1], client: client)
+                        }
+                    }
+                    if at < order.count - 1 {
+                        Button("Move later in epic") {
+                            // Inserted before the card two places on, or last.
+                            state.moveCardToEpic(
+                                card.id, epicId: card.epicId,
+                                before: at + 2 < order.count ? order[at + 2] : "",
+                                client: client)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The epic's cards in its own order: rank, unranked last, then the
+    /// board's order.
+    private func epicOrder(_ epicId: String) -> [String] {
+        board.cards.enumerated()
+            .filter { $0.element.epicId == epicId }
+            .sorted { a, b in
+                let ra = BoardEpics.rank(a.element.epicRank)
+                let rb = BoardEpics.rank(b.element.epicRank)
+                let ka = ra == 0 ? Int.max : ra
+                let kb = rb == 0 ? Int.max : rb
+                return ka != kb ? ka < kb : a.offset < b.offset
+            }
+            .map { $0.element.id }
+    }
+
+    /// The "No epic" section a row with epics ends in: its own foldable
+    /// heading (no START, no menu) over every card that belongs to none.
+    @ViewBuilder
+    private func looseSection(_ column: BoardColumn, all: [BoardCard],
+                              mine: [BoardTileItem], compact: Bool,
+                              known: Set<String>) -> some View {
+        let key = BoardEpics.looseKey(column.rawValue)
+        let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
+                                            searching: !state.query.isEmpty)
+        EpicHeading(
+            epicId: key, title: "No epic", count: mine.count, folded: folded,
+            showsStart: false, startArmed: false, inPrep: 0, renaming: false,
+            showsMenu: false, report: "",
+            onToggle: { state.toggleEpicFold(key, known: known) },
+            onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
+            onDropCards: { ids in
+                for id in ids where all.contains(where: { $0.id == id }) {
+                    state.moveCardToEpic(id, epicId: "", client: client)
+                }
+            })
+        if !folded {
+            RowCardStack(compact: compact, items: mine) {
+                ForEach(mine) { item in
+                    tileCell(item, column: column, compact: compact)
+                }
+            }
+        }
+    }
+
+    /// One epic's heading and, unless folded, its tiles.
+    @ViewBuilder
+    private func epicSection(_ epicId: String, column: BoardColumn,
+                             all: [BoardCard], mine: [BoardTileItem],
+                             compact: Bool, known: Set<String>) -> some View {
+        let epic = board.epics.first { $0.id == epicId }
+        let members = all.filter { $0.epicId == epicId }
+        let planned = column == .backlog
+            && members.contains { !$0.planPath.isEmpty && $0.batchRank.isEmpty }
+        let others = board.cards.filter {
+            $0.epicId == epicId && $0.column == BoardColumn.prep.rawValue
+        }.count
+        let folded = BoardEpics.drawnFolded(epicId, folds: state.epicFolds,
+                                            searching: !state.query.isEmpty)
+        EpicHeading(
+            epicId: epicId,
+            title: epic?.title ?? "",
+            count: members.count,
+            folded: folded,
+            showsStart: planned && board.dispatchEnabled && board.startEpicSupported,
+            startArmed: state.epicStartArmed == epicId,
+            inPrep: column == .backlog ? others : 0,
+            renaming: state.renamingEpic == epicId,
+            report: state.refusals[epicId] ?? "",
+            onToggle: { state.toggleEpicFold(epicId, known: known) },
+            onStart: { state.pressStartEpic(epicId, client: client) },
+            onRename: { state.renameEpic(epicId, to: $0, client: client) },
+            onBeginRename: { state.renamingEpic = epicId },
+            onDelete: { state.deleteEpic(epicId, client: client) },
+            onDropCards: { ids in
+                for id in ids where all.contains(where: { $0.id == id }) {
+                    state.moveCardToEpic(id, epicId: epicId, client: client)
+                }
+            })
+        if !folded {
+            RowCardStack(compact: compact, items: mine) {
+                ForEach(mine) { item in
+                    tileCell(item, column: column, compact: compact)
+                }
+            }
+        }
+    }
+
     /// One row's cards, as tiles that wrap to the pane: an adaptive grid
     /// between `PanelMetrics.boardTileMin` and `PanelMetrics.boardColumn`
     /// wide, as many per line as fit, one per line on a narrow window. No
@@ -994,64 +1198,35 @@ struct BoardView: View {
                               opened: state.openedLine,
                               revealed: state.revealedCard))
         }
+        let known = Set(board.epics.map(\.id))
+        let grouped = BoardEpics.groups(column.rawValue) && !known.isEmpty
+        let sections: [BoardEpics.Section] = grouped
+            ? BoardEpics.sections(cards.map {
+                BoardEpics.Member(id: $0.id, epic: $0.epicId,
+                                  rank: BoardEpics.rank($0.epicRank))
+            }, known: known)
+            : [.loose(cards.map(\.id))]
+        let byId = Dictionary(items.map { ($0.card.id, $0) },
+                              uniquingKeysWith: { first, _ in first })
         return VStack(alignment: .leading, spacing: 0) {
-            RowCardStack(compact: compact, items: items) {
-                ForEach(items) { item in
-                    let card = item.card
-                    HStack(alignment: .top, spacing: 0) {
-                        // A compact row has no gap beside a card: a release
-                        // on a line lands before it (`.card`), which is the
-                        // placement the gap gives, and 48 gaps would put
-                        // the air back that the lines took out.
-                        if !compact {
-                            gapView(column, beforeId: card.id, axis: .vertical)
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                switch section {
+                case .loose(let ids):
+                    let mine = ids.compactMap { byId[$0] }
+                    if BoardEpics.hasEpics(sections) {
+                        looseSection(column, all: all, mine: mine, compact: compact,
+                                     known: known)
+                    } else {
+                        RowCardStack(compact: compact, items: mine) {
+                            ForEach(mine) { item in
+                                tileCell(item, column: column, compact: compact)
+                            }
                         }
-                        BoardCardView(client: client, state: state,
-                                      facts: item.facts,
-                                      card: card,
-                                      chrome: item.chrome,
-                                      agent: agent(for: card),
-                                      authorAgent: authorAgent(for: card),
-                                      refinerAgent: refinerAgent(for: card),
-                                      reviewerAgent: reviewerAgent(for: card),
-                                      face: item.face)
-                            .equatable()
-                            // A line takes the row's width, and so does
-                            // the card opened among them: a tile capped at
-                            // a column's width left most of the row empty
-                            // beside it.
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, item.face == .opened ? 6 : 0)
-                            // The payload is the card id, not the card: a
-                            // drop is resolved against the *current*
-                            // snapshot on the way in, so a card that moved
-                            // or was deleted while the pointer was down
-                            // cannot be acted on as the copy that was
-                            // picked up.
-                            // The revealed card reports where it is, so the
-                            // reveal can scroll it into view once the
-                            // narrowed board has laid it out. Only that
-                            // card: every other card reports nothing. This
-                            // is the board's one `GeometryReader`, and it
-                            // measures the card, never the window.
-                            .background {
-                                if state.revealedCard == card.id {
-                                    GeometryReader { geo in
-                                        Color.clear.preference(
-                                            key: RevealFrameKey.self,
-                                            value: [card.id: geo.frame(
-                                                in: .named(Self.scrollSpace))])
-                                    }
-                                }
-                            }
-                            .draggable(card.id)
-                            .dropDestination(for: String.self) { ids, _ in
-                                handleDrop(ids, fallback: .card(card.id))
-                                return true
-                            } isTargeted: { hovering in
-                                state.noteHover(.card(card.id), row: column, hovering: hovering)
-                            }
                     }
+                case .epic(let epicId, let ids):
+                    let mine = ids.compactMap { byId[$0] }
+                    epicSection(epicId, column: column, all: all, mine: mine,
+                                compact: compact, known: known)
                 }
             }
             gapView(column, beforeId: tailBefore, axis: .horizontal)
@@ -1734,16 +1909,9 @@ private struct RowStackIdentity: Hashable {
     let revealEpoch: Int
     /// The project filter, sorted: a project choice lays the stack out afresh.
     let projects: [String]
-}
-
-/// The revealed card's frame in `BoardView.scrollSpace`, keyed by card id.
-/// One entry at most: only the revealed card reports.
-private struct RevealFrameKey: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect],
-                       nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue()) { _, new in new }
-    }
+    /// The folded epics, sorted: a fold changes the stack's height as a row
+    /// fold does, and left a blank pane on 1 Dec 2026 without this.
+    let epicFolds: [String]
 }
 
 /// Hands back the `NSScrollView` a SwiftUI `ScrollView` is built on, found
