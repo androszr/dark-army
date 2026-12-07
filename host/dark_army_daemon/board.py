@@ -2200,6 +2200,13 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not ids:
             return out
         with self._lock:
+            # Held until the file changes, as `done_awaiting_review` is: the
+            # board rebuild and the drift check both ask every pass (CPU
+            # ledger, 7 Dec 2026). Copies out.
+            stamp = (tuple(sorted(set(ids))), self._change_stamp_locked())
+            held = getattr(self, "_run_health_counts_memo", None)
+            if held is not None and held[0] == stamp:
+                return {cid: dict(held[1][cid]) for cid in ids}
             # SQLite's bound-parameter ceiling is 999 on older builds; the
             # Done archive can hand in more than that, so chunk.
             for start in range(0, len(ids), 500):
@@ -2215,6 +2222,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         "SELECT card_id, rework_count FROM outcome_cards"
                         f" WHERE card_id IN ({marks})", chunk).fetchall():
                     out[row["card_id"]]["returns"] = int(row["rework_count"] or 0)
+            self._run_health_counts_memo = (
+                stamp, {cid: dict(v) for cid, v in out.items()})
         return out
 
     def _sweep_orphan_runs(self) -> None:

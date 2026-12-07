@@ -572,9 +572,11 @@ def test_the_startup_feed_hands_the_stored_table_to_the_daemon():
 # --- the timed refresh reuses an unmoved repository's reading -------------------
 
 
-def _age(daemon, root):
+def _age(daemon, root, status=True):
     at, reading = daemon._deploy_cache[root]
     daemon._deploy_cache[root] = (at - deploys.REFRESH_SECONDS - 1, reading)
+    if status and root in getattr(daemon, "_deploy_status_at", {}):
+        daemon._deploy_status_at[root] -= deploys.STATUS_RECHECK_SECONDS + 1
 
 
 def _spy_git(daemon, monkeypatch):
@@ -599,6 +601,34 @@ def test_a_timed_refresh_of_an_unmoved_repo_asks_git_status_only(
     daemon._reconcile_deploy()
     assert asked == ["git status"]
     assert daemon.deploy_snapshot()["projects"] == first
+
+
+def test_inside_the_status_window_an_unmoved_repo_asks_no_git(
+        daemon, project, monkeypatch):
+    root = dispatch.normalise_root(str(project))
+    daemon._reconcile_deploy()
+    first = daemon.deploy_snapshot()["projects"]
+    _age(daemon, root, status=False)
+    asked = _spy_git(daemon, monkeypatch)
+    daemon._reconcile_deploy()
+    assert asked == []
+    assert daemon.deploy_snapshot()["projects"] == first
+    # A commit still shows at the next pass: `.git` moved.
+    (project / "b3.txt").write_text("x\n")
+    _git(project, "add", "b3.txt")
+    _git(project, "commit", "-q", "-m", "more")
+    _age(daemon, root, status=False)
+    daemon._reconcile_deploy()
+    assert len(asked) > 2
+    # A status-confirmed reuse restarts the window.
+    _age(daemon, root)
+    asked.clear()
+    daemon._reconcile_deploy()
+    assert asked == ["git status"]
+    _age(daemon, root, status=False)
+    asked.clear()
+    daemon._reconcile_deploy()
+    assert asked == []
 
 
 def test_a_commit_or_an_edit_makes_the_timed_refresh_read_in_full(

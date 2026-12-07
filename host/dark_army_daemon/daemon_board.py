@@ -44,6 +44,7 @@ from . import board_queue
 from . import board_workflow
 from . import card_epics
 from . import card_priority
+from . import cpu_watch
 from . import card_prepare
 from . import channel_server
 from . import dispatch
@@ -8048,6 +8049,27 @@ class BoardVerbsMixin:
                 out.add(sid)
         return out
 
+    #: How long a card root's enrolled label is remembered across passes; a
+    #: change to the enrolled projects forgets every one at once.
+    CARD_LABEL_HOLD_SECONDS = 60.0
+
+    def _card_root_labels(self) -> dict:
+        """The memo of card root → `enrollment.enrolled_label`, held across
+        board passes while the enrolled roots are unchanged and for at most
+        `CARD_LABEL_HOLD_SECONDS` (a symlink moved under a root). Each pass
+        otherwise resolved every distinct card folder again (CPU ledger,
+        7 Dec 2026)."""
+        try:
+            roots = frozenset(enrollment.enrolled_roots())
+        except Exception:
+            roots = None
+        now = time.monotonic()
+        held = getattr(self, "_card_label_memo", None)
+        if (held is None or roots is None or held[0] != roots
+                or now - held[1] > self.CARD_LABEL_HOLD_SECONDS):
+            held = self._card_label_memo = (roots, now, {})
+        return held[2]
+
     def _reconcile_board(self, snapshot: dict) -> bool:
         """Bring every card's link to its session up to date. Blocking; runs on
         the executor inside `_push_agents_snapshot`. Returns whether anything
@@ -8102,11 +8124,14 @@ class BoardVerbsMixin:
         # relabel, never the reconcile.
         try:
             wanted: dict = {}
+            labels = self._card_root_labels()
             for card in cards:
                 croot = str(card.get("root") or "")
                 if not croot or croot in wanted:
                     continue
-                lbl = enrollment.enrolled_label(croot)
+                lbl = labels.get(croot)
+                if lbl is None:
+                    lbl = labels[croot] = enrollment.enrolled_label(croot)
                 if lbl:
                     wanted[croot] = lbl
             relabelled = False
@@ -11266,9 +11291,12 @@ class BoardVerbsMixin:
         from ever opening an editor).
         """
         loop = asyncio.get_running_loop()
+        # The CPU ledger credits the spawn to the coroutine that asked, which
+        # is on the stack here and not on the executor thread.
         return await loop.run_in_executor(None, functools.partial(
-            self._git_blocking, argv, root, truncate=truncate,
-            timeout=timeout, env=env))
+            cpu_watch.run_as, cpu_watch.caller_here(), functools.partial(
+                self._git_blocking, argv, root, truncate=truncate,
+                timeout=timeout, env=env)))
 
     def _git_blocking(self, argv: list, root: str, *, truncate: bool = False,
                       timeout: Optional[float] = None,

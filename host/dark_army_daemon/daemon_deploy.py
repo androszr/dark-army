@@ -260,6 +260,14 @@ class DeployVerbsMixin:
             return
         changed = reading.get("changed") if isinstance(reading, dict) else None
         prints[canonical] = (after, changed, read_at)
+        self._deploy_status_seen(canonical, read_at)
+
+    def _deploy_status_seen(self, canonical: str, at: float) -> None:
+        """When `git status` last confirmed the uncommitted count."""
+        seen = getattr(self, "_deploy_status_at", None)
+        if not isinstance(seen, dict):
+            seen = self._deploy_status_at = {}
+        seen[canonical] = at
 
     def _deploy_reuse_sync(self, canonical: str, last: dict,
                            now: float) -> Optional[dict]:
@@ -276,6 +284,14 @@ class DeployVerbsMixin:
             return None
         if git_fingerprint.fingerprint(canonical) != printed:
             return None
+        seen = getattr(self, "_deploy_status_at", None)
+        asked_at = seen.get(canonical) if isinstance(seen, dict) else None
+        if asked_at is not None and \
+                0 <= now - asked_at < deploys.STATUS_RECHECK_SECONDS:
+            # `git status` confirmed the count within the last minute and
+            # `.git` has not moved since: no git at all this pass.
+            cpu_watch.count("deploy.reading_reused_unasked")
+            return last
         ok, raw, _why = self._git_blocking(
             work_record.argv_status(canonical), canonical)
         if not ok:
@@ -285,6 +301,7 @@ class DeployVerbsMixin:
             return None
         if git_fingerprint.fingerprint(canonical) != printed:
             return None
+        self._deploy_status_seen(canonical, now)
         cpu_watch.count("deploy.reading_reused")
         return last
 
