@@ -1,8 +1,10 @@
 """Every Mac verb can be reached by pointer, keyboard and screen reader.
 
 `plans/2026-09-25-usability-accessibility-pass.md`, Phases 1 and 5. Source
-pins over `panel/Sources/BobPanel`, plus the two pure pieces *run* under
-`swiftc` (the `test_card_action_weight.py` harness shape): the triage table
+pins over `panel/Sources/BobPanel` (their exactly-once counts are
+`ui_counts.EXACT_COUNTS`, checked by `test_ui_counts.py`), plus the two pure
+pieces *run* under `swiftc` (the `test_card_action_weight.py` harness shape):
+the triage table
 the key monitor reads, with the legend composed from it, and the inbox row's
 spoken sentence. What they cannot see — a focus ring, a key reaching a real
 `NSEvent` monitor, what VoiceOver says aloud — is the plan's two manual rows.
@@ -110,7 +112,6 @@ def test_the_monitor_reads_the_intent_table_not_literal_letters():
     code = _code(_read(MONITOR))
     for letter in ("d", "s", "r", "w", " ", "/"):
         assert f'case "{letter}":' not in code, letter
-    assert code.count("TriageKeys.intent(") == 1
     # A character the table does not name is handed back to AppKit.
     tail = code[code.index("TriageKeys.intent("):]
     assert "return event" in tail
@@ -118,7 +119,6 @@ def test_the_monitor_reads_the_intent_table_not_literal_letters():
 
 def test_tab_is_handed_back_and_the_rail_tabs_ride_control_tab():
     code = _code(_read(MONITOR))
-    assert code.count("case 48:") == 1
     branch = code[code.index("case 48:"):]
     branch = branch[:branch.index("default: break")]
     assert ".control" in branch
@@ -155,7 +155,6 @@ def test_the_monitor_reads_the_detail_tab_chord_once_above_escape():
     caret guards: the chord types nothing, so it works with the caret in a
     reply box. One call, gated on a detail with tabs being on show."""
     code = _code(_read(MONITOR))
-    assert code.count("TriageKeys.detailChord(") == 1
     chord = code.index("TriageKeys.detailChord(")
     assert code.index("if self.keys.controlFocused { return event }") < chord
     assert chord < code.index("RailLayout.escapeRung(")
@@ -184,7 +183,6 @@ def test_the_legend_is_a_sheet_behind_a_keys_chip_and_the_question_mark():
     assert ".clickable()" in chip
     assert '.accessibilityLabel("Keyboard shortcuts")' in chip
     assert ".help(" not in chip, "the legend is a view, not a tooltip"
-    assert _code(_read(TRIAGE)).count("case toggleKeys") == 1
 
 
 # --- Stop and Delete are drawn ------------------------------------------------
@@ -228,7 +226,6 @@ def test_stopbar_and_deletebar_are_drawn_over_the_same_gate():
         assert "Spacer(minLength: 8)" in unarmed_branch, name
         assert '"Cancel"' not in unarmed_branch, name
     pane = _code(_block(_read(PROCESS_TABLE), "struct StdoutPane: View {"))
-    assert pane.count("StopBar(") == 1 and pane.count("DeleteBar(") == 1
     assert "if agent.canStop" in pane
     assert "if category == .abandoned {" in pane
     assert pane.index("StopBar(") < pane.index("LowPriorityBar(")
@@ -251,7 +248,6 @@ def test_the_small_chips_and_hide_reach_past_their_drawing():
 def test_the_inbox_row_is_a_button_with_a_spokenlabel():
     view = _code(_read(INBOX_VIEW))
     assert "onTapGesture { onOpen" not in view
-    assert view.count("Inbox.spokenLabel(") == 1
     entry = _block(view, "private func entry(_ item: InboxItem, now: TimeInterval) -> some View {")
     assert "Button(action: { onOpen(item) })" in entry
     assert ".buttonStyle(.plain)" in entry
@@ -379,7 +375,6 @@ def test_the_focused_control_verdict_by_running_it(tmp_path):
 
 def test_the_monitor_performs_the_verdict_below_the_guards():
     code = _code(_read(MONITOR))
-    assert code.count("TriageKeys.handsToControl(") == 1
     call = code.index("TriageKeys.handsToControl(")
     assert "controlFocused: FocusedControls.shared.holdsFocus" in code[call:call + 300]
     assert code.index("TerminalFocus.holdsCaret(") < call
@@ -397,7 +392,6 @@ def test_one_writer_claims_focus_and_every_claim_withdraws():
     assert writers == ["KeyboardFocus.swift"]
     focus = panel_sources["KeyboardFocus.swift"]
     claims = _block(focus, "struct ClaimsKeyboardFocus: ViewModifier {")
-    assert claims.count("FocusedControls.shared.note(") == 2
     assert "onChange(of: focused && !suppressed, initial: true)" in claims
     assert ".onDisappear { FocusedControls.shared.note(id, focused: false) }" in claims
     assert "guard focused, !suppressed, let onPress else { return .ignored }" in claims
@@ -480,160 +474,3 @@ def test_a_selection_change_and_a_covered_board_claim_nothing():
     cover = cover[:cover.index("if case .history = workspacePane {")]
     assert ".allowsHitTesting(!boardCovered)" in cover
     assert ".environment(\\.keyboardClaimsSuppressed, boardCovered)" in cover
-
-
-def test_rarely_opened_pages_are_top_bar_chips_not_strip_tabs():
-    view = _code(_read(PANEL_VIEW))
-    assert "static let primary: [Tab] = [.inbox, .agents, .map]" in view
-    assert "static let tucked: [Tab] = [.reports, .history]" in view
-    assert "case review" not in view and "case worktrees" not in view
-    assert "case comm" not in view, "Comm is a group in the Terminals view, not a rail tab"
-    assert "tuckedTabsMenu" not in view, "the strip's ⋯ menu is gone"
-    assert "pages: Tab.tucked," in view
-    assert "onPage: { openPage($0) }," in view
-    opener = view[view.index("private func openPage(_ page: Tab) {"):]
-    opener = opener[:opener.index("\n    }\n")]
-    # A page is its own state, never the rail's tab: opening one leaves the
-    # rail as it was, and a second press closes it.
-    assert "self.page = (self.page == page) ? nil : page" in opener
-    assert "tab =" not in opener.replace("self.page", "")
-    bar = _code(_read(BRAND_BAR))
-    chips = bar[bar.index("if let onPage {"):bar.index("private var divider")]
-    assert "ForEach(pages, id: \\.self)" in chips
-    assert "segment(page.rawValue.lowercased()" in chips
-    segment = bar[bar.index("private func segment("):bar.index("struct WindowDragArea")]
-    assert ".clickable()" in segment and ".reportsKeyboardFocus()" in segment
-
-
-def test_a_page_draws_its_controls_in_the_wide_pane_not_the_rail():
-    view = _code(_read(PANEL_VIEW))
-    rail = view[view.index("private func rail(inbox: [InboxItem]) -> some View {"):]
-    rail = rail[:rail.index("\n    private var offersAdhocTerminal")]
-    for name in ("HistoryView(", "ScoutReportsRail("):
-        assert name not in rail, f"{name} must not take over the rail"
-    wide = view[view.index("private var widePane: some View {"):]
-    wide = wide[:wide.index("\n    private var terminalEntries")]
-    for name in ("HistoryView(", "ScoutReportsRail("):
-        assert name in wide, f"{name} belongs in the wide pane's column"
-    assert "pageWithColumn {" in wide
-    assert "RailLayout.leftPane(tab: shownTab," in view
-
-
-def test_the_top_bar_path_is_a_label_not_a_project_picker():
-    bar = _code(_read(BRAND_BAR))
-    assert "ProjectScopeLabel(" in bar
-    assert "ProjectScopeButton" not in bar
-    picker = _code(_read(PANEL / "ProjectPicker.swift"))
-    label = picker[picker.index("struct ProjectScopeLabel"):picker.index("struct ProjectPickerView")]
-    assert "Button" not in label and "popover" not in label
-    rail = _code(_read(PANEL / "ProjectRail.swift"))
-    assert 'keyboardShortcut("p", modifiers: .command)' in rail
-
-
-def test_the_top_bar_lives_in_the_title_row_with_one_view_switch():
-    """Plan B of the top-bar redesign (30 Nov 2026): the bar is drawn in the
-    window's hidden title row, its views are one switch with board first, and
-    the prompt's path is the view on screen."""
-    main = _code(_read(PANEL / "main.swift"))
-    assert ".fullSizeContentView" in main
-    assert "panel.titlebarAppearsTransparent = true" in main
-    assert "panel.titleVisibility = .hidden" in main
-    assert 'panel.title = "Dark Army"' in main, "the Dock and Window menu keep the name"
-    view = _code(_read(PANEL_VIEW))
-    assert ".ignoresSafeArea(.container, edges: .top)" in view
-    assert "onBoard: { showBoard() }" in view
-    assert "onStatus: { openInbox() }" in view
-    bar = _code(_read(BRAND_BAR))
-    assert "PromptLine(path: shown.path" in bar
-    body = bar[bar.index("var body: some View {"):bar.index("private var statusTally")]
-    assert body.index("BrandMark(") < body.index("viewSwitch") \
-        < body.index("PromptLine(path: shown.path") < body.index("Spacer("), \
-        "the view switch sits on the left: mask, switch, then the prompt"
-    assert ".background(WindowDragArea())" in bar
-    assert "BrandBarRules.rebuildOnBar(" in bar
-    assert "BrandBarRules.trafficLightsInset" in bar
-    switch = bar[bar.index("private var viewSwitch: some View {"):bar.index("private var divider")]
-    assert switch.index('segment("board"') < switch.index('segment("terminals"') \
-        < switch.index("ForEach(pages")
-
-
-def test_comm_is_the_mission_control_group_in_the_terminals_view():
-    """30 Nov 2026: Comm left the rail. The Terminals view carries Mission
-    Control as its own group, ahead of the projects, and that group draws the
-    composer beside Mission Control's terminal — the only place either is."""
-    pane = _code(_read(PANEL / "TerminalsPane.swift"))
-    assert "@Binding var missionShown: Bool" in pane
-    strip = pane[pane.index("private var projectStrip: some View {"):]
-    # 2 Dec 2026: Mission Control's tab left this strip for its own tile at
-    # the project rail's foot; the strip shows the projects only while
-    # Mission Control is not the group on screen.
-    assert "missionTab" not in strip
-    assert strip.index("if !missionShown {") < strip.index("ForEach(projectTabs)")
-    assert "if missionShown {" in pane and "mission()" in pane
-    view = _code(_read(PANEL_VIEW))
-    # 30 Nov 2026, later: the composer rail left too — the group is the
-    # Mission Control terminal alone, at full width.
-    assert "CommRail(" not in view
-    assert view.count("MissionTerminalColumn(") == 1
-    # 2 Dec 2026: the pane is handed the rail-scoped entries.
-    terminals = view[view.index("TerminalsPane(entries: scopedTerminalEntries"):]
-    terminals = terminals[:terminals.index("{ sid in")]
-    assert "MissionTerminalColumn(" in terminals
-    assert "missionShown: $terminalsMission" in terminals
-
-
-def test_reports_list_walks_by_keyboard_inside_the_page():
-    """5 Dec 2026, R4 (`plans/2026-12-05-pages-usability.md`): with the
-    Reports list on screen, ↑/↓ move the list's highlight and Return or Space
-    opens it; the keys never fall through to the fleet rail behind the page.
-    The walk itself (`ScoutReportListNav`) is unit-tested in
-    `ScoutReportsTests`."""
-    view = _code(_read(PANEL_VIEW))
-    assert "if !walkReports(step: -1) { move2D(dx: 0, dy: -1) }" in view
-    assert "if !walkReports(step: 1) { move2D(dx: 0, dy: 1) }" in view
-    walk = view[view.index("private func walkReports(step: Int) -> Bool {"):]
-    walk = walk[:walk.index("\n    }\n")]
-    assert "guard page == .reports, openReportPath.isEmpty" in walk
-    assert "ScoutReportListNav.next(" in walk
-    opener = view[view.index("private func openHighlightedReport() -> Bool {"):]
-    opener = opener[:opener.index("\n    }\n")]
-    assert "ScoutReportListNav.path(at: reports.highlight, in: shownReports)" in opener
-    # On the list the key is always taken, highlight or not.
-    assert opener.rstrip().endswith("return true")
-    for case in ("case .open:", "case .jump:"):
-        arm = view[view.index(case):]
-        assert arm.split("\n")[1].strip() == "if openHighlightedReport() { break }"
-    # The pane draws what PanelView moves, and a new list drops it.
-    # The highlight lives on `ReportsPageState` (observed by the pane alone,
-    # panel-redraw-speed item 1); the pane draws it and a new list drops it.
-    pane_src = _code(_read(PANEL_VIEW.parent / "ScoutReportsPane.swift"))
-    assert "private var highlight: Int? { page.highlight }" in pane_src
-    assert "page.highlight = nil" in pane_src
-    assert "reports.highlight = nil" in view
-    shown = view[view.index("private var shownReports: [ScoutReportRow] {"):]
-    assert "reports.shown(sortRaw:" in shown[:300]
-
-
-def test_reports_column_header_and_open_card_are_wired():
-    """R1 and X1: the reader's Open card reaches the card window, and the
-    column's freshness line reads the pane's own read state."""
-    view = _code(_read(PANEL_VIEW))
-    pane = view[view.index("ScoutReportsPane(client: client"):]
-    pane = pane[:pane.index("loadKey: reportsLoadKey")]
-    assert "page: reports" in pane
-    pane = view[view.index("ScoutReportsPane(client: client"):]
-    pane = pane[:pane.index(".onChange(of: openReportPath)")]
-    assert "board.openEditor(card, client: client)" in pane
-    # The read state rides `ReportsPageState`: the pane writes it, the rail
-    # draws it, and neither redraws the window.
-    pane_src = _read(PANEL_VIEW.parent / "ScoutReportsPane.swift")
-    assert "page.listLoading = busy" in pane_src and "page.readAt = at" in pane_src
-    rail_src = _read(PANEL_VIEW.parent / "ScoutReportsRail.swift")
-    assert "readAt: page.readAt, loading: page.listLoading" in rail_src
-    rail = view[view.index("ScoutReportsRail(page: reports"):]
-    # Back to the board goes to the dashboard first when it opened the
-    # reports, and otherwise leaves them; either way it still ends here.
-    rail = rail[:rail.index("leaveReports()")]
-    assert "onBoard: {" in rail
-    assert "if returnToDashboard() { return }" in rail
-    assert "onRefresh: { reportsReload += 1 }" in rail

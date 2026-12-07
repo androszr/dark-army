@@ -15,10 +15,11 @@ Three contracts live here:
   / single-element / `TimelineView(AgentChatter.Schedule(` / `.task(id:)` /
   `agentChatterRunning` shape actually present;
 - **the scope**: `ProgressView` occurs zero times across both Swift trees, the
-  seven panel and nineteen phone call sites are counted, and the phone project
-  file names the new source four times, so it is really in the target.
+  panel and phone call sites are counted against `ui_counts.CHATTER_CALL_SITES`,
+  and the phone project file names the new source four times, so it is really
+  in the target.
 
-The phone's nineteen are also sorted by kind: every one of the five *action*
+The phone's call sites are also sorted by kind: every one of the five *action*
 waits the panel draws (`starting`, `refining`, `deleting`, `sending`,
 `closing`) has a phone caller, every screen with a `.refreshable` is tinted
 phosphor and says `.refreshing` while the pull is out, and the flag it reads
@@ -33,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.ui_counts import CHATTER_CALL_SITES
 from tests.xcode_project import member_problems
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,33 +45,11 @@ PHONE_CHATTER = PHONE_DIR / "AgentChatter.swift"
 
 MARKER = "enum AgentChatter {"
 
-PANEL_CALL_SITES = 8  # + the card window's refining caret (3 Oct 2026)
-PANEL_CALL_SITES += 1  # `LoadingLine`'s caret beside every loading sentence (Q9, 6 Dec 2026)
-# Comm's chat drew Mission Control thinking under the replies (MissionChatPane,
-# 5 Dec 2026); the cyber composer took it out the same day — the header says it.
-#: 4 non-action waits (BoardView `.clearingDone`, BrandBar `.connecting`,
-#: CatchUpView `.readingHistory` — the same call speaks `.refreshing` during
-#: a pull — and `.opening`), 6 pull-to-refresh lines (BoardView `unavailable`
-#: and `page(for:)`, PipelineView, NeedsYouView, FleetView, UsageView), and 9
-#: action waits (BoardView `.starting` / `.refining` / `.deleting`,
-#: CardDetailView `.starting` / `.refining` / `.deleting`, AgentDetailView
-#: `.closing`, AnswerBox `.sending`). AgentDetailView's `.sending` left with
-#: the terminal's one-line send box: the phone's terminal is SwiftTerm now
-#: (`TerminalPane.swift`) and a keystroke into it waits on nothing drawn.
-PHONE_CALL_SITES = 4  # BoardView `.clearingDone` plus the three waits this plan inherited
-PHONE_CALL_SITES += 16  # concurrent action chatter + pull-to-refresh sites in this tree
-# The Comm tab's "thinking" row under Mission Control's turns left with the
-# cyber composer (5 Dec 2026): the header says it, the caret breathes faster.
-PHONE_CALL_SITES += 1  # Comm's chat pull-to-refresh line (CommChatView, 5 Dec 2026)
-                          # (Usage report screens gained .refreshable chatter)
-PHONE_CALL_SITES += 1  # ConversationScreen catching-up caret
-PHONE_CALL_SITES += 1  # Comm's helper tab: the caret beside a helper's activity (CommView)
-PHONE_CALL_SITES += 1  # ConversationScreen's "now doing" line while the agent works
-PHONE_CALL_SITES += 1  # the History screen's "Checking with the Mac" line (HistoryWeekView)
-PHONE_CALL_SITES += 1  # the Files screen's pull-to-refresh line (ProjectGitView)
-PHONE_CALL_SITES += 1  # the project screen's pull-to-refresh line (ProjectScreen)
-PHONE_CALL_SITES += 10  # the usability pass's pull-to-refresh lines (3 Dec 2026): Comm, Terminals, Rebuild, the card screen, both agent pages, Plans, Scout reports, Knowledge, Checks
-PHONE_CALL_SITES += 1  # the scout report reader's pull-to-refresh line (ScoutReportReaderView, 5 Dec 2026)
+#: The call-site counts, and the history of each, are
+#: `ui_counts.CHATTER_CALL_SITES`: a loading line added or removed on
+#: purpose is one line there.
+PANEL_SITES = CHATTER_CALL_SITES["panel"]
+PHONE_SITES = CHATTER_CALL_SITES["phone"]
 
 #: The panel's action waits; each must have a phone caller outside the shared
 #: file, or the phone's buttons fall silent again.
@@ -233,11 +213,15 @@ def test_every_wait_is_drawn_by_the_chatter_view():
     phone = _count("AgentChatterView(", _swift_sources(PHONE_DIR))
     panel_decl = _read(PANEL_CHATTER).count("AgentChatterView(")
     phone_decl = _read(PHONE_CHATTER).count("AgentChatterView(")
-    assert panel == PANEL_CALL_SITES + panel_decl
-    assert phone == PHONE_CALL_SITES + phone_decl, (
-        f"phone AgentChatterView( count is {phone}, PHONE_CALL_SITES "
-        f"expects {PHONE_CALL_SITES + phone_decl}. Bump PHONE_CALL_SITES "
-        "in this file in the same change as the new (or removed) call."
+    assert panel == PANEL_SITES + panel_decl, (
+        f"panel AgentChatterView( count is {panel}, CHATTER_CALL_SITES['panel'] "
+        f"expects {PANEL_SITES + panel_decl}. Bump it in tests/ui_counts.py "
+        "in the same change as the new (or removed) call."
+    )
+    assert phone == PHONE_SITES + phone_decl, (
+        f"phone AgentChatterView( count is {phone}, CHATTER_CALL_SITES['phone'] "
+        f"expects {PHONE_SITES + phone_decl}. Bump it in tests/ui_counts.py "
+        "in the same change as the new (or removed) call."
     )
     # The shared file declares the struct and never calls it.
     assert _read(PANEL_CHATTER).count("AgentChatterView(") == 0
@@ -285,23 +269,6 @@ def test_the_phone_project_file_carries_the_source_four_times():
         "BobPhone/AgentChatter.swift": frozenset({"BobPhone"}),
         "BobPhone/Specialists.swift": frozenset({"BobPhone"}),
     }) == []
-
-
-def test_the_refreshing_pool_shares_no_line_with_opening():
-    """`AgentChatterTests.testRefreshingPoolIsDistinctFromOpening`, as a grep:
-    a pull that read "pulling the thread" would claim a buzz was opening."""
-    code = _chatter_code(PANEL_CHATTER)
-    switch = code.split("static func pool(for wait: Wait)", 1)[1].split("static func hash", 1)[0]
-
-    def arm(name: str) -> set[str]:
-        body = switch.split(f"case .{name}:", 1)[1].split("case .", 1)[0]
-        return set(re.findall(r'"([^"\\]*)"', body))
-
-    refreshing = arm("refreshing")
-    opening = arm("opening")
-    assert refreshing, "the .refreshing arm has no lines"
-    assert "pulling the thread" in opening, "the .opening arm moved"
-    assert refreshing.isdisjoint(opening), refreshing & opening
 
 
 def test_the_phone_draws_every_action_wait():
