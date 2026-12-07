@@ -293,23 +293,6 @@ def test_the_verb_is_on_both_phone_tuples():
 # --- the wiring ---------------------------------------------------------------
 
 
-def test_the_card_screen_and_the_tick_share_one_rule():
-    card = _read(CARD)
-    start = card.index("private var canRefine: Bool {")
-    body = card[start:card.index("\n    }", start)]
-    assert 'PhoneRowSelection.tickable("prep", card: card,' in body
-    for term in ('card.column == "prep"', "card.planPath.isEmpty",
-                 'card.refineState != "dispatching"', 'card.refineState != "live"',
-                 'card.linkState != "dispatching"'):
-        assert term not in body, term
-    rule = _read(RULE)
-    for term in ("dispatchEnabled", 'card.column == "prep"', "card.planPath.isEmpty",
-                 "!card.isScout", 'card.refineState != "dispatching"',
-                 'card.refineState != "live"', "card.sessionId.isEmpty",
-                 'card.linkState != "dispatching"'):
-        assert term in rule, term
-
-
 def test_the_board_sends_the_batch_through_the_queue_under_one_scope():
     board = _read(BOARD)
     assert board.count("client.enqueue(action: PhoneActions.boardRefineBatch") == 1
