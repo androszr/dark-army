@@ -13,8 +13,6 @@ explicit decision, and the checker's own rules are exercised in Swift over in
 
 from pathlib import Path
 
-import pytest
-
 PHONE = Path(__file__).resolve().parents[2] / "ios" / "BobPhone"
 
 # The three ways Swift traps at runtime on a value it was handed. Whole-line
@@ -46,14 +44,35 @@ def test_the_phone_app_source_is_there():
     assert list(PHONE.glob("*.swift")), "no Swift sources under ios/BobPhone"
 
 
-@pytest.mark.parametrize("path", sorted(PHONE.glob("*.swift")), ids=lambda p: p.name)
-def test_no_force_unwrap_in_the_phone_app(path):
-    hits = _offences(path.read_text())
+def _force_unwraps(folder: Path) -> list[str]:
+    """Every force-unwrap under `folder`, one `name:line: code` per offence."""
+    found = []
+    for path in sorted(folder.glob("*.swift")):
+        found += [f"{path.name}:{number}: {line}"
+                  for number, line in _offences(path.read_text())]
+    return found
+
+
+def test_no_force_unwrap_in_the_phone_app():
+    """One test over every file, naming each offender and its line."""
+    hits = _force_unwraps(PHONE)
     assert not hits, (
-        f"{path.name} force-unwraps: "
-        + "; ".join(f"line {n}: {line}" for n, line in hits)
-        + " — refuse in words instead (see HostAddress.swift)"
+        "the phone app force-unwraps:\n  " + "\n  ".join(hits)
+        + "\n— refuse in words instead (see HostAddress.swift)"
     )
+
+
+def test_the_sweep_names_every_offending_file_and_line(tmp_path):
+    """The scan the one test above runs, over a folder holding two offenders
+    and a clean file: both are named, each with its line, the clean one not."""
+    (tmp_path / "Bad.swift").write_text("let a = 1\nlet u = URL(string: s)!\n")
+    (tmp_path / "Worse.swift").write_text("// try! in prose\ntry! run()\nx as! Y\n")
+    (tmp_path / "Fine.swift").write_text("let ok = 1\n")
+    assert _force_unwraps(tmp_path) == [
+        "Bad.swift:2: let u = URL(string: s)!",
+        "Worse.swift:2: try! run()",
+        "Worse.swift:3: x as! Y",
+    ]
 
 
 def test_the_scan_catches_the_line_it_was_written_for():
