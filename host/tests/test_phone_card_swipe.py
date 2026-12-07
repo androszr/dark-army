@@ -436,3 +436,12 @@ def test_the_contract_says_so():
                  "first press", "VoiceOver", "test_phone_card_swipe.py"):
         assert word in section, word
     assert "A Prep or Backlog card swipes on the phone too" in _read(PANEL_DOC)
+
+
+def test_the_swipe_actions_stay_hidden_while_the_line_is_at_rest():
+    # The swipe buttons are taller than a one-line card; drawn at rest, the
+    # Start button's green outline peeked out above and below every line.
+    board = _code(_read(BOARD))
+    row = board.split("private struct SwipeRevealRow", 1)[1].split(
+        "private struct CardSwipePan", 1)[0]
+    assert ".opacity(revealed || drag != 0 ? 1 : 0)" in row
