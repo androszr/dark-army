@@ -3812,6 +3812,53 @@ final class PhoneClient: ObservableObject {
         }.prefix(FleetSummary.maxFaces))
     }
 
+    /// The tile's live-fleet list: the waiting agents, then the working
+    /// ones, in the daemon's order within each bucket — the dashboard's
+    /// live-fleet rows, cut to `FleetSummary.maxFleet`. Each line is the
+    /// project and what the agent is on (its card, else its title, else
+    /// its tool), the dashboard's own `doing` ladder. Never the idle cast.
+    private func widgetFleet() -> [FleetSummary.Face] {
+        func line(_ agent: Agent) -> String {
+            let doing: String
+            if !agent.cardTitle.isEmpty { doing = agent.cardTitle }
+            else if !agent.name.isEmpty { doing = agent.name }
+            else { doing = agent.currentTool }
+            if agent.project.isEmpty { return doing }
+            return doing.isEmpty ? agent.project : agent.project + " \u{00B7} " + doing
+        }
+        func rows(_ agents: [Agent], bucket: String) -> [FleetSummary.Face] {
+            let rule = Cast.state(forBucket: bucket).rawValue
+            return agents.map { agent in
+                FleetSummary.Face(
+                    slug: Cast.character(for: agent),
+                    name: String((agent.nickname.isEmpty
+                                  ? String(agent.sessionId.prefix(6)) : agent.nickname)
+                        .prefix(FleetSummary.maxNameChars)),
+                    doing: line(agent),
+                    rule: rule,
+                    sessionId: agent.sessionId)
+            }
+        }
+        return Array((rows(snapshot.agents.waiting, bucket: "waiting")
+                      + rows(snapshot.agents.running, bucket: "running"))
+            .prefix(FleetSummary.maxFleet))
+    }
+
+    /// The tile's pipeline strip: the dashboard's `DashboardRules.stages`
+    /// over the whole board (the tile has no project choice), each stage's
+    /// name shortened to fit a fifth of a tile.
+    private func widgetStages() -> [FleetSummary.Stage] {
+        let board = snapshot.board
+        let counts = board.counts.isEmpty
+            ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
+        let deploy = board.deploy.projects.reduce(0) { $0 + $1.cards.count }
+        let short = ["in_progress": "Run", "backlog": "Backlog"]
+        return DashboardRules.stages(counts: counts, working: snapshot.counts.working,
+                                     deploy: deploy)
+            .map { FleetSummary.Stage(column: $0.column, name: short[$0.column] ?? $0.name,
+                                      count: $0.count, warn: $0.warn) }
+    }
+
     /// The home-screen tile's note: written after every check-in (LAN and
     /// relay alike), read by the widget's provider, which does no network.
     /// Counts are the daemon's own — `counts.attention` / `counts.working`
@@ -3873,7 +3920,9 @@ final class PhoneClient: ObservableObject {
             dimAfter: BackgroundRefresh.dimAfterSeconds,
             bars: bars,
             faces: widgetFaces(),
-            top: widgetTop())
+            top: widgetTop(),
+            fleet: widgetFleet(),
+            stages: widgetStages())
         let writeError = summary.store()
         let report = writeError.isEmpty
             ? "ok \(Int(summary.generatedAt))" : writeError

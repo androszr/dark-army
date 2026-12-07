@@ -66,6 +66,9 @@ struct FleetWidgetView: View {
                 Group {
                     if family == .accessoryCircular {
                         CircularFleetView(summary: summary, stale: stale)
+                    } else if family == .systemLarge {
+                        LargeFleetView(summary: summary, stale: stale)
+                            .opacity(stale ? 0.55 : 1.0)
                     } else if family == .systemMedium {
                         MediumFleetView(summary: summary, stale: stale,
                                         face: entry.face)
@@ -213,6 +216,12 @@ struct SmallFleetView: View {
                     .privacySensitive()
                     .accessibilityLabel("\(summary.working) working")
             }
+            if let review = summary.reviewLine {
+                Text(review)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(WidgetTheme.attention)
+                    .privacySensitive()
+            }
             Spacer(minLength: 0)
             AgeLine(summary: summary, stale: stale)
         }
@@ -254,28 +263,47 @@ struct MediumFleetView: View {
                                      ? WidgetTheme.needsYou : WidgetTheme.text)
                     .privacySensitive()
                     .accessibilityLabel(summary.heroLine)
-                who
-                Spacer(minLength: 0)
+                // Who is at the top, then — with no button to offer — the
+                // live fleet, so the tile names who is doing what instead of
+                // one rotating face over an empty half.
+                if summary.top != nil || summary.fleet.isEmpty {
+                    who
+                }
                 // Allow / Deny for the top ask, Dismiss for a waiting agent
                 // (`Button(intent:)`, run in the app after the unlock); only
                 // while the note is fresh.
-                if let row = summary.buttonRow(stale: stale) { row }
+                if let row = summary.buttonRow(stale: stale) {
+                    Spacer(minLength: 0)
+                    row
+                } else {
+                    let rows = summary.fleetRows(cap: summary.top == nil ? 3 : 1)
+                    if !rows.isEmpty { WidgetFleetList(rows: rows) }
+                    Spacer(minLength: 0)
+                }
                 AgeLine(summary: summary, stale: stale)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !summary.bars.isEmpty {
-                Link(destination: URL(string: "bobphone://usage")!) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(summary.bars, id: \.provider) { bar in
-                            ProviderMeter(bar: bar)
+            if !summary.bars.isEmpty || !summary.stages.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !summary.bars.isEmpty {
+                        Link(destination: URL(string: "bobphone://usage")!) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(summary.bars, id: \.provider) { bar in
+                                    ProviderMeter(bar: bar)
+                                }
+                            }
                         }
+                    }
+                    if summary.stages.isEmpty {
                         Text(summary.countsLine)
                             .font(.system(size: 11))
                             .foregroundStyle(WidgetTheme.muted)
                             .privacySensitive()
                             .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
+                    } else {
+                        WidgetPipeline(stages: summary.tileStages, columns: 2)
                     }
+                    Spacer(minLength: 0)
                 }
                 .frame(width: WidgetTheme.usageColumnWidth)
             }
@@ -295,6 +323,153 @@ struct MediumFleetView: View {
             WidgetWho(slug: face.slug, name: face.name, words: face.doing,
                       rule: face.rule, link: FleetLinks.agent(face.sessionId))
         }
+    }
+}
+
+/// systemLarge: the phone's dashboard on the home screen. The hero and the
+/// top waiter with its buttons, then the live fleet — who is on which
+/// project and card — then the board's pipeline (Done awaiting review in
+/// amber) and the usage meters. Every block opens its own tab; a fleet row
+/// opens that agent.
+struct LargeFleetView: View {
+    let summary: FleetSummary
+    let stale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(summary.heroLine)
+                    .font(.system(size: MediumFleetView.heroSize, weight: .bold))
+                    .foregroundStyle(summary.heroIsNeedsYou && !stale
+                                     ? WidgetTheme.needsYou : WidgetTheme.text)
+                    .privacySensitive()
+                    .accessibilityLabel(summary.heroLine)
+                Spacer(minLength: 4)
+                AgeLine(summary: summary, stale: stale)
+            }
+            if summary.heroIsNeedsYou {
+                Text(summary.countsLine)
+                    .font(.system(size: 11))
+                    .foregroundStyle(WidgetTheme.muted)
+                    .privacySensitive()
+            }
+            if let top = summary.top, !top.name.isEmpty {
+                let wants = NeedsYouAttributes.ContentState(kind: top.kind,
+                                                            toolClass: top.toolClass).askLine
+                WidgetWho(slug: top.slug, name: top.name, words: wants,
+                          rule: "alert", link: FleetLinks.agent(top.sessionId))
+                if let row = summary.buttonRow(stale: stale) { row }
+            }
+            let rows = summary.fleetRows(cap: summary.top == nil ? FleetSummary.maxFleet : 4)
+            if !rows.isEmpty {
+                WidgetSectionTitle(text: "LIVE FLEET")
+                WidgetFleetList(rows: rows)
+            }
+            Spacer(minLength: 0)
+            if !summary.stages.isEmpty {
+                WidgetSectionTitle(text: "PIPELINE")
+                WidgetPipeline(stages: summary.stages, columns: summary.stages.count)
+            }
+            if !summary.bars.isEmpty {
+                Link(destination: URL(string: "bobphone://usage")!) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(summary.bars, id: \.provider) { bar in
+                            ProviderMeter(bar: bar)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetURL(URL(string: "bobphone://needs"))
+    }
+}
+
+/// A block's small caps heading on the large tile.
+struct WidgetSectionTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(WidgetTheme.muted)
+    }
+}
+
+/// The live fleet, one row per agent (`FleetSummary.fleet`).
+struct WidgetFleetList: View {
+    let rows: [FleetSummary.Face]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                WidgetFleetRow(face: row)
+            }
+        }
+    }
+}
+
+/// One agent in a line: a small portrait over its state rule, the name and
+/// what it is on. The tile's one capped line — a fixed-height list row in a
+/// fixed-size tile, where a wrap would push the rows below off the tile.
+/// The words hide on the lock screen with the counts, and the row speaks as
+/// one sentence.
+struct WidgetFleetRow: View {
+    let face: FleetSummary.Face
+
+    var body: some View {
+        let content = HStack(alignment: .center, spacing: 6) {
+            VStack(spacing: 2) {
+                WidgetFacePortrait(slug: face.slug, size: 18)
+                WidgetStateRule(rule: face.rule, width: 18)
+            }
+            Text(face.name)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(face.rule == "alert" ? WidgetTheme.needsYou : WidgetTheme.text)
+            + Text("  " + face.doing)
+                .font(.system(size: 11))
+                .foregroundStyle(WidgetTheme.muted)
+        }
+        .lineLimit(1)
+        .privacySensitive()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(face.name), \(face.doing)")
+        if let link = FleetLinks.agent(face.sessionId) {
+            Link(destination: link) { content }
+        } else {
+            content
+        }
+    }
+}
+
+/// The board's stages as a grid of counts, the amber one being the stage
+/// waiting on a person. The whole strip opens the board.
+struct WidgetPipeline: View {
+    let stages: [FleetSummary.Stage]
+    let columns: Int
+
+    var body: some View {
+        Link(destination: FleetLinks.boardURL) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6,
+                                                         alignment: .leading),
+                                     count: max(1, columns)),
+                      alignment: .leading, spacing: 6) {
+                ForEach(stages, id: \.column) { stage in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(stage.name.uppercased())
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(WidgetTheme.muted)
+                        Text("\(stage.count)")
+                            .font(.system(size: 14, weight: .bold, design: .monospaced))
+                            .foregroundStyle(stage.warn ? WidgetTheme.attention : WidgetTheme.text)
+                    }
+                }
+            }
+        }
+        .privacySensitive()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Board: " + stages.map { "\($0.name) \($0.count)" }
+            .joined(separator: ", "))
     }
 }
 
