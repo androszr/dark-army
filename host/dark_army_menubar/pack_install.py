@@ -1,6 +1,9 @@
 # host/dark_army_menubar/pack_install.py
 """The only module in ``host/`` that writes into a project root.
 
+(Its one writer beyond the pack is ``write_flags_file``: the single file
+``.dark-army/flags.json``, outside ``PACK_DESTINATIONS``.)
+
 One allowlist, re-checked at the instant of the write: the project is still
 enrolled, the destination is still inside it, and it is not Dark Army's own
 checkout. Content-compared first, then a unique temp sibling + ``os.replace``.
@@ -46,6 +49,12 @@ PACK_DESTINATIONS = (
 #: The project's ignore file. Not rendered: the pack *offers* lines into it
 #: (`_offer_gitignore`), once per line per project, and never rewrites it.
 GITIGNORE_KEY = ".gitignore"
+
+#: The one file outside `PACK_DESTINATIONS` this module writes: a project's
+#: feature-flag answers (`feature_flags.project_file`), in the private
+#: `.dark-army/` folder enrolment made, which ignores itself. Never a pack
+#: file: it is not copied into card worktrees and never deleted as a stray.
+FLAGS_FILE_KEY = ".dark-army/flags.json"
 
 #: Written only where the project does not already have the file. The
 #: project's own copy is never compared and never replaced.
@@ -285,6 +294,59 @@ def _write_one(root: str, key: str, data: bytes, mode: int) -> bool:
         return False
     _atomic_write(dest, data, mode)
     return True
+
+
+def write_flags_file(root: str, data: bytes) -> str:
+    """Write ``root``'s feature-flag answers: ``"written"``, ``"unchanged"``
+    or a refusal word (``"not-enrolled"``, ``"home"``, ``"own-checkout"``, ``"no-folder"``,
+    ``"escaped"``, ``"busy"``, ``"error"``).
+
+    The one writer into a project root besides the pack. Called on the
+    daemon's executor only. Every check is made now, at the write: the root is
+    enrolled (``enrolled_roots()``, never ``root_enrolled``), it is not Dark
+    Army's own checkout, and its ``.dark-army`` folder exists, is a real
+    directory and is not a symlink — this function never creates it (enrolment
+    does), so a project with only the legacy folder is skipped until the key
+    folders migrate. A pack install holding the root wins; the write waits for
+    the next tick.
+    """
+    try:
+        folder = enrollment.normalise(root)
+    except (OSError, ValueError):
+        return "not-enrolled"
+    if not folder or folder not in enrollment.enrolled_roots():
+        return "not-enrolled"
+    # The two roots migrate_key_folders refuses: a hand-edited ledger naming
+    # them must not get a file written into the state folder.
+    try:
+        home = os.path.realpath(str(Path.home()))
+    except (OSError, RuntimeError):
+        home = ""
+    if folder == os.sep or os.path.realpath(folder) in (os.sep, home):
+        return "home"
+    if _is_bobs_own(folder):
+        return "own-checkout"
+    key_dir = os.path.join(folder, os.path.dirname(FLAGS_FILE_KEY))
+    if os.path.islink(key_dir) or not os.path.isdir(key_dir):
+        return "no-folder"
+    dest = _destination(folder, FLAGS_FILE_KEY)
+    if dest is None or os.path.islink(os.path.join(folder, FLAGS_FILE_KEY)):
+        return "escaped"
+    if str(dest.parent) != os.path.realpath(key_dir):
+        return "escaped"
+    if not _begin_write(folder, wait=False):
+        return "busy"
+    try:
+        if _already_current(dest, data, 0o600):
+            return "unchanged"
+        _atomic_write(dest, data, 0o600)
+        return "written"
+    except OSError:
+        logger.warning("could not write %s into %s", FLAGS_FILE_KEY, folder,
+                       exc_info=True)
+        return "error"
+    finally:
+        _end_write(folder)
 
 
 def _owned_for(root: str, field: str = "settings_allow_owned") -> list[str]:

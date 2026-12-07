@@ -10,6 +10,8 @@ Loaded when the work touches `panel/` or `ios/` — and always on the
 conservative fallback (`docs/agent-context.json`). The board's *rules* are in
 `docs/context-board.md`.
 
+Flags: `docs/feature-flags.md`
+
 ## Panel (`panel/`)
 
 A SwiftUI/AppKit executable (`BobPanel`). Takes the desk token off the menu

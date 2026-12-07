@@ -41,6 +41,7 @@ SOURCES = [
     "Receipts.swift", "Models.swift", "DeployGroup.swift", "AreaWire.swift", "Collaboration.swift",
     "Actions.swift", "Inbox.swift", "RunFigures.swift", "RunHealth.swift",
     "HostAddress.swift", "WorkReport.swift", "ReviewRules.swift", "Haptics.swift",
+    "FlagRules.swift",  # `Snapshot.flags`'s section type
 ]
 
 HARNESS = r'''

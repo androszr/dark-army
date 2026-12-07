@@ -1165,7 +1165,8 @@ async def test_a_stream_without_the_slim_query_carries_every_section(server):
 def test_the_omittable_sections_are_state_s_own_sections():
     """The list is auditable in one place, and it is exactly `state()`'s
     top level minus the clock and the two scalars."""
-    assert len(api_mod._OMITTABLE_SECTIONS) == 19
+    assert len(api_mod._OMITTABLE_SECTIONS) == 20
+    assert "flags" in api_mod._OMITTABLE_SECTIONS
     assert "fleet_activity" in api_mod._OMITTABLE_SECTIONS
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert "review" in api_mod._OMITTABLE_SECTIONS
