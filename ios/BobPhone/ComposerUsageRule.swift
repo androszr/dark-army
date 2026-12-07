@@ -16,14 +16,24 @@ enum ComposerUsageRule {
         let figures: [Figure]   // 7d first, then 5h where offered
     }
 
+    /// A bar of Main's Claude account: one naming no account (a Mac with one
+    /// account, or an older one) or Main's own id. The top bar's ring, the
+    /// composer row and the widget read Main's figures alone, even where
+    /// Main has no reading and another account's bar would otherwise win.
+    static func isMainAccount(_ bar: UsageBar) -> Bool {
+        bar.account.isEmpty || bar.account == "main"
+    }
+
     /// The provider's seven-day bar, or nil. Claude: kind "weekly_all"
-    /// (never "weekly_scoped"). Grok: kind "grok_weekly". Codex (kind
-    /// prefixed "codex_"): the bar whose group is "weekly"; against a bar
-    /// carrying no group, the one whose label ends in "d". Anyone else:
-    /// group "weekly". First match in the daemon's order.
+    /// (never "weekly_scoped"), Main's account only. Grok: kind
+    /// "grok_weekly". Codex (kind prefixed "codex_"): the bar whose group is
+    /// "weekly"; against a bar carrying no group, the one whose label ends
+    /// in "d". Anyone else: group "weekly". First match in the daemon's order.
     static func sevenDay(for provider: String, in bars: [UsageBar]) -> UsageBar? {
         if provider == "claude" {
-            return bars.first { $0.provider == provider && $0.kind == "weekly_all" }
+            return bars.first {
+                $0.provider == provider && $0.kind == "weekly_all" && isMainAccount($0)
+            }
         }
         if provider == "grok" {
             return bars.first { $0.provider == provider && $0.kind == "grok_weekly" }
@@ -44,10 +54,13 @@ enum ComposerUsageRule {
         return bars.first { $0.provider == provider && $0.group == "weekly" }
     }
 
-    /// Claude's five-hour bar (kind "session"); nil for every other provider.
+    /// Claude's five-hour bar (kind "session"), Main's account only; nil for
+    /// every other provider.
     static func fiveHour(for provider: String, in bars: [UsageBar]) -> UsageBar? {
         guard provider == "claude" else { return nil }
-        return bars.first { $0.provider == provider && $0.kind == "session" }
+        return bars.first {
+            $0.provider == provider && $0.kind == "session" && isMainAccount($0)
+        }
     }
 
     /// One row per offered tool in the daemon's order — the switch's

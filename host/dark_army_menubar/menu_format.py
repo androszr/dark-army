@@ -132,12 +132,27 @@ def codex_usage_text(snapshot: dict) -> str:
 PROVIDER_NAMES = (("claude", "Claude"), ("grok", "Grok"), ("codex", "Codex"))
 
 
-def strip_words(groups, readings) -> str:
+def _reading_words(name: str, label: str) -> str:
+    if label == USAGE_UNKNOWN:
+        return f"{name}: window reset, no reading"
+    return f"{name} {label}" if label else ""
+
+
+def strip_words(groups, readings, accounts=None) -> str:
     """The whole strip in words, for its tooltip and accessibility label.
 
     ``groups`` are `_compose_strip`'s ``(key, count, suffix)`` tuples;
     ``readings`` is ``[(brand, label)]`` in strip order, only the providers
     with a label.
+
+    ``accounts`` is ``[(label, email, usage_text)]`` for the Claude accounts
+    that have a reading, Main first (`docs/menubar-strip-contract.md`, *Two
+    Claude accounts, two rings*). With two or more, Claude is spoken once per
+    account — ``Claude you@example.com 40%``, the email where one was read,
+    else the account's name — Main's first and the rest after it; the strip's
+    one tooltip is the only hover a status item has, so it is where the
+    rings are told apart. ``None`` or one entry: the sentence is exactly the
+    single-account one.
 
     The usage ring has no digits, so this is where its percentages are read.
     An accessibility label *replaces* the title VoiceOver would read, so the
@@ -172,10 +187,19 @@ def strip_words(groups, readings) -> str:
         parts.append(f"{attention} {'needs' if attention == 1 else 'need'} you")
     if not live:
         parts.append("nothing working")
+    several = [entry for entry in (accounts or [])
+               if isinstance(entry, (tuple, list)) and len(entry) == 3]
+    if len(several) < 2:
+        several = []
+    for account_label, email, usage in several:
+        words = _reading_words(
+            f"{names['claude']} {email or account_label}".rstrip(), usage or "")
+        if words:
+            parts.append(words)
     for brand, label in readings or []:
-        name = names.get(brand, brand.capitalize())
-        if label == USAGE_UNKNOWN:
-            parts.append(f"{name}: window reset, no reading")
-        elif label:
-            parts.append(f"{name} {label}")
+        if several and brand == "claude":
+            continue
+        words = _reading_words(names.get(brand, brand.capitalize()), label)
+        if words:
+            parts.append(words)
     return " · ".join(parts)

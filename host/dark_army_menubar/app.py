@@ -393,6 +393,10 @@ GAP_GROUP = 12.0          # a count → the next category's face
 GAP_USAGE = 14.0         # the last count → the usage ring. The largest gap on
                          # the strip: the ring is not a session number, and
                          # says so by standing apart.
+GAP_ACCOUNT_RING = 4.0   # Main's ring → the second Claude account's ring. Two
+                         # rings of one family, so they sit close; laid by the
+                         # spacer character, since kerning after an
+                         # attachment is discarded.
 
 # The usage ring at the right-hand end (`strip_art.ring_image`): one concentric
 # arc per provider, Claude outside, Grok, then Codex. No digits — the
@@ -425,15 +429,19 @@ class StripRung(NamedTuple):
 
     suffix: bool          # the subagent footnote
     usage: bool           # the usage ring, all of its lanes at once
+    account_ring: bool    # the second Claude account's own ring
 
 
 STRIP_LADDER = (
     # Every column is monotonically non-increasing: no rung re-enables anything,
     # or the width search would oscillate rather than settle. The usage ring
     # goes whole: its lanes share one circle, so dropping a lane buys no width.
-    StripRung(True,  True),      # everything
-    StripRung(False, True),      # - subagent suffix
-    StripRung(False, False),     # - the usage ring (the floor)
+    # The second account's ring goes before Main's: Main is the account Dark
+    # Army launches on by default (`docs/menubar-strip-contract.md`).
+    StripRung(True,  True,  True),     # everything
+    StripRung(False, True,  True),     # - subagent suffix
+    StripRung(False, True,  False),    # - the second account's ring
+    StripRung(False, False, False),    # - the usage ring (the floor)
 )
 
 # What the emergency menu's Restart row says once it has been clicked. The
@@ -560,6 +568,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     _account_note: str = ""
     _account_statuses: dict = MappingProxyType({})
     _account_readings: dict = MappingProxyType({})
+    # The second Claude account's ring and the emails each account signed in
+    # with (`_account_ring_facts`), replaced whole by `_apply_limits`. The
+    # emails stay on this Mac: the strip's tooltip and the panel's stdin.
+    _account_ring = None
+    _account_emails: dict = MappingProxyType({})
+    _account_spoken: tuple = ()
 
     def __init__(self):
         super().__init__("Dark Army", quit_button=None)
@@ -1311,7 +1325,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Each extra account's folder, read here off the main thread,
             # and the daemon's per-account readings (in-memory dicts).
             statuses, readings = self._read_account_facts(accounts)
-            callAfter(self._apply_limits, claude, grok, codex, probes)
+            # The second account's ring and every account's email, from the
+            # same readings, read here: `.claude.json` is a file per account.
+            ring_facts = self._account_ring_facts(readings)
+            callAfter(self._apply_limits, claude, grok, codex, probes,
+                      ring_facts)
             if accounts:
                 callAfter(self._apply_account_facts, statuses, readings)
 
@@ -1369,12 +1387,21 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         }
 
     def _apply_limits(self, snapshot: dict, grok: dict | None = None,
-                      codex: dict | None = None, probes: dict | None = None):
+                      codex: dict | None = None, probes: dict | None = None,
+                      accounts: dict | None = None):
         """Adopt a freshly-read limits snapshot. Main thread. The strip picks it
         up on its next animation tick and the panel reads its chips from the
         API, so neither needs poking here — except Grok's window, which is ours
-        alone and rides down with the panel context."""
+        alone and rides down with the panel context, and the accounts' emails
+        (`accounts`, `_account_ring_facts`), which ride it too."""
         self._limits = snapshot or {}
+        if accounts is not None:
+            ring = accounts.get("ring")
+            self._account_ring = dict(ring) if isinstance(ring, dict) else None
+            self._account_spoken = tuple(accounts.get("spoken") or ())
+            self._account_emails = MappingProxyType(
+                {str(k): str(v) for k, v in (accounts.get("emails") or {}).items()
+                 if k and isinstance(v, str) and v})
         if grok is not None:
             self._grok_limits = grok or {}
         if codex is not None:
@@ -1519,7 +1546,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                    self._subagent_count, menu_format.usage_text(self._limits),
                    menu_format.grok_usage_text(getattr(self, "_grok_limits", {}) or {}),
                    menu_format.codex_usage_text(getattr(self, "_codex_limits", {}) or {}),
-                   tuple(faces.get("work", ())), tuple(faces.get("attn", ())))
+                   tuple(faces.get("work", ())), tuple(faces.get("attn", ())),
+                   # The second account's ring: a new reading, or a ring
+                   # appearing, must re-run the width search.
+                   self._account_ring_key())
             searching = key != self._strip_key
             if searching:
                 self._strip_key = key
@@ -1533,6 +1563,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                         self._attention_count, self._subagent_count, level, faces,
                     ),
                     show_usage=STRIP_LADDER[level].usage,
+                    show_account_ring=STRIP_LADDER[level].account_ring,
                     measure=False,
                 )
                 return
@@ -1545,7 +1576,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 )
                 width = self._render_strip(
                     groups,
-                    show_usage=STRIP_LADDER[level].usage)
+                    show_usage=STRIP_LADDER[level].usage,
+                    show_account_ring=STRIP_LADDER[level].account_ring)
                 if (width is None or width <= STRIP_BUDGET_PT
                         or level + 1 >= len(STRIP_LADDER)):
                     break
@@ -1672,8 +1704,19 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._frame_cache[name] = img
         return img
 
+    def _account_ring_key(self):
+        """What the second account's ring draws from — its name, its label
+        and its percent — or None with no ring. Part of `_strip_key` and of
+        `sig`, or a new reading would never draw (`_render_strip` skips an
+        unchanged `sig`) and a ring that appeared would never re-measure."""
+        ring = getattr(self, "_account_ring", None)
+        if not isinstance(ring, dict) or not ring.get("usage"):
+            return None
+        return (ring.get("label") or "", ring.get("usage") or "",
+                ring.get("percent"))
+
     def _render_strip(self, groups, show_usage: bool = True,
-                      measure: bool = True):
+                      measure: bool = True, show_account_ring: bool = True):
         """Compose the animated multi-face strip as the status button's attributed
         title: an image attachment (current animation frame) + count per category,
         then the usage ring. Returns the composed width in
@@ -1731,8 +1774,22 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             grok_percent = None
         codex_percent = (menu_format.codex_limit_percent(codex_limits)
                          if codex_usage else None)
+        # The second Claude account's ring, after Main's: drawn only while
+        # the rung keeps both the usage ring and it.
+        ring_key = self._account_ring_key()
+        account_usage, account_percent = "", None
+        if ring_key is not None and show_usage and show_account_ring:
+            account_usage = ring_key[1]
+            if account_usage != menu_format.USAGE_UNKNOWN:
+                account_percent = ring_key[2]
         sig = (tuple(groups), tuple(frame_names), dark, usage, percent,
-               grok_usage, grok_percent, codex_usage, codex_percent)
+               grok_usage, grok_percent, codex_usage, codex_percent,
+               account_usage, account_percent,
+               # The words name every account even on a rung that hides the
+               # ring, so what they are built from is part of the signature.
+               tuple(getattr(self, "_account_spoken", ()) or ()),
+               # Main's email is spoken too: a new sign-in must reach the words.
+               (getattr(self, "_account_emails", None) or {}).get("main", ""))
         if sig == self._strip_sig and (self._strip_width is not None or not measure):
             # Byte-identical to what the button already shows. Rebuilding the
             # attributed string would allocate a dozen ObjC objects and dirty the
@@ -1749,7 +1806,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             runs = self._strip_runs(
                 groups, frame_names, dark, usage, percent, grok_usage,
                 grok_percent, codex_usage, codex_percent,
-                count_font, attn_font, suffix_font)
+                count_font, attn_font, suffix_font,
+                account_usage=account_usage, account_percent=account_percent)
             strip = self._assemble_strip(runs, count_font)
             if len(title_cache) >= STRIP_TITLE_CACHE_MAX:
                 title_cache.clear()
@@ -1769,7 +1827,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     def _strip_runs(self, groups, frame_names, dark, usage, percent, grok_usage,
                     grok_percent, codex_usage, codex_percent,
-                    count_font, attn_font, suffix_font) -> list:
+                    count_font, attn_font, suffix_font,
+                    account_usage: str = "", account_percent=None) -> list:
         """The strip's runs (payload, attributes, trailing gap) for one `sig`.
         Moved out of `_render_strip` whole so a title already built for the same
         `sig` skips it; main thread only, called by `_render_strip` alone."""
@@ -1855,14 +1914,25 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                                       ("grok", grok_usage, grok_percent),
                                       ("codex", codex_usage, codex_percent))
             if label)
-        if online and rows:
-            img, baseline = self._usage_ring_image(rows, dark)
+        def ring(lanes, before: float):
+            img, baseline = self._usage_ring_image(lanes, dark)
             sz = img.size()
             att = NSTextAttachment.alloc().init()
             att.setImage_(img)
             att.setBounds_(NSMakeRect(0, -baseline, sz.width, sz.height))
-            gap(GAP_USAGE)
+            gap(before)
             push(att, {})
+
+        if online and rows:
+            ring(rows, GAP_USAGE)
+        # The second Claude account's ring: one lane, Claude's, right after
+        # Main's — and only beside Main's Claude lane. Without that lane it
+        # would sit where Main's Claude figure goes (Grok's or Codex's ring
+        # can still be drawn) and read as Main's. The gap goes through
+        # `gap()` like every other, so the assembly lays a real spacer after
+        # Main's ring (an attachment).
+        if online and usage and account_usage:
+            ring((("claude", account_percent),), GAP_ACCOUNT_RING)
 
         return runs
 
@@ -1928,8 +1998,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         every tick would dirty the button five times a second while work
         animates. `getattr` on the setters because a missing or stand-in button
         must not make a repaint a crash."""
+        accounts = None
+        spoken = tuple(getattr(self, "_account_spoken", ()) or ())
+        if spoken:
+            emails = getattr(self, "_account_emails", None) or {}
+            main_usage = next((label for brand, label in readings
+                               if brand == "claude"), "")
+            accounts = [("Main", emails.get("main", ""), main_usage), *spoken]
         words = menu_format.strip_words(
-            groups, [(brand, label) for brand, label in readings if label])
+            groups, [(brand, label) for brand, label in readings if label],
+            accounts)
         if words == getattr(self, "_strip_words", None):
             return
         set_tip = getattr(button, "setToolTip_", None)
@@ -3152,6 +3230,68 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                                  exc_info=True)
         return statuses, readings
 
+    def _account_ring_facts(self, readings, now=None) -> dict:
+        """The second Claude account's ring, the words for every account
+        with a reading, and the email each account signed in with —
+        blocking, limits worker only (`docs/menubar-strip-contract.md`, *Two
+        Claude accounts, two rings*).
+
+        `{"ring": {id, label, email, usage, percent} | None, "spoken":
+        ((label, email, usage), …), "emails": {id: email}}`. The ring is the
+        **first** registered account with a five-hour reading; a third is
+        spoken only. Off, or with no account registered, everything is
+        empty and no `.claude.json` is opened. Emails are read off each
+        account's own `.claude.json` (`limits.account_email_for`, cached on
+        the file's mtime) and go nowhere but this process's tooltip and the
+        panel's stdin; never a log line."""
+        empty = {"ring": None, "spoken": (), "emails": {}}
+        daemon = self._daemon
+        enabled = getattr(daemon, "launch_accounts_enabled", None)
+        if enabled is None:
+            enabled = self._settings.get("launch_accounts_enabled")
+        accounts = getattr(daemon, "launch_accounts", None)
+        if accounts is None:
+            accounts = self._settings.get("launch_accounts")
+        accounts = [a for a in (accounts or []) if isinstance(a, dict)]
+        if not enabled or not accounts:
+            return empty
+        try:
+            from dark_army_daemon import limits
+            bars = limits.other_account_bars(
+                accounts, readings if isinstance(readings, dict) else {},
+                True, now)
+            emails = {}
+            main_email = limits.account_email_for(limits.CLAUDE_CONFIG_PATH)
+            if main_email:
+                emails[limits.MAIN_ACCOUNT_ID] = main_email
+            for account in accounts:
+                acc_id = str(account.get("id") or "")
+                folder = str(account.get("config_dir") or "")
+                if not acc_id or not folder:
+                    continue
+                email = limits.account_email_for(Path(folder) / ".claude.json")
+                if email:
+                    emails[acc_id] = email
+            ring = None
+            spoken = []
+            for account in accounts:
+                acc_id = str(account.get("id") or "")
+                own = [b for b in bars if b.get("account") == acc_id]
+                usage = menu_format.usage_text({"bars": own})
+                if not usage:
+                    continue
+                label = str(account.get("label") or "")
+                spoken.append((label, emails.get(acc_id, ""), usage))
+                if ring is None:
+                    ring = {"id": acc_id, "label": label,
+                            "email": emails.get(acc_id, ""), "usage": usage,
+                            "percent": menu_format.limit_percent({"bars": own})}
+            return {"ring": ring, "spoken": tuple(spoken), "emails": emails}
+        except Exception:
+            # No `exc_info`: a traceback's locals could carry an email.
+            logger.warning("could not read the other Claude accounts' rings")
+            return empty
+
     @staticmethod
     def _account_facts_key(statuses: dict, readings: dict) -> tuple:
         """What a change of is worth a context push: each status, and each
@@ -3738,6 +3878,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 "account_error": getattr(self, "_account_error", ""),
                 "account_note": getattr(self, "_account_note", ""),
             },
+            # The email each Claude account signed in with, Main as "main"
+            # (`_account_ring_facts`), for the Dashboard's hover. This pipe
+            # only — never a snapshot, a door or a log line; empty with one
+            # account or the switch off.
+            account_emails=dict(getattr(self, "_account_emails", None) or {}),
         )
 
     def _install_emergency_menu_if_needed(self) -> None:

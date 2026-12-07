@@ -7994,6 +7994,30 @@ class ApiServer:
         carries its own `available` rather than the endpoint failing as a whole."""
         return await self._usage_report_for(request.query)
 
+    def _other_account_bars(self, now: float) -> list:
+        """The bars of every registered Claude account but Main's
+        (`limits.other_account_bars`), from the daemon's registry and its
+        in-memory readings. Executor only, inside `collect()`.
+
+        Names an account by its id and label, never by its folder: no folder
+        and nothing personal rides this door (`docs/transport-contract.md`,
+        *Usage bars name their account*). `[]` on anything unexpected — a
+        daemon without the registry, a reading that raised — logged without
+        a value, so the report degrades to Main's bars alone."""
+        daemon = self._daemon
+        try:
+            enabled = bool(getattr(daemon, "launch_accounts_enabled", False))
+            accounts = list(getattr(daemon, "launch_accounts", None) or [])
+            if not enabled or not accounts:
+                return []
+            getter = getattr(daemon, "launch_account_readings", None)
+            readings = getter(now) if callable(getter) else {}
+            return limits.other_account_bars(accounts, readings, enabled, now)
+        except Exception:
+            logger.warning("could not read the other Claude accounts' usage",
+                           exc_info=False)
+            return []
+
     async def _usage_report_for(self, query: str):
         """`_usage_report`'s whole body, factored on the query string so the
         remote path shares one report rather than growing a second one."""
@@ -8049,14 +8073,25 @@ class ApiServer:
                     "resets_at": grok.get("resets_at"),
                     "stale": bool(grok.get("stale")),
                 })
+            generated_at = time.time()
+            # Every other Claude account's own two bars, appended **last**,
+            # after every provider's: each reader that takes the first
+            # matching kind keeps finding Main's, and `snapshot` itself (which
+            # `_window_start` reads) stays Main's alone. With no such account,
+            # the body is byte-identical to a single account's.
+            extra = self._other_account_bars(generated_at)
+            main_bars = list(snapshot.get("bars") or [])
+            if extra:
+                main_bars = limits.label_main_bars(main_bars)
             report = {
                 "window": key,
-                "generated_at": time.time(),
+                "generated_at": generated_at,
                 "limits": {
                     **snapshot,
-                    "bars": [*(snapshot.get("bars") or []),
+                    "bars": [*main_bars,
                              *(codex.get("bars") or []),
-                             *grok_bars],
+                             *grok_bars,
+                             *extra],
                 },
             }
             if store is None:
