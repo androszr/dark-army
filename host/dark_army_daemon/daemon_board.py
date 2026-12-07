@@ -46,6 +46,7 @@ from . import board_workflow
 from . import card_epics
 from . import card_priority
 from . import cpu_watch
+from . import git_fingerprint
 from . import card_prepare
 from . import channel_server
 from . import dispatch
@@ -13354,7 +13355,32 @@ class BoardVerbsMixin:
 
     def _merge_trunk_sync(self, root: str) -> str:
         """The local trunk's name: `origin/HEAD`'s branch when it exists
-        locally, else `main` when that does, else `""`. **Executor.**"""
+        locally, else `main` when that does, else `""`. **Executor.**
+
+        Remembered per project while its `.git` fingerprint holds
+        (`git_fingerprint`: refs, `packed-refs`, `HEAD`): the name is read
+        from refs only, so an unmoved fingerprint means an unchanged answer.
+        Fourteen callers ask it, a merge and the worktrees page once per
+        card, and each read is two or three git processes — the bulk of the
+        ~80-process bursts `cpu_watch` logged after every merge. Only a
+        found name is kept (a `""` may be a failed read); the fingerprint is
+        taken before and after the read and a move in between keeps
+        nothing. The table is replaced, never mutated."""
+        before = git_fingerprint.fingerprint(root)
+        held = (getattr(self, "_trunk_names", None) or {}).get(root)
+        if before is not None and held is not None and held[0] == before:
+            cpu_watch.count("merge.trunk_reused")
+            return held[1]
+        name = self._merge_trunk_read_sync(root)
+        if name and before is not None \
+                and git_fingerprint.fingerprint(root) == before:
+            table = dict(getattr(self, "_trunk_names", None) or {})
+            table[root] = (before, name)
+            self._trunk_names = table
+        return name
+
+    def _merge_trunk_read_sync(self, root: str) -> str:
+        """`_merge_trunk_sync`'s git reading, uncached. **Executor.**"""
         ok, out, _why = self._git_blocking(worktrees.argv_base_ref(root), root)
         named = merges.trunk_from(out) if ok else ""
         for candidate in (named, merges.TRUNK_DEFAULT):

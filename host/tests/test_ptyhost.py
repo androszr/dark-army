@@ -534,3 +534,35 @@ def test_stray_the_hook_socket_flag_is_not_mistaken_for_the_socket():
     assert ptyhost.stray_broker_pids([(9, both)], "/tmp/y/pty.sock", {1}) == [9]
     only = _argv("--hook-sock=/tmp/x/pty.sock")
     assert ptyhost.stray_broker_pids([(9, only)], "/tmp/x/pty.sock", {1}) == []
+
+
+# ---- the broker's optional close grace ---------------------------------
+
+
+@pytest.mark.parametrize("value", [None, "x", float("nan"), float("inf"), True])
+def test_close_grace_falls_back_to_the_default(value):
+    from dark_army_daemon import pty_broker
+    assert pty_broker._close_grace(value) == ptyhost.CLOSE_GRACE_SECONDS
+
+
+def test_close_grace_is_clamped_never_longer_than_the_default():
+    from dark_army_daemon import pty_broker
+    assert pty_broker._close_grace(99) == ptyhost.CLOSE_GRACE_SECONDS
+    assert pty_broker._close_grace(-1) == 0.0
+    assert pty_broker._close_grace(0.1) == 0.1
+
+
+@pytest.mark.asyncio
+async def test_a_persist_close_forwards_grace_on_the_rpc(tmp_path):
+    host = PtyHost(persist=True, port=19999, sock_path=str(tmp_path / "s.sock"))
+    sent = []
+
+    async def _rpc(op, **fields):
+        sent.append((op, fields))
+        return {"ok": True}
+
+    host._rpc = _rpc
+    assert await host.close("h")
+    assert await host.close("h", grace=0.1)
+    assert sent == [("close", {"handle": "h", "grace": 2.0}),
+                    ("close", {"handle": "h", "grace": 0.1})]

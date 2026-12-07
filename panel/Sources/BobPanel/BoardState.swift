@@ -476,6 +476,12 @@ final class BoardState: ObservableObject {
     /// daemon accepted the verb, and the session takes seconds to arrive. That
     /// is `RowActions.stopping`'s reasoning, and it applies here for longer.
     @Published var starting: Set<String> = []
+    /// Cards whose Start request is still on the wire. `reconcile` never
+    /// takes a card out of `starting` while it is here: a stream frame that
+    /// lands before the daemon has answered does not show `dispatching` yet,
+    /// and clearing on it re-enabled Start a second after the press, so the
+    /// person could not tell whether the click had registered.
+    private(set) var startRequests: Set<String> = []
     /// Cards whose **Delete** was confirmed and whose removal has not reached a
     /// snapshot yet. `starting`'s sibling and cleared the same way — by the
     /// board, never by the HTTP 200, which only says the daemon took the verb.
@@ -771,14 +777,11 @@ final class BoardState: ObservableObject {
     /// the snapshot stops calling the card `dispatching`.
     func startCard(_ card: BoardCard, client: DaemonClient,
                    skipPlanGate: Bool = false, ownTerminal: Bool = false) {
-        refusals[card.id] = ""
-        starting.insert(card.id)
         Task { @MainActor in
-            let result = await client.boardDispatch(
-                card.id, skipPlanGate: skipPlanGate,
+            let result = await dispatchStart(
+                card.id, client: client, skipPlanGate: skipPlanGate,
                 ownTerminal: ownTerminal)
             if !result.ok {
-                starting.remove(card.id)
                 if result.isPlanConfirmable && !skipPlanGate {
                     // The daemon gated what `startsUnplanned` could not see:
                     // `planPath` is set but the *file* is gone (a branch
@@ -806,6 +809,30 @@ final class BoardState: ObservableObject {
             }
             await client.refresh()
         }
+    }
+
+    /// Every Start press's one send: Start goes disabled the moment it is
+    /// pressed and stays so until the daemon has answered and the board has
+    /// been read again. A refusal takes it back at once; an acceptance
+    /// leaves it to `reconcile`, against the snapshot read after the answer,
+    /// so a card the daemon queued instead of launching shows QUEUED (and a
+    /// disabled Start) rather than an enabled Start that looks unpressed.
+    func dispatchStart(_ cardId: String, client: DaemonClient,
+                       skipPlanGate: Bool = false,
+                       ownTerminal: Bool = false) async -> ActionResult {
+        refusals[cardId] = ""
+        starting.insert(cardId)
+        startRequests.insert(cardId)
+        let result = await client.boardDispatch(
+            cardId, skipPlanGate: skipPlanGate, ownTerminal: ownTerminal)
+        startRequests.remove(cardId)
+        if result.ok {
+            await client.refresh()
+            reconcile(with: client.snapshot.board)
+        } else {
+            starting.remove(cardId)
+        }
+        return result
     }
 
     /// `startCard`'s optimism, `startCard`'s take-back: the spinner is
@@ -1497,8 +1524,13 @@ final class BoardState: ObservableObject {
     func reconcile(with board: Board) {
         reconcileClearDone(with: board)
         if !starting.isEmpty {
-            let stillWaiting = Set(board.cards.filter { $0.isDispatching }.map(\.id))
-            starting.formIntersection(stillWaiting)
+            // Preparing the card's folder is part of starting it: clearing
+            // there re-enabled Start for the seconds the folder took, and
+            // then the card jumped to In progress.
+            let stillWaiting = Set(board.cards.filter {
+                $0.isDispatching || $0.isPreparingFolder
+            }.map(\.id))
+            starting.formIntersection(stillWaiting.union(startRequests))
         }
         // A card the board no longer lists is gone: that is the snapshot
         // agreeing, and the spinner has nothing left to wait for. A delete the

@@ -62,8 +62,19 @@ def token_path(tmp_path, monkeypatch):
     return path
 
 
+@pytest.fixture
+def brisk_floor(monkeypatch):
+    """The stream's minimum gap between frames, 0.2 s for these tests (1.0 s
+    in production, pinned by test_production_timings.py). Every `_quiet`
+    window is written as a multiple of `api_mod.BROADCAST_MIN_INTERVAL` read
+    at call time, and a frame the limiter wrongly sends arrives one floor after
+    the last, so each window keeps its proportion and proves the same thing.
+    Tests that set BROADCAST_QUIET_INTERVAL themselves keep their own value."""
+    monkeypatch.setattr(api_mod, "BROADCAST_MIN_INTERVAL", 0.2)
+
+
 @pytest_asyncio.fixture
-async def server(token_path):
+async def server(token_path, brisk_floor):
     daemon = BobDaemon()
     srv = ApiServer(daemon, port=PORT)
     await srv.start()

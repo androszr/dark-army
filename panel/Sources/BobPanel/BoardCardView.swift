@@ -57,6 +57,10 @@ struct BoardCardView: View {
     private var isReviewMergeArmed: Bool { facts.reviewMergeArmed }
     private var isVerbPressed: Bool { facts.verbPressed }
     private var isStarting: Bool { facts.starting }
+    /// Start is held disabled while the press is in flight and while the
+    /// card sits in the queue: a second press there re-queues to no effect,
+    /// and an enabled Start beside QUEUED reads as a click that did nothing.
+    private var startHeld: Bool { isStarting || card.isQueued || card.isPreparingFolder }
     /// Confirmed Delete, not yet gone from a snapshot. Same rule as
     /// `RowActions.stopping`: the press has to change the screen immediately or
     /// it reads as dropped, and the second or so before the board agrees is
@@ -435,7 +439,7 @@ struct BoardCardView: View {
     /// one green column rather than forty verbs; here it is the outline
     /// alone, which is still the only outlined thing on the line.
     private var lineStartButton: some View {
-        lineBox("Start", armed: false, enabled: !isStarting) {
+        lineBox("Start", armed: false, enabled: !startHeld) {
             pressStart(ownTerminal: false)
         }
     }
@@ -1686,7 +1690,7 @@ struct BoardCardView: View {
     /// back, so it arms and the inline pair confirms with the skip flag.
     /// The armed state lives in `BoardState`, not here, so there is one copy.
     private var startButton: some View {
-        weighted(.start, enabled: !isStarting) {
+        weighted(.start, enabled: !startHeld) {
             Button("Start") { pressStart(ownTerminal: false) }
         }
     }
@@ -1705,7 +1709,7 @@ struct BoardCardView: View {
     /// arm slot, so arming Start cannot fire this or the other way around.
     /// Never the outlined verb.
     private var startHereButton: some View {
-        weighted(.startHere, enabled: !isStarting) {
+        weighted(.startHere, enabled: !startHeld) {
             Menu {
                 Button("Start in a new tab") { pressStart(ownTerminal: true) }
                     .accessibilityLabel("Start on Dark Army's own terminal")

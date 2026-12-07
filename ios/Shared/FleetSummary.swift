@@ -118,6 +118,34 @@ struct FleetSummary: Codable, Equatable {
         }
     }
 
+    /// One board stage for the tile's pipeline strip — the dashboard's own
+    /// `DashboardRules.stages` reading (name, count, and whether it is the
+    /// amber one: Done awaiting review, In progress idle while Backlog
+    /// waits). The widget derives nothing; it draws three fields.
+    struct Stage: Codable, Equatable {
+        /// `prep` / `backlog` / `in_progress` / `done` / `deploy`.
+        var column = ""
+        /// The short name the tile prints ("Prep", "Run", "Done").
+        var name = ""
+        var count = 0
+        var warn = false
+
+        init(column: String = "", name: String = "", count: Int = 0, warn: Bool = false) {
+            self.column = column
+            self.name = name
+            self.count = count
+            self.warn = warn
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            column = (try? c.decodeIfPresent(String.self, forKey: .column)) ?? ""
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
+            warn = (try? c.decodeIfPresent(Bool.self, forKey: .warn)) ?? false
+        }
+    }
+
     /// The Mac's own `counts.attention` — the same reading the menu-bar
     /// strip draws. The widget derives nothing.
     var needsYou = 0
@@ -141,6 +169,17 @@ struct FleetSummary: Codable, Equatable {
     /// The top Needs-you item, for the tile's Allow / Deny / Dismiss
     /// buttons; nil when nobody waits or from an older app.
     var top: Top?
+    /// The live fleet for the tile's list: waiting agents first, then the
+    /// working ones, each `doing` the project and the card or task it is on
+    /// ("dark-army · Speed up the suite") — the dashboard's live-fleet row.
+    /// Unlike `faces` it is never the idle cast: an empty list draws no
+    /// rows. Empty from an older app.
+    var fleet: [Face] = []
+    /// The board's pipeline, Prep → Deploy; empty from an older app, and
+    /// the tile then falls back to the to-do line.
+    var stages: [Stage] = []
+    /// The large tile lists this many agents; the medium one fewer.
+    static let maxFleet = 6
     /// At most half a day of hourly rotation is worth carrying.
     static let maxFaces = 8
     /// A nickname longer than this does not fit the 84pt column.
@@ -148,7 +187,8 @@ struct FleetSummary: Codable, Equatable {
 
     init(needsYou: Int = 0, working: Int = 0, todo: Int = 0,
          generatedAt: Double = 0, dimAfter: Double = 600, bars: [Bar] = [],
-         faces: [Face] = [], top: Top? = nil) {
+         faces: [Face] = [], top: Top? = nil, fleet: [Face] = [],
+         stages: [Stage] = []) {
         self.needsYou = needsYou
         self.working = working
         self.todo = todo
@@ -157,6 +197,8 @@ struct FleetSummary: Codable, Equatable {
         self.bars = bars
         self.faces = faces
         self.top = top
+        self.fleet = fleet
+        self.stages = stages
     }
 
     /// Tolerant on every key: a synthesized decoder throws on a missing one
@@ -172,6 +214,8 @@ struct FleetSummary: Codable, Equatable {
         bars = try c.decodeIfPresent([Bar].self, forKey: .bars) ?? []
         faces = try c.decodeIfPresent([Face].self, forKey: .faces) ?? []
         top = (try? c.decodeIfPresent(Top.self, forKey: .top)) ?? nil
+        fleet = (try? c.decodeIfPresent([Face].self, forKey: .fleet)) ?? []
+        stages = (try? c.decodeIfPresent([Stage].self, forKey: .stages)) ?? []
     }
 
     /// The App Group the app and the widget share. Read from the
@@ -217,6 +261,28 @@ struct FleetSummary: Codable, Equatable {
     /// figure the hero already says.
     var countsLine: String {
         heroIsNeedsYou ? "\(working) working \u{00B7} \(todo) to-do" : "\(todo) to-do"
+    }
+
+    /// The fleet list a tile draws: the top waiter left out (the tile
+    /// already names it above the list), at most `cap` rows.
+    func fleetRows(cap: Int) -> [Face] {
+        let skip = top?.sessionId ?? ""
+        return Array(fleet.filter { skip.isEmpty || $0.sessionId != skip }
+            .prefix(max(0, cap)))
+    }
+
+    /// The medium tile's four stages: Prep, Backlog, Run, Done — Deploy
+    /// only on the large tile, which has the width for five.
+    var tileStages: [Stage] {
+        stages.filter { $0.column != "deploy" }
+    }
+
+    /// "3 to review" while Done holds cards awaiting the person's review;
+    /// nil otherwise, and from an older note.
+    var reviewLine: String? {
+        guard let done = stages.first(where: { $0.column == "done" }),
+              done.count > 0 else { return nil }
+        return "\(done.count) to review"
     }
 
     /// The top item **only while it carries a button**: what the tile's
@@ -279,6 +345,12 @@ enum FleetLinks {
 
     /// `bobphone://compose`: the new-card composer. The control's open.
     static let newCardURL = URL(string: "bobphone://compose")!
+
+    /// `bobphone://board`: the Kanban board. The pipeline strip's open.
+    static let boardURL = URL(string: "bobphone://board")!
+
+    /// `bobphone://fleet`: every live session. The fleet list's "more".
+    static let fleetURL = URL(string: "bobphone://fleet")!
 
     /// `bobphone://fleet?session=<id>`, or nil for an empty id.
     static func agent(_ sessionId: String) -> URL? {
