@@ -337,14 +337,11 @@ struct BoardView: View {
             }
             return
         }
-        state.refusals[card.id] = ""
-        state.starting.insert(card.id)
         Task { @MainActor in
-            let result = await client.boardDispatch(
-                card.id, skipPlanGate: true,
+            let result = await state.dispatchStart(
+                card.id, client: client, skipPlanGate: true,
                 ownTerminal: pending.ownTerminal)
             if !result.ok {
-                state.starting.remove(card.id)
                 state.refusals[card.id] = result.detail
                 await client.refresh()
                 return
@@ -1614,12 +1611,9 @@ struct BoardView: View {
                 }
                 return
             }
-            state.refusals[card.id] = ""
-            state.starting.insert(card.id)
             Task { @MainActor in
-                let result = await client.boardDispatch(card.id)
+                let result = await state.dispatchStart(card.id, client: client)
                 if !result.ok {
-                    state.starting.remove(card.id)
                     if result.isPlanConfirmable {
                         // Same fallback as the launcher-off branch, on the
                         // dispatch route.
@@ -1759,12 +1753,9 @@ struct BoardView: View {
     /// Shared with the card's own Start button so there is one launch path.
     /// Optimistic only about the *spinner*, never about the outcome.
     private func start(_ card: BoardCard) {
-        state.refusals[card.id] = ""
-        state.starting.insert(card.id)
         Task { @MainActor in
-            let result = await client.boardDispatch(card.id)
+            let result = await state.dispatchStart(card.id, client: client)
             if !result.ok {
-                state.starting.remove(card.id)
                 if result.isPlanConfirmable {
                     // The plan-gate fallback (`place` states it): this send
                     // carried no flag, so the daemon's refusal is answered

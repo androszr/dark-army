@@ -204,9 +204,28 @@ final class BoardRowDensityTests: XCTestCase {
         return (client, state, window, host)
     }
 
-    private func settle(_ host: NSView, _ seconds: Double = 0.5) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-        host.layoutSubtreeIfNeeded()
+    /// Wait until the board is taller than `above` — the state the check is
+    /// about, so a still board at the old layout is not mistaken for the
+    /// new one — then until its height holds still.
+    private func settle(_ host: NSView, above: CGFloat = 0,
+                        _ what: String = "the board never reached its layout") {
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return self.boardHeight(in: host) > above
+        }, what)
+        XCTAssertTrue(PumpWait.quiet(host: host, hold: 0.05) { Int(self.boardHeight(in: host)) },
+                      "the board never held still")
+    }
+
+    /// Wait until the armed faces the test drew equal `expected`, then for
+    /// the board to hold still.
+    private func settle(_ host: NSView, armed expected: Set<String>) {
+        #if DEBUG
+        XCTAssertTrue(PumpWait.until { BoardCardView.armedDrawn == expected },
+                      "the armed face never drew")
+        #endif
+        XCTAssertTrue(PumpWait.quiet(host: host) { Int(self.boardHeight(in: host)) },
+                      "the board never held still")
     }
 
     private func boardHeight(in view: NSView) -> CGFloat {
@@ -222,17 +241,17 @@ final class BoardRowDensityTests: XCTestCase {
     func testLinesTakeFarLessHeightThanTilesAndOpeningOneAddsOneTile() {
         let (client, state, window, host) = hostedBoard(cards: 24)
         defer { window.close() }
-        settle(host)
+        settle(host, above: 24 * BoardCardView.lineHeight - 1)
         let lines = boardHeight(in: host)
 
         state.toggleLine(String(format: "%032x", 3))
-        settle(host)
+        settle(host, above: lines + 20)
         let oneOpen = boardHeight(in: host)
 
         // The Settings choice, the way it arrives: on the client's context.
         state.openedLine = nil
         client.context.settings.boardCompact = false
-        settle(host)
+        settle(host, above: lines * 2)
         XCTAssertFalse(state.compactCards, "the choice must reach the board")
         let tiles = boardHeight(in: host)
 
@@ -249,10 +268,10 @@ final class BoardRowDensityTests: XCTestCase {
         let (client, _, window, host) = hostedBoard(
             cards: 48, columns: ["prep", "backlog", "in_progress", "done"])
         defer { window.close() }
-        settle(host)
+        settle(host, above: 48 * BoardCardView.lineHeight - 1)
         let lines = boardHeight(in: host)
         client.context.settings.boardCompact = false
-        settle(host)
+        settle(host, above: lines / 0.6)
         let tiles = boardHeight(in: host)
         XCTAssertGreaterThan(lines, 48 * BoardCardView.lineHeight - 1)
         XCTAssertLessThan(lines, tiles * 0.6,
@@ -265,18 +284,18 @@ final class BoardRowDensityTests: XCTestCase {
     func testArmingStartRedrawsThatLine() {
         let (_, state, window, host) = hostedBoard(cards: 24)
         defer { window.close() }
-        settle(host)
+        settle(host, above: 24 * BoardCardView.lineHeight - 1)
         #if DEBUG
         BoardCardView.armedDrawn = []
         #endif
         state.arm(String(format: "%032x", 1))
-        settle(host)
+        settle(host, armed: [String(format: "%032x", 1)])
         #if DEBUG
         XCTAssertEqual(BoardCardView.armedDrawn, [String(format: "%032x", 1)],
                        "the armed line must draw its armed face")
         #endif
         state.disarm()
-        settle(host)
+        settle(host, armed: [])
         #if DEBUG
         XCTAssertEqual(BoardCardView.armedDrawn, [], "disarming must redraw the line")
         #endif
@@ -287,7 +306,7 @@ final class BoardRowDensityTests: XCTestCase {
     func testACompactRowIsNotHeldBackAtTheTileCap() {
         let (_, _, window, host) = hostedBoard(cards: 120)
         defer { window.close() }
-        settle(host)
+        settle(host, above: 120 * BoardCardView.lineHeight - 1)
         XCTAssertGreaterThan(boardHeight(in: host),
                              120 * BoardCardView.lineHeight - 1)
     }

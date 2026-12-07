@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 from tests.xcode_project import (  # noqa: F401  (the parser, moved)
     EXPECTED_TARGET_NAMES, INTENTIONALLY_UNBUILT, IOS, PBXPROJ,
     REQUIRED_TARGETS, ROOT, member_problems, membership_problems,
@@ -215,14 +213,14 @@ PINNED_ABSENT: dict[str, frozenset[str]] = {
 }
 
 
-@pytest.mark.parametrize("path", sorted(PINNED_MEMBERS))
-def test_each_pinned_file_is_on_disk_and_in_its_targets(path):
-    assert member_problems({path: PINNED_MEMBERS[path]}) == []
+def test_every_pinned_file_is_on_disk_and_in_its_targets():
+    """One call over every row of PINNED_MEMBERS: a new row is one dict line,
+    and a failure lists every file that is wrong."""
+    assert member_problems(PINNED_MEMBERS) == []
 
 
-@pytest.mark.parametrize("path", sorted(PINNED_ABSENT))
-def test_each_pinned_absence_holds(path):
-    assert member_problems({}, absent={path: PINNED_ABSENT[path]}) == []
+def test_every_pinned_absence_holds():
+    assert member_problems({}, absent=PINNED_ABSENT) == []
 
 
 def test_a_pinned_file_dropped_from_the_project_is_one_problem():

@@ -41,16 +41,16 @@ final class BoardCollapseLayoutTests: XCTestCase {
         func settle(until expected: ((NSScrollView, NSView) -> Bool)? = nil) {
             var last: (CGFloat, CGFloat)? = nil
             var still = 0
-            let deadline = Date().addingTimeInterval(10)
-            repeat {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            PumpWait.until(timeout: 10, step: 0.01) {
                 host.layoutSubtreeIfNeeded()
-                guard let scroll = scrollView(in: host), let doc = scroll.documentView else { continue }
+                guard let scroll = scrollView(in: host), let doc = scroll.documentView else {
+                    return false
+                }
                 let now = (doc.frame.height, scroll.contentView.bounds.minY)
                 if let last, last == now { still += 1 } else { still = 0 }
                 last = now
-                if still >= 3, expected?(scroll, doc) ?? true { return }
-            } while Date() < deadline
+                return still >= 5 && (expected?(scroll, doc) ?? true)
+            }
         }
         let fits: (NSScrollView, NSView) -> Bool = { s, d in
             d.frame.height > 100 && d.frame.height <= s.contentView.bounds.height + 1

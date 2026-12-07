@@ -20,6 +20,9 @@ struct DashboardView: View {
     var missions: [SectionRow] = []
     var onOpenItem: (InboxItem) -> Void
     var onOpenAgent: (SectionRow) -> Void
+    /// A live-fleet row's `open ↗`: the session's own terminal — the
+    /// Terminals view on a hosted tab, a jump to its window otherwise.
+    var onOpenTerminal: (SectionRow) -> Void = { _ in }
     var onBoard: () -> Void
     var onInbox: () -> Void
     var onTerminals: () -> Void
@@ -384,6 +387,7 @@ struct DashboardView: View {
                     .padding(12)
             } else {
                 ForEach(rows[..<cut.rows]) { row in
+                  HStack(spacing: 0) {
                     Button { onOpenAgent(row) } label: {
                         HStack(spacing: 8) {
                             Circle()
@@ -417,6 +421,20 @@ struct DashboardView: View {
                     .clickable()
                     .accessibilityLabel("\(name(row.agent)), \(doing(row.agent))"
                                         + waited(row.agent.startedAt))
+                    // The way into the session's terminal, beside the row
+                    // rather than inside its button (a button in a button
+                    // takes no press of its own).
+                    if row.agent.ownTerminal || row.agent.canJump {
+                        Button { onOpenTerminal(row) } label: {
+                            Text("open ↗").font(Theme.mono(10)).foregroundStyle(Theme.phosphor)
+                                .padding(.trailing, 12).padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .clickable()
+                        .accessibilityLabel("Open \(name(row.agent))'s terminal")
+                    }
+                  }
                 }
                 showAll(total: rows.count, more: cut.more, expanded: $fleetExpanded,
                         canFold: rows.count > 10)

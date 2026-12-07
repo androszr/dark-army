@@ -359,22 +359,16 @@ struct CommFollowsBottom: ViewModifier {
 
 // MARK: working
 
-/// The chat's sign of life while the session works (5 Dec 2026): the
-/// speaker's mark, a small strip of green glyph rain — the cyber cursor's
-/// katakana and digits falling through a few columns — a verb that changes
-/// every few seconds and the seconds since the work began. Twelve frames a
-/// second and a dozen glyphs, so it costs next to nothing; still under
-/// Reduce Motion, where only the words and the clock move.
+/// The chat's sign of life while the session works (5 Dec 2026): a verb
+/// that changes every few seconds and the seconds since the work began.
+/// The glyph-rain box that once sat to its left was dropped (7 Dec 2026).
 struct CommWorkingRow: View {
     let name: String
     /// Gate the redraw on panel visibility: `TimelineView` does not stop
     /// because the window is ordered out (`client.visible`).
     var ticking: Bool = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var since = Date()
 
-    static let columns = 7
-    static let rows = 3
     static let verbs = ["working", "thinking", "decrypting", "tracing", "compiling", "reading the board"]
 
     /// A tick paints and never lays out (6 Dec 2026). The row sits inside the
@@ -389,47 +383,12 @@ struct CommWorkingRow: View {
 
     var body: some View {
         TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
-            let t = context.date.timeIntervalSince(since)
-            HStack(spacing: 10) {
-                Self.rain(t, reduced: reduceMotion)
-                Self.words(t)
-            }
+            Self.words(context.date.timeIntervalSince(since))
         }
         .padding(.top, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) is working")
         .onAppear { since = Date() }
-    }
-
-    /// The glyph strip, shared with `CommHelperRow`: `scale` shrinks it
-    /// for a helper's line.
-    static func rain(_ t: Double, reduced reduceMotion: Bool, scale: CGFloat = 1) -> some View {
-        Canvas { ctx, size in
-            let cw = size.width / CGFloat(Self.columns)
-            let ch = size.height / CGFloat(Self.rows)
-            for col in 0..<Self.columns {
-                // Each column falls at its own pace from its own offset.
-                let speed = 2.0 + Double((col * 7) % 5) * 0.6
-                let head = reduceMotion ? Double(col % Self.rows)
-                    : (t * speed + Double(col * 3)).truncatingRemainder(dividingBy: Double(Self.rows + 2))
-                for row in 0..<Self.rows {
-                    let behind = head - Double(row)
-                    guard behind >= 0, behind < 2.5 else { continue }
-                    let alpha = row == Int(head) ? 1.0 : max(0.15, 0.8 - behind * 0.3)
-                    let tick = reduceMotion ? 0 : Int(t * 10)
-                    let pick = abs((col &* 31 &+ row &* 17 &+ tick &* 13) % CommChat.glyphs.count)
-                    let glyph = Text(String(CommChat.glyphs[pick]))
-                        .font(.system(size: ch * 0.85, weight: .bold, design: .monospaced))
-                        .foregroundColor(CommChatLook.cyber.opacity(alpha))
-                    ctx.draw(glyph, at: CGPoint(x: cw * (CGFloat(col) + 0.5),
-                                                y: ch * (CGFloat(row) + 0.5)))
-                }
-            }
-        }
-        .frame(width: 44 * scale, height: 22 * scale)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.35)))
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .shadow(color: CommChatLook.cyber.opacity(0.35), radius: 4)
     }
 
     /// The verb, its counting dots and the clock, painted. The verb's room is
@@ -478,7 +437,7 @@ struct CommWorkingRow: View {
 }
 
 /// One live subagent as its own working line under the chat (5 Dec 2026):
-/// the working row's glyph rain at a smaller size, the helper's trade and
+/// the helper's trade and
 /// piece of work (`CommChat.helperLine`) and the seconds since the chat
 /// first saw it. A click opens its facts (`CommChat.helperFacts`) beneath;
 /// a nested helper is indented by its depth.
@@ -487,7 +446,6 @@ struct CommHelperRow: View {
     @Binding var open: Bool
     /// As `CommWorkingRow.ticking`: paused while the panel is hidden.
     var ticking: Bool = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var since = Date()
 
     private var schedule: AnimationTimelineSchedule {
@@ -500,10 +458,6 @@ struct CommHelperRow: View {
                 // Only the painted pieces tick (`CommWorkingRow.words`): the
                 // helper's line is laid out once, never per frame.
                 HStack(spacing: 8) {
-                    TimelineView(schedule) { context in
-                        CommWorkingRow.rain(context.date.timeIntervalSince(since),
-                                            reduced: reduceMotion, scale: 0.7)
-                    }
                     Text(CommChat.helperLine(helper))
                         .font(Theme.mono(11))
                         .foregroundStyle(CommChatLook.cyber.opacity(0.85))

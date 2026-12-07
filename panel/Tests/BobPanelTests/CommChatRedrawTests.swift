@@ -123,17 +123,41 @@ final class CommChatRedrawTests: XCTestCase {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         self.window = window
-        settle(host, 0.8)
+        // Wait for the pane to be drawn: the field exists and the
+        // conversation has its length (a long one is tall), then for both to
+        // hold still.
+        let tall: CGFloat = bubbles >= 20 ? 2000 : 0
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return self.field(in: host) != nil
+                && (self.scroller(in: host)?.documentView?.frame.height ?? 0) > tall
+        }, "the hosted chat never drew its field and conversation")
+        XCTAssertTrue(PumpWait.quiet(host: host, hold: 0.05) {
+            [self.field(in: host) == nil ? 0 : 1,
+             Int(self.scroller(in: host)?.documentView?.frame.height ?? 0)]
+        }, "the hosted chat never held still")
         return (client, host)
     }
 
-    private func settle(_ host: NSView, _ seconds: Double = 0.3) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-        host.layoutSubtreeIfNeeded()
+    /// Everything the tests count, as one value to hold still. `wakes` is
+    /// left out where the caret breathes (a key window's overlay ticks).
+    private func counters(wakes: Bool = true) -> [Int] {
+        #if DEBUG
+        return [MissionChatPane.bodyEvaluations, Markdown.parses, Markdown.inlines,
+                CyberTextFieldMac.updates, wakes ? CyberFieldOverlay.wakes : 0,
+                CommDrafts.writes]
+        #else
+        return []
+        #endif
     }
 
-    private func spin(_ seconds: Double) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    /// Wait until the counters (and the field's words) have held still.
+    private func settle(_ host: NSView, _ f: CyberFieldNSView? = nil,
+                        wakes: Bool = true,
+                        _ what: String = "the chat never held still") {
+        XCTAssertTrue(PumpWait.quiet(host: host) {
+            [self.counters(wakes: wakes), [f?.textView.string.count ?? 0]]
+        }, what)
     }
 
     private func field(in view: NSView) -> CyberFieldNSView? {
@@ -184,14 +208,19 @@ final class CommChatRedrawTests: XCTestCase {
         let (_, host) = hostedChat()
         let f = try XCTUnwrap(field(in: host))
         XCTAssertTrue(window!.makeFirstResponder(f.textView))
-        settle(host)
+        settle(host, f)
         zero()
         for i in 0..<60 {
             f.textView.insertText(i % 6 == 5 ? " " : "x",
                                   replacementRange: f.textView.selectedRange())
-            spin(0.01)
+            PumpWait.turn(0.002)
         }
-        settle(host, 0.8)
+        // The draft's one write waits out `persistDelay`: wait for the write
+        // the at-most-one assertion below is bounding.
+        XCTAssertTrue(PumpWait.until(timeout: CommDrafts.persistDelay + 2) {
+            CommDrafts.writes >= 1
+        }, "the draft never reached the disk")
+        settle(host, f)
         let line = reading("typing")
         XCTAssertEqual(f.textView.string.count, 60, "every keystroke landed")
         #if DEBUG
@@ -232,7 +261,7 @@ final class CommChatRedrawTests: XCTestCase {
             }
         }
         print("COMM-REDRAW scroll start=\(start) target=\(target) reach=\(reach) travelled=\(travelled)")
-        settle(host)
+        settle(host, nil, "the chat never held still after scrolling")
         let line = reading("scrolling")
         #if DEBUG
         XCTAssertEqual(Markdown.parses, 0, line)
@@ -250,9 +279,10 @@ final class CommChatRedrawTests: XCTestCase {
         zero()
         for tick in 1...20 {
             feed(client, otherIdle: Double(tick))
-            settle(host, 0.05)
+            XCTAssertEqual(client.snapshot.generatedAt, Double(frames), "the frame landed")
+            PumpWait.turn(0.01)
         }
-        settle(host)
+        settle(host, nil, "the chat never held still after the frames")
         XCTAssertEqual(client.snapshot.agents.row(session: other)?.0.idleSeconds, 20,
                        "the frames landed")
         let line = reading("frames")
@@ -276,7 +306,8 @@ final class CommChatRedrawTests: XCTestCase {
         let f = try XCTUnwrap(field(in: host))
         XCTAssertTrue(keyed.makeFirstResponder(f.textView))
         f.overlay.wake()
-        settle(host)
+        XCTAssertTrue(PumpWait.until { f.hasCaret }, "the caret never appeared")
+        settle(host, f, wakes: false)
         XCTAssertTrue(f.hasCaret)
         #if DEBUG
         XCTAssertTrue(f.overlay.ticking, "the caret breathes in the key window")
@@ -284,7 +315,8 @@ final class CommChatRedrawTests: XCTestCase {
         // Another window takes key (Cmd-Tab, the card window, Settings).
         keyed.key = false
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: keyed)
-        settle(host)
+        XCTAssertTrue(PumpWait.until { !f.hasCaret }, "the caret never went")
+        settle(host, f, wakes: false)
         XCTAssertFalse(f.hasCaret)
         #if DEBUG
         XCTAssertFalse(f.overlay.ticking, "no caret, no clock, in a window without key")
@@ -293,7 +325,8 @@ final class CommChatRedrawTests: XCTestCase {
         zero()
         keyed.key = true
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: keyed)
-        settle(host)
+        XCTAssertTrue(PumpWait.until { f.hasCaret }, "the caret never came back")
+        settle(host, f, wakes: false)
         XCTAssertTrue(f.hasCaret, "the field kept the first responder")
         let line = reading("key back")
         #if DEBUG
@@ -313,20 +346,30 @@ final class CommChatRedrawTests: XCTestCase {
         let (_, host) = hostedChat(bubbles: 4)
         let f = try XCTUnwrap(field(in: host))
         XCTAssertTrue(window!.makeFirstResponder(f.textView))
-        settle(host)
+        settle(host, f)
+        let written = CommDrafts.writes
         for word in ["kept", " ", "words"] {
             f.textView.insertText(word, replacementRange: f.textView.selectedRange())
-            spin(0.02)
+            PumpWait.turn(0.02)
         }
-        spin(0.7)  // past `CommDrafts.persistDelay` (0.5 s)
+        // Past `CommDrafts.persistDelay` (0.5 s): wait for the write itself,
+        // not a padded guess at it.
+        XCTAssertTrue(PumpWait.until(timeout: CommDrafts.persistDelay + 2) {
+            CommDrafts.writes > written
+        }, "the paused draft never reached the disk")
         CommDrafts.reset()  // a relaunch reads the defaults again
         XCTAssertEqual(CommDrafts.text(session), "kept words", "a paused draft is on disk")
         // Send: Return on the field, the composer's own route.
         f.textView.onSubmit()
         CommDrafts.reset()
         XCTAssertEqual(CommDrafts.text(session), "", "a sent draft is gone from disk")
-        // Let the send's own work — the edge sweep's end, a refused send's
-        // words put back — finish inside this test, not the next one.
-        spin(CyberField.enterTime + 0.4)
+        // Let the send's own work — a refused send's words put back —
+        // finish inside this test, not the next one: take the hosted pane
+        // down (the edge sweep's late `sentAt` reset then lands on a view
+        // that no longer exists) and wait for the refusal's words.
+        window?.contentView = nil
+        XCTAssertTrue(PumpWait.until(timeout: CyberField.enterTime + 0.4) {
+            CommDrafts.text(session) == "kept words"
+        }, "the refused send's words never came back")
     }
 }
