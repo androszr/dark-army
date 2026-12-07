@@ -7,6 +7,15 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
+import { createRequire } from 'node:module';
+
+const pass = createRequire(import.meta.url)('../lib/pass.js');
+const SECRET = 'correct horse battery staple';
+// A fresh valid pass header, so each case keeps testing the rate windows.
+const signedHeader = (ch, verb, dir) => {
+  const t = Math.floor(Date.now() / 1000);
+  return `${t}.${pass.tagFor(pass.passFor(SECRET, ch), 'box', verb, ch, dir, t).toString('hex')}`;
+};
 
 const source = fs.readFileSync(new URL('../api/box.js', import.meta.url), 'utf8');
 const RATE = Number(source.match(/const RATE_PER_MINUTE = (\d+)/)[1]);
@@ -25,14 +34,14 @@ function harness() {
     return { ok: true, json: async () => rows };
   };
   const context = {
-    module: { exports: null }, require: name => (name === 'node:crypto' ? crypto : {}),
-    process: { env: { KV_REST_API_URL: 'https://redis', KV_REST_API_TOKEN: 't' } },
+    module: { exports: null }, require: name => (name === 'node:crypto' ? crypto : name === '../lib/pass.js' ? pass : {}),
+    process: { env: { KV_REST_API_URL: 'https://redis', KV_REST_API_TOKEN: 't', PUSH_SECRET: SECRET } },
     Buffer, URL, setTimeout, clearTimeout, fetch,
   };
   vm.runInNewContext(source, context);
   return { store, async post(ch, ip) {
     const req = Readable.from([Buffer.from('envelope')]);
-    req.method = 'POST'; req.url = `/api/box?ch=${ch}&dir=to-mac`; req.headers = { 'x-real-ip': ip };
+    req.method = 'POST'; req.url = `/api/box?ch=${ch}&dir=to-mac`; req.headers = { 'x-real-ip': ip, 'x-dark-army-pass': signedHeader(ch, 'POST', 'to-mac') };
     const res = { statusCode: 0, setHeader() {}, end(text) { this.text = text; } };
     await context.module.exports(req, res);
     return res.statusCode;

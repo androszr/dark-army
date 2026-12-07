@@ -377,7 +377,21 @@ extension SettingsMenuModel {
                                health: RelayHealth,
                                now: Date = Date()) -> String? {
         guard health.stated else { return nil }
+        // The two standings that are not failures come first: neither is an
+        // OK, and the failing/OK branches below must never see them.
+        if health.state == "no-pass" {
+            return "away link off: no push password stored — add it under "
+                + "Relay address…"
+        }
+        if health.state == "unconfigured" {
+            return "away link off: the relay has no push password "
+                + "(PUSH_SECRET) set"
+        }
         if health.isFailing {
+            if health.status == 401 {
+                return "away link refused: this Mac's push password does "
+                    + "not match the relay's"
+            }
             let what = health.status > 0
                 ? "status \(health.status)" : "no answer"
             return "away link failing (\(what)) for "
@@ -406,6 +420,17 @@ extension SettingsMenuModel {
         }
         if health.state == "bad-address" {
             return "socket link: the socket address must start with wss://"
+        }
+        if health.state == "no-pass" {
+            return "socket link: no push password stored"
+        }
+        if health.isFailing, health.status == 401 {
+            return "socket link refused (status 401): set the same "
+                + "PUSH_SECRET on the socket relay"
+        }
+        if health.isFailing, health.status == 503 {
+            return "socket link failing (status 503): the socket relay may "
+                + "have no PUSH_SECRET set"
         }
         if health.isFailing {
             let what = health.status > 0

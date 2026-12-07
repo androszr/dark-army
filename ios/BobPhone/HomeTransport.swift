@@ -164,6 +164,11 @@ final class HomeChannel {
         // The Mac's legs ride beside `body`, never inside it; an older
         // Mac sends none and the dictionary stays empty.
         out.macTiming = payload["timing"] as? [String: Double] ?? [:]
+        // The relay's pass rides the envelope beside `timing` on a `state`
+        // reply, sealed under the home key; anything not 64 hex is ignored.
+        if let pass = payload["relay_pass"] as? String, RelayPass.isPassHex(pass) {
+            out.relayPass = pass
+        }
         out.legs = completed(legs)
         report(kind: kind, answer: out)
         return out

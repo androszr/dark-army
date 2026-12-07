@@ -42,6 +42,15 @@ final class RelaySocket {
 
     let base: String
     let channel: String
+    /// The relay's pass for this channel (`RelayPass.swift`), 32 bytes, empty
+    /// when none is held yet. The relay turns an upgrade without a fresh tag
+    /// away, so with none the line stays `.off` rather than knock; a pass
+    /// learned later (a home check-in) brings a wanted line up at once.
+    var pass: Data {
+        didSet {
+            if wanted, task == nil, !pass.isEmpty, oldValue != pass { connect() }
+        }
+    }
 
     private(set) var state: State = .off {
         didSet { if state != oldValue { onState?(state) } }
@@ -82,9 +91,23 @@ final class RelaySocket {
     private var reconnect: Task<Void, Never>?
     private var pinger: Task<Void, Never>?
 
-    init(base: String, channel: String) {
+    init(base: String, channel: String, pass: Data = Data()) {
         self.base = base
         self.channel = channel
+        self.pass = pass
+    }
+
+    /// The upgrade request, signed afresh for this attempt: the URL plus
+    /// `X-Dark-Army-Pass`. Nil for a bad base or no pass.
+    static func request(base: String, channel: String, pass: Data,
+                        now: Date = Date()) -> URLRequest? {
+        guard !pass.isEmpty, let url = url(base: base, channel: channel) else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(
+            RelayPass.header(pass: pass, lane: "ws", verb: "GET",
+                             channel: channel, target: "phone", now: now),
+            forHTTPHeaderField: RelayPass.headerName)
+        return request
     }
 
     /// The one socket address this app builds: `wss://<host>[/path]/ws?ch=…&side=phone`.
@@ -180,8 +203,10 @@ final class RelaySocket {
         reconnect?.cancel()
         reconnect = nil
         guard wanted, task == nil else { return }
-        guard let url = Self.url(base: base, channel: channel) else {
-            // A base that is not `wss://` never opens: off, and it stays off.
+        // A base that is not `wss://` never opens, and neither does a line
+        // with no pass (the relay would only refuse it): off, and it stays
+        // off until the base is fixed or a pass arrives.
+        guard let request = Self.request(base: base, channel: channel, pass: pass) else {
             state = .off
             return
         }
@@ -189,7 +214,7 @@ final class RelaySocket {
         let gen = generation
         state = .connecting
         openedAt = nil
-        let socket = URLSession.shared.webSocketTask(with: url)
+        let socket = URLSession.shared.webSocketTask(with: request)
         task = socket
         socket.resume()
         receiveLoop(socket, generation: gen)

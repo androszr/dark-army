@@ -40,13 +40,26 @@ struct RelaySheetView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(Theme.mono(12))
                 .disableAutocorrection(true)
-            Text("Push secret — the PUSH_SECRET your deployment holds. It "
-                 + "lets only this Mac send phone buzzes through the relay. "
-                 + "Leave blank to keep the one already stored; it is never "
-                 + "shown back.")
+            Text("Push password — the PUSH_SECRET your deployment holds. It "
+                 + "lets only this Mac send phone buzzes, and it is the root "
+                 + "of the pass every phone and this Mac show the relay "
+                 + "before it touches storage: without it away access is "
+                 + "off. Set the same value on the socket relay "
+                 + "(fly secrets set PUSH_SECRET=…), with no spaces around "
+                 + "it. A changed password reaches each phone at its next "
+                 + "home check-in. Leave blank to keep the one already "
+                 + "stored; it is never shown back.")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
+            if client.snapshot.devices.pushSecretStated
+                && !client.snapshot.devices.pushSecretSet {
+                Text("No push password stored — away access is off until "
+                     + "you add one.")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             SecureField("PUSH_SECRET", text: $pushSecret)
                 .textFieldStyle(.roundedBorder)
                 .font(Theme.mono(12))

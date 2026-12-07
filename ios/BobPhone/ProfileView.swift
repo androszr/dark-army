@@ -125,6 +125,20 @@ struct ProfileView: View {
                 }
             }
 
+            // The relay's pass — a word, never the pass. Drawn whenever this
+            // record has an away channel at all, with or without a window:
+            // a phone paired before the relay asked for a pass reads "none
+            // yet" until its next home check-in collects one.
+            if let record = pairing.record, !record.relayKey.isEmpty {
+                if away.leaseExpiresAt <= 0 {
+                    PhoneSectionHeader(title: "AWAY")
+                        .profileRow()
+                }
+                row(label: "relay pass",
+                    value: away.passHeld ? "held" : "none yet — collected on home Wi-Fi")
+                    .profileRow()
+            }
+
             botSection
 
             PhoneSectionHeader(title: "CONNECTION")

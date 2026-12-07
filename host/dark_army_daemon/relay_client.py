@@ -60,6 +60,14 @@ SUPERVISE_SECONDS = 5.0
 #: transition lines are what say *what happened*; this is the heartbeat that
 #: keeps a week-long outage visible without a line per five-second retry.
 HEALTH_REPORT_SECONDS = 600.0
+#: `health_snapshot`'s `state` for two standings that are not failures
+#: (`relay_ws`'s `HEALTH_NO_ADDRESS` is the precedent): no push password is
+#: stored on this Mac, so nothing is sent (the relay would refuse every
+#: request); and the relay answered `503 unconfigured`, having no
+#: `PUSH_SECRET` set. The panel draws each as its own sentence.
+HEALTH_NO_PASS = "no-pass"
+HEALTH_UNCONFIGURED = "unconfigured"
+_STANDINGS = (HEALTH_NO_PASS, HEALTH_UNCONFIGURED)
 #: A channel is **active** (held long-polls) while the last verified frame
 #: from the device (``relay.last_frame_at``, persisted) is inside this
 #: window, or the last buzz the mailbox accepted for it
@@ -332,6 +340,7 @@ class RelayConnector:
         #: Refused frames by refusal code — a count, never a body.
         self.dropped: dict[str, int] = {}
         self._warned_url = ""
+        self._warned_no_pass = False
         #: Per-device away standing. Loop-owned; see ``health_snapshot``.
         self._health: dict[str, _Health] = {}
         #: Per-device buzz standing. Loop-owned and **never snapshotted** —
@@ -455,6 +464,17 @@ class RelayConnector:
                     await asyncio.sleep(RETRY_SECONDS)
                     continue
                 chan = relay.channel_id(key)
+                pass_bytes = relay.pass_for_channel(chan)
+                if pass_bytes is None:
+                    # The relay refuses a request without a pass before it
+                    # touches storage, so nothing is sent; one WARNING per
+                    # spell, and the standing says so on the Devices page.
+                    self._note_no_pass(device_id)
+                    await asyncio.sleep(RETRY_SECONDS)
+                    continue
+                self._warned_no_pass = False
+                pass_headers = {relay.PASS_HEADER: relay.pass_header(
+                    pass_bytes, "box", "GET", chan, "to-mac")}
                 # Cleared before the stamps are read, so a `peer:1` landing
                 # while this poll is out still cuts the idle sleep after it.
                 arrival = relay.phone_arrival_waiter(device_id)
@@ -468,7 +488,8 @@ class RelayConnector:
                     poll += "&wait=1"
                 started = time.monotonic()
                 try:
-                    status, body = await self._http("GET", poll)
+                    status, body = await self._http("GET", poll,
+                                                    headers=pass_headers)
                 except asyncio.CancelledError:
                     raise
                 except Exception:
@@ -477,8 +498,12 @@ class RelayConnector:
                     continue
                 if status in (200, 204):
                     self._note_ok(device_id)
+                elif status == 503 and body.strip() == b"unconfigured":
+                    self._note_unconfigured(device_id)
                 else:
-                    self._note_failure(device_id, status)
+                    self._note_failure(
+                        device_id, status,
+                        transition_line=self._refusal_line(status, body))
                 if status != 200 or not body:
                     if status not in (200, 204):
                         await asyncio.sleep(RETRY_SECONDS)
@@ -671,10 +696,15 @@ class RelayConnector:
             if not wire:
                 return False
             chan = relay.channel_id(key)
+            pass_bytes = relay.pass_for_channel(chan)
+            if pass_bytes is None:
+                return False  # the relay would refuse it; `_serve` says so
             post = f"{url}/api/box?ch={chan}&dir=to-phone"
             try:
-                status, _ = await self._http("POST", post,
-                                             wire.encode("ascii"))
+                status, answered = await self._http(
+                    "POST", post, wire.encode("ascii"),
+                    headers={relay.PASS_HEADER: relay.pass_header(
+                        pass_bytes, "box", "POST", chan, "to-phone")})
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -684,7 +714,12 @@ class RelayConnector:
                 if status in (200, 204):
                     self._note_ok(device_id)
                     return True
-                self._note_failure(device_id, status)
+                if status == 503 and answered.strip() == b"unconfigured":
+                    self._note_unconfigured(device_id)
+                else:
+                    self._note_failure(
+                        device_id, status,
+                        transition_line=self._refusal_line(status, answered))
                 return False
 
     # ── push ──────────────────────────────────────────────────────────────────
@@ -1095,12 +1130,68 @@ class RelayConnector:
         one; what is being tracked is whether the away path *works*."""
         self._record_ok(self._health_for(device_id), subject="relay channel")
 
-    def _note_failure(self, device_id: str, status: int) -> None:
+    def _note_failure(self, device_id: str, status: int, *,
+                      transition_line: str | None = None) -> None:
         """The mailbox refused or could not be reached. ``status`` is the
         HTTP code, or ``0`` when there was no answer at all."""
+        health = self._health_for(device_id)
+        if health.state in _STANDINGS:
+            # The spell without a pass (or against an unconfigured relay)
+            # is over: reset to `ok` first so the ok→failing transition and
+            # its one WARNING happen (`relay_ws._note_failure`'s rule).
+            self._reset_standing(health)
         self._record_failure(
-            self._health_for(device_id), status, subject="relay channel",
-            consequence="the away path is down until this clears")
+            health, status, subject="relay channel",
+            consequence="the away path is down until this clears",
+            transition_line=transition_line)
+
+    @staticmethod
+    def _reset_standing(health: _Health) -> None:
+        health.state = "ok"
+        health.status = 0
+        health.failures = 0
+        health.since = 0.0
+        health.last_report = 0.0
+
+    @staticmethod
+    def _refusal_line(status: int, body: bytes) -> str | None:
+        """The one WARNING for a 401, naming the cause; ``None`` otherwise
+        (the generic line stands)."""
+        if status != 401:
+            return None
+        if body.strip() == b"clock":
+            return ("relay channel: the relay refused this Mac's clock — it "
+                    "is more than five minutes off")
+        return ("relay channel: the relay refused this Mac's pass — the push "
+                "password stored here does not match the relay's PUSH_SECRET")
+
+    def _note_standing(self, device_id: str, state: str) -> bool:
+        """Enter a standing that is not a failure; True when it is new."""
+        health = self._health_for(device_id)
+        if health.state == state:
+            return False
+        health.state = state
+        health.status = 0
+        health.failures = 0
+        health.since = time.monotonic()
+        health.last_report = health.since
+        return True
+
+    def _note_no_pass(self, device_id: str) -> None:
+        """No push password stored: nothing is sent. One WARNING a spell."""
+        self._note_standing(device_id, HEALTH_NO_PASS)
+        if not self._warned_no_pass:
+            self._warned_no_pass = True
+            logger.warning(
+                "relay channel: no push password stored on this Mac — away "
+                "access is off until one is set in Relay address…")
+
+    def _note_unconfigured(self, device_id: str) -> None:
+        """The relay answered ``503 unconfigured``: it has no PUSH_SECRET."""
+        if self._note_standing(device_id, HEALTH_UNCONFIGURED):
+            logger.warning(
+                "relay channel: the relay has no PUSH_SECRET set — away "
+                "access is off until it is")
 
     # The buzz track. Same helpers, its own dict, and deliberately no reader
     # outside this file: `health_snapshot` below touches `_health` alone.
@@ -1185,6 +1276,17 @@ class RelayConnector:
                 "failing_for": max(0.0, time.monotonic() - worst.since),
                 "last_ok_at": float(worst.last_ok_at),
             }
+        for state in (HEALTH_UNCONFIGURED, HEALTH_NO_PASS):
+            standing = [h for h in records if h.state == state]
+            if standing:
+                first = min(standing, key=lambda h: h.since)
+                return {
+                    "state": state,
+                    "status": 0,
+                    "failures": 0,
+                    "failing_for": max(0.0, time.monotonic() - first.since),
+                    "last_ok_at": float(max(h.last_ok_at for h in standing)),
+                }
         best = max(records, key=lambda h: h.last_ok_at)
         return {
             "state": "ok",

@@ -5,6 +5,20 @@ import { after, before, test } from "node:test";
 import http from "node:http";
 import WebSocket from "ws";
 import relay from "../server.js";
+import pass from "../pass.js";
+
+const SECRET = "correct horse battery staple";
+process.env.PUSH_SECRET = SECRET;
+
+// A fresh, valid X-Dark-Army-Pass for the upgrade at `path` ("/ws?ch=…&side=…").
+function signed(path, headers = {}) {
+  const q = new URL(path, "http://relay").searchParams;
+  const ch = q.get("ch") || "";
+  const side = q.get("side") || "";
+  const t = Math.floor(Date.now() / 1000);
+  const tag = pass.tagFor(pass.passFor(SECRET, ch), "ws", "GET", ch, side, t).toString("hex");
+  return { "X-Dark-Army-Pass": `${t}.${tag}`, ...headers };
+}
 
 const CH = "0123456789abcdef0123456789abcdef";
 let server;
@@ -22,7 +36,9 @@ after(async () => {
 
 function open(ch, side, options = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${base}/ws?ch=${ch}&side=${side}`, options);
+    const path = `/ws?ch=${ch}&side=${side}`;
+    const ws = new WebSocket(`${base}${path}`,
+      { ...options, headers: signed(path, options.headers) });
     ws.inbox = [];
     ws.waiters = [];
     ws.on("message", (data) => {
@@ -57,7 +73,7 @@ function closed(ws) {
 
 function upgradeStatus(path, headers = {}) {
   return new Promise((resolve) => {
-    const ws = new WebSocket(`${base}${path}`, { headers });
+    const ws = new WebSocket(`${base}${path}`, { headers: signed(path, headers) });
     ws.on("unexpected-response", (_req, res) => {
       resolve(res.statusCode);
       ws.terminate();

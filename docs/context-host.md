@@ -331,7 +331,12 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `allow_typed`; a knock landing on a tunnel address is refused unread
     (`tunnel`); over `LAN_MAX_OPEN` / `LAN_MAX_OPEN_PER_PEER` it is 503
     (`busy`, weight 0) — a shared Wi-Fi still sees the door, the seal is the
-    boundary. `LAN_ACTIONS` and `REMOTE_ACTIONS` are two named tuples,
+    boundary. **The relay's own credential is the pass** — derived from the
+    push password, presented as a per-request tag, checked by both relays
+    before any storage command or held line, delivered to a phone by the
+    pair reply and the home `state` envelope, never on a snapshot
+    (`docs/transport-contract.md`, *The relay asks for a pass before it
+    touches storage*). `LAN_ACTIONS` and `REMOTE_ACTIONS` are two named tuples,
     `REMOTE_ACTIONS` never exceeds `LAN_ACTIONS`, and the sealed reads
     (`bearings` included) are on neither and check no lease.
     `relay.note_lan_proof` alone may

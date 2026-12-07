@@ -9,8 +9,11 @@
 // them: the security boundary is the AEAD on both ends, never this file.
 //
 // What it holds itself to: it logs nothing it carries (there is no logging
-// call in the file), it reads no environment variable and holds no secret
-// that could be used against the Mac, it caps how fast either side may send
+// call in the file), it reads exactly one environment variable, PUSH_SECRET,
+// only to check passes (`pass.js`, header `X-Dark-Army-Pass`: no pass, no
+// line — 401, or 503 when the variable is unset, off and never open — and
+// the check runs before any line is counted or any held side is touched),
+// it caps how fast either side may send
 // (`RATE_PER_MINUTE`, a fixed window, then `4008 slow down`), it drops an
 // oversize frame (`maxPayload`, the library closes with 1009), it refuses a
 // browser-shaped upgrade (an `Origin` header is 403), it holds at most
@@ -23,6 +26,7 @@
 
 const http = require("node:http");
 const { WebSocketServer } = require("ws");
+const { verify } = require("./pass.js");
 
 const MAX_FRAME_BYTES = 1024 * 1024; // over the Mac/phone frame cap, with room
 const MAX_CONNECTIONS = 512;
@@ -145,6 +149,12 @@ function start(port = PORT) {
     }
     if (req.headers.origin !== undefined) {
       return refuse(socket, 403, "Forbidden");
+    }
+    const secret = process.env.PUSH_SECRET || "";
+    if (!secret) return refuse(socket, 503, "Unconfigured");
+    if (verify(secret, req.headers["x-dark-army-pass"], "ws", "GET", ch, side,
+      Math.floor(Date.now() / 1000)) !== "ok") {
+      return refuse(socket, 401, "Unauthorized");
     }
     if (connections >= MAX_CONNECTIONS) {
       return refuse(socket, 503, "Service Unavailable");

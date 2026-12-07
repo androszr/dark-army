@@ -25,9 +25,12 @@ literal); it **logs nothing it carries** (no logging call in the file); it
 **caps how fast either side may send** (`RATE_PER_MINUTE` 240 per side per
 channel, a fixed window, then `4008 slow down`); it **drops anything
 oversized** (`maxPayload` = `MAX_FRAME_BYTES`, the library's 1009); and it
-**holds no password** that could be used against the Mac (no `process.env`,
-no secret — knowing the channel id buys ciphertext and denial of service,
-the mailbox's own footing). A browser-shaped upgrade (an `Origin` header)
+**reads one variable, `PUSH_SECRET`, only to check passes** (`pass.js`,
+header `X-Dark-Army-Pass`; no pass is 401 and an unset variable 503, off
+never open, both before the line is counted or any held side is touched; the
+value is never logged or stored — the channel id is an address, the pass is
+the credential, `docs/transport-contract.md`, *The relay asks for a pass
+before it touches storage*). A browser-shaped upgrade (an `Origin` header)
 is 403; over `MAX_CONNECTIONS` (512), or over `MAX_CONNECTIONS_PER_ADDRESS`
 (16) from one `Fly-Client-IP`, is 503 — so one stranger cannot fill the
 relay and lock the owner out; a frame from a client
@@ -35,8 +38,11 @@ beginning `peer:` is dropped, that prefix being the service's own word for
 the other side arriving (`peer:1`) or leaving (`peer:0`); a missed pong
 (`PING_MS` 25 s) terminates the line. **Newest wins**: a second socket on a
 held side closes the first with `4001 replaced`, `MAX_LAN_STREAMS_PER_DEVICE`'s
-precedent — an attacker with the channel id can displace either side, the
-denial-of-service class the id already buys, and nothing more.
+precedent — taking a side over needs a pass, so a stranger who knows the
+channel id can no longer displace either side or make the relay say `peer:1`
+to the Mac (the `PEER_ARM_SECONDS` of billed mailbox polls it would arm).
+Pinned by `relay-ws/tests/pass.test.mjs`, `test_relay_ws_server.py` and
+`test_relay_pass.py`.
 
 **Same key, same namespace, same counters, same channel id.** The socket
 carries `relay.RELAY` frames sealed with the phone's existing relay key and

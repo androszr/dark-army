@@ -21,6 +21,16 @@
 // and across the relay (a spend ceiling one person's devices never near).
 // Everything else -> 4xx in one word. There is deliberately no logging of
 // anything carried — no bodies, no channels, nothing.
+//
+// THE GATE. Before any storage command — the rate pipeline included, since
+// even a refused request would bill INCR/EXPIRE — every request must carry
+// `X-Dark-Army-Pass: <t>.<tag>`, a per-request tag made from a per-channel
+// pass derived from PUSH_SECRET (lib/pass.js). The order: method (405), shape
+// (400), PUSH_SECRET set (else 503 unconfigured: off, never open), time
+// window (401 clock), constant-time tag compare (401 unauthorized), and only
+// then the rate caps below, which now bound a pass holder, not a stranger.
+// Never move the rate pipeline above the gate. What a stranger still costs
+// is the function invocation itself, which no code in it can prevent.
 
 const MAX_BODY_BYTES = 1024 * 1024; // over the Mac/phone frame cap, with room
 const TTL_SECONDS = 120;
@@ -52,6 +62,7 @@ const CH_SHAPE = /^[0-9a-f]{32}$/;
 const DIRS = new Set(["to-mac", "to-phone"]);
 
 const crypto = require("node:crypto");
+const { verify } = require("../lib/pass.js");
 
 // Vercel's edge sets `x-real-ip`; hashed and truncated, so the 60 s rate
 // key holds no address anyone could ask for.
@@ -130,6 +141,15 @@ module.exports = async (req, res) => {
   if (!CH_SHAPE.test(ch) || !DIRS.has(dir)) {
     return answer(res, 400, "bad request");
   }
+  if (req.method !== "GET" && req.method !== "POST") {
+    return answer(res, 405, "method not allowed");
+  }
+  const secret = process.env.PUSH_SECRET || "";
+  if (!secret) return answer(res, 503, "unconfigured");
+  const verdict = verify(secret, (req.headers || {})["x-dark-army-pass"],
+    "box", req.method, ch, dir, Math.floor(Date.now() / 1000));
+  if (verdict === "clock") return answer(res, 401, "clock");
+  if (verdict !== "ok") return answer(res, 401, "unauthorized");
   const key = `box:${ch}:${dir}`;
   const method = req.method === "GET" ? "get" : "post";
   const rateKey = `rate:${ch}:${method}`;
@@ -195,6 +215,4 @@ module.exports = async (req, res) => {
       await sleep(fast ? POLL_FAST_MS : POLL_MS);
     }
   }
-
-  return answer(res, 405, "method not allowed");
 };

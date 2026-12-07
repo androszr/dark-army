@@ -25,6 +25,9 @@ final class AwayState: ObservableObject {
     /// empty when there is no line — the profile's row. A word, never an
     /// address and never a health record.
     @Published var socket: String = ""
+    /// Whether this phone holds the relay's pass — the profile's `relay pass`
+    /// row. A bool, never the pass; stamped by `PhoneClient` alone.
+    @Published var passHeld: Bool = false
 
     /// Whether an acting control should be offered. At home, always; away,
     /// only inside the lease window. The Mac still re-checks per write.
@@ -325,6 +328,12 @@ final class PhoneClient: ObservableObject {
     /// without publishing (a counter bump is not news any view draws), so
     /// the record `start` receives lags on purpose.
     var storedCounters: (() -> (send: Int, recv: Int)?)?
+    /// A relay pass the Mac delivered on a home `state` reply, handed to the
+    /// owner to keep in the Keychain beside the counters — token-guarded and
+    /// never published (a learned pass must not restart the poller). Read
+    /// back through `storedRelayPass` when a channel is built.
+    var onRelayPass: ((String, String) -> Void)?
+    var storedRelayPass: (() -> String?)?
     private var channel: RelayChannel?
     /// The home pair, mirroring the relay's: the sealed home channel's
     /// counters land in the Keychain through `onHomeCounters`, and the
@@ -1028,14 +1037,35 @@ final class PhoneClient: ObservableObject {
             return nil
         }
         let stored = storedCounters?()
+        // The Keychain's pass first (a home check-in may have landed it
+        // without a publish), then the record's.
+        let passHex = storedRelayPass?() ?? record.relayPass
+        let pass = RelayPass.bytes(fromHex: passHex)
         let built = RelayChannel(key: key, base: record.relayURL,
                                  sendCtr: max(record.sendCtr, stored?.send ?? 0),
-                                 recvCtr: max(record.recvCtr, stored?.recv ?? 0))
+                                 recvCtr: max(record.recvCtr, stored?.recv ?? 0),
+                                 pass: pass)
         if socket, !record.relayWSURL.isEmpty {
             built.socket = RelaySocket(base: record.relayWSURL,
-                                       channel: RelayTransport.channelId(key: key))
+                                       channel: RelayTransport.channelId(key: key),
+                                       pass: pass)
         }
+        AwayState.shared.passHeld = !pass.isEmpty
         return built
+    }
+
+    /// The relay's pass, delivered by the Mac beside `timing` on a home
+    /// `state` reply (sealed under the home key). Kept in the Keychain when
+    /// it differs from what is held, put on the live channel and its socket
+    /// at once, and never published — a learned pass restarts nothing.
+    private func takeRelayPass(_ hex: String, record: PairingRecord) {
+        guard RelayPass.isPassHex(hex) else { return }
+        let pass = RelayPass.bytes(fromHex: hex)
+        if let channel, channel.pass != pass { channel.pass = pass }
+        if (storedRelayPass?() ?? record.relayPass) != hex {
+            onRelayPass?(record.token, hex)
+        }
+        if !AwayState.shared.passHeld { AwayState.shared.passHeld = true }
     }
 
     /// A picture the Mac pushed down the socket: applied through the one
@@ -2766,6 +2796,7 @@ final class PhoneClient: ObservableObject {
             // wire or being read must not be drawn over.
             guard record.token == self.record?.token else { return true }
             if answer.failure == RelayChannel.Trouble.cutShort { return true }
+            takeRelayPass(answer.relayPass, record: record)
             // One exception first: a 421 is the Mac saying this address is
             // a tunnel it does not serve — skip it, keep the pairing, and
             // never promote it over the address that works.

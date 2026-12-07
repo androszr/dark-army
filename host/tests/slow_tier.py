@@ -109,6 +109,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_mac_keyboard_and_layout.py", "probe"),
     ("test_notification_face.py", "face_bin"),
     ("test_pake_pairing.py", "swift_client"),
+    ("test_relay_pass.py", "swift_pass"),
     ("test_panel_keyboard_reach.py", "triage_probe"),
     ("test_phone_action_queue.py", "queue_bin"),
     ("test_phone_background_grace.py", "grace_bin"),

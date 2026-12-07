@@ -28,7 +28,38 @@ def test_no_logging_of_anything_carried():
 
 
 def test_small_enough_to_audit_in_one_read():
-    assert len(_read(BOX).splitlines()) <= 200
+    assert len(_read(BOX).splitlines()) <= 240
+
+
+def _handler(text: str) -> str:
+    return text[text.index("module.exports = async"):]
+
+
+def test_the_pass_gate_precedes_every_storage_command():
+    """The gate sits above the first `redis(` call in the handler, so a
+    refused request spends no storage command — the rate pipeline included.
+    A future edit that moves the pipeline up "to cap strangers" undoes the
+    whole point."""
+    handler = _handler(_read(BOX))
+    gate = handler.index("verify(secret")
+    assert gate < handler.index("await redis(")
+    assert gate < handler.index("rateKey")
+    assert handler.index('answer(res, 405') < gate  # a PUT spends nothing
+    assert 'x-dark-army-pass' in handler
+
+
+def test_an_unset_push_secret_answers_unconfigured_never_open():
+    handler = _handler(_read(BOX))
+    unset = handler.index('const secret = process.env.PUSH_SECRET || ""')
+    assert 'if (!secret) return answer(res, 503, "unconfigured")' in handler
+    assert unset < handler.index("verify(secret")
+
+
+def test_the_pass_code_is_one_file_in_two_places():
+    import filecmp
+
+    assert filecmp.cmp(ROOT / "relay" / "lib" / "pass.js",
+                       ROOT / "relay-ws" / "pass.js", shallow=False)
 
 
 def test_rate_window_expires_only_when_it_opens():

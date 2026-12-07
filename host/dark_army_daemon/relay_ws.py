@@ -78,6 +78,10 @@ WS_MAX_SIZE = relay.RELAY_FRAME_MAX_BYTES + 1024
 #: each as its own sentence; the five key names stay `relay_health`'s.
 HEALTH_NO_ADDRESS = "no-address"
 HEALTH_BAD_ADDRESS = "bad-address"
+#: No push password stored on this Mac: the relay would refuse the upgrade
+#: (it asks for a pass before it holds a line), so nothing is dialled.
+HEALTH_NO_PASS = "no-pass"
+_STANDINGS = (HEALTH_NO_ADDRESS, HEALTH_BAD_ADDRESS, HEALTH_NO_PASS)
 #: The words `devices_snapshot` publishes per phone as `socket`.
 SOCKET_OFF, SOCKET_CONNECTING, SOCKET_OPEN, SOCKET_ARMED = (
     "off", "connecting", "open", "armed")
@@ -88,6 +92,22 @@ SOCKET_WORDS = (SOCKET_OFF, SOCKET_CONNECTING, SOCKET_OPEN, SOCKET_ARMED)
 _HEALTH_SUBJECT = "relay socket"
 _HEALTH_CONSEQUENCE = ("the socket lane is down until this clears; the "
                        "mailbox carries the phone")
+
+
+
+def _refusal_line(status: int) -> str | None:
+    """The one WARNING for a refused upgrade, naming the cause."""
+    if status == 401:
+        return ("relay socket failing (status 401) — the socket relay "
+                "refused this Mac's pass: the push password stored here "
+                "does not match the socket relay's PUSH_SECRET, or this "
+                "Mac's clock is more than five minutes off")
+    if status == 503:
+        return ("relay socket failing (status 503) — the socket relay "
+                "refused the line; it may have no PUSH_SECRET set (fly "
+                "secrets set PUSH_SECRET=…). The mailbox carries the phone")
+    return None
+
 
 #: The sleep the ladder takes. A module name rather than `asyncio.sleep`
 #: inline so a test can stand a counter in without patching asyncio itself.
@@ -148,6 +168,7 @@ class RelaySocketConnector:
         #: Whether the one "no socket address" warning has been written for
         #: the current spell without an address; reset once one is seen.
         self._warned_no_address = False
+        self._warned_no_pass = False
         #: Per-device socket standing. Loop-owned; see `health_snapshot`.
         self._health: dict[str, _Health] = {}
         #: Set while `stop()` is awaiting the cancelled tasks; a `start()`
@@ -208,6 +229,7 @@ class RelaySocketConnector:
             # Reset so a restarted connector can say "failing" afresh.
             self._health = {}
             self._warned_no_address = False
+            self._warned_no_pass = False
             for task in pending:
                 task.cancel()
             for task in pending:
@@ -270,7 +292,19 @@ class RelaySocketConnector:
                     continue
                 self._warned_no_address = False
                 chan = relay.channel_id(key)
+                pass_bytes = relay.pass_for_channel(chan)
+                if pass_bytes is None:
+                    # Nothing is dialled: the relay refuses a line without a
+                    # pass, so the knock would only be refused. One WARNING
+                    # per spell, `_note_no_address`'s shape.
+                    self._connecting.discard(device_id)
+                    self._note_no_address(device_id, HEALTH_NO_PASS)
+                    await _sleep(WS_URL_RETRY_SECONDS)
+                    continue
+                self._warned_no_pass = False
                 target = f"{url}/ws?ch={chan}&side=mac"
+                pass_headers = {relay.PASS_HEADER: relay.pass_header(
+                    pass_bytes, "ws", "GET", chan, "mac")}
                 self._connecting.add(device_id)
                 opened_at: float | None = None
                 close_code: int | None = None
@@ -280,7 +314,8 @@ class RelaySocketConnector:
                     async with websockets.connect(
                             target, ping_interval=WS_PING_SECONDS,
                             ping_timeout=WS_PING_SECONDS,
-                            max_size=WS_MAX_SIZE, origin=None) as ws:
+                            max_size=WS_MAX_SIZE, origin=None,
+                            additional_headers=pass_headers) as ws:
                         opened_at = time.monotonic()
                         self._sockets[device_id] = ws
                         self._note_ok(device_id)
@@ -348,7 +383,9 @@ class RelaySocketConnector:
                     backoff = WS_RECONNECT_START
                 else:
                     if failed_status is not None:
-                        self._note_failure(device_id, failed_status)
+                        self._note_failure(
+                            device_id, failed_status,
+                            transition_line=_refusal_line(failed_status))
                     elif held < WS_STABLE_SECONDS:
                         # Accepted and dropped inside the stable window: a
                         # failure for the ladder, whatever the close code.
@@ -618,9 +655,10 @@ class RelaySocketConnector:
         RelayConnector._record_ok(self._health_for(device_id),
                                   subject=_HEALTH_SUBJECT)
 
-    def _note_failure(self, device_id: str, status: int) -> None:
+    def _note_failure(self, device_id: str, status: int, *,
+                      transition_line: str | None = None) -> None:
         health = self._health_for(device_id)
-        if health.state in (HEALTH_NO_ADDRESS, HEALTH_BAD_ADDRESS):
+        if health.state in _STANDINGS:
             # An address arrived and the line is down: the spell without
             # one is over, and the record is reset to `ok` first so
             # `_record_failure`'s ok→failing transition — and its one
@@ -633,7 +671,8 @@ class RelaySocketConnector:
             health.last_report = 0.0
         RelayConnector._record_failure(
             health, status, subject=_HEALTH_SUBJECT,
-            consequence=_HEALTH_CONSEQUENCE)
+            consequence=_HEALTH_CONSEQUENCE,
+            transition_line=transition_line)
 
     def _note_no_address(self, device_id: str, state: str) -> None:
         """The switch is on but there is no line to try: no socket address
@@ -648,6 +687,14 @@ class RelaySocketConnector:
             health.failures = 0
             health.since = time.monotonic()
             health.last_report = health.since
+        if state == HEALTH_NO_PASS:
+            if not self._warned_no_pass:
+                self._warned_no_pass = True
+                logger.warning(
+                    "%s: no push password stored on this Mac — away access "
+                    "is off until one is set in Relay address…",
+                    _HEALTH_SUBJECT)
+            return
         if not self._warned_no_address:
             self._warned_no_address = True
             what = ("no socket address set" if state == HEALTH_NO_ADDRESS
@@ -674,7 +721,7 @@ class RelaySocketConnector:
                 "failing_for": max(0.0, time.monotonic() - worst.since),
                 "last_ok_at": float(worst.last_ok_at),
             }
-        for state in (HEALTH_BAD_ADDRESS, HEALTH_NO_ADDRESS):
+        for state in (HEALTH_BAD_ADDRESS, HEALTH_NO_ADDRESS, HEALTH_NO_PASS):
             unset = [h for h in records if h.state == state]
             if unset:
                 first = min(unset, key=lambda h: h.since)
@@ -785,4 +832,5 @@ __all__ = [
     "WS_RECONNECT_START", "WS_RECONNECT_MAX", "WS_STABLE_SECONDS",
     "WS_PUSH_MIN_INTERVAL", "WS_PUSH_MAX_PER_MINUTE", "CLOSE_REPLACED",
     "HEALTH_REPORT_SECONDS", "HEALTH_NO_ADDRESS", "HEALTH_BAD_ADDRESS",
+    "HEALTH_NO_PASS",
 ]

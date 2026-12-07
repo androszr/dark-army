@@ -241,6 +241,13 @@ enum RelayTransport {
 final class RelayChannel {
     let key: Data
     let base: String
+    /// The relay's pass for this channel (`RelayPass.swift`): 32 bytes, empty
+    /// when none is held. Every mailbox request carries a fresh tag made from
+    /// it; with none, `send` returns `Trouble.noPass` and builds no request.
+    /// Set by the owner when a home check-in delivers it.
+    var pass = Data() {
+        didSet { socket?.pass = pass }
+    }
     private(set) var sendCtr: Int
     private(set) var recvCtr: Int
     /// Told whenever a counter moves, so the owner can persist. Throttling
@@ -266,6 +273,7 @@ final class RelayChannel {
             oldValue?.onState = nil
             oldValue?.wanted = false
             oldValue?.onPeer = nil
+            if let socket, !pass.isEmpty { socket.pass = pass }
             socket?.onText = { [weak self] text in self?.tookSocketFrame(text) }
             socket?.onState = { [weak self] state in self?.socketStateChanged(state) }
             socket?.onPeer = { [weak self] present in self?.socketPeerChanged(present) }
@@ -291,6 +299,10 @@ final class RelayChannel {
         var detail = ""
         /// Empty on success; otherwise the failure in words.
         var failure = ""
+        /// A pass the Mac sent beside `timing` on a home `state` reply
+        /// (64 hex, shape-checked, else empty): the one way an already-paired
+        /// phone collects it. Set by `HomeChannel` alone.
+        var relayPass = ""
         /// The Mac's own legs off the reply envelope's `timing` — `dwell`,
         /// `hold`, `open`, `run` away; `open`, `run` at home. Read
         /// tolerantly: an older Mac sends none and this stays empty.
@@ -335,6 +347,26 @@ final class RelayChannel {
         /// waiting on this sentence; it exists so an abandoned request
         /// returns a *failure* rather than a blank success.
         static let cutShort = "The check-in was cut short."
+        /// The relay asks every request for a pass; these four say why one
+        /// is not there or not taken.
+        static let noPass =
+            "This phone has no relay pass yet — open Dark Army once on home Wi-Fi."
+        static let passRefused =
+            "The relay refused this phone's pass — open Dark Army once on home Wi-Fi to refresh it."
+        static let clockRefused =
+            "The relay refused this phone's clock — check Date & Time in Settings."
+        static let relayUnconfigured =
+            "The relay has no push password set, so away access is off — see Relay address on your Mac."
+
+        /// A 401 or 503 from the mailbox, worded by its body (`unauthorized`,
+        /// `clock`, `unconfigured`); nil for anything else.
+        static func forPassRefusal(code: Int, body: Data) -> String? {
+            let word = String(data: body, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if code == 401 { return word == "clock" ? clockRefused : passRefused }
+            if code == 503, word == "unconfigured" { return relayUnconfigured }
+            return nil
+        }
 
         static func unexpected(_ code: Int) -> String {
             "The relay answered unexpectedly (code \(code))."
@@ -350,9 +382,10 @@ final class RelayChannel {
         }
     }
 
-    init(key: Data, base: String, sendCtr: Int, recvCtr: Int) {
+    init(key: Data, base: String, sendCtr: Int, recvCtr: Int, pass: Data = Data()) {
         self.key = key
         self.base = base
+        self.pass = pass
         self.sendCtr = sendCtr
         self.recvCtr = recvCtr
     }
@@ -429,6 +462,8 @@ final class RelayChannel {
     private func send(kind: String, body: [String: Any], timeout: TimeInterval,
                       retried: Bool, carried: LinkLegs?) async -> Answer {
         if Task.isCancelled { return Answer(failure: Trouble.cutShort) }
+        // No pass, no request: the relay would refuse it before it looked.
+        if pass.isEmpty { return Answer(failure: Trouble.noPass) }
         // The trip's clock starts at the first POST and its legs survive
         // the one `ctr_expected` retry — `carried` is the first attempt's
         // stamps, its post leg included — so a retried request is one
@@ -456,11 +491,15 @@ final class RelayChannel {
         post.setValue("text/plain", forHTTPHeaderField: "Content-Type")
         post.httpBody = Data(wire.utf8)
         post.timeoutInterval = 10
+        post.setValue(RelayPass.header(pass: pass, lane: "box", verb: "POST",
+                                       channel: channel, target: "to-mac"),
+                      forHTTPHeaderField: RelayPass.headerName)
         do {
-            let (_, response) = try await URLSession.shared.data(for: post)
+            let (postBody, response) = try await URLSession.shared.data(for: post)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else {
-                return Answer(failure: RelayChannel.Trouble.forStatus(code))
+                return Answer(failure: RelayChannel.Trouble.forPassRefusal(
+                    code: code, body: postBody) ?? RelayChannel.Trouble.forStatus(code))
             }
             if carried == nil { legs.postSeconds = Date().timeIntervalSince(t0) }
             onSent?()
@@ -478,6 +517,9 @@ final class RelayChannel {
             if Task.isCancelled { return Answer(failure: Trouble.cutShort) }
             var poll = URLRequest(url: pollURL)
             poll.timeoutInterval = 30
+            poll.setValue(RelayPass.header(pass: pass, lane: "box", verb: "GET",
+                                           channel: channel, target: "to-phone"),
+                          forHTTPHeaderField: RelayPass.headerName)
             let answer: (Data, URLResponse)
             do {
                 answer = try await URLSession.shared.data(for: poll)
@@ -485,6 +527,10 @@ final class RelayChannel {
                 return Answer(failure: RelayChannel.Trouble.noConnection)
             }
             let code = (answer.1 as? HTTPURLResponse)?.statusCode ?? 0
+            // A pass refusal does not heal inside a request: say why at once.
+            if let refusal = RelayChannel.Trouble.forPassRefusal(code: code, body: answer.0) {
+                return Answer(failure: refusal)
+            }
             guard code == 200, !answer.0.isEmpty else {
                 // 204 is an empty box, which is the ordinary case while the
                 // Mac is still working; anything else is the mailbox itself

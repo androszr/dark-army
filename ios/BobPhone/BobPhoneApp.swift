@@ -237,6 +237,12 @@ struct BobPhoneApp: App {
                                                 recv: recv)
                 }
                 client.storedHomeCounters = { pairing.storedHomeCounters() }
+                // The relay's pass, delivered on a home check-in: the same
+                // token-guarded, never-publishing discipline as the counters.
+                client.onRelayPass = { token, pass in
+                    pairing.persistRelayPass(token: token, pass: pass)
+                }
+                client.storedRelayPass = { pairing.storedRelayPass() }
             }
             .onChange(of: lock.unlocked) { _, unlocked in
                 decryptFeedback.cancel()
