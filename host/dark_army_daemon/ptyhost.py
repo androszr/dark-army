@@ -614,7 +614,7 @@ class PtyHost:
         """SIGHUP the process group, SIGKILL after `grace`, close the master
         and forget the terminal. True when there was one to close."""
         if self.persist:
-            reply = await self._rpc("close", handle=handle)
+            reply = await self._rpc("close", handle=handle, grace=grace)
             term = self._terms.pop(handle, None)
             if term is not None:
                 self._by_pid.pop(term.pid, None)
