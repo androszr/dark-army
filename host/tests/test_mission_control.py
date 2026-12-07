@@ -1564,3 +1564,20 @@ def test_direct_work_ends_on_the_next_step_choice():
         body = block[block.index(f"**{option}**"):block.index(nxt, block.index(f"**{option}**") + 2)]
         assert "rebuild and\n     restart exactly as in 2" in body or \
             "rebuild\n     and restart exactly as in 2" in body, option
+
+
+def test_a_row_keeps_its_hook_folder_when_the_roster_folder_is_gone(tmp_path):
+    """A checkout moved under a live session: `claude agents` keeps naming
+    the launch folder, which no longer exists, while the hooks name the new
+    one. The row follows the hooks, so the enrolment sweep keeps it (and
+    Mission Control's main tab stays watched). A roster folder that still
+    exists wins as before."""
+    from dark_army_daemon.daemon import _row_cwd
+    new = tmp_path / "moved" / "dark-army"
+    new.mkdir(parents=True)
+    gone = str(tmp_path / "Documents" / "dark-army")
+    assert _row_cwd(gone, str(new)) == str(new)
+    assert _row_cwd(str(new), str(new / "host")) == str(new)
+    assert _row_cwd(gone, "") == gone
+    assert _row_cwd("", str(new)) == str(new)
+    assert _row_cwd("", "") == ""
