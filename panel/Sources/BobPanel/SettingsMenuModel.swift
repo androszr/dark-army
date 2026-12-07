@@ -123,6 +123,16 @@ enum SettingsMenuModel {
         ("4", 4),
     ]
 
+    /// The load ceiling's rungs (`set_board_load_ceiling`), percent of
+    /// this Mac; 0 is off.
+    static let loadCeilingOptions: [(label: String, value: Int)] = [
+        ("30%", 30),
+        ("50%", 50),
+        ("70%", 70),
+        ("90%", 90),
+        ("Off", 0),
+    ]
+
     /// The action the two launcher picks send; its value is one of
     /// `launcherOptions`' strings. The menu bar's `set_board_launcher`
     /// refuses any other.
@@ -285,6 +295,21 @@ enum SettingsMenuModel {
                              value: .string(option.value),
                              selected: s.effectiveBoardLauncher == option.value,
                              tooltip: option.tooltip)
+                    }),
+                submenu(
+                    "Load ceiling",
+                    id: "submenu:load-ceiling",
+                    tooltip: "How much of this Mac Dark Army's agents may use "
+                        + "before it stops starting more. While the assistants "
+                        + "it watches, everything they run and Dark Army itself "
+                        + "use at least this share of the processor or the "
+                        + "memory, a new card waits in the queue and says why; "
+                        + "it starts once the load falls. The first card always "
+                        + "starts, and nothing already running is stopped.",
+                    rows: loadCeilingOptions.map { option in
+                        pick(option.label, action: "set_board_load_ceiling",
+                             value: .int(option.value),
+                             selected: s.boardLoadCeiling == option.value)
                     }),
             ]))
 

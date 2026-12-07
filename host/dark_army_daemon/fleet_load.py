@@ -1,0 +1,185 @@
+"""How much of this Mac Dark Army's own processes are using, and the
+ceiling that holds the queue while they use too much.
+
+**What is measured.** The process tree of every session Dark Army knows a
+pid for (Claude Code, Codex, Grok — each assistant and everything it ran:
+`node`, test runners, builds) plus Dark Army's own process tree (the daemon,
+the menu bar and the panel). CPU is the busy share of the *whole machine*
+(every core) those processes used since the previous reading, from the
+`cpu_times()` delta per process; memory is their summed resident size over
+the Mac's physical memory. Resident size counts shared pages once per
+process, so the memory figure errs high, which is the safe direction for a
+ceiling.
+
+**What the ceiling does.** macOS has no per-group CPU or memory cap to
+apply, and stopping a running assistant mid-turn would lose work, so the
+ceiling is an *admission* gate: while the reading is at or above it, no
+further card starts — a press queues the card with the reason in words and
+the drain waits — **as long as at least one card is already running**. The
+first card always goes, so a ceiling set below what the person's own
+sessions use can never wedge the board. After any queued start, the drain
+also waits for a fresh reading (`SETTLE_SECONDS`), so a burst of starts
+cannot all slip under a reading taken before any of them began.
+
+Read on the snapshot executor, beside `machine_vitals`, at most once per
+`machine_vitals.VITALS_INTERVAL`. Nothing here raises: a failed read is
+`None` and an unknown reading holds nothing. `psutil` is a module global so
+a test can stand in.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Iterable, Mapping, Optional
+
+try:  # psutil is in requirements.txt; a missing wheel only disables the gate.
+    import psutil
+except Exception:  # pragma: no cover - the bundle always freezes it
+    psutil = None
+
+#: The stored default, percent of the machine. 0 means the gate is off.
+DEFAULT_CEILING = 50
+
+#: The settable range, in percent; 0 (off) is the one value below it.
+CEILING_MIN = 10
+CEILING_MAX = 95
+
+#: After the drain starts a queued card, how long it waits before it may
+#: start another one under a ceiling: long enough for the next reading
+#: (`VITALS_INTERVAL`, 15 s) to include the new assistant's load.
+SETTLE_SECONDS = 35.0
+
+
+def clamp_ceiling(value) -> int:
+    """One integer: 0 (off) or a percent in `CEILING_MIN..CEILING_MAX`.
+
+    A non-integer reads as the default; a negative reads as off.
+    """
+    if isinstance(value, bool):
+        return DEFAULT_CEILING
+    try:
+        want = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_CEILING
+    if want <= 0:
+        return 0
+    return max(CEILING_MIN, min(CEILING_MAX, want))
+
+
+def tree_pids(roots: Iterable[int], parent_of: Mapping[int, int]) -> set:
+    """Every pid in `parent_of` that is one of `roots` or descends from one.
+
+    Pure. `parent_of` is `{pid: ppid}` for the whole machine, read once, so
+    the walk is one pass over it rather than one process scan per root.
+    """
+    roots = {int(p) for p in roots if p}
+    children: dict = {}
+    for pid, ppid in parent_of.items():
+        children.setdefault(ppid, []).append(pid)
+    seen: set = set()
+    stack = [p for p in roots if p in parent_of]
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        stack.extend(children.get(pid, ()))
+    return seen
+
+
+class FleetLoad:
+    """The running reading. One instance per daemon; executor-only.
+
+    `read(roots)` returns `{"cpu_pct": int | None, "ram_pct": int | None,
+    "processes": int}`. The first reading's CPU is `None` (there is no
+    previous sample to take a delta from), never a false 0.
+    """
+
+    def __init__(self) -> None:
+        #: pid -> (create_time, cpu seconds) at the previous reading.
+        self._last: dict = {}
+        self._last_wall: Optional[float] = None
+        self.reading: dict = {"cpu_pct": None, "ram_pct": None,
+                              "processes": 0}
+
+    def read(self, roots: Iterable[int]) -> dict:
+        if psutil is None:
+            return self.reading
+        try:
+            parent_of = {p.info["pid"]: p.info["ppid"] or 0
+                         for p in psutil.process_iter(["pid", "ppid"])}
+        except Exception:
+            return self.reading
+        pids = tree_pids(set(roots) | {os.getpid()}, parent_of)
+        now = time.time()
+        sample: dict = {}
+        rss = 0
+        for pid in pids:
+            try:
+                proc = psutil.Process(pid)
+                with proc.oneshot():
+                    times = proc.cpu_times()
+                    created = proc.create_time()
+                    rss += int(proc.memory_info().rss)
+                sample[pid] = (created, float(times.user) + float(times.system))
+            except Exception:
+                continue  # gone, or not ours to read: it simply drops out
+        cpu_pct = None
+        if self._last_wall is not None and now > self._last_wall:
+            busy = 0.0
+            for pid, (created, total) in sample.items():
+                before = self._last.get(pid)
+                if before is not None and before[0] == created:
+                    busy += max(0.0, total - before[1])
+                elif created >= self._last_wall:
+                    busy += total  # born since the last reading: all of it is new
+            cores = max(1, int(psutil.cpu_count() or 1))
+            cpu_pct = int(round(100.0 * busy / ((now - self._last_wall) * cores)))
+            cpu_pct = max(0, min(100, cpu_pct))
+        ram_pct = None
+        try:
+            total_mem = int(psutil.virtual_memory().total)
+            if total_mem > 0:
+                ram_pct = max(0, min(100, int(round(100.0 * rss / total_mem))))
+        except Exception:
+            pass
+        self._last = sample
+        self._last_wall = now
+        self.reading = {"cpu_pct": cpu_pct, "ram_pct": ram_pct,
+                        "processes": len(sample)}
+        return self.reading
+
+
+def over_ceiling(reading: Optional[Mapping], ceiling: int) -> bool:
+    """Whether this reading is at or above the ceiling. Pure.
+
+    Off (0) and an unknown reading never hold.
+    """
+    if not ceiling or not reading:
+        return False
+    for key in ("cpu_pct", "ram_pct"):
+        value = reading.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and value >= ceiling:
+            return True
+    return False
+
+
+def load_reason(reading: Optional[Mapping], ceiling: int,
+                autostart: bool) -> str:
+    """What a card held by the ceiling says, in one sentence."""
+    head = ("Queued — Dark Army will start it" if autostart
+            else "Queued — press Start")
+    parts = []
+    reading = reading or {}
+    cpu = reading.get("cpu_pct")
+    ram = reading.get("ram_pct")
+    if isinstance(cpu, int) and cpu >= ceiling:
+        parts.append(f"{cpu}% of the processor")
+    if isinstance(ram, int) and ram >= ceiling:
+        parts.append(f"{ram}% of the memory")
+    using = " and ".join(parts) or "too much of this Mac"
+    tail = (f"once Dark Army's agents use less than {ceiling}% of this Mac "
+            f"(now {using})")
+    return f"{head} {tail}"
