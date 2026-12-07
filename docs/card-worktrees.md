@@ -220,6 +220,16 @@ skips the add and runs the script again.
 - **Claude Code** (`~/.claude.json`): only when the root's entry has
   `hasTrustDialogAccepted: true` and the worktree's entry lacks it, set it,
   keeping every other key.
+- **Claude Code, enrolled projects**: enrolment is the person's decision that
+  Dark Army may run agents in a project, so every card Start whose tool is
+  `claude` also records `hasTrustDialogAccepted: true` for the folder the
+  terminal opens in (its worktree, or the root without one) when that folder
+  sits in an enrolled project (`trust_marks.trust_enrolled`, called from
+  `_dispatch_card_locked`). Without it a project nobody ever opened Claude in
+  directly stops every card on Claude's trust screen, where no hook fires,
+  and the card gives up after the bind window. The root's own entry is not
+  written for a worktree start, so the setup-script gate below still reads
+  only the person's own answer.
 
 `unmark` at release removes the Codex table carrying the marker and a Claude
 entry whose only key is ours. `_set_codex_title_writer`'s rules apply: a

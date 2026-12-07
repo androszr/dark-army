@@ -201,3 +201,34 @@ def test_unmark_leaves_the_codex_file_alone_when_the_removal_would_not_parse(fak
     assert trust_marks.unmark(WT)["codex"] is False
     assert codex.read_text() == text
     assert moved != text
+
+
+def test_trust_enrolled_records_a_folder_whose_root_nobody_trusted(fake):
+    # The stockHODL case: a project enrolled in Dark Army but never opened in
+    # Claude directly has no root entry, so `mark` copies nothing and the
+    # card stops on Claude's trust screen. Enrolment is the decision.
+    _codex, claude = fake
+    claude.write_text(json.dumps({"numStartups": 1, "projects": {
+        "/elsewhere": {"x": 1}}}, indent=2) + "\n")
+    assert trust_marks.mark(ROOT, WT)["claude"] is False
+    assert trust_marks.trust_enrolled(WT) is True
+    data = json.loads(claude.read_text())
+    assert data["projects"][WT] == {"hasTrustDialogAccepted": True}
+    assert data["projects"]["/elsewhere"] == {"x": 1}
+    assert data["numStartups"] == 1
+    # Idempotent, and `unmark` still takes back exactly its own entry.
+    assert trust_marks.trust_enrolled(WT) is False
+    assert trust_marks.unmark(WT)["claude"] is True
+    assert WT not in json.loads(claude.read_text())["projects"]
+
+
+def test_trust_enrolled_keeps_an_existing_entrys_keys_and_never_creates_the_file(fake):
+    _codex, claude = fake
+    assert trust_marks.trust_enrolled(WT) is False
+    assert not claude.exists()
+    claude.write_text(json.dumps({"projects": {
+        ROOT: {"allowedTools": ["y"]}}}) + "\n")
+    assert trust_marks.trust_enrolled(ROOT) is True
+    assert json.loads(claude.read_text())["projects"][ROOT] == {
+        "allowedTools": ["y"], "hasTrustDialogAccepted": True}
+    assert trust_marks.trust_enrolled("") is False

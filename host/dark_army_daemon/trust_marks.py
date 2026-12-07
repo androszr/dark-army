@@ -284,6 +284,39 @@ def mark(root: str, worktree: str) -> dict:
     return out
 
 
+def trust_enrolled(folder: str) -> bool:
+    """Record Claude Code's trust for `folder`, the place a card's Claude
+    session is about to open, because the person **enrolled** the project it
+    sits in — enrolment is their decision that Dark Army may run agents
+    there (`docs/card-worktrees.md`, *The trust copies*). Without it a
+    project nobody ever opened Claude in directly stops every card on the
+    "trust this folder?" screen, where no hook fires, and the card gives up
+    after `DISPATCH_BIND_WINDOW`. The caller proves the enrolment; this only
+    writes. An entry already trusted is left as it is; other keys are kept.
+    `True` when a write landed. Never raises."""
+    if not folder:
+        return False
+    try:
+        data, text = _claude_load()
+        if data is None:
+            return False
+        if _claude_root_trusted(data, folder):
+            return False
+        projects = data["projects"]
+        key = _keys(folder)[-1]
+        entry = projects.get(key)
+        if entry is not None and not isinstance(entry, dict):
+            return False
+        entry = dict(entry or {})
+        entry[CLAUDE_TRUST_KEY] = True
+        projects[key] = entry
+        return _write_atomic(CLAUDE_CONFIG_PATH, _claude_dump(data, text))
+    except Exception:
+        logger.info("could not record Claude trust for %s", folder,
+                    exc_info=True)
+        return False
+
+
 def unmark(worktree: str) -> dict:
     """Take back what `mark` wrote for `worktree`, and nothing else. Never
     raises."""
