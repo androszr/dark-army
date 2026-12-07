@@ -139,6 +139,10 @@ REFINEMENT_CLOSE_SECONDS = 600.0
 
 logger = logging.getLogger("dark-army")
 
+#: The stable "no accounts" value `_session_account` keys its memo on when
+#: the daemon has no `launch_accounts` attribute at all.
+_NO_ACCOUNTS: tuple = ()
+
 TOOL_ANIMATION_MAP = {
     "Edit": "typing",
     "Write": "typing",
@@ -2448,6 +2452,20 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # same way and read by `_agent_effort_for` beside the model.
         self.agent_efforts: dict = {}
         self.agent_effort_overrides: dict = {}
+        # Which Claude account a launch runs on (`launch_accounts.py`,
+        # `docs/launch-accounts.md`): the switch, the person's registered
+        # accounts (`[{id, label, config_dir, managed, status}]`) and the
+        # "Sessions start on" choice. Fed by the menu-bar app from
+        # `preferences.json` and the folder statuses its worker reads;
+        # **replaced, never mutated** — written on the AppKit thread, read on
+        # the loop and the executor. Off and empty, every launch is Main.
+        self.launch_accounts_enabled: bool = False
+        self.launch_accounts: list = []
+        self.launch_account_choice: str = "auto"
+        # The per-account readings ledger (`account-readings.json`), loaded
+        # on the snapshot executor by `_observe_account_readings` and
+        # replaced whole there; `None` until that first pass.
+        self._account_ledger: Optional[dict] = None
         # Cards the reconcile decided may start now, one per project, drained
         # on the loop by `_flush_queue_dispatches`. Decided on the executor
         # and acted on the loop — `_flush_auto_compacts`' pattern, and for its
@@ -10276,6 +10294,17 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             # is worth reading on the row whether or not any rule fires on it.
             entry["trend"] = self._samples.trend(sid, time.time())
             entry["provider"] = stub.get("provider") or "claude"
+            # Which Claude account the session runs on, as a label: absent
+            # for Main (absent means Main everywhere), the registered label,
+            # or `Other` for a folder nobody registered — so a hand-run
+            # session under another `CLAUDE_CONFIG_DIR` is kept out of Main's
+            # chips, signals and goal gate exactly as the strip keeps it out.
+            # Never a folder path: the phone and the network read this row
+            # (`docs/launch-accounts.md`).
+            if entry["provider"] == "claude":
+                label = self._account_label(self._session_account(sid))
+                if label:
+                    entry["account"] = label
             # Who this session has messaged, in the address vocabulary the
             # sender used. Resolved into a fleet-level mesh below, once every
             # session's own address is known.
@@ -10400,6 +10429,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # A session stopped by its usage limit is carried on once the window
         # has reset (limit_resume.py); the row says when.
         self._decide_limit_resumes(out)
+        # Which account each live Claude row came from, remembered
+        # (`launch_accounts.py`); nothing at all while no account is set up.
+        try:
+            self._observe_account_readings(out)
+        except Exception:
+            logger.warning("could not record account readings", exc_info=True)
 
         # Which of those signals has earned an interrupt. Kept separate from the
         # engine above because the two answer different questions at different
@@ -10879,9 +10914,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                                           limit_resume.LimitResumePolicy())
         policy.enabled = bool(self.limit_resume_enabled)
         now = time.time()
-        metrics = [m for msid, m in list(self._session_metrics.items())
-                   if isinstance(m, dict)
-                   and (self._session_provider(msid) or "claude") == "claude"]
+        # A session's resume waits for its **own** account's reset: another
+        # subscription's payload names another window (`docs/launch-accounts.md`).
+        metrics_by_account: dict = {}
         live: set[str] = set()
         for category, entries in snapshot.items():
             if category in ("finished", "abandoned"):
@@ -10894,6 +10929,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                     continue
                 live.add(sid)
                 card = self._active_notifications.get(sid)
+                own = self._session_account(sid)
+                metrics = metrics_by_account.get(own)
+                if metrics is None:
+                    metrics = self._account_payloads(own, claude_only=True)
+                    metrics_by_account[own] = metrics
                 verdict = policy.consider(sid, card, metrics, now)
                 if verdict == limit_resume.SEND:
                     pid = entry.get("pid")
@@ -10990,7 +11030,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         logger.info("Limit resume of %s did not land; will retry", sid[:12])
         return False, "did not land"
 
-    def live_statusline_metrics(self) -> list[dict]:
+    def live_statusline_metrics(self, account: str = "main") -> list[dict]:
         """Every session's most recent statusline payload, newest data included.
 
         The rate-limit windows are drawn from these, and the menu bar used to
@@ -11001,8 +11041,131 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         reset — until some session happened to begin or end. This is the source
         those payloads come from, it is a dict in memory, and reading it costs
         nothing.
+
+        **One account at a time** (`docs/launch-accounts.md`): only the
+        payloads of sessions running on `account` (an id, `"main"` by
+        default), so the strip's usage ring never mixes a second
+        subscription's figures into Main's.
         """
-        return [m for m in self._session_metrics.values() if isinstance(m, dict)]
+        return self._account_payloads(account)
+
+    # --- Which Claude account each session runs on ---------------------
+
+    def _session_account(self, sid: str) -> str:
+        """The account id a Claude session runs on: `"main"`, a registered
+        account's id, or `"other"` (`launch_accounts.attribute`).
+
+        Read off the folder its transcript sits under — the session state's
+        `transcript_path` first (from the hook), then the statusline
+        payload's own. Never published as a path. Memoised per session and
+        transcript against the account list it was judged by, so the loop
+        that asks at every launch does no `realpath` after the first."""
+        from . import launch_accounts
+        state = (getattr(self, "_session_states", None) or {}).get(sid) or {}
+        path = str(state.get("transcript_path") or "")
+        if not path:
+            metrics = (getattr(self, "_session_metrics", None) or {}).get(sid)
+            if isinstance(metrics, dict):
+                path = str(metrics.get("transcript_path") or "")
+        # The attribute itself, never a fresh `or []`: the memo is keyed on
+        # the list's identity, and a new empty list per call would miss
+        # every time with no accounts registered.
+        accounts = getattr(self, "launch_accounts", None)
+        if accounts is None:
+            accounts = _NO_ACCOUNTS
+        memo = self.__dict__.setdefault("_session_account_memo", {})
+        hit = memo.get(sid)
+        if hit is not None and hit[0] == path and hit[1] is accounts:
+            return hit[2]
+        answer = launch_accounts.attribute(path, accounts)
+        if len(memo) > 512:
+            memo.clear()
+        memo[sid] = (path, accounts, answer)
+        return answer
+
+    def _account_label(self, account_id: str) -> str:
+        """The label a row or a card shows for an account id; `""` for Main."""
+        from . import launch_accounts
+        return launch_accounts.label_for(account_id, self.launch_accounts)
+
+    def _account_payloads(self, account: str = "main", *,
+                          claude_only: bool = False) -> list[dict]:
+        """The live statusline payloads of one Claude account's sessions.
+        `_session_metrics` is fed by Claude Code's statusline hook and
+        nothing else; `claude_only` also drops a session stamped as another
+        provider, `_decide_limit_resumes`' belt."""
+        wanted = account or "main"
+        out = []
+        for sid, metrics in list(self._session_metrics.items()):
+            if not isinstance(metrics, dict):
+                continue
+            if claude_only and (self._session_provider(sid)
+                                or "claude") != "claude":
+                continue
+            if self._session_account(sid) != wanted:
+                continue
+            out.append(metrics)
+        return out
+
+    def launch_account_readings(self, now: Optional[float] = None) -> dict:
+        """`{id: reading + seen_at}` for Main and every registered account:
+        the newest live payload, else the ledger's remembered reading
+        (`launch_accounts.reading`), plus `seen_at` from the ledger or a live
+        session now. In-memory dicts only — read from the menu bar's limits
+        worker and from the loop at every launch, as
+        `live_statusline_metrics` is."""
+        from . import launch_accounts
+        now = time.time() if now is None else now
+        ledger = self._account_ledger or {}
+        out: dict = {}
+        ids = [launch_accounts.MAIN_ID] + [
+            str(a.get("id") or "") for a in self.launch_accounts]
+        for acc_id in ids:
+            payloads = self._account_payloads(acc_id)
+            entry = dict(launch_accounts.reading(acc_id, payloads, ledger, now)
+                         or {})
+            seen = (ledger.get(acc_id) or {}).get("seen_at")
+            if not seen and payloads:
+                seen = now
+            entry["seen_at"] = seen if isinstance(seen, (int, float)) else None
+            out[acc_id] = entry
+        return out
+
+    def _observe_account_readings(self, snapshot: dict) -> None:
+        """Remember each account's latest reading and that it has reported.
+
+        On the snapshot executor beside `_decide_limit_resumes`: `seen_at` is
+        set the first time any live Claude row comes from an account (the
+        credential-free sign its folder is signed in), and the reading is
+        replaced when a whole percent or a reset moved. Written only then.
+        Off and empty, it does nothing at all — not even the load."""
+        from . import launch_accounts
+        from . import limits as limits_mod
+        if not self.launch_accounts:
+            return
+        if self._account_ledger is None:
+            self._account_ledger = launch_accounts.load()
+        ledger = self._account_ledger
+        now = time.time()
+        changed = False
+        seen_ids: set = set()
+        for category, entries in snapshot.items():
+            if category in ("finished", "abandoned") or not isinstance(entries, list):
+                continue
+            for entry in entries:
+                sid = entry.get("session_id") or ""
+                if not sid or (entry.get("provider") or "claude") != "claude":
+                    continue
+                seen_ids.add(self._session_account(sid))
+        for acc_id in seen_ids:
+            if acc_id == launch_accounts.OTHER_ID:
+                continue
+            live = limits_mod.pick_live(self._account_payloads(acc_id))
+            ledger, moved = launch_accounts.observe(ledger, acc_id, live, now)
+            changed = changed or moved
+        if changed:
+            self._account_ledger = ledger
+            launch_accounts.save(ledger)
 
     @staticmethod
     def _build_mesh(snapshot: dict) -> list[dict]:

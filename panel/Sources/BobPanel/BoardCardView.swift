@@ -805,6 +805,13 @@ struct BoardCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(RunHealthLine.spoken(health))
             }
+            // Which Claude account ran it, verbatim; absent on a Main run.
+            if !card.accountLine.isEmpty {
+                Text(card.accountLine)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if card.isAgentAuthored {
                 // Attribution matters here in a way it does not for a card
                 // somebody typed: this one arrived through a socket that

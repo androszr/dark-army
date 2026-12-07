@@ -646,8 +646,11 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   - **Rate-limit windows** are on both surfaces, from one reading:
     `_refresh_limits` (a 30s timer) computes `limits.snapshot()` **off the
     main thread** over the statusline metrics in the agents snapshot — polled,
-    not pushed — and the same reading feeds the strip's usage ring and the
-    panel's footer chips (`docs/menubar-strip-contract.md`).
+    not pushed — and feeds the strip's usage ring; the panel's chips draw the
+    same windows from `/api/usage` (`docs/menubar-strip-contract.md`). The
+    ring is Main's account alone; another Claude account's window is its own
+    reading, chip and budget signal (`docs/launch-accounts.md`), and the first
+    such account gets a second ring (*Two Claude accounts, two rings*).
   - **`notifier.py`** — the last mile of the alert path:
     `UNUserNotificationCenter`. **It lives here, not in the panel**:
     `UNUserNotificationCenter.current()` requires a bundle identity, which

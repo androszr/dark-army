@@ -692,3 +692,71 @@ def test_both_clients_decode_and_draw_the_goal_words(models, view):
     drawn = (ROOT / view).read_text()
     assert "Text(card.goalLine)" in drawn
     assert "Text(card.goalMark)" in drawn
+
+
+# --- the account the next goal card would start on (docs/launch-accounts.md) --
+
+
+def test_goal_window_reads_main_only_while_accounts_are_off(daemon):
+    """Off: Main's rows, and a second account's row never furnishes it."""
+    daemon._agents_snapshot_cache = {"running": [
+        {"session_id": "m", "provider": "claude",
+         "metrics": {"five_hour_pct": 40, "received_at": 1.0}},
+        {"session_id": "w", "provider": "claude", "account": "Work",
+         "metrics": {"five_hour_pct": 99, "received_at": 2.0}}]}
+    assert daemon._goal_window_reading()[0] == 40
+
+
+def _two_accounts(daemon, tmp_path, main_pct, work_pct):
+    import os
+    import time as _time
+    work = tmp_path / "acct-work"
+    work.mkdir()
+    daemon.set_launch_accounts_enabled(True)
+    daemon.set_launch_accounts([{"id": "a1b2c3d4", "label": "Work",
+                                 "config_dir": str(work), "status": "current"}])
+    daemon._account_ledger = {"a1b2c3d4": {"seen_at": _time.time()}}
+    now = _time.time()
+    daemon._session_metrics["m"] = {
+        "five_hour_pct": main_pct, "five_hour_resets_at": now + 3600,
+        "received_at": now,
+        "transcript_path": os.path.expanduser("~/.claude/projects/p/m.jsonl")}
+    daemon._session_metrics["w"] = {
+        "five_hour_pct": work_pct, "five_hour_resets_at": now + 3600,
+        "received_at": now,
+        "transcript_path": str(work.resolve() / "projects" / "p" / "w.jsonl")}
+
+
+def test_the_goal_line_reads_the_account_its_gate_reads(daemon, tmp_path):
+    """Main at 70%, Work at 20%, the goal's share 50: the gate would start
+    on Work, so the card's line reads Work's window, not "paused" on Main's."""
+    _two_accounts(daemon, tmp_path, 70, 20)
+    goal = _goal(plan_path=_charter_file(tmp_path, budget="half"))
+    main_reading = (70.0, None)
+    daemon._decorate_goal(goal, {}, [goal, _kid("b")], main_reading)
+    assert "paused" not in goal["goal_line"]
+    assert "window 20% of 50%" in goal["goal_line"]
+
+
+def test_goal_window_reads_the_account_the_launch_would_choose(daemon, tmp_path):
+    """On, Main full and a ready account with room: the gate reads that
+    account, at the goal's own share — the one the launch then uses."""
+    import os
+    import time as _time
+    work = tmp_path / "acct-work"
+    work.mkdir()
+    daemon.set_launch_accounts_enabled(True)
+    daemon.set_launch_accounts([{"id": "a1b2c3d4", "label": "Work",
+                                 "config_dir": str(work), "status": "current"}])
+    daemon._account_ledger = {"a1b2c3d4": {"seen_at": _time.time()}}
+    now = _time.time()
+    daemon._session_metrics["m"] = {
+        "five_hour_pct": 70, "five_hour_resets_at": now + 3600,
+        "received_at": now,
+        "transcript_path": os.path.expanduser("~/.claude/projects/p/m.jsonl")}
+    daemon._session_metrics["w"] = {
+        "five_hour_pct": 20, "five_hour_resets_at": now + 3600,
+        "received_at": now,
+        "transcript_path": str(work.resolve() / "projects" / "p" / "w.jsonl")}
+    assert daemon._goal_window_reading(share=50)[0] == 20
+    assert daemon._goal_window_reading(share=80)[0] == 70
