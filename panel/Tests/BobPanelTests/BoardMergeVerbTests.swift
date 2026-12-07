@@ -360,6 +360,33 @@ final class BoardMergeVerbTests: XCTestCase {
         XCTAssertTrue(decoded.mergeOffered)
         XCTAssertEqual(decoded.review.verdict, "ship")
         XCTAssertTrue(decoded.review.current)
+        // No `rubric_lines` (an older Mac's daemon): empty, nothing else lost.
+        XCTAssertEqual(decoded.review.rubricLines, [])
+    }
+
+    func testTheReviewRubricLinesDecodeVerbatim() throws {
+        let decoded = try report(#"""
+            {"available":true,"branch":"card/x","ahead":1,
+             "review":{"verdict":"ship","tip":"aaaaaaaa","current":true,
+                       "rubric_lines":["Intent: stamp the review on the merge",
+                                       "Door: two-way — cheap to reverse"]}}
+            """#)
+        XCTAssertEqual(decoded.review.rubricLines,
+                       ["Intent: stamp the review on the merge",
+                        "Door: two-way — cheap to reverse"])
+        XCTAssertTrue(decoded.review.current)
+    }
+
+    func testAMalformedRubricNeverBlanksTheReport() throws {
+        let decoded = try report(#"""
+            {"available":true,"branch":"card/x","ahead":3,
+             "review":{"verdict":"stop","tip":"bbbbbbbb","current":true,
+                       "rubric_lines":"not a list"}}
+            """#)
+        XCTAssertTrue(decoded.available)
+        XCTAssertEqual(decoded.ahead, 3)
+        XCTAssertEqual(decoded.review.verdict, "stop")
+        XCTAssertEqual(decoded.review.rubricLines, [])
     }
 
     func testADiffDecodesAndTheUnreadableOneHasWords() throws {
