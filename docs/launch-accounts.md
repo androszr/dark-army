@@ -116,10 +116,38 @@ byte-identical to before. `_decorate_card_for_snapshot` composes `account_line` 
 account <label>" — which both clients draw verbatim; absent when nothing was
 recorded.
 
-**Stays on Main by decision:** Mission Control (`_spawn_mission_terminal`,
-`open_mission_tab`) and the small `claude -p` helpers (card text, priority,
+**Stays on Main by decision:** Mission Control's main terminal
+(`open_mission`) and the small `claude -p` helpers (card text, priority,
 session titles) and the `claude agents` poller. They are Dark Army's own
 background work and bill Main.
+
+**A new Mission Control tab takes the least used account.** The Comm tab's
+**+** (`open_mission_tab` → `_spawn_mission_terminal(least_used=True)`) runs
+on the ready account that has spent the least of its usage —
+`launch_accounts.least_used`, pure: an account's share is the larger of its
+five-hour and seven-day percents (a passed reset reads 0), compared in whole
+percents. Main, the tab's account before this rule, on a tie, while Main has
+no reading and with the switch off; an account with no reading is never
+chosen. It ignores "Sessions start on": the tab's rule is its own. The
+account rides the same argv lead through `_wrap_on_account`, the folder
+re-checked on the executor.
+
+## Remote Control on the second account
+
+A Claude session Dark Army launches on the **second** Claude account — the
+first registered one, Main being the first — starts with Remote Control on:
+`_wrap_on_account` adds `dispatch.REMOTE_CONTROL_FLAG` (`--remote-control=`)
+straight after the executable when `launch_accounts.remote_control_for`
+says so. The `=` form is load-bearing: the CLI's option is
+`--remote-control [name]`, an optional value, so a bare flag would take a
+following prompt as the session's name; the empty value in one element maps
+to "on" in the CLI's own parser and swallows nothing. An account entry may
+carry `remote_control` (a bool, carried by `normalise` only when stored as
+one) to override the default either way; an absent key is the default, so
+a list written by an older build reads as before, and an older build drops
+the key on read. Main's argv is never touched, and a session the person
+starts by hand on that folder is unaffected — this is a launch flag, not
+the account's `.claude.json` setting.
 
 ## Attribution
 

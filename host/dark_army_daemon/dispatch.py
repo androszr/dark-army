@@ -730,6 +730,29 @@ def account_argv(argv, config_dir: str) -> list:
     return ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={folder}", *out]
 
 
+#: Claude Code's Remote Control switch in its one-element form. The option
+#: is `--remote-control [name]`, an **optional** value: bare, it would take
+#: a following prompt (`/buildidea …` included) as the session's name. The
+#: `=` form carries an empty value in the same element, which the CLI's own
+#: parser maps to "on" (`k || true`, read off claude 2.1.332), so it can
+#: swallow nothing and may sit anywhere before the prompt.
+REMOTE_CONTROL_FLAG = "--remote-control="
+
+
+def remote_control_argv(argv) -> list:
+    """`argv` with `REMOTE_CONTROL_FLAG` straight after the executable, for
+    a Claude launch on an account whose sessions start with Remote Control
+    on (`launch_accounts.remote_control_for`). A constant element: the
+    prompt is still one element and still last. An argv that already asks
+    for Remote Control, or an empty one, comes back unchanged."""
+    out = [str(a) for a in argv]
+    if not out or any(a == "--remote-control" or a.startswith(
+            "--remote-control=") or a == "--rc" or a.startswith("--rc=")
+            for a in out[1:]):
+        return out
+    return [out[0], REMOTE_CONTROL_FLAG, *out[1:]]
+
+
 def mission_argv(executable: str, agents_json: str, allowed_tools,
                  agent_name: str, prompt: str, display_name: str = "",
                  session_id: str = "") -> list:

@@ -7320,13 +7320,17 @@ class BoardVerbsMixin:
             logger.info("opened Mission Control in %s", canonical)
             return True, handle
 
-    async def _spawn_mission_terminal(self) -> tuple:
+    async def _spawn_mission_terminal(self, *, least_used: bool = False) -> tuple:
         """Spawn one Mission Control terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
         `adhoc_guard`, the executable — in one place, so an extra tab
         (`open_mission_tab`) passes every one of them too. Caller holds
-        `_dispatch_lock`."""
+        `_dispatch_lock`.
+
+        `least_used` (an extra tab, the Comm tab's **+**) runs the terminal
+        on the Claude account that has spent less of its usage
+        (`_mission_tab_account`); the main terminal stays on Main."""
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -7368,6 +7372,9 @@ class BoardVerbsMixin:
             mission.allowed_tools(canonical), mission.AGENT_NAME,
             mission.OPENING_PROMPT, display_name=mission.NAME,
             session_id=session_id)
+        if least_used and self.launch_accounts_enabled:
+            account, reason = self._mission_tab_account()
+            argv, _account = await self._wrap_on_account(argv, account, reason)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
             canonical, argv, mission.PTY_NAME,
             stamp=origin.stamp("mission"))
@@ -7418,7 +7425,8 @@ class BoardVerbsMixin:
                     and not t.exited]
             if len(live) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
-            ok, detail, spawned = await self._spawn_mission_terminal()
+            ok, detail, spawned = await self._spawn_mission_terminal(
+                least_used=True)
             if not ok:
                 return False, detail
             handle, canonical, label, _digest, pinned = spawned
@@ -17414,6 +17422,17 @@ class BoardVerbsMixin:
             return argv, ""
         account, reason = self._launch_account_for(
             "claude", ceiling=ceiling, unknown_holds=unknown_holds)
+        return await self._wrap_on_account(argv, account, reason)
+
+    async def _wrap_on_account(self, argv: list, account: dict,
+                               reason: str) -> tuple:
+        """`(argv, label)` for a Claude launch on an account already chosen.
+        The folder is re-checked on the executor (gone: Main, reason `folder
+        missing`); a session on an account whose sessions start with Remote
+        Control on (`launch_accounts.remote_control_for`, the second account
+        by default) gets `dispatch.REMOTE_CONTROL_FLAG`; then the argv lead.
+        Main's argv is untouched, byte for byte."""
+        argv = list(argv)
         folder = str(account.get("config_dir") or "")
         if folder:
             present = await asyncio.get_running_loop().run_in_executor(
@@ -17422,8 +17441,24 @@ class BoardVerbsMixin:
                 account, reason = launch_accounts.main_account(), "folder missing"
                 folder = ""
         label = str(account.get("label") or launch_accounts.MAIN_LABEL)
-        logger.info("launch account: %s (%s)", label, reason)
+        remote = bool(folder) and launch_accounts.remote_control_for(
+            account, self.launch_accounts)
+        if remote:
+            argv = dispatch.remote_control_argv(argv)
+        logger.info("launch account: %s (%s)%s", label, reason,
+                    ", Remote Control on" if remote else "")
         return dispatch.account_argv(argv, folder), label
+
+    def _mission_tab_account(self) -> tuple:
+        """`(account, reason)` for a new Mission Control tab: the account
+        that has spent less of its usage (`launch_accounts.least_used`),
+        Main on a tie, with no reading, or with the switch off. Loop-safe:
+        in-memory state only."""
+        if not self.launch_accounts_enabled:
+            return launch_accounts.main_account(), "off"
+        readings = self.launch_account_readings()
+        return launch_accounts.least_used(
+            self._launch_accounts_ready(readings), readings, enabled=True)
 
     #: How soon a second Sign in press on one account is refused.
     ACCOUNT_LOGIN_COOLDOWN = 10.0
