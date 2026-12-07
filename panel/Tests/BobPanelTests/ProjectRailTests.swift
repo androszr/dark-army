@@ -145,4 +145,25 @@ final class ProjectRailFollowTests: XCTestCase {
         let shown = ProjectRailRules.missionPress(terminalsOpen: true, missionShown: true)
         XCTAssertFalse(shown.terminalsOpen || shown.missionShown)
     }
+
+    /// Mission Control's question counts on its own tile, never on the
+    /// project whose checkout it lives in.
+    func testMissionControlsSessionsCountOnItsTileNotTheProjects() throws {
+        func agent(_ id: String, _ project: String, origin: String = "") throws -> Agent {
+            try JSONDecoder().decode(Agent.self, from: Data(
+                #"{"session_id":"\#(id)","project":"\#(project)","origin_by":"\#(origin)"}"#.utf8))
+        }
+        let rows = [try agent("mc", "dark-army", origin: "mission"),
+                    try agent("quiet-mc", "dark-army"),
+                    try agent("work", "dark-army"),
+                    try agent("other", "jar")]
+        let mission = MissionSection(sessionId: "quiet-mc")
+        let split = ProjectRailRules.split(rows, mission: mission)
+        XCTAssertEqual(split.mission, 2)
+        XCTAssertEqual(split.projects, ["dark-army", "jar"])
+        let tiles = ProjectRailRules.tiles(
+            onBoard: [BoardProject(name: "dark-army", root: "/a/dark-army")],
+            waiting: split.projects, working: [], selected: [])
+        XCTAssertEqual(tiles.first?.needsYou, 1)
+    }
 }

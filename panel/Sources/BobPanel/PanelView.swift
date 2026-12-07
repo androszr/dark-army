@@ -2829,6 +2829,17 @@ struct PanelView: View {
             missions: missionLiveRows,
             onOpenItem: { item in leaveDashboard(); open(item: item); markCameFromDashboard() },
             onOpenAgent: { row in leaveDashboard(); show(row); markCameFromDashboard() },
+            onOpenTerminal: { row in
+                guard row.agent.ownTerminal else {
+                    actions.jump(row.agent, client: client)
+                    return
+                }
+                leaveDashboard()
+                terminalsMission = false
+                if !terminalsOpen { toggleTerminals() }
+                aimTerminals(at: row.agent.sessionId)
+                markCameFromDashboard()
+            },
             onBoard: { leaveDashboard(); showBoard(); markCameFromDashboard() },
             onInbox: { leaveDashboard(); openInbox(); markCameFromDashboard() },
             onTerminals: {
