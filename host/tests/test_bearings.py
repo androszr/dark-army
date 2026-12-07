@@ -32,7 +32,7 @@ FIXTURE_TEXT = (
     "## Needs your call\n"
     "- Cipher wants to run Bash: rm -rf build\n"
     "- Mira asked: Should we ship?\n"
-    "- Closed work was closed by Vex and awaits your review\n"
+    "- Vex finished Closed work — not merged or marked reviewed yet\n"
     "\n"
     "## Recently landed\n"
     "- Closed work was finished\n"

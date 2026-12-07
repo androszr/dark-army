@@ -297,6 +297,12 @@ own UPDATE rather than through `update()`). The third door is `close_session_ter
 (**the press is the person's review**: `reviewed_at` is stamped at once, so
 their own close never wears FINISHED · REVIEW; a flagged manual check stays);
 its guard is `by_person`, stated under **And a way to finish reading** below.
+**A landed merge is the person's review too** (7 Dec 2026): `record_merge`
+writing `merged` stamps an unstamped agent close's `reviewed_at` in the same
+UPDATE, and every open stamps cards merged before the rule
+(`_review_merged_closes`; Reopen clears both, so nothing withdrawn is
+re-stamped). Bearings' *Needs your call* therefore names only closes nobody
+has merged or marked reviewed, in those words.
 **A close on a run that built nothing returns the card to Backlog instead**
 (`_return_unbuilt_card_for_closed_session`, through `reset_card`): its own
 branch is contained, never moved by a commit and its worktree clean; a card

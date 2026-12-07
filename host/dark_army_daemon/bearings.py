@@ -148,7 +148,11 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
                 text = f"{title} needs a manual check"
         elif _awaits_review(card):
             closer = str(card.get("closed_by_name") or "").strip() or "its assistant"
-            text = (f"{title} was closed by {closer} and awaits your review")
+            # A merged close is stamped reviewed by the merge itself
+            # (`BoardStore.record_merge`), so what reaches here is finished
+            # work nobody has merged or marked reviewed yet — say exactly that.
+            text = (f"{closer} finished {title} — not merged or "
+                    "marked reviewed yet")
             kind = "awaiting_review"
         else:
             continue
