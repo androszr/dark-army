@@ -6,7 +6,7 @@ The full suite stays the default: a bare ``pytest`` runs every test, and CI
 and the verifier run nothing else. The fast tier is an explicit opt-in for
 an agent's inner loop between edits::
 
-    cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider -m "not slow"
+    cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow"
 
 **What ``slow`` means**: the test spawns ``git``, ``swiftc``, a shell or an
 interpreter (``SLOW_PROGRAMS``), or builds a Swift program through
