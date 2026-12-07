@@ -248,7 +248,15 @@ take `after.json` after a minute, and `compare`.
    check `mdutil -s /`, add `.worktrees`, `node_modules`, `.build`, `.venv` and
    `~/.dark-army` to System Settings ▸ Spotlight ▸ Search Privacy, or let the
    re-index finish. *The check:* the `Spotlight` family stays under 10% over a
-   60-second `watch`.
+   60-second `watch`. *Without the Settings pane* (measured 7 Dec 2026 on
+   macOS 26): a `.metadata_never_index` file inside a folder is **ignored** —
+   the probe's marked folder was indexed within seconds — but a folder whose
+   name ends `.noindex` is skipped. So the main checkout's `panel/.build` (2.2
+   GB, rewritten by every Swift build) is a link to `panel/.build.noindex`:
+   `mv panel/.build panel/.build.noindex && ln -s .build.noindex panel/.build`
+   with no build running. `host/dist` and `host/build` are left alone:
+   `build.sh` deletes and recreates them on every run, and unregisters
+   `dist/Dark Army.app` from LaunchServices by that exact path.
 5. **Dark Army itself (9-10% CPU, about 240 MB).**
    *Why:* it is the daemon, the menu bar and the panel together; the figure is
    known and measured by `tools/daemon_churn_probe.py --threads` (the reading
