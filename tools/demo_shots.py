@@ -53,21 +53,21 @@ DEMO_USER = "you"
 # the README's alt text verbatim (`shots.json` carries them).
 SHOTS = {
     "menubar-strip.png": (
-        "The menu-bar strip: three agents working, one waiting on you in red, "
-        "five cards to do, and three usage meters.",
-        "The strip alone: working glyph 3 +2, Cipher's face with a red 1, "
-        "to-do 5, Claude / Grok / Codex meters."),
+        "The menu-bar strip: five agents working, one waiting on you in"
+        " red, and the usage ring.",
+        "The strip alone: the working face with 5 (three agents and two "
+        "helpers), Cipher's face with a red 1, the Claude / Grok / Codex ring."),
     "agent-question.png": (
         "An agent waiting on a question, with its three suggested answers as "
         "buttons.",
         "The Agents tab with Cipher selected: his question and three answers."),
     "board.png": (
-        "The board with a card open, showing its plan, and running cards "
-        "showing what each has cost so far.",
-        "The board pane with the widget card's window open over it, plan "
-        "rendered; running cards show cost, time and context."),
+        "The board with a card open on its Plan tab, showing the plan"
+        "'s stages, files and text.",
+        "The board pane with the widget card's window open over it on the "
+        "Plan tab, the plan's stages, files and text drawn."),
     "first-run.png": (
-        "The three-step checklist a new user sees first.",
+        "The two-step checklist a new user sees first.",
         "The rail's first-run checklist with step one ticked."),
 }
 
