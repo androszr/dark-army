@@ -1,11 +1,22 @@
 """Desktop/phone inbox classification parity, plus phone integration pins.
 
-Executes the production Swift reducers under swiftc. Missing Swift is a
-failure on this macOS repository, not a skip.
+Executes the production Swift reducers under swiftc, built through the
+shared ``tests/swift_build`` cache. A build ends one of three ways:
+
+- Missing Swift is a failure on this macOS repository, not a skip.
+- A compile that finishes with an error is a failure showing swiftc's stderr.
+- A compile (or the wait on another worker's build of the same program)
+  that runs out of ``COMPILE_TIMEOUT_S`` is a skip naming the seconds waited
+  and the machine's load: a Mac that busy cannot judge this file, which is
+  not a failure in it. A built binary that overruns ``RUN_TIMEOUT_S`` still
+  fails — that is far likelier a hung reducer than load.
 """
 from __future__ import annotations
 
+import ast
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -30,6 +41,22 @@ NEEDS = PHONE / "NeedsYouView.swift"
 APP = PHONE / "BobPhoneApp.swift"
 ACTIONS = PHONE / "Actions.swift"
 API = ROOT / "host" / "dark_army_daemon" / "api_server.py"
+
+# Waits, measured 6 Dec 2026 on an 8-core Mac: both compiles together take
+# ~5 s idle; at load ~200-340 the phone compile alone passed the old 90 s
+# (17-19 ids red, a rerun on the same tree green). Each `swift_build.build`
+# call may spend `COMPILE_TIMEOUT_S` waiting on the per-key lock and again on
+# the compile, and the first test's setup holds both builds, so the file's
+# ceiling covers four of those, the one `swiftc --version` probe
+# (`swift_build.toolchain_identity`, `TOOLCHAIN_PROBE_S`), the most binary
+# runs any one test makes, and a minute's margin — the suite's own 300 s
+# (`host/pytest.ini`, thread method) would kill the xdist worker before the
+# build could skip. `test_the_file_ceiling_covers_its_longest_test` holds it.
+COMPILE_TIMEOUT_S = 300
+RUN_TIMEOUT_S = 60
+TOOLCHAIN_PROBE_S = 60
+MODULE_TIMEOUT_S = 1620
+pytestmark = pytest.mark.timeout(MODULE_TIMEOUT_S)
 
 # Every subject the two reducers used to list, plus the three they no
 # longer do — a ready plan, a closed card awaiting review and a burst alert —
@@ -166,7 +193,7 @@ def _run(binary: Path, payload: dict) -> list[tuple[str, int, int]]:
         input=json.dumps(payload),
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=RUN_TIMEOUT_S,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
@@ -184,7 +211,7 @@ def _count(binary: Path, payload: dict) -> int:
         input=json.dumps(payload),
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=RUN_TIMEOUT_S,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
@@ -511,20 +538,28 @@ def _phone_snapshot(payload: dict) -> dict:
     return out
 
 
-@pytest.fixture(scope="module")
-def binaries(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("phone-inbox")
+def _build_binaries(folder: Path) -> tuple[Path, Path]:
+    """Both reducers, through the shared cache: a missing swiftc or a red
+    compile fails, a build out of `COMPILE_TIMEOUT_S` skips naming the load."""
     desktop_bin = swift_build.build(
         [PANEL_INBOX, PANEL_REVIEW_RULES], name="desktop-inbox",
-        harness=DESKTOP_HARNESS, harness_name="desktop_main.swift", timeout=60,
-        missing="fail", into=folder)
+        harness=DESKTOP_HARNESS, harness_name="desktop_main.swift",
+        timeout=COMPILE_TIMEOUT_S, missing="fail", on_timeout="skip",
+        into=folder)
     phone_bin = swift_build.build(
         [PHONE_MODELS, PHONE / "DeployGroup.swift", PHONE_AREA_WIRE, PHONE_COLLAB,
          PHONE_RUN_FIGURES, PHONE_WORK_REPORT, PHONE_INBOX, PHONE_REVIEW_RULES],
         name="phone-inbox", harness=PHONE_HARNESS,
-        harness_name="phone_main.swift", timeout=90, missing="fail",
-        into=folder)
+        harness_name="phone_main.swift", timeout=COMPILE_TIMEOUT_S,
+        missing="fail", on_timeout="skip", into=folder)
     return desktop_bin, phone_bin
+
+
+@pytest.fixture(scope="module")
+def binaries(tmp_path_factory):
+    # Module scope: a skip raised here is cached, so every dependant reports
+    # the same skip after one wait, not one wait each.
+    return _build_binaries(tmp_path_factory.mktemp("phone-inbox"))
 
 
 @pytest.mark.parametrize("name,payload", [
@@ -798,3 +833,126 @@ def test_the_buzz_gates_dismissed_reading_is_the_phones_list(binaries, name):
     assert shown == expected
     if name == "dismissed-mix":
         assert shown == {"q2", "p1", "b1"}
+
+
+# -- The build's three outcomes, proved without a compiler ------------------
+#
+# None of these takes `binaries`, so they run when it skips. `subprocess.run`
+# is stubbed, so nothing is spawned; `slow_tier.note` (the shared builder's
+# "this test compiled Swift" charge) is silenced because no Swift is
+# compiled here, and the real compiles stay charged to `binaries`.
+
+
+def _recorded_builds(monkeypatch, folder: Path) -> list[tuple[tuple, dict]]:
+    """The arguments `_build_binaries` hands `swift_build.build`, recorded
+    with the builder stubbed out; the real builder is restored after."""
+    real = swift_build.build
+    calls: list[tuple[tuple, dict]] = []
+
+    def record(*args, **kwargs):
+        calls.append((args, kwargs))
+        return folder / kwargs["name"]
+
+    monkeypatch.setattr(swift_build, "build", record)
+    _build_binaries(folder)
+    monkeypatch.setattr(swift_build, "build", real)
+    return calls
+
+
+def _hermetic_builder(monkeypatch, run) -> None:
+    monkeypatch.setattr(swift_build.slow_tier, "note", lambda reason: None)
+    monkeypatch.setattr(swift_build, "toolchain_identity", lambda: "stub-swiftc 0")
+    monkeypatch.setattr(swift_build.subprocess, "run", run)
+
+
+def _phone_build(monkeypatch, tmp_path) -> tuple[tuple, dict]:
+    calls = _recorded_builds(monkeypatch, tmp_path / "into")
+    (args, kwargs), = [c for c in calls if c[1]["name"] == "phone-inbox"]
+    return args, {**kwargs, "cache": tmp_path / "cache", "into": tmp_path / "into"}
+
+
+def test_both_builds_wait_long_and_skip_only_on_time(monkeypatch, tmp_path):
+    calls = _recorded_builds(monkeypatch, tmp_path)
+    assert [kw["name"] for _, kw in calls] == ["desktop-inbox", "phone-inbox"]
+    for _, kwargs in calls:
+        assert kwargs["timeout"] == COMPILE_TIMEOUT_S
+        assert kwargs["on_timeout"] == "skip"
+        assert kwargs["missing"] == "fail"
+
+
+def test_a_compile_out_of_time_is_a_skip_naming_the_load(monkeypatch, tmp_path):
+    waited: list[float] = []
+
+    def out_of_time(argv, **kwargs):
+        waited.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    _hermetic_builder(monkeypatch, out_of_time)
+    monkeypatch.setattr(os, "getloadavg", lambda: (340.0, 300.0, 200.0))
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    args, kwargs = _phone_build(monkeypatch, tmp_path)
+    with pytest.raises(pytest.skip.Exception) as caught:
+        swift_build.build(*args, **kwargs)
+    assert waited == [COMPILE_TIMEOUT_S]
+    message = str(caught.value)
+    assert f"{COMPILE_TIMEOUT_S} s" in message
+    assert "load 340.0 on 8 cores" in message
+    assert "phone-inbox" in message
+
+
+def test_a_compile_that_errors_still_fails_with_its_stderr(monkeypatch, tmp_path):
+    stderr = "error: cannot find 'Nope' in scope"
+    _hermetic_builder(
+        monkeypatch,
+        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 1, "", stderr))
+    args, kwargs = _phone_build(monkeypatch, tmp_path)
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as caught:
+        swift_build.build(*args, **kwargs)
+    assert isinstance(caught.value, pytest.fail.Exception), caught.value
+    assert stderr in str(caught.value)
+
+
+def test_missing_swiftc_still_fails(monkeypatch, tmp_path):
+    def never(argv, **kwargs):
+        raise AssertionError("nothing may run without a compiler")
+
+    _hermetic_builder(monkeypatch, never)
+    monkeypatch.setattr(swift_build, "toolchain_identity", lambda: None)
+    args, kwargs = _phone_build(monkeypatch, tmp_path)
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as caught:
+        swift_build.build(*args, **kwargs)
+    assert isinstance(caught.value, pytest.fail.Exception), caught.value
+    assert "swiftc is required" in str(caught.value)
+
+
+def test_the_file_ceiling_covers_its_longest_test():
+    """The first test's setup holds both builds, each a lock wait plus a
+    compile, plus the toolchain probe; the longest test adds its binary runs.
+    All of it must fit under this file's ceiling, and the ceiling may only
+    widen the suite's, never narrow it. Call sites are counted statically:
+    a `_run`/`_count` added inside an iterating loop must be added by hand."""
+    tree = ast.parse(Path(__file__).read_text())
+    runs = max(
+        sum(1 for node in ast.walk(fn)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in {"_run", "_count"})
+        for fn in tree.body
+        if isinstance(fn, ast.FunctionDef) and fn.name.startswith("test_"))
+    assert runs >= 1
+    worst = 4 * COMPILE_TIMEOUT_S + TOOLCHAIN_PROBE_S + runs * RUN_TIMEOUT_S
+    assert worst < MODULE_TIMEOUT_S, (worst, MODULE_TIMEOUT_S)
+
+    probe = ast.parse(Path(swift_build.__file__).read_text())
+    identity, = [fn for fn in probe.body if isinstance(fn, ast.FunctionDef)
+                 and fn.name == "toolchain_identity"]
+    probe_waits = [kw.value.value for node in ast.walk(identity)
+                   if isinstance(node, ast.Call)
+                   for kw in node.keywords if kw.arg == "timeout"]
+    assert probe_waits == [TOOLCHAIN_PROBE_S]
+
+    assert pytestmark.name == "timeout"
+    assert pytestmark.args == (MODULE_TIMEOUT_S,)
+    ini = (ROOT / "host" / "pytest.ini").read_text()
+    suite = re.search(r"^timeout = (\d+)$", ini, re.MULTILINE)
+    assert suite is not None
+    assert MODULE_TIMEOUT_S > int(suite.group(1))
