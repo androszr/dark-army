@@ -106,7 +106,9 @@ def test_one_window_writes_a_private_line(tmp_path):
     assert ledger.stat().st_mode & 0o777 == 0o600
     record = json.loads(ledger.read_text().splitlines()[0])
     host = record["host"]
-    assert host["samples"] > 5
+    # Sampled more than once; the count itself is load-dependent (a busy CI
+    # runner starves the sampler against the GIL-holding worker: 4 of 30 seen).
+    assert host["samples"] >= 2
     assert any(t == "busy-worker" for t, _ in host["threads"])
     assert any(s["thread"] == "busy-worker" for s in host["hot_stacks"])
     assert host["spawns"].get("true", 0) >= 1
