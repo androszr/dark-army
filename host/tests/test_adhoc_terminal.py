@@ -453,6 +453,7 @@ async def test_a_refusal_answers_409_in_the_daemons_own_words():
 # --- the self-bind, with no card -------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_pty_with_no_card_is_found_again_by_its_session(daemon,
                                                                tmp_path):

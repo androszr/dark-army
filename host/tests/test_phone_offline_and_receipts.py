@@ -449,6 +449,7 @@ def test_done_scope_changed_is_the_clear_done_effect():
 # --- the phone target actually parses (2026-09-06 delta audit) ----------------
 
 
+@pytest.mark.slow
 def test_every_phone_source_parses():
     """**The floor, and the only compile-adjacent phone check that always
     runs.**
@@ -493,17 +494,24 @@ def test_every_phone_source_parses():
         + sorted((IOS / "Shared").glob("*.swift"))
     assert sources, "the phone's sources moved"
 
+    from tests import swift_build
+
     def parse(paths):
         try:
-            return subprocess.run(["xcrun", "swiftc", "-parse", *map(str, paths)],
-                                  capture_output=True, timeout=300)
+            return swift_build.parse(paths, timeout=300)
         except subprocess.SubprocessError:
             pytest.skip("the toolchain would not run")
 
     # One invocation for every source — `-parse` is per file anyway, and one
     # driver launch is a few seconds where a launch per file was 35 s. Only a
-    # red run pays for the per-file pass, to name the file that broke.
-    if parse(sources).returncode == 0:
+    # red run pays for the per-file pass, to name the file that broke. A
+    # green pass over these exact bytes is remembered (`swift_build.parse_ok`);
+    # a red one never is.
+    try:
+        together = swift_build.parse_ok(sources)
+    except subprocess.SubprocessError:
+        pytest.skip("the toolchain would not run")
+    if together is None or together.returncode == 0:
         return
     broken = []
     for path in sources:

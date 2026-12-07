@@ -1,12 +1,12 @@
 """Phone sheet policy executes under swiftc; source pins guard its UI wiring."""
 from collections import Counter
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
 
 from tests.test_detail_tabs import _block, _code
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -17,9 +17,6 @@ CONVERTED = ("NeedsYouView", "FleetView", "RecentlyView", "BoardView",
 
 @pytest.fixture(scope="module")
 def rules_binary(tmp_path_factory):
-    swift = shutil.which("swiftc")
-    if swift is None:
-        pytest.skip("Swift toolchain unavailable")
     folder = tmp_path_factory.mktemp("phone-sheets")
     main = folder / "main.swift"
     main.write_text('''
@@ -40,10 +37,9 @@ precondition(PhoneSheetKind.onKeyboard(.large) == .large)
 precondition(PhoneSheetKind.presentsTerminalFullScreen(kind) == (kind == .agent))
 precondition(PhoneSheetKind.allCases.count == 6)
 ''')
-    binary = folder / "rules"
-    subprocess.run([swift, str(PHONE / "PhoneSheet.swift"), str(main), "-o", str(binary)],
-                   check=True, capture_output=True, text=True)
-    return binary
+    return swift_build.build([PHONE / "PhoneSheet.swift"], name="rules",
+                             harness=main.read_text(), missing="skip",
+                             into=folder)
 
 
 @pytest.mark.parametrize("kind", ["agent", "card", "catchUp", "decision", "workFile", "notification"])

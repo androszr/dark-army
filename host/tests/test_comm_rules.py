@@ -11,13 +11,13 @@ no spinner, every glyph a labelled button.
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from tests.xcode_project import member_problems
+from tests import swift_build
 
 REPO = Path(__file__).resolve().parents[2]
 PANEL_FILE = REPO / "panel" / "Sources" / "BobPanel" / "CommRules.swift"
@@ -122,16 +122,13 @@ FileHandle.standardOutput.write(data)
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     tmp = tmp_path_factory.mktemp("comm-probe")
     path = tmp / "CommProbe.swift"
     path.write_text(PANEL_FILE.read_text() + "\n" + HARNESS)
     executable = tmp / "CommProbe"
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
 
     def run(payload: dict) -> dict:
         ran = subprocess.run([str(executable)], input=json.dumps(payload),

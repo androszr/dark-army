@@ -23,10 +23,11 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -66,18 +67,10 @@ def _read(path: pathlib.Path) -> str:
 
 @pytest.fixture(scope="module")
 def budget_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("phone-widget-budget")
-    main = folder / "main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "phone-widget-budget"
-    built = subprocess.run(
-        [swiftc, str(BUDGET), str(main), "-o", str(binary)],
-        capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build([BUDGET], name="phone-widget-budget",
+                             harness=HARNESS, timeout=180,
+                             missing="fail", into=folder)
 
 
 def _run(binary: pathlib.Path, cases: list[dict]) -> tuple[tuple[int, int], list[tuple[bool, int, bool]]]:

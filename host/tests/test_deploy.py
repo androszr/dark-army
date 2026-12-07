@@ -112,6 +112,7 @@ def test_a_merge_subject_names_its_card():
     assert deploys.card_short_id("Merge branch 'main'") == ""
 
 
+@pytest.mark.slow
 def test_a_merge_commit_with_a_rubric_body_still_names_its_card(tmp_path):
     """Dark Army's merge commits carry the review as a body and trailers;
     the unpushed log reads subjects only, so the card is still named."""

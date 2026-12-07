@@ -18,6 +18,10 @@ import XCTest
 /// redraws in a 6,000pt scroll, against 44 tiles actually brought into view.
 @MainActor
 final class BoardScrollRedrawTests: XCTestCase {
+    override func setUp() async throws {
+        try PanelTestTier.skipIfFast()
+    }
+
 
     // MARK: - The rule
 

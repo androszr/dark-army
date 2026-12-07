@@ -4,6 +4,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from dark_army_daemon import card_prepare, card_preparer_brief
 
 REPO = Path(__file__).resolve().parents[2]
@@ -50,6 +52,7 @@ def test_grok_twin_exists_and_names_the_markdown():
     assert ".claude/agents/bc-card-preparer.md" in text
 
 
+@pytest.mark.slow
 def test_the_grok_twin_is_not_git_ignored():
     result = subprocess.run(
         ["git", "check-ignore", "-q", ".grok/agents/bc-card-preparer.md"],

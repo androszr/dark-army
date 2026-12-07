@@ -34,6 +34,7 @@ from dark_army_daemon.conversation import (
     result_summary,
     tool_brief,
 )
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "conversation"
@@ -935,10 +936,8 @@ def test_phone_404_latches_only_on_an_older_mac():
     assert UNKNOWN_SESSION_REFUSAL in branch
 
 
+@pytest.mark.slow
 def test_agent_screen_rules_run_under_swiftc(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     detail_src = DETAIL.read_text()
     start = detail_src.index("enum DetailTab: String, CaseIterable {")
     depth = 0
@@ -975,10 +974,9 @@ FileHandle.standardOutput.write(data)
     path.write_text("import Foundation\n" + detail_enum + "\n"
                     + AGENT_SCREEN.read_text() + "\n" + harness)
     executable = tmp_path / "AgentScreenProbe"
-    built = subprocess.run(
-        [swiftc, str(path), "-o", str(executable)],
-        capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run(
         [str(executable)],
         input=json.dumps({"hosted": False, "screen": "Terminal",
@@ -1122,10 +1120,8 @@ def test_the_helper_marker_rides_pipeline_writable():
             "c.value(.subagentConversationSupported, false)") in models
 
 
+@pytest.mark.slow
 def test_comm_helper_rules_run_under_swiftc(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     src = CONV_MODELS.read_text()
     start = src.index("enum ConversationSubject {")
     harness = r'''
@@ -1154,9 +1150,9 @@ FileHandle.standardOutput.write(data)
     path = tmp_path / "CommHelperProbe.swift"
     path.write_text("import Foundation\n" + src[start:] + "\n" + harness)
     exe = tmp_path / "CommHelperProbe"
-    built = subprocess.run([swiftc, str(path), "-o", str(exe)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=exe.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=exe.parent)
     ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     out = json.loads(ran.stdout)

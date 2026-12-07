@@ -319,6 +319,7 @@ def test_self_root_is_the_normalised_checkout_and_is_memoised(self_memo, tmp_pat
     assert calls == [1]
 
 
+@pytest.mark.slow
 def test_self_root_from_a_side_folder_is_the_main_checkout(self_memo, tmp_path):
     """Run or installed from a card's side folder, Dark Army's own checkout is
     still the main one — the side folder goes when its card is Done."""
@@ -329,6 +330,7 @@ def test_self_root_from_a_side_folder_is_the_main_checkout(self_memo, tmp_path):
     assert enrollment.self_root() == os.path.realpath(str(main))
 
 
+@pytest.mark.slow
 def test_enroll_self_from_a_side_folder_enrols_the_main_checkout(monkeypatch, tmp_path):
     """The launch that split every session in a side folder off under its own
     `card-…` tab: an app built there enrolled the side folder as a project."""

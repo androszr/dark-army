@@ -12,13 +12,13 @@ refresh notice and **Catch up across projects**.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from dark_army_daemon import power_source
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -73,17 +73,13 @@ FileHandle.standardOutput.write(data)
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     tmp = tmp_path_factory.mktemp("mac-power-probe")
-    path = tmp / "MacPowerProbe.swift"
     rule = _block(_read(FLEET), "enum MacPower {")
-    path.write_text("import Foundation\n\n" + rule + "\n" + HARNESS)
-    executable = tmp / "MacPowerProbe"
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    executable = swift_build.build(
+        [], name="MacPowerProbe",
+        harness="import Foundation\n\n" + rule + "\n" + HARNESS,
+        harness_name="MacPowerProbe.swift", timeout=180, missing="skip",
+        into=tmp)
 
     def run(cases: list[tuple]) -> list:
         payload = [dict(zip(("available", "present", "percent", "source",

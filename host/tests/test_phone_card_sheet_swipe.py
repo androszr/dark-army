@@ -7,10 +7,11 @@ cannot disagree. It is compiled here beside `AgentSheetSwipe.swift` (whose
 runs the same table (`CardSheetSwipeTests.swift`).
 """
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 def _block(text, start, length=900):
     assert start in text
@@ -90,15 +91,10 @@ CASES = [
 
 @pytest.fixture(scope="module")
 def rules_binary(tmp_path_factory):
-    swift = shutil.which("swiftc")
-    if swift is None:
-        pytest.skip("Swift toolchain unavailable")
     folder = tmp_path_factory.mktemp("card-sheet-swipe")
-    (folder / "main.swift").write_text(MAIN)
-    binary = folder / "rules"
-    subprocess.run([swift, str(RULES), str(AGENT_RULES), str(folder / "main.swift"), "-o", str(binary)],
-                   check=True, capture_output=True, text=True)
-    return binary
+    return swift_build.build([RULES, AGENT_RULES], name="rules",
+                             harness=MAIN, timeout=240,
+                             missing="skip", into=folder)
 
 
 @pytest.mark.parametrize("case", CASES)

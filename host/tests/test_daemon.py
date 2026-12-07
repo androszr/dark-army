@@ -1762,6 +1762,7 @@ async def test_one_parallel_place_queues_the_second_card(tmp_path, monkeypatch):
         store.close()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_two_parallel_places_start_the_second_and_queue_the_third(
         tmp_path, monkeypatch):
@@ -2024,6 +2025,7 @@ def _parallel_two_projects(tmp_path, daemon, monkeypatch, opened):
     return one, two
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_projects_own_parallel_dial_wins_at_the_gate(tmp_path, monkeypatch):
     """The whole point: a project set to 2 starts a second card while its
@@ -2627,6 +2629,7 @@ def _argv_recording_project(tmp_path, daemon, monkeypatch, seen):
     return root
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_dispatching_a_card_with_a_model_puts_the_flag_on_the_argv(
         tmp_path, monkeypatch):
@@ -2647,6 +2650,7 @@ async def test_dispatching_a_card_with_a_model_puts_the_flag_on_the_argv(
         store.close()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_default_card_dispatches_with_no_model_flag(
         tmp_path, monkeypatch):

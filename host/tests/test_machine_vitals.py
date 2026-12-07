@@ -22,6 +22,7 @@ import pytest
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import machine_vitals as mv
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE_FLEET = ROOT / "ios" / "BobPhone" / "FleetView.swift"
@@ -277,14 +278,15 @@ for c in cases {
 '''
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(shutil.which("swiftc") is None, reason="needs swiftc")
 def test_phone_line_words(tmp_path):
     rule = _block(PHONE_FLEET.read_text(), "enum MacVitals {")
     src = tmp_path / "main.swift"
     src.write_text(rule + "\n" + HARNESS)
     exe = tmp_path / "rule"
-    subprocess.run(["swiftc", "-O", str(src), "-o", str(exe)], check=True,
-                   capture_output=True, timeout=300)
+    swift_build.build([], name=exe.name, harness=src.read_text(),
+                      flags=("-O",), timeout=300, missing="skip", into=exe.parent)
     cases = [
         {"available": False, "cpu": 10, "ram": 10, "ping": 5, "online": True},
         {"available": True, "cpu": 35, "ram": 64, "ping": 15, "online": True},

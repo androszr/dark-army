@@ -7,13 +7,13 @@ so it is pinned here as the set of source files that name `CastQuotes` —
 the seam that proves it without a screen.
 """
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from dark_army_daemon import identity
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL_CAST = ROOT / "panel" / "Sources" / "BobPanel" / "Cast.swift"
@@ -93,11 +93,9 @@ CASES = [
 ]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("path", [PANEL_CAST, PHONE_CAST], ids=["panel", "phone"])
 def test_line_for_nickname_under_swiftc(tmp_path, path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     source = path.read_text(encoding="utf-8")
     names = re.search(r"    static let names = \[.*?\]", source, re.S)
     art = re.search(r"    static let artOnly = \[.*?\]", source, re.S)
@@ -112,9 +110,9 @@ def test_line_for_nickname_under_swiftc(tmp_path, path):
     probe = tmp_path / "QuoteProbe.swift"
     executable = tmp_path / "QuoteProbe"
     probe.write_text(harness, encoding="utf-8")
-    built = subprocess.run([swiftc, str(probe), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=120)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=probe.read_text(encoding="utf-8"),
+                      harness_name=probe.name, timeout=120, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable), *[n for n, _ in CASES]],
                          capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
