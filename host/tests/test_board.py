@@ -2478,6 +2478,62 @@ def test_done_awaiting_review_returns_only_pending_closes(store):
     assert open_card["id"] not in [c["id"] for c in got]
 
 
+def _closed(store, title, sid):
+    card = _card(store, title=title, column_name="in_progress")
+    store.bind_session(card["id"], sid)
+    store.declare_done(card["id"], sid, "done")
+    return card
+
+
+def test_a_landed_merge_marks_the_close_reviewed(store):
+    """MERGE is a person's press on a card they looked at: a landed merge
+    stamps `reviewed_at`, so the close leaves "awaits review" everywhere. A
+    stopped merge does not, and an already-stamped review keeps its time."""
+    merged = _closed(store, "merged", "s-m")
+    blocked = _closed(store, "blocked", "s-b")
+    seen = _closed(store, "seen", "s-s")
+    store.mark_reviewed(seen["id"])
+    first = store.get(seen["id"])["reviewed_at"]
+
+    got, _ = store.record_merge(merged["id"], "merged", "Merged into main")
+    assert got["reviewed_at"] is not None
+    got, _ = store.record_merge(blocked["id"], "conflict", "stopped")
+    assert got["reviewed_at"] is None
+    got, _ = store.record_merge(seen["id"], "merged", "Merged into main")
+    assert got["reviewed_at"] == first
+    assert [c["title"] for c in store.done_awaiting_review()] == ["blocked"]
+
+
+def test_a_hand_dragged_merge_is_not_stamped(store):
+    """No agent close, no review to acknowledge: the stamp stays NULL."""
+    dragged = _card(store, title="dragged", column_name="done")
+    got, _ = store.record_merge(dragged["id"], "merged", "Merged into main")
+    assert got["reviewed_at"] is None
+
+
+def test_open_marks_cards_merged_before_the_rule_reviewed(tmp_path):
+    """Cards merged by an older build (merge_state set, reviewed_at NULL) are
+    stamped once at the next open; an unmerged close is left waiting."""
+    path = tmp_path / "board.db"
+    s = BoardStore(path)
+    s.connect()
+    old = _closed(s, "old merge", "s-o")
+    waiting = _closed(s, "waiting", "s-w")
+    s._conn.execute("UPDATE cards SET merge_state = 'merged' WHERE id = ?",
+                    (old["id"],))
+    s._conn.commit()
+    s.close()
+
+    s = BoardStore(path)
+    s.connect()
+    try:
+        assert s.get(old["id"])["reviewed_at"] is not None
+        assert s.get(waiting["id"])["reviewed_at"] is None
+        assert [c["title"] for c in s.done_awaiting_review()] == ["waiting"]
+    finally:
+        s.close()
+
+
 # --- the per-card thread (schema 12) -----------------------------------------
 
 

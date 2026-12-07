@@ -1469,6 +1469,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             self._conn.executescript(_SCHEMA[_idx:])
         self._migrate()
         self._repair_worktree_roots()
+        self._review_merged_closes()
         self._sweep_orphan_messages()
         self._sweep_orphan_runs()
         self._connect_outcomes()
@@ -1595,6 +1596,23 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if fixed:
             logger.info("board.db: pointed %d card(s) filed from a card "
                         "folder back at the checkout", fixed)
+
+    def _review_merged_closes(self) -> None:
+        """Stamp `reviewed_at` on every merged, agent-closed Done card still
+        unstamped. `record_merge` now does this at the merge itself; this is
+        the same rule for cards merged before it did, and for a merge an
+        older build recorded after a downgrade. On every open, idempotent:
+        Reopen clears `merge_state` and `reviewed_at` together, so the rule
+        never re-stamps a close a person withdrew. `revision` does not move."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET reviewed_at = COALESCE(done_at, updated_at)"
+                " WHERE column_name = 'done' AND closed_by != ''"
+                " AND reviewed_at IS NULL AND merge_state = 'merged'")
+            self._conn.commit()
+        if cur.rowcount:
+            logger.info("board.db: marked %d merged card(s) reviewed",
+                        cur.rowcount)
 
     def _sweep_orphan_messages(self) -> None:
         """Drop `card_messages` whose card is gone.
@@ -3156,16 +3174,24 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         is one of `merges.STATES`; `''` empties both columns (the press
         starting over). No `revision` step: it is Dark Army's record, not a
         person's edit.
+
+        A landed merge (`merged`) also stamps `reviewed_at` on an agent's
+        close that is not yet stamped: MERGE is a person's press on a card
+        they have looked at, so the close no longer waits for a separate
+        Reviewed press, on any surface. Same UPDATE, so the two never part.
         """
         state = str(state or "")
         if state not in merges.STATES:
             return None, "that is not a merge state"
         note = "" if not state else str(note or "")[:self.MAX_MERGE_NOTE_CHARS]
+        now = time.time()
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET merge_state = ?, merge_note = ?,"
+                " reviewed_at = CASE WHEN ? = 'merged' AND closed_by != ''"
+                "  AND reviewed_at IS NULL THEN ? ELSE reviewed_at END,"
                 " updated_at = ? WHERE id = ? AND column_name = 'done'",
-                (state, note, time.time(), str(card_id)))
+                (state, note, state, now, now, str(card_id)))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:
