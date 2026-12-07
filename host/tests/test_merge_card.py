@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import time
 
@@ -23,6 +24,7 @@ from dark_army_daemon import (daemon_board, dispatch, enrollment, merges,
                               trust_marks, work_record, worktrees)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
+from tests import slow_tier
 
 STEPS = "1. Open the menu bar.\nWhy not automated: a real screen."
 
@@ -47,17 +49,31 @@ def _git(root, *args, check=True) -> str:
     return done.stdout.decode()
 
 
-@pytest.fixture
-def repo(tmp_path, monkeypatch):
-    root = tmp_path / "proj"
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory):
+    """The project every `repo` starts from, built once per module and
+    copied per test. `core.trustctime=false` and `core.checkStat=minimal`
+    because a copy keeps mtimes (`copy2`) but not inodes or ctimes, and
+    without them git's stat cache could read the copy as modified."""
+    slow_tier.note("git_template")
+    root = tmp_path_factory.mktemp("merge-card-template") / "proj"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
     _git(root, "config", "user.email", "t@example.com")
     _git(root, "config", "user.name", "t")
+    _git(root, "config", "core.trustctime", "false")
+    _git(root, "config", "core.checkStat", "minimal")
     (root / "a.txt").write_text("one\n")
     (root / "b.txt").write_text("keep\n")
     _git(root, "add", ".")
     _git(root, "commit", "-q", "-m", "first")
+    return root
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch, _template_repo):
+    root = tmp_path / "proj"
+    shutil.copytree(_template_repo, root, symlinks=True)
     real = os.path.realpath(root)
     monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {real})
     return real

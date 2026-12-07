@@ -224,6 +224,7 @@ def _run_collector(home, script):
                           capture_output=True, text=True, timeout=20, env=env)
 
 
+@pytest.mark.slow
 def test_an_indirect_loop_back_to_the_collector_runs_one_level(tmp_path):
     """A chain that reaches the collector through a wrapper cannot be seen
     by path: the depth guard stops the nested run from chaining again."""

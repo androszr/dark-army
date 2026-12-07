@@ -14,12 +14,12 @@ and that the files this plan touched still parse under `swiftc`.
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from dark_army_daemon import merges
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -125,15 +125,15 @@ def test_the_changes_read_is_a_sealed_kind_with_the_card_file_and_tip_in_the_bod
     assert "!backgroundRun" in body
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["CardDetailView", "Receipts", "Client",
                                   "Actions", "Arm", "Models", "CardMerge"])
 def test_the_touched_phone_files_parse_under_swiftc(name):
     swiftc = shutil.which("swiftc")
     if not swiftc:
         pytest.skip("Swift toolchain unavailable")
-    done = subprocess.run([swiftc, "-parse", str(PHONE / f"{name}.swift")],
-                          capture_output=True, text=True, timeout=120)
-    assert done.returncode == 0, done.stderr
+    done = swift_build.parse_ok([PHONE / f"{name}.swift"], timeout=120)
+    assert done is None or done.returncode == 0, done.stderr.decode("utf-8", "replace")
 
 
 def test_the_assistant_screen_offers_review_and_merge_on_its_done_card():

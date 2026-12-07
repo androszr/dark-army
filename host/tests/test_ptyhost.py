@@ -76,6 +76,7 @@ async def test_the_ring_is_bounded_under_more_output_than_it_holds(host, tmp_pat
     await host.close(handle)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_resize_changes_what_the_child_sees(host, tmp_path):
     ok, _detail, pid = await host.start(
@@ -91,6 +92,7 @@ async def test_resize_changes_what_the_child_sees(host, tmp_path):
     await host.close(handle)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_close_reaps_the_process_group_and_owns_is_false_after(host, tmp_path):
     ok, _detail, pid = await host.start(
@@ -114,6 +116,7 @@ async def test_close_reaps_the_process_group_and_owns_is_false_after(host, tmp_p
     assert await _wait_for(lambda: gone(pid) and gone(child), 5.0)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_child_that_exits_on_its_own_is_marked_and_reaped(host, tmp_path):
     ok, _detail, pid = await host.start(str(tmp_path), ["/bin/sh", "-c", "exit 3"], "sh")
@@ -162,6 +165,7 @@ async def test_bind_names_the_terminal_after_its_session(host, tmp_path):
     assert host.for_session("s1") is None
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_the_child_environment_names_the_terminal_and_the_port(tmp_path):
     host = PtyHost(port=19999)
@@ -176,6 +180,7 @@ async def test_the_child_environment_names_the_terminal_and_the_port(tmp_path):
     await host.close(handle, grace=0.5)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_the_child_inherits_no_session_but_keeps_the_callers_stamp(tmp_path, monkeypatch):
     """The broker keeps the environment of whichever press relaunched the
@@ -473,6 +478,7 @@ def test_stray_a_negative_or_non_int_pid_is_never_signalled():
 # ── the private hook socket ──────────────────────────────────────────────────
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_the_child_environment_names_the_terminal_and_the_socket(tmp_path, monkeypatch):
     """A host that knows the private socket tells the child that, and not

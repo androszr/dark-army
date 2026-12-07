@@ -13,7 +13,6 @@ inputs and diverges on every real session id — a v4 UUID overflows after nine 
 its thirty-six bytes.
 """
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -21,6 +20,7 @@ import pytest
 
 from dark_army_daemon import cast
 from dark_army_daemon.identity import NAMES
+from tests import swift_build
 
 
 # (nickname, session_id, what Cast.character(for:) returns)
@@ -109,6 +109,7 @@ def test_every_character_and_state_has_art():
     assert not missing, f"cast art missing for: {missing}"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("relative_path", [
     "panel/Sources/BobPanel/Cast.swift", "ios/BobPhone/Cast.swift"])
 def test_actual_swift_clients_match_the_golden(tmp_path, relative_path):
@@ -117,9 +118,6 @@ def test_actual_swift_clients_match_the_golden(tmp_path, relative_path):
     UIKit/AppKit drawing is outside this pure seam; Mac resource loading is
     covered by SpecialistGridTests through the built SwiftPM bundle.
     """
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     root = Path(__file__).resolve().parents[2]
     source = (root / relative_path).read_text()
     names = re.search(r"    static let names = \[.*?\]", source, re.S)
@@ -135,9 +133,9 @@ def test_actual_swift_clients_match_the_golden(tmp_path, relative_path):
     path = tmp_path / "CastProbe.swift"
     executable = tmp_path / "CastProbe"
     path.write_text(harness)
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=60)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=60, missing="skip",
+                      into=executable.parent)
     for nickname, session_id, expected in SWIFT_GOLDEN:
         ran = subprocess.run([str(executable), nickname, session_id],
                              capture_output=True, text=True, timeout=10)

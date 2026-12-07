@@ -366,6 +366,7 @@ async def test_socket_a_failed_bind_reports_no_path_and_the_bridge_serves(door, 
     assert d.delivered == [{"session_id": "bridge-after-bind-failure"}]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_socket_a_failed_bind_hands_terminals_the_port(short_dir, tmp_path):
     """The daemon's hand-over after `start()`: a door with no socket leaves

@@ -328,6 +328,7 @@ def _live_on_branch(store, root, tree, branch):
     return card
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_close_on_a_run_that_built_nothing_returns_it_to_backlog(
         daemon, tmp_path):
@@ -342,6 +343,7 @@ async def test_a_close_on_a_run_that_built_nothing_returns_it_to_backlog(
     assert got["closed_by"] == ""
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_close_on_a_run_with_a_commit_still_finishes_it(
         daemon, tmp_path):
@@ -356,6 +358,7 @@ async def test_a_close_on_a_run_with_a_commit_still_finishes_it(
     assert store.get(card["id"])["column_name"] == "done"
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_close_on_a_run_with_unsaved_edits_still_finishes_it(
         daemon, tmp_path):

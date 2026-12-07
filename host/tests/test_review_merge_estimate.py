@@ -11,7 +11,7 @@ import pytest
 
 from dark_army_daemon import paths, run_estimate
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _stub_spawn, daemon, repo)
+    _done_card, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import _stub_close
 
 

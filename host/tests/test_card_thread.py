@@ -145,6 +145,7 @@ async def test_a_second_ask_while_a_consult_is_pending_is_refused(
     assert [r["text"] for r in store.messages(card["id"])] == ["first"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_consult_and_dispatching_card_in_one_project_are_mutually_refused(
         daemon, monkeypatch):
@@ -294,6 +295,7 @@ async def test_a_failed_direct_push_stores_nothing(daemon, monkeypatch):
     assert store.messages(card["id"]) == []
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_launch_inflight_omits_a_bound_consult(daemon, monkeypatch):
     """A helper that has bound no longer occupies the launch bound, so a

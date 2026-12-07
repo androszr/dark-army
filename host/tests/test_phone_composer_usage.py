@@ -7,11 +7,12 @@ No new poll. A stale or missing bar is no reading.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -46,10 +47,8 @@ def _struct_chunk(text: str, name: str) -> str:
     return _brace_chunk(text, start)
 
 
+@pytest.mark.slow
 def test_the_rule_picks_the_named_windows(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     models = _read(MODELS)
     helper = _brace_chunk(models, models.index("extension KeyedDecodingContainer"))
     usage = _struct_chunk(models, "UsageBar")
@@ -112,13 +111,8 @@ let absent = try decode("""
 assert(ComposerUsageRule.rows(tools: ["claude"], bars: absent)[0].figures[0].percent == nil)
 assert(ComposerUsageRule.rows(tools: ["claude"], bars: absent)[0].figures[0].stale == false)
 '''
-    source = tmp_path / "main.swift"
-    source.write_text(program)
-    built = subprocess.run(
-        [swiftc, str(source), "-o", str(tmp_path / "pick")],
-        capture_output=True, text=True, timeout=60,
-    )
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name="pick", harness=program, timeout=60,
+                      missing="skip", into=tmp_path)
     ran = subprocess.run(
         [str(tmp_path / "pick")], capture_output=True, text=True, timeout=10,
     )

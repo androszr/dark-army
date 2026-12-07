@@ -13,6 +13,10 @@ import XCTest
 /// Backlog; the opened card across the row's width; the choice in Settings.
 @MainActor
 final class BoardRowDensityTests: XCTestCase {
+    override func setUp() async throws {
+        try PanelTestTier.skipIfFast()
+    }
+
     // MARK: - The rule
 
     /// One choice for the whole board: on, all four rows draw lines; off,

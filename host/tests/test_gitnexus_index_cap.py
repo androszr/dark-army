@@ -29,6 +29,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RC = ".gitnexusrc"
 
@@ -91,6 +93,7 @@ def test_rc_declares_the_cap():
     assert _rc().get("name") == "dark-army", f"{RC} lost the index name"
 
 
+@pytest.mark.slow
 def test_no_source_file_approaches_the_cap():
     cap = cap_kb()
     found = offenders(cap, _tracked_sizes())

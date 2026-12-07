@@ -10,11 +10,12 @@ spoken sentence. What they cannot see — a focus ring, a key reaching a real
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -64,20 +65,13 @@ def _block(text: str, start: str) -> str:
     raise AssertionError(f"unbalanced block at {start!r}")
 
 
-def _swiftc() -> str:
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
-    return swiftc
-
-
 def _run_swift(tmp_path: Path, name: str, sources: list[str], args: list[str]) -> str:
     path = tmp_path / f"{name}.swift"
     executable = tmp_path / name
     path.write_text("\n".join(sources))
-    built = subprocess.run([_swiftc(), str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable), *args],
                          capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
@@ -272,6 +266,7 @@ def test_the_inbox_row_is_a_button_with_a_spokenlabel():
     assert "entry(item, now: context.date.timeIntervalSince1970)" in row
 
 
+@pytest.mark.slow
 def test_the_spokenlabel_reads_the_drawn_fields_in_order(tmp_path):
     """Run the function itself, beside only the types it reads: the file as
     a whole also needs the fleet's models (`test_phone_inbox.py` stubs them)."""
@@ -356,6 +351,7 @@ HANDS = (
 )
 
 
+@pytest.mark.slow
 def test_the_focused_control_verdict_by_running_it(tmp_path):
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")
     verbs = _block(_read(VERBS), "enum Verbs {")
@@ -454,6 +450,7 @@ def test_a_focused_tile_and_inbox_entry_open_on_return():
     assert ".reportsKeyboardFocus(onPress: { onOpen(item) })" in entry
 
 
+@pytest.mark.slow
 def test_an_arrow_ends_the_focused_controls_claim(tmp_path):
     """The selection and the focus are never two cursors: the verdict, run."""
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")

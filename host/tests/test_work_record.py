@@ -451,6 +451,7 @@ def test_a_v23_card_runs_table_gains_the_three_columns_with_defaults(tmp_path):
 
 # --- the whole path, against a real repository -------------------------------
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_dispatched_run_ends_with_a_record_of_what_it_changed(
         tmp_path, monkeypatch):

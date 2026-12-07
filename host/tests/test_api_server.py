@@ -3816,6 +3816,7 @@ async def test_enroll_project_refuses_a_bearer_header(server):
     assert status == 403
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_enroll_and_unenroll_answer_with_the_modules_own_words(server,
                                                                      tmp_path,

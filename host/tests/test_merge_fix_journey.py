@@ -12,7 +12,7 @@ import pytest
 
 from dark_army_daemon import merges
 from tests.test_merge_card import (  # noqa: F401 — fixtures
-    _done_card, _git, daemon, repo)
+    _done_card, _git, _template_repo, daemon, repo)
 
 
 def _main_moves(repo, file="main.txt"):
