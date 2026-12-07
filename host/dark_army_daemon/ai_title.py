@@ -8,6 +8,7 @@ card so it's clear WHICH session is asking. If the title isn't there yet
 """
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from collections import OrderedDict
@@ -216,7 +217,33 @@ def _first_user_prompt(transcript_path: str, limit: int = MAX_PROMPT_CHARS,
 #: *show* (as a name of last resort) and to *send* (as the thing a generated
 #: title is generated from). One reader for both, or the row and the title it is
 #: about would be derived from different halves of the transcript.
-first_user_prompt = _first_user_prompt
+#:
+#: Memoised on the file's exact stat (7 Dec 2026): the daemon asks for every
+#: live row on every agents pass, and Mission Control's rows asked by opening
+#: and parsing their transcript each time — `ai_title:_first_user_prompt;
+#: pathlib:open` was a hot stack in the CPU ledger (`cpu_watch.py`). A file
+#: whose `(mtime_ns, size, inode)` is unchanged gives the answer it gave; any
+#: write, rewrite or replacement reads it again. Bounded; never raises.
+_PROMPT_MEMO: dict = {}
+_PROMPT_MEMO_MAX = 512
+
+
+def first_user_prompt(transcript_path: str, limit: int = MAX_PROMPT_CHARS,
+                      skip_prefixes: tuple = ()) -> str:
+    try:
+        st = os.stat(transcript_path)
+    except (OSError, TypeError, ValueError):
+        return _first_user_prompt(transcript_path, limit, skip_prefixes)
+    key = (str(transcript_path), limit, tuple(skip_prefixes))
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    hit = _PROMPT_MEMO.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    text = _first_user_prompt(transcript_path, limit, skip_prefixes)
+    if len(_PROMPT_MEMO) >= _PROMPT_MEMO_MAX:
+        _PROMPT_MEMO.clear()
+    _PROMPT_MEMO[key] = (stamp, text)
+    return text
 
 
 def history_title(transcript_path: str = "", session_id: str = "",

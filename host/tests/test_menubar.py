@@ -3164,7 +3164,7 @@ def test_strip_clock_runs_fast_while_working():
 
     BobCompanionApp._animate_icon(app, None)
     assert timer.is_alive() and timer.interval == ICON_TICK
-    assert ICON_TICK == 0.2
+    assert ICON_TICK == 0.25             # four frames a second (7 Dec 2026)
 
 
 def test_offline_strip_rests():

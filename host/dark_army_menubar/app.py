@@ -271,7 +271,7 @@ def post_dictation_key(key_code: int, modifiers: int, down: bool) -> None:
 def _icon_exists(name: str) -> bool:
     """Whether an icon file is on disk.
 
-    Memoised: it is asked once per group on every render, five times a second,
+    Memoised: it is asked once per group on every render, four times a second,
     and the answer cannot change while the app is running. Resolved through
     `importlib.resources` like `_icon_path`, so it is right inside the py2app
     bundle as well as in a checkout.
@@ -349,8 +349,15 @@ ICON_DISCONNECTED = "off"
 # frozen instead (STILL_FRAMES): idle and attn hold a single frame each, which
 # composes with the repaint-skip in _render_strip — a Mac with nothing working
 # now builds an identical strip every tick and repaints none of them. The
-# animating tick is deliberately still 0.2s, because the working figure is the
-# one thing whose motion carries meaning.
+# animating tick stayed at 0.2s for a long time, because the working figure is
+# the one thing whose motion carries meaning.
+#
+# 0.25s since 7 Dec 2026, asked for by the person: the CPU ledger
+# (`cpu_watch.py`) put `_animate_icon` / `_render_strip` at ~12% of the main
+# thread's busy samples while any agent worked, and every working tick is a new
+# face, so a repaint the WindowServer pays for too (11-15% of a core, the top
+# program on the Mac). Four frames a second is a 20% cut that keeps the typing
+# stepped rather than stuttering; 0.4s (2.5fps) is still the known bad side.
 #
 # The clock rests when nothing moves. While no category on the bar animates
 # (`_strip_animating`, read off STILL_FRAMES) the strip's own timer runs at
@@ -363,7 +370,7 @@ ICON_DISCONNECTED = "off"
 # wait: `on_activity_change` pokes the strip (`_strip_wake`) on a count change,
 # so a session starting work draws its first frame at once and puts the clock
 # back on ICON_TICK.
-ICON_TICK = 0.2
+ICON_TICK = 0.25
 ICON_TICK_REST = 1.0
 STRIP_ICON_PT = 20.0     # displayed height of each face in the menu bar (points)
                          # The status bar is 22pt (NSStatusBar.thickness). The
@@ -475,7 +482,7 @@ def _appearance_is_dark(view) -> bool:
     labelColor), whereas NSApp.effectiveAppearance can disagree. Best-effort;
     defaults to light so the black-Zzz variant is chosen if detection fails.
 
-    Memoised on the appearance object itself: the strip asks five times a second
+    Memoised on the appearance object itself: the strip asks four times a second
     for an answer that changes when the user switches theme. Comparing the
     NSAppearance we were handed is what makes that safe — a theme switch hands us
     a different one, so the cache misses exactly when it should."""
@@ -616,7 +623,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._usage_cache: dict = {}                 # usage ring lanes -> (NSImage, baseline)
         # Which rung of STRIP_LADDER the strip settled on, and the reading it was
         # measured against. Remembered so the width search runs when the numbers
-        # change rather than five times a second.
+        # change rather than four times a second.
         self._strip_key = None
         self._strip_level = 0
         # What the button currently shows, and its measured width (None when the
@@ -1712,7 +1719,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
         # Clearing the image is a one-time job — the strip has been an attributed
         # title since it stopped being a single icon — but writing nil onto it
-        # five times a second still marks the button dirty every time.
+        # four times a second still marks the button dirty every time.
         if button.image() is not None:
             button.setImage_(None)
         button.setAttributedTitle_(strip)
@@ -1755,7 +1762,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # These NSImages are cached and shared, and setSize_ is a mutation:
             # it can drop an image's cached representations and make AppKit
             # re-rasterise it on the next draw. Writing the size it already has,
-            # five times a second, is the kind of no-op that is not free.
+            # four times a second, is the kind of no-op that is not free.
             if abs(sz.width - w) > 0.01 or abs(sz.height - h) > 0.01:
                 img.setSize_(NSMakeSize(w, h))
             att = NSTextAttachment.alloc().init()
@@ -1880,7 +1887,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         accessibility label. Main thread, called by `_render_strip` only.
 
         Set only when the sentence changes (`_strip_words`): writing either on
-        every tick would dirty the button five times a second while work
+        every tick would dirty the button four times a second while work
         animates. `getattr` on the setters because a missing or stand-in button
         must not make a repaint a crash."""
         words = menu_format.strip_words(
@@ -1939,7 +1946,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         Every ink is resolved by hand from `dark` (`_strip_inks`).
 
         Cached per (lanes at whole percent, appearance): the strip repaints
-        five times a second and the readings change at most twice a minute."""
+        four times a second and the readings change at most twice a minute."""
         norm = []
         for brand, percent in rows:
             stale = not isinstance(percent, (int, float))
