@@ -969,14 +969,14 @@ def _rubric_label(raw: str) -> str:
 def parse_rubric(text) -> tuple:
     """`(rubric, missing)` off a review's answer. The first non-empty line
     must be the `VERDICT:` line (else `({}, ("verdict",))`); blank lines
-    after it are skipped, then up to `RUBRIC_MAX_LINES` non-blank lines are
-    labelled lines are read as `Label: value` (one blank line between
-    fields tolerated), a leading bullet, number, backticks and bold
-    tolerated; a line with no label straight after a field is a hard wrap
-    joined onto its value (and not counted) unless it opens markdown
-    structure (`_MARKDOWN_LEAD`), which, like one after a blank line, ends
-    the block; at most `RUBRIC_MAX_SCAN_LINES` lines are scanned; labels in any case, unknown labels ignored, the first of each
-    kept. `rubric` carries every `RUBRIC_KEYS` key (`door` and `cleanup` as
+    after it are skipped, then up to `RUBRIC_MAX_LINES` labelled lines are
+    read as `Label: value` (one blank line between fields tolerated), a
+    leading bullet, number, backticks and bold tolerated; a line with no
+    label straight after a field is a hard wrap joined onto its value (and
+    not counted) unless it opens markdown structure (`_MARKDOWN_LEAD`),
+    which, like one after a blank line, ends the block; at most
+    `RUBRIC_MAX_SCAN_LINES` lines are scanned; labels in any case, unknown
+    labels ignored, the first of each kept. `rubric` carries every `RUBRIC_KEYS` key (`door` and `cleanup` as
     their closed words or `""`); `missing` names, in the form's order, each
     field absent or outside its closed set, and What to delete when Cleanup
     is `needed` without it."""
