@@ -1,0 +1,4112 @@
+{
+ "commit": "3e8acc9",
+ "counts": {
+  "A": 514,
+  "B": 979,
+  "C": 574,
+  "D": 347,
+  "N": 12165,
+  "R": 358
+ },
+ "date": "2026-12-07",
+ "marked": 5438,
+ "must_go": 832,
+ "note": "Summary only, taken on the suite as it stood before batch 1 and before the marker was narrowed (HEAD 3e8acc9): 'marked' is the old module-wide marker's count, 'traced_readers' the figure every batch is measured against (tools/swift_pin_audit.py report --compare). target_readers = int(0.7 * traced_readers). Classified by the final static rule over that run's saved trace.",
+ "over_marked": 2697,
+ "per_file": {
+  "tests/test_access_log.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 51,
+   "R": 0
+  },
+  "tests/test_access_log_doors.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 46,
+   "R": 0
+  },
+  "tests/test_account_rings.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_account_setup.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_action_journal.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 28,
+   "R": 0
+  },
+  "tests/test_action_recovery.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 41,
+   "R": 0
+  },
+  "tests/test_adhoc_terminal.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 22,
+   "R": 0
+  },
+  "tests/test_adhoc_terminal_app.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_agent_briefs.py": {
+   "A": 0,
+   "B": 1,
+   "C": 2,
+   "D": 0,
+   "N": 40,
+   "R": 0
+  },
+  "tests/test_agent_chatter.py": {
+   "A": 20,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_agent_detail_pane.py": {
+   "A": 0,
+   "B": 20,
+   "C": 3,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_agent_models.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 50,
+   "R": 0
+  },
+  "tests/test_agent_models_own_checkout.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_agent_pack_adapted.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_agent_pack_contract.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_agent_pack_filled.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_agent_pack_gate.py": {
+   "A": 0,
+   "B": 0,
+   "C": 3,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_agent_pack_gitignore.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 40,
+   "R": 0
+  },
+  "tests/test_agent_pack_install.py": {
+   "A": 0,
+   "B": 0,
+   "C": 4,
+   "D": 0,
+   "N": 32,
+   "R": 0
+  },
+  "tests/test_agent_pack_ledger.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_agent_pack_profiles.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 26,
+   "R": 0
+  },
+  "tests/test_agent_pack_render.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 92,
+   "R": 0
+  },
+  "tests/test_agent_provider_on_rail.py": {
+   "A": 0,
+   "B": 9,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_agent_report.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 27,
+   "R": 0
+  },
+  "tests/test_agent_report_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_agent_report_surface.py": {
+   "A": 0,
+   "B": 14,
+   "C": 11,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_agents_poll.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 124,
+   "R": 0
+  },
+  "tests/test_ai_title.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 19,
+   "R": 0
+  },
+  "tests/test_alert_delivery.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 147,
+   "R": 0
+  },
+  "tests/test_alerts.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 126,
+   "R": 0
+  },
+  "tests/test_api_server.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 254,
+   "R": 0
+  },
+  "tests/test_app_icon.py": {
+   "A": 0,
+   "B": 1,
+   "C": 2,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_areas.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 28,
+   "R": 0
+  },
+  "tests/test_async_subagent_parking.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 38,
+   "R": 0
+  },
+  "tests/test_attachments.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 29,
+   "R": 0
+  },
+  "tests/test_auto_start_after_refine.py": {
+   "A": 0,
+   "B": 8,
+   "C": 2,
+   "D": 8,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_autocompact.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 54,
+   "R": 0
+  },
+  "tests/test_background_helper_rows.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 16,
+   "R": 0
+  },
+  "tests/test_background_task_parking.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 40,
+   "R": 0
+  },
+  "tests/test_backups.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 29,
+   "R": 0
+  },
+  "tests/test_banner_wording.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_battery_buzz.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 46,
+   "R": 0
+  },
+  "tests/test_bearings.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_bearings_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_board.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 287,
+   "R": 0
+  },
+  "tests/test_board_batch_start.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 38,
+   "R": 0
+  },
+  "tests/test_board_card_delta.py": {
+   "A": 2,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_board_compact_preference.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_board_delete_live_run.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 45,
+   "R": 0
+  },
+  "tests/test_board_epic_store.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_board_epics_pin.py": {
+   "A": 7,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_board_lifecycle.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 37,
+   "R": 0
+  },
+  "tests/test_board_line_marks.py": {
+   "A": 0,
+   "B": 1,
+   "C": 3,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_board_link_dependencies.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 19,
+   "R": 0
+  },
+  "tests/test_board_open_projects.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_board_outcomes.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 71,
+   "R": 0
+  },
+  "tests/test_board_pass_memos.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_board_plan_approval.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 23,
+   "R": 0
+  },
+  "tests/test_board_queue.py": {
+   "A": 0,
+   "B": 0,
+   "C": 4,
+   "D": 0,
+   "N": 82,
+   "R": 0
+  },
+  "tests/test_board_refine.py": {
+   "A": 0,
+   "B": 4,
+   "C": 0,
+   "D": 0,
+   "N": 92,
+   "R": 0
+  },
+  "tests/test_board_refresh_memos.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_board_rows.py": {
+   "A": 9,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_board_workflow.py": {
+   "A": 0,
+   "B": 0,
+   "C": 3,
+   "D": 0,
+   "N": 71,
+   "R": 0
+  },
+  "tests/test_bot_access.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 62,
+   "R": 0
+  },
+  "tests/test_branch_merges.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_build_check.py": {
+   "A": 0,
+   "B": 13,
+   "C": 30,
+   "D": 0,
+   "N": 10,
+   "R": 1
+  },
+  "tests/test_build_output_rule.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_buzz_ledger.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 58,
+   "R": 0
+  },
+  "tests/test_card_action_weight.py": {
+   "A": 4,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_card_changes_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 16,
+   "R": 0
+  },
+  "tests/test_card_epics.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_card_handoff_contract.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_card_journey_parity.py": {
+   "A": 7,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_card_merge_rule.py": {
+   "A": 10,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_card_message.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_card_prepare.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 253,
+   "R": 0
+  },
+  "tests/test_card_preparer_brief.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_card_priority.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 27,
+   "R": 0
+  },
+  "tests/test_card_revision.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 27,
+   "R": 0
+  },
+  "tests/test_card_sections.py": {
+   "A": 19,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_card_sync_read.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 0
+  },
+  "tests/test_card_thread.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 20,
+   "R": 0
+  },
+  "tests/test_card_timeline.py": {
+   "A": 7,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 47,
+   "R": 0
+  },
+  "tests/test_card_title_in_agent_detail.py": {
+   "A": 0,
+   "B": 9,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_card_title_on_row.py": {
+   "A": 0,
+   "B": 2,
+   "C": 1,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_card_window_refining_status.py": {
+   "A": 0,
+   "B": 4,
+   "C": 3,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_cast.py": {
+   "A": 2,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 28,
+   "R": 0
+  },
+  "tests/test_cast_quotes.py": {
+   "A": 8,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 28,
+   "R": 0
+  },
+  "tests/test_catch_up_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_channel.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 222,
+   "R": 0
+  },
+  "tests/test_channel_install.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 51,
+   "R": 0
+  },
+  "tests/test_ci_phone_job.py": {
+   "A": 0,
+   "B": 1,
+   "C": 2,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_claude_md_size.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_claude_usage.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 76,
+   "R": 0
+  },
+  "tests/test_cli_installed_snapshot.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 3,
+   "R": 0
+  },
+  "tests/test_close_terminal_button.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 29,
+   "R": 0
+  },
+  "tests/test_close_terminal_finishes_card.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 19,
+   "R": 0
+  },
+  "tests/test_closed_agents_leave.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 30,
+   "R": 0
+  },
+  "tests/test_codex_attribution_freshness.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_codex_history.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 19,
+   "R": 0
+  },
+  "tests/test_codex_human_close.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_codex_input.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 30,
+   "R": 0
+  },
+  "tests/test_codex_open_tab_stays_listed.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_codex_rollouts.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 222,
+   "R": 0
+  },
+  "tests/test_codex_session_parity.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 132,
+   "R": 0
+  },
+  "tests/test_codex_shared_close.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_codex_spenders.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 34,
+   "R": 0
+  },
+  "tests/test_codex_terminal.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 20,
+   "R": 0
+  },
+  "tests/test_codex_terminal_refresh.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_codex_titles.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_collaboration.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 26,
+   "R": 0
+  },
+  "tests/test_collaboration_surface.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_comm_chat.py": {
+   "A": 19,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_comm_rules.py": {
+   "A": 39,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_command_receipts.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_composer_phase.py": {
+   "A": 5,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_composer_prepare_layout.py": {
+   "A": 0,
+   "B": 5,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_composer_priority.py": {
+   "A": 7,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_composer_save_and_refine.py": {
+   "A": 0,
+   "B": 4,
+   "C": 4,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_composer_specialists_layout.py": {
+   "A": 0,
+   "B": 3,
+   "C": 4,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_conftest_dock.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_conversation.py": {
+   "A": 0,
+   "B": 2,
+   "C": 2,
+   "D": 0,
+   "N": 50,
+   "R": 2
+  },
+  "tests/test_cpu_trim.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_cpu_watch.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_crash_points.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 62,
+   "R": 0
+  },
+  "tests/test_create_project.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 29,
+   "R": 0
+  },
+  "tests/test_crew.py": {
+   "A": 2,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_crew_home_resolve.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 3,
+   "R": 0
+  },
+  "tests/test_cyber_cursor_preference.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_cyber_field.py": {
+   "A": 10,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_daemon.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 142,
+   "R": 0
+  },
+  "tests/test_daemon_churn_probe.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_daemon_hardening.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_daemon_review_fixes.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_dark_army_paths.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_decision_store.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 40,
+   "R": 0
+  },
+  "tests/test_demo_shots.py": {
+   "A": 0,
+   "B": 0,
+   "C": 10,
+   "D": 0,
+   "N": 8,
+   "R": 1
+  },
+  "tests/test_deploy.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 69,
+   "R": 0
+  },
+  "tests/test_deploy_rules.py": {
+   "A": 0,
+   "B": 2,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 10
+  },
+  "tests/test_design_system.py": {
+   "A": 0,
+   "B": 2,
+   "C": 3,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_desk_token_ready.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_desktop_usability_fixture.py": {
+   "A": 0,
+   "B": 1,
+   "C": 4,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_detail_tabs.py": {
+   "A": 13,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_dev_build.py": {
+   "A": 0,
+   "B": 8,
+   "C": 0,
+   "D": 6,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_dispatch.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 243,
+   "R": 0
+  },
+  "tests/test_dispatch_worktree.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 102,
+   "R": 0
+  },
+  "tests/test_docs_current.py": {
+   "A": 0,
+   "B": 0,
+   "C": 1,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_done_card_jump.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_done_manual_check_stays_live.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_done_on_demand.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_enrollment.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 33,
+   "R": 0
+  },
+  "tests/test_enrollment_git.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_epic_api.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_epic_regroup.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 0
+  },
+  "tests/test_epic_start.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_event_log.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 34,
+   "R": 0
+  },
+  "tests/test_event_log_hooks.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 24,
+   "R": 0
+  },
+  "tests/test_finish_word.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_finished.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 30,
+   "R": 0
+  },
+  "tests/test_first_run.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_first_run_checklist.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 67,
+   "R": 0
+  },
+  "tests/test_first_run_walkthrough.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_fleet_figures.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 19,
+   "R": 0
+  },
+  "tests/test_fleet_map.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 54,
+   "R": 0
+  },
+  "tests/test_fleet_map_panel.py": {
+   "A": 0,
+   "B": 9,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_frozen_bundle.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_fsociety_brand_mark.py": {
+   "A": 0,
+   "B": 1,
+   "C": 11,
+   "D": 0,
+   "N": 3,
+   "R": 0
+  },
+  "tests/test_git_fingerprint.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_gitnexus_index_cap.py": {
+   "A": 0,
+   "B": 0,
+   "C": 1,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_goals.py": {
+   "A": 0,
+   "B": 0,
+   "C": 2,
+   "D": 0,
+   "N": 68,
+   "R": 0
+  },
+  "tests/test_grok_billing.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_grok_chat.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 35,
+   "R": 0
+  },
+  "tests/test_grok_events.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_grok_headless_turn.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_grok_leader.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 32,
+   "R": 0
+  },
+  "tests/test_grok_leader_probe.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_grok_roster.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 67,
+   "R": 0
+  },
+  "tests/test_grok_scan.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_grok_usage.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_history.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 138,
+   "R": 0
+  },
+  "tests/test_history_report_cache.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_history_week_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_home_seal.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_hooks_install.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 104,
+   "R": 0
+  },
+  "tests/test_hosted_terminal_gone.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_identity.py": {
+   "A": 1,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 64,
+   "R": 0
+  },
+  "tests/test_image_preview.py": {
+   "A": 0,
+   "B": 3,
+   "C": 1,
+   "D": 0,
+   "N": 68,
+   "R": 0
+  },
+  "tests/test_inbox_ack.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 26,
+   "R": 0
+  },
+  "tests/test_inbox_ack_door.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 0
+  },
+  "tests/test_inbox_drawing.py": {
+   "A": 0,
+   "B": 7,
+   "C": 4,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_inbox_surface.py": {
+   "A": 0,
+   "B": 10,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_ios_profile_privacy_preflight.py": {
+   "A": 0,
+   "B": 0,
+   "C": 4,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_jobs_store.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 27,
+   "R": 0
+  },
+  "tests/test_kill_switch.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 50,
+   "R": 0
+  },
+  "tests/test_knowledge_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_knowledge_channel.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 39,
+   "R": 0
+  },
+  "tests/test_knowledge_pack_seed.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_knowledge_skill.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 27,
+   "R": 0
+  },
+  "tests/test_knowledge_store.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 27,
+   "R": 0
+  },
+  "tests/test_lan_access.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 136,
+   "R": 0
+  },
+  "tests/test_lan_door.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 30,
+   "R": 0
+  },
+  "tests/test_lan_upload.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 25,
+   "R": 0
+  },
+  "tests/test_launch_accounts.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 88,
+   "R": 0
+  },
+  "tests/test_launch_helper.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 22,
+   "R": 0
+  },
+  "tests/test_launchd.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_ledger_week.py": {
+   "A": 12,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_lifecycle_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 16,
+   "R": 0
+  },
+  "tests/test_lifecycle_observer.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 0
+  },
+  "tests/test_lifecycle_surface.py": {
+   "A": 0,
+   "B": 0,
+   "C": 5,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_limit_pressure.py": {
+   "A": 14,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_limit_resume.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 40,
+   "R": 0
+  },
+  "tests/test_limits.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 69,
+   "R": 0
+  },
+  "tests/test_link_timing.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_live_activity.py": {
+   "A": 0,
+   "B": 4,
+   "C": 0,
+   "D": 0,
+   "N": 124,
+   "R": 0
+  },
+  "tests/test_live_activity_tool_class.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_live_cards.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_lock_screen_actions.py": {
+   "A": 0,
+   "B": 3,
+   "C": 0,
+   "D": 0,
+   "N": 41,
+   "R": 0
+  },
+  "tests/test_logsetup.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_lookup_memos.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_low_priority.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 35,
+   "R": 0
+  },
+  "tests/test_mac_keyboard_and_layout.py": {
+   "A": 0,
+   "B": 8,
+   "C": 1,
+   "D": 0,
+   "N": 1,
+   "R": 7
+  },
+  "tests/test_mac_rail_bar_and_empty_states.py": {
+   "A": 0,
+   "B": 11,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_mac_text_floor.py": {
+   "A": 0,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_machine_load_probe.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_machine_vitals.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 41,
+   "R": 1
+  },
+  "tests/test_manual_check.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 46,
+   "R": 0
+  },
+  "tests/test_manual_check_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_manual_check_case_sensitive_image.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_manual_check_file.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 35,
+   "R": 0
+  },
+  "tests/test_menubar.py": {
+   "A": 0,
+   "B": 5,
+   "C": 3,
+   "D": 0,
+   "N": 218,
+   "R": 0
+  },
+  "tests/test_merge_batch.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_merge_card.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 27,
+   "R": 0
+  },
+  "tests/test_merge_card_carry.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 20,
+   "R": 0
+  },
+  "tests/test_merge_card_fix.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_merge_fix_journey.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_merge_fix_uncommitted.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_merges.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 68,
+   "R": 0
+  },
+  "tests/test_mesh.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_message_queue_detail.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_message_queue_surfaces.py": {
+   "A": 0,
+   "B": 2,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_mission_control.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 70,
+   "R": 0
+  },
+  "tests/test_mission_tab_buttons.py": {
+   "A": 0,
+   "B": 4,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_mission_tabs.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_multi_question.py": {
+   "A": 0,
+   "B": 4,
+   "C": 0,
+   "D": 0,
+   "N": 45,
+   "R": 0
+  },
+  "tests/test_multi_select_question.py": {
+   "A": 0,
+   "B": 9,
+   "C": 1,
+   "D": 0,
+   "N": 42,
+   "R": 0
+  },
+  "tests/test_needs_you_cards.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 30,
+   "R": 0
+  },
+  "tests/test_no_changelog.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_no_raw_system_colours.py": {
+   "A": 0,
+   "B": 3,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_notification_destinations.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_notification_face.py": {
+   "A": 0,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 2
+  },
+  "tests/test_notify_script.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 120,
+   "R": 0
+  },
+  "tests/test_objective_carried.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_observer.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_outcome_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 33,
+   "R": 0
+  },
+  "tests/test_outcome_transport.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_own_terminal_spawn.py": {
+   "A": 0,
+   "B": 6,
+   "C": 2,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_pair_bot.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_pake_pairing.py": {
+   "A": 0,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 28,
+   "R": 3
+  },
+  "tests/test_panel_cursor.py": {
+   "A": 0,
+   "B": 3,
+   "C": 5,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_panel_keyboard_reach.py": {
+   "A": 0,
+   "B": 12,
+   "C": 3,
+   "D": 0,
+   "N": 0,
+   "R": 5
+  },
+  "tests/test_panel_process.py": {
+   "A": 0,
+   "B": 1,
+   "C": 3,
+   "D": 21,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_panel_resources.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_panel_scale_preference.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_panel_stream_gate.py": {
+   "A": 0,
+   "B": 9,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_panel_tooltips.py": {
+   "A": 2,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_panel_visibility.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_permission_broker.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 44,
+   "R": 0
+  },
+  "tests/test_permission_hold_livefire.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 45,
+   "R": 0
+  },
+  "tests/test_permission_prompts_providers.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 16,
+   "R": 0
+  },
+  "tests/test_phone_accessibility.py": {
+   "A": 0,
+   "B": 15,
+   "C": 3,
+   "D": 20,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_acknowledge.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_phone_action_feedback.py": {
+   "A": 0,
+   "B": 25,
+   "C": 4,
+   "D": 9,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_phone_action_queue.py": {
+   "A": 0,
+   "B": 16,
+   "C": 3,
+   "D": 0,
+   "N": 1,
+   "R": 31
+  },
+  "tests/test_phone_answer_hold.py": {
+   "A": 0,
+   "B": 5,
+   "C": 7,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_approve_deny.py": {
+   "A": 0,
+   "B": 12,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_away_latency.py": {
+   "A": 0,
+   "B": 9,
+   "C": 5,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_away_window.py": {
+   "A": 0,
+   "B": 4,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_background_grace.py": {
+   "A": 0,
+   "B": 11,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 2
+  },
+  "tests/test_phone_background_refresh.py": {
+   "A": 0,
+   "B": 9,
+   "C": 3,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_batch_refine.py": {
+   "A": 0,
+   "B": 10,
+   "C": 2,
+   "D": 0,
+   "N": 1,
+   "R": 7
+  },
+  "tests/test_phone_batch_start.py": {
+   "A": 0,
+   "B": 6,
+   "C": 2,
+   "D": 0,
+   "N": 2,
+   "R": 7
+  },
+  "tests/test_phone_board_delta.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_phone_board_measure.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_phone_board_project_filter.py": {
+   "A": 0,
+   "B": 7,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 8
+  },
+  "tests/test_phone_board_search.py": {
+   "A": 0,
+   "B": 6,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 7
+  },
+  "tests/test_phone_buttons_without_opening.py": {
+   "A": 0,
+   "B": 7,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_phone_buzz_kinds.py": {
+   "A": 0,
+   "B": 2,
+   "C": 7,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_phone_card_batch_rank.py": {
+   "A": 0,
+   "B": 4,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 3
+  },
+  "tests/test_phone_card_hold.py": {
+   "A": 0,
+   "B": 6,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 5
+  },
+  "tests/test_phone_card_merge.py": {
+   "A": 0,
+   "B": 6,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 7
+  },
+  "tests/test_phone_card_message.py": {
+   "A": 0,
+   "B": 3,
+   "C": 14,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_card_read_and_edit.py": {
+   "A": 0,
+   "B": 18,
+   "C": 5,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_card_sheet_swipe.py": {
+   "A": 0,
+   "B": 3,
+   "C": 1,
+   "D": 0,
+   "N": 1,
+   "R": 10
+  },
+  "tests/test_phone_card_swipe.py": {
+   "A": 0,
+   "B": 6,
+   "C": 1,
+   "D": 0,
+   "N": 2,
+   "R": 5
+  },
+  "tests/test_phone_card_write_feedback.py": {
+   "A": 0,
+   "B": 8,
+   "C": 11,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_phone_clear_done.py": {
+   "A": 0,
+   "B": 2,
+   "C": 2,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_phone_composer_attach_prepare.py": {
+   "A": 38,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_composer_usage.py": {
+   "A": 0,
+   "B": 4,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_phone_context_trend.py": {
+   "A": 0,
+   "B": 3,
+   "C": 10,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_decrypt_motion.py": {
+   "A": 0,
+   "B": 8,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_phone_dictation.py": {
+   "A": 0,
+   "B": 2,
+   "C": 11,
+   "D": 0,
+   "N": 0,
+   "R": 4
+  },
+  "tests/test_phone_done_archive.py": {
+   "A": 0,
+   "B": 7,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_event_log.py": {
+   "A": 0,
+   "B": 3,
+   "C": 7,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_field_wells.py": {
+   "A": 0,
+   "B": 5,
+   "C": 10,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_fleet_and_board_legibility.py": {
+   "A": 0,
+   "B": 11,
+   "C": 8,
+   "D": 11,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_foundation_rules.py": {
+   "A": 0,
+   "B": 1,
+   "C": 4,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_glance.py": {
+   "A": 0,
+   "B": 7,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_held_picture.py": {
+   "A": 0,
+   "B": 7,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_helpers_per_agent.py": {
+   "A": 0,
+   "B": 9,
+   "C": 5,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_history_week.py": {
+   "A": 0,
+   "B": 5,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_identity.py": {
+   "A": 0,
+   "B": 0,
+   "C": 7,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_inbox.py": {
+   "A": 0,
+   "B": 3,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 24
+  },
+  "tests/test_phone_keyboard_hide.py": {
+   "A": 0,
+   "B": 4,
+   "C": 3,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_knowledge.py": {
+   "A": 0,
+   "B": 3,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_live_group.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 2
+  },
+  "tests/test_phone_low_priority.py": {
+   "A": 0,
+   "B": 4,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_mac_power.py": {
+   "A": 0,
+   "B": 5,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 3
+  },
+  "tests/test_phone_manual_checks.py": {
+   "A": 0,
+   "B": 11,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_menu.py": {
+   "A": 0,
+   "B": 8,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_phone_mission_pages.py": {
+   "A": 0,
+   "B": 8,
+   "C": 2,
+   "D": 0,
+   "N": 1,
+   "R": 24
+  },
+  "tests/test_phone_needs_you.py": {
+   "A": 0,
+   "B": 15,
+   "C": 2,
+   "D": 10,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_offline_and_receipts.py": {
+   "A": 0,
+   "B": 27,
+   "C": 10,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_phone_outbox.py": {
+   "A": 0,
+   "B": 12,
+   "C": 18,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_outcomes.py": {
+   "A": 0,
+   "B": 4,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_parity_verbs.py": {
+   "A": 11,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 41,
+   "R": 0
+  },
+  "tests/test_phone_picture_budget.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_phone_pipeline_controls.py": {
+   "A": 0,
+   "B": 7,
+   "C": 3,
+   "D": 0,
+   "N": 25,
+   "R": 0
+  },
+  "tests/test_phone_place.py": {
+   "A": 0,
+   "B": 11,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 8
+  },
+  "tests/test_phone_plan_approval.py": {
+   "A": 0,
+   "B": 4,
+   "C": 7,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_plan_fold.py": {
+   "A": 0,
+   "B": 4,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_plans.py": {
+   "A": 0,
+   "B": 6,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 4
+  },
+  "tests/test_phone_prepare_parity.py": {
+   "A": 0,
+   "B": 2,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 26
+  },
+  "tests/test_phone_project_chip_hide.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_phone_push.py": {
+   "A": 0,
+   "B": 10,
+   "C": 8,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_quick_decisions.py": {
+   "A": 7,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_rebuild_away.py": {
+   "A": 0,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 1,
+   "R": 4
+  },
+  "tests/test_phone_reconnect_display.py": {
+   "A": 0,
+   "B": 11,
+   "C": 13,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_remote.py": {
+   "A": 0,
+   "B": 17,
+   "C": 21,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_review_and_manual_acks.py": {
+   "A": 0,
+   "B": 7,
+   "C": 0,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_phone_section_delta.py": {
+   "A": 0,
+   "B": 14,
+   "C": 3,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_sheet_lead.py": {
+   "A": 5,
+   "B": 3,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 15
+  },
+  "tests/test_phone_sheet_position.py": {
+   "A": 1,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 10
+  },
+  "tests/test_phone_sheet_swipe.py": {
+   "A": 0,
+   "B": 3,
+   "C": 1,
+   "D": 0,
+   "N": 1,
+   "R": 10
+  },
+  "tests/test_phone_sheets.py": {
+   "A": 20,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 60
+  },
+  "tests/test_phone_terminal.py": {
+   "A": 34,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_terminal_stream_drift.py": {
+   "A": 0,
+   "B": 4,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_test_host.py": {
+   "A": 0,
+   "B": 5,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_text_in_full.py": {
+   "A": 11,
+   "B": 4,
+   "C": 7,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_theme_drift.py": {
+   "A": 30,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_top_bar.py": {
+   "A": 0,
+   "B": 8,
+   "C": 11,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_typed_reply.py": {
+   "A": 0,
+   "B": 5,
+   "C": 3,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_unchanged_state.py": {
+   "A": 0,
+   "B": 10,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_url_guard.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 146,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_usability_pass.py": {
+   "A": 0,
+   "B": 9,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_usage_tab.py": {
+   "A": 0,
+   "B": 20,
+   "C": 7,
+   "D": 0,
+   "N": 1,
+   "R": 1
+  },
+  "tests/test_phone_wake_fast.py": {
+   "A": 0,
+   "B": 6,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_widget.py": {
+   "A": 0,
+   "B": 34,
+   "C": 21,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_widget_reload_budget.py": {
+   "A": 0,
+   "B": 4,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 3
+  },
+  "tests/test_phone_work_record.py": {
+   "A": 0,
+   "B": 9,
+   "C": 2,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_phone_writes.py": {
+   "A": 12,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_phone_xcode_membership.py": {
+   "A": 0,
+   "B": 9,
+   "C": 4,
+   "D": 84,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_pid_resolver.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 33,
+   "R": 0
+  },
+  "tests/test_pixelgrid_ingest.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_plan_index.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 0
+  },
+  "tests/test_plans_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 24,
+   "R": 0
+  },
+  "tests/test_poll_audit.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 19,
+   "R": 0
+  },
+  "tests/test_portrait_tree.py": {
+   "A": 0,
+   "B": 6,
+   "C": 5,
+   "D": 18,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_power_source.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 40,
+   "R": 0
+  },
+  "tests/test_pre_deploy_review_fixes.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_preferences.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 31,
+   "R": 0
+  },
+  "tests/test_pricing.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 75,
+   "R": 0
+  },
+  "tests/test_priority_input.py": {
+   "A": 0,
+   "B": 2,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_process_row_chips.py": {
+   "A": 0,
+   "B": 3,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_product_name.py": {
+   "A": 74,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_project_facts.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_project_git.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_project_selection_fallback.py": {
+   "A": 0,
+   "B": 6,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_prompt_dialogs.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_protocol.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 66,
+   "R": 0
+  },
+  "tests/test_provider_switcher.py": {
+   "A": 20,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_pty_clear_successor.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_pty_persist.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 37,
+   "R": 0
+  },
+  "tests/test_ptyhost.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 35,
+   "R": 0
+  },
+  "tests/test_push_subject.py": {
+   "A": 0,
+   "B": 6,
+   "C": 0,
+   "D": 0,
+   "N": 16,
+   "R": 0
+  },
+  "tests/test_push_tiers.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_py2app_includes.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 1,
+   "R": 0
+  },
+  "tests/test_question_scan.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 42,
+   "R": 0
+  },
+  "tests/test_quiet_finish.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 20,
+   "R": 0
+  },
+  "tests/test_quiet_projects.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 19,
+   "R": 0
+  },
+  "tests/test_quit_worker.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_rebuild_marker.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 30,
+   "R": 0
+  },
+  "tests/test_rebuild_verb.py": {
+   "A": 0,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 35,
+   "R": 0
+  },
+  "tests/test_reduced_motion.py": {
+   "A": 0,
+   "B": 3,
+   "C": 4,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_relay_bot_press_mark.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_relay_box.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_relay_client.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 70,
+   "R": 0
+  },
+  "tests/test_relay_latency_bench.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 3,
+   "R": 0
+  },
+  "tests/test_relay_lease.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 48,
+   "R": 0
+  },
+  "tests/test_relay_pass.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 1
+  },
+  "tests/test_relay_protocol.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 31,
+   "R": 0
+  },
+  "tests/test_relay_push_box.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 0
+  },
+  "tests/test_relay_ws.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_relay_ws_server.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_release_version.py": {
+   "A": 0,
+   "B": 1,
+   "C": 30,
+   "D": 0,
+   "N": 16,
+   "R": 0
+  },
+  "tests/test_releases.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_review_fixes.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  },
+  "tests/test_review_merge.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 29,
+   "R": 0
+  },
+  "tests/test_review_merge_all_rule.py": {
+   "A": 0,
+   "B": 4,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_review_merge_estimate.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_review_merge_queue.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 22,
+   "R": 0
+  },
+  "tests/test_review_merge_restart.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_review_rules.py": {
+   "A": 0,
+   "B": 2,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 3
+  },
+  "tests/test_review_run.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 28,
+   "R": 0
+  },
+  "tests/test_review_run_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 51,
+   "R": 0
+  },
+  "tests/test_review_skill.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 16,
+   "R": 0
+  },
+  "tests/test_role_naming.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 60,
+   "R": 0
+  },
+  "tests/test_route_push.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_run_estimate.py": {
+   "A": 0,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_run_figures.py": {
+   "A": 2,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 31,
+   "R": 0
+  },
+  "tests/test_run_health.py": {
+   "A": 0,
+   "B": 6,
+   "C": 0,
+   "D": 0,
+   "N": 78,
+   "R": 0
+  },
+  "tests/test_run_rails.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_samples.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_scout_cards.py": {
+   "A": 0,
+   "B": 10,
+   "C": 0,
+   "D": 0,
+   "N": 65,
+   "R": 0
+  },
+  "tests/test_scout_index.py": {
+   "A": 0,
+   "B": 0,
+   "C": 33,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_scout_report.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_scout_reports_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 33,
+   "R": 0
+  },
+  "tests/test_scout_reports_surface.py": {
+   "A": 0,
+   "B": 10,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 7
+  },
+  "tests/test_scout_reports_usability.py": {
+   "A": 0,
+   "B": 3,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_scratch_sweep.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 67,
+   "R": 0
+  },
+  "tests/test_search_fold.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_search_scope.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_security_audit_skill.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_security_audit_upstream.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 21,
+   "R": 0
+  },
+  "tests/test_self_restart.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_session_io.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_session_origin.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 84,
+   "R": 0
+  },
+  "tests/test_session_registry.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_session_state.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 168,
+   "R": 0
+  },
+  "tests/test_session_stats.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 86,
+   "R": 0
+  },
+  "tests/test_session_store.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_session_title.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 25,
+   "R": 0
+  },
+  "tests/test_ship_close_out.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 85,
+   "R": 0
+  },
+  "tests/test_ship_close_out_plan_mode.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_ship_context.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 6,
+   "N": 40,
+   "R": 0
+  },
+  "tests/test_ship_efficiency.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 83,
+   "R": 0
+  },
+  "tests/test_ship_follow_up_filing.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_ship_gate.py": {
+   "A": 0,
+   "B": 6,
+   "C": 1,
+   "D": 8,
+   "N": 49,
+   "R": 0
+  },
+  "tests/test_ship_observed.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 22,
+   "R": 0
+  },
+  "tests/test_ship_provider_parity.py": {
+   "A": 0,
+   "B": 0,
+   "C": 2,
+   "D": 0,
+   "N": 31,
+   "R": 0
+  },
+  "tests/test_showcase_images.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 1
+  },
+  "tests/test_shunt_script.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 75,
+   "R": 0
+  },
+  "tests/test_shunt_skill.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_shunt_wrappers.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 54,
+   "R": 0
+  },
+  "tests/test_signals.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 52,
+   "R": 0
+  },
+  "tests/test_slow_tier.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_socket_server.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 26,
+   "R": 0
+  },
+  "tests/test_spend_today.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 15,
+   "R": 0
+  },
+  "tests/test_sse_frame_audit.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_start_ask.py": {
+   "A": 0,
+   "B": 1,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_start_project.py": {
+   "A": 0,
+   "B": 2,
+   "C": 1,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_started_at_is_fixed.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_state_dir_isolation.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 2,
+   "R": 0
+  },
+  "tests/test_state_dir_permissions.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_statusline.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 46,
+   "R": 0
+  },
+  "tests/test_steering.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 93,
+   "R": 0
+  },
+  "tests/test_steering_daemon.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 29,
+   "R": 0
+  },
+  "tests/test_steering_recovery.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 20,
+   "R": 0
+  },
+  "tests/test_steering_routes.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 6,
+   "R": 0
+  },
+  "tests/test_steering_store.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_stray_dependency.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 22,
+   "R": 0
+  },
+  "tests/test_stream_diet.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 20,
+   "R": 0
+  },
+  "tests/test_strip_art.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 35,
+   "R": 0
+  },
+  "tests/test_subprocess_env.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_subprocess_env_login_path.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_subprocess_env_user_shell.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 11,
+   "R": 0
+  },
+  "tests/test_supported_versions.py": {
+   "A": 0,
+   "B": 0,
+   "C": 2,
+   "D": 0,
+   "N": 3,
+   "R": 0
+  },
+  "tests/test_swift_build.py": {
+   "A": 0,
+   "B": 0,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 15
+  },
+  "tests/test_swift_source.py": {
+   "A": 8,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_terminal_app.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 65,
+   "R": 0
+  },
+  "tests/test_terminal_keyboard.py": {
+   "A": 0,
+   "B": 15,
+   "C": 4,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_terminal_line_enter.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_terminal_socket.py": {
+   "A": 1,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 36,
+   "R": 0
+  },
+  "tests/test_terminal_stream.py": {
+   "A": 1,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 45,
+   "R": 0
+  },
+  "tests/test_terminal_tabs.py": {
+   "A": 0,
+   "B": 1,
+   "C": 1,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_terminal_title.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 39,
+   "R": 0
+  },
+  "tests/test_theme_contrast.py": {
+   "A": 0,
+   "B": 7,
+   "C": 2,
+   "D": 0,
+   "N": 22,
+   "R": 0
+  },
+  "tests/test_third_party_notices.py": {
+   "A": 0,
+   "B": 0,
+   "C": 1,
+   "D": 0,
+   "N": 10,
+   "R": 0
+  },
+  "tests/test_thread_placement.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_todo_retired.py": {
+   "A": 0,
+   "B": 0,
+   "C": 1,
+   "D": 0,
+   "N": 9,
+   "R": 0
+  },
+  "tests/test_transcript_scan.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 53,
+   "R": 0
+  },
+  "tests/test_trust_marks.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 14,
+   "R": 0
+  },
+  "tests/test_typed_reply.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 34,
+   "R": 0
+  },
+  "tests/test_ui_counts.py": {
+   "A": 7,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 0,
+   "R": 0
+  },
+  "tests/test_unchanged_state.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 43,
+   "R": 0
+  },
+  "tests/test_usage_hold.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 4,
+   "R": 0
+  },
+  "tests/test_usage_spenders.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 7,
+   "R": 0
+  },
+  "tests/test_verbs_shared.py": {
+   "A": 0,
+   "B": 2,
+   "C": 7,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_vitals_history.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 17,
+   "R": 0
+  },
+  "tests/test_vtgrid.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 99,
+   "R": 0
+  },
+  "tests/test_widget_circular.py": {
+   "A": 0,
+   "B": 2,
+   "C": 2,
+   "D": 0,
+   "N": 0,
+   "R": 1
+  },
+  "tests/test_work_record.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 49,
+   "R": 0
+  },
+  "tests/test_work_record_api.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 18,
+   "R": 0
+  },
+  "tests/test_work_report_parse.py": {
+   "A": 13,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 31,
+   "R": 0
+  },
+  "tests/test_work_report_surface.py": {
+   "A": 0,
+   "B": 11,
+   "C": 0,
+   "D": 0,
+   "N": 8,
+   "R": 0
+  },
+  "tests/test_workspace.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 12,
+   "R": 0
+  },
+  "tests/test_worktree_managed_ignore.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 5,
+   "R": 0
+  },
+  "tests/test_worktree_remove.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 33,
+   "R": 0
+  },
+  "tests/test_worktrees.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 49,
+   "R": 0
+  },
+  "tests/test_worktrees_read.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 25,
+   "R": 0
+  },
+  "tests/test_wrap_up.py": {
+   "A": 0,
+   "B": 0,
+   "C": 0,
+   "D": 0,
+   "N": 13,
+   "R": 0
+  }
+ },
+ "runtime_share": {
+  "per_category": {
+   "A": 0.0068,
+   "B": 0.0134,
+   "C": 0.0329,
+   "D": 0.0032,
+   "N": 0.915,
+   "R": 0.0287
+  },
+  "readers_of_suite": 0.085
+ },
+ "suite_seconds": 657.135,
+ "target_readers": 1940,
+ "traced_readers": 2772
+}
