@@ -22,17 +22,19 @@ menu bar (`panel_process.py`), not respawned per click.
 draws one page over the wide pane *and* the rail — `LivePulse`, machine
 charts (`GET /api/vitals-history` every 15 s while shown), tiles, Decide
 now over the live fleet, limits, pipeline, jumps. **It follows the project
-rail**: Decide now, the fleet, the tiles and the pipeline keep only the
+rail**: Decide now, the fleet, the tiles and the pipeline keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
-limits, spend, Mission Control and the pulse stay fleet-wide and say "all
-projects". Waits, ages and "last change" ride `Clocks.SecondHand` as leaf
-`TimelineView`s gated on `client.visible`. It decides nothing itself
+limits, spend, Mission Control and the pulse stay fleet-wide ("all
+projects"). Waits, ages and "last change" ride `DashboardAgeClock` (each second while
+an age is under a minute, then near each minute or hour edge) as leaf
+`TimelineView`s gated on `client.visible`; stages and the session → card map
+are cached per input (`DashboardCardCache`, `DashboardRedrawTests`). It decides nothing itself
 (`DashboardRules`, `MachineChartRules`) and opens nothing its own way:
 every press goes through `PanelView`'s navigation and leaves a ‹ at the
 bar's leading edge back to it (`BrandBarRules.showsBackToDashboard`).
-Wide pane and rail stay mounted under it, covered (opacity 0, no hits,
-hidden from VoiceOver). Long form: `docs/panel-window-contract.md`.
+Wide pane and rail stay mounted beneath (opacity 0, no hits, no
+VoiceOver). Long form: `docs/panel-window-contract.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
@@ -103,13 +105,21 @@ leads with the newest live helper's role before the parent's task, so the
 working stage is visible without opening the detail. A row carries the parent's
 origin card as a **second** field (`card_title`, read as
 `SubagentRow.qualified`), never folded into `label`, which keys
-`liveStageNames`: folding it in stops a card highlighting its stage. **A session on a terminal Dark Army hosts has two tabs under that band and
-a row in an editor has none**: `DetailTab` (`DetailTab.swift`, copied
-byte-equal into `ios/BobPhone/AgentDetailView.swift`) is four pure rules —
-`defaultTab`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
-read and neither re-derives, tabled in `DetailTabTests.swift`. **Details**
-is the plain pane (`StdoutPane`, `messageHidden: false`), where a session
-with nothing remembered lands; each reopens on the tab and Terminal view it
+`liveStageNames`: folding it in stops a card highlighting its stage. **The detail has up to three tabs — Summary, Card where the session is on
+a board card, Terminal where Dark Army hosts it — and a row with only
+Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`, copied
+byte-equal into `ios/BobPhone/AgentDetailView.swift`) is five pure rules —
+`defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
+read and neither re-derives, tabled in `DetailTabTests.swift`. **Summary**
+(the `details` case) is what a decision reads, most urgent first: a compact
+header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
+message hidden) when the session waits on a person, `AgentProgressBand` (the
+card's `run_estimate` ring and bar, the Now line, the journey rail), the last
+message (`StdoutPane`, `messageHidden: false`, `barsAbove` when the band took
+the asks), a vitals row (`AgentFacts.vitals`) and the card's footnote; it is
+where a session with nothing remembered lands. **Card** holds the long
+reading: `CardBriefBand`, the journey, every fact tile, the origin and area
+lines and the collaboration map; each reopens on the tab and Terminal view it
 was left on (`DetailMemory`, panel memory, pruned with the snapshot). **Terminal** is the live screen, `TerminalPane` filling what is
 left, with permission, question, reply, wrap-up and low-priority bars kept
 above it as a compact strip when they have something to show
@@ -120,7 +130,7 @@ the socket and sends `panel_terminal` empty, so `_panel_focused_sessions()`
 empties and the pty's width goes to the phone; returning re-attaches and
 every connection opens with `Screen.paint()`, so nothing is lost by
 leaving. `alerts.py` re-arms this session's banners while Details shows,
-because the screen is not on screen. ⌥⌘1 / ⌥⌘2 switch tabs
+because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
 (`docs/panel-window-contract.md`).
 **The pane is one socket, not
 requests** (`terminal_stream.py`, `TerminalStream.swift`): `GET
@@ -292,7 +302,7 @@ is refused as unknown). Acknowledge, Clear all and the phone's
 swipe-to-delete are gone; snooze stays absent. **Every entry draws the
 agent's own face** (`inboxFace(for:)`; never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
-`Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (pushed from its Dashboard tab) is
+`Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (off its Dashboard tab) is
 the same list as **compact rows** (`InboxRow`; a card entry is undated),
 **Catch up across projects** sits on the Fleet tab
 (`docs/phone-contract.md`), and its session entries come from the live
@@ -347,7 +357,7 @@ combination** and the monitor deriving nothing —
 `TerminalKeys.verdict(keyCode:flags:characters:)`: `.type` bytes at the pty
 (⌘⌫/⌘⌦/⌘←/⌘→/fn-⌫/⌘K, and ⇧⏎/⌥⏎ as **ESC CR**, since nothing on the pty
 answers `CSI ? u` and kitty is never negotiated), `.app` (⌘C/⌘V/⌘A),
-`.nobody` (⌘⌥O), `.triage` (⌥⌘1/⌥⌘2), `.swiftTerm` otherwise; **Option composes, it is
+`.nobody` (⌘⌥O), `.triage` (⌥⌘1/⌥⌘2/⌥⌘3), `.swiftTerm` otherwise; **Option composes, it is
 not Meta** (`optionAsMetaKey = false`, ⌥←/⌥→/⌥⌫/⌥⌦ restored by name, **no
 preference key**); **a click claims the caret** (`PaneTerminalView`,
 `TerminalKeys.claimsCaret`) and `DictationFocus.promote` refuses
@@ -435,14 +445,14 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 stacked, foldable rows, **Prep → Backlog → In progress → Done**, each with
 a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.adaptive)`,
 `boardTileMin`..`boardColumn`) in **one vertical scroll**, drawn from
-`DaemonClient.boardFeed`, not the client; plain reading surfaces with no CRT
-overlay. Done starts
+`DaemonClient.boardFeed`, not the client; no CRT overlay. Done starts
 folded; flips from that default persist in `panel-position.json` as
 `board_row_flips`. The rule is `BoardRowFold`, copied byte-equal into the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
-fold, and a folded heading takes a drop. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Refine in Prep, Start in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+fold, and a folded heading takes a drop. Epics: `BoardEpics`
+(`docs/epics.md`). Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Refine in Prep, Start in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
-**The board draws one line per card** (13 Nov 2026, `BoardRowDensity`; the
+**The board draws one line per card** (`BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
 (MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
@@ -457,13 +467,13 @@ whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
 renamed, panel-only, off `PHONE_PREFERENCES`), carried to
 `BoardState.compactCards` by `PanelView`.
 
-**The phone's Prep row has a select mode too** (25 Sep 2026): SELECT, a
+**The phone's Prep row has a select mode too**: SELECT, a
 tick on every card whose own screen offers Refine (`PhoneRowSelection`),
 one armed-then-confirmed press sending
 `board_refine_batch` through the press queue, drawn only where the board
 says `refine_batch_supported`. In full, batch planning session too: `docs/phone-contract.md`.
 
-**The phone's Backlog row selects too** (25 Sep 2026): the same ticks,
+**The phone's Backlog row selects too**: the same ticks,
 judged by the Start rule, and one armed-then-confirmed press sending
 `board_start_batch` synchronously, never queued, behind
 `start_batch_supported`. In full in `docs/phone-contract.md`.
@@ -475,7 +485,7 @@ mark: `docs/phone-contract.md`.
 
 **A held phone card opens the batch bar** (3 Oct 2026): a half-second hold on a Prep or Backlog card enters that row's select mode with the card ticked, and the verb, CANCEL and the assistant row sit in a bar above the tab bar; in full in `docs/phone-contract.md`.
 
-**The Mac board's ticks outlive looking away too** (25 Sep 2026): a
+**The Mac board's ticks outlive looking away too**: a
 search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).

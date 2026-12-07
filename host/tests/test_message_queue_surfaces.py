@@ -75,7 +75,7 @@ def test_the_phone_block_sits_between_the_journey_and_the_verbs():
     main = _block(_read(PHONE / "AgentDetailView.swift"),
                   "private var mainScreen")
     assert (main.index("journey") < main.index("messageQueueBlock")
-            < main.index("if hasVerbs"))
+            < main.index(": hasVerbs {"))
 
 
 def test_the_phone_block_never_clips_prose():

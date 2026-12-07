@@ -70,6 +70,11 @@ ALLOWED = {
     ("ProjectPicker.swift", 'Button("Hide from this list") { setShown(row, show: false) }'),
     ("ProjectRail.swift", 'Button("Show only \\(tile.name)") { board.soloProjectFilter(tile.name) }'),
     ("ProjectRail.swift", 'Button("Hide from this list") { hide(tile) }'),
+    # The board tile's epic menu (`docs/epics.md`): menu rows again.
+    ("BoardView.swift", 'Button("New epic from this card") { state.createEpic(from: card, client: client) }'),
+    ("BoardView.swift", 'Button("Take out of epic") {'),
+    ("BoardView.swift", 'Button("Move earlier in epic") {'),
+    ("BoardView.swift", 'Button("Move later in epic") {'),
     # The board tile's Done and Start sit inside `weighted(…)`, which wears
     # `.clickable(enabled)` itself — above the marker, out of the window.
     ("BoardCardView.swift", 'Button("Done") { pressDone() }'),

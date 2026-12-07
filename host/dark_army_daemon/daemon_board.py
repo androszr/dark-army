@@ -27,6 +27,7 @@ import os
 import secrets
 import stat as stat_mod
 import subprocess
+import tempfile
 import threading
 import sys
 import time
@@ -41,6 +42,7 @@ from . import areas
 from . import board
 from . import board_queue
 from . import board_workflow
+from . import card_epics
 from . import card_priority
 from . import card_prepare
 from . import channel_server
@@ -448,6 +450,17 @@ BATCH_UNPLANNED_NOTE = ("card {rank} of a batch planning session, and its "
 # wait in Backlog carrying only `batch_id` / `batch_rank`.
 BATCH_START_TOO_FEW_REFUSAL = ("tick at least two planned Backlog cards to "
                                "start them together")
+# --- Epics (`docs/epics.md`) --------------------------------------------------
+EPIC_NOTHING_PLANNED_REFUSAL = ("nothing in this epic is planned yet — refine "
+                                "its Prep cards first")
+EPIC_START_TOO_FEW_REFUSAL = ("an epic starts two or more planned cards "
+                              "together — fewer than two could start")
+EPIC_UNKNOWN_REFUSAL = "no such epic"
+#: Arrival debounce, its cap, and the schedule (`_flush_epic_regroups`).
+EPIC_DEBOUNCE_SECONDS = 120.0
+EPIC_MAX_WAIT_SECONDS = 600.0
+EPIC_SCHEDULE_SECONDS = 43200.0
+EPIC_FIRST_PASS_SECONDS = 600.0
 BATCH_START_TOO_MANY_REFUSAL = ("one session takes at most {limit} cards — "
                                 "start the rest in a second batch")
 BATCH_START_MIXED_ROOT_REFUSAL = ("{title} is in a different project — a "
@@ -732,6 +745,12 @@ class BoardVerbsMixin:
             detail=detail)
 
     def _build_board_state(self) -> dict:
+        """`_build_board_state_unmemoised` with each project folder resolved once
+        for the whole snapshot (`dispatch.normalise_memo`), not once per card."""
+        with dispatch.normalise_memo():
+            return self._build_board_state_unmemoised()
+
+    def _build_board_state_unmemoised(self) -> dict:
         """The board as every surface sees it. **Blocking** — call it on the
         executor or from a thread that is already off the loop.
 
@@ -775,6 +794,7 @@ class BoardVerbsMixin:
                     "efforts": dispatch.effort_catalogue(),
                     "done_clear_token": "",
                     "done_view_token": "",
+                    "epics": [], "epic_regroup": self._epic_regroup_status(),
                     **self._pipeline_writable()}
         try:
             done_count, done_clear_token, done_view_token = \
@@ -939,10 +959,14 @@ class BoardVerbsMixin:
                                                "efforts": {},
                                                "done_clear_token": "",
                                                "done_view_token": "",
+                                               "epics": [],
+                                               "epic_regroup": self._epic_regroup_status(),
                                                **self._pipeline_writable()}
         return {
             "generated_at": time.time(),
             "cards": cards,
+            "epics": self._epics_for_snapshot(cards),
+            "epic_regroup": self._epic_regroup_status(),
             "counts": counts,
             "open_counts": open_counts,
             "done_clear_token": done_clear_token,
@@ -1295,6 +1319,10 @@ class BoardVerbsMixin:
             # false), so the phone draws the Backlog row's Select control
             # **absent** rather than present and refused.
             "start_batch_supported": True,
+            # This daemon carries `board_start_epic` on both phone tuples;
+            # an older one 404s the verb (and sends no key, which decodes
+            # false), so the phone draws the epic heading's START absent.
+            "start_epic_supported": True,
             # This daemon carries `rebuild_app` on both phone tuples; an
             # older one 404s it from away and sends no key, which decodes
             # false, so the phone draws the away tile dim rather than
@@ -5999,7 +6027,8 @@ class BoardVerbsMixin:
     # --- Batch implementation: several Backlog cards, one session ----------
     # `plans/2026-09-25-batch-implement-backlog-cards.md`.
 
-    async def start_cards(self, card_ids: list) -> tuple:
+    async def start_cards(self, card_ids: list, keep_order: bool = False,
+                          too_few: str = "") -> tuple:
         """Start **one** implementation session on several planned Backlog
         cards, worked one at a time. `(ok, detail)`.
 
@@ -6025,9 +6054,11 @@ class BoardVerbsMixin:
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
-            return await self._start_cards_locked(list(card_ids or []))
+            return await self._start_cards_locked(
+                list(card_ids or []), keep_order=keep_order, too_few=too_few)
 
-    async def _start_cards_locked(self, card_ids: list) -> tuple:
+    async def _start_cards_locked(self, card_ids: list, keep_order: bool = False,
+                                  too_few: str = "") -> tuple:
         """The body of `start_cards`, under `_dispatch_lock`. No other caller.
 
         Whole-press refusals (too few, too many, two projects, two
@@ -6040,8 +6071,11 @@ class BoardVerbsMixin:
             cid = str(raw or "").strip()
             if cid and cid not in ids:
                 ids.append(cid)
+        # An epic's press passes its own words (`start_epic`): "tick at least
+        # two" must never reach it.
+        too_few = too_few or BATCH_START_TOO_FEW_REFUSAL
         if len(ids) < 2:
-            return False, BATCH_START_TOO_FEW_REFUSAL
+            return False, too_few
         if len(ids) > board.MAX_BATCH_CARDS:
             return False, BATCH_START_TOO_MANY_REFUSAL.format(
                 limit=board.MAX_BATCH_CARDS)
@@ -6055,6 +6089,12 @@ class BoardVerbsMixin:
         backlog = await self._board_call("cards", ["backlog"]) or []
         wanted = set(ids)
         named = [c for c in backlog if str(c.get("id") or "") in wanted]
+        if keep_order:
+            # An epic works its own order, which `start_epic` has already
+            # made to respect every `blocked_by`: ordering is the only line
+            # this flag reads; every guard below runs as before.
+            place = {cid: n for n, cid in enumerate(ids)}
+            named.sort(key=lambda c: place.get(str(c.get("id") or ""), 0))
         skips: list = []
         found = {str(c.get("id") or "") for c in named}
         for cid in ids:
@@ -6063,7 +6103,7 @@ class BoardVerbsMixin:
             gone = await self._board_call("get", cid)
             skips.append((title_of(gone or {}), BATCH_NOT_BACKLOG_REFUSAL))
         if len(named) < 2:
-            return False, _skip_lines(BATCH_START_TOO_FEW_REFUSAL, skips)
+            return False, _skip_lines(too_few, skips)
 
         loop = asyncio.get_running_loop()
         card_roots = await loop.run_in_executor(
@@ -6127,7 +6167,7 @@ class BoardVerbsMixin:
             else:
                 survivors.append(card)
         if len(survivors) < 2:
-            return False, _skip_lines(BATCH_START_TOO_FEW_REFUSAL, skips)
+            return False, _skip_lines(too_few, skips)
 
         head = survivors[0]
         held = await loop.run_in_executor(
@@ -8007,6 +8047,9 @@ class BoardVerbsMixin:
             logger.debug("board reconcile could not follow an enrolled rename",
                          exc_info=True)
 
+        # The first reconcile after start only remembers the cards (epics).
+        self._epic_live = self._epic_ran_once
+        self._epic_ran_once = True
         seen = set()
         for card in cards:
             cid = card.get("id") or ""
@@ -8019,6 +8062,11 @@ class BoardVerbsMixin:
                 self._consider_priority(card)
             except Exception:
                 logger.debug("priority consideration failed for %s", cid,
+                             exc_info=True)
+            try:
+                self._consider_epic_arrival(card)
+            except Exception:
+                logger.debug("epic consideration failed for %s", cid,
                              exc_info=True)
             # A Done card still naming a folder whose link is not live — after
             # a restart, or with its folder removed by hand — is looked at
@@ -10319,6 +10367,347 @@ class BoardVerbsMixin:
             # The card went between the read above and this write. A debug
             # line, never an orange one.
             logger.debug("card %s was not scored: %s", card_id[:8], detail)
+
+    # --- Epics (`docs/epics.md`) -----------------------------------------------
+    #
+    # `_consider_priority`'s split: the reconcile (executor) only notes a root
+    # in `_epic_arrivals`; `_flush_epic_regroups` (loop, the agents-push path)
+    # folds arrivals into debounce deadlines, adds the twelve-hour pass, and
+    # starts at most one detached task. The regroup calls no `dispatch_*` and
+    # no `start_*`, writes no `dispatch_error` and moves no column.
+
+    @staticmethod
+    def _epic_eligible(card: dict) -> bool:
+        return (str(card.get("column_name") or "") in ("prep", "backlog")
+                and str(card.get("kind") or "") not in (board.KIND_SCOUT,
+                                                         board.KIND_GOAL)
+                and not str(card.get("batch_id") or "")
+                and bool(str(card.get("title") or "").strip()))
+
+    def _consider_epic_arrival(self, card: dict) -> None:
+        """Executor. Spends nothing: remembers a new Prep / Backlog card and
+        appends its root. The first reconcile after start only fills
+        `_epic_seen` (the goals' "first pass remembers" rule)."""
+        cid = str(card.get("id") or "")
+        if not cid or cid in self._epic_seen:
+            return
+        if not self._epic_eligible(card):
+            return
+        self._epic_seen.add(cid)
+        if not self._epic_live:
+            return
+        root = dispatch.normalise_root(card.get("root") or "")
+        if root:
+            self._epic_arrivals.append((root, str(card.get("project") or "")))
+
+    def _epic_regroup_status(self) -> dict:
+        """The snapshot's `epic_regroup`: drawn verbatim by the panel."""
+        newest = self._epic_state.newest()
+        return {"running": bool(self._epic_running),
+                "last_at": float(newest.get("at") or 0.0),
+                "note": str(newest.get("note") or ""),
+                "enabled": bool(self.board_epics_enabled)}
+
+    def _epics_for_snapshot(self, cards: list) -> list:
+        """The epics of the published cards' roots that still hold a Prep /
+        Backlog / In progress member, plus every person-made one."""
+        roots = {dispatch.normalise_root(c.get("root") or "")
+                 for c in cards if isinstance(c, dict)}
+        roots.discard("")
+        live = {str(c.get("epic_id") or "") for c in cards if isinstance(c, dict)
+                and str(c.get("column_name") or "") in ("prep", "backlog",
+                                                         "in_progress")}
+        out: list = []
+        per_root: dict = {}
+        for e in self._board.epics():
+            if e.get("root") not in roots:
+                continue
+            if e.get("made_by") != "person" and e.get("id") not in live:
+                continue
+            n = per_root.get(e["root"], 0)
+            if n >= 24:
+                continue
+            per_root[e["root"]] = n + 1
+            out.append({k: e.get(k, "") for k in
+                        ("id", "root", "project", "title", "made_by")})
+        return out
+
+    async def _flush_epic_regroups(self, now: Optional[float] = None) -> None:
+        """Loop. Fold arrivals into per-root deadlines, add the schedule, and
+        start at most one detached regroup."""
+        now = time.time() if now is None else float(now)
+        enabled = bool(self.board_epics_enabled)
+        if not self._epic_started_at:
+            self._epic_started_at = now
+        while self._epic_arrivals:
+            root, project = self._epic_arrivals.pop(0)
+            if not enabled:
+                continue
+            row = self._epic_due.get(root)
+            if row is None:
+                row = {"first": now, "due": now + EPIC_DEBOUNCE_SECONDS,
+                       "scheduled": False, "force": False, "project": project}
+                self._epic_due[root] = row
+            row["due"] = min(row["first"] + EPIC_MAX_WAIT_SECONDS,
+                             now + EPIC_DEBOUNCE_SECONDS)
+        if enabled and self._board is not None:
+            last = self._epic_state.last_all_at
+            if not last:
+                last = self._epic_started_at + EPIC_FIRST_PASS_SECONDS \
+                    - EPIC_SCHEDULE_SECONDS
+            if now >= last + EPIC_SCHEDULE_SECONDS:
+                self._epic_state.stamp_all(now)
+                cards = await self._board_call("cards", ["prep", "backlog"]) or []
+                counts: dict = {}
+                names: dict = {}
+                for c in cards:
+                    if not self._epic_eligible(c):
+                        continue
+                    root = dispatch.normalise_root(c.get("root") or "")
+                    counts[root] = counts.get(root, 0) + 1
+                    names.setdefault(root, str(c.get("project") or ""))
+                for root, n in counts.items():
+                    if n >= card_epics.MIN_MEMBERS and root:
+                        row = self._epic_due.setdefault(
+                            root, {"first": now, "due": now, "scheduled": True,
+                                   "force": False, "project": names[root]})
+                        row["scheduled"] = True
+                        row["due"] = min(row["due"], now)
+        if self._epic_task is not None and not self._epic_task.done():
+            return
+        if not enabled:
+            # Switched off: runs already debounced are dropped; only a press
+            # (`force`) survives.
+            self._epic_due = {k: r for k, r in self._epic_due.items()
+                              if r.get("force")}
+        ready = sorted((r["due"], root) for root, r in self._epic_due.items()
+                       if r["due"] <= now)
+        if not ready:
+            return
+        root = ready[0][1]
+        row = self._epic_due.pop(root)
+        self._epic_task = asyncio.ensure_future(self._regroup_epics_for(
+            root, row.get("project", ""), bool(row.get("scheduled")),
+            bool(row.get("force"))))
+
+    async def request_epic_regroup(self, root: str = "") -> bool:
+        """The Settings button: mark every project (or one) due **now**,
+        ignoring the fingerprint and the switch. Returns at once."""
+        if self._board is None:
+            return False
+        want = dispatch.normalise_root(root) if root else ""
+        cards = await self._board_call("cards", ["prep", "backlog"]) or []
+        now = time.time()
+        seen: dict = {}
+        for c in cards:
+            if not self._epic_eligible(c):
+                continue
+            r = dispatch.normalise_root(c.get("root") or "")
+            if r and (not want or r == want):
+                seen.setdefault(r, str(c.get("project") or ""))
+        for r, project in seen.items():
+            self._epic_due[r] = {"first": now, "due": now, "scheduled": False,
+                                 "force": True, "project": project}
+        await self._flush_epic_regroups(now)
+        return True
+
+    async def _run_epic_helper(self, prompt: str) -> Optional[str]:
+        """One `claude -p`; its text, or `None` on any failure (binary
+        missing, `OSError`, timeout, non-zero exit). The one seam tests stub.
+        Runs in an empty scratch folder, never the state folder: the helper
+        reads titles, not secrets, and has no tools (`--tools ""`) besides."""
+        claude_bin = agents_poll.find_claude_binary()
+        if not claude_bin:
+            return None
+        with tempfile.TemporaryDirectory(prefix="dark-army-epics-") as scratch:
+            return await self._run_epic_helper_in(claude_bin, prompt, scratch)
+
+    async def _run_epic_helper_in(self, claude_bin: str, prompt: str,
+                                  cwd: str) -> Optional[str]:
+        proc = None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *card_epics.argv(claude_bin, prompt),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                cwd=cwd,
+                env=subprocess_env.clean_env(),
+            )
+            out, _ = await asyncio.wait_for(
+                proc.communicate(), timeout=card_epics.TIMEOUT_SECONDS)
+        except (asyncio.TimeoutError, OSError, ValueError):
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            logger.debug("epic helper did not finish", exc_info=True)
+            return None
+        if proc.returncode:
+            return None
+        return out.decode("utf-8", "replace")
+
+    async def _regroup_epics_for(self, root: str, project: str,
+                                 scheduled: bool = False,
+                                 force: bool = False) -> None:
+        """One project's regroup. Every failure writes nothing and records a
+        note in words."""
+        self._epic_running = root
+        note, fingerprint = "", ""
+        skipped = False
+        try:
+            cards = await self._board_call("cards", ["prep", "backlog"]) or []
+            eligible = [c for c in cards if self._epic_eligible(c)
+                        and dispatch.normalise_root(c.get("root") or "") == root]
+            eligible = eligible[:card_epics.MAX_INPUT_CARDS]
+            if len(eligible) < card_epics.MIN_MEMBERS:
+                note = "nothing to regroup"
+                fingerprint = card_epics.fingerprint(eligible)
+            else:
+                fp = card_epics.fingerprint(eligible)
+                if (scheduled and not force
+                        and self._epic_state.get(root)["fingerprint"] == fp):
+                    # Nothing changed: keep the stored fingerprint and note.
+                    skipped = True
+                    return
+                epics = await self._board_call("epics", root) or []
+                prompt = card_epics.prompt_for(project, eligible, epics,
+                                               areas.slugs())
+                raw = await self._run_epic_helper(prompt)
+                if raw is None:
+                    note = "could not reach the helper model — nothing changed"
+                else:
+                    tokens = card_epics.tokens_for(eligible, epics)
+                    groups = card_epics.parse(raw, tokens)
+                    if groups is None:
+                        note = ("the helper's answer was not usable — "
+                                "nothing changed")
+                    else:
+                        by_id = {str(c["id"]): c for c in eligible}
+                        plan, mentioned = [], set()
+                        for g in groups:
+                            waits = {i: board.parse_ids(by_id[i].get("blocked_by"))
+                                     for i in g["cards"]}
+                            plan.append({"epic": g["epic"], "title": g["title"],
+                                         "cards": card_epics.order_members(
+                                             g["cards"], waits)})
+                            if g["epic"]:
+                                mentioned.add(g["epic"])
+                        considered = [i for i, c in by_id.items()
+                                      if str(c.get("epic_id") or "") in mentioned
+                                      and not str(c.get("epic_pinned") or "")]
+                        res = await self._board_call(
+                            "apply_epic_regroup", root, project, plan,
+                            considered) or {}
+                        if res.get("moved") or res.get("made") or res.get("freed"):
+                            note = (f"grouped {res.get('moved', 0)} cards into "
+                                    f"{res.get('epics', 0)} epics")
+                        else:
+                            note = "nothing changed — the groups already fit"
+                        after = await self._board_call(
+                            "cards", ["prep", "backlog"]) or []
+                        fingerprint = card_epics.fingerprint(
+                            [c for c in after if self._epic_eligible(c)
+                             and dispatch.normalise_root(
+                                 c.get("root") or "") == root]
+                            [:card_epics.MAX_INPUT_CARDS])
+        except Exception:
+            logger.warning("epic regroup failed", exc_info=True)
+            note = "the regroup failed — nothing changed"
+        finally:
+            self._epic_running = ""
+            if not skipped:
+                self._epic_state.record(root, time.time(), fingerprint, note)
+                logger.info("epic regroup for %s: %s", root, note)
+            try:
+                await self._publish_board()
+            except Exception:
+                logger.debug("epic publish failed", exc_info=True)
+
+    async def epic_create(self, root: str, title: str, card_ids=()) -> tuple:
+        """A person makes an epic, optionally with cards pinned into it."""
+        if self._board is None:
+            return False, "the board is not open"
+        loop = asyncio.get_running_loop()
+        norm = await loop.run_in_executor(None, dispatch.normalise_root, root)
+        project = ""
+        for c in await self._board_call("cards", ["prep", "backlog"]) or []:
+            if dispatch.normalise_root(c.get("root") or "") == norm:
+                project = str(c.get("project") or "")
+                break
+        async with self._board_write_lock:
+            epic, detail = await self._board_call(
+                "create_epic", norm, project, title, "person",
+                list(card_ids or [])) or (None, "the board is not open")
+        if epic is None:
+            return False, detail
+        await self._publish_board()
+        return True, str(epic.get("id") or "")
+
+    async def epic_rename(self, epic_id: str, title: str) -> tuple:
+        async with self._board_write_lock:
+            epic, detail = await self._board_call(
+                "rename_epic", epic_id, title) or (None, "the board is not open")
+        if epic is None:
+            return False, detail
+        await self._publish_board()
+        return True, "ok"
+
+    async def epic_delete(self, epic_id: str) -> tuple:
+        async with self._board_write_lock:
+            ok, detail = await self._board_call(
+                "delete_epic", epic_id) or (False, "the board is not open")
+        if not ok:
+            return False, detail
+        await self._publish_board()
+        return True, "ok"
+
+    async def epic_move(self, card_id: str, epic_id: str,
+                        before: str = "") -> tuple:
+        """Put a card in an epic (or out of any, with `epic_id=''`): the
+        person's placement, which pins it against the helper."""
+        async with self._board_write_lock:
+            card, detail = await self._board_call(
+                "set_card_epic", card_id, epic_id, by="person",
+                before=before) or (None, "the board is not open")
+        if card is None:
+            return False, detail
+        await self._publish_board()
+        return True, "ok"
+
+    async def start_epic(self, epic_id: str) -> tuple:
+        """One press builds an epic: its planned Backlog cards, in its order,
+        through the batch path. `(ok, detail)`. A single Start on a member is
+        untouched."""
+        if not self.board_dispatch_enabled:
+            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+        if self._board is None:
+            return False, "the board is not open"
+        epic = await self._board_call("get_epic", str(epic_id or ""))
+        if not epic:
+            return False, EPIC_UNKNOWN_REFUSAL
+        members = await self._board_call("epic_members", epic["id"]) or []
+        planned = [c for c in members
+                   if str(c.get("column_name") or "") == "backlog"
+                   and str(c.get("plan_path") or "").strip()
+                   and str(c.get("kind") or "") not in (board.KIND_SCOUT,
+                                                         board.KIND_GOAL)
+                   and not str(c.get("batch_id") or "")]
+        left_prep = [c for c in members if str(c.get("column_name") or "") == "prep"]
+        if not planned:
+            return False, EPIC_NOTHING_PLANNED_REFUSAL
+        waits = {str(c["id"]): board.parse_ids(c.get("blocked_by")) for c in planned}
+        ids = card_epics.order_members([str(c["id"]) for c in planned], waits)
+        left_over = ids[board.MAX_BATCH_CARDS:]
+        ids = ids[:board.MAX_BATCH_CARDS]
+        if len(ids) == 1:
+            ok, detail = await self.dispatch_card(ids[0])
+        else:
+            ok, detail = await self.start_cards(
+                ids, keep_order=True, too_few=EPIC_START_TOO_FEW_REFUSAL)
+        if not ok:
+            return False, detail
+        return True, _D._start_epic_report(detail, len(left_prep), len(left_over))
 
     # --- What Dark Army observed a run do (`work_record.py`) -------------------
     #
@@ -13444,7 +13833,8 @@ class BoardVerbsMixin:
                                       merges.GIT_FAILED_REFUSAL.format(why))
             return
         ok, _o, why = await self._run_git(
-            merges.argv_merge(path, branch_tip, merges.merge_subject(card)),
+            merges.argv_merge(path, branch_tip, merges.merge_subject(card),
+                              body=merges.merge_body(card, branch_tip)),
             path, timeout=merges.MERGE_TIMEOUT_SECONDS,
             env=merges.merge_env())
         if not ok:
@@ -13926,9 +14316,11 @@ class BoardVerbsMixin:
             tip = await self._merge_tip(root, f"refs/heads/{branch}")
             if not tip:
                 return False, merges.NO_BRANCH_REFUSAL
-            prompt = dispatch.review_prompt(card, branch=branch, trunk=trunk,
-                                            worktree=path)
             roots = await loop.run_in_executor(None, self._known_project_roots)
+            plan_rubric = await self._plan_rubric_for(card, roots)
+            prompt = dispatch.review_prompt(card, branch=branch, trunk=trunk,
+                                            worktree=path,
+                                            plan_rubric=plan_rubric)
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
             ok, detail = dispatch.helper_guard(
@@ -13969,6 +14361,9 @@ class BoardVerbsMixin:
                 "shell_pid": shell_pid,
                 "purpose": "review",
                 "tip": tip,
+                # The plan's proposed door, kept so the answer settles
+                # against what the prompt said without a second read.
+                "plan_door": str(plan_rubric.get("door") or ""),
             }
             await self._publish_board()
             logger.info("card %s: started a review of %s", cid[:8], branch)
@@ -14023,6 +14418,13 @@ class BoardVerbsMixin:
                 if closed is not None:
                     return closed
             return False, refusal
+        if merges.one_way_ship(_card) and _branch and _root:
+            # A one-way SHIP is the person's to merge — refused for as long
+            # as the branch is the version that was reviewed; a branch that
+            # moved since may be reviewed again.
+            now_tip = await self._merge_tip(_root, f"refs/heads/{_branch}")
+            if now_tip and now_tip == str(_card.get("review_tip") or ""):
+                return False, merges.REVIEW_ONE_WAY_REFUSAL
         async with self._dispatch_lock:
             # One review and merge per project at a time, first come first
             # served: decided under the lock so two presses at once cannot
@@ -14467,10 +14869,11 @@ class BoardVerbsMixin:
             if round_ > 0:
                 retry_note = (str(card.get("merge_note") or "")
                               or "another card landed first.")
+            roots = await loop.run_in_executor(None, self._known_project_roots)
+            plan_rubric = await self._plan_rubric_for(card, roots)
             prompt = dispatch.review_merge_prompt(
                 card, branch=branch, trunk=trunk, worktree=path,
-                retry_note=retry_note)
-            roots = await loop.run_in_executor(None, self._known_project_roots)
+                retry_note=retry_note, plan_rubric=plan_rubric)
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
             ok, detail = dispatch.helper_guard(
@@ -14522,6 +14925,7 @@ class BoardVerbsMixin:
                 "purpose": "review_merge",
                 "tip": tip,
                 "round": round_,
+                "plan_door": str(plan_rubric.get("door") or ""),
             }
             # Only a spawn that went through counts as the person's "checked,
             # passed": a refused press never records the hand-check Passed.
@@ -14568,17 +14972,46 @@ class BoardVerbsMixin:
         tip = ""
         if branch and root:
             tip = await self._merge_tip(root, f"refs/heads/{branch}")
-        await self._board_call("record_review_verdict", card_id, verdict, tip)
-        self._log_card_event(card, "card_review_verdict", verdict=verdict)
+        # The pull-request rubric under the verdict, settled against the
+        # plan's door (a one-way plan stays one-way), stored in the verdict's
+        # own write — and only when complete and tied to a tip.
+        rubric, missing = merges.parse_rubric(text)
+        plan_door = await self._consult_plan_door(card, entry)
+        settled = merges.settle_door(rubric, plan_door)
+        stored = (merges.rubric_json(settled, tip, plan_door)
+                  if tip and not missing else "")
+        # The door is the settled answer's whenever the block is complete —
+        # never "" because the store write failed, which would let a one-way
+        # change arm an automatic merge.
+        door = "" if missing else str(settled.get("door") or "")
+        await self._board_call("record_review_verdict", card_id, verdict, tip,
+                               stored)
+        # A SHIP stopped for a missing field says so, never "ship it" alone.
+        gaps = {"missing": ", ".join(missing)} if missing else {}
+        self._log_card_event(card, "card_review_verdict", verdict=verdict,
+                             door=door, **gaps)
+        self._record_review_merge_seconds(root, (entry or {}).get("started"))
         if verdict != "ship" or not tip:
             return
+        if missing:
+            # A SHIP that skipped the form merges nothing; the terminal is
+            # left as a STOP leaves it and the next press starts over.
+            await self._review_merge_stop(
+                card_id, merges.REVIEW_RUBRIC_MISSING_NOTE.format(
+                    ", ".join(missing)))
+            return
         session_id = str((entry or {}).get("session_id") or "")
-        pending = dict(getattr(self, "_review_merge_pending", None) or {})
-        pending[card_id] = {"tip": tip, "session_id": session_id,
-                            "since": time.time(),
-                            "round": int((entry or {}).get("round") or 0),
-                            "root": root}
-        self._review_merge_pending = pending
+        one_way = door == "one-way"
+        if not one_way:
+            pending = dict(getattr(self, "_review_merge_pending", None) or {})
+            pending[card_id] = {"tip": tip, "session_id": session_id,
+                                "since": time.time(),
+                                "round": int((entry or {}).get("round") or 0),
+                                "root": root}
+            self._review_merge_pending = pending
+        # Every complete SHIP closes the reviewer's terminal. A one-way one
+        # arms no pending merge above, so the project's line moves on and the
+        # merge is the person's own press.
         if session_id:
             try:
                 await self.close_session_terminal(
@@ -14586,6 +15019,8 @@ class BoardVerbsMixin:
             except Exception:
                 logger.debug("review+merge: closing the reviewer failed",
                              exc_info=True)
+        if one_way:
+            await self._publish_board()
 
     # -- Review & merge survives a restart --
 
@@ -14607,12 +15042,16 @@ class BoardVerbsMixin:
             consults[str(cid)] = {
                 k: entry.get(k) for k in ("card_id", "project", "root", "tool",
                                           "started", "session_id", "purpose",
-                                          "tip", "round")}
+                                          "tip", "round", "plan_door")}
         return {
             "version": 1,
             "consults": consults,
             "pending": dict(getattr(self, "_review_merge_pending", None) or {}),
             "waiting": dict(getattr(self, "_card_press_waiting", None) or {}),
+            # How long finished Review & merge runs took, for the running
+            # one's ring (`run_estimate.review_estimate`).
+            "history": list(getattr(self, "_review_merge_history", None)
+                            or []),
         }
 
     async def _save_review_merge_state(self) -> None:
@@ -14677,6 +15116,10 @@ class BoardVerbsMixin:
                     "purpose": entry["purpose"],
                     "tip": str(entry.get("tip") or ""),
                     "round": int(entry.get("round") or 0),
+                    # Absent from an older file: `None`, so the answer reads
+                    # the plan again rather than assume no door.
+                    "plan_door": (None if entry.get("plan_door") is None
+                                  else str(entry.get("plan_door"))),
                     "restored_at": now,
                 }
                 restored += 1
@@ -14691,9 +15134,51 @@ class BoardVerbsMixin:
                     merged[str(cid)] = dict(entry)
                     restored += 1
             setattr(self, attr, merged)
+        history = raw.get("history")
+        if isinstance(history, list) \
+                and not getattr(self, "_review_merge_history", None):
+            self._review_merge_history = [
+                {"root": str(h.get("root") or ""),
+                 "seconds": float(h.get("seconds") or 0.0),
+                 "at": float(h.get("at") or 0.0)}
+                for h in history if isinstance(h, dict)
+            ][-run_estimate.REVIEW_HISTORY:]
         if restored:
             logger.info("review+merge: took back %d in-flight piece(s) "
                         "after a restart", restored)
+
+    def _record_review_merge_seconds(self, root: str, started) -> None:
+        """Keep how long a finished Review & merge run took, from the press's
+        start to its verdict, for the next run's ring. Saved with the rest of
+        the review-and-merge state on its next write."""
+        try:
+            seconds = time.time() - float(started or 0.0)
+        except (TypeError, ValueError):
+            return
+        if not started or seconds <= 0:
+            return
+        history = list(getattr(self, "_review_merge_history", None) or [])
+        history.append({"root": str(root or ""), "seconds": round(seconds, 1),
+                        "at": time.time()})
+        self._review_merge_history = history[-run_estimate.REVIEW_HISTORY:]
+
+    def _review_merge_estimate(self, card_id: str) -> Optional[dict]:
+        """The running Review & merge's ring, or None: only while its helper
+        is at work, against `_review_merge_history`. Working time is floored
+        to the minute so the object moves no more often than the minute."""
+        entry = (getattr(self, "_consults", None) or {}).get(card_id) or {}
+        if entry.get("purpose") != "review_merge":
+            return None
+        try:
+            started = float(entry.get("started") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if started <= 0:
+            return None
+        active = max(0, int((time.time() - started) // 60) * 60)
+        return run_estimate.review_estimate(
+            active, getattr(self, "_review_merge_history", None) or [],
+            root=dispatch.normalise_root(str(entry.get("root") or "")))
 
     def _drop_review_merge_pending(self, card_id: str) -> None:
         pending = getattr(self, "_review_merge_pending", None) or {}
@@ -14811,10 +15296,46 @@ class BoardVerbsMixin:
         if not verdict:
             return
         tip = str((entry or {}).get("tip") or "")
-        await self._board_call("record_review_verdict", card_id, verdict, tip)
+        # The rubric is stored when complete and never gates: a plain review
+        # merges nothing.
+        rubric, missing = merges.parse_rubric(text)
+        stored, door = "", ""
+        if tip and not missing:
+            before = await self._board_call("get", card_id)
+            plan_door = await self._consult_plan_door(before or {}, entry)
+            settled = merges.settle_door(rubric, plan_door)
+            stored = merges.rubric_json(settled, tip, plan_door)
+            door = str(settled.get("door") or "")
+        await self._board_call("record_review_verdict", card_id, verdict, tip,
+                               stored)
         card = await self._board_call("get", card_id)
         if card is not None:
-            self._log_card_event(card, "card_review_verdict", verdict=verdict)
+            self._log_card_event(card, "card_review_verdict", verdict=verdict,
+                                 door=door)
+
+    async def _plan_rubric_for(self, card: dict, roots=None) -> dict:
+        """The card's plan's rubric header (`board_workflow.read_plan_rubric`),
+        `{}` without a plan. Loop; the read is on the executor and goes
+        through the one containment rule."""
+        plan = str((card or {}).get("plan_path") or "")
+        if not plan:
+            return {}
+        loop = asyncio.get_running_loop()
+        if roots is None:
+            roots = await loop.run_in_executor(None, self._known_project_roots)
+        got = await loop.run_in_executor(
+            None, board_workflow.read_plan_rubric, plan,
+            (card or {}).get("root"), roots)
+        return got if isinstance(got, dict) else {}
+
+    async def _consult_plan_door(self, card: dict, entry) -> str:
+        """The plan's door a review's answer settles against: the one kept
+        on the consult at the spawn, or — for a consult restored from a file
+        written before it was kept — the plan read again."""
+        door = (entry or {}).get("plan_door")
+        if door is None:
+            door = (await self._plan_rubric_for(card)).get("door")
+        return str(door or "")
 
     # -- The card says so --
 
@@ -14918,6 +15439,8 @@ class BoardVerbsMixin:
             return (merges.REVIEW_MERGE_PLACE_LINE.format(
                         merges.ordinal(place))
                     if place else merges.REVIEW_MERGE_QUEUED_LINE)
+        if merges.one_way_ship(card):
+            return merges.REVIEW_ONE_WAY_LINE
         state = str(card.get("merge_state") or "")
         note = str(card.get("merge_note") or "")
         if state not in merges.STATES or not state or not note:
@@ -14941,13 +15464,16 @@ class BoardVerbsMixin:
         """Publish the card's four review-and-merge keys where non-empty and
         take the stored bookkeeping off the copy: `merge_state` (with
         `merging` while the task runs), `merge_line`, `review_verdict` and
-        `review_running`. `merge_note` and `review_tip` never ride."""
+        `review_running`. `merge_note`, `review_tip` and `review_rubric`
+        never ride."""
         cid = str(out.get("id") or "")
         stored = merges.fix_state(out.get("merge_state"),
                                   out.get("merge_note"))
         line = self._merge_line(out)
+        one_way = merges.one_way_ship(out)
         out.pop("merge_note", None)
         out.pop("review_tip", None)
+        out.pop("review_rubric", None)
         if cid in (getattr(self, "_merging", None) or {}):
             out["merge_state"] = merges.SNAPSHOT_MERGING
         elif cid in ((getattr(self, "_merge_batch", None) or {})
@@ -14984,6 +15510,16 @@ class BoardVerbsMixin:
         phase = self._review_merge_phase(cid)
         if phase:
             out["review_merge_phase"] = phase
+        # How far the running review probably is, against earlier Review &
+        # merge runs; absent unless reviewing with enough history.
+        if phase == "reviewing":
+            try:
+                est = self._review_merge_estimate(cid)
+            except Exception:
+                logger.debug("review estimate unavailable", exc_info=True)
+                est = None
+            if est is not None:
+                out["review_merge_estimate"] = est
         # The one fact every surface draws MERGE, Fix and Run review from:
         # the gate without its busy rungs (Done, a branch, not merged, the
         # hand-check settled — a Failed one reads from the check file,
@@ -15009,7 +15545,10 @@ class BoardVerbsMixin:
                 logger.debug("review_merge_offered could not be decided",
                              exc_info=True)
                 offered = False
-            out["review_merge_offered"] = offered and not waiting
+            # A stored one-way SHIP is the person's to merge: Review & merge
+            # stops offering itself (MERGE stays offered).
+            out["review_merge_offered"] = offered and not waiting \
+                and not one_way
         # A Fix helper at work on a stopped merge: the card says FIXING…
         # and offers neither Fix again nor a merge over the helper's head.
         if stored in merges.FIXABLE_STATES:
@@ -15422,7 +15961,8 @@ class BoardVerbsMixin:
                 "files_truncated": False, "commits_truncated": False,
                 "merge_offered": False, "merge_refusal": "",
                 "merge_state": "", "merge_note": "",
-                "review": {"verdict": "", "tip": "", "current": False},
+                "review": {"verdict": "", "tip": "", "current": False,
+                           "rubric_lines": []},
                 "generated_at": time.time(), "reason": reason}
 
     def _changes_context(self, card_id: str) -> tuple:
@@ -15502,6 +16042,10 @@ class BoardVerbsMixin:
             refusal, _r, _b, _p = self._merge_gate_sync(card, busy=False)
             verdict = str(card.get("review_verdict") or "")
             review_tip = str(card.get("review_tip") or "")
+            current = bool(verdict) and merges.review_current(
+                review_tip, ctx["branch_tip"])
+            rubric_lines = (merges.rubric_lines(merges.load_rubric(
+                card.get("review_rubric"), review_tip)) if current else [])
             return {
                 "available": True, "card_id": str(card.get("id") or ""),
                 "branch": ctx["branch"], "trunk": ctx["trunk"],
@@ -15518,8 +16062,8 @@ class BoardVerbsMixin:
                 "merge_note": self._merge_line(card),
                 "review": {"verdict": verdict,
                            "tip": merges.sha8(review_tip) if verdict else "",
-                           "current": bool(verdict) and merges.review_current(
-                               review_tip, ctx["branch_tip"])},
+                           "current": current,
+                           "rubric_lines": rubric_lines},
                 "generated_at": time.time(), "reason": reason}
 
     def _card_change_diff_sync(self, card_id: str, index: int,

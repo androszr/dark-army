@@ -252,9 +252,10 @@ struct MissionTerminalColumn: View {
     @ObservedObject var client: DaemonClient
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
-    /// The answer bars for a session (permission, questions, reply), built
-    /// by the panel that owns `RowActions`; nil draws the chat's own card.
-    var answers: (String) -> AnyView? = { _ in nil }
+    /// What a session's answer bars (permission, questions, reply) are built
+    /// from, handed in by the panel that owns `RowActions`; nil draws the
+    /// chat's own card.
+    var answers: (String) -> CommAnswers? = { _ in nil }
 
     /// Open is the column's only verb, so in flight it *is* opening and
     /// the header may say "starting".
@@ -449,10 +450,35 @@ struct MissionTerminalColumn: View {
                     }
                     .buttonStyle(.plain)
                     .clickable()
+                    .overlay(alignment: .topTrailing) {
+                        // Every extra tab carries its own ×, so a terminal
+                        // closes without first being chosen; it arms the
+                        // same inline confirm as Close. Main has none.
+                        if !id.isEmpty {
+                            Button { armClose(id) } label: {
+                                Text("\u{00D7}")
+                                    .font(Theme.mono(11, weight: .bold))
+                                    .foregroundStyle(Theme.dim)
+                                    .frame(width: 16, height: 16)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                            .clickable(!busy)
+                            .padding(2)
+                            .help(MissionTabRules.closeVerb)
+                            .accessibilityLabel("\(MissionTabRules.closeVerb) \(tabLabel(id))")
+                        }
+                    }
                     .contextMenu {
                         Button(MissionTabNames.renameVerb) { startRename(id) }
                         if MissionTabNames.isNamed(id, mission: mission) {
                             Button(MissionTabNames.resetVerb) { sendName("", for: id) }
+                        }
+                        if !id.isEmpty {
+                            Divider()
+                            Button(MissionTabRules.closeVerb) { armClose(id) }
+                                .disabled(busy)
                         }
                     }
                     .accessibilityLabel("Mission Control terminal \(tabLabel(id))")
@@ -553,6 +579,16 @@ struct MissionTerminalColumn: View {
                 .clickable()
                 .accessibilityLabel("Confirm close this Mission Control terminal")
         }
+    }
+
+    /// A tab's own × (or its right-click Close terminal): shows that tab
+    /// and arms the inline confirm under the strip — the same two presses
+    /// as Close, from any tab.
+    private func armClose(_ id: String) {
+        guard !busy, !id.isEmpty, mission.tabs.contains(where: { $0.id == id }) else { return }
+        tabChoice.selected = id
+        note = ""
+        closeArmed = true
     }
 
     /// The pair's Close: the one press that closes the extra tab.

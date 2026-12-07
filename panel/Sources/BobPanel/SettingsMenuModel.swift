@@ -144,6 +144,7 @@ enum SettingsMenuModel {
         "set_board_autostart",
         "set_board_close_terminal",
         "set_board_compact",
+        "set_board_epics",
         "set_cyber_cursor",
         "set_comm_chat",
         "set_lan_access",
@@ -174,7 +175,8 @@ enum SettingsMenuModel {
         killArmed: Bool = false,
         deskTokenArmed: Bool = false,
         agentModels: DaemonClient.AgentModels? = nil,
-        security: SecuritySection = SecuritySection()
+        security: SecuritySection = SecuritySection(),
+        epicRegroup: EpicRegroupStatus = .none
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -301,6 +303,15 @@ enum SettingsMenuModel {
                 + "title, the start of its summary and its one button. Click a "
                 + "line to open the whole card in place. Off is the standard "
                 + "board, every card drawn in full."))
+
+        // Epics (`docs/epics.md`): the switch stops the after-filing and
+        // twice-a-day runs; "Regroup now" works whatever it says.
+        out.append(toggle(
+            "Group cards into epics automatically",
+            action: "set_board_epics", isOn: s.boardEpics))
+        out.append(send("Regroup now", action: "regroup_epics"))
+        out.append(info(EpicRegroupStatus.line(epicRegroup),
+                        id: "info:epic-regroup"))
 
         // The one size dial, back on 25 Sep 2026: the four steps exist and
         // were reachable only by hand-editing `panel_scale`. The key is never

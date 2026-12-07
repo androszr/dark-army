@@ -713,3 +713,116 @@ enum MachineChartRules {
         return out
     }
 }
+
+/// The dashboard's card-derived figures — the pipeline's stages and the
+/// session → card map the live fleet's estimate rings read — worked out
+/// once per change of their inputs, not on every body evaluation. The
+/// dashboard's body runs on every publish of the client (each state frame,
+/// the usage poll, a visibility flip), and these walk every card the panel
+/// holds, Done archive included. The answers are `DashboardRules.stages`'
+/// and `Board.cardsBySession`'s own; only when they are asked changes.
+///
+/// The cards are recognised by their storage, not compared element by
+/// element: the cache holds the array it last saw, so that storage cannot
+/// be freed and reused, and any change to the cards — a new frame, a delta
+/// spliced in, the Done archive — arrives as different storage.
+final class DashboardCardCache {
+    private var held: [BoardCard] = []
+    private var stagesKey: StagesKey?
+    private var stagesValue: [DashboardRules.Stage] = []
+    private var sessions: [String: BoardCard]?
+    /// How many times each answer was actually worked out — read by tests.
+    private(set) var stageBuilds = 0
+    private(set) var mapBuilds = 0
+
+    /// Everything `stages` reads besides the cards themselves.
+    private struct StagesKey: Equatable {
+        let scope: Set<String>
+        let counts: [String: Int]
+        let openCounts: [String: Int]?
+        let working: Int
+        let deploy: Int
+        let live: Int
+        let liveDone: Int
+        let offDone: [String]
+    }
+
+    /// Same storage and so the same cards.
+    static func sameCards(_ a: [BoardCard], _ b: [BoardCard]) -> Bool {
+        guard a.count == b.count else { return false }
+        if a.isEmpty { return true }
+        return a.withUnsafeBufferPointer { pa in
+            b.withUnsafeBufferPointer { pb in pa.baseAddress == pb.baseAddress }
+        }
+    }
+
+    private func adopt(_ cards: [BoardCard]) {
+        guard !Self.sameCards(held, cards) else { return }
+        held = cards
+        stagesKey = nil
+        sessions = nil
+    }
+
+    /// The pipeline under the rail's choice. All: today's store-wide
+    /// counts, untouched. A scope: counted from the scoped cards the panel
+    /// holds (`done=review`, so Done there means "awaiting review"), the
+    /// Live cards taken off Done by id. `working` is the fleet's count, and
+    /// `scopedWorking` the scoped rows' count.
+    func stages(board: Board, scope: Set<String>, working: Int,
+                scopedWorking: Int) -> [DashboardRules.Stage] {
+        adopt(board.cards)
+        let key: StagesKey
+        if scope.isEmpty {
+            key = StagesKey(scope: scope, counts: board.counts, openCounts: board.openCounts,
+                            working: working,
+                            deploy: board.deploy.projects.reduce(0) { $0 + $1.cards.count },
+                            live: board.live.cards.count,
+                            liveDone: board.live.doneRecorded, offDone: [])
+        } else {
+            let deployed = board.deploy.projects
+                .filter { DashboardRules.inScope($0.project, selected: scope) }
+            key = StagesKey(scope: scope, counts: [:], openCounts: nil,
+                            working: scopedWorking,
+                            deploy: deployed.reduce(0) { $0 + $1.cards.count },
+                            live: board.live.cards
+                                .filter { DashboardRules.inScope($0.project, selected: scope) }.count,
+                            liveDone: 0, offDone: board.live.offDone)
+        }
+        if key == stagesKey { return stagesValue }
+        let cards = board.cards
+        if scope.isEmpty {
+            stagesValue = DashboardRules.stages(
+                counts: key.counts.isEmpty
+                    ? DashboardRules.columnCounts(cards.map(\.column)) : key.counts,
+                openCounts: key.openCounts,
+                working: key.working,
+                deploy: key.deploy,
+                live: key.live,
+                liveDone: key.liveDone)
+        } else {
+            let offDone = Set(key.offDone)
+            stagesValue = DashboardRules.stages(
+                counts: DashboardRules.scopedCounts(
+                    cards: cards.filter { !offDone.contains($0.id) }, selected: scope),
+                openCounts: nil,
+                working: key.working,
+                deploy: key.deploy,
+                live: key.live)
+        }
+        stagesKey = key
+        stageBuilds += 1
+        return stagesValue
+    }
+
+    /// `board.card(forSession:)`, answered from one map built per change of
+    /// the cards (`Board.cardsBySession`, the same rule).
+    func card(forSession id: String, board: Board) -> BoardCard? {
+        guard !id.isEmpty else { return nil }
+        adopt(board.cards)
+        if let sessions { return sessions[id] }
+        let built = board.cardsBySession()
+        sessions = built
+        mapBuilds += 1
+        return built[id]
+    }
+}

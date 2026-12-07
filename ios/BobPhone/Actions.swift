@@ -32,6 +32,13 @@ enum PhoneActions {
     /// own words. Armed then confirmed on the Board tab's Backlog row, sent
     /// synchronously, drawn only where the board says `start_batch_supported`.
     static let boardStartBatch = "board_start_batch"
+    /// Route: `BobDaemon.start_epic` — Start one epic's planned Backlog
+    /// cards in one session, in the epic's own order. Keyed on `epic_id`;
+    /// the Mac picks the planned members, re-runs every Start guard per card
+    /// and names what it left behind. Armed then confirmed on the epic
+    /// heading, sent synchronously, drawn only where the board says
+    /// `start_epic_supported`.
+    static let boardStartEpic = "board_start_epic"
     /// Route: `BobDaemon.approve_card_plan` — "yes, this wording". The Mac
     /// hashes the plan file again and refuses unless the digest this echoes
     /// back still matches, so an approval is always of a version somebody

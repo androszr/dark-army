@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from . import attachments, board_outcomes, merges, scout_report, work_record, worktrees
+from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
@@ -121,7 +122,15 @@ logger = logging.getLogger("dark-army.board")
 #: (`plans/2026-12-05-autopilot-goals.md`), `''` on every other card. Written
 #: by `create` alone, from the filing session's own binding — never by a
 #: surface. A v34 build INSERTs without it and simply never auto-starts.
-SCHEMA_VERSION = 35
+#: v36: three `cards` columns and one `epics` table, additive; a v35 build
+#: INSERTs without them and SELECT * ignores them (`docs/epics.md`).
+#: v37 adds one `cards` column, `review_rubric`, through the ADD COLUMN list:
+#: the pull-request rubric a review wrote under its verdict, as JSON carrying
+#: the tip it judged (`docs/card-worktrees.md`, *The review carries the
+#: pull-request rubric*). Written by `record_review_verdict` alone, in the
+#: verdict's own UPDATE; a v36 build's UPDATE leaves it behind, which the
+#: rubric's own tip makes harmless.
+SCHEMA_VERSION = 37
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -192,7 +201,7 @@ def with_ready_alias(counts: dict) -> dict:
 #: none of which steps `revision` (`BoardStore._done_view_token`).
 _DONE_VIEW_BOOKKEEPING = ("worktree_path", "worktree_branch", "merge_state",
                           "merge_note", "review_verdict", "review_tip",
-                          "manual_steps")
+                          "review_rubric", "manual_steps")
 
 
 def review_only(state: dict) -> dict:
@@ -557,6 +566,13 @@ CREATE TABLE IF NOT EXISTS cards (
     -- Never `_WRITABLE`, never an API field. Deliberately single-spaced so
     -- the CREATE and ALTER spellings can be pinned by a grep.
     goal_id TEXT NOT NULL DEFAULT '',
+    -- The epic this card belongs to, at v36 (`docs/epics.md`): the epic's id,
+    -- its place in that epic's order and whether a person placed it.
+    -- Written by `set_card_epic` / `apply_epic_regroup` alone — never
+    -- `_WRITABLE`, never an API field, never counted by `revision`.
+    epic_id TEXT NOT NULL DEFAULT '',
+    epic_rank TEXT NOT NULL DEFAULT '',
+    epic_pinned TEXT NOT NULL DEFAULT '',
     -- The card's own worktree, at v30: the folder under
     -- `<root>/.worktrees/` its terminal opens in and the branch checked out
     -- there (`docs/card-worktrees.md`). Daemon bookkeeping, written by
@@ -577,6 +593,9 @@ CREATE TABLE IF NOT EXISTS cards (
     merge_note TEXT NOT NULL DEFAULT '',
     review_verdict TEXT NOT NULL DEFAULT '',
     review_tip TEXT NOT NULL DEFAULT '',
+    -- The review's pull-request rubric, at v37: JSON naming the tip it was
+    -- written for, `record_review_verdict`'s like the pair above.
+    review_rubric TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -947,6 +966,15 @@ SINGLE_WRITER = {
     "merge_note": "record_merge",
     "review_verdict": "record_review_verdict",
     "review_tip": "record_review_verdict",
+    # The review's rubric (v37) rides the verdict's own UPDATE and, like the
+    # review pair, survives leaving Done: it is aged by its own tip.
+    "review_rubric": "record_review_verdict",
+    # Epics (v36): `set_card_epic` for a person's placement,
+    # `apply_epic_regroup` for the helper's, whose every UPDATE carries
+    # `epic_pinned=''` in its own WHERE.
+    "epic_id": "set_card_epic",
+    "epic_rank": "set_card_epic",
+    "epic_pinned": "set_card_epic",
 }
 
 #: Which columns the card's `revision` counts.
@@ -1044,7 +1072,7 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
-                JournalStoreMixin, SteeringStoreMixin):
+                JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1356,6 +1384,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # Spelled identically to the CREATE path above, reading
         # goal_id TEXT NOT NULL DEFAULT ''.
         ("goal_id", "TEXT NOT NULL DEFAULT ''"),
+        # The epic columns, at v36. Same DEFAULT rule: a schema-35 build
+        # INSERTs without them and never reads them.
+        ("epic_id", "TEXT NOT NULL DEFAULT ''"),
+        ("epic_rank", "TEXT NOT NULL DEFAULT ''"),
+        ("epic_pinned", "TEXT NOT NULL DEFAULT ''"),
+        # The review's rubric, at v37. Same DEFAULT rule: a schema-36 build
+        # INSERTs and records verdicts without it and never reads it.
+        # Spelled identically to the CREATE path above, reading
+        # review_rubric TEXT NOT NULL DEFAULT ''.
+        ("review_rubric", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -1417,6 +1455,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_lifecycle()
         self._connect_journal()
         self._connect_steering()
+        self._connect_epics()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
@@ -3088,23 +3127,36 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return self.get(card_id), "recorded"
 
     def record_review_verdict(self, card_id: str, verdict: str,
-                              tip: str = "") -> tuple:
-        """A review's verdict and the branch tip it judged. `(card_or_None,
-        detail)`. `verdict` is one of `merges.VERDICTS`; `tip` a full commit
-        hash or `''`. The one writer of the pair; no `revision` step."""
+                              tip: str = "", rubric: str = "") -> tuple:
+        """A review's verdict, the branch tip it judged and its pull-request
+        rubric. `(card_or_None, detail)`. `verdict` is one of
+        `merges.VERDICTS`; `tip` a full commit hash or `''`; `rubric` the
+        JSON object `merges.rubric_json` writes, or `''`. The one writer of
+        the three, in one UPDATE — so a new verdict never sits beside an
+        older rubric this build wrote; no `revision` step."""
         verdict = str(verdict or "")
         tip = str(tip or "")
+        rubric = str(rubric or "")
         if verdict not in merges.VERDICTS:
             return None, "that is not a review verdict"
         if tip and not merges.is_tip(tip):
             return None, "that is not a commit"
+        if rubric:
+            try:
+                parsed = json.loads(rubric)
+            except ValueError:
+                parsed = None
+            if not isinstance(parsed, dict) \
+                    or len(rubric) > merges.MAX_RUBRIC_JSON_CHARS:
+                return None, "that is not a review rubric"
         if not verdict:
             tip = ""
+            rubric = ""
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET review_verdict = ?, review_tip = ?,"
-                " updated_at = ? WHERE id = ?",
-                (verdict, tip, time.time(), str(card_id)))
+                " review_rubric = ?, updated_at = ? WHERE id = ?",
+                (verdict, tip, rubric, time.time(), str(card_id)))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:

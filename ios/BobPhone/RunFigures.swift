@@ -183,6 +183,15 @@ enum RunEstimate {
         return parts.joined(separator: RunFigures.separator)
     }
 
+    /// The time-left words alone: `~6 min left`, `about done`, `longer
+    /// than usual` — what a running Review & merge adds to its words.
+    static func timeLeft(_ e: Estimate) -> String {
+        if e.over { return "longer than usual" }
+        return e.remainingSeconds >= 60
+            ? "~\(RunFigures.duration(e.remainingSeconds)) left"
+            : "about done"
+    }
+
     /// Where the guess came from, so it is never read as a measurement.
     static func basisWords(_ e: Estimate) -> String {
         e.basis == 1 ? "from 1 past run" : "from \(e.basis) past runs"

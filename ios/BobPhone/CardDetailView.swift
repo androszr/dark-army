@@ -1523,7 +1523,7 @@ struct PhoneCardDetailView: View {
                         ? "Review and merge, press again to confirm"
                         : PhoneCardSwipe.reviewMergeSpoken))
         } else if board.mergeWritable && card.column == "done" && card.reviewMergeRunning {
-            Text(PhoneCardSwipe.reviewMergeRunningLabel)
+            PhoneReviewMergeRunning(card: card)
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
         }
@@ -1669,6 +1669,16 @@ struct PhoneCardDetailView: View {
                         .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
+                    // The review's pull-request rubric, the daemon's words
+                    // verbatim, only while the verdict is current.
+                    if report.review.current {
+                        ForEach(Array(report.review.rubricLines.enumerated()), id: \.offset) { pair in
+                            Text(pair.element)
+                                .font(Theme.Text.meta.mono())
+                                .foregroundStyle(Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Text("\(report.ahead) ahead of \(report.trunk), \(report.behind) behind")
                         .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.dim)
@@ -3971,5 +3981,30 @@ enum PriorityInput {
         guard trimmed.allSatisfy({ $0.isASCII && $0.isNumber }),
               let number = Int(trimmed) else { return words }
         return number > limit ? words : nil
+    }
+}
+
+/// A running Review & merge: the ring of how far the review probably is
+/// (`review_merge_estimate`) beside `CardMerge`'s words — `Reviewing… · ~6
+/// min left`, or `Queued · 2nd in line` while it waits. The Mac's
+/// `ReviewMergeRunning`, on the phone. The caller's font and colour reach
+/// the words.
+struct PhoneReviewMergeRunning: View {
+    let card: BoardCard
+    var ring: CGFloat = 12
+
+    var body: some View {
+        let estimate = card.reviewMergePlace > 0 ? nil : card.reviewMergeEstimate
+        HStack(spacing: 6) {
+            if let estimate {
+                EstimateRing(fraction: RunEstimate.fraction(estimate),
+                             over: estimate.over, size: ring)
+            }
+            Text(CardMerge.reviewMergeRunningLabel(place: card.reviewMergePlace,
+                                                   timeLeft: estimate.map(RunEstimate.timeLeft)))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(estimate.map { "Review and merge, " + RunEstimate.spoken($0) }
+                            ?? CardMerge.reviewMergeRunningLabel(place: card.reviewMergePlace))
     }
 }

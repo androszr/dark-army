@@ -16,20 +16,29 @@ import UIKit
 /// socket. Nothing on the daemon changes.
 enum DetailTab: String, CaseIterable {
     case details = "Details"
+    case card = "Card"
     case terminal = "Terminal"
 
     /// What a fresh open lands on, always.
     static let defaultTab: DetailTab = .details
 
-    /// Only a hosted row has anywhere to switch to; a row running in an
-    /// editor draws exactly today's layout, with no tab bar at all.
-    static func showsTabBar(hosted: Bool) -> Bool { hosted }
+    /// The tabs a row offers, in order: Details always, Card where the
+    /// session is on a board card, Terminal where Dark Army hosts it.
+    static func tabs(hosted: Bool, carded: Bool) -> [DetailTab] {
+        allCases.filter { $0 == .details || ($0 == .card && carded) || ($0 == .terminal && hosted) }
+    }
+
+    /// A row with only Details has nowhere to switch to and draws no tab
+    /// bar at all.
+    static func showsTabBar(hosted: Bool, carded: Bool = false) -> Bool {
+        tabs(hosted: hosted, carded: carded).count > 1
+    }
 
     /// The tab actually drawn. A row that *stops* being hosted mid-view
-    /// cannot leave a dead Terminal tab selected: without a terminal there
-    /// is only one pane, and it is Details.
-    static func pane(hosted: Bool, tab: DetailTab) -> DetailTab {
-        hosted ? tab : .details
+    /// cannot leave a dead Terminal tab selected, nor a row that leaves its
+    /// card a dead Card tab: the pane falls back to Details.
+    static func pane(hosted: Bool, tab: DetailTab, carded: Bool = true) -> DetailTab {
+        tabs(hosted: hosted, carded: carded).contains(tab) ? tab : .details
     }
 
     /// Whether the live screen is on show — and so whether the stream is
@@ -667,12 +676,21 @@ struct AgentDetailView: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 4)
                 .padding(.bottom, 4)
+                // What needs a person leads, in amber, with its answers.
+                if needsYouHere {
+                    PhoneNeedsYouBox(kind: prompts.isEmpty ? "NOTICE" : "PERMISSION") {
+                        askVerbs
+                    }
+                }
+                if let estimate = boardCard?.runEstimate {
+                    PhoneProgressBand(estimate: estimate)
+                }
                 journey
                 runRails
                 messageQueueBlock
-                if hasVerbs {
+                if needsYouHere ? hasQuietVerbs : hasVerbs {
                     VStack(alignment: .leading, spacing: 10) {
-                        verbs
+                        if needsYouHere { quietVerbs } else { verbs }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -1226,6 +1244,10 @@ struct AgentDetailView: View {
 
     /// Whether `verbs` draws anything, so an empty strip adds no gap above
     /// the tabs. The same gates `verbs` reads, in its order.
+    /// Whether Main leads with the amber box: an open permission ask or a
+    /// notification card put to the person.
+    private var needsYouHere: Bool { !prompts.isEmpty || !cards.isEmpty }
+
     private var hasVerbs: Bool {
         !note.isEmpty || !cards.isEmpty || !prompts.isEmpty
             || agent.canLowPriority || agent.canClose || agent.canHide
@@ -1385,7 +1407,7 @@ struct AgentDetailView: View {
                             .accessibilityLabel(PhoneCardSwipe.reviewMergeSpoken)
                             .accessibilityHint("Reviews this card's work and merges it into main")
                     } else if reviewMergeRunningHere {
-                        Text(PhoneCardSwipe.reviewMergeRunningLabel)
+                        PhoneReviewMergeRunning(card: boardCard ?? BoardCard())
                             .font(Theme.mono(12))
                             .foregroundStyle(Theme.dim)
                     }
@@ -2621,5 +2643,68 @@ struct RunRailView: View {
         case .ahead, .skipped: return Theme.faint
         case .stopped: return Theme.amber
         }
+    }
+}
+
+/// Main's first block when the agent needs a person: amber, with the ask's
+/// own presses inside it (`askVerbs`), so the answer is the first thing on
+/// the screen rather than under the journey.
+struct PhoneNeedsYouBox<Content: View>: View {
+    let kind: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("NEEDS YOU · " + kind)
+                .font(Theme.mono(11, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.needsYou)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.needsYou.opacity(0.08))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.needsYou, lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+}
+
+/// Main's progress band: the board's estimate ring for this card's run, the
+/// time left in words, the basis, and a wide bar — the Mac's figure, drawn
+/// verbatim and never aged here.
+struct PhoneProgressBand: View {
+    let estimate: RunEstimate.Estimate
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                EstimateRing(fraction: RunEstimate.fraction(estimate),
+                             over: estimate.over, size: 44, lineWidth: 5)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(RunEstimate.timeLeft(estimate))
+                        .font(Theme.prose(16, weight: .semibold))
+                        .foregroundStyle(estimate.over ? Theme.amber : Theme.phosphorBright)
+                    Text(RunEstimate.percent(estimate) + " · " + RunEstimate.basisWords(estimate))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                }
+            }
+            Capsule()
+                .fill(Theme.hair)
+                .frame(height: 6)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(estimate.over ? Theme.amber : Theme.phosphor)
+                        .scaleEffect(x: RunEstimate.fraction(estimate), y: 1, anchor: .leading)
+                }
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(RunEstimate.spoken(estimate))
     }
 }

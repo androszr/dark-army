@@ -11,12 +11,32 @@ import XCTest
 /// none of them, so this file is the whole decision.
 final class DetailTabTests: XCTestCase {
 
-    /// Two tabs, no more; and the raw values are what the labels and the
+    /// Three tabs, no more; and the raw values are what the labels and the
     /// accessibility sentences both read, so they are pinned here.
-    func testTheRosterIsTwoNamedTabs() {
-        XCTAssertEqual(DetailTab.allCases.count, 2)
+    func testTheRosterIsThreeNamedTabs() {
+        XCTAssertEqual(DetailTab.allCases.count, 3)
         XCTAssertEqual(DetailTab.details.rawValue, "Details")
+        XCTAssertEqual(DetailTab.card.rawValue, "Card")
         XCTAssertEqual(DetailTab.terminal.rawValue, "Terminal")
+    }
+
+    /// The tabs a row offers: Details always, Card with a card, Terminal
+    /// when hosted, always in that order.
+    func testTheOfferedTabsFollowTheRow() {
+        XCTAssertEqual(DetailTab.tabs(hosted: false, carded: false), [.details])
+        XCTAssertEqual(DetailTab.tabs(hosted: false, carded: true), [.details, .card])
+        XCTAssertEqual(DetailTab.tabs(hosted: true, carded: false), [.details, .terminal])
+        XCTAssertEqual(DetailTab.tabs(hosted: true, carded: true), [.details, .card, .terminal])
+        XCTAssertTrue(DetailTab.showsTabBar(hosted: false, carded: true))
+        XCTAssertFalse(DetailTab.showsTabBar(hosted: false, carded: false))
+    }
+
+    /// A Card tab left selected on a row that lost its card falls back to
+    /// Details, as a dead Terminal tab does.
+    func testADeadCardTabFallsBackToDetails() {
+        XCTAssertEqual(DetailTab.pane(hosted: true, tab: .card, carded: false), .details)
+        XCTAssertEqual(DetailTab.pane(hosted: false, tab: .card, carded: true), .card)
+        XCTAssertFalse(DetailTab.terminalAttached(hosted: true, tab: .card))
     }
 
     /// Every open lands on Details. Nothing persists a tab.

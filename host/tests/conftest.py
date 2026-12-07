@@ -20,6 +20,9 @@ if not sys.pycache_prefix:
 # imported, so no test payload can reach the running daemon; the autouse
 # fixture below keeps a test that sets it from leaking into the next.
 os.environ.pop("DARK_ARMY_HOOK_SOCKET", None)
+# The CPU ledger patches `subprocess.Popen` and starts a thread; a daemon a
+# test runs never measures (`cpu_watch.py`, test_cpu_watch.py drives it).
+os.environ["DARK_ARMY_CPU_WATCH"] = "0"
 
 import pytest  # noqa: E402 — after the bytecode redirect above, on purpose
 

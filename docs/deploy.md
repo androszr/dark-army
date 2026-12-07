@@ -27,7 +27,17 @@ so an older pass never publishes over a newer one. It reads at most
 whose setting changed (`_deploy_forget` marks it dirty) is read first and
 keeps its old reading until the new one replaces it; a dirty mark the cap
 did not reach waits for the next pass. Deploy all reads every project with
-no reading before it chooses (`_reconcile_deploy(full=True)`). Per project, through
+no reading before it chooses (`_reconcile_deploy(full=True)`). **A timed
+refresh of an unmoved repository costs one `git status`**: when nothing
+under `.git` moved since the last full reading (`git_fingerprint.py` — stat
+stamps of `HEAD`, the ref folders, `packed-refs`, `FETCH_HEAD`, `config`,
+taken before and after the reading and kept only when they agree) and the
+loose-file count is the same, the reading is reused, up to
+`deploys.REUSE_MAX_SECONDS` (300 s; it also names board cards, which the
+fingerprint does not see). A dirty mark or a run's state change always
+reads in full. The CPU ledger measured ~300 git processes a minute from
+this sweep before the reuse (`deploy.reading_reused` counts it now;
+`test_deploy.py`, `test_git_fingerprint.py`). Per project, through
 `_git_blocking`: the branch (`symbolic-ref`), `status --porcelain` (the loose
 files), `remote -v`, the upstream, the tracking ref, and
 `log --first-parent HEAD ^refs/remotes/<remote>/<branch>`. Without a tracking
@@ -111,6 +121,9 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    staged by name (never `git add -A` or `commit -a`), `git diff --cached`
    read first; the message names the cards from their `Merge card/…`
    subjects. No card title or other board text is put inside a step.
+   Dark Army's own merge commits already carry the review's rubric as a
+   body and trailers, path-free (`merges.merge_body`,
+   `docs/card-worktrees.md`), so the push takes it to the remote.
 3. **push**: `git push <remote> refs/heads/<branch>:refs/heads/<branch>`,
    never `--force`, so a HEAD moved meanwhile never reaches the trunk. A
    moved remote is a failed step in git's words.

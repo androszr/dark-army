@@ -181,23 +181,27 @@ enum CommDrop {
 
     /// The paths for whatever the pasteboard holds, `""` for nothing usable.
     /// `folder` is the session's working folder (`Agent.cwd`).
+    /// With `scope` (the chat's session id), each picture reads as its
+    /// `[image-N]` token (`CommImageRefs`), its path given back on send.
     @MainActor
-    static func text(from pb: NSPasteboard, folder: String = "") async -> String {
+    static func text(from pb: NSPasteboard, folder: String = "",
+                     scope: String? = nil) async -> String {
         if let urls = pb.readObjects(forClasses: [NSURL.self],
                                      options: [.urlReadingFileURLsOnly: true]) as? [URL],
            !urls.isEmpty {
-            return await paths(for: urls, folder: folder)
+            return await paths(for: urls, folder: folder, scope: scope)
         }
         if let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
            let url = writeImage(data) {
-            return await paths(for: [url], folder: folder)
+            return await paths(for: [url], folder: folder, scope: scope)
         }
         return ""
     }
 
     /// The paths for a SwiftUI drop's providers.
     @MainActor
-    static func text(from providers: [NSItemProvider], folder: String = "") async -> String {
+    static func text(from providers: [NSItemProvider], folder: String = "",
+                     scope: String? = nil) async -> String {
         var urls: [URL] = []
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
@@ -207,12 +211,15 @@ enum CommDrop {
                 urls.append(url)
             }
         }
-        return urls.isEmpty ? "" : await paths(for: urls, folder: folder)
+        return urls.isEmpty ? "" : await paths(for: urls, folder: folder, scope: scope)
     }
 
     /// Copy the pictures into the attachments folder, name every other file
-    /// by the terminal's rule against `folder`, then escape as it does.
-    static func paths(for urls: [URL], root: URL? = nil, folder: String = "") async -> String {
+    /// by the terminal's rule against `folder`, then escape as it does. With
+    /// `scope`, a copied picture is its `[image-N]` token instead of its path.
+    @MainActor
+    static func paths(for urls: [URL], root: URL? = nil, folder: String = "",
+                      scope: String? = nil) async -> String {
         let copyable = urls.filter {
             pictureExtensions.contains($0.pathExtension.lowercased())
         }
@@ -233,7 +240,11 @@ enum CommDrop {
         }
         let home = NSHomeDirectory()
         return urls.map { url -> String in
-            if let copy = stored[url] { return TerminalDrop.escaped(copy) }
+            if let copy = stored[url] {
+                let typed = TerminalDrop.escaped(copy)
+                guard let scope else { return typed }
+                return CommImageRefs.token(for: typed, scope: scope)
+            }
             let typed = TerminalDrop.typedPaths(
                 [url.path], home: home,
                 inProject: { TerminalDrop.inProject($0, home: home) },
@@ -366,27 +377,22 @@ struct CommWorkingRow: View {
     static let rows = 3
     static let verbs = ["working", "thinking", "decrypting", "tracing", "compiling", "reading the board"]
 
+    /// A tick paints and never lays out (6 Dec 2026). The row sits inside the
+    /// chat's eager stack, and a `Text` whose words changed twelve times a
+    /// second — the dots, the clock — re-measured the whole window on every
+    /// tick: every bubble's markdown and the composer, with the panel's main
+    /// thread busy two thirds of the time while the chat watched an agent
+    /// work. The words are drawn into a fixed-size `Canvas`, whose layout is
+    /// its frame and nothing it draws.
+    static let wordsWidth: CGFloat = 220
+    static let wordsHeight: CGFloat = 16
+
     var body: some View {
         TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
             let t = context.date.timeIntervalSince(since)
             HStack(spacing: 10) {
                 Self.rain(t, reduced: reduceMotion)
-                // The word's room is always word + "...": the dots fill it
-                // in place, so the clock beside it never moves as they count.
-                Text("\(Self.verb(at: t))...")
-                    .font(Theme.mono(11))
-                    .hidden()
-                    .overlay(alignment: .leading) {
-                        Text("\(Self.verb(at: t))\(Self.dots(at: t))")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(CommChatLook.cyber.opacity(0.9))
-                            .fixedSize()
-                    }
-                    .accessibilityHidden(true)
-                Text(Self.clock(t))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .monospacedDigit()
+                Self.words(t)
             }
         }
         .padding(.top, 4)
@@ -426,6 +432,41 @@ struct CommWorkingRow: View {
         .shadow(color: CommChatLook.cyber.opacity(0.35), radius: 4)
     }
 
+    /// The verb, its counting dots and the clock, painted. The verb's room is
+    /// the widest verb + "...", so the clock never moves as the dots count or
+    /// the verb changes.
+    static func words(_ t: Double) -> some View {
+        Canvas { ctx, size in
+            let y = size.height / 2
+            let room = ctx.resolve(Text("\(widestVerb)...").font(Theme.mono(11)))
+                .measure(in: size).width
+            ctx.draw(Text("\(verb(at: t))\(dots(at: t))")
+                        .font(Theme.mono(11))
+                        .foregroundColor(CommChatLook.cyber.opacity(0.9)),
+                     at: CGPoint(x: 0, y: y), anchor: .leading)
+            ctx.draw(Text(clock(t))
+                        .font(Theme.mono(10).monospacedDigit())
+                        .foregroundColor(Theme.faint),
+                     at: CGPoint(x: room + 10, y: y), anchor: .leading)
+        }
+        .frame(width: wordsWidth, height: wordsHeight)
+        .accessibilityHidden(true)
+    }
+
+    static let widestVerb = verbs.max { $0.count < $1.count } ?? ""
+
+    /// A helper's clock, painted for the same reason as `words`.
+    static func clockStrip(_ t: Double) -> some View {
+        Canvas { ctx, size in
+            ctx.draw(Text(clock(t))
+                        .font(Theme.mono(10).monospacedDigit())
+                        .foregroundColor(Theme.faint),
+                     at: CGPoint(x: 0, y: size.height / 2), anchor: .leading)
+        }
+        .frame(width: 52, height: 14)
+        .accessibilityHidden(true)
+    }
+
     static func verb(at t: Double) -> String { verbs[Int(t / 4) % verbs.count] }
 
     static func dots(at t: Double) -> String { String(repeating: ".", count: Int(t * 2) % 4) }
@@ -449,28 +490,33 @@ struct CommHelperRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var since = Date()
 
+    private var schedule: AnimationTimelineSchedule {
+        AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { open.toggle() } label: {
-                TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
-                    let t = context.date.timeIntervalSince(since)
-                    HStack(spacing: 8) {
-                        CommWorkingRow.rain(t, reduced: reduceMotion, scale: 0.7)
-                        Text(CommChat.helperLine(helper))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(CommChatLook.cyber.opacity(0.85))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Text(CommWorkingRow.clock(t))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
-                            .monospacedDigit()
-                        Text(open ? "▾" : "▸")
-                            .font(Theme.mono(9))
-                            .foregroundStyle(Theme.faint)
+                // Only the painted pieces tick (`CommWorkingRow.words`): the
+                // helper's line is laid out once, never per frame.
+                HStack(spacing: 8) {
+                    TimelineView(schedule) { context in
+                        CommWorkingRow.rain(context.date.timeIntervalSince(since),
+                                            reduced: reduceMotion, scale: 0.7)
                     }
-                    .contentShape(Rectangle())
+                    Text(CommChat.helperLine(helper))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(CommChatLook.cyber.opacity(0.85))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    TimelineView(schedule) { context in
+                        CommWorkingRow.clockStrip(context.date.timeIntervalSince(since))
+                    }
+                    Text(open ? "▾" : "▸")
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Theme.faint)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .clickable()

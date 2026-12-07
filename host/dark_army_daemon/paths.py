@@ -99,6 +99,9 @@ SHUNT_LEDGER_DIR = STATE_DIR / "shunt"
 # state), this only ever grows — and it outlives the Claude Code transcripts it
 # is partly derived from, which are pruned after about a month.
 HISTORY_PATH = STATE_DIR / "history.db"
+# When each project's cards were last grouped into epics, and what that did
+# (card_epics.RegroupLedger). Names project roots, so it is in _PRIVATE_FILES.
+EPIC_REGROUP_PATH = STATE_DIR / 'epic-regroup.json'
 # The Kanban board (board.py). Machine-local by decision — nothing is written
 # into a user's repository — which makes this the second SQLite file here, and
 # the second one to hold every project path on the machine plus the text of
@@ -171,6 +174,13 @@ REBUILD_STAMP_PATH = STATE_DIR / "rebuild-stamp.json"
 # the shunt ledger. Nothing under a project is ever written for a review.
 REVIEW_RUNS_PATH = STATE_DIR / "review-runs.json"
 REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
+# The board's daily copies (backups.py, contract in docs/backups.md): one
+# folder per local day holding board.db.gz, preferences.json and a
+# manifest.json, the last seven kept, plus the `before-restore-*` folders a
+# restore moves the replaced files into. A directory, so narrowed to 0700 in
+# ensure_state_dir() and **not** in _PRIVATE_FILES (that tuple chmods to 0600,
+# which would make a directory unusable); every file inside is written 0600.
+BACKUPS_DIR = STATE_DIR / "backups"
 # The statusLine command we displaced, if the user already had one. Our script
 # shells out to it and prints its output verbatim, so installing Dark Army never costs
 # someone the status line they built.
@@ -233,6 +243,10 @@ ACCESS_LOG_NAME = "access-log.jsonl"
 # the phone leg — session ids, kinds, counts and clock readings, never a word
 # of a question, a summary or a banner. Same one-name rule as the diary.
 BUZZ_LEDGER_NAME = "buzz-ledger.jsonl"
+# The CPU ledger (cpu_watch.py): one line a minute of where the host's and
+# the machine's CPU went — thread names, program names, session titles, never
+# an argument or a path. Same one-name rule as the diary.
+CPU_WATCH_NAME = "cpu-watch.jsonl"
 
 
 #: Files here that hold more than the fact that Dark Army is installed, and so are
@@ -258,6 +272,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # (card_priority.py). Card ids and numbers, so it lives in
                   # the 0600 ring beside titles.json.
                   "card-priority.json",
+                  # Dark Army's epic regroup ledger (card_epics.py): when each
+                  # project was last regrouped, keyed by project root.
+                  "epic-regroup.json",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",
@@ -310,6 +327,8 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # And the buzz ledger: which session was buzzed about, when
                   # and why — session ids, kinds, counts and clocks, no words.
                   BUZZ_LEDGER_NAME,
+                  # And the CPU ledger: session titles and program names.
+                  CPU_WATCH_NAME,
                   "pty.pid",
                   # The hook door: bound 0600 already, narrowed again here
                   # in case a bind ever raced a looser umask.
@@ -324,6 +343,10 @@ ACCESS_LOG_PATH = STATE_DIR / ACCESS_LOG_NAME
 #: The buzz ledger (`buzz_ledger.py`): one JSON line per alert handed to the
 #: phone leg, ≤ 2000 lines, ≤ 30 days.
 BUZZ_LEDGER_PATH = STATE_DIR / BUZZ_LEDGER_NAME
+#: The CPU ledger (`cpu_watch.py`): one JSON line per minute, ≤ 1440 lines.
+CPU_WATCH_PATH = STATE_DIR / CPU_WATCH_NAME
+#: Present = the CPU watch pauses (checked once a window).
+CPU_WATCH_OFF_PATH = STATE_DIR / "cpu-watch.off"
 
 
 #: When the narrowing below last ran, and how often it may run again. Not a
@@ -421,4 +444,6 @@ def ensure_state_dir() -> Path:
             _restrict(SHUNT_LEDGER_DIR, 0o700)
         if REVIEW_RUNS_DIR.exists():
             _restrict(REVIEW_RUNS_DIR, 0o700)
+        if BACKUPS_DIR.exists():
+            _restrict(BACKUPS_DIR, 0o700)
     return STATE_DIR

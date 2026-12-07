@@ -1,0 +1,119 @@
+import XCTest
+@testable import BobPanel
+
+/// How Prep and Backlog group their cards under epics, tabled
+/// (`docs/epics.md`). Every rule is a pure static over plain strings, so this
+/// file is the whole decision; the phone carries a byte copy of the enum.
+final class BoardEpicsTests: XCTestCase {
+
+    private func m(_ id: String, _ epic: String = "", _ rank: Int = 0) -> BoardEpics.Member {
+        BoardEpics.Member(id: id, epic: epic, rank: rank)
+    }
+
+    func testOnlyPrepAndBacklogAreGrouped() {
+        XCTAssertEqual(BoardEpics.groupedRows, ["prep", "backlog"])
+        XCTAssertTrue(BoardEpics.groups("prep"))
+        XCTAssertTrue(BoardEpics.groups("backlog"))
+        XCTAssertFalse(BoardEpics.groups("in_progress"))
+        XCTAssertFalse(BoardEpics.groups("done"))
+    }
+
+    func testRankIsAPositiveNumberAndZeroOtherwise() {
+        XCTAssertEqual(BoardEpics.rank("3"), 3)
+        XCTAssertEqual(BoardEpics.rank(" 2 "), 2)
+        XCTAssertEqual(BoardEpics.rank(""), 0)
+        XCTAssertEqual(BoardEpics.rank("x"), 0)
+        XCTAssertEqual(BoardEpics.rank("-4"), 0)
+        XCTAssertEqual(BoardEpics.rank("0"), 0)
+    }
+
+    func testEpicsComeFirstAndEveryLooseCardGathersAtTheEnd() {
+        let cards = [m("a"), m("b"), m("c", "E1", 1), m("d"), m("e", "E1", 2), m("f", "E2", 1)]
+        let sections = BoardEpics.sections(cards, known: ["E1", "E2"])
+        XCTAssertEqual(sections, [
+            .epic(id: "E1", members: ["c", "e"]),
+            .epic(id: "E2", members: ["f"]),
+            .loose(["a", "b", "d"]),
+        ])
+        XCTAssertTrue(BoardEpics.hasEpics(sections))
+        // No loose card sits between two epic headings.
+        let loose = sections.indices.filter { if case .loose = sections[$0] { return true } else { return false } }
+        XCTAssertEqual(loose, [sections.count - 1])
+    }
+
+    func testARowWithNoEpicIsOneLooseSectionDrawnFlat() {
+        let sections = BoardEpics.sections([m("a"), m("b")], known: ["E1"])
+        XCTAssertEqual(sections, [.loose(["a", "b"])])
+        XCTAssertFalse(BoardEpics.hasEpics(sections))
+    }
+
+    func testTheLooseSectionFoldsOnItsOwnKeyAndSurvivesPruning() {
+        let key = BoardEpics.looseKey("backlog")
+        XCTAssertEqual(key, "none:backlog")
+        XCTAssertTrue(BoardEpics.drawnFolded(key, folds: [key], searching: false))
+        XCTAssertFalse(BoardEpics.drawnFolded(key, folds: [key], searching: true))
+        XCTAssertEqual(BoardEpics.pruned([key, "gone"], known: ["E"]), [key])
+    }
+
+    func testMembersSortByRankWithUnrankedLastThenRowOrder() {
+        let cards = [m("a", "E", 0), m("b", "E", 2), m("c", "E", 1), m("d", "E", 0)]
+        XCTAssertEqual(BoardEpics.sections(cards, known: ["E"]),
+                       [.epic(id: "E", members: ["c", "b", "a", "d"])])
+    }
+
+    func testAnUnknownEpicIdIsLoose() {
+        let cards = [m("a", "gone", 1), m("b")]
+        XCTAssertEqual(BoardEpics.sections(cards, known: ["E1"]), [.loose(["a", "b"])])
+        XCTAssertEqual(BoardEpics.sections([], known: ["E1"]), [])
+    }
+
+    func testASearchOverridesAFold() {
+        XCTAssertTrue(BoardEpics.drawnFolded("E", folds: ["E"], searching: false))
+        XCTAssertFalse(BoardEpics.drawnFolded("E", folds: ["E"], searching: true))
+        XCTAssertFalse(BoardEpics.drawnFolded("E", folds: [], searching: false))
+    }
+
+    func testToggledAndPrunedRoundTrip() {
+        let once = BoardEpics.toggled([], "E")
+        XCTAssertEqual(once, ["E"])
+        XCTAssertEqual(BoardEpics.toggled(once, "E"), [])
+        XCTAssertEqual(BoardEpics.pruned(["E", "gone"], known: ["E"]), ["E"])
+    }
+
+    func testEncodeAndDecodeRoundTripAndCap() {
+        let folds: Set<String> = ["b", "a", "c"]
+        XCTAssertEqual(BoardEpics.encode(joined: folds), "a,b,c")
+        XCTAssertEqual(BoardEpics.decode(joined: "a,b,c"), folds)
+        XCTAssertEqual(BoardEpics.decode(joined: ""), [])
+        XCTAssertEqual(BoardEpics.decode(joined: ",a,,b"), ["a", "b"])
+        let many = Set((0..<300).map { "e\($0)" })
+        XCTAssertEqual(BoardEpics.decode(joined: BoardEpics.encode(joined: many)).count,
+                       BoardEpics.foldCap)
+        XCTAssertEqual(BoardEpics.foldCap, 200)
+    }
+
+    func testCountLineNamesTheEpicAndItsCount() {
+        XCTAssertEqual(BoardEpics.countLine(title: "Login flow", count: 3), "Login flow · 3")
+        XCTAssertEqual(BoardEpics.countLine(title: "  ", count: 2), "Epic · 2")
+        XCTAssertEqual(BoardEpics.countLine(title: "X", count: -1), "X · 0")
+    }
+
+    func testTheRegroupLineReadsInThreeStates() {
+        var s = EpicRegroupStatus()
+        XCTAssertEqual(EpicRegroupStatus.line(s), "Not regrouped yet")
+        s.lastAt = 100
+        s.note = "grouped 9 cards into 3 epics"
+        XCTAssertEqual(EpicRegroupStatus.line(s, when: { _ in "today" }),
+                       "Last regrouped today — grouped 9 cards into 3 epics")
+        s.running = true
+        XCTAssertEqual(EpicRegroupStatus.line(s), "Regrouping now…")
+    }
+
+    func testABadEpicDoesNotBlankTheOthers() throws {
+        let json = #"{"epics":[{"id":"e1","title":"Good"},5,{"id":"e2"}],"cards":[]}"#
+        let board = try JSONDecoder().decode(Board.self, from: Data(json.utf8))
+        XCTAssertEqual(board.epics.map(\.id), ["e1", "e2"])
+        XCTAssertEqual(board.epics[1].title, "")
+        XCTAssertFalse(board.startEpicSupported)
+    }
+}
