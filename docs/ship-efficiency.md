@@ -528,6 +528,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `6493eadfcdb8` | The product is called `Dark Army` | `CLAUDE.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 166 → 155 |
 | `09d9af449624` | The build flags table | `docs/context-development.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 55 → 72 |
 | `12b0deee60fe` | `enrollment.py` — which projects | `docs/context-host.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 95 → 95 |
+| `173ed4d685d0` | **A queued card is a confirmed card.** The drain's replay | `docs/context-board.md` (a landed merge is the person's review too, 7 Dec 2026) | 256 → 275 |
 | `3429cecc2fc5` | The panel is an ordinary macOS window | `docs/context-panel.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 309 → 309 |
 | `30335a2130cf` | A card is never moved to Done by the daemon | `docs/context-board.md` (the channel's tools renamed `dark_army_*`, 23 Sep 2026) | 22 → 22 |
 | `390f28c44216` | Refine (a Prep card) → `refine_card` | `docs/context-board.md` (the channel's tools renamed `dark_army_*`, 23 Sep 2026) | 63 → 63 |

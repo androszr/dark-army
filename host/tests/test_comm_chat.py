@@ -299,7 +299,8 @@ def test_both_chats_draw_a_line_per_live_helper():
     assert "row?.0.subagentRows" in mac and "CommHelperRow(helper: helper" in mac
     support = (PANEL / "CommComposerSupport.swift").read_text()
     assert "CommChat.helperFacts(helper)" in support
-    assert "CommWorkingRow.rain(t, reduced: reduceMotion, scale: 0.7)" in support
+    flat = " ".join(support.split())
+    assert "CommWorkingRow.rain(context.date.timeIntervalSince(since), reduced: reduceMotion, scale: 0.7)" in flat
     phone = (PHONE / "CommChatView.swift").read_text()
     assert "row?.0.subagentRows" in phone and "ChatHelperLine(helper: helper" in phone
     assert "CommChat.helperFacts(helper)" in phone
