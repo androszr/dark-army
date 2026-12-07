@@ -50,9 +50,14 @@ def test_the_strip_offers_hide_on_named_chips_only():
     strip = _block(fleet, "struct PhoneProjectStrip")
     assert "var onHide: ((String) -> Void)?" in strip
     assert ".modifier(ProjectChipHideMenu(name: name, onHide: onHide))" in strip
-    menu = _block(fleet, "private struct ProjectChipHideMenu")
+    # The menu lives beside the rule, not in FleetView.swift: the Fleet file
+    # draws no acting control (`test_phone_action_feedback.QUIET_VIEWS`), and
+    # every phone button goes through `DecryptButton`.
+    assert "struct ProjectChipHideMenu" not in fleet
+    menu = _block(_code(PHONE / "ProjectChoice.swift"), "struct ProjectChipHideMenu")
     assert "if let onHide, !name.isEmpty" in menu
-    assert ".contextMenu" in menu and "role: .destructive" in menu
+    assert ".contextMenu" in menu
+    assert "DecryptButton(role: .destructive" in menu
 
 
 def test_fleet_and_board_pass_the_shared_hide():
