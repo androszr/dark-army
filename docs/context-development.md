@@ -57,14 +57,14 @@ Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
 cd host && .venv/bin/pytest -v
 # Across workers (~3 min); one file runs plain. -m "not slow":
 # ungated inner loop (tests/slow_tier.py).
-cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider
+cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider
 
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
 
-Before pushing a Swift change run `cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`.
+Before pushing a Swift change run `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`.
 
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
 `xcodebuild test` (`BobPhoneTests`, `BobPhoneWidgetTests`) on an `xcode-27`
