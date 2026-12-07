@@ -3059,6 +3059,11 @@ private struct SwipeRevealRow<Actions: View, Content: View>: View {
         ZStack(alignment: .trailing) {
             actions()
                 .frame(width: PhoneCardSwipe.actionsWidth)
+                // Drawn only while the tile moves or stands aside: the
+                // buttons are taller than a one-line card (48pt against
+                // 44pt), and at rest their outline would peek out above and
+                // below every swipeable line.
+                .opacity(revealed || drag != 0 ? 1 : 0)
                 .accessibilityHidden(!revealed)
                 .allowsHitTesting(revealed)
             slide(content()
