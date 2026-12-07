@@ -131,7 +131,8 @@ final class SettingsSectionsTests: XCTestCase {
     func testBoardAndAdvancedHoldTheirGroupsInTheTablesOrder() {
         let (pages, _) = layout(rows())
         let board = pages.first { $0.id == .board }!
-        XCTAssertEqual(board.groups.map(\.id), ["loose:Board", "submenu:pipeline"])
+        XCTAssertEqual(board.groups.map(\.id),
+                       ["loose:Board", "submenu:pipeline", "submenu:accounts"])
         let advanced = pages.first { $0.id == .advanced }!
         XCTAssertEqual(advanced.groups.map(\.id), ["submenu:advanced", "submenu:design-system"])
         let general = pages.first { $0.id == .general }!
@@ -347,5 +348,25 @@ final class SettingsSectionsTests: XCTestCase {
         XCTAssertEqual(SettingsSidebar.step(from: .general, by: -1), .advanced)
         XCTAssertEqual(SettingsSidebar.step(from: .advanced, by: 1), .general)
         XCTAssertEqual(SettingsSidebar.step(from: .board, by: 1), .models)
+    }
+
+    // MARK: - Accounts (docs/launch-accounts.md)
+
+    func testAccountsSitOnBoardAfterPipelineAndTheSwitchGovernsTheChoiceAndList() {
+        XCTAssertEqual(SettingsSections.placement(groupId: "submenu:accounts"), .page(.board))
+        XCTAssertEqual(SettingsSections.dependents["toggle:set_launch_accounts_enabled"],
+                       ["submenu:new-sessions-use", "submenu:account-list"])
+        XCTAssertEqual(SettingsSections.master(of: "submenu:account-list"),
+                       "toggle:set_launch_accounts_enabled")
+    }
+
+    func testTheSwitchDimsTheChoiceAndTheListButNotAddAnAccount() {
+        let group = SettingsSearch.groups(rows()).first { $0.id == "submenu:accounts" }!
+        let lines = SettingsControls.lines(group.entries)
+        let governed = SettingsPageView.accountDependentLines(lines)
+        XCTAssertTrue(governed.contains("submenu:new-sessions-use"))
+        XCTAssertTrue(governed.contains("heading:submenu:account-list"))
+        XCTAssertFalse(governed.contains("toggle:set_launch_accounts_enabled"))
+        XCTAssertFalse(governed.contains(SettingsMenuModel.addAccountRowId))
     }
 }

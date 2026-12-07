@@ -142,9 +142,51 @@ struct SettingsPageView: View {
                               indentIds: dependentIds,
                               dimIds: on ? [] : dependentIds)
             ForEach(others) { group in
-                groupBlock(group)
+                if group.id == SettingsMenuModel.accountsGroupId {
+                    accountsBlock(group)
+                } else {
+                    groupBlock(group)
+                }
             }
         }
+    }
+
+    /// Accounts: its switch first, then everything it governs — the choice
+    /// and the list — indented and dimmed while the switch is off. Dimmed,
+    /// never disabled: an account can be added before the switch is on.
+    private func accountsBlock(_ group: SettingsGroup) -> some View {
+        let master = "toggle:" + SettingsMenuModel.accountsToggleAction
+        let lines = SettingsControls.lines(group.entries)
+        let governed = Self.accountDependentLines(lines)
+        let on = masterOn(master, in: group.entries)
+        return VStack(alignment: .leading, spacing: 8) {
+            SettingsGroupHeading(title: group.title)
+            SettingsLinesCard(lines: lines, actions: actions, state: state,
+                              indentIds: governed,
+                              dimIds: on ? [] : governed)
+        }
+    }
+
+    /// The Accounts lines the switch governs: every line from the first
+    /// dependent heading (`SettingsSections.dependents`) up to, not
+    /// including, Add an account and the error line.
+    static func accountDependentLines(_ lines: [SettingsLine]) -> Set<String> {
+        let master = "toggle:" + SettingsMenuModel.accountsToggleAction
+        let heads = Set(SettingsSections.dependents[master] ?? [])
+        var out: Set<String> = []
+        var inside = false
+        for line in lines {
+            if line.id == SettingsMenuModel.addAccountRowId || line.id == "info:account-error"
+                || line.id == "info:account-note" {
+                inside = false
+                continue
+            }
+            if heads.contains(line.id) || heads.contains(where: { "heading:" + $0 == line.id }) {
+                inside = true
+            }
+            if inside { out.insert(line.id) }
+        }
+        return out
     }
 
     // MARK: - Devices

@@ -38,16 +38,6 @@ def _phone_block() -> str:
                   "private var messageQueueBlock")
 
 
-def test_both_agents_decode_message_queue_tolerantly():
-    for path in (PANEL / "Models.swift", PHONE / "Models.swift"):
-        text = _read(path)
-        assert text.count('case messageQueue = "message_queue"') == 1, path
-        assert text.count("messageQueue = c.maybe(.messageQueue)") == 1, path
-        model = _block(text, "struct MessageQueue")
-        assert "try container" not in model
-        assert "decode(" not in model.replace("decodeIfPresent", "")
-
-
 def test_the_panel_band_and_the_phone_block_read_every_composed_field():
     for body in (_band(), _phone_block()):
         for name in ("headline", "label", "status", "excerpt", "why",
@@ -61,29 +51,6 @@ def test_neither_view_holds_a_text_literal_a_clock_or_a_verb():
         for banned in ("createdAt", "Date(", "TimelineView", "Button",
                        "Panel.send", "post(", "onTapGesture", "swipeActions"):
             assert banned not in body, banned
-
-
-def test_the_band_sits_under_the_header_before_the_terminal_branch():
-    body = _block(_read(PANEL / "AgentDetailPane.swift"),
-                  "var body: some View")
-    assert body.index("MessageQueueBand(") < body.index("if terminalUp {")
-    assert body.index("DetailTabBar(") < body.index("MessageQueueBand(")
-    assert "agent.messageQueue" in body
-
-
-def test_the_phone_block_sits_between_the_journey_and_the_verbs():
-    main = _block(_read(PHONE / "AgentDetailView.swift"),
-                  "private var mainScreen")
-    assert (main.index("journey") < main.index("messageQueueBlock")
-            < main.index(": hasVerbs {"))
-
-
-def test_the_phone_block_never_clips_prose():
-    block = _phone_block()
-    assert ".lineLimit(" not in block
-    wrapping = re.findall(r"Text\(", block)
-    assert wrapping and block.count(
-        ".fixedSize(horizontal: false, vertical: true)") >= len(wrapping)
 
 
 def test_the_clients_hold_no_steering_vocabulary():

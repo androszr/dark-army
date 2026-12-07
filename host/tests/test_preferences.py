@@ -287,3 +287,37 @@ def test_board_launcher_round_trips_beside_the_legacy_key(prefs_file):
     assert _on_disk(prefs_file) == {"board_launcher": "terminal",
                                     "board_own_terminal": False}
     assert load_preferences(prefs_file)["board_launcher"] == "terminal"
+
+
+# --- the other Claude accounts (docs/launch-accounts.md) ---------------------
+
+
+def test_launch_accounts_default_off_on_automatic_and_empty():
+    assert DEFAULTS["launch_accounts_enabled"] is False
+    assert DEFAULTS["launch_accounts"] == []
+    assert DEFAULTS["launch_account_choice"] == "auto"
+
+
+def test_a_hand_edited_account_list_is_cleaned_on_read(prefs_file, tmp_path):
+    folder = tmp_path / "acct"
+    prefs_file.write_text(json.dumps({
+        "launch_accounts_enabled": "yes",          # not exactly True
+        "launch_accounts": "not a list",
+        "launch_account_choice": "deadbeef",       # a gone account
+    }))
+    got = _read_back(prefs_file)
+    assert got["launch_accounts_enabled"] is False
+    assert got["launch_accounts"] == []
+    assert got["launch_account_choice"] == "main"
+    prefs_file.write_text(json.dumps({
+        "launch_accounts_enabled": True,
+        "launch_accounts": [
+            {"id": "a1b2c3d4", "label": "Work", "config_dir": str(folder),
+             "managed": True},
+            {"id": "bad", "label": "x", "config_dir": "/x"}],
+        "launch_account_choice": "a1b2c3d4",
+    }))
+    got = _read_back(prefs_file)
+    assert got["launch_accounts_enabled"] is True
+    assert [a["id"] for a in got["launch_accounts"]] == ["a1b2c3d4"]
+    assert got["launch_account_choice"] == "a1b2c3d4"

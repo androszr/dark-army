@@ -29,14 +29,17 @@ def _free_port() -> int:
 
 
 def _run_notify_script(payload, port, *, home=None, grok_session=None,
-                       env_extra=None, timeout=30.0):
+                       env_extra=None, timeout=30.0, script=None):
     """NOTIFY_SCRIPT as an installed file, run once with `payload` on stdin.
 
     The environment is this process's minus two things it may be carrying
     because the suite itself runs inside a session: a Grok session id (the
     script would stamp every message `provider=grok`) and a Dark Army origin
     stamp (copied onto every message). HOME is a temp folder unless given, so
-    the pid memo never lands in the real state folder."""
+    the pid memo never lands in the real state folder. `script` replaces the
+    handler's text (a `_patient_script()` copy); None is the installed one,
+    read from the module global at call time."""
+    text = script if script is not None else NOTIFY_SCRIPT
     env = dict(os.environ, BOB_COMPANION_PORT=str(port),
                HOME=str(home) if home is not None else tempfile.mkdtemp())
     # And the live hook socket's address, which a hosted terminal carries and
@@ -47,16 +50,101 @@ def _run_notify_script(payload, port, *, home=None, grok_session=None,
     if grok_session:
         env["GROK_SESSION_ID"] = grok_session
     env.update(env_extra or {})
-    fd, script = tempfile.mkstemp(suffix=".py")
+    fd, path = tempfile.mkstemp(suffix=".py")
     with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(NOTIFY_SCRIPT)
-    os.chmod(script, 0o755)
+        out.write(text)
+    os.chmod(path, 0o755)
     try:
         stdin = json.dumps(payload).encode("utf-8")
-        return subprocess.run([sys.executable, script], env=env, timeout=timeout,
+        return subprocess.run([sys.executable, path], env=env, timeout=timeout,
                               input=stdin, capture_output=True)
     finally:
-        os.unlink(script)
+        os.unlink(path)
+
+
+# "Quick" in the timing tests below means *without sitting out one of the
+# script's own waits* — never a stopwatch around a whole interpreter start,
+# which a busy Mac stretches past any fixed few seconds. So those tests run a
+# copy of the script whose every wait is stretched to `_PATIENT_WAIT_S` and
+# promise it finishes inside `_PATIENT_BOUND_S`: a sat-out wait needs the
+# whole stretched wait, a slow start does not.
+#
+# The wait must exceed the bound — at least twice it, so a sat-out wait clears
+# the bound with room.
+_PATIENT_WAIT_S = 120.0
+# The bound sits under pytest.ini's 300 s ceiling (`timeout_method = thread`
+# kills the worker past it) and several times above the worst start-up seen
+# on a loaded Mac (12.5 s at load 25-34). Never tune it towards a stopwatch.
+_PATIENT_BOUND_S = 60.0
+
+
+def _replace_once(text, old, new):
+    """`text` with `old` swapped for `new`, asserting `old` occurs exactly
+    once: a replace that matches nothing would silently test the original."""
+    count = text.count(old)
+    assert count == 1, (
+        f"expected exactly one {old!r} in NOTIFY_SCRIPT, found {count}")
+    return text.replace(old, new)
+
+
+def _patient_script(*mutations, wait=_PATIENT_WAIT_S, script=None):
+    """NOTIFY_SCRIPT with every wait it has stretched to `wait` seconds, then
+    each `(old, new)` mutation applied.
+
+    The waits: the broker's poll sleep and socket timeout, and the legacy
+    send's literal `_hook_connect(3.0)`. `BROKER_WAIT_SECONDS` (1800) is
+    already over any bound. The module global is read here, at call time,
+    so a swapped `NOTIFY_SCRIPT` is the one stretched."""
+    text = script if script is not None else NOTIFY_SCRIPT
+    for old, new in (
+            ("BROKER_POLL_SECONDS = 2.0\n", f"BROKER_POLL_SECONDS = {wait!r}\n"),
+            ("BROKER_SOCKET_TIMEOUT = 3.0\n",
+             f"BROKER_SOCKET_TIMEOUT = {wait!r}\n"),
+            ("with _hook_connect(3.0) as sock:",
+             f"with _hook_connect({wait!r}) as sock:")):
+        text = _replace_once(text, old, new)
+    for old, new in mutations:
+        text = _replace_once(text, old, new)
+    return text
+
+
+def _ends_before_its_own_timeout(run):
+    """`run(timeout)` inside `_PATIENT_BOUND_S`, or the test fails saying the
+    script sat out one of its own (stretched) waits."""
+    try:
+        return run(_PATIENT_BOUND_S)
+    except subprocess.TimeoutExpired:
+        pytest.fail(
+            f"the hook script did not finish within {_PATIENT_BOUND_S:g} s "
+            f"although its own waits were stretched to {_PATIENT_WAIT_S:g} s, "
+            "so it sat one of them out")
+
+
+# Regressions that sit out one of the script's configured waits, written
+# against the dedented NOTIFY_SCRIPT. Each partners one of the four timing
+# tests, which must fail against it; the self-test below proves each is
+# slowed by the stretching.
+_WAITING_MUTATIONS: dict[str, tuple[str, str]] = {
+    # A `hold: 0` enters the poll loop and sleeps BROKER_POLL_SECONDS.
+    "hold_ignored": (
+        "if hold <= 0:\n        return True\n",
+        "if hold < 0:\n        return True\n"),
+    # A closed socket waits out BROKER_SOCKET_TIMEOUT before giving up.
+    "eof_waits": (
+        "if not chunk:\n                    break\n",
+        "if not chunk:\n                    "
+        "time.sleep(BROKER_SOCKET_TIMEOUT); break\n"),
+    # A refused broker connect waits out BROKER_SOCKET_TIMEOUT.
+    "refused_waits": (
+        "except (OSError, ValueError):\n        return None\n",
+        "except (OSError, ValueError):\n        "
+        "time.sleep(BROKER_SOCKET_TIMEOUT); return None\n"),
+    # main()'s legacy send waits out a timeout when nobody answers.
+    "legacy_refused_waits": (
+        "except (OSError, ValueError):\n        pass\n",
+        "except (OSError, ValueError):\n        "
+        "time.sleep(BROKER_SOCKET_TIMEOUT)\n"),
+}
 
 
 def _sent_by_script(payload: dict, port: int, home=None, grok_session=None) -> dict:
@@ -983,10 +1071,11 @@ class _BrokerDaemon:
                         pass
 
 
-def _run_broker(payload, port, *, home=None, timeout=30.0, env_extra=None):
+def _run_broker(payload, port, *, home=None, timeout=30.0, env_extra=None,
+                script=None):
     """Run the script against whatever is (or is not) on `port`."""
     return _run_notify_script(payload, port, home=home, env_extra=env_extra,
-                              timeout=timeout)
+                              timeout=timeout, script=script)
 
 
 def _ask_payload(tmp_path, file_path="/etc/hosts"):
@@ -1054,14 +1143,16 @@ def test_the_broker_prints_the_deny_decision_with_its_message(tmp_path):
 
 def test_a_refused_hold_ends_the_branch_at_once(tmp_path):
     """`{"hold": 0}` is Dark Army saying "carry on without me" — and it has to be
-    quick, because the agent is stopped behind this hook."""
+    quick, because the agent is stopped behind this hook. "Quick" means
+    without sitting out any of the script's own waits, measured against those
+    waits stretched rather than against a stopwatch."""
     port = _free_port()
-    start = time.monotonic()
     with _BrokerDaemon(port, [{"hold": 0}]) as daemon:
-        proc = _run_broker(_ask_payload(tmp_path), port)
+        proc = _ends_before_its_own_timeout(lambda t: _run_broker(
+            _ask_payload(tmp_path), port, script=_patient_script(),
+            timeout=t))
     assert proc.stdout == b""
     assert proc.returncode == 0
-    assert time.monotonic() - start < 5.0
     assert len(daemon.received) == 1
 
 
@@ -1071,14 +1162,16 @@ def test_a_daemon_that_closes_without_a_line_falls_back_to_the_legacy_event(tmp_
     never ran the state effect that puts the session in `waiting`. Returning
     here without sending anything would make a new script against an old
     daemon *worse* than today: the ask would vanish from Dark Army altogether. So
-    the legacy message goes out instead, and the branch is degraded to today."""
+    the legacy message goes out instead, and the branch is degraded to today
+    — without sitting out any of the script's own waits, measured against
+    those waits stretched rather than against a stopwatch."""
     port = _free_port()
-    start = time.monotonic()
     with _BrokerDaemon(port, [None, None]) as daemon:
-        proc = _run_broker(_ask_payload(tmp_path), port)
+        proc = _ends_before_its_own_timeout(lambda t: _run_broker(
+            _ask_payload(tmp_path), port, script=_patient_script(),
+            timeout=t))
     assert proc.stdout == b""
     assert proc.returncode == 0
-    assert time.monotonic() - start < 5.0
     assert [m["event"] for m in daemon.received] == [
         "permission_ask", "permission"]
     assert daemon.received[1]["tool_name"] == "Read"
@@ -1111,13 +1204,14 @@ def test_a_refused_hold_does_not_send_the_legacy_event_as_well(tmp_path):
 def test_no_daemon_at_all_ends_the_branch(tmp_path):
     """Nothing listening is the ordinary case on a machine with Dark Army off. The
     legacy send is attempted and fails the same way every other event's does —
-    silently, quickly, printing nothing."""
+    silently, quickly, printing nothing. "Quickly" means without sitting out
+    any of the script's own waits, measured against those waits stretched
+    rather than against a stopwatch."""
     port = _free_port()
-    start = time.monotonic()
-    proc = _run_broker(_ask_payload(tmp_path), port)
+    proc = _ends_before_its_own_timeout(lambda t: _run_broker(
+        _ask_payload(tmp_path), port, script=_patient_script(), timeout=t))
     assert proc.stdout == b""
     assert proc.returncode == 0
-    assert time.monotonic() - start < 5.0
 
 
 def test_grok_never_takes_the_broker_branch(tmp_path):
@@ -1252,24 +1346,26 @@ def short_home():
         shutil.rmtree(path, ignore_errors=True)
 
 
-def _run_with_env(payload, home, **named):
-    """NOTIFY_SCRIPT with every hook-address variable cleared, then exactly
-    the ones named here set."""
+def _run_with_env(payload, home, *, script=None, timeout=30.0, **named):
+    """NOTIFY_SCRIPT (or `script`, the module global read at call time when
+    None) with every hook-address variable cleared, then exactly the ones
+    named here set."""
+    text = script if script is not None else NOTIFY_SCRIPT
     env = dict(os.environ, HOME=str(home))
     for inherited in ("GROK_SESSION_ID", "BOB_COMPANION_ORIGIN",
                       "DARK_ARMY_HOOK_SOCKET", "BOB_COMPANION_PORT",
                       "CLAWD_TANK_PORT"):
         env.pop(inherited, None)
     env.update({k: str(v) for k, v in named.items()})
-    fd, script = tempfile.mkstemp(suffix=".py")
+    fd, path = tempfile.mkstemp(suffix=".py")
     with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(NOTIFY_SCRIPT)
+        out.write(text)
     try:
-        return subprocess.run([sys.executable, script], env=env, timeout=30.0,
+        return subprocess.run([sys.executable, path], env=env, timeout=timeout,
                               input=json.dumps(payload).encode("utf-8"),
                               capture_output=True)
     finally:
-        os.unlink(script)
+        os.unlink(path)
 
 
 _TOOL = {"hook_event_name": "PreToolUse", "session_id": "addr-1",
@@ -1315,21 +1411,61 @@ def test_tcp_a_named_port_is_the_only_address(short_home):
 
 def test_socket_the_quiet_sentinel_reaches_nobody(short_home):
     """`/dev/null` is the quiet helpers' socket: exit 0, nothing on either
-    door, and no standing hint printed (the delivered gate)."""
+    door, and no standing hint printed (the delivered gate) — and without
+    sitting out any of the script's own waits, measured against those waits
+    stretched rather than against a stopwatch."""
     home = short_home
     port = _free_port()
     start = {"hook_event_name": "SessionStart", "session_id": "quiet",
              "source": "startup"}
     with _StandIn(path=os.path.join(home, ".dark-army", "hook.sock")) as unix, \
             _StandIn(port=port) as tcp:
-        started = time.monotonic()
-        proc = _run_with_env(start, home, DARK_ARMY_HOOK_SOCKET="/dev/null",
-                             BOB_COMPANION_PORT=port)
-        took = time.monotonic() - started
+        proc = _ends_before_its_own_timeout(lambda t: _run_with_env(
+            start, home, script=_patient_script(), timeout=t,
+            DARK_ARMY_HOOK_SOCKET="/dev/null", BOB_COMPANION_PORT=port))
     assert proc.returncode == 0
     assert unix.received == [] and tcp.received == []
     assert proc.stdout.decode("utf-8") == ""
-    assert took < 10.0
+
+
+# The self-test's stretched wait. It must sit strictly above every wait the
+# unstretched script has (BROKER_POLL_SECONDS 2.0, BROKER_SOCKET_TIMEOUT 3.0
+# and the legacy `_hook_connect(3.0)`), or a mutated copy that was never
+# stretched would sit out its own 2-3 s and still clear the lower bound.
+_SELF_TEST_WAIT_S = 5.0
+
+
+@pytest.mark.parametrize("mutation", sorted(_WAITING_MUTATIONS))
+def test_a_regression_that_waits_is_slowed_by_the_rewrite(mutation, tmp_path,
+                                                          short_home):
+    """The four timing tests above only mean something if the stretching
+    reaches the child: were `script=` to stop reaching it, or a rewrite to
+    stop landing, they would be timing the unstretched script and nobody
+    would notice. So each partner scenario runs a copy carrying a planted
+    "wait out the timeout" fault with every wait set to `_SELF_TEST_WAIT_S`,
+    longer than any wait the unstretched script has, and must take at least
+    that long: a mutated copy the stretching never reached sits out only its
+    own 2-3 s and fails here. Only the lower bound is asserted, so a busy Mac
+    can make this slower but never make it fail."""
+    wait = _SELF_TEST_WAIT_S
+    script = _patient_script(_WAITING_MUTATIONS[mutation], wait=wait)
+    payload = _ask_payload(tmp_path)
+    started = time.monotonic()
+    if mutation == "hold_ignored":
+        with _BrokerDaemon(_free_port(), [{"hold": 0}]) as daemon:
+            _run_broker(payload, daemon.port, script=script, timeout=30.0)
+    elif mutation == "eof_waits":
+        with _BrokerDaemon(_free_port(), [None, None]) as daemon:
+            _run_broker(payload, daemon.port, script=script, timeout=30.0)
+    elif mutation == "refused_waits":
+        _run_broker(payload, _free_port(), script=script, timeout=30.0)
+    else:
+        quiet = {"hook_event_name": "SessionStart", "session_id": "quiet",
+                 "source": "startup"}
+        _run_with_env(quiet, short_home, script=script, timeout=30.0,
+                      DARK_ARMY_HOOK_SOCKET="/dev/null",
+                      BOB_COMPANION_PORT=_free_port())
+    assert time.monotonic() - started >= wait
 
 
 def test_tcp_an_old_wrapper_port_one_alone_reaches_nobody(short_home):

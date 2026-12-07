@@ -105,6 +105,24 @@ let noGroup = try decode("""
 assert(noGroup[0].group == "")
 assert(ComposerUsageRule.rows(tools: ["codex"], bars: noGroup)[0].figures[0].percent == 11.0)
 
+// A second Claude account's bars come first here, and Main still wins:
+// the top-bar ring, the composer and the widget read Main's alone.
+let twoAccounts = try decode("""
+[
+  {"kind":"session","group":"session","provider":"claude","account":"ab12","account_label":"Work","title":"Current session · Work","percent":91,"stale":false},
+  {"kind":"weekly_all","group":"weekly","provider":"claude","account":"ab12","account_label":"Work","title":"Current week (all models) · Work","percent":77,"stale":false},
+  {"kind":"session","group":"session","provider":"claude","account":"main","account_label":"Main","title":"Current session","percent":18,"stale":false},
+  {"kind":"weekly_all","group":"weekly","provider":"claude","account":"main","account_label":"Main","title":"Current week (all models)","percent":42,"stale":false}
+]
+""")
+assert(twoAccounts[0].accountLabel == "Work")
+assert(ComposerUsageRule.fiveHour(for: "claude", in: twoAccounts)?.percent == 18.0)
+assert(ComposerUsageRule.sevenDay(for: "claude", in: twoAccounts)?.percent == 42.0)
+let workOnly = Array(twoAccounts.prefix(2))
+assert(ComposerUsageRule.fiveHour(for: "claude", in: workOnly) == nil)
+assert(ComposerUsageRule.sevenDay(for: "claude", in: workOnly) == nil)
+assert(ComposerUsageRule.rows(tools: ["claude"], bars: workOnly)[0].figures[0].percent == nil)
+
 let absent = try decode("""
 [{"kind":"weekly_all","group":"weekly","provider":"claude","stale":false}]
 """)

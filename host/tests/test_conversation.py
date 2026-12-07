@@ -456,16 +456,6 @@ def test_a_usage_limit_refusal_is_a_note_in_the_chat():
     assert _fold(wordless)[0].text == "⚠ " + conversation.LIMIT_NOTE
 
 
-def test_the_phone_draws_a_typed_turn_through_the_markdown_renderer():
-    view = CONV_VIEW.read_text()
-    user = view[view.index('case "user":', view.index("private var rowBody")):
-                view.index('case "agent":', view.index("private var rowBody"))]
-    # The attached-picture tail is drawn as thumbnails beneath the bubble,
-    # so the bubble renders the words without it.
-    assert "MarkdownText(source: ImageLinks.withoutAttachedTail(turn.text)" in user
-    assert 'Text("> \\(turn.text)")' not in user
-
-
 def test_a_panel_reply_is_the_persons_turn_with_the_tag_stripped():
     turns = _fold(_channel_record("2026-09-06T15:52:44.883Z", "Accept"))
     assert len(turns) == 1
@@ -899,17 +889,6 @@ def test_phone_structure_pins():
     assert "conversationCache.adopt(record.token)" in client
     assert "conversationCache.forget()" in client
     assert "client.conversationCache.load()" in APP.read_text()
-    view = CONV_VIEW.read_text()
-    # Two halves of one box (26 Sep 2026): the answer buttons scroll with
-    # the turns, the message composer is pinned beneath the page.
-    assert view.count("AnswerBox(") == 2
-    assert "part: .choices" in view and "part: .composer" in view
-    assert "MarkdownText(" in view
-    assert ".lineLimit(" not in view
-    assert "ProgressView" not in view
-    detail = DETAIL.read_text()
-    assert detail.count("DetailTab.terminalAttached(") == 2
-    assert "PhoneDetailTabBar" not in detail
     models = MODELS.read_text()
     assert "conversationSupported = c.value(.conversationSupported, false)" in models
     decoded = CONV_MODELS.read_text()

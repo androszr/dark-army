@@ -264,26 +264,36 @@ def evaluate_global(snapshot: dict) -> list[Signal]:
     # different accounts. One max() across both would report a number that
     # is true of neither. Group by provider; the engine keys global signals
     # by rule name, so Grok gets its own rules rather than overwriting.
-    groups: dict[str, list] = {}
-    running_by: dict[str, list] = {}
+    #
+    # And by account within Claude (`docs/launch-accounts.md`): a second
+    # subscription's five-hour window is a different budget again, so each
+    # Claude account is its own group, keyed `(provider, account)` — the
+    # account label, `""` for Main — and a non-main budget names it.
+    groups: dict[tuple, list] = {}
+    running_by: dict[tuple, list] = {}
     for entry in everyone:
-        groups.setdefault(entry.get("provider") or "claude", []).append(entry)
+        groups.setdefault(_budget_key(entry), []).append(entry)
     for entry in running:
-        running_by.setdefault(entry.get("provider") or "claude", []).append(entry)
+        running_by.setdefault(_budget_key(entry), []).append(entry)
 
-    for provider, members in groups.items():
+    for key, members in groups.items():
+        provider, account = key
         budgets = [_num((e.get("metrics") or {}).get("five_hour_pct"))
                    for e in members]
         budgets = [b for b in budgets if b is not None]
         if not budgets:
             continue
         worst = max(budgets)
-        n_running = len(running_by.get(provider, []))
+        n_running = len(running_by.get(key, []))
         grok = provider == "grok"
         if worst >= BUDGET_WARN_PCT and n_running >= BUDGET_MIN_AGENTS:
             sev = CRIT if worst >= BUDGET_CRIT_PCT else WARN
-            out.append(Signal("grok-budget" if grok else "budget", sev,
-                              f"{_budget_label(provider, members)} {worst:.0f}% "
+            # The engine keys global signals by rule name, so each Claude
+            # account's budget is a rule of its own.
+            rule = ("grok-budget" if grok
+                    else f"budget:{account}" if account else "budget")
+            out.append(Signal(rule, sev,
+                              f"{_budget_label(provider, members, account)} {worst:.0f}% "
                               f"with {n_running} agents running — "
                               f"wind down or stagger them",
                               provider=provider))
@@ -297,9 +307,16 @@ def evaluate_global(snapshot: dict) -> list[Signal]:
     return out
 
 
-def _budget_label(provider: str, members: list) -> str:
+def _budget_key(entry: dict) -> tuple:
+    """`(provider, account)` — the account label rides Claude rows alone."""
+    provider = entry.get("provider") or "claude"
+    account = str(entry.get("account") or "") if provider == "claude" else ""
+    return provider, account
+
+
+def _budget_label(provider: str, members: list, account: str = "") -> str:
     if provider != "grok":
-        return "5h budget"
+        return f"{account} 5h budget" if account else "5h budget"
     cycle = ""
     for entry in members:
         value = (entry.get("metrics") or {}).get("budget_cycle")

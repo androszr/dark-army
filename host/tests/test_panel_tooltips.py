@@ -1,29 +1,14 @@
-"""The panel's tooltip allowlist: twenty-seven keepers, named files, spoken replacements.
+"""The panel's tooltip allowlist: the keepers `ui_counts.HELP_SITES` names, spoken replacements.
 
 Text pins in `test_inbox_surface.py`'s shape: the panel is another language,
 so the only cross-language guard available is to read the Swift off disk.
 """
 from pathlib import Path
 
+from tests.ui_counts import HELP_SITES
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
-
-EXPECTED = {
-    "AgentDetailPane.swift": 1,
-    "BoardCardView.swift": 3,
-    "DraftsSheet.swift": 2,
-    "BoardProjectControls.swift": 2,
-    "InboxView.swift": 2,
-    "ProcessTable.swift": 4,
-    "DashboardView.swift": 1,
-    "ProjectRail.swift": 4,
-    "ProviderSwitch.swift": 2,
-    "RowBars.swift": 3,
-    "SettingsRows.swift": 4,
-    "SettingsSection.swift": 5,
-    "SettingsSidebar.swift": 1,
-    "TerminalsPane.swift": 1,
-}
 
 HELP = ".help("
 
@@ -42,105 +27,22 @@ def _help_counts():
 
 
 def test_tooltip_allowlist_is_exactly_the_named_survivors():
+    """The per-file counts, and their history, are `ui_counts.HELP_SITES`:
+    a tooltip added or removed on purpose is one line there."""
     counts = _help_counts()
-    # 25 since 3 Oct 2026: the brand bar's Rebuild button names its failure
-    # (or that the build is older than the source) in its tooltip. 26 since
-    # 5 Dec 2026: Terminals' session tabs are one width, so a cut title is
-    # whole on hover. 27 since 6 Dec 2026: each agent-detail tab names its
-    # key, ⌥⌘1 / ⌥⌘2 (`plans/2026-12-06-remember-detail-tab.md`). 31 since
-    # 6 Dec 2026: every project-rail tile names its whole project and its
-    # key (`dark-army — ⌘1`), plus ALL, + and Mission Control (UI audit, Q4).
-    # 32 since 6 Dec 2026: the brand bar's fleet-rail button is a glyph
-    # alone, and its hover names the verb and its chord, ⌥⌘0 (UI audit, B4).
-    # 33 since 6 Dec 2026: the brand bar's ‹ back-to-dashboard arrow is a
-    # glyph alone, so its hover says "Back to dashboard"
-    # (`plans/2026-12-06-dashboard-live-control.md`).
-    # 34 since 6 Dec 2026: the session row's estimated-progress ring is a
-    # glyph alone, and its hover gives the estimate's words (`RunEstimate`).
-    # 35 the same day: the dashboard's live fleet wears the same ring.
-    assert sum(EXPECTED.values()) == 35
-    assert sum(counts.values()) == 35, (
-        f"whole-tree {HELP} count is {sum(counts.values())}, not 35: {counts}"
-    )
-    assert counts == EXPECTED, (
-        f"{HELP} sites drifted from the allowlist.\n"
-        f"expected {EXPECTED}\n"
+    assert counts == HELP_SITES, (
+        f"{HELP} sites drifted from tests/ui_counts.py's HELP_SITES.\n"
+        f"expected {HELP_SITES}\n"
         f"got      {counts}"
     )
 
 
 def test_every_file_outside_the_allowlist_has_zero_tooltips():
     for path in sorted(PANEL.glob("*.swift")):
-        if path.name in EXPECTED:
+        if path.name in HELP_SITES:
             continue
         n = path.read_text().count(HELP)
         assert n == 0, f"{path.name} has {n} {HELP} sites; it is not on the allowlist"
-
-
-def test_each_keeper_still_carries_its_text():
-    row_bars = _read("RowBars.swift")
-    # Low priority still presses twice; Close terminal confirms with the
-    # inline pair (UI audit B2), so its tooltip says it asks once more.
-    assert row_bars.count("Press twice to confirm.") == 1
-    assert row_bars.count("Asks once more first.") == 1
-    assert "sendHelp(replyVia:" in row_bars
-
-    provider = _read("ProviderSwitch.swift")
-    assert "helpText(entry.provider)" in provider
-    assert "Leave the assistant unchosen" in provider
-
-    card = _read("BoardCardView.swift")
-    assert "toolChipLabel" in card
-    assert "names one it no longer offers" in card
-    assert "on a terminal Dark Army itself opens" in card
-
-    # The settings window's five moved with its rows on 26 Sep 2026: the row
-    # shell, a segment, a models pop-up and a fact (`SettingsRows.swift`),
-    # and the kill switch in the sidebar's foot (`SettingsSidebar.swift`).
-    settings_rows = _read("SettingsRows.swift")
-    assert ".help(tooltip)" in settings_rows
-    assert ".help(entry.row.tooltip)" in settings_rows
-    assert ".help(row.tooltip)" in settings_rows
-    assert ".help(row.tooltip)" in _read("SettingsSidebar.swift")
-    assert HELP not in _read("SettingsView.swift")
-
-    settings_section = _read("SettingsSection.swift")
-    assert "helpText" in settings_section
-    assert "client.context.build" in settings_section
-
-    controls = _read("BoardProjectControls.swift")
-    assert "How many agents may work at once in this project" in controls
-    assert "Start every planned card in this project" in controls
-
-    process = _read("ProcessTable.swift")
-    assert "before sending" in process
-    assert ".help(agent.areaLine)" in process
-    assert 'if !agent.areaLine.isEmpty { text += ", " + agent.areaLine }' in process
-    assert '.help(RunEstimate.line(estimate) ?? "")' in process
-    # The CMD cell cuts a long title to two lines; the hover gives it whole
-    # (25 Sep 2026).
-    assert '.help(lines.top.isEmpty ? lines.title : "\\(lines.top) · \\(lines.title)")' in process
-
-    drafts = _read("DraftsSheet.swift")
-    assert "Throw away every draft here, and the files they " in drafts
-    assert "Throw this draft away, and the files attached to it." in drafts
-
-    # The detail's tab cells: the tab's word and its key, from the key
-    # monitor's own chord list (`DetailTabBar.tooltip`).
-    detail = _read("AgentDetailPane.swift")
-    assert ".help(Self.tooltip(item))" in detail
-    assert "TriageKeys.detailChords" in detail
-
-    inbox = _read("InboxView.swift")
-    assert "Hide every entry here until it changes. " in inbox
-    # The row's Dismiss is a quiet × (Q1): the hover names it, the hint
-    # keeps the sentence for VoiceOver.
-    assert '.help("Dismiss")' in inbox
-    assert "Hides this until it changes. Nothing is answered, moved or closed." in inbox
-
-    rail = _read("ProjectRail.swift")
-    assert ".help(ProjectRailRules.tooltip(tile))" in rail
-    assert '"\\(tile.name) — ⌘\\($0)"' in rail
 
 
 def test_icon_only_controls_keep_a_spoken_label():

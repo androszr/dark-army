@@ -3789,7 +3789,9 @@ final class PhoneClient: ObservableObject {
         // window is an answer to the question it was asking.
         var order: [String] = []
         var headline: [String: UsageBar] = [:]
-        for bar in usage where headline[bar.provider] == nil {
+        // Main's bars only: the widget shows Main's account, never another
+        // Claude account's (`ComposerUsageRule.isMainAccount`).
+        for bar in usage where headline[bar.provider] == nil && ComposerUsageRule.isMainAccount(bar) {
             headline[bar.provider] = bar
             order.append(bar.provider)
         }
