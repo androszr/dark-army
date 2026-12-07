@@ -1,7 +1,7 @@
 """Opt-in pytest plugin: which tests really open the apps' Swift.
 
     DARK_ARMY_SWIFT_PIN_TRACE=<dir> PYTHONPATH=. \\
-        .venv/bin/pytest -n auto -p no:cacheprovider -p tests.swift_pin_trace
+        .venv/bin/pytest -n 8 -p no:cacheprovider -p tests.swift_pin_trace
 
 Inert unless `DARK_ARMY_SWIFT_PIN_TRACE` names a folder. When it does, every
 worker process appends JSON lines to `<dir>/trace-<worker>.jsonl`:

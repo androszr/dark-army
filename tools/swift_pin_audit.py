@@ -245,7 +245,7 @@ def run_traced(root: Path, out: Path, tests: list[str]) -> int:
         old.unlink()
     env = dict(os.environ, DARK_ARMY_SWIFT_PIN_TRACE=str(trace),
                PYTHONPATH=str(root / "host"))
-    cmd = [_pytest(root), "-q", "-n", "auto", "-p", "no:cacheprovider",
+    cmd = [_pytest(root), "-q", "-n", "8", "-p", "no:cacheprovider",
            "-p", "tests.swift_pin_trace", *tests]
     with (out / "pytest.log").open("w", encoding="utf-8") as log:
         return subprocess.run(cmd, cwd=root / "host", env=env, stdout=log,
