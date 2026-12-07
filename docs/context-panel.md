@@ -10,7 +10,10 @@ Loaded when the work touches `panel/` or `ios/` — and always on the
 conservative fallback (`docs/agent-context.json`). The board's *rules* are in
 `docs/context-board.md`.
 
-Flags: `docs/feature-flags.md`
+Flags: `docs/feature-flags.md`. `FlagRules` (`FlagsModels.swift`) is
+byte-pinned to `ios/BobPhone/FlagRules.swift` from `enum FlagRules {` down
+and run against `feature_flags.enabled` on one table
+(`test_feature_flag_rules.py`): edit both copies together.
 
 ## Panel (`panel/`)
 
