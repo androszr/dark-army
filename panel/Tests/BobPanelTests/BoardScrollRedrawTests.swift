@@ -99,9 +99,33 @@ final class BoardScrollRedrawTests: XCTestCase {
         return (client, state, window, host)
     }
 
-    private func settle(_ host: NSView, _ seconds: Double = 0.3) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-        host.layoutSubtreeIfNeeded()
+    /// Wait until the board is drawn (its scroller has the length of 120
+    /// cards) and has held still.
+    private func ready(_ host: NSView) {
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            let h = self.boardScroller(in: host)?.documentView?.frame.height ?? 0
+            return h > 2000
+        }, "the hosted board never drew its cards")
+        settle(host, "the hosted board never held still", hold: 0.05) {
+            [Int(self.boardScroller(in: host)?.documentView?.frame.height ?? 0)]
+        }
+    }
+
+    /// Wait until `probe` has held still: the negative checks' "nothing more
+    /// is coming". A change this follows waits for its own witness first.
+    private func settle(_ host: NSView, _ what: String = "the board never held still",
+                        hold: TimeInterval = 0.05, probe: () -> [Int] = { [] }) {
+        XCTAssertTrue(PumpWait.quiet(host: host, hold: hold, probe: probe), what)
+    }
+
+    /// The tiles' draws, as one value to hold still.
+    private func draws() -> [Int] {
+        #if DEBUG
+        return [BoardCardView.bodyEvaluations]
+        #else
+        return []
+        #endif
     }
 
     /// The board's scroll view: the tallest document in the window.
@@ -121,7 +145,7 @@ final class BoardScrollRedrawTests: XCTestCase {
     func testScrollingTheBoardPublishesNothingToTheTiles() throws {
         let (_, state, window, host) = hostedBoard()
         defer { window.close() }
-        settle(host, 0.6)
+        ready(host)
         let scroller = try XCTUnwrap(boardScroller(in: host))
         let clip = scroller.contentView
         let reach = (scroller.documentView?.frame.height ?? 0) - clip.bounds.height
@@ -144,7 +168,12 @@ final class BoardScrollRedrawTests: XCTestCase {
         // And back up, so the first tiles are torn down and rebuilt too.
         clip.scroll(to: .zero)
         scroller.reflectScrolledClipView(clip)
-        settle(host)
+        #if DEBUG
+        // The scroll's witness first (tiles were brought in), then quiet.
+        XCTAssertTrue(PumpWait.until { BoardCardView.bodyEvaluations > 0 },
+                      "the scroll brought no tile in")
+        #endif
+        settle(host, "the board never held still after the scroll") { [publishes] + self.draws() }
 
         XCTAssertEqual(publishes, 0,
                        "a tile leaving the view must not republish the board's state")
@@ -166,20 +195,28 @@ final class BoardScrollRedrawTests: XCTestCase {
     func testArmingStartRedrawsThatTile() throws {
         let (_, state, window, host) = hostedBoard()
         defer { window.close() }
-        settle(host, 0.6)
+        ready(host)
         #if DEBUG
         BoardCardView.bodyEvaluations = 0
         BoardCardView.armedDrawn = []
         #endif
         state.arm(String(format: "%032x", 1))
-        settle(host)
+        #if DEBUG
+        XCTAssertTrue(PumpWait.until { BoardCardView.armedDrawn == [String(format: "%032x", 1)] },
+                      "arming never redrew the tile")
+        #endif
+        settle(host) { self.draws() }
         #if DEBUG
         XCTAssertGreaterThan(BoardCardView.bodyEvaluations, 0, "arming redrew no tile")
         XCTAssertEqual(BoardCardView.armedDrawn, [String(format: "%032x", 1)],
                        "the armed tile must draw its armed face")
         #endif
         state.disarm()
-        settle(host)
+        #if DEBUG
+        XCTAssertTrue(PumpWait.until { BoardCardView.armedDrawn == [] },
+                      "disarming never redrew the tile")
+        #endif
+        settle(host) { self.draws() }
         #if DEBUG
         XCTAssertEqual(BoardCardView.armedDrawn, [], "disarming must redraw the face")
         #endif
@@ -191,11 +228,11 @@ final class BoardScrollRedrawTests: XCTestCase {
     func testAnAgentsOnlyFrameRedrawsNoTile() async throws {
         let (client, _, window, host) = hostedBoard()
         defer { window.close() }
-        settle(host, 0.6)
+        ready(host)
         let scroller = try XCTUnwrap(boardScroller(in: host))
         scroller.contentView.scroll(to: NSPoint(x: 0, y: 1200))
         scroller.reflectScrolledClipView(scroller.contentView)
-        settle(host)
+        settle(host) { self.draws() }
 
         var feedPublishes = 0
         let sink = client.boardFeed.objectWillChange.sink { feedPublishes += 1 }
@@ -213,8 +250,10 @@ final class BoardScrollRedrawTests: XCTestCase {
             let prepared = await DaemonClient.prepareFrame(frame, lastApplied: "", via: "test")
             let p = try XCTUnwrap(prepared)
             client.apply(p.snapshot, normalized: p.normalized, via: "test")
-            settle(host, 0.1)
+            XCTAssertEqual(client.snapshot.generatedAt, Double(tick + 10), "the frame landed")
+            PumpWait.turn(0.01)
         }
+        settle(host, "the board never held still after the frames") { [feedPublishes] + self.draws() }
         XCTAssertEqual(feedPublishes, 0, "an agents-only frame must not reach the board")
         #if DEBUG
         XCTAssertEqual(BoardCardView.bodyEvaluations, 0,
@@ -228,9 +267,9 @@ final class BoardScrollRedrawTests: XCTestCase {
     func testTypingInTheCardEditorPublishesNothingToTheTiles() throws {
         let (client, state, window, host) = hostedBoard()
         defer { window.close() }
-        settle(host, 0.6)
+        ready(host)
         state.openEditor(client.snapshot.board.cards[0], client: client)
-        settle(host)
+        settle(host) { self.draws() }
 
         var publishes = 0
         var editorPublishes = 0
@@ -242,7 +281,10 @@ final class BoardScrollRedrawTests: XCTestCase {
         #endif
         for _ in 0..<20 {
             state.editor.draft.title.append("x")
-            settle(host, 0.05)
+            PumpWait.turn(0.01)
+        }
+        settle(host, "the board never held still after the keystrokes") {
+            [publishes, editorPublishes] + self.draws()
         }
         XCTAssertEqual(publishes, 0, "typing must not republish the board's state")
         XCTAssertEqual(editorPublishes, 20, "each keystroke must reach the card window")
@@ -257,7 +299,7 @@ final class BoardScrollRedrawTests: XCTestCase {
     func testADragHoverStepPublishesNothingToTheBoardAndLightsTheTargetedTile() throws {
         let (client, state, window, host) = hostedBoard()
         defer { window.close() }
-        settle(host, 0.6)
+        ready(host)
         let id2 = client.snapshot.board.cards[1].id
 
         var publishes = 0
@@ -268,7 +310,11 @@ final class BoardScrollRedrawTests: XCTestCase {
         BoardCardView.dropTargetedDrawn = []
         #endif
         state.noteHover(.card(id2), row: .backlog, hovering: true)
-        settle(host)
+        #if DEBUG
+        XCTAssertTrue(PumpWait.until { BoardCardView.dropTargetedDrawn == [id2] },
+                      "the targeted tile never drew its lit face")
+        #endif
+        settle(host) { [publishes] + self.draws() }
         XCTAssertEqual(publishes, 0, "a hover step must not republish the board's state")
         #if DEBUG
         XCTAssertEqual(BoardCardView.dropTargetedDrawn, [id2],
@@ -278,7 +324,11 @@ final class BoardScrollRedrawTests: XCTestCase {
                           "a hover step redrew more than the tile under the pointer")
         #endif
         state.noteHover(.card(id2), row: .backlog, hovering: false)
-        settle(host)
+        #if DEBUG
+        XCTAssertTrue(PumpWait.until { BoardCardView.dropTargetedDrawn == [] },
+                      "leaving never unlit the tile")
+        #endif
+        settle(host) { [publishes] + self.draws() }
         #if DEBUG
         XCTAssertEqual(BoardCardView.dropTargetedDrawn, [], "leaving must unlight the tile")
         #endif

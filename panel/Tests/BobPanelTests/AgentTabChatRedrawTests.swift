@@ -117,9 +117,29 @@ final class AgentTabChatRedrawTests: XCTestCase {
         return (client, host)
     }
 
-    private func settle(_ host: NSView, _ seconds: Double = 0.3) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-        host.layoutSubtreeIfNeeded()
+    /// The two counters the tests read, as one value to hold still.
+    private func counters() -> [Int] {
+        #if DEBUG
+        return [MissionChatPane.bodyEvaluations, StdoutPane.bodyEvaluations]
+        #else
+        return []
+        #endif
+    }
+
+    /// Wait until the tab is drawn: the answer bars have drawn and the
+    /// counters hold still.
+    private func drawn(_ host: NSView) {
+        #if DEBUG
+        XCTAssertTrue(PumpWait.until { host.layoutSubtreeIfNeeded(); return StdoutPane.bodyEvaluations > 0 },
+                      "the answer bars never drew")
+        #endif
+        settle(host)
+    }
+
+    /// Wait until the counters hold still.
+    private func settle(_ host: NSView, hold: TimeInterval = 0.1,
+                        _ what: String = "the agent tab never held still") {
+        XCTAssertTrue(PumpWait.quiet(host: host, hold: hold) { self.counters() }, what)
     }
 
     private func zero() {
@@ -148,8 +168,7 @@ final class AgentTabChatRedrawTests: XCTestCase {
     /// client themselves (the plan's *Out of scope*).
     func testOtherAgentsFramesRedrawNoChatOnTheAgentTab() throws {
         let (client, host) = hostedAgentTab()
-        settle(host, 0.8)
-        settle(host)
+        drawn(host)
         #if DEBUG
         XCTAssertGreaterThan(StdoutPane.bodyEvaluations, 0, "the answer bars are drawn")
         #endif
@@ -157,7 +176,8 @@ final class AgentTabChatRedrawTests: XCTestCase {
         let ask = prompt("req-1", tool: "Bash")
         for tick in 1...20 {
             feed(client, tick: tick, ask: ask)
-            settle(host, 0.1)
+            XCTAssertEqual(client.snapshot.generatedAt, Double(frames), "the frame landed")
+            PumpWait.turn(0.01)
         }
         settle(host)
         XCTAssertEqual(client.snapshot.agents.row(session: other)?.0.currentTool, "Bash 20",
@@ -174,10 +194,15 @@ final class AgentTabChatRedrawTests: XCTestCase {
     /// and its bars, so the card never shows an old ask.
     func testOwnAskChangeStillRedrawsTheChat() throws {
         let (client, host) = hostedAgentTab()
-        settle(host, 0.8)
-        settle(host)
+        drawn(host)
         zero()
         feed(client, tick: 1, ask: prompt("req-2", tool: "Edit"))
+        #if DEBUG
+        // The witness first: this agent's own ask redraws the chat and bars.
+        XCTAssertTrue(PumpWait.until { MissionChatPane.bodyEvaluations >= 1
+                                        && StdoutPane.bodyEvaluations >= 1 },
+                      "the changed ask never redrew the chat")
+        #endif
         settle(host)
         let line = reading("own ask")
         #if DEBUG
