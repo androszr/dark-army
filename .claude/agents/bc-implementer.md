@@ -123,9 +123,9 @@ Every red id outside the files you touched goes through `bash
 .claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
 of three words per id:
 
-- **YOURS** — the delta touches the test, the module it is named after, or a
-  tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`), or the
-  id is green at a working baseline with no such dirty sources: fix it.
+- **YOURS** — the delta touches the test or the module it is named after, or
+  a tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) **and** the
+  id is green at the baseline, or it is green at a working baseline: fix it.
 - **PRE-EXISTING** — red at the baseline too. The helper replays the id in a
   baseline worktree, a second tree beside this one cut with `git worktree add`
   at `baseline_head` with the pre-ship patches applied — never a rewrite of
