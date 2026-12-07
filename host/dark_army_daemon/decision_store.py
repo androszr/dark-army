@@ -191,7 +191,24 @@ class DecisionStore:
         # cannot bootstrap decisions, and a late result cannot answer a successor.
         if not source_id or not outcome:
             return
-        with self.lock, self.db:
+        # Every snapshot pass resubmits each result still in a transcript (CPU
+        # ledger, 7 Dec 2026). A result already checked against an unchanged
+        # file can change nothing, so it is skipped until the next write.
+        key = (sid, source_id, outcome, bool(truncated))
+        seen = getattr(self, "_results_seen", None)
+        if seen is None or len(seen) > 4096 or \
+                getattr(self, "_results_conn", None) is not self.db:
+            # A reopened connection restarts `total_changes` at zero.
+            seen = self._results_seen = {}
+            self._results_conn = self.db
+        with self.lock:
+            if seen.get(key) == self.db.total_changes:
+                return
+            self._observed_question_result_locked(sid, source_id, outcome, truncated)
+            seen[key] = self.db.total_changes
+
+    def _observed_question_result_locked(self, sid, source_id, outcome, truncated):
+        with self.db:
             for row in self.db.execute("SELECT * FROM episodes WHERE slot=?", ("question:" + sid,)).fetchall():
                 item = json.loads(row["data"])
                 if item["source_id"] == source_id:

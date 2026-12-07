@@ -172,3 +172,30 @@ def test_spawn_caller_names_the_asking_function_past_the_git_helpers():
          "def reader():\n    return _git_blocking()\n"
          "def wrap():\n    return reader()\n", ns)
     assert ns["wrap"]() == "example:reader"
+
+
+def test_run_as_credits_an_executor_spawn_to_the_awaiting_coroutine():
+    import asyncio
+    import functools
+    import subprocess
+    from dark_army_daemon import cpu_watch as cw
+
+    cw._drain_spawn_callers()
+    cw._install_spawn_hook()
+    try:
+        ns = {"__name__": "dark_army_daemon.example", "cw": cw,
+              "asyncio": asyncio, "functools": functools,
+              "subprocess": subprocess}
+        exec("def _git_blocking():\n"
+             "    return subprocess.run(['true'])\n"
+             "async def _run_git():\n"
+             "    loop = asyncio.get_running_loop()\n"
+             "    return await loop.run_in_executor(None, functools.partial(\n"
+             "        cw.run_as, cw.caller_here(),\n"
+             "        _git_blocking))\n"
+             "async def board_reader():\n"
+             "    await _run_git()\n", ns)
+        asyncio.run(ns["board_reader"]())
+    finally:
+        cw._remove_spawn_hook()
+    assert cw._drain_spawn_callers().get("true <- example:board_reader") == 1

@@ -153,15 +153,20 @@ _orig_popen_init = None
 #: Frames that only forward a spawn — the git helpers every reader goes
 #: through — are skipped, so a caller names the code that asked.
 _FORWARDERS = frozenset({"_git_blocking", "_run_git", "_git", "_run", "run_git",
-                         "_run_git_sync", "git_output", "_git_text", "check_output"})
+                         "_run_git_sync", "git_output", "_git_text", "check_output",
+                         "call", "run_as"})
+#: The asker handed across an executor hop: `run_in_executor` keeps no stack
+#: of the coroutine that awaited it, so `run_as` carries its name over.
+_asked = threading.local()
 
 
-def spawn_caller() -> str:
-    """`module:function` of the nearest Dark Army frame that asked for this
-    spawn, past the shared git helpers; "?" when none is on the stack. A
-    module and a function name only — never an argument."""
+def caller_here(depth: int = 1) -> str:
+    """`module:function` of the nearest Dark Army frame above the caller,
+    past the forwarders; "?" when none. For an `await` that hops to the
+    executor, read on the loop where the awaiting coroutines are still on
+    the stack."""
     try:
-        frame = sys._getframe(2)
+        frame = sys._getframe(depth + 1)
     except ValueError:
         return "?"
     while frame is not None:
@@ -172,6 +177,26 @@ def spawn_caller() -> str:
             return f"{mod.rsplit('.', 1)[-1]}:{name}"
         frame = frame.f_back
     return "?"
+
+
+def run_as(label: str, fn):
+    """Run `fn()` with spawns inside it credited to `label`."""
+    before = getattr(_asked, "label", None)
+    _asked.label = label
+    try:
+        return fn()
+    finally:
+        _asked.label = before
+
+
+def spawn_caller() -> str:
+    """`module:function` of the nearest Dark Army frame that asked for this
+    spawn, past the shared git helpers; "?" when none is on the stack. A
+    module and a function name only — never an argument."""
+    found = caller_here(2)
+    if found == "?":
+        return getattr(_asked, "label", None) or "?"
+    return found
 
 
 def spawn_label(args) -> str:

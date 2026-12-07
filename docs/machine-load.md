@@ -274,7 +274,17 @@ take `after.json` after a minute, and `compare`.
    `done_awaiting_review` is held until the board file's change stamp
    (`total_changes`, `PRAGMA data_version`) moves; and the decision
    history's prune skips its whole-table cap sort while a table is under
-   its cap, with date indexes for the 90-day cut.
+   its cap, with date indexes for the 90-day cut. A second round: the
+   run-health counts share that change stamp; a transcript's question
+   result is skipped while the decision history is unwritten since it was
+   checked; a card folder's label is held across board passes (a minute,
+   or until the enrolled projects change); a bound card's outcome run row,
+   once confirmed, is not read again (run rows are never deleted or moved).
+   The deploy group's timed refresh asks `git status` at most once a minute
+   per project while `.git` is unmoved (`deploys.STATUS_RECHECK_SECONDS`),
+   which halved Dark Army's git commands; merge, release and worktree
+   verbs read git afresh, never from these. Every spawn in the ledger now
+   names its caller (`cpu_watch.run_as` across the executor hop).
 6. **The editor (last, on purpose).**
    *Why:* about 3.6% CPU and 1.35 GB is real but small, and a main process that
    has been up 62 days is worth restarting. *The step:* quit and reopen VS Code,

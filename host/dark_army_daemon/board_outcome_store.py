@@ -329,12 +329,27 @@ class OutcomeStoreMixin:
         # `late=True` is the observation pass's call, made for every bound
         # card on every pass: its writes are the observer's, never a board
         # write the push's structural key should see (`change_counter`).
+        # A run row is never deleted nor moved to another card or phase, so
+        # one already confirmed on this connection is not read again: the
+        # Done archive's bound cards were re-read each pass (CPU ledger,
+        # 7 Dec 2026).
+        key = (card_id, provider, session_id, phase)
         with self._lock:
+            settled = getattr(self, "_runs_settled", None)
+            if settled is None or len(settled) > 8192 or \
+                    getattr(self, "_runs_settled_conn", None) is not self._conn:
+                settled = self._runs_settled = set()
+                self._runs_settled_conn = self._conn
+            if key in settled:
+                return True
             start = self._conn.total_changes
             try:
-                return self._record_outcome_run(card_id, provider, session_id, phase, late=True)
+                done = self._record_outcome_run(card_id, provider, session_id, phase, late=True)
             finally:
                 self._observed_writes(start)
+            if done:
+                settled.add(key)
+            return done
 
     def _record_outcome_run(self, card_id, provider, session_id, phase, *, late):
         with self._lock, self._conn:

@@ -46,6 +46,10 @@ REFRESH_SECONDS = 20.0
 #: this, git is asked in full regardless — the reading also names board
 #: cards, and those are not in the fingerprint.
 REUSE_MAX_SECONDS = 300.0
+#: How long a reused reading's uncommitted count, once confirmed by `git
+#: status`, is trusted without asking again while `.git` has not moved. An
+#: edit in the working tree shows within this, a commit at the next pass.
+STATUS_RECHECK_SECONDS = 60.0
 #: How long a finished deploy keeps its project in the group with nothing
 #: left to push, so the person sees how it ended.
 SHOW_FINISHED_SECONDS = 15 * 60.0
