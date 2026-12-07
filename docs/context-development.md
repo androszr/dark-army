@@ -64,6 +64,8 @@ cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
 
+Before pushing a Swift change run `cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`.
+
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
 `xcodebuild test` (`BobPhoneTests`, `BobPhoneWidgetTests`) on an `xcode-27`
 simulator (Xcode 27 or newer, as TestFlight) for `ios/**` or workflow
