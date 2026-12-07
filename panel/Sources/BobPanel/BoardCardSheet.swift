@@ -1244,7 +1244,7 @@ struct BoardCardSheet: View {
     /// header confirms with the skip flag. The arm slot is `BoardState`'s so
     /// the tile and this window share one.
     private func startButton(_ live: BoardCard, ownTerminal: Bool) -> some View {
-        let starting = state.starting.contains(live.id)
+        let starting = state.starting.contains(live.id) || live.isQueued
         return Button("Start") { pressStart(live, ownTerminal: ownTerminal) }
             .buttonStyle(AlarmOutline(variant: .primary))
             .disabled(starting)
