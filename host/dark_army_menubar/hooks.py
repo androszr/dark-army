@@ -1095,6 +1095,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
 
 
     def _stamped(seen, body, project=None):
+        # The journal's path on every message, not only on a card: a fresh
+        # session's first hooks are what tell the daemon where its
+        # conversation lives, before any Stop would.
+        if seen.get("transcript_path") and "transcript_path" not in body:
+            body["transcript_path"] = seen["transcript_path"]
         return _with_common(body, seen["session_id"],
                             seen["project"] if project is None else project,
                             seen["pid"], seen["provider"])

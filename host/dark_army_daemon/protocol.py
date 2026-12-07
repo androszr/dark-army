@@ -217,6 +217,10 @@ _TOOL_EVENTS = {
 
 
 def _stamped(seen: dict, body: dict, project=None) -> dict:
+    # The journal's path on every message, as the notify script does: a
+    # fresh session's first hooks tell the daemon where its conversation is.
+    if seen.get("transcript_path") and "transcript_path" not in body:
+        body["transcript_path"] = seen["transcript_path"]
     return _with_common(
         body, session_id=seen["session_id"],
         project=seen["project"] if project is None else project,
