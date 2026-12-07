@@ -1846,6 +1846,10 @@ struct Board: Decodable {
     /// Mac 404s `board_manual_clear` inside the sealed reply, so the button
     /// is drawn **absent** rather than present and 404ing.
     var manualClearWritable = false
+    /// Whether this Mac takes an answer to a parked one-way question from a
+    /// phone. `manualClearWritable`'s argument: absent means **false**, so
+    /// the Answer control is drawn absent, never inert.
+    var decisionAnswerWritable = false
     /// Whether this Mac serves the Checks section (the sealed
     /// `manual_checks` read). Absent means **false**: the Menu tile is
     /// drawn dim rather than opening onto an empty 404.
@@ -1978,6 +1982,7 @@ struct Board: Decodable {
         case terminalStreamSupported = "terminal_stream_supported"
         case clearDoneWritable = "clear_done_writable"
         case manualClearWritable = "manual_clear_writable"
+        case decisionAnswerWritable = "decision_answer_writable"
         case manualChecksSupported = "manual_checks_supported"
         case manualOutcomeWritable = "manual_outcome_writable"
         case reviewWritable = "review_writable"
@@ -2054,6 +2059,7 @@ struct Board: Decodable {
         objectiveOnCreateSupported = c.value(.objectiveOnCreateSupported, false)
         clearDoneWritable = c.value(.clearDoneWritable, false)
         manualClearWritable = c.value(.manualClearWritable, false)
+        decisionAnswerWritable = c.value(.decisionAnswerWritable, false)
         manualChecksSupported = c.value(.manualChecksSupported, false)
         manualOutcomeWritable = c.value(.manualOutcomeWritable, false)
         reviewWritable = c.value(.reviewWritable, false)
@@ -2889,6 +2895,13 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var startAskId = ""
     var startAskedAt: Double = 0
     var manualSteps = ""
+    /// The one-way question a session parked on this card, the person's
+    /// answer, and whether it waits on them (the daemon's `decision_due`,
+    /// with the two strings folded in). Every key tolerant: an older Mac
+    /// sends none and the card has no decision.
+    var decisionQuestion = ""
+    var decisionAnswer = ""
+    var decisionDue = false
     /// The check file the flag named, or `""` for steps alone. With a file
     /// the card screen offers Passed / Failed instead of Mark checked.
     var manualCheckPath = ""
@@ -3095,6 +3108,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case queueState = "queue_state"
         case queueReason = "queue_reason"
         case manualCheckDue = "manual_check_due"
+        case decisionQuestion = "decision_question"
+        case decisionAnswer = "decision_answer"
+        case decisionDue = "decision_due"
         case worktreeBranch = "worktree_branch"
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
@@ -3178,6 +3194,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         reviewMergePlace = c.value(.reviewMergePlace, 0)
         mergeFixRunning = c.value(.mergeFixRunning, false)
         manualSteps = c.value(.manualSteps, "")
+        decisionQuestion = c.value(.decisionQuestion, "")
+        decisionAnswer = c.value(.decisionAnswer, "")
+        decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
+            && (c.maybe(.decisionDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
         startAskId = c.value(.startAskId, "")

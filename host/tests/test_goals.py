@@ -207,7 +207,8 @@ def test_a_goals_card_opens_with_the_preamble_then_the_plan():
     assert prompt.startswith("AUTOPILOT — this card belongs to the goal")
     assert "Goal: X" in prompt
     assert "/buildidea implement /p/a.md" in prompt
-    assert "Do not ask the person anything" in prompt
+    assert "dark_army_needs_decision" in prompt
+    assert "Decisions made without you" in prompt
 
 
 def test_an_ordinary_card_has_no_preamble():

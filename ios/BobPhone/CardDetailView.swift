@@ -227,6 +227,9 @@ struct PhoneCardDetailView: View {
     /// file, and which of the two the arm is holding. View state only.
     @State private var manualNote = ""
     @State private var manualOutcomeArmed = ""
+    /// The answer being typed to the question a session parked on this card.
+    /// View state only: sent on the confirmed press, never cached.
+    @State private var decisionDraft = ""
     /// The assistant and the model the person just tapped, held on screen
     /// as the selection while the press is on its way. The same idiom as
     /// the tick above and for the same reason: the receipt for either
@@ -253,7 +256,7 @@ struct PhoneCardDetailView: View {
     private enum Pressed {
         case start, startHere, done, refine, delete, move, tool, model, effort
         case save, approve, message, startWhenPlanned
-        case manualClear, manualOutcome, review, promote, dependencies
+        case manualClear, manualOutcome, review, promote, dependencies, decisionAnswer
         case merge, mergeFix, reviewRun, reviewMerge, leaveLine
     }
 
@@ -611,6 +614,8 @@ struct PhoneCardDetailView: View {
         switch s {
         case .status: return true
         case .manualCheck: return !card.manualSteps.isEmpty
+        // Draws nothing on a card with no question parked on it.
+        case .decision: return !card.decisionQuestion.isEmpty
         case .closeSignature:
             return card.column == "done" && !card.closeNote.isEmpty
         // Every scout: the report once it is attached, and until then the
@@ -674,7 +679,7 @@ struct PhoneCardDetailView: View {
     }
 
     /// Sections whose body already draws its own heading.
-    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .crew, .plan]
+    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .decision, .crew, .plan]
 
     /// Where the card stands, DONE & CLOSE where a run has finished, and the
     /// message box while it is worked — in one raised panel atop Summary.
@@ -753,6 +758,7 @@ struct PhoneCardDetailView: View {
         switch s {
         case .status: statusSection
         case .manualCheck: manualCheckSection
+        case .decision: decisionSection
         case .closeSignature: closeSignatureSection
         case .objective:
             if board.outcomesSupported {
@@ -1230,6 +1236,75 @@ struct PhoneCardDetailView: View {
         let reason = cardFull?.manualCheck?.reason ?? ""
         return reason.isEmpty ? "the check file cannot be read"
                               : "the check file cannot be read — \(reason)"
+    }
+
+    /// The one-way question a session parked on this card, at the top of the
+    /// card: the question as written, a field and **Answer** — armed then
+    /// confirmed, and drawn **absent** against a Mac that does not take the
+    /// verb (`decisionAnswerWritable`). The press echoes the question it
+    /// drew, so a late replay against a replaced question is refused, not
+    /// misapplied. Answering starts nothing.
+    @ViewBuilder
+    private var decisionSection: some View {
+        if !card.decisionQuestion.isEmpty {
+            Text(card.decisionDue ? "DECISION NEEDED" : "DECISION")
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(card.decisionDue ? Theme.amber : Theme.dim)
+                .tracking(0.8)
+            Text(card.decisionQuestion)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.phosphor)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if cardIsLive && PhoneCardAck.showsDecisionAnswer(card: card, board: board) {
+                TextField("your answer", text: $decisionDraft, axis: .vertical)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.phosphor)
+                    .padding(8)
+                    .background(Theme.well)
+                    .hidesKeyboard()
+                    .onChange(of: decisionDraft) { _, value in
+                        if value.count > 1000 {
+                            decisionDraft = String(value.prefix(1000))
+                        }
+                    }
+                DecryptButton(decisionAnswerLabel) { pressDecisionAnswer() }
+                    .buttonStyle(AlarmOutline())
+                    .disabled(sending || decisionDraft
+                        .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityLabel(pressed == .decisionAnswer
+                        ? spokenMark
+                        : (arm.decisionAnswer != nil
+                            ? "Answer, press again to confirm" : "Answer"))
+            } else if !card.decisionDue, !card.decisionAnswer.isEmpty {
+                Text("You answered: \(card.decisionAnswer)")
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var decisionAnswerLabel: String {
+        if pressed == .decisionAnswer { return mark }
+        return arm.decisionAnswer != nil ? "Answer?" : "Answer"
+    }
+
+    /// Arm, then send. The echo is the question on the live snapshot card
+    /// at the confirming press; the store's WHERE is the answer if it moved.
+    private func pressDecisionAnswer() {
+        let fields = PhoneCardAck.decisionAnswerFields(card, answer: decisionDraft)
+        if arm.confirm(.decisionAnswer, id: card.id) {
+            Task {
+                let result = await send(PhoneActions.boardDecisionAnswer, fields,
+                                        as: .decisionAnswer)
+                if result.ok { decisionDraft = "" }
+                apply(result)
+            }
+        } else {
+            arm.arm(.decisionAnswer, id: card.id)
+        }
     }
 
     /// Mark checked: a card flagged with steps alone, or with a check file
@@ -3459,6 +3534,11 @@ enum CardSections {
         /// after WAITS ON so the earlier labels keep their lines). Fetched
         /// on the row's open, never on a poll.
         case changes = "CHANGES"
+        /// The one-way question a session parked on this card, with the
+        /// answer box (added 6 Dec 2026, after CHANGES so the earlier
+        /// labels keep their lines). Pinned and first after STATUS, and
+        /// it draws nothing on a card with no question.
+        case decision = "DECISION"
     }
 
     /// Where the card is in its life. Four columns, with In progress split
@@ -3500,9 +3580,10 @@ enum CardSections {
     /// promise that something is behind it, and these are never hidden.
     /// WAITS ON is pinned beside QUEUED and, like it, draws nothing on a
     /// card with nothing to say.
-    static let pinned: Set<Section> = [.status, .verbs, .queue, .dependencies]
+    /// DECISION is the fifth, and draws nothing on a card without a question.
+    static let pinned: Set<Section> = [.status, .decision, .verbs, .queue, .dependencies]
 
-    /// The full order per stage: the pinned four and the stage's lead
+    /// The full order per stage: the pinned five and the stage's lead
     /// first, then MORE, then everything MORE hides, Delete always last.
     /// QUEUED is in every order because a queued card does not move — a
     /// Prep card pressed Start waits in Prep — and it draws nothing unless
@@ -3512,32 +3593,32 @@ enum CardSections {
     static func order(for stage: Stage) -> [Section] {
         switch stage {
         case .prep:
-            return [.status, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
                     .instructions, .crew, .otherVerbs, .collaboration, .timeline,
                     .attachments, .documents, .thread, .danger]
         case .backlog:
-            return [.status, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
                     .objective, .instructions, .crew, .otherVerbs, .collaboration,
                     .timeline, .documents, .attachments, .thread, .danger]
         case .running:
-            return [.status, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
                     .manualCheck, .workRecord, .plan, .instructions, .editor,
                     .crew, .run, .otherVerbs, .objective, .collaboration,
                     .timeline, .attachments, .documents, .danger]
         case .manualCheck:
-            return [.status, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
+            return [.status, .decision, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
                     .report, .run, .plan, .instructions, .editor, .crew, .session,
                     .thread, .otherVerbs, .objective, .collaboration, .timeline,
                     .attachments, .documents, .danger]
         case .ended:
-            return [.status, .report, .verbs, .queue, .dependencies, .more, .workRecord,
+            return [.status, .decision, .report, .verbs, .queue, .dependencies, .more, .workRecord,
                     .changes, .run,
                     .manualCheck, .closeSignature, .plan, .instructions, .editor,
                     .session, .thread, .crew, .otherVerbs, .objective,
                     .collaboration, .timeline, .attachments,
                     .documents, .danger]
         case .done:
-            return [.status, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
+            return [.status, .decision, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
                     .objective, .workRecord, .changes, .run, .plan, .instructions, .crew,
                     .session, .thread, .editor, .otherVerbs, .collaboration,
                     .timeline, .attachments, .documents, .danger]
@@ -3748,7 +3829,7 @@ enum CardSections {
     static func tab(for s: Section) -> Tab? {
         switch s {
         case .more: return nil
-        case .status, .verbs, .queue, .manualCheck, .closeSignature, .report,
+        case .status, .decision, .verbs, .queue, .manualCheck, .closeSignature, .report,
              .objective, .dependencies, .otherVerbs:
             return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:

@@ -58,6 +58,7 @@ are chosen the same way — each its own line on `LAN_ACTIONS` and again on
 `board_approve_plan`'s shape of echo: `expected_manual_steps`, or
 `expected_closed_by` + `expected_close_note` (half a pair is refused before
 any UPDATE), envelope keys the store ANDs into its own one-shot WHERE.
+`board_decision_answer` (6 Dec 2026) is chosen the same way on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, and is in `BOT_NEVER_ACTIONS` beside the outcome verbs, an answer to a one-way question being a person's decision. It is not on `SESSION_ACTIONS` (the session token cannot post it) and reads `answer` and the required echo `expected_decision_question` in its own `_board_action` branch, never through `_BOARD_FIELDS`; the store ANDs the echo into its own WHERE. `decision_answer_writable` is its version marker on `_pipeline_writable()`; an older Mac sends none and the phone draws no Answer.
 `board_promote` (21 Sep 2026) is chosen the same way and carries `card_id`
 alone: every field of the new card comes off the scout's own row, it
 dispatches nothing, and a second press is refused. Where that report opens with an answer block, the title, summary and notes come instead from the report the scout itself attached (`report_path`, never the phone's words), read bounded and containment-checked again at the press; the press still dispatches nothing.

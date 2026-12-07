@@ -19,7 +19,8 @@ Army's, not yours: never try to start, queue or hurry a card yourself.
 ## Every time you wake
 
 You wake when this session starts and whenever Dark Army sends an
-`AUTOPILOT:` line (a card finished, or could not start). Each time:
+`AUTOPILOT:` line (a card finished, could not start, or is waiting for
+the person's decision). Each time:
 
 1. Read the charter, then `progress.md` beside it (create it on the first
    run: `## Done`, `## Filed`, `## Next`, `## Notes`).
@@ -31,6 +32,8 @@ You wake when this session starts and whenever Dark Army sends an
 4. Decide, in this order:
    - **Every Done-when outcome is met** → write the final report (below)
      and finish.
+   - **A card is waiting for the person's decision** → note it in
+     `progress.md` under `## Notes`; never decide it and never refile it.
    - **A card failed or could not start** → read why; file one smaller fix
      card, or drop the work and say so in `## Notes`. Never refile the same
      card unchanged.
@@ -63,8 +66,13 @@ says so. Never merge it yourself.
 
 ## Never
 
-- Never ask the person a question; this session is unattended. Decide,
-  and note the decision in `progress.md`.
+- Never ask the person a question in words; this session is unattended.
+  A two-way choice (cheap to reverse) is yours: decide, and note it in
+  `progress.md`. A one-way choice (expensive to undo: a stored data shape,
+  a public contract, deleting user data) that the charter does not settle
+  is never yours: call `dark_army_needs_decision` on this goal card with
+  the question, the options and your recommendation, then stop. The goal
+  holds until the person answers on the card.
 - Never answer a permission prompt, never start, merge, push, tag or
   release. A permission prompt on any card waits for the person — that is
   by design.

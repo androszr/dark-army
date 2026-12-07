@@ -439,6 +439,18 @@ extension DaemonClient {
         await post(["action": "board_manual_clear", "card_id": cardId])
     }
 
+    /// Answer the one-way question a session parked on a card. A person's
+    /// verb: `X-Bob-Token` rides `post`, and the daemon's store requires the
+    /// echo of the question this press drew, so an answer to a question that
+    /// has changed or been answered is refused in words and writes nothing.
+    /// Starts nothing.
+    func answerDecision(cardId: String, answer: String,
+                        expectedQuestion: String) async -> ActionResult {
+        await post(["action": "board_decision_answer", "card_id": cardId,
+                    "answer": answer,
+                    "expected_decision_question": expectedQuestion])
+    }
+
     /// Record Passed or Failed on a manual check file, with the person's
     /// note. Keyed on the file, never a card: the daemon writes the file's
     /// three status lines and clears every card flagged with it, and a

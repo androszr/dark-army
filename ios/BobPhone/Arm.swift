@@ -80,6 +80,9 @@ final class Arm: ObservableObject {
         /// own slot, armed on the card id, so one can never confirm the other.
         case acceptOutcome
         case requestRevision
+        /// Answer on a card's DECISION section. Its own slot, armed on the
+        /// card id, so nothing else armed can confirm an answer.
+        case decisionAnswer
     }
 
     @Published private(set) var start: String?
@@ -110,6 +113,7 @@ final class Arm: ObservableObject {
     @Published private(set) var wrapUp: String?
     @Published private(set) var acceptOutcome: String?
     @Published private(set) var requestRevision: String?
+    @Published private(set) var decisionAnswer: String?
 
     /// Card detail hangs plan-gate pending flags here so a timeout cannot
     /// leave `skip_plan_gate` armed for the next Menu tap.
@@ -148,6 +152,7 @@ final class Arm: ObservableObject {
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
+        decisionAnswer = nil
         switch slot {
         case .start: start = id
         case .startHere: startHere = id
@@ -177,6 +182,7 @@ final class Arm: ObservableObject {
         case .wrapUp: wrapUp = id
         case .acceptOutcome: acceptOutcome = id
         case .requestRevision: requestRevision = id
+        case .decisionAnswer: decisionAnswer = id
         }
         timeoutTask = Task { [weak self] in
             let nanos = UInt64(Self.timeoutSeconds * 1_000_000_000)
@@ -227,6 +233,7 @@ final class Arm: ObservableObject {
         case .wrapUp: armed = wrapUp
         case .acceptOutcome: armed = acceptOutcome
         case .requestRevision: armed = requestRevision
+        case .decisionAnswer: armed = decisionAnswer
         }
         guard let armedId = armed, id.isEmpty || armedId == id else {
             return false
@@ -267,6 +274,7 @@ final class Arm: ObservableObject {
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
+        decisionAnswer = nil
         onDisarm?()
     }
 }

@@ -13,7 +13,7 @@ from dark_army_daemon import devices, enrollment, paths
 from dark_army_daemon import feature_flags as ff
 from dark_army_daemon.daemon import BobDaemon
 from tests.test_api_server import (  # noqa: F401  (fixtures are used by name)
-    _no_fleet_snapshot, _post, fetch, server, token_path)
+    _no_fleet_snapshot, _post, brisk_floor, fetch, server, token_path)
 
 ROOT = "/work/alpha"
 

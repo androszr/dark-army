@@ -70,6 +70,7 @@ ARM_SLOTS = (
     "wrapUp",
     "acceptOutcome",
     "requestRevision",
+    "decisionAnswer",
 )
 
 OLDER_MAC = "this Mac cannot take commands from the phone yet"

@@ -127,6 +127,9 @@ PAYLOADS = {
                                "request_key": "k2", "evidence": "not yet"},
     "mission_tab_rename": {"action": "mission_tab_rename", "tab": "t2",
                            "name": "ops"},
+    "board_decision_answer": {"action": "board_decision_answer",
+                              "card_id": "c1", "answer": "keep it",
+                              "expected_decision_question": "Keep it?"},
 }
 
 
@@ -283,7 +286,8 @@ def test_a_verb_off_the_away_list_404s_even_inside_a_live_lease(monkeypatch):
     assert daemon.calls == []
 
 
-BOT_NEVER = ("board_accept_outcome", "board_request_revision", "spawn_terminal")
+BOT_NEVER = ("board_accept_outcome", "board_request_revision", "spawn_terminal",
+             "board_decision_answer")
 
 
 def _bot_with_write_on() -> str:
@@ -295,7 +299,7 @@ def _bot_with_write_on() -> str:
 
 
 @pytest.mark.parametrize("verb", BOT_NEVER)
-def test_the_paired_bot_is_refused_the_three_verbs_with_write_on_at_home(verb):
+def test_the_paired_bot_is_refused_the_never_verbs_with_write_on_at_home(verb):
     daemon = _Daemon()
     srv = _server(daemon)
     bot = _bot_with_write_on()
@@ -306,7 +310,7 @@ def test_the_paired_bot_is_refused_the_three_verbs_with_write_on_at_home(verb):
 
 
 @pytest.mark.parametrize("verb", BOT_NEVER)
-def test_the_paired_bot_is_refused_the_three_verbs_with_write_on_away(verb):
+def test_the_paired_bot_is_refused_the_never_verbs_with_write_on_away(verb):
     daemon = _Daemon()
     srv = _server(daemon)
     bot = _bot_with_write_on()
@@ -327,7 +331,7 @@ def test_the_refusal_is_the_senders_identity_never_a_payload_name():
     assert _home(srv, dict(PAYLOADS["board_reorder"]), device_id="bot")[0] == 200
 
 
-def test_the_bot_never_list_is_exactly_these_three():
+def test_the_bot_never_list_is_exactly_these_four():
     assert ApiServer.BOT_NEVER_ACTIONS == frozenset(BOT_NEVER)
 
 

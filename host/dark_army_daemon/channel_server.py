@@ -96,9 +96,10 @@ NAMES = (CURRENT_NAME, LEGACY_NAME)
 #: `bob_add_card` under `bob`. A process offers only its own prefix.
 TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 
-#: The eleven verbs, in the order `tools/list` offers them to Claude.
+#: The verbs, in the order `tools/list` offers them to Claude.
 VERBS = ("add_card", "close_card", "attach_plan", "attach_report",
-         "needs_manual_check", "answer_card", "knowledge_read",
+         "needs_manual_check", "needs_decision", "answer_card",
+         "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project")
 
 
@@ -623,6 +624,44 @@ MANUAL_TOOL = {
 }
 
 
+#: The sixth tool: park a one-way question on this session's own card. Named
+#: for what it does to Dark Army, like its siblings.
+DECISION_TOOL_NAME = tool_name("needs_decision")
+
+#: One property, the question, and `MANUAL_TOOL`'s omissions in this verb's
+#: terms. **There is no `card_id`**: the daemon resolves the card from the
+#: calling session and refuses anything else, so what a forger who reaches
+#: the port achieves is a marker and a paragraph on a card that session is
+#: already executing — no column moves, nothing is typed anywhere. **There is
+#: no way to answer**: the answer is a person's, on the Mac panel or the
+#: paired phone (`board_decision_answer`, a desk verb the session token and
+#: the helper bot cannot send).
+DECISION_TOOL = {
+    "name": DECISION_TOOL_NAME,
+    "description": (
+        "Stop and ask the person a one-way question about this session's "
+        "Dark Army board card - a choice that is expensive to undo (a stored "
+        "data shape, a public contract or API, deleting user data) which the "
+        "plan and the card do not already answer. The card shows DECISION "
+        "NEEDED with your question on the Mac and the phone and cannot be "
+        "started or closed until the person answers there; their answer is "
+        "sent to this session if it is still open and opens the card's next "
+        "start. Ask one question, name the options and the one you "
+        "recommend, then stop work without closing the card. Make two-way "
+        "(cheap to reverse) choices yourself."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string", "maxLength": 1000,
+                         "description": ("One question, the options and the "
+                                         "one you recommend. Plain words.")},
+        },
+        "required": ["question"],
+    },
+}
+
+
 #: The fifth tool: write one answer onto the card Dark Army just asked about.
 #: Named for what it does to Dark Army, like its siblings.
 ANSWER_TOOL_NAME = tool_name("answer_card")
@@ -987,10 +1026,14 @@ def _tools_for_host(host: str) -> list[dict]:
         # moves the calling session on to the next card of the batch the
         # person ticked, writes board rows and types nothing, attributed by
         # the same fresh proof.
+        #
+        # `dark_army_needs_decision` joins after it for the same reason: it
+        # writes a board row on the one card the session is bound to, types
+        # nothing, and is attributed by the same fresh proof.
         return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
-                NEXT_TOOL]
+                DECISION_TOOL, NEXT_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
-            ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
+            DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL]
 
 
@@ -1622,6 +1665,8 @@ class ChannelServer:
             return self._call_attach_report(args)
         if verb == "needs_manual_check":
             return self._call_needs_manual_check(args)
+        if verb == "needs_decision":
+            return self._call_needs_decision(args)
         if verb == "answer_card":
             return self._call_answer_card(args)
         if verb == "knowledge_read":
@@ -1853,6 +1898,36 @@ class ChannelServer:
             "manual-check badge with your steps on it until a person records "
             "the outcome. Now close the card with dark_army_close_card: a card "
             "with an open check goes to Done.")
+
+    def _call_needs_decision(self, args: dict) -> dict:
+        """`dark_army_needs_decision`. No card id crosses this boundary — see
+        `DECISION_TOOL`. The empty-question refusal is local as well as at the
+        store, `_call_needs_manual_check`'s reasoning."""
+        question = str(args.get("question") or "").strip()[:1000]
+        if not question:
+            return self._tool_result("a decision needs its question",
+                                     is_error=True)
+        reply = self.call_daemon({
+            "type": "board_decision_request",
+            # The port is the whole of the addressing, as for the manual
+            # check: the daemon resolves who is asking.
+            "port": self.port,
+            "pid": os.getppid(),
+            "question": question,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the card was not flagged.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused to park the card."),
+                is_error=True)
+        title = str(reply.get("title") or "").strip()
+        where = f" ({title})" if title else ""
+        return self._tool_result(
+            f"Parked on Dark Army's board{where} — stop now and leave the "
+            "card open; the person's answer comes back to this session.")
 
     def _call_attach_plan(self, args: dict) -> dict:
         """`dark_army_attach_plan`. No card id crosses this boundary — see
