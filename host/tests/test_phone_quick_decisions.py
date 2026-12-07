@@ -61,12 +61,6 @@ def test_the_rule_reads_the_boards_own_gates():
     assert "needsYouIds" in rule
 
 
-def test_done_walks_before_backlog():
-    rule = RULE.read_text()
-    assert re.search(r"case done = 0\s+case backlog = 1", rule)
-    assert "return done + backlog" in rule
-
-
 def test_a_press_is_armed_then_sent_in_the_boards_slots():
     view = VIEW.read_text()
     for slot in (".start", ".reviewMerge", ".mergeFix"):

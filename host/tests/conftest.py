@@ -300,3 +300,33 @@ def pytest_configure(config):
         NSApplication.sharedApplication().setActivationPolicy_(2)
     except Exception:  # pragma: no cover - never fail a run over an icon
         pass
+
+
+#: Module path -> whether its text names a `.swift` file; one read per path
+#: per process (`-n auto` runs this once in each worker).
+_SWIFT_READERS: dict = {}
+
+
+def pytest_collection_modifyitems(config, items):
+    """Mark every test whose module reads the apps' Swift as `swift_pin`.
+
+    A module that names a `.swift` file anywhere in its text reads the Mac
+    panel's or the phone's source, so `-m swift_pin` runs exactly the checks
+    a Swift change can turn red — run them before pushing one
+    (`docs/context-development.md`, *Tests*). The deliberate counts those
+    checks hold are `tests/ui_counts.py`, never imported here.
+    """
+    marker = pytest.mark.swift_pin
+    for item in items:
+        path = getattr(item, "path", None)
+        if path is None:
+            continue
+        reads = _SWIFT_READERS.get(path)
+        if reads is None:
+            try:
+                reads = ".swift" in path.read_text(encoding="utf-8")
+            except OSError:
+                reads = False
+            _SWIFT_READERS[path] = reads
+        if reads:
+            item.add_marker(marker)

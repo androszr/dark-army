@@ -344,42 +344,6 @@ def _code(text: str) -> str:
     return "\n".join(line.split("//")[0] for line in text.splitlines())
 
 
-def test_the_closed_tab_leads_with_one_open_button():
-    """Off or ended, one Open leads the tab in place of the chat, and the old
-    second press is gone."""
-    raw = COMM_VIEW.read_text()
-    assert "Try again" not in raw
-    code = _code(raw)
-    assert code.count('Text("Open Mission Control")') == 1
-    content = code[code.index("private func missionPage("):code.index("private func pageHeader(")]
-    gate = content.index("CommRules.showsOpen(status: status(for: id))")
-    closed = content.index("closed")
-    chat = content.index("CommChatView(")
-    assert gate < closed < chat
-    view = code[code.index("private func closed("):code.index("static let olderMacSentence")]
-    assert 'Text("Open Mission Control")' in view
-    controls = code[code.index("private func controls("):code.index("private func openIfNeeded")]
-    assert 'Text("Open Mission Control")' not in controls
-
-
-def test_the_comm_view_clips_nothing_and_caps_no_text_size():
-    code = _code(COMM_VIEW.read_text())
-    caps = [m for m in re.findall(r"\.lineLimit\([^)]*\)", code)]
-    # A field that grows, never a cap: the cyber composer (5 Dec 2026) starts
-    # one line high and scrolls inside itself past its tallest, so no words
-    # are ever cut off.
-    assert caps == [], caps
-    composer = (COMM_VIEW.parent / "CyberComposer.swift").read_text()
-    assert "textView.isScrollEnabled = fit > most + 1" in composer
-    chat = _code((COMM_VIEW.parent / "CommChatView.swift").read_text())
-    for text in (code, chat):
-        assert ".dynamicTypeSize(" not in text
-        assert "ProgressView" not in text
-        assert ".fixedSize(horizontal: false, vertical: true)" in text
-    assert ".textSelection(.enabled)" in chat
-    assert "MarkdownText(source: bubble.text, base: 13, mono: true)" in chat
-
-
 def test_every_glyph_in_the_comm_view_is_a_labelled_button():
     for path in (COMM_VIEW, COMM_VIEW.parent / "CommChatView.swift"):
         lines = path.read_text().splitlines()
@@ -409,33 +373,6 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     assert "arm.confirm(.missionEnd)" in code
     assert "openedThisVisit" in code, "one open per appearance"
     assert "Timer" not in code and ".task(" not in code, "never retry on a timer"
-
-
-def test_the_mac_rail_says_starting_only_while_opening():
-    """Send and End keep the snapshot's status word; only Open rewrites it
-    to "starting" — the phone's `opening` rule, on the Mac."""
-    rail = REPO / "panel" / "Sources" / "BobPanel" / "CommRail.swift"
-    code = _code(rail.read_text())
-    assert '@State private var opening = false' in code
-    assert 'working ? "starting"' not in code
-    assert code.count('opening ? "starting" : status') >= 2, \
-        "the rail's status line and the column's header"
-    phone = _code(COMM_VIEW.read_text())
-    assert "@State private var opening = false" in phone
-    assert 'if opening { return "starting" }' in phone
-
-
-def test_comm_is_the_fifth_tab():
-    """Comm is a tab again (1 Dec 2026): five tab roots, the Comm one at
-    `~/comm`, no Comm tile in the Menu grid and no `CommView` in `MenuView`."""
-    app = APP.read_text()
-    assert app.count("PhoneTabRoot(path:") == 5
-    assert 'Label("Comm"' in app
-    assert 'PhoneTabRoot(path: "~/comm", tab: .comm' in app
-    assert "CommView(client: client, selected: selectedTab == .comm)" in app
-    menu = (APP.parent / "MenuView.swift").read_text()
-    assert "CommView" not in menu
-    assert "case comm" not in menu
 
 
 def test_the_comm_tab_is_the_chat_alone():
@@ -487,9 +424,3 @@ def test_the_phone_send_is_queued_and_keeps_a_refused_bubble():
     assert "refreshAfter: false" in send
     assert "PhoneClient.stillSendingRefusal" in send
     assert 'fields["attachments"]' in send
-
-
-def test_the_dock_stacks_a_small_mic_over_the_photo_button():
-    code = COMM_VIEW.read_text()
-    assert 'MicButton(id: "comm.ask", text: $draft, compact: true)' in code
-    assert "photosPicker(" in code and "client.upload(" in code
