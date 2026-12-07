@@ -285,4 +285,41 @@ final class WidgetTileTests: XCTestCase {
         let two = FleetSummary(needsYou: 9, working: 2, todo: 3)
         XCTAssertNotEqual(one.figures.0, two.figures.0)
     }
+
+    // MARK: - the dashboard blocks: live fleet and pipeline
+
+    func testAnOlderNoteDecodesWithNoFleetAndNoStages() throws {
+        let note = try JSONDecoder().decode(
+            FleetSummary.self, from: Data(#"{"needsYou":1,"working":2,"todo":3}"#.utf8))
+        XCTAssertTrue(note.fleet.isEmpty)
+        XCTAssertTrue(note.stages.isEmpty)
+        XCTAssertNil(note.reviewLine)
+    }
+
+    func testAStageMissingKeysStillDecodes() throws {
+        let note = try JSONDecoder().decode(
+            FleetSummary.self,
+            from: Data(#"{"stages":[{"column":"done","count":3}]}"#.utf8))
+        XCTAssertEqual(note.stages, [FleetSummary.Stage(column: "done", count: 3)])
+        XCTAssertEqual(note.reviewLine, "3 to review")
+    }
+
+    func testTheFleetListLeavesOutTheTopWaiterAndKeepsTheCap() {
+        let rows = ["a", "b", "c", "d"].map {
+            FleetSummary.Face(slug: $0, name: $0, doing: "x", rule: "work", sessionId: $0)
+        }
+        let note = FleetSummary(top: FleetSummary.Top(kind: "question", sessionId: "a"),
+                                fleet: rows)
+        XCTAssertEqual(note.fleetRows(cap: 2).map(\.sessionId), ["b", "c"])
+        XCTAssertEqual(FleetSummary(fleet: rows).fleetRows(cap: 3).map(\.sessionId),
+                       ["a", "b", "c"])
+        XCTAssertTrue(note.fleetRows(cap: 0).isEmpty)
+    }
+
+    func testTheMediumTileDrawsFourStagesAndNoReviewLineForAnEmptyDone() {
+        let note = FleetSummary(stages: ["prep", "backlog", "in_progress", "done", "deploy"]
+            .map { FleetSummary.Stage(column: $0, name: $0, count: 0) })
+        XCTAssertEqual(note.tileStages.map(\.column), ["prep", "backlog", "in_progress", "done"])
+        XCTAssertNil(note.reviewLine)
+    }
 }
