@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.test_relay_client import connector, mailbox  # noqa: F401 — fixtures
+from tests.test_relay_client import brisk_supervisor, connector, mailbox  # noqa: F401 — fixtures
 from dark_army_daemon import relay, relay_client, route_push
 
 ROOT = Path(__file__).resolve().parents[2]
