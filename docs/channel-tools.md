@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The ten tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The twelve tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -9,9 +9,9 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-ten; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+twelve; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_next_card` — the six that write a board row and type nothing, all
++ `dark_army_needs_decision` + `dark_army_next_card` — the seven that write a board row and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -34,7 +34,11 @@ they did not have:
   allowed; a fresh card has no `start_when_planned`, so nothing starts. A
   plan named only in `notes` leaves a Prep card whose Start is a planning
   run nothing can finish (the fit-app stall of 23 Sep 2026). `depends_on`:
-  `docs/card-dependencies.md`.
+  `docs/card-dependencies.md`. **A cleanup card says when it is safe**: a
+  title beginning `Cleanup:` whose first non-empty notes line is not
+  `Ready when:` followed by an ISO date or a command in backticks is refused
+  before anything is written (`board_workflow.cleanup_ready_refusal`, at this
+  door only — a person's own card is never refused).
 - `dark_army_close_card` — moves a card to Done, bought back with **scope**: **no
   `card_id` property**, `_handle_board_close_request` resolving the card
   solely from `_channel_session(port)`, refusing on no attribution, no card,
@@ -156,6 +160,34 @@ they did not have:
   no trail and shows no fix rounds — withheld, never wrong. A spawn between
   a close and the next call falls in no window: a track short by one, never
   a wrong one.
+- `dark_army_needs_decision` — a session parking a **one-way question** on its
+  own card (`plans/2026-12-06-door-cleanup-one-way-park.md`): a choice
+  expensive to undo (a stored data shape, a public contract, deleting user
+  data) that the plan and the card do not settle. Same no-`card_id` shape and
+  resolution as `dark_army_needs_manual_check` (message
+  `board_decision_request`, `_board_request_session_fresh`, the batch
+  positional rule); the one argument is `question`, clamped to 1000
+  characters. `BoardStore.flag_decision` writes `decision_question`,
+  `decision_session_id` and an **empty** `decision_answer` (a new question
+  replaces a stale answer) and moves nothing; a card in Done is refused.
+  **A card with a question and no answer cannot be started, queued or picked
+  by a goal** (`dispatch.guard` refuses with `DECISION_PENDING_REFUSAL`,
+  not transient, so a queued card dequeues with those words), **holds no
+  parallel place** (`board_queue.holds`), and **cannot be closed by its
+  session** (`close_card_by_session`). **No agent can answer**: there is no
+  verb for it. The answer is the person's, `board_decision_answer` — a desk
+  verb on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, in
+  `BOT_NEVER_ACTIONS` and not on `SESSION_ACTIONS` — and answering starts
+  nothing. It types the answer into the card's live session as a
+  `{"kind": "user"}` event through the steering lane
+  (`_decision_push_now`) and the next start's prompt carries the question
+  and the answer (`dispatch.decision_block`). A plan declaring a Door
+  and a Cleanup also adds `dispatch.door_block`, which orders the close
+  report's last two `**Changed:**` bullets (`Door: …`, `Cleanup: …`) and the
+  Prep cleanup card. **Goals**: `goals.CHILD_PREAMBLE` decides two-way choices
+  and lists them under `## Decisions made without you` but parks one-way
+  ones through this tool; the goal holds while a child waits and the pilot is
+  woken once (`_goal_decision`).
 - `dark_army_answer_card` — one message onto the thread of the card Dark Army just
   asked about. Same no-`card_id` shape; changes nothing else.
   **In a batch it answers the card the session is on** (29 Sep 2026): the open
@@ -235,7 +267,7 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
 The same eleven verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_attach_report`;
-- legacy `bob_needs_manual_check`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
+- legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
 - legacy `bob_request_start`, `bob_next_card`, `bob_create_project`.
 
 User scope means the harness spawns **both** copies in every session, and

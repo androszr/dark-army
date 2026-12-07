@@ -594,6 +594,32 @@ def read_plan_rubric(raw_path: str, card_root, known_roots) -> dict:
     return parse_header_rubric(text)
 
 
+#: A cleanup card's title (`Cleanup: <what to delete>`) and the first notes
+#: line that says when the cleanup is safe: an ISO date, or a command in
+#: backticks. Checked at the channel's add-card door only.
+CLEANUP_TITLE_RE = re.compile(r"^\s*cleanup:", re.IGNORECASE)
+READY_WHEN_RE = re.compile(
+    r"^Ready when:\s*(\d{4}-\d{2}-\d{2}\b.*|.*`[^`]+`.*)$")
+CLEANUP_READY_WHEN_REFUSAL = (
+    "a cleanup card needs its first line to say when it is safe: 'Ready "
+    "when: <a date YYYY-MM-DD, or a command in backticks and what it should "
+    "print>'")
+
+
+def cleanup_ready_refusal(title: str, notes: str) -> str:
+    """`""` unless the title names a cleanup card whose first non-empty notes
+    line is not a falsifiable `Ready when:`; then the refusal words. Pure."""
+    if not CLEANUP_TITLE_RE.match(str(title or "")):
+        return ""
+    for line in str(notes or "").splitlines():
+        line = line.strip()
+        if line:
+            if READY_WHEN_RE.match(line):
+                return ""
+            break
+    return CLEANUP_READY_WHEN_REFUSAL
+
+
 #: The cards a plan must wait for, as one header line beside `Area:`:
 #: `- **Depends on:** <exact titles or ids>`, read at the attach
 #: (`daemon_board._seed_from_plan`) and resolved against the card's own

@@ -137,7 +137,11 @@ logger = logging.getLogger("dark-army.board")
 #: pull-request rubric*). Written by `record_review_verdict` alone, in the
 #: verdict's own UPDATE; a v36 build's UPDATE leaves it behind, which the
 #: rubric's own tip makes harmless.
-SCHEMA_VERSION = 37
+#: v38 adds three `cards` columns through the ADD COLUMN list, the
+#: needs-decision marker: `decision_question`, `decision_answer`,
+#: `decision_session_id` (`flag_decision` / `answer_decision`). A v37 build
+#: INSERTs without them and never reads them.
+SCHEMA_VERSION = 38
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -608,6 +612,13 @@ CREATE TABLE IF NOT EXISTS cards (
     -- The review's pull-request rubric, at v37: JSON naming the tip it was
     -- written for, `record_review_verdict`'s like the pair above.
     review_rubric TEXT NOT NULL DEFAULT '',
+    -- The needs-decision marker, at v38: the one-way question a session
+    -- parked on this card, the person's answer, and the flagging session.
+    -- `flag_decision` writes the question and session, `answer_decision`
+    -- the answer — never `_WRITABLE`, never an API field.
+    decision_question TEXT NOT NULL DEFAULT '',
+    decision_answer TEXT NOT NULL DEFAULT '',
+    decision_session_id TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -981,6 +992,12 @@ SINGLE_WRITER = {
     # The review's rubric (v37) rides the verdict's own UPDATE and, like the
     # review pair, survives leaving Done: it is aged by its own tip.
     "review_rubric": "record_review_verdict",
+    # The needs-decision marker (v38): the question and its session are
+    # `flag_decision`'s (a session on its own card), the answer is
+    # `answer_decision`'s (a person alone) — no channel tool clears.
+    "decision_question": "flag_decision",
+    "decision_session_id": "flag_decision",
+    "decision_answer": "answer_decision",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1021,6 +1038,8 @@ REVISED_COLUMNS = frozenset({
     "report_verdict", "report_recommendation",
     # The check file, at v26: drawn under the card's manual-check section.
     "manual_check_path",
+    # The parked question and the person's answer, at v38: drawn on the card.
+    "decision_question", "decision_answer",
 })
 
 #: What a save guarded by a stale `expected_revision` is refused with. The
@@ -1037,6 +1056,11 @@ CARD_CHANGED_REFUSAL = ("this card changed on the Mac while you were "
 #: unarmed press sends none and keeps today's statement. Exact text, not a
 #: digest — `manual_steps` is already a bounded stored column.
 MANUAL_CHECK_CHANGED_REFUSAL = "that check has changed or is already cleared"
+#: The longest question or answer kept on a needs-decision marker.
+MAX_DECISION_CHARS = 1000
+#: What a person's answer is refused with when the question it echoes is no
+#: longer the one on the card, or the card has none waiting.
+DECISION_CHANGED_REFUSAL = "that question has changed or is already answered"
 #: The opening words of the refusal `flag_manual_by_session` composes for a
 #: check file under the project's `manual-check/` folder that fails
 #: `manual_check.check`; the problems follow it.
@@ -1414,6 +1438,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # Spelled identically to the CREATE path above, reading
         # review_rubric TEXT NOT NULL DEFAULT ''.
         ("review_rubric", "TEXT NOT NULL DEFAULT ''"),
+        # The needs-decision marker, at v38. Same DEFAULT rule: a schema-37
+        # build INSERTs without them and never reads them.
+        ("decision_question", "TEXT NOT NULL DEFAULT ''"),
+        ("decision_answer", "TEXT NOT NULL DEFAULT ''"),
+        ("decision_session_id", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -3095,6 +3124,85 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not changed:
             return None, "that card moved or was deleted — nothing was flagged"
         return self.get(card_id), "flagged"
+
+    def flag_decision(self, card_id: str, session_id: str,
+                      question: str) -> tuple:
+        """A session parking a one-way question on its own card.
+        `(card_or_None, detail)`.
+
+        `flag_manual`'s guard exactly: the caller must own the card (a
+        non-empty `session_id` equal to the row's) and the WHERE pins the id,
+        the session and the column the read saw, so a card dragged or deleted
+        while the verb sat on the executor is not flagged. Writes the question
+        (clamped to `MAX_DECISION_CHARS`, empty refused), the flagging session
+        and an **empty answer** — a new question replaces a stale answer —
+        and steps `revision`. Moves nothing. A card in Done is refused.
+        """
+        current = self.get(card_id)
+        if current is None:
+            return None, "no such card"
+        owner = str(current.get("session_id") or "")
+        caller = str(session_id or "")
+        if not owner or not caller or owner != caller:
+            return None, "that card is not this session's to flag"
+        seen_column = str(current.get("column_name") or "")
+        if seen_column == "done":
+            return None, "that card is finished — nothing was flagged"
+        text = _clamp(question, MAX_DECISION_CHARS).strip()
+        if not text:
+            return None, "a decision needs its question"
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_question = ?, decision_answer = '',"
+                " decision_session_id = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND session_id = ? AND column_name = ?"
+                " AND column_name != 'done'",
+                (text, caller, now, str(card_id), caller, seen_column))
+            self._conn.commit()
+            changed = cur.rowcount
+        if not changed:
+            return None, "that card moved or was deleted — nothing was flagged"
+        return self.get(card_id), "flagged"
+
+    def answer_decision(self, card_id: str, answer: str,
+                        expected_question: str) -> tuple:
+        """A person answering the question parked on a card.
+        `(card_or_None, detail)`.
+
+        The only writer of `decision_answer`. No session test: a human is
+        answering and the asking session may be gone. The echo is
+        **required** — both clients send the question they drew — and rides
+        the UPDATE's own WHERE together with "a question, not yet answered",
+        so a late replay against a replaced question writes nothing and is
+        `DECISION_CHANGED_REFUSAL`. Answering moves nothing and starts
+        nothing.
+        """
+        current = self.get(card_id)
+        if current is None:
+            return None, "no such card"
+        text = _clamp(answer, MAX_DECISION_CHARS).strip()
+        if not text:
+            return None, "an answer needs its words"
+        echo = str(expected_question or "")
+        question = str(current.get("decision_question") or "")
+        if not echo or not question or echo != question \
+                or str(current.get("decision_answer") or "").strip():
+            return None, DECISION_CHANGED_REFUSAL
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_answer = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND decision_question != ''"
+                " AND decision_answer = '' AND decision_question = ?",
+                (text, now, str(card_id), echo))
+            self._conn.commit()
+            changed = cur.rowcount
+        if not changed:
+            return None, DECISION_CHANGED_REFUSAL
+        return self.get(card_id), "answered"
 
     def by_manual_check_path(self, path: str) -> list:
         """Every card whose flag named this check file, exact match.

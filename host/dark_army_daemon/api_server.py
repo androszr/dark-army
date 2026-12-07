@@ -3661,6 +3661,9 @@ class ApiServer:
                      "board_refine", "board_clear_done", "board_unqueue",
                      "board_queue_move", "board_manual_clear", "board_review",
                      "board_ask",
+                     # A person answering the one-way question a session
+                     # parked on a card; a desk verb, never a session one.
+                     "board_decision_answer",
                      # Typing a person's own words onto the input line of the
                      # session working one named card. Card-scoped, never
                      # session-scoped: see `BoardVerbsMixin.message_card`.
@@ -3806,6 +3809,14 @@ class ApiServer:
         # nothing else. Its own line, chosen on purpose; no parenthesis in
         # this block.
         "board_manual_clear",
+        # Answering the one-way question a session parked on a card, from
+        # the paired phone. A person's decision: it is on the lease like
+        # every write, absent from the helper bot's reach, and the press
+        # echoes the question it drew as expected_decision_question, which
+        # the store ANDs into its own WHERE so a stale screen answers
+        # nothing else. Its own line, chosen on purpose; no parenthesis in
+        # this block.
+        "board_decision_answer",
         # Recording Passed or Failed on a leftover check from the phone,
         # keyed on the check file and never a card. Dark Army writes the
         # three status lines of that file and nothing else, only into a
@@ -4060,6 +4071,12 @@ class ApiServer:
         # the store. Away it rides the lease like every other write. No
         # parenthesis in this block.
         "board_manual_clear",
+        # Away as well as at home, and its own decision: an answer given on
+        # the sofa is the one the parked agent waits on. It writes one
+        # bounded text on one card, re-checked against the echoed question,
+        # and away it rides the lease like every other write. No
+        # parenthesis in this block.
+        "board_decision_answer",
         # Away as well as at home, and its own decision: the check a person
         # finishes on the sofa is the one they want to record there. It
         # rewrites three lines of one check file that still says open, and
@@ -4208,7 +4225,9 @@ class ApiServer:
     #: agent never starts a terminal with no card behind it. Judged in
     #: `_lan_run` by the verified sender.
     BOT_NEVER_ACTIONS = frozenset({
-        "board_accept_outcome", "board_request_revision", "spawn_terminal"})
+        "board_accept_outcome", "board_request_revision", "spawn_terminal",
+        # An answer to a one-way question is a person's decision.
+        "board_decision_answer"})
 
     #: The board names inside `LAN_ACTIONS`. Membership, not a prefix.
     _LAN_BOARD = frozenset({
@@ -4224,6 +4243,8 @@ class ApiServer:
         # The two acknowledgements; their echo keys ride the payload intact
         # and are read by `_board_action` with `"k" in payload`.
         "board_manual_clear", "board_review",
+        # `answer` and the `expected_decision_question` echo ride intact.
+        "board_decision_answer",
         # Keyed on `path`, handled above the `card_id` check.
         "board_manual_outcome",
         # `_board_action` reads `card_id` alone for it.
@@ -6571,6 +6592,17 @@ class ApiServer:
             ok, detail = await self._daemon.clear_manual_check(
                 card_id, **self._echo_kwargs(
                     payload, ("expected_manual_steps",)))
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action == "board_decision_answer":
+            # A person's answer to the question a session parked on its own
+            # card. Never a card field (`_BOARD_FIELDS` holds none of the
+            # `decision_` columns) and never reachable with the session
+            # token: it is not a `SESSION_ACTIONS` verb. The echo is the
+            # question the press drew; the store requires it.
+            ok, detail = await self._daemon.answer_card_decision(
+                card_id, str(payload.get("answer") or ""),
+                str(payload.get("expected_decision_question") or ""))
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_ask":

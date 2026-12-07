@@ -194,6 +194,13 @@ enum PhoneActions {
     /// nothing else. Armed then confirmed here — the Mac's own press is
     /// unarmed — because a thumb must not fire on a card it has not read.
     static let boardManualClear = "board_manual_clear"
+    /// Route: `BobDaemon.answer_card_decision` — an answer to the one-way
+    /// question a session parked on a card. A person's decision, so the
+    /// helper bot is refused and the session token cannot send it. Echoes
+    /// the question it drew (`expected_decision_question`), which the Mac
+    /// requires and ANDs into its own WHERE, so a late replay against a
+    /// replaced question is refused, not misapplied. Armed then confirmed.
+    static let boardDecisionAnswer = "board_decision_answer"
     /// Route: `BobDaemon.record_manual_outcome` — Passed or Failed on a
     /// check file, with a note. Keyed on the file's path, never a card: the
     /// Mac writes the file's three status lines only while it still says
@@ -414,6 +421,18 @@ enum PhoneCardAck {
 
     static func showsReview(card: BoardCard, board: Board) -> Bool {
         board.reviewWritable && card.awaitsReview && !card.closeNote.isEmpty
+    }
+
+    /// The Answer control on a card with a parked question, against a Mac
+    /// that takes the verb. Absent, never inert, otherwise.
+    static func showsDecisionAnswer(card: BoardCard, board: Board) -> Bool {
+        board.decisionAnswerWritable && card.decisionDue
+    }
+
+    static func decisionAnswerFields(_ card: BoardCard,
+                                     answer: String) -> [String: String] {
+        ["card_id": card.id, "answer": answer,
+         "expected_decision_question": card.decisionQuestion]
     }
 
     static func manualClearFields(_ card: BoardCard) -> [String: String] {
