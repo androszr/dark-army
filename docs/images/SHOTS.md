@@ -77,6 +77,13 @@ the moment of the run, so "waiting 1m" reads as a minute on any day.
 | Four pictures, each with a description, drawn at 2x | `shots.json`; `test_the_manifest_names_exactly_the_four_pictures` |
 | The running app was left alone | the pid comparison at the end of `all` |
 
+**The strip test under load.** On 8 Dec 2026, with the full host suite
+running at `-n 8` beside it (load average 6.9 to 7.3 on this Mac), the strip
+test was run 20 times in a row alone: 20 of 20 passed, none timed out, none
+hit an AppKit fault. The report that named it red could not be reproduced, so
+nothing in `tools/demo_shots.py` or the test changed. If it goes red, read the
+message before touching the 120 s timeout.
+
 ## Using them
 
 `shots.json` holds each picture's `alt`, `display_width` (half its pixel
