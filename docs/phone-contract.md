@@ -2077,15 +2077,18 @@ entry on both ends (`live_activity.carded_sessions`), so neither end
 starts a card the other would end
 (`test_a_notification_card_admits_a_row_the_phone_lists`,
 `test_a_card_bound_to_a_stopped_session_takes_its_entry_the_phones_one_entry_rule`).
-The one accepted drift is that the phone removes acknowledged items and
-the Mac composer does not read the acks (`_inbox_acks`), so a pushed
-update may re-show a subject the phone had hidden until the next local
-reconcile corrects it — in practice `_settle_acknowledged_session` demotes
-an acked session out of the buckets, and the residual is a question ack on
-a row still in `waiting`. The buzz gate, unlike the composer, does read
-the acks (`live_activity.shown_sessions`; `docs/transport-contract.md`,
-*A buzz names only what the phone lists*), so a reminder about a dismissed
-row is withheld rather than pushed and swept.
+Both ends read the acks: the phone removes acknowledged items, and the Mac
+composer hands `_inbox_acks`' rows to `subject` / `fleet_face`
+(`live_activity.shown_sessions`' rule), so a dismissed agent loses the face
+on a pushed update too. That was a drift until 7 Dec 2026 — a question
+acked on a row still in `waiting` kept its face. The buzz gate reads the
+same rule (`docs/transport-contract.md`, *A buzz names only what the phone
+lists*), so a reminder about a dismissed row is withheld rather than pushed
+and swept. **A phone's `dismiss` with a session is an acknowledgement**
+(`BobDaemon.acknowledge_session`, on `_lan_run`): the session's live
+Needs-you entry is acked as `inbox_ack` would, then any card is dropped —
+the Live Activity's, the banner's and the tile's Acknowledge send it, and
+`dismiss` alone only dropped a card a question-asking agent does not have.
 
 **The app starts, adopts or ends it; the Mac only updates and ends it.**
 `LiveActivityController` (`ios/BobPhone/LiveActivity.swift`, main actor) is
