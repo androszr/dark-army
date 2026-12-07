@@ -2549,14 +2549,22 @@ struct CardChangeReview: Decodable, Equatable {
     var verdict = ""
     var tip = ""
     var current = false
+    /// The review's pull-request rubric in the daemon's words, drawn
+    /// verbatim under the review line; `[]` when absent (an older Mac) or
+    /// malformed.
+    var rubricLines: [String] = []
 
-    enum CodingKeys: String, CodingKey { case verdict, tip, current }
+    enum CodingKeys: String, CodingKey {
+        case verdict, tip, current
+        case rubricLines = "rubric_lines"
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         verdict = c.value(.verdict, "")
         tip = c.value(.tip, "")
         current = c.value(.current, false)
+        rubricLines = c.value(.rubricLines, [])
     }
 
     init() {}

@@ -21,7 +21,7 @@ from dark_army_daemon.daemon import BobDaemon
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     NEW, STEPS, TRACKED, _carry, _check_script, _check_text, _done_card,
     _fixer_row, _git, _inside_row, _make, _merge, _rev, _settle,
-    _settle_checks, _stub_spawn, _tags, _trust, _write, daemon, repo)
+    _settle_checks, _stub_spawn, _tags, _trust, _write, _template_repo, daemon, repo)
 
 
 @pytest.mark.asyncio

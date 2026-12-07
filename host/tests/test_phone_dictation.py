@@ -10,12 +10,13 @@ pairing exclusion, the project registration) is pinned here.
 import json
 import plistlib
 import re
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -140,9 +141,6 @@ def _merge_source() -> str:
 
 def _run_session(steps, base: str = "") -> str:
     """Replay `(hypothesis, utteranceEnded)` steps and return the field's text."""
-    swiftc = shutil.which("swiftc")
-    if swiftc is None:
-        pytest.skip("no swiftc on this machine")
     lines = [f'var s = DictationSession(base: {json.dumps(base)})', 'var out = ""']
     for hypothesis, ended in steps:
         lines.append(f'out = s.advance(hypothesis: {json.dumps(hypothesis)}, '
@@ -150,17 +148,15 @@ def _run_session(steps, base: str = "") -> str:
     lines.append("print(out)")
     program = _merge_source() + "\n" + "\n".join(lines) + "\n"
     with tempfile.TemporaryDirectory() as tmp:
-        source = Path(tmp) / "merge.swift"
-        source.write_text(program)
-        binary = Path(tmp) / "merge"
-        build = subprocess.run([swiftc, str(source), "-o", str(binary)],
-                               capture_output=True, text=True)
-        assert build.returncode == 0, build.stderr
+        binary = swift_build.build([], name="merge", harness=program,
+                                   harness_name="merge.swift", missing="skip",
+                                   into=Path(tmp))
         run = subprocess.run([str(binary)], capture_output=True, text=True)
         assert run.returncode == 0, run.stderr
     return run.stdout.strip()
 
 
+@pytest.mark.slow
 def test_a_pause_does_not_delete_what_was_already_said():
     """The reported failure, replayed: the recogniser finishes an utterance and
     the next partial starts from nothing. Every word survives."""
@@ -177,6 +173,7 @@ def test_a_pause_does_not_delete_what_was_already_said():
     assert text.endswith("and then close the terminal")
 
 
+@pytest.mark.slow
 def test_a_restart_with_no_metadata_is_caught_by_the_shrink():
     """A result carrying no metadata still keeps its words: a hypothesis at
     most half the length of the one before it is a fresh start, not a
@@ -190,6 +187,7 @@ def test_a_restart_with_no_metadata_is_caught_by_the_shrink():
     assert text.endswith("nine ten")
 
 
+@pytest.mark.slow
 def test_an_ordinary_growing_hypothesis_is_never_doubled():
     """The other half of the rule: a recogniser polishing one guess must not
     have its words banked twice."""
@@ -200,6 +198,7 @@ def test_an_ordinary_growing_hypothesis_is_never_doubled():
     ]) == "Hello there, world"
 
 
+@pytest.mark.slow
 def test_what_was_already_typed_stays_in_front():
     assert _run_session([("spoken words", True), ("and more", False)],
                         base="already typed") == "already typed spoken words and more"

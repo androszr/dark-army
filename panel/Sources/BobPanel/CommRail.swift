@@ -252,9 +252,10 @@ struct MissionTerminalColumn: View {
     @ObservedObject var client: DaemonClient
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
-    /// The answer bars for a session (permission, questions, reply), built
-    /// by the panel that owns `RowActions`; nil draws the chat's own card.
-    var answers: (String) -> AnyView? = { _ in nil }
+    /// What a session's answer bars (permission, questions, reply) are built
+    /// from, handed in by the panel that owns `RowActions`; nil draws the
+    /// chat's own card.
+    var answers: (String) -> CommAnswers? = { _ in nil }
 
     /// Open is the column's only verb, so in flight it *is* opening and
     /// the header may say "starting".

@@ -16,13 +16,13 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 
 import pytest
 
 from dark_army_daemon.daemon_board import BATCH_UNPLANNED_NOTE, BoardVerbsMixin
 from tests.test_phone_action_queue import SOURCES
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -73,19 +73,11 @@ def _read(path: pathlib.Path) -> str:
 
 @pytest.fixture(scope="module")
 def rank_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("phone-card-batch-rank")
-    main = folder / "rank_main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "phone-card-batch-rank"
     sources = [str(PHONE / name) for name in SOURCES]
-    built = subprocess.run(
-        [swiftc] + sources + [str(main), "-o", str(binary)],
-        capture_output=True, text=True, timeout=240)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build(sources, name="phone-card-batch-rank", harness=HARNESS,
+                             harness_name="rank_main.swift", timeout=240,
+                             missing="fail", into=folder)
 
 
 def _card(**fields) -> dict:

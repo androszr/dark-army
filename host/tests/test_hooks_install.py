@@ -281,6 +281,7 @@ def test_hook_command_unsets_the_frozen_apps_pythonhome():
         assert f"-u {name}" in HOOK_COMMAND, name
 
 
+@pytest.mark.slow
 def test_the_hook_wrapper_starts_python_under_a_leaked_pythonhome():
     """The screenshot: every Grok tool showed a failed PreToolUse because
     `python3` inherited the .app's PYTHONHOME."""

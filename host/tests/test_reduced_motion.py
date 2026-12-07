@@ -12,11 +12,12 @@ and `AgentChatter.swift`, already byte-pinned from its marker down.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -116,10 +117,8 @@ def test_the_widget_is_out_of_scope_and_the_app_target_builds_it():
     assert "path = Motion.swift;" in project
 
 
+@pytest.mark.slow
 def test_motion_is_nothing_under_reduce_motion(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     harness = (
         "import SwiftUI\n" + _shared(PANEL_MOTION) + "\n"
         "print(Motion.animation(.easeOut(duration: 0.2), reduced: true) == nil)\n"
@@ -129,9 +128,9 @@ def test_motion_is_nothing_under_reduce_motion(tmp_path):
     path = tmp_path / "MotionProbe.swift"
     executable = tmp_path / "MotionProbe"
     path.write_text(harness)
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.split("\n")[:-1] == ["true", "true", "42", "ran"]

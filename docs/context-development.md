@@ -50,34 +50,33 @@ run time (`launcher.py`); `test_frozen_bundle.py` pins both.
 ### Tests
 
 Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
-**3.11+**; system Python 3.9 cannot install `pyobjc-core`.
+**3.11+** (3.9 cannot install `pyobjc-core`).
 
 ```bash
 # Python tests (host daemon)
 cd host && .venv/bin/pytest -v
-# The full suite across workers: about three minutes, against nine to ten
-# single-process under fleet load. A single file runs plain, one process.
+# Across workers (~3 min); one file runs plain. -m "not slow":
+# ungated inner loop (tests/slow_tier.py).
 cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider
 
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
-`tools/machine_load_probe.py` and `docs/machine-load.md`: what loads the Mac.
+`tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
+
+Before pushing a Swift change run `cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`.
 
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
-`xcodebuild test` on a simulator: `BobPhoneTests` and `BobPhoneWidgetTests`,
-on GitHub's `xcode-27` image like `testflight.yml` for SDK parity; both refuse an Xcode below 27 after `xcode-select`. It runs only for `ios/**` or workflow
-changes. The unconditional syntax floor is
-`test_phone_offline_and_receipts.test_every_phone_source_parses`:
-`xcrun swiftc -parse` over all `ios/` Swift sources (~4s).
-
-Phone `xcodebuild test` needs `-skipPackagePluginValidation` and a
-`-derivedDataPath` under `$SCRATCH/build`.
+`xcodebuild test` (`BobPhoneTests`, `BobPhoneWidgetTests`) on an `xcode-27`
+simulator (Xcode 27 or newer, as TestFlight) for `ios/**` or workflow
+changes, via `phone-tests.yml`, which TestFlight's upload `needs:`. Always on:
+`test_phone_offline_and_receipts.test_every_phone_source_parses` (`xcrun
+swiftc -parse` over `ios/`, ~4s). Locally: `-skipPackagePluginValidation`
+and a `-derivedDataPath` under `$SCRATCH/build`.
 
 **The phone does not clip prose** — no `.lineLimit(` on a line that wraps, and
-a `.navigationTitle` is always a literal. Pinned by
-`host/tests/test_phone_text_in_full.py`; the rule in full is in
-`docs/phone-contract.md`.
+a `.navigationTitle` is always a literal (`test_phone_text_in_full.py`,
+`docs/phone-contract.md`).
 
 ### Cast Pipeline
 

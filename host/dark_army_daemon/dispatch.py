@@ -139,6 +139,8 @@ from __future__ import annotations
 #   Dark Army's initiative. A dispatched session is an ordinary session.
 
 import asyncio
+import contextlib
+import contextvars
 import logging
 import os
 import re
@@ -497,12 +499,47 @@ def prompt_refusal(tool: str, prompt: str) -> Optional[str]:
     return None
 
 
+#: One board snapshot's answers to `normalise_root`, live only inside
+#: `normalise_memo()`. The snapshot asks the same few project folders once per
+#: card (parallel limit, isolation, epics), and each `realpath` walks the disk
+#: folder by folder — the CPU ledger's top host stack on 7 Dec 2026. Scoped to
+#: one pass, never a clock: a symlink moved between two snapshots is seen by
+#: the next one, and every caller outside a pass resolves afresh as before.
+_NORMALISE_MEMO: "contextvars.ContextVar[Optional[dict]]" = \
+    contextvars.ContextVar("dispatch_normalise_memo", default=None)
+
+
+@contextlib.contextmanager
+def normalise_memo():
+    """Answer repeated `normalise_root` calls from memory for this block. Nests:
+    an inner block reuses the outer one's memo."""
+    if _NORMALISE_MEMO.get() is not None:
+        yield
+        return
+    token = _NORMALISE_MEMO.set({})
+    try:
+        yield
+    finally:
+        _NORMALISE_MEMO.reset(token)
+
+
 def normalise_root(root: str) -> str:
     """A directory as this module compares them: absolute, symlinks resolved, no
     trailing separator. Both sides of the membership test go through here, or
     `/tmp` and `/private/tmp` would be different projects on macOS."""
     if not root:
         return ""
+    memo = _NORMALISE_MEMO.get()
+    if memo is not None:
+        key = str(root)
+        hit = memo.get(key)
+        if hit is None:
+            hit = memo[key] = _normalise_root(key)
+        return hit
+    return _normalise_root(root)
+
+
+def _normalise_root(root: str) -> str:
     return os.path.realpath(os.path.expanduser(str(root))).rstrip(os.sep) or os.sep
 
 
@@ -1486,6 +1523,40 @@ def merge_fix_prompt(card: dict, *, branch: str, worktree: str, trunk: str,
     return "\n".join(parts)
 
 
+#: The pull-request rubric both review helpers write directly under their
+#: `VERDICT:` line, in fixed words the daemon parses (`merges.parse_rubric`)
+#: and stores with the verdict (`docs/card-worktrees.md`, *The review
+#: carries the pull-request rubric*).
+RUBRIC_ORDERS = (
+    "Directly under the VERDICT line, before anything else, write these "
+    "lines, one each: `Intent:` what the change is for, not how it works; "
+    "`Door: two-way` (cheap to reverse) or `Door: one-way` (expensive to "
+    "undo — a stored shape, a public contract, deleted user data); "
+    "`Cleanup: none`, `needed` or `done`; `What to delete:` when cleanup is "
+    "needed; `System recap:` the parts of the system it touches; `Risk:`. "
+    "Restate them from the change as it is now, with the main line merged "
+    "in; never copy a folder path from this Mac.")
+#: Said after the orders when the card's plan proposed a one-way door.
+RUBRIC_PLAN_ONE_WAY = ("The plan says Door: one-way; a one-way plan stays "
+                       "one-way.")
+
+
+def rubric_orders(plan_rubric=None) -> str:
+    """`RUBRIC_ORDERS`, then what the card's plan proposed: its one-way door
+    (which binds) and its cleanup (a proposal the review restates)."""
+    plan = plan_rubric if isinstance(plan_rubric, dict) else {}
+    parts = [RUBRIC_ORDERS]
+    if plan.get("door") == "one-way":
+        parts.append(RUBRIC_PLAN_ONE_WAY)
+    cleanup = str(plan.get("cleanup") or "")
+    if cleanup:
+        delete = str(plan.get("delete") or "")
+        parts.append("The plan proposed Cleanup: " + cleanup
+                     + (f" — {delete}" if cleanup == "needed" and delete
+                        else "") + ".")
+    return " ".join(parts)
+
+
 #: The review helper's lead: it only reads, and answers through the channel.
 REVIEW_PREAMBLE = (
     "You are reviewing one Dark Army board card's branch. Change no files. "
@@ -1494,10 +1565,12 @@ REVIEW_PREAMBLE = (
 )
 
 
-def review_prompt(card: dict, *, branch: str, trunk: str, worktree: str) -> str:
+def review_prompt(card: dict, *, branch: str, trunk: str, worktree: str,
+                  plan_rubric=None) -> str:
     """The prompt the review helper opens with: the project's review routine
-    (`/review <branch>`) on the card's branch, orders to change nothing, and
-    the answer's first line as the verdict the daemon reads."""
+    (`/review <branch>`) on the card's branch, orders to change nothing, the
+    answer's first line as the verdict the daemon reads and the rubric block
+    under it (`rubric_orders`, with what `plan_rubric` proposed)."""
     card = card or {}
     title = str(card.get("title") or "").strip()
     parts = [REVIEW_PREAMBLE.rstrip(), ""]
@@ -1514,6 +1587,7 @@ def review_prompt(card: dict, *, branch: str, trunk: str, worktree: str) -> str:
         "line of your answer must be `VERDICT: SHIP` or `VERDICT: STOP — "
         "<the reason in a few words>`, then the review itself. Use no "
         "bob-tldr or bob-actions blocks.")
+    parts.append(rubric_orders(plan_rubric))
     return "\n".join(parts)
 
 
@@ -1528,7 +1602,8 @@ REVIEW_MERGE_PREAMBLE = (
 
 
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
-                        worktree: str, retry_note: str = "") -> str:
+                        worktree: str, retry_note: str = "",
+                        plan_rubric=None) -> str:
     """The prompt the Review & merge helper opens with: the main line brought
     into the card branch first (so the review judges what will land and the
     merge that follows a SHIP has nothing left to conflict on), the review
@@ -1539,7 +1614,8 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     `retry_note`, when given, is the stop that sent the card back: an earlier
     round said SHIP and the main line moved before the merge landed. That
     round's orders are narrower — bring the main line in, repair what the
-    meeting broke, re-check only that."""
+    meeting broke, re-check only that. Both rounds order the rubric block
+    under the verdict (`rubric_orders`, with what `plan_rubric` proposed)."""
     card = card or {}
     title = str(card.get("title") or "").strip()
     parts = [REVIEW_MERGE_PREAMBLE.rstrip(), ""]
@@ -1560,7 +1636,8 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         f"clean. Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
         "pass, ready to merge) or `VERDICT: STOP — <the reason in a few "
-        "words>`, then a short account of the findings and the fixes.")
+        "words>`, then a short account of the findings and the fixes. "
+        + rubric_orders(plan_rubric))
     if retry_note:
         parts.append(
             "This branch was already reviewed and said SHIP, but the main "

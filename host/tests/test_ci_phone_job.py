@@ -24,7 +24,16 @@ forty lines of YAML notices. They are the ways the configuration can be
 - ``-quiet`` or a ``| tail`` appearing, which throws away the middle of the
   log, where a failed ``xcodebuild`` run keeps everything worth reading;
 - the host job's ``-n auto`` disappearing, which puts six minutes back on
-  every push.
+  every push;
+- TestFlight uploading from a commit whose phone tests are red (three builds
+  did on 5 Dec 2026), or the phone job losing its package and DerivedData
+  caches.
+
+Since 6 Dec 2026 the phone job's steps live in one reusable workflow,
+``phone-tests.yml`` (``on: workflow_call``), called by ``tests.yml``'s gated
+``phone`` job and by ``testflight.yml``'s ``phone`` job, which ``upload``
+``needs:``. The body pins below read the reusable file; the caller pins read
+the callers.
 
 **No YAML parser is available here.** `yaml` imports in neither
 `host/.venv` nor `/usr/bin/python3`, and `host/requirements-dev.txt` does not
@@ -41,6 +50,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tests.yml"
+REUSABLE = REPO_ROOT / ".github" / "workflows" / "phone-tests.yml"
+TESTFLIGHT = REPO_ROOT / ".github" / "workflows" / "testflight.yml"
+USES = "uses: ./.github/workflows/phone-tests.yml"
 
 # The all-zeros sha GitHub reports for `github.event.before` on a branch's
 # first push. The gate must recognise it and run anyway.
@@ -53,15 +65,21 @@ def _text() -> str:
     return WORKFLOW.read_text(encoding="utf-8")
 
 
-def _job(name: str) -> str:
+def _job(name: str, text: str | None = None) -> str:
     """One job's block: from its two-space-indented key to the next one."""
-    text = _text()
+    text = _text() if text is None else text
     starts = [m.start() for m in re.finditer(r"(?m)^  (\w+):$", text)]
     keys = [re.match(r"  (\w+):", text[s:]).group(1) for s in starts]
-    assert name in keys, f"no `{name}:` job in tests.yml; jobs are {keys}"
+    assert name in keys, f"no `{name}:` job; jobs are {keys}"
     index = keys.index(name)
     end = starts[index + 1] if index + 1 < len(starts) else len(text)
     return text[starts[index]:end]
+
+
+def _body() -> str:
+    """The phone job's steps, in the reusable workflow both callers use."""
+    assert REUSABLE.is_file(), "phone-tests.yml is missing"
+    return _job("phone", REUSABLE.read_text(encoding="utf-8"))
 
 
 def test_the_gate_and_the_phone_job_both_exist():
@@ -74,12 +92,12 @@ def test_the_phone_job_runs_on_the_sdk_the_archive_ships_from():
     # App Store Connect takes only iOS 27 SDK builds from April 2027, and a
     # gate green against a different SDK than the shipped binary can pass
     # while TestFlight fails; `macos-26` stops at Xcode 26.6.
-    assert "runs-on: xcode-27" in _job("phone")
+    assert "runs-on: xcode-27" in _body()
 
 
 def test_both_phone_workflows_demand_xcode_27():
-    testflight = (REPO_ROOT / ".github/workflows/testflight.yml").read_text()
-    for name, text in (("tests.yml phone", _job("phone")),
+    testflight = TESTFLIGHT.read_text()
+    for name, text in (("phone-tests.yml phone", _body()),
                        ("testflight.yml", testflight)):
         assert "runs-on: xcode-27" in text, name
         assert "macos-26" not in text, name
@@ -97,7 +115,7 @@ def test_both_phone_workflows_demand_xcode_27():
 
 
 def test_the_phone_job_actually_runs_the_tests():
-    phone = _job("phone")
+    phone = _body()
     assert "xcodebuild test" in phone
     assert "-scheme BobPhone" in phone
     assert "-project ios/BobPhone.xcodeproj" in phone
@@ -106,8 +124,51 @@ def test_the_phone_job_actually_runs_the_tests():
 
 def test_the_phone_job_is_gated_on_the_cheap_job():
     phone = _job("phone")
+    assert USES in phone
     assert "needs: changes" in phone
     assert "if: needs.changes.outputs.phone == 'true'" in phone
+
+
+def test_the_reusable_workflow_is_only_ever_called():
+    text = REUSABLE.read_text(encoding="utf-8")
+    assert re.search(r"(?m)^on:\n  workflow_call:\s*$", text)
+    assert re.search(r"(?m)^permissions:\n  contents: read$", text)
+
+
+def test_testflight_uploads_only_after_the_phone_tests():
+    text = TESTFLIGHT.read_text(encoding="utf-8")
+    assert USES in _job("phone", text)
+    upload = _job("upload", text)
+    assert re.search(r"(?m)^    needs: phone$", upload)
+    assert USES not in upload
+
+
+def test_the_phone_job_caches_packages_and_derived_data():
+    body = _body()
+    caches = re.findall(r"uses: actions/cache@([0-9a-f]+) # v\S+", body)
+    assert len(caches) == 2 and all(len(sha) == 40 for sha in caches), caches
+    assert "Package.resolved" in body
+    assert "steps.xcode.outputs.xcode" in body
+    assert 'echo "xcode=' in body and "id: xcode" in body
+    lines = [line for line in body.splitlines()
+             if not line.lstrip().startswith("#")]
+    start = max(i for i, line in enumerate(lines) if "xcodebuild test" in line)
+    invocation = "\n".join(lines[start:])
+    assert '-derivedDataPath "$RUNNER_TEMP/DerivedData"' in invocation
+    assert '-clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages"' in invocation
+    assert "${{ runner.temp }}/DerivedData" in body
+    assert "${{ runner.temp }}/SourcePackages" in body
+    # The caches restore before the build reads them.
+    assert body.index("actions/cache@") < body.index("xcodebuild test \\")
+
+
+def test_the_gate_and_testflight_watch_the_reusable_file():
+    assert "phone-tests" in _job("changes")
+    assert r"(tests|phone-tests)\.yml$" in _job("changes")
+    testflight = TESTFLIGHT.read_text(encoding="utf-8")
+    paths = testflight[testflight.index("    paths:"):testflight.index("  workflow_dispatch:")]
+    assert "'.github/workflows/phone-tests.yml'" in paths
+    assert "'ios/**'" in paths
 
 
 def test_the_gate_names_both_the_phone_tree_and_the_workflow_itself():
@@ -177,7 +238,7 @@ def test_the_phone_job_does_not_throw_away_its_own_log():
     #
     # Only the `xcodebuild` invocation is judged: `| tail -1` is how the
     # Xcode-selection step picks the newest toolchain, on the panel job too.
-    lines = [line for line in _job("phone").splitlines()
+    lines = [line for line in _body().splitlines()
              if not line.lstrip().startswith("#")]
     # The *last* mention, not the first: the job's own name is
     # "Phone (xcodebuild test)".

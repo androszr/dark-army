@@ -746,6 +746,12 @@ class BoardVerbsMixin:
             detail=detail)
 
     def _build_board_state(self) -> dict:
+        """`_build_board_state_unmemoised` with each project folder resolved once
+        for the whole snapshot (`dispatch.normalise_memo`), not once per card."""
+        with dispatch.normalise_memo():
+            return self._build_board_state_unmemoised()
+
+    def _build_board_state_unmemoised(self) -> dict:
         """The board as every surface sees it. **Blocking** — call it on the
         executor or from a thread that is already off the loop.
 
@@ -13924,7 +13930,8 @@ class BoardVerbsMixin:
                                       merges.GIT_FAILED_REFUSAL.format(why))
             return
         ok, _o, why = await self._run_git(
-            merges.argv_merge(path, branch_tip, merges.merge_subject(card)),
+            merges.argv_merge(path, branch_tip, merges.merge_subject(card),
+                              body=merges.merge_body(card, branch_tip)),
             path, timeout=merges.MERGE_TIMEOUT_SECONDS,
             env=merges.merge_env())
         if not ok:
@@ -14407,9 +14414,11 @@ class BoardVerbsMixin:
             tip = await self._merge_tip(root, f"refs/heads/{branch}")
             if not tip:
                 return False, merges.NO_BRANCH_REFUSAL
-            prompt = dispatch.review_prompt(card, branch=branch, trunk=trunk,
-                                            worktree=path)
             roots = await loop.run_in_executor(None, self._known_project_roots)
+            plan_rubric = await self._plan_rubric_for(card, roots)
+            prompt = dispatch.review_prompt(card, branch=branch, trunk=trunk,
+                                            worktree=path,
+                                            plan_rubric=plan_rubric)
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
             ok, detail = dispatch.helper_guard(
@@ -14451,6 +14460,9 @@ class BoardVerbsMixin:
                 "shell_pid": shell_pid,
                 "purpose": "review",
                 "tip": tip,
+                # The plan's proposed door, kept so the answer settles
+                # against what the prompt said without a second read.
+                "plan_door": str(plan_rubric.get("door") or ""),
             }
             await self._publish_board()
             logger.info("card %s: started a review of %s", cid[:8], branch)
@@ -14505,6 +14517,13 @@ class BoardVerbsMixin:
                 if closed is not None:
                     return closed
             return False, refusal
+        if merges.one_way_ship(_card) and _branch and _root:
+            # A one-way SHIP is the person's to merge — refused for as long
+            # as the branch is the version that was reviewed; a branch that
+            # moved since may be reviewed again.
+            now_tip = await self._merge_tip(_root, f"refs/heads/{_branch}")
+            if now_tip and now_tip == str(_card.get("review_tip") or ""):
+                return False, merges.REVIEW_ONE_WAY_REFUSAL
         async with self._dispatch_lock:
             # One review and merge per project at a time, first come first
             # served: decided under the lock so two presses at once cannot
@@ -14949,10 +14968,11 @@ class BoardVerbsMixin:
             if round_ > 0:
                 retry_note = (str(card.get("merge_note") or "")
                               or "another card landed first.")
+            roots = await loop.run_in_executor(None, self._known_project_roots)
+            plan_rubric = await self._plan_rubric_for(card, roots)
             prompt = dispatch.review_merge_prompt(
                 card, branch=branch, trunk=trunk, worktree=path,
-                retry_note=retry_note)
-            roots = await loop.run_in_executor(None, self._known_project_roots)
+                retry_note=retry_note, plan_rubric=plan_rubric)
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
             ok, detail = dispatch.helper_guard(
@@ -15005,6 +15025,7 @@ class BoardVerbsMixin:
                 "purpose": "review_merge",
                 "tip": tip,
                 "round": round_,
+                "plan_door": str(plan_rubric.get("door") or ""),
             }
             # Only a spawn that went through counts as the person's "checked,
             # passed": a refused press never records the hand-check Passed.
@@ -15051,18 +15072,46 @@ class BoardVerbsMixin:
         tip = ""
         if branch and root:
             tip = await self._merge_tip(root, f"refs/heads/{branch}")
-        await self._board_call("record_review_verdict", card_id, verdict, tip)
-        self._log_card_event(card, "card_review_verdict", verdict=verdict)
+        # The pull-request rubric under the verdict, settled against the
+        # plan's door (a one-way plan stays one-way), stored in the verdict's
+        # own write — and only when complete and tied to a tip.
+        rubric, missing = merges.parse_rubric(text)
+        plan_door = await self._consult_plan_door(card, entry)
+        settled = merges.settle_door(rubric, plan_door)
+        stored = (merges.rubric_json(settled, tip, plan_door)
+                  if tip and not missing else "")
+        # The door is the settled answer's whenever the block is complete —
+        # never "" because the store write failed, which would let a one-way
+        # change arm an automatic merge.
+        door = "" if missing else str(settled.get("door") or "")
+        await self._board_call("record_review_verdict", card_id, verdict, tip,
+                               stored)
+        # A SHIP stopped for a missing field says so, never "ship it" alone.
+        gaps = {"missing": ", ".join(missing)} if missing else {}
+        self._log_card_event(card, "card_review_verdict", verdict=verdict,
+                             door=door, **gaps)
         self._record_review_merge_seconds(root, (entry or {}).get("started"))
         if verdict != "ship" or not tip:
             return
+        if missing:
+            # A SHIP that skipped the form merges nothing; the terminal is
+            # left as a STOP leaves it and the next press starts over.
+            await self._review_merge_stop(
+                card_id, merges.REVIEW_RUBRIC_MISSING_NOTE.format(
+                    ", ".join(missing)))
+            return
         session_id = str((entry or {}).get("session_id") or "")
-        pending = dict(getattr(self, "_review_merge_pending", None) or {})
-        pending[card_id] = {"tip": tip, "session_id": session_id,
-                            "since": time.time(),
-                            "round": int((entry or {}).get("round") or 0),
-                            "root": root}
-        self._review_merge_pending = pending
+        one_way = door == "one-way"
+        if not one_way:
+            pending = dict(getattr(self, "_review_merge_pending", None) or {})
+            pending[card_id] = {"tip": tip, "session_id": session_id,
+                                "since": time.time(),
+                                "round": int((entry or {}).get("round") or 0),
+                                "root": root}
+            self._review_merge_pending = pending
+        # Every complete SHIP closes the reviewer's terminal. A one-way one
+        # arms no pending merge above, so the project's line moves on and the
+        # merge is the person's own press.
         if session_id:
             try:
                 await self.close_session_terminal(
@@ -15070,6 +15119,8 @@ class BoardVerbsMixin:
             except Exception:
                 logger.debug("review+merge: closing the reviewer failed",
                              exc_info=True)
+        if one_way:
+            await self._publish_board()
 
     # -- Review & merge survives a restart --
 
@@ -15091,7 +15142,7 @@ class BoardVerbsMixin:
             consults[str(cid)] = {
                 k: entry.get(k) for k in ("card_id", "project", "root", "tool",
                                           "started", "session_id", "purpose",
-                                          "tip", "round")}
+                                          "tip", "round", "plan_door")}
         return {
             "version": 1,
             "consults": consults,
@@ -15165,6 +15216,10 @@ class BoardVerbsMixin:
                     "purpose": entry["purpose"],
                     "tip": str(entry.get("tip") or ""),
                     "round": int(entry.get("round") or 0),
+                    # Absent from an older file: `None`, so the answer reads
+                    # the plan again rather than assume no door.
+                    "plan_door": (None if entry.get("plan_door") is None
+                                  else str(entry.get("plan_door"))),
                     "restored_at": now,
                 }
                 restored += 1
@@ -15341,10 +15396,46 @@ class BoardVerbsMixin:
         if not verdict:
             return
         tip = str((entry or {}).get("tip") or "")
-        await self._board_call("record_review_verdict", card_id, verdict, tip)
+        # The rubric is stored when complete and never gates: a plain review
+        # merges nothing.
+        rubric, missing = merges.parse_rubric(text)
+        stored, door = "", ""
+        if tip and not missing:
+            before = await self._board_call("get", card_id)
+            plan_door = await self._consult_plan_door(before or {}, entry)
+            settled = merges.settle_door(rubric, plan_door)
+            stored = merges.rubric_json(settled, tip, plan_door)
+            door = str(settled.get("door") or "")
+        await self._board_call("record_review_verdict", card_id, verdict, tip,
+                               stored)
         card = await self._board_call("get", card_id)
         if card is not None:
-            self._log_card_event(card, "card_review_verdict", verdict=verdict)
+            self._log_card_event(card, "card_review_verdict", verdict=verdict,
+                                 door=door)
+
+    async def _plan_rubric_for(self, card: dict, roots=None) -> dict:
+        """The card's plan's rubric header (`board_workflow.read_plan_rubric`),
+        `{}` without a plan. Loop; the read is on the executor and goes
+        through the one containment rule."""
+        plan = str((card or {}).get("plan_path") or "")
+        if not plan:
+            return {}
+        loop = asyncio.get_running_loop()
+        if roots is None:
+            roots = await loop.run_in_executor(None, self._known_project_roots)
+        got = await loop.run_in_executor(
+            None, board_workflow.read_plan_rubric, plan,
+            (card or {}).get("root"), roots)
+        return got if isinstance(got, dict) else {}
+
+    async def _consult_plan_door(self, card: dict, entry) -> str:
+        """The plan's door a review's answer settles against: the one kept
+        on the consult at the spawn, or — for a consult restored from a file
+        written before it was kept — the plan read again."""
+        door = (entry or {}).get("plan_door")
+        if door is None:
+            door = (await self._plan_rubric_for(card)).get("door")
+        return str(door or "")
 
     # -- The card says so --
 
@@ -15448,6 +15539,8 @@ class BoardVerbsMixin:
             return (merges.REVIEW_MERGE_PLACE_LINE.format(
                         merges.ordinal(place))
                     if place else merges.REVIEW_MERGE_QUEUED_LINE)
+        if merges.one_way_ship(card):
+            return merges.REVIEW_ONE_WAY_LINE
         state = str(card.get("merge_state") or "")
         note = str(card.get("merge_note") or "")
         if state not in merges.STATES or not state or not note:
@@ -15471,13 +15564,16 @@ class BoardVerbsMixin:
         """Publish the card's four review-and-merge keys where non-empty and
         take the stored bookkeeping off the copy: `merge_state` (with
         `merging` while the task runs), `merge_line`, `review_verdict` and
-        `review_running`. `merge_note` and `review_tip` never ride."""
+        `review_running`. `merge_note`, `review_tip` and `review_rubric`
+        never ride."""
         cid = str(out.get("id") or "")
         stored = merges.fix_state(out.get("merge_state"),
                                   out.get("merge_note"))
         line = self._merge_line(out)
+        one_way = merges.one_way_ship(out)
         out.pop("merge_note", None)
         out.pop("review_tip", None)
+        out.pop("review_rubric", None)
         if cid in (getattr(self, "_merging", None) or {}):
             out["merge_state"] = merges.SNAPSHOT_MERGING
         elif cid in ((getattr(self, "_merge_batch", None) or {})
@@ -15549,7 +15645,10 @@ class BoardVerbsMixin:
                 logger.debug("review_merge_offered could not be decided",
                              exc_info=True)
                 offered = False
-            out["review_merge_offered"] = offered and not waiting
+            # A stored one-way SHIP is the person's to merge: Review & merge
+            # stops offering itself (MERGE stays offered).
+            out["review_merge_offered"] = offered and not waiting \
+                and not one_way
         # A Fix helper at work on a stopped merge: the card says FIXING…
         # and offers neither Fix again nor a merge over the helper's head.
         if stored in merges.FIXABLE_STATES:
@@ -15962,7 +16061,8 @@ class BoardVerbsMixin:
                 "files_truncated": False, "commits_truncated": False,
                 "merge_offered": False, "merge_refusal": "",
                 "merge_state": "", "merge_note": "",
-                "review": {"verdict": "", "tip": "", "current": False},
+                "review": {"verdict": "", "tip": "", "current": False,
+                           "rubric_lines": []},
                 "generated_at": time.time(), "reason": reason}
 
     def _changes_context(self, card_id: str) -> tuple:
@@ -16042,6 +16142,10 @@ class BoardVerbsMixin:
             refusal, _r, _b, _p = self._merge_gate_sync(card, busy=False)
             verdict = str(card.get("review_verdict") or "")
             review_tip = str(card.get("review_tip") or "")
+            current = bool(verdict) and merges.review_current(
+                review_tip, ctx["branch_tip"])
+            rubric_lines = (merges.rubric_lines(merges.load_rubric(
+                card.get("review_rubric"), review_tip)) if current else [])
             return {
                 "available": True, "card_id": str(card.get("id") or ""),
                 "branch": ctx["branch"], "trunk": ctx["trunk"],
@@ -16058,8 +16162,8 @@ class BoardVerbsMixin:
                 "merge_note": self._merge_line(card),
                 "review": {"verdict": verdict,
                            "tip": merges.sha8(review_tip) if verdict else "",
-                           "current": bool(verdict) and merges.review_current(
-                               review_tip, ctx["branch_tip"])},
+                           "current": current,
+                           "rubric_lines": rubric_lines},
                 "generated_at": time.time(), "reason": reason}
 
     def _card_change_diff_sync(self, card_id: str, index: int,

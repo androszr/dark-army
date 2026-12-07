@@ -7,12 +7,12 @@ case; the phone job runs the same table (`AgentSheetSwipeTests.swift`). The
 source pins hold the sheet's header to them.
 """
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
 
 from tests.test_detail_tabs import _block
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -76,15 +76,10 @@ CASES = [
 
 @pytest.fixture(scope="module")
 def rules_binary(tmp_path_factory):
-    swift = shutil.which("swiftc")
-    if swift is None:
-        pytest.skip("Swift toolchain unavailable")
     folder = tmp_path_factory.mktemp("sheet-position")
-    (folder / "main.swift").write_text(MAIN)
-    binary = folder / "rules"
-    subprocess.run([swift, str(RULES), str(folder / "main.swift"), "-o", str(binary)],
-                   check=True, capture_output=True, text=True)
-    return binary
+    return swift_build.build([RULES], name="rules",
+                             harness=MAIN, timeout=240,
+                             missing="skip", into=folder)
 
 
 @pytest.mark.parametrize("case", CASES)

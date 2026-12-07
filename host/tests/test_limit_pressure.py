@@ -9,11 +9,12 @@ about the phone's chart is what the Mac's History draws.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 REPO = Path(__file__).resolve().parents[2]
 PANEL_FILE = REPO / "panel" / "Sources" / "BobPanel" / "LimitPressure.swift"
@@ -133,16 +134,13 @@ FileHandle.standardOutput.write(data)
 
 @pytest.fixture(scope="module")
 def pressure(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     tmp = tmp_path_factory.mktemp("limit-pressure")
     source = tmp / "main.swift"
     source.write_text(PANEL_FILE.read_text() + "\n" + HARNESS)
     executable = tmp / "LimitPressureProbe"
-    built = subprocess.run([swiftc, str(source), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=source.read_text(encoding="utf-8"),
+                      harness_name=source.name, timeout=180, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable)], capture_output=True, text=True,
                          timeout=30)
     assert ran.returncode == 0, ran.stderr

@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, daemon, repo)
+    _done_card, _template_repo, daemon, repo)
 
 
 def _snap(d, store, cid):

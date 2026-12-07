@@ -63,6 +63,7 @@ def test_the_dry_run_prints_every_link_and_writes_nothing(capsys):
     assert '"Set up the pixel-art pipeline and final starting-room sprites"' in line
 
 
+@pytest.mark.slow
 def test_the_command_line_run_matches_the_acceptance_shape(tmp_path):
     """The plan's own command, as a person types it, from the repo root."""
     run = subprocess.run(

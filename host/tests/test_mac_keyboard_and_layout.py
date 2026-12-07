@@ -14,11 +14,12 @@ harness shape). ⌘J is another card's: nothing here may bind it.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -64,13 +65,6 @@ def _block(text: str, start: str) -> str:
             if depth == 0:
                 return text[i:j + 1]
     raise AssertionError(f"unbalanced block at {start!r}")
-
-
-def _swiftc() -> str:
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
-    return swiftc
 
 
 HARNESS = r'''
@@ -123,9 +117,9 @@ def probe(tmp_path_factory) -> dict[str, str | list[str]]:
     source = folder / "PaletteProbe.swift"
     source.write_text("\n".join(["import Foundation", intent, verbs, keys, palette, HARNESS]))
     executable = folder / "PaletteProbe"
-    built = subprocess.run([_swiftc(), str(source), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=300)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=source.read_text(encoding="utf-8"),
+                      harness_name=source.name, timeout=300, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
     out: dict[str, str | list[str]] = {"GROUP": [], "ROW": []}

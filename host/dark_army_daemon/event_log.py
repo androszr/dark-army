@@ -259,6 +259,13 @@ def sentence(kind: str, **fields) -> str:
     if kind == "card_review_verdict":
         verdict = str(merged.get("verdict") or "").upper()
         word = {"SHIP": "ship it", "STOP": "stop"}.get(verdict, "no verdict")
+        gaps = str(merged.get("missing") or "").strip()
+        if verdict == "SHIP" and gaps:
+            return (f"The review of {title or 'a card'} says ship it but left "
+                    f"out {gaps}, so nothing merged")
+        if verdict == "SHIP" and str(merged.get("door") or "") == "one-way":
+            return (f"The review of {title or 'a card'} says ship it — a "
+                    "one-way change, so the merge waits for you")
         return f"The review of {title or 'a card'} says {word}"
     if kind == "action_interrupted":
         from .action_journal import INTERRUPTED_WORDS

@@ -22,7 +22,7 @@ import pytest
 from dark_army_daemon import dispatch, merges, work_record
 from tests.test_merge_card import (  # noqa: F401 — fixtures
     NEW, _carry, _check_script, _done_card, _git, _merge, _rev, _stub_spawn,
-    _trust, _write, daemon, repo)
+    _trust, _write, _template_repo, daemon, repo)
 
 #: The stop the person saw on card 71e6a619, byte for byte.
 REPORTED = ("The merge would change files you have not saved in the main "

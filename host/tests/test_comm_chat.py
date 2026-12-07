@@ -9,7 +9,6 @@ and never mounts the emulator on Comm.
 """
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from dark_army_daemon.api_server import ApiServer
 from dark_army_menubar.app import BobCompanionApp
 from dark_army_daemon.daemon import PHONE_PREFERENCES
 from dark_army_menubar.preferences import DEFAULTS
+from tests import swift_build
 
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
@@ -199,16 +199,13 @@ print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.s
 
 @pytest.fixture(scope="module")
 def ran(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     tmp = tmp_path_factory.mktemp("comm-chat")
     source = tmp / "main.swift"
     source.write_text((PANEL / "CommChat.swift").read_text() + "\n" + HARNESS)
     exe = tmp / "probe"
-    built = subprocess.run([swiftc, str(source), "-o", str(exe)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=exe.name, harness=source.read_text(encoding="utf-8"),
+                      harness_name=source.name, timeout=180, missing="skip",
+                      into=exe.parent)
     out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)

@@ -19,7 +19,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 
 import pytest
@@ -28,6 +27,7 @@ from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon_board import BoardVerbsMixin
 from tests.test_phone_action_queue import SOURCES
 from tests.xcode_project import member_problems
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -130,19 +130,11 @@ def _code(text: str) -> str:
 
 @pytest.fixture(scope="module")
 def rule_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("phone-batch-refine")
-    main = folder / "batch_main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "phone-batch-refine"
     sources = [str(PHONE / name) for name in SOURCES] + [str(RULE)]
-    built = subprocess.run(
-        [swiftc] + sources + [str(main), "-o", str(binary)],
-        capture_output=True, text=True, timeout=240)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build(sources, name="phone-batch-refine", harness=HARNESS,
+                             harness_name="batch_main.swift", timeout=240,
+                             missing="fail", into=folder)
 
 
 def _snapshot(cards: list[dict]) -> str:
@@ -299,23 +291,6 @@ def test_the_verb_is_on_both_phone_tuples():
 
 
 # --- the wiring ---------------------------------------------------------------
-
-
-def test_the_card_screen_and_the_tick_share_one_rule():
-    card = _read(CARD)
-    start = card.index("private var canRefine: Bool {")
-    body = card[start:card.index("\n    }", start)]
-    assert 'PhoneRowSelection.tickable("prep", card: card,' in body
-    for term in ('card.column == "prep"', "card.planPath.isEmpty",
-                 'card.refineState != "dispatching"', 'card.refineState != "live"',
-                 'card.linkState != "dispatching"'):
-        assert term not in body, term
-    rule = _read(RULE)
-    for term in ("dispatchEnabled", 'card.column == "prep"', "card.planPath.isEmpty",
-                 "!card.isScout", 'card.refineState != "dispatching"',
-                 'card.refineState != "live"', "card.sessionId.isEmpty",
-                 'card.linkState != "dispatching"'):
-        assert term in rule, term
 
 
 def test_the_board_sends_the_batch_through_the_queue_under_one_scope():

@@ -13,7 +13,7 @@ import pytest
 
 from dark_army_daemon import paths
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _stub_spawn, daemon, repo)
+    _done_card, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import _SHIP, _stub_close
 
 
@@ -127,3 +127,46 @@ def test_a_damaged_or_newer_file_restores_nothing(daemon, raw):
     else:
         d._restore_review_merge_state(raw)
     assert d._consults == {} and d._review_merge_pending == {}
+
+
+@pytest.mark.asyncio
+async def test_a_one_way_ship_survives_a_restart_through_the_store_alone(
+        daemon, repo, tmp_path, monkeypatch):
+    """A one-way SHIP has no in-memory piece: the store carries it, so a
+    fresh daemon on the same file still reads the one-way line, offers no
+    Review & merge and restores nothing into the pending merges."""
+    from dark_army_daemon import merges
+    from dark_army_daemon.board import BoardStore
+    from dark_army_daemon.daemon import BobDaemon
+    from tests.test_review_merge import _SHIP_ONE_WAY
+    d, store = daemon
+    _stub_spawn(d, monkeypatch, repo, [])
+    _stub_close(d, monkeypatch)
+    card = await _done_card(d, store, repo)
+    assert (await d.review_merge_card(card["id"]))[0]
+    d._consults[card["id"]]["session_id"] = "rm-1"
+    # The consult was saved with the plan's door before the answer.
+    await d._save_review_merge_state()
+    saved = json.loads(paths.REVIEW_MERGE_STATE_PATH.read_text())
+    assert saved["consults"][card["id"]]["plan_door"] == ""
+    await d.answer_card_by_session("rm-1", _SHIP_ONE_WAY)
+    assert d._review_merge_pending == {}
+    await d._save_review_merge_state()
+    store.close()
+
+    fresh = BobDaemon(sessions_path=tmp_path / "sessions2.json")
+    reopened = BoardStore(tmp_path / "board.db")
+    reopened.connect()
+    fresh._board = reopened
+    try:
+        fresh._restore_review_merge_state()
+        assert fresh._review_merge_pending == {}
+        row = reopened.get(card["id"])
+        snap = fresh._decorate_card_for_snapshot(
+            fresh._trim_card_for_snapshot(row), {})
+        assert snap["merge_line"] == merges.REVIEW_ONE_WAY_LINE
+        assert snap["review_merge_offered"] is False
+        assert "review_rubric" not in snap
+    finally:
+        reopened.close()
+        store.connect()  # the fixture closes it again

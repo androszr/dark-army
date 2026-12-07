@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from .board import MAX_BLOCKERS, parse_stages
-from . import areas
+from . import areas, merges
 
 logger = logging.getLogger(__name__)
 
@@ -535,6 +535,63 @@ def parse_header_card(text: str) -> str:
 
 def read_plan_card(path) -> str:
     return parse_header_card(read_plan_text(path))
+
+
+#: The planner's proposed door and cleanup, two header lines beside `Area:`
+#: (`docs/card-worktrees.md`, *The review carries the pull-request rubric*).
+#: Review & merge restates both from the real change; only a one-way door
+#: binds it, and only upward.
+_DOOR_LINE = re.compile(r"^(?:-\s*)?\*\*Door:\*\*\s*(.*)$")
+_CLEANUP_LINE = re.compile(r"^(?:-\s*)?\*\*Cleanup:\*\*\s*(.*)$")
+
+
+def parse_header_rubric(text: str) -> dict:
+    """`{"door", "cleanup", "delete"}` off the plan's header lines, each
+    `""` unless stated: a placeholder (`<...>`), `NONE` or a value outside
+    the closed words supplies nothing (the objective's rule). `delete` is
+    what a `needed` cleanup says follows it. Only the header counts — a
+    `**Door:**` quoted below the first `## ` is prose."""
+    found = {"door": "", "cleanup": "", "delete": ""}
+    seen = set()
+    for line in _header_lines(text):
+        stripped = line.strip()
+        for key, pattern in (("door", _DOOR_LINE), ("cleanup", _CLEANUP_LINE)):
+            if key in seen:
+                continue
+            match = pattern.match(stripped)
+            if not match:
+                continue
+            seen.add(key)
+            value = match.group(1).strip()
+            if value.lower() in _OBJECTIVE_NONE or value.startswith("<"):
+                continue
+            if key == "door":
+                found["door"] = merges.door_word(value)
+            else:
+                word = merges.cleanup_word(value)
+                found["cleanup"] = word
+                if word == "needed":
+                    rest = re.sub(r"^needed\b[\s:—–-]*", "", value,
+                                  flags=re.IGNORECASE)
+                    found["delete"] = merges.public_text(rest)
+    return found
+
+
+def read_plan_rubric(raw_path: str, card_root, known_roots) -> dict:
+    """The plan's rubric header (`parse_header_rubric`) for the card's
+    `plan_path`, through the one containment rule (`resolve_plan_file`) and
+    the bounded read. `{}` on any failure — no plan imposes nothing.
+    **Blocking** (file I/O): the daemon calls it on the executor."""
+    try:
+        candidate = resolve_plan_file(raw_path, card_root, known_roots)
+        if candidate is None:
+            return {}
+        text = read_plan_text(candidate)
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return {}
+    if not text:
+        return {}
+    return parse_header_rubric(text)
 
 
 #: The cards a plan must wait for, as one header line beside `Area:`:

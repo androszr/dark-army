@@ -189,6 +189,7 @@ def test_a_candidate_without_an_input_figure_never_meets_the_target():
     assert paired["median_input_reduction"] is None
 
 
+@pytest.mark.slow
 def test_a_candidate_without_an_input_figure_fails_validate_report_met(doc, tmp_path):
     base = tmp_path / "b.json"
     cand = tmp_path / "c.json"
@@ -292,6 +293,7 @@ def test_cost_appears_only_with_an_attributable_amount():
     assert se.run_summary(_run(1, 10))["cost"] is None
 
 
+@pytest.mark.slow
 def test_the_synthetic_fixtures_import_and_the_report_is_written(tmp_path):
     out = tmp_path / "report.json"
     proc = subprocess.run(
@@ -371,6 +373,7 @@ def test_a_complete_synthetic_evidence_set_passes_and_a_hole_in_it_fails(doc, tm
     assert se.validate_evaluation(on, synthetic, allow_synthetic=True) == []
 
 
+@pytest.mark.slow
 def test_synthetic_evidence_never_passes_without_the_test_only_allowance(doc, tmp_path):
     """The synthetic set is refused by the validator as shipped — every one
     of its twelve records is named as synthetic — and the command line has no
@@ -487,6 +490,7 @@ def test_the_candidate_must_catch_its_own_seeded_faults_too(doc, tmp_path):
                for p in se.validate_evaluation(_ran_doc(doc, 5), tmp_path))
 
 
+@pytest.mark.slow
 def test_a_marker_with_a_non_numeric_scenario_is_a_named_problem_not_a_crash(doc, tmp_path):
     text = doc.replace("evaluation scenario=3 status=not-run claims=none",
                        "evaluation scenario=x status=not-run claims=none")
@@ -513,6 +517,7 @@ def test_one_not_run_scenario_among_five_ran_still_fails():
     assert not any(p.startswith("scenario 5") for p in problems)
 
 
+@pytest.mark.slow
 def test_validate_report_exits_zero_and_validate_evaluation_exits_one_on_the_shipped_document():
     proc = subprocess.run([sys.executable, str(TOOL), "validate-report", str(ROOT / se.REPORT_DOC)],
                           capture_output=True, text=True, check=False)
@@ -649,6 +654,7 @@ def test_a_failed_record_is_a_delegation_whose_lines_are_not_kept_out(tmp_path):
     assert report["per_provider"]["claude"]["worker_cost"] == {"usd": 0.04}
 
 
+@pytest.mark.slow
 def test_the_shunt_subcommand_writes_the_report_and_refuses_a_non_directory(tmp_path):
     out = tmp_path / "shunt.json"
     proc = subprocess.run([sys.executable, str(TOOL), "shunt", "--ledgers", str(FIXTURES),
@@ -729,6 +735,7 @@ def test_an_older_document_without_the_observed_claim_still_passes(doc):
 # --- input of the wrong shape ------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_a_baseline_inventory_without_aggregate_bytes_is_a_named_problem_not_a_crash(tmp_path):
     inventory = se.inventory(ROOT)
     problems = se.check_inventory(ROOT, inventory, {"rule": "legacy"})
@@ -747,6 +754,7 @@ def test_a_baseline_inventory_without_aggregate_bytes_is_a_named_problem_not_a_c
     assert proc.returncode == 2 and proc.stderr.startswith("error:") and "Traceback" not in proc.stderr
 
 
+@pytest.mark.slow
 def test_main_turns_a_wrong_shaped_run_file_into_an_error_exit(tmp_path):
     """A run record with a non-numeric token count is a ``TypeError`` deep
     inside the aggregation; ``main`` names it and exits 2, no traceback."""

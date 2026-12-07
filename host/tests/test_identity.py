@@ -108,6 +108,7 @@ def test_no_session_id_gets_no_name(store):
 
 # ── determinism ──────────────────────────────────────────────────────────────
 
+@pytest.mark.slow
 def test_proposed_index_is_stable_across_processes():
     """Not hash(): that is per-process randomised for str, and this project has
     already shipped one bug that only reproduced under some PYTHONHASHSEED."""

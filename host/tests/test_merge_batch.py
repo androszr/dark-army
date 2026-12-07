@@ -11,14 +11,16 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import time
 
 import pytest
 
 from dark_army_daemon import board, enrollment, merges
+from tests import slow_tier
 from .test_merge_card import (_check_script, _check_text, _done_card, _git,
                               _id8, _make, _rev, _settle, _settle_checks,
-                              _trust, daemon, repo)  # noqa: F401  (fixtures)
+                              _trust, _template_repo, daemon, repo)  # noqa: F401  (fixtures)
 
 STEPS = "1. Open the menu bar.\nWhy not automated: a real screen."
 
@@ -229,15 +231,27 @@ async def test_a_card_dragged_out_of_done_before_its_turn_writes_nothing(
     assert store.get(third["id"])["merge_state"] == "merged"
 
 
-def _second_repo(tmp_path, monkeypatch, first):
-    root = tmp_path / "proj2"
+@pytest.fixture(scope="module")
+def _second_template(tmp_path_factory):
+    """The second enrolled project, built once per module and copied per
+    test (`test_merge_card._template_repo` says why the `core.*` lines)."""
+    slow_tier.note("git_template")
+    root = tmp_path_factory.mktemp("merge-batch-template") / "proj2"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
     _git(root, "config", "user.email", "t@example.com")
     _git(root, "config", "user.name", "t")
+    _git(root, "config", "core.trustctime", "false")
+    _git(root, "config", "core.checkStat", "minimal")
     (root / "a.txt").write_text("one\n")
     _git(root, "add", ".")
     _git(root, "commit", "-q", "-m", "first")
+    return root
+
+
+def _second_repo(tmp_path, monkeypatch, first, template):
+    root = tmp_path / "proj2"
+    shutil.copytree(template, root, symlinks=True)
     real = os.path.realpath(root)
     monkeypatch.setattr(enrollment, "enrolled_roots",
                         lambda: {first, real})
@@ -246,9 +260,9 @@ def _second_repo(tmp_path, monkeypatch, first):
 
 @pytest.mark.asyncio
 async def test_cards_in_two_enrolled_roots_both_land(
-        daemon, repo, tmp_path, monkeypatch):
+        daemon, repo, tmp_path, monkeypatch, _second_template):
     d, store = daemon
-    other_root = _second_repo(tmp_path, monkeypatch, repo)
+    other_root = _second_repo(tmp_path, monkeypatch, repo, _second_template)
     one = await _done_card(d, store, repo, "here", file="h.txt")
     one["_root"] = repo
     two = await _done_card(d, store, other_root, "there", file="t.txt")
