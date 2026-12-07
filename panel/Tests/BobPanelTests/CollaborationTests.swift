@@ -116,15 +116,17 @@ extension CollaborationTests {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.height > 100
+        }, "the synthetic journey host never drew")
         XCTAssertGreaterThan(host.fittingSize.height, 100)
         XCTAssertEqual(client.snapshot.collaboration?.nodes.count, 8)
         // Opt-in manual test host, isolated from the running daemon and fleet.
         if ProcessInfo.processInfo.environment["BOB_COLLABORATION_MANUAL"] == "1" {
             let until = Date().addingTimeInterval(600)
             while window.isVisible && Date() < until {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                PumpWait.turn(0.1)
             }
         }
     }
@@ -281,10 +283,16 @@ extension CollaborationTests {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
+        // Quiet on what these checks read: the detail, the editor, the reveal.
+        func settle() {
+            XCTAssertTrue(PumpWait.quiet(host: host, hold: 0.05) {
+                ["\(keys.detailOpen)", board.editing ?? "", "\(board.revealRequest?.seq ?? -1)"]
+            }, "the panel never held still")
+        }
         settle()
         NotificationCenter.default.post(name: .panelShowSession, object: "root",
                                         userInfo: ["provider": "claude"])
+        XCTAssertTrue(PumpWait.until { keys.detailOpen }, "the selected agent never opened")
         settle()
         XCTAssertTrue(keys.detailOpen, "Precondition: a selected fleet agent covers the board")
         let target = client.snapshot.board.cards[0]
@@ -310,6 +318,8 @@ extension CollaborationTests {
         // Execute both production handlers: the map control and its saved-card callback,
         // delivered to the mounted PanelView's canonical showCard path.
         XCTAssertNil(CollaborationControls.openCard(link, client: client, onCard: sheet.showCollaborationCard))
+        XCTAssertTrue(PumpWait.until { fronts == 1 && !keys.detailOpen && board.editing == nil },
+                      "the destination board never opened")
         settle()
         XCTAssertNil(board.editing)
         XCTAssertEqual(board.revealRequest?.id, target.id)

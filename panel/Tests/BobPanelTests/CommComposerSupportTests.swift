@@ -55,7 +55,12 @@ final class CommComposerSupportTests: XCTestCase {
         }
         XCTAssertEqual(CommDrafts.text("s"), "a quick burst", "held at once")
         XCTAssertNil(defaults.data(forKey: CommDrafts.key), "nothing on disk before the pause")
-        RunLoop.main.run(until: Date().addingTimeInterval(CommDrafts.persistDelay + 0.3))
+        // The write lands after the pause: wait for it, not a padded guess,
+        // then for the burst to be done writing (it is one write, not many).
+        XCTAssertTrue(PumpWait.until(timeout: CommDrafts.persistDelay + 2) {
+            defaults.data(forKey: CommDrafts.key) != nil
+        }, "the burst never reached the disk")
+        PumpWait.quiet(hold: 0.1) { defaults.data(forKey: CommDrafts.key) }
         #if DEBUG
         XCTAssertEqual(CommDrafts.writes, 1, "one write for the whole burst")
         #endif

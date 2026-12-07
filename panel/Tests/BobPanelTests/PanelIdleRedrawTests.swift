@@ -25,7 +25,10 @@ final class PanelIdleRedrawTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderFront(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        // The warm-up: until the announcements hold still (at most 3 s), not
+        // a fixed second. A panel that never settles stays in the 1.5 s
+        // window below and fails there.
+        PumpWait.quiet(timeout: 3, hold: 0.15) { count }
         let settled = count
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         window.close()
@@ -73,7 +76,9 @@ final class AgentFilterImmediateTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertEqual(heard, ["aud"], "the rail heard the keystroke at once")
         XCTAssertEqual(filter.settled.value, "", "the window's settle is still waiting")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        // The 250 ms settle's result, not a padded guess at it.
+        XCTAssertTrue(PumpWait.until(timeout: 3) { filter.settled.value == "aud" },
+                      "the filter never settled")
         XCTAssertEqual(filter.settled.value, "aud")
         window.close()
     }
