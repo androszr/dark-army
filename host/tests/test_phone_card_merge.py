@@ -56,7 +56,7 @@ def test_the_card_keys_the_daemon_publishes_are_decoded_on_both_clients():
                     "review_running", "worktree_branch", "merge_offered"):
             assert f'"{key}"' in text, (path.name, key)
         # The stored bookkeeping never rides a snapshot, so no client reads it.
-        for key in ("merge_note", "review_tip"):
+        for key in ("merge_note", "review_tip", "review_rubric"):
             card = text[text.index("struct BoardCard"):]
             assert f'"{key}"' not in card[:card.index("\n}\n")], (path.name, key)
 

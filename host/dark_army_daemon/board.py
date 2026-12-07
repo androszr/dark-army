@@ -124,7 +124,13 @@ logger = logging.getLogger("dark-army.board")
 #: surface. A v34 build INSERTs without it and simply never auto-starts.
 #: v36: three `cards` columns and one `epics` table, additive; a v35 build
 #: INSERTs without them and SELECT * ignores them (`docs/epics.md`).
-SCHEMA_VERSION = 36
+#: v37 adds one `cards` column, `review_rubric`, through the ADD COLUMN list:
+#: the pull-request rubric a review wrote under its verdict, as JSON carrying
+#: the tip it judged (`docs/card-worktrees.md`, *The review carries the
+#: pull-request rubric*). Written by `record_review_verdict` alone, in the
+#: verdict's own UPDATE; a v36 build's UPDATE leaves it behind, which the
+#: rubric's own tip makes harmless.
+SCHEMA_VERSION = 37
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -195,7 +201,7 @@ def with_ready_alias(counts: dict) -> dict:
 #: none of which steps `revision` (`BoardStore._done_view_token`).
 _DONE_VIEW_BOOKKEEPING = ("worktree_path", "worktree_branch", "merge_state",
                           "merge_note", "review_verdict", "review_tip",
-                          "manual_steps")
+                          "review_rubric", "manual_steps")
 
 
 def review_only(state: dict) -> dict:
@@ -587,6 +593,9 @@ CREATE TABLE IF NOT EXISTS cards (
     merge_note TEXT NOT NULL DEFAULT '',
     review_verdict TEXT NOT NULL DEFAULT '',
     review_tip TEXT NOT NULL DEFAULT '',
+    -- The review's pull-request rubric, at v37: JSON naming the tip it was
+    -- written for, `record_review_verdict`'s like the pair above.
+    review_rubric TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -957,6 +966,9 @@ SINGLE_WRITER = {
     "merge_note": "record_merge",
     "review_verdict": "record_review_verdict",
     "review_tip": "record_review_verdict",
+    # The review's rubric (v37) rides the verdict's own UPDATE and, like the
+    # review pair, survives leaving Done: it is aged by its own tip.
+    "review_rubric": "record_review_verdict",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1377,6 +1389,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ("epic_id", "TEXT NOT NULL DEFAULT ''"),
         ("epic_rank", "TEXT NOT NULL DEFAULT ''"),
         ("epic_pinned", "TEXT NOT NULL DEFAULT ''"),
+        # The review's rubric, at v37. Same DEFAULT rule: a schema-36 build
+        # INSERTs and records verdicts without it and never reads it.
+        # Spelled identically to the CREATE path above, reading
+        # review_rubric TEXT NOT NULL DEFAULT ''.
+        ("review_rubric", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -3110,23 +3127,36 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return self.get(card_id), "recorded"
 
     def record_review_verdict(self, card_id: str, verdict: str,
-                              tip: str = "") -> tuple:
-        """A review's verdict and the branch tip it judged. `(card_or_None,
-        detail)`. `verdict` is one of `merges.VERDICTS`; `tip` a full commit
-        hash or `''`. The one writer of the pair; no `revision` step."""
+                              tip: str = "", rubric: str = "") -> tuple:
+        """A review's verdict, the branch tip it judged and its pull-request
+        rubric. `(card_or_None, detail)`. `verdict` is one of
+        `merges.VERDICTS`; `tip` a full commit hash or `''`; `rubric` the
+        JSON object `merges.rubric_json` writes, or `''`. The one writer of
+        the three, in one UPDATE — so a new verdict never sits beside an
+        older rubric this build wrote; no `revision` step."""
         verdict = str(verdict or "")
         tip = str(tip or "")
+        rubric = str(rubric or "")
         if verdict not in merges.VERDICTS:
             return None, "that is not a review verdict"
         if tip and not merges.is_tip(tip):
             return None, "that is not a commit"
+        if rubric:
+            try:
+                parsed = json.loads(rubric)
+            except ValueError:
+                parsed = None
+            if not isinstance(parsed, dict) \
+                    or len(rubric) > merges.MAX_RUBRIC_JSON_CHARS:
+                return None, "that is not a review rubric"
         if not verdict:
             tip = ""
+            rubric = ""
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET review_verdict = ?, review_tip = ?,"
-                " updated_at = ? WHERE id = ?",
-                (verdict, tip, time.time(), str(card_id)))
+                " review_rubric = ?, updated_at = ? WHERE id = ?",
+                (verdict, tip, rubric, time.time(), str(card_id)))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:
