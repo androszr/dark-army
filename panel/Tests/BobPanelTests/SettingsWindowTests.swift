@@ -186,7 +186,11 @@ final class SettingsWindowTests: XCTestCase {
                                           projectRoot: nil))
         XCTAssertEqual(state.highlightedRowId, "submenu:agent-models:grok")
         XCTAssertEqual(state.jumpSerial, 1)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // The mark clears itself: wait for it, up to 3 s, not a padded guess.
+        let cleared = Date().addingTimeInterval(3)
+        while state.highlightedRowId != nil && Date() < cleared {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
         XCTAssertNil(state.highlightedRowId)
 
         state.markSeconds = 0.05
@@ -198,7 +202,10 @@ final class SettingsWindowTests: XCTestCase {
         state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects › a",
                                           entry: root, projectRoot: "/a"))
         XCTAssertEqual(state.jumpSerial, 3)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // A negative-over-time check, so a fixed window stays: the older
+        // mark's 0.05 s timer has fired well inside 0.15 s, and the newer
+        // mark must still be there.
+        try await Task.sleep(nanoseconds: 150_000_000)
         XCTAssertEqual(state.highlightedRowId, "info:project-root:/a")
     }
 
