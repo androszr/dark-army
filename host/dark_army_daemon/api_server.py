@@ -2747,6 +2747,22 @@ class ApiServer:
         fn = (enrollment.enroll if action == "enroll_project"
               else enrollment.unenroll)
         ok, detail = await loop.run_in_executor(None, fn, root)
+        if ok and action == "enroll_project":
+            # Enrolling is the person bringing the project in, so it goes on
+            # the board's list (the rail) too, whichever surface enrolled it —
+            # Settings, the first-run checklist or a banner's Enrol, not only
+            # the picker's "Add a project…". Without this it lands under
+            # Hidden and the rail stays empty. A failed show never fails the
+            # enrolment: it is already done, and + brings it back.
+            show = getattr(self._daemon, "set_board_project_shown", None)
+            if show is not None:
+                try:
+                    shown, why = await show(root, True)
+                    if not shown:
+                        logger.info("enrolled %s but not shown: %s", root, why)
+                except Exception:
+                    logger.warning("enrolled %s but could not show it", root,
+                                   exc_info=True)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 

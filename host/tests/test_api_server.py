@@ -3846,6 +3846,38 @@ async def test_enroll_and_unenroll_answer_with_the_modules_own_words(server,
     enrollment.invalidate()
 
 
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_enrolling_puts_the_project_on_the_rail(server, tmp_path,
+                                                      monkeypatch):
+    """Whichever surface enrols (Settings, the checklist, a banner), the
+    project goes on the board's list too — not only under Hidden, which left
+    the rail empty after an enrolment from Settings."""
+    from dark_army_daemon import dispatch, enrollment, paths as paths_mod
+    srv, daemon = server
+    monkeypatch.setattr(paths_mod, "ENROLLMENT_PATH",
+                        tmp_path / "enrollment.json")
+    monkeypatch.setattr(paths_mod, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(paths_mod, "BOARD_PROJECTS_PATH",
+                        tmp_path / "board-projects.json")
+    daemon._board_marks = {"shown": [], "hidden": []}
+    enrollment.invalidate()
+    root = tmp_path / "proj"
+    root.mkdir()
+    try:
+        body = json.dumps({"action": "enroll_project",
+                           "root": str(root)}).encode()
+        status, out = await fetch("/api/action", body,
+                                  {"X-Bob-Token": srv.token})
+        assert status == 200 and json.loads(out)["ok"] is True
+        want = [dispatch.normalise_root(str(root))]
+        assert daemon._board_marks["shown"] == want
+        saved = json.loads((tmp_path / "board-projects.json").read_text())
+        assert saved["shown"] == want
+    finally:
+        enrollment.invalidate()
+
+
 @pytest.mark.asyncio
 async def test_the_state_carries_the_enrolment_section(server):
     """`available` is stated by the daemon rather than inferred from an empty

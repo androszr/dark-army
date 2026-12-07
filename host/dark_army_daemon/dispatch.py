@@ -731,7 +731,8 @@ def account_argv(argv, config_dir: str) -> list:
 
 
 def mission_argv(executable: str, agents_json: str, allowed_tools,
-                 agent_name: str, prompt: str, display_name: str = "") -> list:
+                 agent_name: str, prompt: str, display_name: str = "",
+                 session_id: str = "") -> list:
     """The argv of Mission Control, the one standing chief-of-staff session:
     `[executable, "--agents", <json>, "--allowed-tools", <rule>, <rule>, …,
     "--agent", <name>, <prompt>]` — the prompt last, as the fifth bound
@@ -777,9 +778,16 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     rules = ([allowed_tools] if isinstance(allowed_tools, str)
              else list(allowed_tools or ()))
     named = ["--name", str(display_name)] if display_name else []
+    # `session_id` (a UUID Dark Army minted) rides as `--session-id`, so the
+    # terminal is named for its session before Claude Code sends a single
+    # hook: a first launch in a folder Claude Code has never trusted sits on
+    # the trust prompt, where no hook fires, and the pane must still show it
+    # so a person can answer. One value, so it cannot swallow the prompt.
+    pinned = ["--session-id", str(session_id)] if session_id else []
     return [
         str(executable),
         *named,
+        *pinned,
         "--agents", str(agents_json),
         "--allowed-tools", *[str(r) for r in rules],
         "--agent", str(agent_name),
