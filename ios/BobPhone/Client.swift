@@ -539,6 +539,10 @@ final class PhoneClient: ObservableObject {
     /// probes only the address on file, so coming home costs one short
     /// probe per poll and turns the AWAY badge off within a minute.
     static let homeRediscoveryInterval: TimeInterval = 60
+    /// An away poll's first rung: the address on file, before the relay.
+    /// At home the Mac answers in milliseconds; away this is the whole cost
+    /// of asking, paid once per poll.
+    static let awayHomeFirstProbe: TimeInterval = 2
     /// When the last full home walk ran. Main-actor only, like everything
     /// else on this client.
     private var lastFullDirectWalk = Date.distantPast
@@ -2227,14 +2231,36 @@ final class PhoneClient: ObservableObject {
         // between those, only the address on file is probed.
         let candidates = hostCandidates(record)
         if knowsItIsAway, let channel {
+            // Home first, briefly. A relay round is several mailbox trips
+            // (state, log, terminal, conversation), each up to the Mac's
+            // pickup time — eight to twenty seconds with the socket line
+            // off — so a probe that waited behind it left a phone on its
+            // own sofa reading AWAY for a minute or more after every
+            // return. The address on file answers in milliseconds at home;
+            // away, a miss costs `awayHomeFirstProbe` and the relay runs as
+            // before. Asked on the loop's polls and on the wake check-in
+            // only: a refresh a person is waiting on stays relay-only.
+            let homeFirst = probeHome || waking
+            if homeFirst {
+                notePhase(Phase.homeProbe)
+                if await pollDirect(record, candidates: [record.host],
+                                    patientFirst: true,
+                                    firstTimeout: Self.awayHomeFirstProbe),
+                   via == .lan {
+                    return
+                }
+            }
             await pollViaRelay(channel, record: record)
             guard probeHome else { return }
-            var probes = [record.host]
+            // The address on file was just probed; behind the relay only
+            // the once-a-minute walk of every address remains.
+            var probes = homeFirst ? [] : [record.host]
             if Date().timeIntervalSince(lastFullDirectWalk)
                 >= Self.homeRediscoveryInterval {
                 lastFullDirectWalk = Date()
                 probes = candidates
             }
+            guard !probes.isEmpty else { return }
             notePhase(Phase.homeProbe)
             _ = await pollDirect(record, candidates: probes,
                                  patientFirst: false)
