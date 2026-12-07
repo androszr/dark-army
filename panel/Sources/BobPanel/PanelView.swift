@@ -667,6 +667,7 @@ struct PanelView: View {
                      onKeys: { keysLegendShown.toggle() },
                      railHidden: railHidden,
                      onRail: { setRailHidden(!railHidden) },
+                     onFlags: { NotificationCenter.default.post(name: .panelOpenFlags, object: nil) },
                      terminalsShown: terminalsOpen,
                      onTerminals: { toggleTerminals() },
                      terminalCount: terminalEntries.count,

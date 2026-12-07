@@ -113,6 +113,10 @@ struct Snapshot: Decodable {
     /// the dashboard's spend tile. Absent from an older daemon:
     /// `available == false`, and the tile falls back to `fleetFigures`.
     var spend = SpendSection()
+    /// Feature flags (`feature_flags.section`): every switch with its rules and
+    /// the daemon's answer per enrolled project. Absent from an older daemon:
+    /// `available == false`, and the Flags window says so.
+    var flags = FlagsSection()
 
     /// The top-level sections a slim frame may omit — `_OMITTABLE_SECTIONS`
     /// in `api_server.py`, in the same order, minus `mesh`: the daemon still
@@ -132,6 +136,7 @@ struct Snapshot: Decodable {
         case review
         case fleetActivity
         case spend
+        case flags
     }
 
     enum CodingKeys: String, CodingKey {
@@ -140,7 +145,7 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
         case fleetActivity = "fleet_activity"
-        case spend
+        case spend, flags
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -219,6 +224,9 @@ struct Snapshot: Decodable {
         if c.contains(.spend) {
             spend = try c.decode(SpendSection.self, forKey: .spend)
         } else { carried.insert(.spend) }
+        if c.contains(.flags) {
+            flags = try c.decode(FlagsSection.self, forKey: .flags)
+        } else { carried.insert(.flags) }
     }
 
     init() {}

@@ -12,6 +12,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 
 ## Host (`host/`)
 
+- Flags: `docs/feature-flags.md`
 - **Codex observation and control** — `docs/codex-contract.md` is the full
   contract (`codex_rollouts.py`; rollout/spender tests). Async acks preserve
   questions; canonical roles, observed history and retained reports share
