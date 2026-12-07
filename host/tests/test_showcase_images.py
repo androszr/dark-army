@@ -125,6 +125,7 @@ def test_the_tool_switches_the_footer_line_off():
     assert "content: none" in text
 
 
+@pytest.mark.slow
 def test_no_name_in_the_pictures():
     if shutil.which("xcrun") is None:
         pytest.skip("no Xcode toolchain on this machine")
@@ -154,6 +155,7 @@ def test_no_name_in_the_pictures():
         assert byline is None, f"{path} shows {byline.group(0)!r}"
 
 
+@pytest.mark.slow
 def test_the_tools_own_check_passes():
     result = subprocess.run([sys.executable, str(TOOL), "--check"],
                             capture_output=True, text=True, timeout=120)

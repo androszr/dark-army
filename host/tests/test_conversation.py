@@ -34,6 +34,7 @@ from dark_army_daemon.conversation import (
     result_summary,
     tool_brief,
 )
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "conversation"
@@ -453,16 +454,6 @@ def test_a_usage_limit_refusal_is_a_note_in_the_chat():
     assert turns[2].text == "⚠ You've hit your session limit · resets 1pm"
     wordless = dict(limit, message={"model": "<synthetic>", "content": []})
     assert _fold(wordless)[0].text == "⚠ " + conversation.LIMIT_NOTE
-
-
-def test_the_phone_draws_a_typed_turn_through_the_markdown_renderer():
-    view = CONV_VIEW.read_text()
-    user = view[view.index('case "user":', view.index("private var rowBody")):
-                view.index('case "agent":', view.index("private var rowBody"))]
-    # The attached-picture tail is drawn as thumbnails beneath the bubble,
-    # so the bubble renders the words without it.
-    assert "MarkdownText(source: ImageLinks.withoutAttachedTail(turn.text)" in user
-    assert 'Text("> \\(turn.text)")' not in user
 
 
 def test_a_panel_reply_is_the_persons_turn_with_the_tag_stripped():
@@ -898,17 +889,6 @@ def test_phone_structure_pins():
     assert "conversationCache.adopt(record.token)" in client
     assert "conversationCache.forget()" in client
     assert "client.conversationCache.load()" in APP.read_text()
-    view = CONV_VIEW.read_text()
-    # Two halves of one box (26 Sep 2026): the answer buttons scroll with
-    # the turns, the message composer is pinned beneath the page.
-    assert view.count("AnswerBox(") == 2
-    assert "part: .choices" in view and "part: .composer" in view
-    assert "MarkdownText(" in view
-    assert ".lineLimit(" not in view
-    assert "ProgressView" not in view
-    detail = DETAIL.read_text()
-    assert detail.count("DetailTab.terminalAttached(") == 2
-    assert "PhoneDetailTabBar" not in detail
     models = MODELS.read_text()
     assert "conversationSupported = c.value(.conversationSupported, false)" in models
     decoded = CONV_MODELS.read_text()
@@ -935,10 +915,8 @@ def test_phone_404_latches_only_on_an_older_mac():
     assert UNKNOWN_SESSION_REFUSAL in branch
 
 
+@pytest.mark.slow
 def test_agent_screen_rules_run_under_swiftc(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     detail_src = DETAIL.read_text()
     start = detail_src.index("enum DetailTab: String, CaseIterable {")
     depth = 0
@@ -975,10 +953,9 @@ FileHandle.standardOutput.write(data)
     path.write_text("import Foundation\n" + detail_enum + "\n"
                     + AGENT_SCREEN.read_text() + "\n" + harness)
     executable = tmp_path / "AgentScreenProbe"
-    built = subprocess.run(
-        [swiftc, str(path), "-o", str(executable)],
-        capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run(
         [str(executable)],
         input=json.dumps({"hosted": False, "screen": "Terminal",
@@ -1122,10 +1099,8 @@ def test_the_helper_marker_rides_pipeline_writable():
             "c.value(.subagentConversationSupported, false)") in models
 
 
+@pytest.mark.slow
 def test_comm_helper_rules_run_under_swiftc(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     src = CONV_MODELS.read_text()
     start = src.index("enum ConversationSubject {")
     harness = r'''
@@ -1154,9 +1129,9 @@ FileHandle.standardOutput.write(data)
     path = tmp_path / "CommHelperProbe.swift"
     path.write_text("import Foundation\n" + src[start:] + "\n" + harness)
     exe = tmp_path / "CommHelperProbe"
-    built = subprocess.run([swiftc, str(path), "-o", str(exe)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=exe.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=exe.parent)
     ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     out = json.loads(ran.stdout)

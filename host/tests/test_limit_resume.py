@@ -367,3 +367,33 @@ def test_the_idle_notice_after_a_limit_does_not_end_the_episode(follower):
     asyncio.run(d._handle_message(
         {"event": "dismiss", "hook": "UserPromptSubmit", "session_id": "s9"}))
     assert "s9" not in d._active_notifications
+
+
+def test_a_session_on_another_account_waits_for_that_accounts_reset(
+        monkeypatch, tmp_path):
+    """A resume waits for the session's **own** account's window
+    (docs/launch-accounts.md): Main's payload resets late, Work's soon, and
+    a Work session's resume is set by Work's reset."""
+    import os
+    import time as _time
+    daemon = _daemon(monkeypatch)
+    daemon._active_notifications["s1"] = card("You've hit your limit")
+    work = tmp_path / "acct-work"
+    work.mkdir()
+    daemon.set_launch_accounts([{"id": "a1b2c3d4", "label": "Work",
+                                 "config_dir": str(work), "status": "current"}])
+    now = _time.time()
+    # Main resets later: one pool across both would wait for it.
+    main_reset, work_reset = now + 7200, now + 600
+    daemon._session_metrics["m1"] = {
+        "five_hour_pct": 100, "five_hour_resets_at": main_reset,
+        "received_at": now,
+        "transcript_path": os.path.expanduser("~/.claude/projects/p/m1.jsonl")}
+    daemon._session_metrics["s1"] = {
+        "five_hour_pct": 100, "five_hour_resets_at": work_reset,
+        "received_at": now - 5,
+        "transcript_path": str(work.resolve() / "projects" / "p" / "s1.jsonl")}
+    snap = _snapshot()
+    daemon._decide_limit_resumes(snap)
+    due = snap["needs_you"][0]["limit_resume_at"]
+    assert due == pytest.approx(work_reset + lr.MARGIN_SECONDS, abs=1)

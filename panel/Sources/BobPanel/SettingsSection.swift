@@ -55,27 +55,41 @@ struct UsageRow: View {
         if !hasGrok, let grok = client.context.grokPercent {
             all.append(UsageBar.grok(percent: grok, resetsAt: client.context.grokResetsAt))
         }
-        return all
+        // A second Claude account's run sits beside Main's
+        // (`UsageAccountRules`); with one account this is the list as sent.
+        return UsageAccountRules.ordered(all)
     }
 
-    /// True when this chip is the first of its provider — the bars arrive
-    /// grouped (Claude's windows, then Grok's), so "first of its run" is the
-    /// same test as "provider differs from the one before it".
-    private func opensRun(at index: Int) -> Bool {
-        let list = bars
+    /// True when this chip is the first of its run — the bars arrive grouped
+    /// (Claude's windows, then Grok's), so "first of its run" is the same
+    /// test as "run differs from the one before it". A run is a provider and,
+    /// within Claude, an account (`UsageAccountRules.runKey`).
+    private func opensRun(at index: Int, in list: [UsageBar]) -> Bool {
         guard index > 0 else { return true }
-        return list[index].provider != list[index - 1].provider
+        return UsageAccountRules.runKey(list[index])
+            != UsageAccountRules.runKey(list[index - 1])
+    }
+
+    /// The hover's account line, only where two Claude accounts are drawn:
+    /// with one, the hover is what it always was.
+    private func accountHover(_ bar: UsageBar, several: Bool) -> String {
+        guard UsageAccountRules.namesAccount(bar, several: several) else { return "" }
+        let email = client.context.accountEmails[UsageAccountRules.accountKey(bar)] ?? ""
+        return UsageAccountRules.hoverLine(label: UsageAccountRules.accountName(bar),
+                                           email: email)
     }
 
     var body: some View {
+        let list = bars
+        let several = UsageAccountRules.hasSeveralClaudeAccounts(list)
         HStack(alignment: .top, spacing: 14) {
-            ForEach(Array(bars.enumerated()), id: \.element.id) { index, bar in
+            ForEach(Array(list.enumerated()), id: \.element.id) { index, bar in
                 // A rule between providers, not between chips. Three Claude
                 // windows and one Grok window are two different *accounts*,
                 // and without a break the row reads as one series of four —
                 // which is what made the mark alone insufficient. The mark
                 // says whose; the rule says where one ends.
-                if index > 0, opensRun(at: index) {
+                if index > 0, opensRun(at: index, in: list) {
                     Divider()
                         .frame(height: 26)
                         .padding(.horizontal, 4)
@@ -84,7 +98,13 @@ struct UsageRow: View {
                 // strip does it — not every chip, which would repeat the
                 // Claude burst three times to say something the first one
                 // already said.
-                UsageChip(bar: bar, showsMark: opensRun(at: index))
+                // With two Claude accounts, each one's run opens with its
+                // name ("Work · 5h"), and every chip's hover names the
+                // account's email.
+                UsageChip(bar: bar, showsMark: opensRun(at: index, in: list),
+                          accountName: opensRun(at: index, in: list)
+                              && UsageAccountRules.namesAccount(bar, several: several),
+                          accountHover: accountHover(bar, several: several))
             }
         }
     }
@@ -548,6 +568,12 @@ enum UsageChipText {
         return "\(Int(percent))%"
     }
 
+    /// " · Work" after a figure's name, naming the Claude account a bar
+    /// belongs to; empty for a bar that names none.
+    static func accountCaption(_ label: String) -> String {
+        label.isEmpty ? "" : " · \(label)"
+    }
+
     /// Above this age a reading stops being allowed to pass as current. Half an
     /// hour: comfortably clear of the live fetch's own five-minute cycle, so a
     /// working feature never draws the note, and short enough that a figure
@@ -594,6 +620,11 @@ enum UsageChipText {
 private struct UsageChip: View {
     let bar: UsageBar
     var showsMark = false
+    /// Whether the name line leads with the account's name — the chip
+    /// opening one account's run, with more than one Claude account.
+    var accountName = false
+    /// The hover's account line (`UsageAccountRules.hoverLine`), or empty.
+    var accountHover = ""
 
     /// The strip's tiers, and the same rule with them: neutral up to 75%, amber
     /// to 90%, red above — and at red the digits change colour *and* weight,
@@ -609,7 +640,11 @@ private struct UsageChip: View {
     }
 
     private var label: String {
-        UsageChipText.label(kind: bar.kind, shortLabel: bar.shortLabel, title: bar.title)
+        let base = UsageChipText.label(kind: bar.kind, shortLabel: bar.shortLabel,
+                                       title: bar.title)
+        // Only the chip opening an account's run carries its name.
+        guard accountName else { return base }
+        return UsageAccountRules.chipLabel(bar: bar, base: base, several: true)
     }
 
     var body: some View {
@@ -701,6 +736,9 @@ private struct UsageChip: View {
         if let note = UsageChipText.ageNote(asOf: bar.asOf, source: bar.source) {
             text += " (\(note); the last refresh did not get through)"
         }
+        if !accountHover.isEmpty {
+            text += "\n" + accountHover
+        }
         return text
     }
 }
@@ -747,6 +785,8 @@ extension UsageBar {
         stale = false
         asOf = nil
         source = ""
+        account = ""
+        accountLabel = ""
     }
 }
 

@@ -273,7 +273,33 @@ DEFAULTS = {
     # Stored as {key_code, modifiers, label} when a shortcut is recorded; an
     # empty dict is "no shortcut", not a wildcard.
     "dictation_shortcut": {},
+    # Which Claude account the sessions Dark Army opens run on
+    # (`docs/launch-accounts.md`). **Off** by default — while off nothing
+    # changes and every launch is Main. `launch_accounts` is the person's
+    # extra accounts, `[{id, label, config_dir, managed}]` in their order,
+    # written by the menu-bar app alone after `launch_accounts.normalise`;
+    # the folder paths live here and on the panel's stdin, never anywhere a
+    # phone can read. `launch_account_choice` is "Sessions start on": `auto`,
+    # `main` or an account id. New keys, never renamed; an older build
+    # ignores all three and launches on Main.
+    "launch_accounts_enabled": False,
+    "launch_accounts": [],
+    "launch_account_choice": "auto",
 }
+
+
+def _clean_launch_accounts(result: dict) -> None:
+    """A malformed account list reads `[]`; an unknown choice reads `auto`,
+    and a choice naming an account that is gone reads `main`."""
+    from dark_army_daemon import launch_accounts
+    raw = result.get("launch_accounts")
+    accounts = (launch_accounts.normalise(raw, Path.home())
+                if isinstance(raw, list) else [])
+    result["launch_accounts"] = accounts
+    result["launch_account_choice"] = launch_accounts.normalise_choice(
+        result.get("launch_account_choice"), accounts)
+    result["launch_accounts_enabled"] = (
+        result.get("launch_accounts_enabled") is True)
 
 
 def load_preferences(path: Path = PREFS_PATH) -> dict:
@@ -289,6 +315,7 @@ def load_preferences(path: Path = PREFS_PATH) -> dict:
             result.update(stored)
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         pass
+    _clean_launch_accounts(result)
     return result
 
 

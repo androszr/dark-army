@@ -17,7 +17,7 @@ import pytest
 
 from dark_army_daemon import dispatch, merges
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _git, _settle, _stub_spawn, daemon, repo)
+    _done_card, _git, _settle, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import (  # noqa: F401  (fixtures and helpers)
     _armed, _gone, _open_check_card, _ship_round, _sitting, _snap, _stub_close)
 

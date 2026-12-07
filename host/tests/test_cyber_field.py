@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import swift_build
+
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PHONE = REPO / "ios" / "BobPhone"
@@ -89,13 +91,15 @@ print("ok")
 '''
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(shutil.which("swiftc") is None, reason="needs swiftc")
 def test_the_rules_run(tmp_path):
     main = tmp_path / "main.swift"
     main.write_text(SWIFT_HARNESS)
     out = tmp_path / "cyber"
-    subprocess.run(["swiftc", "-O", str(PANEL / "CyberField.swift"), str(main), "-o", str(out)],
-                   check=True, capture_output=True, timeout=300)
+    swift_build.build([PANEL / "CyberField.swift"], name=out.name,
+                      harness=main.read_text(), flags=("-O",), timeout=300,
+                      missing="skip", into=out.parent)
     assert subprocess.run([str(out)], capture_output=True, text=True,
                           check=True).stdout.strip() == "ok"
 

@@ -1,0 +1,228 @@
+# host/tests/ui_counts.py
+"""The counts a deliberate screen change has to bump, in one place.
+
+`plans/2026-12-06-retire-swift-text-pins.md`. Several host tests read the
+Mac panel's and the phone's Swift as text and hold a number against it — how
+many hover hints a file carries, how many loading lines each app draws, how
+many caps the phone allows, which keyboard calls happen exactly once. Each
+number lives here, once: a change that adds or removes a tooltip, a key route
+or a chatter line edits one line of this file, and the test that went red
+names the key to edit.
+
+Not a test module: no `test_` prefix, so pytest never collects it. Its own
+checks are `test_ui_counts.py`; the rules behind the numbers stay in their
+home files (`test_panel_tooltips.py`, `test_agent_chatter.py`,
+`test_phone_text_in_full.py`, `test_panel_keyboard_reach.py`,
+`test_detail_tabs.py`). Imported as `from tests.ui_counts import …`, never
+from `conftest.py`.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+#: Where each `folder` key below lives, relative to the repository root.
+FOLDERS = {
+    "panel": Path("panel") / "Sources" / "BobPanel",
+    "phone": Path("ios") / "BobPhone",
+}
+
+#: The panel's `.help(` sites per file (`test_panel_tooltips.py`). A file not
+#: named here must carry none. History of the total: 25 since 3 Oct 2026 —
+#: the brand bar's Rebuild button names its failure (or that the build is
+#: older than the source) in its tooltip. 26 since 5 Dec 2026: Terminals'
+#: session tabs are one width, so a cut title is whole on hover. 27 since
+#: 6 Dec 2026: each agent-detail tab names its key, ⌥⌘1 / ⌥⌘2
+#: (`plans/2026-12-06-remember-detail-tab.md`). 31 since 6 Dec 2026: every
+#: project-rail tile names its whole project and its key (`dark-army — ⌘1`),
+#: plus ALL, + and Mission Control (UI audit, Q4). 32 since 6 Dec 2026: the
+#: brand bar's fleet-rail button is a glyph alone, and its hover names the verb
+#: and its chord, ⌥⌘0 (UI audit, B4). 33 since 6 Dec 2026: the brand bar's
+#: ‹ back-to-dashboard arrow is a glyph alone, so its hover says "Back to
+#: dashboard" (`plans/2026-12-06-dashboard-live-control.md`). 34 since 6 Dec
+#: 2026: the session row's estimated-progress ring is a glyph alone, and its
+#: hover gives the estimate's words (`RunEstimate`). 35 the same day: the
+#: dashboard's live fleet wears the same ring. 36 the same day: Mission
+#: Control's extra terminal tab names its close verb on hover (`CommRail`,
+#: `MissionTabRules.closeVerb`).
+HELP_SITES = {
+    "AgentDetailPane.swift": 1,
+    "BoardCardView.swift": 3,
+    "BoardProjectControls.swift": 2,
+    "CommRail.swift": 1,
+    "DashboardView.swift": 1,
+    "DraftsSheet.swift": 2,
+    "InboxView.swift": 2,
+    "ProcessTable.swift": 4,
+    "ProjectRail.swift": 4,
+    "ProviderSwitch.swift": 2,
+    "RowBars.swift": 3,
+    "SettingsRows.swift": 4,
+    "SettingsSection.swift": 5,
+    "SettingsSidebar.swift": 1,
+    "TerminalsPane.swift": 1,
+}
+
+#: `AgentChatterView(` call sites outside the shared file, per app
+#: (`test_agent_chatter.py`, `docs/agent-chatter.md`).
+#:
+#: panel — 8, plus the card window's refining caret (3 Oct 2026), plus
+#: `LoadingLine`'s caret beside every loading sentence (Q9, 6 Dec 2026). Comm's
+#: chat drew Mission Control thinking under the replies (MissionChatPane,
+#: 5 Dec 2026); the cyber composer took it out the same day.
+#:
+#: phone — 4 non-action waits (BoardView `.clearingDone`, BrandBar
+#: `.connecting`, CatchUpView `.readingHistory` — the same call speaks
+#: `.refreshing` during a pull — and `.opening`); 16 concurrent action chatter
+#: and pull-to-refresh sites (BoardView `unavailable` and `page(for:)`,
+#: PipelineView, NeedsYouView, FleetView, UsageView; BoardView `.starting` /
+#: `.refining` / `.deleting`, CardDetailView `.starting` / `.refining` /
+#: `.deleting`, AgentDetailView `.closing`, AnswerBox `.sending`, and the Usage
+#: report screens); +1 Comm's chat pull-to-refresh (CommChatView, 5 Dec 2026);
+#: +1 ConversationScreen's catching-up caret; +1 Comm's helper tab caret
+#: (CommView); +1 ConversationScreen's "now doing" line; +1 the History
+#: screen's "Checking with the Mac" (HistoryWeekView); +1 the Files screen's
+#: pull-to-refresh (ProjectGitView); +1 the project screen's pull-to-refresh
+#: (ProjectScreen); +10 the usability pass's pull-to-refresh lines (3 Dec 2026:
+#: Comm, Terminals, Rebuild, the card screen, both agent pages, Plans, Scout
+#: reports, Knowledge, Checks); +1 the scout report reader's pull-to-refresh
+#: (ScoutReportReaderView, 5 Dec 2026). AgentDetailView's `.sending` left with
+#: the terminal's one-line send box, and Comm's "thinking" row left with the
+#: cyber composer (5 Dec 2026).
+CHATTER_CALL_SITES = {"panel": 9, "phone": 38}
+
+#: How many `.lineLimit(` caps each phone file may carry
+#: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
+#: absent from this table must carry none.
+PHONE_LINE_LIMIT_CEILING = {
+    "FleetView.swift": 1,
+    "ProcessTable.swift": 1,
+    "Theme.swift": 1,
+    "BrandBar.swift": 2,
+    "ComposerView.swift": 2,
+    "AnswerBox.swift": 1,
+    "CommView.swift": 1,
+    "AgentDetailView.swift": 1,
+    "TerminalsView.swift": 1,
+}
+
+#: The floor of `.fixedSize(horizontal: false, vertical: true)` under each
+#: phone file the no-clip sweep touched (`test_phone_text_in_full.py`).
+PHONE_FIXED_SIZE_FLOOR = {
+    "ProcessTable.swift": 5,
+    "ProfileView.swift": 3,
+    "UsageView.swift": 2,
+    "ComposerView.swift": 2,
+    "RecentlyView.swift": 2,
+    "AgentDetailView.swift": 5,
+}
+
+#: Every `.navigationTitle` argument on the phone, as written
+#: (`test_phone_text_in_full.py`); a new screen adds its title here.
+PHONE_NAVIGATION_TITLES = {
+    '"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
+    '"knowledge"', '"access log"', '"usage"', '"project"',
+    '"scouting"', '"manual checks"', '"scout reports"', '"report"',
+    '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
+    '"terminals"', '"files"', '"quick decisions"',
+    '"needs you"'}
+
+#: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
+#: n, strip_comments)`. `block_start` scopes the count to the braces-balanced
+#: block opening at that text (None: the whole file); `strip_comments` counts
+#: over code with `//` and `/* */` comments removed. Each row keeps the scope
+#: the assertion it replaced used — changing either changes the number.
+EXACT_COUNTS = (
+    # The key monitor (`test_panel_keyboard_reach.py`; `docs/panel-window-contract.md`).
+    ("panel", "KeyMonitor.swift", None, "TriageKeys.intent(", 1, True),
+    ("panel", "KeyMonitor.swift", None, "case 48:", 1, True),
+    # Also `test_detail_tabs.py`'s one chord rung.
+    ("panel", "KeyMonitor.swift", None, "TriageKeys.detailChord(", 1, True),
+    ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 1, True),
+    ("panel", "Triage.swift", None, "case toggleKeys", 1, True),
+    ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "StopBar(", 1, True),
+    ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "DeleteBar(", 1, True),
+    ("panel", "InboxView.swift", None, "Inbox.spokenLabel(", 1, True),
+    # Two notes, one claim: focus gained and focus lost (a block count).
+    ("panel", "KeyboardFocus.swift", "struct ClaimsKeyboardFocus: ViewModifier {",
+     "FocusedControls.shared.note(", 2, True),
+    # The agent detail pane (`test_detail_tabs.py`).
+    ("panel", "AgentDetailPane.swift", None, "StdoutPane(", 1, False),
+    ("panel", "AgentDetailPane.swift", None, "TerminalPane(", 1, False),
+    ("panel", "AgentDetailPane.swift", None, "GeometryReader", 1, True),
+    # The one capped text is the card brief's summary and instructions; the
+    # pane's own lines (title, stream, bands) stay uncapped.
+    ("panel", "AgentDetailPane.swift", None, ".lineLimit(", 1, False),
+    ("panel", "AgentDetailPane.swift", "struct CardBriefBand", ".lineLimit(", 1, False),
+)
+
+HELP = ".help("
+
+
+def code(text: str) -> str:
+    """`text` with its comments removed (`tests/swift_source.code`'s rule)."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return "\n".join(line.split("//")[0] for line in text.splitlines())
+
+
+def block(text: str, start: str) -> str | None:
+    """The braces-balanced block opening at the first `start`, or None."""
+    if start not in text:
+        return None
+    i = text.index(start)
+    depth = 0
+    for j in range(i, len(text)):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[i:j + 1]
+    return None
+
+
+def _count(root: Path, entry: tuple) -> int | str:
+    """The count `entry` measures under `root`, or why it cannot be counted."""
+    folder, name, start, needle, _, strip = entry
+    path = root / FOLDERS[folder] / name
+    if not path.is_file():
+        return f"{FOLDERS[folder] / name} is missing"
+    text = path.read_text(encoding="utf-8")
+    if strip:
+        text = code(text)
+    if start is not None:
+        scoped = block(text, start)
+        if scoped is None:
+            return f"no balanced block {start!r} in {name}"
+        text = scoped
+    return text.count(needle)
+
+
+def drift(root: Path, entries=EXACT_COUNTS) -> list[str]:
+    """One line per count that no longer holds under `root` (a repository
+    root, or a copy laid out like one), each naming the table key to edit.
+
+    Always checks `HELP_SITES` over the panel folder, then each of `entries`
+    (`EXACT_COUNTS` by default). An empty list means every count holds.
+    """
+    root = Path(root)
+    lines: list[str] = []
+    panel = root / FOLDERS["panel"]
+    found = {}
+    for path in sorted(panel.glob("*.swift")):
+        n = path.read_text(encoding="utf-8").count(HELP)
+        if n:
+            found[path.name] = n
+    for name in sorted(set(found) | set(HELP_SITES)):
+        have, want = found.get(name, 0), HELP_SITES.get(name, 0)
+        if have != want:
+            lines.append(f"HELP_SITES[{name!r}]: {FOLDERS['panel'] / name} carries "
+                         f"{have} {HELP} site(s), the table says {want}")
+    for index, entry in enumerate(entries):
+        folder, name, start, needle, want, _ = entry
+        have = _count(root, entry)
+        if have != want:
+            scope = f" in {start!r}" if start is not None else ""
+            lines.append(f"EXACT_COUNTS[{index}] ({name}{scope}, {needle!r}): "
+                         f"counted {have}, the table says {want}")
+    return lines

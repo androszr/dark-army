@@ -1,0 +1,440 @@
+# host/dark_army_daemon/launch_accounts.py
+"""Which Claude account a session Dark Army opens runs on.
+
+A person with more than one Claude subscription keeps each extra one in its
+own Claude Code config folder (`CLAUDE_CONFIG_DIR`), signed in once there —
+Claude Code keeps one login per folder. **Main** is whatever `~/.claude` is
+signed in to; every other account is a folder Dark Army was told about in
+Settings. This module decides, and does nothing else: it imports nothing from
+`dark_army_menubar`, spawns nothing and reads no credential. The long-form
+contract is `docs/launch-accounts.md`.
+
+Three choices, under "Sessions start on":
+
+* **Main** — every launch on `~/.claude`.
+* **A named account** — pinned: every launch there while it is ready,
+  **whatever its reading** (the log says `pinned, near its limit`); a pinned
+  account that is not ready falls back to Main, visibly.
+* **Automatic** — Main, then the first ready account whose five-hour and
+  seven-day windows are both under `SWAP_AT_PERCENT`, in the person's order.
+  An unknown reading counts as room for an ordinary launch and as holding for
+  autopilot (`goals.budget_hold`'s fail-closed rule).
+
+An account is **ready** when its folder is set up (`account_setup.status`
+reads `current`, decided on the menu bar's worker) **and** a session from that
+folder has reported to Dark Army at least once (`seen_at` in the ledger) —
+the credential-free sign that the person signed in.
+
+The readings are live statusline payloads attributed to an account by the
+folder their transcript sits under (`attribute`), remembered per account in
+`account-readings.json` (`paths.ACCOUNT_READINGS_PATH`) so a restart still
+knows an account is nearly full. There is no cached leg: Claude Code 2.1.337
+no longer writes `limits-cache.json`, and another account's usage endpoint
+would need its credential.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import re
+import time
+from pathlib import Path
+from typing import Iterable, Mapping, Optional
+
+from . import limits
+
+logger = logging.getLogger("dark-army.launch_accounts")
+
+MAIN_ID = "main"
+MAIN_LABEL = "Main"
+#: The attribution of a session under a folder nobody registered: it leaves
+#: Main's bars and belongs to no account the choice can name.
+OTHER_ID = "other"
+OTHER_LABEL = "Other"
+CHOICE_AUTO = "auto"
+CHOICE_MAIN = MAIN_ID
+#: Automatic moves on from an account at or above this share of a window.
+#: Equal to `menu_format.USAGE_CRIT_PERCENT` (the strip's red), pinned by a
+#: test rather than imported: this module never reaches into the menu bar.
+SWAP_AT_PERCENT = 90.0
+MAX_ACCOUNTS = 4
+MAX_LABEL_CHARS = 24
+
+#: An id is minted by the menu bar as `secrets.token_hex(4)` and never renamed.
+_ID_RE = re.compile(r"^[0-9a-f]{4,32}$")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_RESERVED_LABELS = {MAIN_LABEL.lower(), OTHER_LABEL.lower(), "auto",
+                    "automatic"}
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+#: The two windows a statusline payload reports, with the reset that goes
+#: with each percentage. A percentage is never judged under another's clock.
+_WINDOWS = (("five_hour_pct", "five_hour_resets_at"),
+            ("seven_day_pct", "seven_day_resets_at"))
+
+
+def main_account() -> dict:
+    """The synthetic entry for `~/.claude`: always ready, never stored."""
+    return {"id": MAIN_ID, "label": MAIN_LABEL, "config_dir": "",
+            "managed": False, "ready": True}
+
+
+# ── labels and folders ──────────────────────────────────────────────────
+
+
+def label_refusal(label) -> str:
+    """`""` for a usable account name, else why not, in words."""
+    if not isinstance(label, str):
+        return "an account needs a name"
+    text = label.strip()
+    if not text:
+        return "an account needs a name"
+    if len(text) > MAX_LABEL_CHARS:
+        return f"an account name is at most {MAX_LABEL_CHARS} characters"
+    if _CONTROL_RE.search(text):
+        return "an account name cannot hold control characters"
+    if text.lower() in _RESERVED_LABELS:
+        return f"\"{text}\" is a name Dark Army already uses"
+    return ""
+
+
+def slug(label) -> str:
+    """`[a-z0-9-]`, at most `MAX_LABEL_CHARS`, never empty."""
+    text = _SLUG_RE.sub("-", str(label or "").lower()).strip("-")
+    text = text[:MAX_LABEL_CHARS].strip("-")
+    return text or "account"
+
+
+def new_folder_for(label, home) -> Path:
+    """Where a new account's folder goes: `<home>/.claude-<slug>`."""
+    return Path(home) / f".claude-{slug(label)}"
+
+
+def _real(path: str) -> str:
+    return os.path.realpath(os.path.expanduser(path))
+
+
+def _inside(folder: str, path: str) -> bool:
+    """Component-aware containment, `workspace._contains`' rule: `/a/acct`
+    does not contain `/a/acct2`."""
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def folder_refusal(config_dir, home) -> str:
+    """`""` for a folder an account may live in, else why not. Pure but for
+    `realpath`: a link is followed before any check, so it cannot lead out of
+    the chosen folder into one of the refused ones."""
+    if not isinstance(config_dir, str) or not config_dir:
+        return "choose a folder for the account"
+    if _CONTROL_RE.search(config_dir):
+        return "that folder name holds control characters"
+    if not os.path.isabs(config_dir):
+        return "that folder is not a full path"
+    real = _real(config_dir)
+    home_real = _real(str(home))
+    if real == os.sep or _inside(real, home_real):
+        return "that is your home folder, not a folder of its own"
+    if _inside(_real(os.path.join(home_real, ".claude")), real):
+        return "that is your main account's folder"
+    # Dark Army's state folder, and its pre-rename name kept as a link.
+    for state in (".dark-army", ".bob" + "-companion"):
+        if _inside(_real(os.path.join(home_real, state)), real):
+            return "that folder is Dark Army's own"
+    return ""
+
+
+def normalise(raw, home) -> list:
+    """The stored account list, cleaned: `[{id, label, config_dir, managed}]`.
+
+    Drops an entry that is not a dict, has a bad id or label, a relative
+    folder or one holding control characters, the main folder, the home
+    folder (or anything above it), anything under `~/.dark-army`, a duplicate
+    folder (by realpath), a duplicate id or label; keeps the person's order;
+    caps at `MAX_ACCOUNTS`. Unknown keys are tolerated and not carried. The
+    folder is stored as its realpath, the very string the argv lead names."""
+    out: list = []
+    if not isinstance(raw, list):
+        return out
+    seen_dirs: set = set()
+    seen_ids: set = set()
+    seen_labels: set = set()
+    for entry in raw:
+        if len(out) >= MAX_ACCOUNTS:
+            break
+        if not isinstance(entry, Mapping):
+            continue
+        acc_id = entry.get("id")
+        label = entry.get("label")
+        config_dir = entry.get("config_dir")
+        if not isinstance(acc_id, str) or not _ID_RE.match(acc_id):
+            continue
+        if label_refusal(label):
+            continue
+        if folder_refusal(config_dir, home):
+            continue
+        label = label.strip()
+        real = _real(config_dir)
+        if (real in seen_dirs or acc_id in seen_ids
+                or label.lower() in seen_labels):
+            continue
+        seen_dirs.add(real)
+        seen_ids.add(acc_id)
+        seen_labels.add(label.lower())
+        out.append({"id": acc_id, "label": label, "config_dir": real,
+                    "managed": bool(entry.get("managed") is True)})
+    return out
+
+
+def normalise_choice(choice, accounts: Iterable[Mapping]) -> str:
+    """`"auto"`, `"main"` or a present account's id. Anything that is not a
+    choice reads `"auto"`; an id whose account has gone reads `"main"` — a
+    pinned account that vanished must not quietly become Automatic."""
+    if not isinstance(choice, str) or not choice:
+        return CHOICE_AUTO
+    if choice in (CHOICE_AUTO, CHOICE_MAIN):
+        return choice
+    ids = {str(a.get("id") or "") for a in accounts if isinstance(a, Mapping)}
+    if choice in ids:
+        return choice
+    if _ID_RE.match(choice):
+        return CHOICE_MAIN
+    return CHOICE_AUTO
+
+
+def label_for(account_id: str, accounts: Iterable[Mapping]) -> str:
+    """The label to publish for an attribution: `""` for Main (absent means
+    Main on every surface), the account's own label, or `OTHER_LABEL`."""
+    if not account_id or account_id == MAIN_ID:
+        return ""
+    for acc in accounts:
+        if isinstance(acc, Mapping) and acc.get("id") == account_id:
+            return str(acc.get("label") or "")
+    return OTHER_LABEL
+
+
+# ── attribution ─────────────────────────────────────────────────────────
+
+
+def attribute(transcript_path, accounts: Iterable[Mapping],
+              main_dir: Optional[str] = None) -> str:
+    """Which account a session belongs to, from the folder its transcript
+    sits under (`<config_dir>/projects/…`).
+
+    Empty — not yet known — is Main; under a registered folder is that
+    account's id; under `~/.claude` is Main; anything else is `OTHER_ID`.
+    Component-aware, so `/a/acct` never claims `/a/acct2`. The path is tried
+    as written first (a launch Dark Army made names the realpath already) and
+    then through `realpath`, for a folder reached by a link."""
+    if not isinstance(transcript_path, str) or not transcript_path:
+        return MAIN_ID
+    accounts = [a for a in accounts if isinstance(a, Mapping)]
+    main = main_dir or os.path.join(os.path.expanduser("~"), ".claude")
+    candidates = [os.path.normpath(transcript_path)]
+    real = _real(transcript_path)
+    if real not in candidates:
+        candidates.append(real)
+    for path in candidates:
+        for acc in accounts:
+            folder = str(acc.get("config_dir") or "")
+            if folder and _inside(os.path.normpath(folder), path):
+                return str(acc.get("id") or "")
+        for root in (os.path.normpath(main), _real(main)):
+            if _inside(root, path):
+                return MAIN_ID
+    return OTHER_ID
+
+
+# ── readings ────────────────────────────────────────────────────────────
+
+
+def _num(value) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def _windows_of(source: Mapping) -> dict:
+    out = {}
+    for pct_key, reset_key in _WINDOWS:
+        pct = _num(source.get(pct_key))
+        if pct is None:
+            continue
+        out[pct_key] = pct
+        reset = _num(source.get(reset_key))
+        if reset is not None:
+            out[reset_key] = reset
+    return out
+
+
+def reading(account_id: str, payloads, ledger: Optional[Mapping],
+            now: float) -> Optional[dict]:
+    """One account's reading: the newest live payload among `payloads` (the
+    statusline metrics already attributed to this account, `limits.pick_live`
+    choosing), else the ledger's remembered one; `None` with neither.
+
+    A window whose reset has passed reads 0 — a new window starts empty.
+    `source` says `live` or `ledger`."""
+    live = limits.pick_live(list(payloads or []))
+    windows = _windows_of(live) if live else {}
+    source = "live"
+    received = _num(live.get("received_at")) if live else None
+    if not windows:
+        entry = (ledger or {}).get(account_id) if isinstance(ledger, Mapping) else None
+        remembered = entry.get("reading") if isinstance(entry, Mapping) else None
+        windows = _windows_of(remembered) if isinstance(remembered, Mapping) else {}
+        source = "ledger"
+        received = (_num(remembered.get("received_at"))
+                    if isinstance(remembered, Mapping) else None)
+    if not windows:
+        return None
+    for pct_key, reset_key in _WINDOWS:
+        reset = windows.get(reset_key)
+        if pct_key in windows and reset is not None and reset <= now:
+            windows[pct_key] = 0.0
+    windows["source"] = source
+    windows["received_at"] = received
+    return windows
+
+
+def near_limit(reading_: Optional[Mapping], ceiling: Optional[float],
+               now: float) -> Optional[bool]:
+    """True when the five-hour **or** seven-day share is at or above
+    `ceiling` with its reset still ahead (or unknown); `None` for no reading."""
+    if not isinstance(reading_, Mapping):
+        return None
+    ceiling = SWAP_AT_PERCENT if ceiling is None else float(ceiling)
+    known = False
+    for pct_key, reset_key in _WINDOWS:
+        pct = _num(reading_.get(pct_key))
+        if pct is None:
+            continue
+        known = True
+        reset = _num(reading_.get(reset_key))
+        if reset is not None and reset <= now:
+            continue
+        if pct >= ceiling:
+            return True
+    return False if known else None
+
+
+def reading_key(reading_: Optional[Mapping]) -> tuple:
+    """What a remembered reading is compared on: whole percents and resets."""
+    if not isinstance(reading_, Mapping):
+        return ()
+    out = []
+    for pct_key, reset_key in _WINDOWS:
+        pct = _num(reading_.get(pct_key))
+        reset = _num(reading_.get(reset_key))
+        out.append((int(pct) if pct is not None else None,
+                    int(reset) if reset is not None else None))
+    return tuple(out)
+
+
+# ── the choice ──────────────────────────────────────────────────────────
+
+
+def choose(accounts: Iterable[Mapping], readings: Mapping, *, enabled: bool,
+           choice: str, ceiling: Optional[float] = None,
+           unknown_holds: bool = False,
+           now: Optional[float] = None) -> tuple:
+    """`(account, reason)` — the account the next launch runs on.
+
+    `accounts` are the registered ones, each carrying `ready`; Main is
+    implicit. `readings` is `{id: reading}`. Pure."""
+    now = time.time() if now is None else now
+    main = main_account()
+    if not enabled:
+        return main, "off"
+    accounts = [a for a in accounts if isinstance(a, Mapping)]
+    choice = normalise_choice(choice, accounts)
+    if choice == CHOICE_MAIN:
+        return main, "main chosen"
+    if choice != CHOICE_AUTO:
+        acc = next(a for a in accounts if a.get("id") == choice)
+        if not acc.get("ready"):
+            return main, f"{acc.get('label')} is not ready"
+        if near_limit(readings.get(choice), ceiling, now):
+            return dict(acc), "pinned, near its limit"
+        return dict(acc), "pinned"
+    walk = [main] + [a for a in accounts if a.get("ready")]
+    for acc in walk:
+        near = near_limit(readings.get(acc.get("id")), ceiling, now)
+        if near is False or (near is None and not unknown_holds):
+            if acc.get("id") == MAIN_ID:
+                return main, "automatic"
+            return dict(acc), ("automatic, no reading yet" if near is None
+                               else "automatic, Main near its limit")
+    return main, "every account is near its limit"
+
+
+def card_line(label) -> str:
+    """The card's sentence, drawn verbatim by both clients; `""` for none."""
+    text = str(label or "").strip()
+    return f"Ran on account {text}" if text else ""
+
+
+# ── the ledger ──────────────────────────────────────────────────────────
+
+
+def _ledger_path(path=None) -> Path:
+    if path is not None:
+        return Path(path)
+    from . import paths
+    return paths.ACCOUNT_READINGS_PATH
+
+
+def load(path=None) -> dict:
+    """`{account_id: {seen_at, reading, …}}`; a missing or corrupt file reads
+    `{}`, an entry that is not an object is dropped, unknown keys are kept."""
+    target = _ledger_path(path)
+    try:
+        with target.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, UnicodeDecodeError):
+        logger.info("account readings unreadable; starting empty")
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)}
+
+
+def save(ledger: Mapping, path=None) -> bool:
+    """Write the ledger 0600, atomically. False (and a log line) on failure."""
+    from . import paths
+    target = _ledger_path(path)
+    try:
+        if path is None:
+            paths.ensure_state_dir()
+        paths.atomic_write_json(target, dict(ledger))
+        return True
+    except OSError:
+        logger.warning("could not save account readings", exc_info=True)
+        return False
+
+
+def observe(ledger: Mapping, account_id: str, live: Optional[Mapping],
+            now: float) -> tuple:
+    """`(ledger, changed)` after seeing a live Claude row from `account_id`:
+    `seen_at` set the first time, the reading replaced when its whole-percent
+    key moved. Never writes for Main-less ids (`OTHER_ID`) or no id."""
+    if not account_id or account_id == OTHER_ID:
+        return dict(ledger), False
+    out = {k: dict(v) for k, v in ledger.items() if isinstance(v, Mapping)}
+    entry = dict(out.get(account_id) or {})
+    changed = False
+    if not _num(entry.get("seen_at")):
+        entry["seen_at"] = float(now)
+        changed = True
+    windows = _windows_of(live) if isinstance(live, Mapping) else {}
+    if windows:
+        windows["received_at"] = _num((live or {}).get("received_at")) or float(now)
+        if reading_key(windows) != reading_key(entry.get("reading")):
+            entry["reading"] = windows
+            changed = True
+    out[account_id] = entry
+    return out, changed

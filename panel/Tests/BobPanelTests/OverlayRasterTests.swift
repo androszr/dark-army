@@ -7,6 +7,10 @@ import XCTest
 /// overlays still render in the comparison to prove the pixel check has teeth.
 @MainActor
 final class OverlayRasterTests: XCTestCase {
+    override func setUp() async throws {
+        try PanelTestTier.skipIfFast()
+    }
+
     private nonisolated static let strip = CGSize(width: 300, height: 90)
     private static let pane = CGSize(width: 1000, height: 700)
     private static let scales: [CGFloat] = [1, 2]

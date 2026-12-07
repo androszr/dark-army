@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from dark_army_daemon import areas, card_prepare, card_preparer_brief
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "ios" / "BobPhone"
@@ -183,18 +183,15 @@ FileHandle.standardOutput.write(data)
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     source = RULES_SWIFT.read_text()
     sliced = source[source.index("// --- rules begin"):source.index("// --- rules end")]
     tmp = tmp_path_factory.mktemp("prepare-probe")
     path = tmp / "PrepareProbe.swift"
     path.write_text(sliced + "\n" + HARNESS)
     executable = tmp / "PrepareProbe"
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
 
     def run(payload: dict) -> dict:
         base = {"roster": ROSTER, "roots": ROOTS, "areas": AREAS,

@@ -14,7 +14,9 @@ name: Tests
 # `phone` is gated, because it is the one job that is not worth 10x macOS
 # minutes on every push: the `changes` job below computes one boolean off a
 # `git diff` on a 1x `ubuntu-latest` runner, and the phone job runs only when
-# the push touched `ios/**` or this file.
+# the push touched `ios/**`, this file or `phone-tests.yml` — the reusable
+# workflow that holds the phone job's steps, which `testflight.yml` also
+# calls before it uploads.
 #
 # A push that touches `panel/` but not `ios/` therefore does not compile the
 # phone — and does not need to. The cross-surface byte-identical pairs
@@ -77,7 +79,7 @@ jobs:
             exit 0
           fi
           matched=$(printf '%s\n' "$changed" \
-            | grep -E '^ios/|^\.github/workflows/tests\.yml$' || true)
+            | grep -E '^ios/|^\.github/workflows/(tests|phone-tests)\.yml$' || true)
           if [ -n "$matched" ]; then
             echo "phone=true" >> "$GITHUB_OUTPUT"
             {
@@ -88,7 +90,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "phone=false" >> "$GITHUB_OUTPUT"
-            echo "Nothing under \`ios/\` or \`tests.yml\` changed — skipping the phone job." \
+            echo "Nothing under \`ios/\`, \`tests.yml\` or \`phone-tests.yml\` changed — skipping the phone job." \
               >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -157,94 +159,6 @@ jobs:
     name: Phone (xcodebuild test)
     needs: changes
     if: needs.changes.outputs.phone == 'true'
-    # `xcode-27` is GitHub's Xcode 27 image (macOS 27; Xcode 27.0 to 27.2, the
-    # iOS 27 SDK and simulators), chosen for SDK parity with the archive
-    # `testflight.yml` ships and because App Store Connect takes only iOS 27
-    # SDK builds from April 2027. The previous image stops at Xcode 26.6, so
-    # the step below refuses anything older than 27 rather than build on it
-    # quietly.
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Use the newest Xcode on the image
-        run: |
-          set -euo pipefail
-          # Beta and release-candidate Xcodes ride on the newest image only;
-          # a shipping build never takes one. `|| true` keeps a list that is
-          # all betas (grep drops every line) from ending the step under
-          # pipefail, so the empty-pick error below fires instead.
-          newest=$(ls -d /Applications/Xcode*.app | { grep -viE 'beta|_rc|release_candidate' || true; } | sort -V | tail -1)
-          if [ -z "$newest" ]; then
-            echo "::error::No release Xcode (beta and release candidates are skipped) under /Applications"
-            exit 1
-          fi
-          sudo xcode-select -s "$newest"
-          xcodebuild -version
-          if printf '%s\n' "$newest" "$(xcodebuild -version)" | grep -qiE 'beta|release candidate|_rc'; then
-            echo "::error::A beta or release-candidate Xcode is selected ($newest); a shipping build needs a release Xcode"
-            exit 1
-          fi
-          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
-          if [ "${major:-0}" -lt 27 ]; then
-            echo "::error::Xcode 27 or newer is required (App Store Connect takes only iOS 27 SDK builds from April 2027); this image's newest is $(xcodebuild -version | head -1)"
-            exit 1
-          fi
-      - name: Pick a simulator
-        id: sim
-        run: |
-          set -euo pipefail
-          # No hardcoded device name: `iPhone 17 Pro` is what a Mac has today
-          # and exactly the string that ages out with the runner image. Take
-          # the highest iOS runtime the machine offers and any available
-          # iPhone inside it.
-          # The JSON goes through the environment rather than a pipe: a
-          # heredoc script and a piped payload cannot share stdin.
-          SIMCTL_JSON="$(xcrun simctl list devices available --json)"
-          export SIMCTL_JSON
-          chosen=$(python3 -c '
-          import json, os, re, sys
-
-          devices = json.loads(os.environ["SIMCTL_JSON"])["devices"]
-          found = []
-          for runtime, entries in devices.items():
-              match = re.search(r"iOS-(\d+)-(\d+)", runtime)
-              if not match:
-                  continue
-              version = tuple(int(part) for part in match.groups())
-              for entry in entries:
-                  if entry.get("isAvailable") and entry["name"].startswith("iPhone"):
-                      found.append(((version, entry["name"]), entry["udid"], runtime))
-          if not found:
-              sys.exit(1)
-          best = sorted(found)[-1]
-          print("\t".join([best[1], best[0][1], best[2]]))
-          ') || {
-            echo "::error::No available iOS Simulator iPhone on this runner."
-            xcrun simctl list devices available
-            exit 1
-          }
-          echo "udid=$(printf '%s' "$chosen" | cut -f1)" >> "$GITHUB_OUTPUT"
-          printf 'Simulator: %s on %s\n' \
-            "$(printf '%s' "$chosen" | cut -f2)" \
-            "$(printf '%s' "$chosen" | cut -f3)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Test
-        run: |
-          set -euo pipefail
-          # -skipPackagePluginValidation is required, not cosmetic: SwiftTerm
-          # ships a build-tool plugin and nobody on a runner can press Trust.
-          # Without it the run dies with `** BUILD FAILED **` and one
-          # `Validate plug-in "…"` line. `testflight.yml`'s Archive step
-          # carries the same flag and the longer note.
-          #
-          # No `-quiet` and no `| tail`: a failed xcodebuild run's interesting
-          # output is in the middle, and the panel job's pipe is safe only
-          # because `swift test` is quiet.
-          xcodebuild test \
-            -project ios/BobPhone.xcodeproj \
-            -scheme BobPhone \
-            -configuration Debug \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO \
-            -resultBundlePath "$RUNNER_TEMP/BobPhone.xcresult"
+    # The job body (the Xcode 27 pick, the simulator, the two caches and
+    # `xcodebuild test`) is `phone-tests.yml`, shared with `testflight.yml`.
+    uses: ./.github/workflows/phone-tests.yml

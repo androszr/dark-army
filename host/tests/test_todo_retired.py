@@ -128,6 +128,7 @@ def test_the_retired_file_is_gone(name: str) -> None:
     )
 
 
+@pytest.mark.slow
 def test_no_live_instruction_names_a_todo_file() -> None:
     offenders = []
     for path in _live_files():

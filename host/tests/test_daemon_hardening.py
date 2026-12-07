@@ -183,6 +183,7 @@ async def test_reconciled_categories_on_the_loop_schedules_the_refresh(
 
 # ── E. the bind baseline is taken before the spawn await ─────────────────────
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_session_that_beats_the_spawn_reply_is_bindable(
         tmp_path, monkeypatch):

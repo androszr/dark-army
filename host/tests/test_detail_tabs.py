@@ -3,12 +3,12 @@
 
 `plans/2026-09-06-detail-tabs-terminal-and-summary.md`. The rules themselves
 are tabled in `panel/Tests/BobPanelTests/DetailTabTests.swift`; what this
-file pins is what the Swift tests cannot see: that both surfaces draw the tab
-bar and read `DetailTab` rather than `ownTerminal` a second time, that the
-phone's copy of the enum is written exactly as the panel's, that the tab bar
-is its own file-scope struct on the phone, that Details is the default on
-both, that the stream and the watch follow the tab, and that a row running in
-an editor kept exactly today's layout.
+file pins is what the Swift tests cannot see: that the phone's copy of the
+enum is written exactly as the panel's, that nothing about the tab is
+persisted, that a waiting ask is drawn on every tab, and that both panes read
+`TerminalWhereabouts` rather than the literal. The pane's counted literals
+are `ui_counts.EXACT_COUNTS` (`test_ui_counts.py`); the tab bar's layout
+pins retired on 6 Dec 2026 (`plans/2026-12-06-retire-swift-text-pins.md`).
 """
 
 from __future__ import annotations
@@ -71,56 +71,6 @@ def test_the_rules_are_tabled_in_swift():
 
 
 # --- the panel ---------------------------------------------------------------
-
-
-def test_the_panel_draws_the_tab_bar_and_reads_the_rules():
-    src = _read(DETAIL)
-    pane = _code(_block(src, "struct AgentDetailPane"))
-    assert "DetailTab.showsTabBar(hosted: agent.ownTerminal, carded: boardCard != nil)" in pane
-    assert pane.count("DetailTab.terminalAttached(") == 1
-    # The tab is read from the per-session memory, never held in `@State`
-    # (`plans/2026-12-06-remember-detail-tab.md`): a copy restored in an
-    # `onChange` would draw one frame of the new row on the old row's tab.
-    assert "DetailTabBar(tab: tabBinding," in pane
-    assert "tabs: DetailTab.tabs(hosted: agent.ownTerminal, carded: boardCard != nil)" in pane
-    assert "memory.place(for: agent.sessionId)" in pane
-    assert "@ObservedObject var memory: DetailMemory" in pane
-    assert "@State private var tab" not in pane
-    assert "@State private var chatFlipped" not in pane
-    assert "chatFlipped" not in pane
-    # The tab bar sits at the top, under the navigation row (the `card ⌗` /
-    # `jump ↗` chips stay reachable from both tabs) and above the hero: the
-    # hero belongs to Summary, so Terminal gets the pane's full height.
-    nav = pane.index("AgentDetailHeader(")
-    assert "part: terminalUp ? .navWithTitle : .nav" in pane
-    assert nav < pane.index("DetailTabBar(")
-    assert pane.index("DetailTab.terminalAttached(") < pane.index("DetailTabBar(")
-    assert pane.index("DetailTabBar(") < pane.index("if terminalUp {")
-    assert pane.index("if terminalUp {") < pane.index("part: .hero")
-    assert "Summary" in _code(_block(src, "struct DetailTabBar: View"))
-    bar = _code(_block(src, "struct DetailTabBar: View"))
-    assert "@Binding var tab: DetailTab" in bar
-    assert "ForEach(tabs" in bar
-    assert "var tabs: [DetailTab] = DetailTab.allCases" in bar
-    # Form as well as colour: the selected cell is filled.
-    assert "background(tab == item ? Theme.well : Color.clear)" in bar
-    assert ".clickable()" in bar
-    assert "accessibilityAddTraits(tab == item ? [.isButton, .isSelected] : .isButton)" in bar
-    assert ".lineLimit(" not in bar
-
-
-def test_the_panel_counted_literals_did_not_move():
-    src = _read(DETAIL)
-    assert src.count("StdoutPane(") == 1
-    assert src.count("TerminalPane(") == 1
-    assert _code(src).count("GeometryReader") == 1
-    assert "messageHidden: true" in src
-    assert "messageHidden: false" in src
-    # The one capped text is the card brief's summary and instructions; the
-    # pane's own lines (title, stream, bands) stay uncapped.
-    brief = _block(src, "struct CardBriefBand")
-    assert src.replace(brief, "").count(".lineLimit(") == 0
-    assert brief.count(".lineLimit(") == 1
 
 
 def test_each_row_reopens_where_it_was_left_and_nothing_is_persisted():
@@ -186,7 +136,7 @@ def test_escape_is_unchanged_and_the_tabs_ride_one_chord_rung():
     triage = _code(_read(PANEL / "Triage.swift"))
     assert "DetailTab" not in triage
     assert "RailLayout.escapeRung(" in monitor
-    assert monitor.count("TriageKeys.detailChord(") == 1
+    # One chord rung: `ui_counts.EXACT_COUNTS` counts it once in the monitor.
     assert monitor.index("TriageKeys.detailChord(") < monitor.index("RailLayout.escapeRung(")
 
 
@@ -200,11 +150,12 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
     chat = body.index("if terminalUp && showsChat {")
     raw = body.index("} else if terminalUp {")
     detached = body.index("} else {", raw)
-    # The chat hands the strip over as its answers, under `showsActions`.
+    # The chat hands the strip over as its answers, under `showsActions`:
+    # the plain inputs (`CommAnswers`) the chat builds the same bars from.
     chat_branch = body[chat:raw]
     assert "answers: showsActions" in chat_branch
-    assert "stdout(messageHidden: true" in chat_branch
-    assert chat_branch.index("answers: showsActions") < chat_branch.index("stdout(messageHidden: true")
+    assert "CommAnswers(" in chat_branch
+    assert chat_branch.index("answers: showsActions") < chat_branch.index("CommAnswers(")
     # The raw terminal draws the strip above the screen, under `showsActions`.
     raw_branch = body[raw:detached]
     assert "if showsActions {" in raw_branch
@@ -220,89 +171,9 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
     assert first == "if prompt != nil { return true }"
 
 
-def test_each_tab_names_its_key_on_its_tooltip():
-    bar = _code(_block(_read(DETAIL), "struct DetailTabBar: View"))
-    assert ".help(Self.tooltip(item))" in bar
-    assert 'accessibilityHint("Shortcut \\(Self.shortcut(item))")' in bar
-    assert "TriageKeys.detailChords" in bar
-
-
 # --- the phone ---------------------------------------------------------------
 # The phone gained its own container (`AgentScreen`) around `DetailTab`;
 # the enum itself did not move.
-
-
-def test_the_phone_screen_bar_is_its_own_file_scope_struct():
-    src = _read(PHONE_DETAIL)
-    assert src.count("struct PhoneAgentScreenBar") == 1
-    view = _block(src, "struct AgentDetailView")
-    start = src.index(view)
-    bar_at = src.index("struct PhoneAgentScreenBar")
-    assert not (start <= bar_at < start + len(view)), \
-        "the screen bar must not be a member of AgentDetailView"
-    bar = _code(_block(src, "struct PhoneAgentScreenBar: View"))
-    assert "@Binding var screen: AgentScreen" in bar
-    assert "ForEach(AgentScreen.chips(hosted:" in bar
-    assert "item == .terminal" in bar
-    assert "decryptFeedback?.cancel()" in bar
-    assert "decryptFeedback?.begin(kind: .screen)" in bar
-    # `.combine`, never `.ignore`: `.ignore` drops the press.
-    assert ".accessibilityElement(children: .combine)" in bar
-    assert ".accessibilityElement(children: .ignore)" not in bar
-    # A floor, never a cap — and none of the three banned seams.
-    assert ".frame(minHeight: 44)" in bar
-    assert ".lineLimit(" not in bar
-    assert ".system(size:" not in bar
-    assert ".dynamicTypeSize(" not in bar
-
-
-def test_the_phone_draws_the_tab_bar_and_forks_on_the_rule():
-    src = _read(PHONE_DETAIL)
-    view = _code(_block(src, "struct AgentDetailView"))
-    assert "@State private var hostedTab: DetailTab = DetailTab.defaultTab" in view
-    assert view.count("DetailTab.terminalAttached(") == 2, "terminalCover and syncWatch"
-    body = _code(_block(src, "var body: some View"))
-    assert "PhoneAgentScreenBar(screen: $screen" in body
-    # The bar leads the sheet. The lead (still beside the name and the
-    # card) is Main's page; the other tabs keep only the title line.
-    assert body.index("PhoneAgentScreenBar(") < body.index("AgentScreen.titleOnly(")
-    assert body.index("AgentScreen.titleOnly(") < body.index("titleLine")
-    assert body.index("PhoneAgentScreenBar(") < body.index("ConversationScreen(")
-    assert "identity" in _code(_block(src, "private var mainScreen: some View"))
-    assert "conversationLead" not in body
-    assert "header:" not in body   # the conversation carries no lead of its own
-    assert "ConversationScreen(" in body
-    assert "detailsScreen" in body
-    details = _code(_block(src, "private var detailsScreen: some View"))
-    assert "rest" in details
-    assert "actions" in details
-    assert "identity" not in details
-    rest = _code(_block(src, "private var rest: some View"))
-    assert "body(for: agent)" in rest
-    assert "PhoneTerminalPane(" not in body
-    cover = _code(_block(src, ".fullScreenCover(isPresented: terminalCover)"))
-    assert "terminalScreen" in cover
-    screen = _code(_block(src, "private var terminalScreen: some View"))
-    assert "PhoneTerminalPane(" in screen
-    assert "dismissTerminal()" in screen
-    assert "client.watchTerminal(nil)" in cover
-    dismiss = _code(_block(src, "private func dismissTerminal()"))
-    assert "resignFirstResponder" in dismiss
-    assert "hostedTab = .details" in dismiss
-    assert "screen = AgentScreen.afterRaw" in dismiss
-
-
-def test_the_phone_watch_follows_the_tab():
-    src = _read(PHONE_DETAIL)
-    watch = _code(_block(src, "private func syncWatch()"))
-    assert "DetailTab.terminalAttached(hosted: hostedTerminal, tab: hostedTab)" in watch
-    assert "client.watchTerminal(agent.sessionId)" in watch
-    assert "client.watchTerminal(nil)" in watch
-    view = _code(_block(src, "struct AgentDetailView"))
-    assert ".onChange(of: hostedTab)" in view
-    # The two old unconditional call sites are gone: every arrival asks the
-    # helper, and the helper asks the tab.
-    assert view.count("client.watchTerminal(agent.sessionId)") == 1
 
 
 def test_the_phone_reply_box_comes_back_on_details():
@@ -310,15 +181,6 @@ def test_the_phone_reply_box_comes_back_on_details():
     assert "agent.ownTerminal && agent.canTerminalInput" in gate
     assert "client.snapshot.board.terminalStreamSupported" in gate
     assert "hostedTab == .terminal" in gate
-
-
-def test_the_phone_message_document_lost_its_hosted_branch():
-    src = _read(PHONE_DETAIL)
-    assert src.count("else if agent.ownTerminal") == 0
-    # Only the cast quote is capped (one line, shrinking to fit).
-    assert src.count(".lineLimit(") == 1
-    body = _code(_block(src, "private func body(for agent: Agent)"))
-    assert "agent.ownTerminal" not in body
 
 
 # --- nothing reached the daemon ----------------------------------------------

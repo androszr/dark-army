@@ -19,7 +19,7 @@ import pytest
 from dark_army_daemon import dispatch, merges, worktrees
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _check_script, _done_card, _git, _git_calls, _id8, _inside_row, _make,
-    _merge, _rev, _settle, _settle_checks, _stub_spawn, _trust, daemon, repo)
+    _merge, _rev, _settle, _settle_checks, _stub_spawn, _trust, _template_repo, daemon, repo)
 
 
 # --- conflict, Fix and the third press ----------------------------------------------

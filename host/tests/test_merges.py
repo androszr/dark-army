@@ -407,3 +407,341 @@ def test_git_path_names_the_marker_places(repo):
     lines = out.decode().splitlines()
     assert len(lines) == 2
     assert lines[0].endswith("MERGE_HEAD") and lines[1].endswith("rebase-merge")
+
+
+# --- the pull-request rubric ---------------------------------------------------
+
+_TIP_A = "a" * 40
+_BLOCK = ("VERDICT: SHIP\n"
+          "Intent: the merge carries the review\n"
+          "Door: two-way\n"
+          "Cleanup: none\n"
+          "System recap: daemon, board\n"
+          "Risk: low\n"
+          "\n"
+          "The review itself.")
+
+
+def test_parse_rubric_reads_a_complete_two_way_block():
+    rubric, missing = merges.parse_rubric(_BLOCK)
+    assert missing == ()
+    assert rubric == {"intent": "the merge carries the review",
+                      "door": "two-way", "cleanup": "none", "delete": "",
+                      "recap": "daemon, board", "risk": "low"}
+    assert set(rubric) == set(merges.RUBRIC_KEYS)
+
+
+def test_parse_rubric_skips_blank_lines_and_tolerates_bullets_and_bold():
+    text = ("\nVERDICT: SHIP\n\n\n"
+            "- **Intent:** a thing\n"
+            "* **Door:** One way — a stored shape\n"
+            "**Cleanup:** needed\n"
+            "- What-To-Delete: the old flag\n"
+            "- Recap: board\n"
+            "- RISK: medium\n")
+    rubric, missing = merges.parse_rubric(text)
+    assert missing == ()
+    assert rubric["door"] == "one-way"
+    assert rubric["cleanup"] == "needed"
+    assert rubric["delete"] == "the old flag"
+    assert rubric["recap"] == "board" and rubric["risk"] == "medium"
+
+
+@pytest.mark.parametrize("drop,want", [
+    ("Door: two-way\n", ("Door",)),
+    ("Risk: low\n", ("Risk",)),
+    ("Intent: the merge carries the review\n", ("Intent",)),
+])
+def test_parse_rubric_names_each_missing_field(drop, want):
+    rubric, missing = merges.parse_rubric(_BLOCK.replace(drop, ""))
+    assert missing == want
+
+
+def test_parse_rubric_refuses_a_door_outside_the_closed_set():
+    _r, missing = merges.parse_rubric(_BLOCK.replace("two-way", "maybe"))
+    assert missing == ("Door",)
+
+
+def test_parse_rubric_needed_cleanup_wants_what_to_delete():
+    _r, missing = merges.parse_rubric(
+        _BLOCK.replace("Cleanup: none", "Cleanup: needed"))
+    assert missing == ("What to delete",)
+    _r, missing = merges.parse_rubric(_BLOCK.replace(
+        "Cleanup: none", "Cleanup: needed\nWhat to delete: none"))
+    assert missing == ("What to delete",)
+
+
+def test_parse_rubric_wants_the_verdict_first_and_the_block_under_it():
+    assert merges.parse_rubric("Looks fine.\nVERDICT: SHIP\nDoor: two-way") \
+        == ({}, ("verdict",))
+    assert merges.parse_rubric("") == ({}, ("verdict",))
+    # A block separated from the verdict by prose is not the block.
+    _r, missing = merges.parse_rubric(
+        "VERDICT: SHIP\nAll good.\n\nIntent: x\nDoor: two-way")
+    assert "Door" in missing
+
+
+def test_parse_rubric_clamps_each_field():
+    rubric, _m = merges.parse_rubric(
+        _BLOCK.replace("daemon, board", "x" * 1000))
+    assert len(rubric["recap"]) == merges.RUBRIC_FIELD_MAX_CHARS
+    assert rubric["recap"].endswith("…")
+
+
+def test_settle_door_raises_and_never_lowers_the_rubric():
+    two = {"door": "two-way"}
+    assert merges.settle_door(two, "one-way")["door"] == "one-way"
+    assert merges.settle_door(two, "one-way")["answered_door"] == "two-way"
+    assert merges.settle_door({"door": "one-way"}, "two-way")["door"] \
+        == "one-way"
+    assert merges.settle_door(two, "")["door"] == "two-way"
+    assert merges.settle_door(two, "<two-way | one-way>")["door"] == "two-way"
+
+
+def test_rubric_json_round_trips_and_load_rubric_guards_the_tip():
+    rubric, _m = merges.parse_rubric(_BLOCK)
+    text = merges.rubric_json(merges.settle_door(rubric, "one-way"),
+                              _TIP_A, "one-way")
+    assert len(text) <= merges.MAX_RUBRIC_JSON_CHARS
+    loaded = merges.load_rubric(text, _TIP_A)
+    assert loaded["door"] == "one-way" and loaded["intent"] == rubric["intent"]
+    assert loaded["plan_door"] == "one-way"
+    # Another tip, bad JSON, a non-object, an out-of-set door: nothing.
+    assert merges.load_rubric(text, "b" * 40) == {}
+    assert merges.load_rubric("{nope", _TIP_A) == {}
+    assert merges.load_rubric("[1]", _TIP_A) == {}
+    assert merges.load_rubric(text.replace('"one-way"', '"sideways"'),
+                              _TIP_A) == {}
+    assert merges.load_rubric("", _TIP_A) == {}
+
+
+def test_rubric_lines_say_the_door_and_the_plan_kept_it():
+    rubric, _m = merges.parse_rubric(_BLOCK)
+    text = merges.rubric_json(merges.settle_door(rubric, "one-way"),
+                              _TIP_A, "one-way")
+    lines = merges.rubric_lines(merges.load_rubric(text, _TIP_A))
+    assert lines[0] == "Intent: the merge carries the review"
+    assert lines[1].startswith("Door: one-way")
+    assert "Cleanup: none" in lines
+    assert lines[-1] == merges.PLAN_ONE_WAY_KEPT_LINE
+    plain = merges.rubric_lines(merges.load_rubric(
+        merges.rubric_json(rubric, _TIP_A, ""), _TIP_A))
+    assert plain[1] == "Door: two-way — cheap to reverse"
+    assert merges.PLAN_ONE_WAY_KEPT_LINE not in plain
+    assert merges.rubric_lines({}) == []
+
+
+def test_public_text_replaces_paths_and_the_subjects_words():
+    got = merges.public_text(
+        "see /Users/x/a.py and ~/k plus /private/tmp/y,\nthen Merge card/ab12:"
+        " and Merge branch 'card/x'\x1b[31m‮")
+    assert "/Users" not in got and "~/k" not in got and "/private" not in got
+    assert got.count("<path>") == 3
+    assert "Merge card/" not in got and "merge of card/ab12:" in got
+    assert "Merge branch '" not in got
+    assert "\n" not in got and "\x1b" not in got and "‮" not in got
+    assert len(merges.public_text("y" * 999)) == merges.RUBRIC_FIELD_MAX_CHARS
+
+
+def _reviewed_card(verdict="ship", door="two-way", tip=_TIP_A, rubric=True):
+    card = {"id": "d5730b78aa", "title": "do it", "review_verdict": verdict,
+            "review_tip": tip}
+    if rubric:
+        parsed, _m = merges.parse_rubric(
+            _BLOCK.replace("two-way", door).replace(
+                "Cleanup: none", "Cleanup: needed\nWhat to delete: flag"))
+        card["review_rubric"] = merges.rubric_json(parsed, tip, "")
+    return card
+
+
+def test_merge_body_carries_paragraphs_and_trailers_for_a_current_ship():
+    body = merges.merge_body(_reviewed_card(door="one-way"), _TIP_A)
+    paragraphs = body.split("\n\n")
+    assert paragraphs[0] == "the merge carries the review"
+    assert paragraphs[1] == "daemon, board"
+    assert paragraphs[2].splitlines() == [
+        "Card: d5730b78aa", "Review: SHIP", f"Reviewed-Tip: {_TIP_A}",
+        "Door: one-way", "Cleanup: needed", "What-To-Delete: flag",
+        "Risk: low"]
+    assert "Merge card/" not in body
+
+
+def test_merge_body_says_review_none_unless_the_verdict_is_current():
+    stale = merges.merge_body(_reviewed_card(), "b" * 40)
+    assert stale == "Card: d5730b78aa\nReview: none"
+    never = merges.merge_body({"id": "d5730b78aa"}, _TIP_A)
+    assert never == "Card: d5730b78aa\nReview: none"
+
+
+def test_merge_body_for_a_current_stop_and_a_verdict_without_a_rubric():
+    stop = merges.merge_body(_reviewed_card(verdict="stop"), _TIP_A)
+    assert "Review: STOP" in stop.splitlines()
+    bare = merges.merge_body(_reviewed_card(rubric=False), _TIP_A)
+    assert bare.splitlines() == ["Card: d5730b78aa", "Review: SHIP",
+                                 f"Reviewed-Tip: {_TIP_A}"]
+
+
+def test_merge_body_clamp_keeps_the_trailers_whole():
+    card = _reviewed_card()
+    parsed, _m = merges.parse_rubric(_BLOCK)
+    parsed["intent"] = "i" * merges.RUBRIC_FIELD_MAX_CHARS
+    parsed["recap"] = "r" * merges.RUBRIC_FIELD_MAX_CHARS
+    card["review_rubric"] = merges.rubric_json(parsed, _TIP_A, "")
+    saved = merges.MAX_BODY_CHARS
+    try:
+        merges.MAX_BODY_CHARS = 400
+        body = merges.merge_body(card, _TIP_A)
+    finally:
+        merges.MAX_BODY_CHARS = saved
+    assert len(body) <= 400
+    assert body.endswith("Risk: low")
+    assert "Review: SHIP" in body and "Door: two-way" in body
+
+
+def test_argv_merge_with_and_without_a_body():
+    subject = merges.merge_subject({"id": "d5730b78aa", "title": "do it"})
+    bare = merges.argv_merge("/p", "b", subject)
+    assert bare.count("-m") == 1 and bare[-1] == "b"
+    full = merges.argv_merge("/p", "b", subject, body="x")
+    assert full[full.index("-m") + 1] == subject
+    assert full.count("-m") == 2 and full[-1] == "b"
+    assert full[-3:] == ["-m", "x", "b"]
+    # A person's `merge.log` never appends a summary after the trailers.
+    assert "--no-log" in bare and "--no-log" in full
+    assert full.index("--no-log") < full.index("-m")
+
+
+def test_a_real_merge_with_the_rubric_body_keeps_the_subject_and_trailers(repo):
+    wt = _branch_with_commit(repo, file="new.txt", text="n\n")
+    tip = _git(repo, "rev-parse", "card/x-t").strip()
+    base = _git(repo, "rev-parse", "main").strip()
+    _git(wt, "checkout", "-q", "--detach", base)
+    card = _reviewed_card(door="one-way", tip=tip)
+    subject = merges.merge_subject(card)
+    _run(merges.argv_merge(wt, tip, subject,
+                           body=merges.merge_body(card, tip)))
+    assert _git(wt, "log", "-1", "--format=%s").strip() == subject
+    door = _git(wt, "log", "-1",
+                "--format=%(trailers:key=Door,valueonly)").strip()
+    assert door == "one-way"
+    assert _git(wt, "log", "-1",
+                "--format=%(trailers:key=Review,valueonly)").strip() == "SHIP"
+    # `argv_landed` still finds it by the subject alone.
+    head = _git(wt, "rev-parse", "HEAD").strip()
+    found = _run(merges.argv_landed(wt, "HEAD", "card/d5730b78-do-it"))
+    assert found.stdout.decode().strip() == head
+
+
+def test_a_real_merge_under_merge_log_still_reads_the_trailers(repo):
+    """`merge.log=true` in the person's config would append a commit summary
+    after the trailers; `--no-log` keeps them the message's last paragraph."""
+    _git(repo, "config", "merge.log", "true")
+    wt = _branch_with_commit(repo, file="new.txt", text="n\n")
+    tip = _git(repo, "rev-parse", "card/x-t").strip()
+    base = _git(repo, "rev-parse", "main").strip()
+    _git(wt, "checkout", "-q", "--detach", base)
+    card = _reviewed_card(door="one-way", tip=tip)
+    _run(merges.argv_merge(wt, tip, merges.merge_subject(card),
+                           body=merges.merge_body(card, tip)))
+    assert "* " not in _git(wt, "log", "-1", "--format=%b")
+    assert _git(wt, "log", "-1",
+                "--format=%(trailers:key=Door,valueonly)").strip() == "one-way"
+
+
+def test_parse_rubric_takes_backticks_and_numbered_lines():
+    text = ("VERDICT: SHIP\n"
+            "1. `Intent:` the point\n"
+            "2. `Door: two-way`\n"
+            "3. Cleanup: `none`\n"
+            "4. `System recap:` the board\n"
+            "5. **`Risk:`** low\n")
+    rubric, missing = merges.parse_rubric(text)
+    assert missing == ()
+    assert rubric["intent"] == "the point" and rubric["door"] == "two-way"
+    assert rubric["cleanup"] == "none" and rubric["recap"] == "the board"
+    assert rubric["risk"] == "low"
+
+
+def test_parse_rubric_reads_across_single_blank_lines_and_stops_at_prose():
+    text = ("VERDICT: SHIP\n\n"
+            "Intent: the point\n\n"
+            "Door: two-way\n\n"
+            "Cleanup: none\n"
+            "System recap: the board\n\n"
+            "Risk: low\n\n"
+            "The account begins here.\n"
+            "Door: one-way\n")
+    rubric, missing = merges.parse_rubric(text)
+    assert missing == ()
+    assert rubric["door"] == "two-way"
+    # Two blank lines end the block.
+    _r, missing = merges.parse_rubric(
+        "VERDICT: SHIP\nIntent: x\n\n\nDoor: two-way")
+    assert "Door" in missing
+
+
+@pytest.mark.parametrize("indent", ["  ", ""])
+def test_parse_rubric_joins_a_hard_wrapped_value(indent):
+    text = ("VERDICT: SHIP\n"
+            "Intent: stamp the review's form on the merge commit so the\n"
+            f"{indent}outcome travels with the push\n"
+            "Door: two-way\nCleanup: none\nSystem recap: daemon\nRisk: low")
+    rubric, missing = merges.parse_rubric(text)
+    assert missing == ()
+    assert rubric["intent"] == ("stamp the review's form on the merge commit "
+                                "so the outcome travels with the push")
+    assert rubric["door"] == "two-way" and rubric["risk"] == "low"
+    # A wrap still answers to the field's cap.
+    _r, _m = merges.parse_rubric("VERDICT: SHIP\nIntent: a\n" + "b " * 999)
+    assert len(_r["intent"]) == merges.RUBRIC_FIELD_MAX_CHARS
+
+
+@pytest.mark.parametrize("after", [
+    "## Findings\n| # | Grade |\n|---|---|",
+    "---\nThe review found nothing.",
+    "**Account**\nI merged main.",
+    "> quoted\n- a bullet",
+    "1. first item",
+    "```\ncode\n```",
+])
+def test_parse_rubric_markdown_after_a_field_ends_the_block(after):
+    text = ("VERDICT: SHIP\nIntent: the point\nDoor: two-way\n"
+            "Cleanup: none\nSystem recap: the board\nRisk: low\n" + after)
+    rubric, missing = merges.parse_rubric(text)
+    assert missing == ()
+    assert rubric["risk"] == "low"
+    assert rubric["intent"] == "the point" and rubric["door"] == "two-way"
+    assert rubric["cleanup"] == "none" and rubric["recap"] == "the board"
+
+
+def test_parse_rubric_wrapped_lines_do_not_count_against_the_line_cap():
+    wrapped = "".join(f"  wrapped line {n}\n" for n in range(10))
+    text = ("VERDICT: SHIP\nIntent: a long intent\n" + wrapped +
+            "Door: two-way\nCleanup: none\nSystem recap: daemon\n"
+            "Risk: low")
+    rubric, missing = merges.parse_rubric(text)
+    assert missing == ()
+    assert rubric["risk"] == "low"
+    assert rubric["intent"].startswith("a long intent wrapped line 0")
+
+
+def test_public_text_keeps_relative_paths_urls_and_tildes_in_words():
+    for text in ("delete host/tmp/cache and panel/var/x", "build/Tmp/x",
+                 "about ~5/10 tests", "https://example.com/home/docs"):
+        assert merges.public_text(text) == text
+    assert merges.public_text("/Users/x/y") == "<path>"
+    assert merges.public_text("~/x") == "<path>"
+    assert merges.public_text("(/private/tmp/x)") == "(<path>)"
+
+
+def test_public_text_scrub_reaches_every_spelling_of_a_private_path():
+    got = merges.public_text(
+        "a/Users/r/x and /USERS/q and $HOME/k and ${HOME}/z and ~bob/y")
+    assert got == "a<path> and <path> and <path> and <path> and <path>"
+    # `/Users/` and `/Volumes/` in any case, wherever they start.
+    for text in ("file:///users/rob/x", "a:/users/rob", "x/USERS/rob",
+                 "api/users/list", "v/volumes/disk/x"):
+        assert "<path>" in merges.public_text(text), text
+        assert "rob" not in merges.public_text(text)
+    # Every invisible format character goes, not only direction overrides.
+    assert merges.public_text("a\u200db\u2066c\ufeffd") == "abcd"

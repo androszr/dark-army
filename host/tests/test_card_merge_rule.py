@@ -14,7 +14,6 @@ phone's controls sit behind the Mac's markers and never in the poll
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -22,6 +21,7 @@ import pytest
 
 from tests.swift_source import (
     block as _block, code as _code, read as _read, squashed as _squashed)
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -118,10 +118,8 @@ def test_a_doctored_copy_is_noticed():
 # --- the table, by running the rule -----------------------------------------------
 
 
+@pytest.mark.slow
 def test_the_table_by_running_the_rule(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     block = _block(_read(RULE), ENUM)
     harness = (
         "import Foundation\n" + block + "\n"
@@ -147,9 +145,9 @@ def test_the_table_by_running_the_rule(tmp_path):
     path = tmp_path / "MergeProbe.swift"
     executable = tmp_path / "MergeProbe"
     path.write_text(harness)
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable), *(probe for probe, _ in TABLE)],
                          capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr

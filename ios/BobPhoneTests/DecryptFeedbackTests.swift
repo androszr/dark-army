@@ -244,3 +244,17 @@ final class DecryptFeedbackTests: XCTestCase {
         }
     }
 }
+
+/// The test host is not the real app (`BobPhoneLaunch`): no unlock, no
+/// client, no push or background registration runs beside the tests, and a
+/// window scene is still there for the tests above.
+@MainActor
+final class PhoneTestHostTests: XCTestCase {
+    func testTheRealLaunchDidNotRunUnderTests() {
+        XCTAssertTrue(PhoneTestHost.isTesting)
+        XCTAssertFalse(UIApplication.shared.delegate is PushDelegate,
+                       "BobPhoneApp's delegate adaptor ran under the test host")
+        XCTAssertFalse(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.isEmpty)
+    }
+}

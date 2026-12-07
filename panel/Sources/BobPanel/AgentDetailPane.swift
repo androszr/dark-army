@@ -121,7 +121,9 @@ struct AgentDetailPane: View {
                 // The same terminal, wrapped in the chat: the conversation
                 // the journal records, typed into the terminal underneath,
                 // with the answer bars (permission, questions, reply)
-                // above the composer.
+                // above the composer. The chat is handed the plain inputs
+                // `stdout(...)` uses and skipped while they compare equal:
+                // this body runs on every frame, any agent's included.
                 VStack(spacing: 0) {
                     viewFlip
                     MissionChatPane(session: agent.sessionId, client: client,
@@ -132,9 +134,16 @@ struct AgentDetailPane: View {
                                     canSend: agent.canTerminalInput,
                                     chips: false,
                                     answers: showsActions
-                                        ? AnyView(stdout(messageHidden: true, chrome: false)
-                                                    .environment(\.answerProse, true))
+                                        ? CommAnswers(
+                                            agent: agent, category: category, card: card,
+                                            prompt: prompt, actions: actions,
+                                            uncheckedFlagged: manualCheckCard != nil,
+                                            checkKey: manualCheckCard.map {
+                                                $0.id + "|" + $0.manualCheckPath } ?? "",
+                                            onReplyFocus: onReplyFocus,
+                                            onOpenCheck: onOpenManualCheck)
                                         : nil)
+                        .equatable()
                 }
             } else if terminalUp {
                 VStack(spacing: 0) {

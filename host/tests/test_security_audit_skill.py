@@ -254,6 +254,7 @@ def _adapter_check_ignore_argv() -> list[str]:
     return match.group(1).split()
 
 
+@pytest.mark.slow
 def test_the_adapters_check_ignore_command_matches_a_folder_that_does_not_exist(tmp_path):
     argv = _adapter_check_ignore_argv()
     assert argv[-1] == "security-audit/"
