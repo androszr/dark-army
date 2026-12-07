@@ -268,6 +268,7 @@ def _run_script(tmp_path, payload, port, chain_dir=None, env_extra=None):
     )
 
 
+@pytest.mark.slow
 def test_script_forwards_the_payload_verbatim(tmp_path):
     """Verbatim forwarding is what keeps the contract in one place: the daemon
     flattens, the script never parses."""
@@ -281,6 +282,7 @@ def test_script_forwards_the_payload_verbatim(tmp_path):
     assert daemon.received["data"] == REAL_PAYLOAD
 
 
+@pytest.mark.slow
 def test_script_renders_model_context_and_cost(tmp_path):
     daemon = _FakeDaemon({"others_waiting": 0})
     result = _run_script(tmp_path, REAL_PAYLOAD, daemon.port)
@@ -291,6 +293,7 @@ def test_script_renders_model_context_and_cost(tmp_path):
     assert "waiting" not in result.stdout
 
 
+@pytest.mark.slow
 def test_script_surfaces_other_blocked_agents(tmp_path):
     """The cross-agent signal: the session you are looking at tells you another
     one is stuck."""
@@ -300,6 +303,7 @@ def test_script_surfaces_other_blocked_agents(tmp_path):
     assert "2 agents waiting" in result.stdout
 
 
+@pytest.mark.slow
 def test_script_singularises_one_waiting_agent(tmp_path):
     daemon = _FakeDaemon({"others_waiting": 1})
     result = _run_script(tmp_path, REAL_PAYLOAD, daemon.port)
@@ -307,6 +311,7 @@ def test_script_singularises_one_waiting_agent(tmp_path):
     assert "1 agent waiting" in result.stdout
 
 
+@pytest.mark.slow
 def test_script_still_prints_when_the_daemon_is_down(tmp_path):
     """A statusline that prints nothing because a background app is not running
     would be worse than no integration at all."""
@@ -315,6 +320,7 @@ def test_script_still_prints_when_the_daemon_is_down(tmp_path):
     assert "opus 5" in result.stdout
 
 
+@pytest.mark.slow
 def test_script_survives_junk_on_stdin(tmp_path):
     script = tmp_path / "dark-army-statusline"
     script.write_text(statusline.STATUSLINE_SCRIPT)
@@ -327,6 +333,7 @@ def test_script_survives_junk_on_stdin(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.slow
 def test_script_runs_the_chained_command_and_prints_its_output(tmp_path):
     home = tmp_path / "home"
     (home / ".dark-army").mkdir(parents=True)
@@ -341,6 +348,7 @@ def test_script_runs_the_chained_command_and_prints_its_output(tmp_path):
     assert daemon.received["data"]["session_id"] == REAL_PAYLOAD["session_id"]
 
 
+@pytest.mark.slow
 def test_chained_command_receives_the_same_stdin(tmp_path):
     home = tmp_path / "home"
     (home / ".dark-army").mkdir(parents=True)
@@ -352,6 +360,7 @@ def test_chained_command_receives_the_same_stdin(tmp_path):
     assert result.stdout.strip() == "claude-opus-5"
 
 
+@pytest.mark.slow
 def test_falls_back_to_our_line_when_the_chained_command_fails(tmp_path):
     home = tmp_path / "home"
     (home / ".dark-army").mkdir(parents=True)
@@ -470,6 +479,7 @@ def _plant_key(root, value, folder=".dark-army"):
     (root / folder / "key").write_text(value)
 
 
+@pytest.mark.slow
 def test_the_statusline_message_carries_the_project_key(tmp_path):
     root = tmp_path / "proj"
     _plant_key(root, "statusline-key", folder=".dark-army")
@@ -482,6 +492,7 @@ def test_the_statusline_message_carries_the_project_key(tmp_path):
     assert daemon.received["key"] == "statusline-key"
 
 
+@pytest.mark.slow
 def test_the_statusline_message_carries_an_old_name_key(tmp_path):
     """A project holding only `.bob-companion/key` keeps sending it for the
     read window."""
@@ -496,6 +507,7 @@ def test_the_statusline_message_carries_an_old_name_key(tmp_path):
     assert daemon.received["key"] == "old-statusline-key"
 
 
+@pytest.mark.slow
 def test_the_statusline_prefers_the_new_name_key(tmp_path):
     root = tmp_path / "proj"
     _plant_key(root, "new-statusline-key", folder=".dark-army")
@@ -509,6 +521,7 @@ def test_the_statusline_prefers_the_new_name_key(tmp_path):
     assert daemon.received["key"] == "new-statusline-key"
 
 
+@pytest.mark.slow
 def test_the_statusline_key_walk_skips_the_home_state_directory(tmp_path):
     """Neither `~/.dark-army/key` nor `~/.bob-companion/key` may ever be read
     as a project's key, or a session anywhere under $HOME enrols the whole
@@ -602,6 +615,7 @@ def short_dir():
         shutil.rmtree(path, ignore_errors=True)
 
 
+@pytest.mark.slow
 def test_script_reads_the_daemons_reply_over_the_private_socket(tmp_path, short_dir):
     """A socket named in the environment is the one address: the reply comes
     back through it (the port named beside it is never dialled)."""
@@ -615,6 +629,7 @@ def test_script_reads_the_daemons_reply_over_the_private_socket(tmp_path, short_
     assert "2 agents waiting" in result.stdout
 
 
+@pytest.mark.slow
 def test_script_with_the_quiet_socket_prints_its_own_line(tmp_path):
     result = _run_script(tmp_path, REAL_PAYLOAD, 1,
                          env_extra={"DARK_ARMY_HOOK_SOCKET": "/dev/null"})
@@ -623,6 +638,7 @@ def test_script_with_the_quiet_socket_prints_its_own_line(tmp_path):
     assert "waiting" not in result.stdout
 
 
+@pytest.mark.slow
 def test_the_collector_dials_the_default_socket_with_nothing_named(tmp_path, short_dir):
     home = short_dir
     import os

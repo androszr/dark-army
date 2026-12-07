@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -212,9 +213,6 @@ print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     tmp = tmp_path_factory.mktemp("board-projects-probe")
     source = tmp / "main.swift"
     # `ProjectChipFacts.press` is run beside the real `FleetProjects`, and
@@ -233,9 +231,9 @@ def probe(tmp_path_factory):
         "var out" + HARNESS.split("var out", 1)[1],
     ]))
     exe = tmp / "probe"
-    built = subprocess.run([swiftc, str(source), "-o", str(exe)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=exe.name, harness=source.read_text(encoding="utf-8"),
+                      harness_name=source.name, timeout=180, missing="skip",
+                      into=exe.parent)
     ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     return json.loads(ran.stdout)
@@ -281,13 +279,11 @@ def test_a_pressed_show_or_hide_settles_when_the_board_agrees(probe):
     assert probe["settledHide"] is True and probe["pendingHide"] is False
 
 
+@pytest.mark.slow
 def test_the_one_pass_partition_runs(tmp_path):
     """`BoardVisibleCards` is Foundation-only and generic, so it runs under
     `swiftc` on plain strings: project first, search on its result, one pass
     per column, an unknown column empty."""
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     source = tmp_path / "main.swift"
     source.write_text(_read(PHONE / "BoardVisibleCards.swift") + r'''
 var asked = 0
@@ -307,9 +303,9 @@ out["any"] = p.anyVisible
 print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
 ''')
     exe = tmp_path / "probe"
-    built = subprocess.run([swiftc, str(source), "-o", str(exe)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=exe.name, harness=source.read_text(encoding="utf-8"),
+                      harness_name=source.name, timeout=180, missing="skip",
+                      into=exe.parent)
     ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     got = json.loads(ran.stdout)

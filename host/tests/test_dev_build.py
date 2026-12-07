@@ -48,6 +48,7 @@ def test_clean_env_strips_py2app_vars(monkeypatch):
     assert env["PATH"] == "/usr/bin:/bin"
 
 
+@pytest.mark.slow
 def test_clean_env_lets_a_venv_python_use_its_own_site_packages(tmp_path):
     """The concrete failure: with PYTHONHOME set, a child interpreter can't see
     the packages installed next to it."""
@@ -337,6 +338,7 @@ def _git_checkout_with_side_folder(tmp_path):
     return main.resolve(), side
 
 
+@pytest.mark.slow
 def test_a_side_folder_belongs_to_its_main_checkout(tmp_path):
     """A card's side folder is temporary, so it is never Dark Army's own
     checkout: the helper answers the main checkout it was made from."""
@@ -357,6 +359,7 @@ def test_a_folder_that_is_no_worktree_is_left_alone(tmp_path):
     assert dev_build.main_checkout(dangling) == dangling
 
 
+@pytest.mark.slow
 def test_an_app_stamped_with_a_side_folder_finds_the_main_checkout(tmp_path, monkeypatch):
     """The install that split a session off under `card-…`: an app built from
     a side folder before build.sh learned to stamp the main checkout."""
@@ -369,6 +372,7 @@ def test_an_app_stamped_with_a_side_folder_finds_the_main_checkout(tmp_path, mon
     assert dev_build.find_repo_root() == main
 
 
+@pytest.mark.slow
 def test_build_sh_stamps_the_main_checkout_from_a_side_folder(tmp_path):
     """build.sh's stamp lines, run against a real side folder, write the main
     checkout; against the main checkout, the main checkout."""

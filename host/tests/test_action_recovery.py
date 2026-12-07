@@ -149,6 +149,7 @@ async def test_spawn_open_on_a_card_that_moved_on_is_left_alone(daemon):
     assert store.get(card["id"])["dispatch_error"] == ""
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_record_open_inside_the_window_finishes_the_write(daemon, monkeypatch):
     d, store = daemon
@@ -168,6 +169,7 @@ async def test_record_open_inside_the_window_finishes_the_write(daemon, monkeypa
     assert "card_dispatched" in _kinds(d)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_receipt_for_a_pid_that_is_gone_is_not_restored(daemon, monkeypatch):
     d, store = daemon
@@ -179,6 +181,7 @@ async def test_a_receipt_for_a_pid_that_is_gone_is_not_restored(daemon, monkeypa
     assert d._dispatch_baseline[card["id"]] == set()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_pty_receipt_needs_the_broker_to_hold_it(daemon, monkeypatch):
     d, store = daemon
@@ -198,6 +201,7 @@ async def test_a_pty_receipt_needs_the_broker_to_hold_it(daemon, monkeypatch):
     assert d._spawn_pty_pids[other["id"]] == 778
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_record_open_outside_the_window_replays_and_restores_nothing(
         daemon, monkeypatch):
@@ -243,6 +247,7 @@ async def test_a_record_whose_write_landed_is_only_completed(daemon):
     assert d.events == []
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_crash_between_the_spawn_result_and_the_record_intent(daemon):
     d, store = daemon
@@ -303,6 +308,7 @@ async def test_a_refused_spawn_with_an_open_record_closes_it(daemon):
     assert store.get(card["id"])["column_name"] == "backlog"
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_recovery_never_moves_a_card_to_done(daemon):
     d, store = daemon
@@ -518,6 +524,7 @@ async def test_stop_session_recorded_with_no_pid_writes_no_row(daemon):
 
 # --- the whole -----------------------------------------------------------------
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_recovery_twice_changes_nothing_the_second_time(daemon, tmp_path,
                                                               monkeypatch):

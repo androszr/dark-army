@@ -49,6 +49,7 @@ def test_malformed_source_is_refused(edit):
         load_generator().validate(source)
 
 
+@pytest.mark.slow
 def test_generated_outputs_match_generator_check():
     result = subprocess.run(
         ["python3", str(GENERATOR), "--check"],

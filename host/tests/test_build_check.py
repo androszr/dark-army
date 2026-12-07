@@ -217,6 +217,7 @@ def test_explicit_binary_and_bundle_paths(tmp_path):
 # --- build manifest --------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_build_manifest_has_every_key_with_the_documented_shape(tmp_path):
     manifest = build_manifest(tmp_path, mode="dev")
     assert set(manifest) == {"schema", "built_at", "mode", "app_version", "tools"}
@@ -237,6 +238,7 @@ def test_build_manifest_states_an_unresolvable_tool_as_empty(tmp_path, monkeypat
     assert manifest["tools"]["swift"] == "" and "swift" in manifest["tools"]
 
 
+@pytest.mark.slow
 def test_build_manifest_reads_the_baked_version_without_importing_it(tmp_path):
     version_file = tmp_path / "host" / "dark_army_menubar" / "_version_info.py"
     version_file.parent.mkdir(parents=True)
@@ -245,6 +247,7 @@ def test_build_manifest_reads_the_baked_version_without_importing_it(tmp_path):
     assert manifest["app_version"] == "v1.2.3"
 
 
+@pytest.mark.slow
 def test_write_manifest_round_trips_through_json(tmp_path):
     manifest = build_manifest(tmp_path)
     out = tmp_path / "nested" / "build-manifest.json"
@@ -254,6 +257,7 @@ def test_write_manifest_round_trips_through_json(tmp_path):
     assert json.loads(text) == manifest
 
 
+@pytest.mark.slow
 def test_main_manifest_writes_the_file_and_prints_it(tmp_path, capsys):
     out_path = tmp_path / "build-manifest.json"
     assert main(["manifest", "--out", str(out_path), "--repo-root", str(tmp_path),
@@ -265,6 +269,7 @@ def test_main_manifest_writes_the_file_and_prints_it(tmp_path, capsys):
     assert written["schema"] == 1 and "extension" not in written
 
 
+@pytest.mark.slow
 def test_main_manifest_refuses_a_path_it_cannot_write(tmp_path, capsys):
     blocker = tmp_path / "blocker"
     blocker.write_text("not a directory")

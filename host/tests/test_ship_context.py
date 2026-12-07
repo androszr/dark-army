@@ -226,6 +226,7 @@ def _edited_after_the_move(doc: str) -> set[str]:
     return set(re.findall(r"^\| `([0-9a-f]{12})` \|", match.group(1), re.M))
 
 
+@pytest.mark.slow
 def test_the_baseline_fixture_is_the_saved_pre_ship_copy_and_the_generator_reproduces_its_shape(tmp_path):
     """The map is checked against the file as the working tree held it when
     the ship began — the saved pre-ship copy — never against HEAD plus a
@@ -352,6 +353,7 @@ def test_a_relocated_paragraph_edited_in_its_new_home_is_noted_not_lost(tmp_path
     assert se.check_preservation(tmp_path, pmap, headless) == [f"relocated paragraph {d} is not in docs/sub.md"]
 
 
+@pytest.mark.slow
 def test_inventory_check_prints_an_edited_relocation_as_a_note(tmp_path):
     inventory = se.inventory(ROOT)
     baseline_inv = json.loads((FIXTURES / "baseline-inventory.json").read_text(encoding="utf-8"))
