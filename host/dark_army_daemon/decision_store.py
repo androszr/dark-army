@@ -66,6 +66,9 @@ class DecisionStore:
                 dedupe TEXT UNIQUE, data TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY, device TEXT NOT NULL,
                 stamp REAL NOT NULL, members TEXT NOT NULL);
+              CREATE INDEX IF NOT EXISTS events_stamp ON events(stamp);
+              CREATE INDEX IF NOT EXISTS episodes_updated ON episodes(updated);
+              CREATE INDEX IF NOT EXISTS receipts_stamp ON receipts(stamp);
             """)
             with self.db:
                 self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('observation_start',?)", (str(self.clock()),))
@@ -269,14 +272,34 @@ class DecisionStore:
                     self._finish(row, "ended_unknown", "Outcome not observed.", "observed disappearance", now)
             self._prune(now)
 
+    def _over(self, table, limit):
+        """Whether `table` holds more rows than its cap. Below the cap the
+        `NOT IN (newest LIMIT n)` arm of a prune matches nothing, so it is
+        skipped rather than sorting the whole table on every observation
+        (the CPU ledger's decisions-thread cost, 7 Dec 2026)."""
+        return self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] > limit
+
     def _prune(self, now):
         floor = now - RETENTION_DAYS * 86400
-        old = self.db.execute("SELECT MAX(seq) FROM events WHERE stamp<? OR seq NOT IN (SELECT seq FROM events ORDER BY seq DESC LIMIT ?)", (floor, MAX_EVENTS)).fetchone()[0]
+        events_over = self._over("events", MAX_EVENTS)
+        if events_over:
+            old = self.db.execute("SELECT MAX(seq) FROM events WHERE stamp<? OR seq NOT IN (SELECT seq FROM events ORDER BY seq DESC LIMIT ?)", (floor, MAX_EVENTS)).fetchone()[0]
+        else:
+            old = self.db.execute("SELECT MAX(seq) FROM events WHERE stamp<?", (floor,)).fetchone()[0]
         if old:
             self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('pruned_through',?)", (str(old),))
-        self.db.execute("DELETE FROM events WHERE stamp<? OR seq NOT IN (SELECT seq FROM events ORDER BY seq DESC LIMIT ?)", (floor, MAX_EVENTS))
-        self.db.execute("DELETE FROM episodes WHERE updated<? OR id NOT IN (SELECT id FROM episodes ORDER BY updated DESC LIMIT ?)", (floor, MAX_RECORDS))
-        self.db.execute("DELETE FROM receipts WHERE stamp<? OR id NOT IN (SELECT id FROM receipts ORDER BY stamp DESC LIMIT ?)", (floor, MAX_RECORDS))
+        if events_over:
+            self.db.execute("DELETE FROM events WHERE stamp<? OR seq NOT IN (SELECT seq FROM events ORDER BY seq DESC LIMIT ?)", (floor, MAX_EVENTS))
+        else:
+            self.db.execute("DELETE FROM events WHERE stamp<?", (floor,))
+        if self._over("episodes", MAX_RECORDS):
+            self.db.execute("DELETE FROM episodes WHERE updated<? OR id NOT IN (SELECT id FROM episodes ORDER BY updated DESC LIMIT ?)", (floor, MAX_RECORDS))
+        else:
+            self.db.execute("DELETE FROM episodes WHERE updated<?", (floor,))
+        if self._over("receipts", MAX_RECORDS):
+            self.db.execute("DELETE FROM receipts WHERE stamp<? OR id NOT IN (SELECT id FROM receipts ORDER BY stamp DESC LIMIT ?)", (floor, MAX_RECORDS))
+        else:
+            self.db.execute("DELETE FROM receipts WHERE stamp<?", (floor,))
         if self.failed:
             self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('storage_gap',?)", (str(now),))
             self.failed = False

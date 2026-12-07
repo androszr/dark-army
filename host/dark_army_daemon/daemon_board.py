@@ -1667,11 +1667,36 @@ class BoardVerbsMixin:
         sid = str(card.get("session_id") or "")
         if not sid or self._board is None:
             return False
+        shared = self._shared_sessions_in_snapshot()
+        if shared is not None:
+            return sid in shared
         try:
             return len(self._board.by_session(sid)) > 1
         except Exception:
             logger.debug("shared-session check failed", exc_info=True)
             return False
+
+    def _shared_sessions_in_snapshot(self) -> Optional[frozenset]:
+        """Inside a board snapshot (`dispatch.normalise_memo`), every session
+        id bound to more than one card, read once for the whole snapshot
+        rather than one `by_session` per card. None outside a snapshot, or
+        where the store cannot answer: the caller then asks per card."""
+        memo = dispatch.snapshot_memo()
+        if memo is None:
+            return None
+        key = ("shared_sessions",)
+        if key not in memo:
+            shared = None
+            reader = getattr(self._board, "shared_session_ids", None)
+            if callable(reader):
+                try:
+                    got = reader()
+                    if isinstance(got, (set, frozenset)):
+                        shared = frozenset(got)
+                except Exception:
+                    logger.debug("shared-session read failed", exc_info=True)
+            memo[key] = shared
+        return memo[key]
 
     def _run_health_for(self, card: dict, run_counts: Optional[dict],
                         run_ledger, snapshot: Optional[dict] = None
@@ -12609,7 +12634,9 @@ class BoardVerbsMixin:
         if not path or not isinstance(snapshot, dict):
             return ""
         live = self._board_live_ids(snapshot)
-        base = os.path.realpath(str(path)).rstrip(os.sep)
+        # `cached_realpath`: inside a board snapshot every card asks about the
+        # same live sessions, so each folder resolves once per snapshot.
+        base = dispatch.cached_realpath(str(path)).rstrip(os.sep)
         for group in snapshot.values():
             if not isinstance(group, list):
                 continue
@@ -12619,7 +12646,7 @@ class BoardVerbsMixin:
                 cwd = str(row.get("cwd") or "")
                 if not cwd:
                     continue
-                where = os.path.realpath(cwd)
+                where = dispatch.cached_realpath(cwd)
                 if where == base or where.startswith(base + os.sep):
                     return str(row.get("session_id") or "") or "?"
         return ""

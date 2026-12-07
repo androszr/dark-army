@@ -55,6 +55,7 @@ SAMPLE_HZ = 10.0
 MAX_LINES = 1440          # a day of one-minute windows
 TOP_STACKS = 15
 TOP_GROUPS = 15
+TOP_CALLERS = 25
 STACK_DEPTH = 10
 
 ENV_SWITCH = "DARK_ARMY_CPU_WATCH"
@@ -146,8 +147,31 @@ def route_key(path: str) -> str:
 # Spawn accounting.
 
 _spawns: Counter = Counter()
+_spawn_callers: Counter = Counter()
 _spawns_lock = threading.Lock()
 _orig_popen_init = None
+#: Frames that only forward a spawn — the git helpers every reader goes
+#: through — are skipped, so a caller names the code that asked.
+_FORWARDERS = frozenset({"_git_blocking", "_run_git", "_git", "_run", "run_git",
+                         "_run_git_sync", "git_output", "_git_text", "check_output"})
+
+
+def spawn_caller() -> str:
+    """`module:function` of the nearest Dark Army frame that asked for this
+    spawn, past the shared git helpers; "?" when none is on the stack. A
+    module and a function name only — never an argument."""
+    try:
+        frame = sys._getframe(2)
+    except ValueError:
+        return "?"
+    while frame is not None:
+        mod = frame.f_globals.get("__name__", "")
+        name = frame.f_code.co_name
+        if mod.startswith("dark_army_") and mod != __name__ \
+                and name not in _FORWARDERS:
+            return f"{mod.rsplit('.', 1)[-1]}:{name}"
+        frame = frame.f_back
+    return "?"
 
 
 def spawn_label(args) -> str:
@@ -190,8 +214,10 @@ def _install_spawn_hook() -> None:
     def init(self, args, *a, **kw):  # noqa: ANN001
         try:
             label = spawn_label(args)
+            caller = spawn_caller()
             with _spawns_lock:
                 _spawns[label] += 1
+                _spawn_callers[f"{label} <- {caller}"] += 1
         except Exception:  # noqa: BLE001
             pass
         return orig(self, args, *a, **kw)
@@ -214,6 +240,13 @@ def _drain_spawns() -> dict:
     with _spawns_lock:
         out = dict(_spawns)
         _spawns.clear()
+    return out
+
+
+def _drain_spawn_callers() -> dict:
+    with _spawns_lock:
+        out = dict(_spawn_callers)
+        _spawn_callers.clear()
     return out
 
 
@@ -501,6 +534,7 @@ class CpuWatch:
         self._watch0 = time.thread_time()
         _REGISTRY.drain()
         _drain_spawns()
+        _drain_spawn_callers()
         try:
             self._prev_ps = {pid: cpu for pid, _, cpu, _ in self._ps()}
         except Exception:  # noqa: BLE001
@@ -599,6 +633,10 @@ class CpuWatch:
                 "busy_samples": dict(busy.most_common()),
                 "hot_stacks": hot,
                 "spawns": dict(Counter(_drain_spawns()).most_common()),
+                # Which code asked for each spawn (7 Dec 2026): the top
+                # callers only, `program sub <- module:function`.
+                "spawn_callers": dict(
+                    Counter(_drain_spawn_callers()).most_common(TOP_CALLERS)),
                 "children_cpu_pct": pct(_children_cpu() - self._kids0),
                 "counters": dict(sorted(counters.items())),
                 "timers": dict(sorted(timers.items())),

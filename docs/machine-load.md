@@ -268,7 +268,13 @@ take `after.json` after a minute, and `compare`.
    ledger changes) and, for one board snapshot only, each project folder's
    resolved path (`dispatch.normalise_memo` around `_build_board_state`) —
    outside a snapshot `normalise_root` resolves afresh, as every other
-   caller expects.
+   caller expects. The same snapshot memo holds the shared-session set (one
+   `BoardStore.shared_session_ids` per snapshot, not a `by_session` per
+   card) and a live session's folder (`dispatch.cached_realpath`);
+   `done_awaiting_review` is held until the board file's change stamp
+   (`total_changes`, `PRAGMA data_version`) moves; and the decision
+   history's prune skips its whole-table cap sort while a table is under
+   its cap, with date indexes for the 90-day cut.
 6. **The editor (last, on purpose).**
    *Why:* about 3.6% CPU and 1.35 GB is real but small, and a main process that
    has been up 62 days is worth restarting. *The step:* quit and reopen VS Code,

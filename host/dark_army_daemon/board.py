@@ -2304,6 +2304,23 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 total += int(row[0]) if row else 0
         return total
 
+    def shared_session_ids(self) -> set:
+        """Every non-empty session id bound to more than one card: one
+        `GROUP BY`, the whole board's answer to `len(by_session(sid)) > 1`.
+        The empty id is excluded for `by_session`'s reason."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT session_id FROM cards WHERE session_id != ''"
+                " GROUP BY session_id HAVING COUNT(*) > 1").fetchall()
+        return {str(r[0]) for r in rows}
+
+    def _change_stamp_locked(self) -> tuple:
+        """What has been written to the file: this connection's own row
+        changes and SQLite's counter of commits by any other connection.
+        Equal stamps mean no card row can have changed in between."""
+        version = self._conn.execute("PRAGMA data_version").fetchone()
+        return (self._conn.total_changes, int(version[0]) if version else 0)
+
     def done_awaiting_review(self, limit: int = 50) -> list:
         """Agent-closed Done cards no human has acknowledged, newest first.
 
@@ -2314,13 +2331,22 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         the recent preview, so the frame's worst case is stated rather than
         open-ended.
         """
+        # Held until the file changes: the board snapshot asks on every
+        # rebuild and the answer moves only with a write (CPU ledger, 7 Dec
+        # 2026). Copies out, so a caller decorating a row never edits the memo.
         with self._lock:
+            stamp = (int(limit), self._change_stamp_locked())
+            held = getattr(self, "_awaiting_review_memo", None)
+            if held is not None and held[0] == stamp:
+                return [dict(c) for c in held[1]]
             rows = self._conn.execute(
                 "SELECT * FROM cards WHERE column_name = 'done'"
                 "   AND closed_by != '' AND reviewed_at IS NULL"
                 " ORDER BY COALESCE(done_at, updated_at) DESC LIMIT ?",
                 (int(limit),)).fetchall()
-        return [self._row(r) for r in rows]
+            got = [self._row(r) for r in rows]
+            self._awaiting_review_memo = (stamp, got)
+        return [dict(c) for c in got]
 
     def done_manual_check_pending(self, limit: int = 50) -> list:
         """Done cards whose manual steps are still on the card, newest first.

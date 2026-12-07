@@ -543,6 +543,26 @@ def _normalise_root(root: str) -> str:
     return os.path.realpath(os.path.expanduser(str(root))).rstrip(os.sep) or os.sep
 
 
+def snapshot_memo() -> Optional[dict]:
+    """The live `normalise_memo` dict, or None outside one. Other per-snapshot
+    answers ride in it under tuple keys, which no root string can collide
+    with."""
+    return _NORMALISE_MEMO.get()
+
+
+def cached_realpath(path: str) -> str:
+    """`os.path.realpath(path)`, held for the current `normalise_memo` block
+    only; outside one it resolves afresh, exactly like `os.path.realpath`."""
+    memo = _NORMALISE_MEMO.get()
+    if memo is None:
+        return os.path.realpath(path)
+    key = ("realpath", str(path))
+    hit = memo.get(key)
+    if hit is None:
+        hit = memo[key] = os.path.realpath(path)
+    return hit
+
+
 #: The three refusals that are about *this instant* rather than about the card.
 #: Named rather than written inline because the work queue has to tell a
 #: transient refusal from a permanent one — it absorbs the first (the card
