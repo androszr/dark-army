@@ -507,6 +507,7 @@ def test_role_loads_take_the_largest_scenario_and_key_the_parent_by_mode():
     assert se.role_loads(inv) == {"parent/plan": 5, "bc-planner": 7, "parent/implement": 9, "bc-verifier": 8}
 
 
+@pytest.mark.slow
 def test_inventory_check_prints_every_budget_and_the_aggregate_as_information():
     proc = subprocess.run([sys.executable, str(ROOT / "tools" / "ship_efficiency.py"), "inventory",
                            "--root", str(ROOT), "--check"], capture_output=True, text=True, check=False)

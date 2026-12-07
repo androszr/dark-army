@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -71,14 +72,11 @@ def test_fleet_and_board_pass_the_shared_hide():
     assert "choice.send(root: root, show: false" in hide
 
 
-def test_hide_root_resolves_a_chip_name(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
+@pytest.mark.slow
+def test_hide_root_resolves_a_chip_name():
     rule = _block((PHONE / "ProjectChoice.swift").read_text(),
                   "static func hideRoot(")
-    source = tmp_path / "main.swift"
-    source.write_text("import Foundation\nenum R {\n" + rule + r'''
+    harness = ("import Foundation\nenum R {\n" + rule + r'''
 }
 let listed: [(name: String, root: String)] = [
     ("a", "/x/a"), ("b", ""), ("b", "/y/b"), ("a", "/z/a")]
@@ -90,9 +88,8 @@ out["gone"] = R.hideRoot(name: "c", listed: listed) ?? "nil"
 let data = try! JSONSerialization.data(withJSONObject: out)
 print(String(data: data, encoding: .utf8)!)
 ''')
-    binary = tmp_path / "probe"
-    subprocess.run([swiftc, "-O", str(source), "-o", str(binary)],
-                   check=True, capture_output=True, timeout=240)
+    binary = swift_build.build([], name="probe", harness=harness,
+                               flags=("-O",), missing="skip")
     out = json.loads(subprocess.run([str(binary)], check=True,
                                     capture_output=True, text=True).stdout)
     assert out == {"first": "/x/a", "skipEmpty": "/y/b", "all": "nil",
