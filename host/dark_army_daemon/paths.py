@@ -193,6 +193,10 @@ ENROLLMENT_PATH = STATE_DIR / "enrollment.json"
 # Which projects the user pressed Install agent pack for (pack_ledger.py).
 # Names every chosen project path, so 0600 with enrollment.json.
 AGENT_PACK_PATH = STATE_DIR / "agent-pack.json"
+# The feature-flag store (feature_flags.py, `docs/feature-flags.md`): the one
+# list of switches on this Mac. Project roots and phone ids, so it is in
+# `_PRIVATE_FILES`.
+FEATURE_FLAGS_PATH = STATE_DIR / "feature-flags.json"
 # Which Claude account each extra config folder last reported, and whether a
 # session from it has ever reported at all (launch_accounts.py). Account ids
 # and percentages, so the 0600 ring.
@@ -305,6 +309,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",
+                  # The feature-flag store (feature_flags.py): project roots
+                  # and phone ids, so the same ring.
+                  "feature-flags.json",
                   # Written by the panel, never read by the daemon: half-typed
                   # cards, which is project paths and instructions nobody has
                   # submitted. The panel chmods it 0600 on every write; this

@@ -154,6 +154,9 @@ struct BrandBar: View {
     var railHidden: Bool = false
     /// The rail button's press; nil draws no button.
     var onRail: (() -> Void)? = nil
+    /// The **Flags** button's press (feature flags, `docs/feature-flags.md`);
+    /// nil draws no button.
+    var onFlags: (() -> Void)? = nil
     /// Whether the Terminals view is covering the board.
     var terminalsShown: Bool = false
     /// The **terminals** segment's press; nil draws no segment.
@@ -286,6 +289,23 @@ struct BrandBar: View {
                     .accessibilityLabel("Fleet rail")
                     .accessibilityValue(railHidden ? "hidden" : "shown")
                     .accessibilityHint(FleetRailLayout.tooltip(hidden: railHidden))
+                    .reportsKeyboardFocus()
+                }
+                if let onFlags {
+                    // Feature flags: opens the Flags window, between the rail
+                    // toggle and the shortcut sheet.
+                    Button(action: onFlags) {
+                        Image(systemName: "flag")
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(Theme.phosphor)
+                            .frame(width: SettingsButton.hit, height: SettingsButton.hit)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .quietHover()
+                    .clickable()
+                    .help("Feature flags")
+                    .accessibilityLabel("Feature flags")
                     .reportsKeyboardFocus()
                 }
                 if let onKeys {
