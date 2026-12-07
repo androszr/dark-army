@@ -62,15 +62,41 @@ def test_panes_left_the_rail_for_the_detail():
     view = _read(PANEL_VIEW)
     detail = _read(DETAIL)
     stdout = _read(PANEL / "ProcessTable.swift")
-    # One sanctioned use (5 Dec 2026): Mission Control's chat draws the same
-    # answer bars, message hidden, in its `answers` slot (`missionAnswers`).
-    assert view.count("StdoutPane(") == 1
-    assert "messageHidden: true, chrome: false)" in view
+    chat = _read(PANEL / "MissionChatPane.swift")
+    # One sanctioned use outside the detail (6 Dec 2026): the chat builds the
+    # same answer bars, message hidden, from the plain `CommAnswers` both
+    # callers hand it (`missionAnswers` and the agent's Terminal tab).
+    assert view.count("StdoutPane(") == 0
+    assert chat.count("StdoutPane(") == 1
+    assert "messageHidden: true, chrome: false)" in chat
     assert view.count("TerminalPane(") == 0
     assert detail.count("StdoutPane(") == 1
     assert detail.count("TerminalPane(") == 1
     assert "AgentDetailPane(" in view
     assert "var messageHidden: Bool = false" in stdout
+
+
+def test_answer_bars_read_no_ticking_agent_field():
+    """`CommAnswers` ignores the row's clocks and meters when it decides the
+    chat need not redraw (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`):
+    every fleet frame re-sends them for every row. That is only sound while
+    nothing the answer bars draw reads them — `StdoutPane`, the multi-question
+    answer it builds, and every bar in `RowBars.swift`. A bar that starts
+    reading one must take it out of `CommAnswers.steady` first."""
+    table = _read(PANEL / "ProcessTable.swift")
+    drawn = {
+        "StdoutPane": _code(_block(table, "struct StdoutPane: View {")),
+        "MultiQuestionAnswer": _code(_block(table, "struct MultiQuestionAnswer: View {")),
+        "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
+    }
+    for name, code in drawn.items():
+        for field in (".idleSeconds", ".stats.", ".metrics.", ".trend."):
+            assert field not in code, f"{name} reads {field}, which CommAnswers ignores"
+    chat = _read(PANEL / "MissionChatPane.swift")
+    steady = _block(chat, "static func steady(")
+    for reset in ("idleSeconds = 0", "stats = Stats()", "metrics = Metrics()",
+                  "trend = Trend()"):
+        assert reset in steady
 
 
 def test_left_pane_is_decided_by_rail_layout():

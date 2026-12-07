@@ -481,7 +481,17 @@ struct StdoutPane: View {
                           channel: agent.channel)
     }
 
+    #if DEBUG
+    /// How many times any pane's `body` ran — the redraw tests' probe
+    /// (`AgentTabChatRedrawTests`). Debug builds only; a release panel
+    /// counts nothing.
+    @MainActor static var bodyEvaluations = 0
+    #endif
+
     var body: some View {
+        #if DEBUG
+        let _ = Self.bodyEvaluations += 1
+        #endif
         let layout = self.layout
         return VStack(alignment: .leading, spacing: 0) {
             if !messageHidden {
