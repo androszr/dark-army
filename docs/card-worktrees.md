@@ -227,9 +227,13 @@ skips the add and runs the script again.
   sits in an enrolled project (`trust_marks.trust_enrolled`, called from
   `_dispatch_card_locked`). Without it a project nobody ever opened Claude in
   directly stops every card on Claude's trust screen, where no hook fires,
-  and the card gives up after the bind window. The root's own entry is not
-  written for a worktree start, so the setup-script gate below still reads
-  only the person's own answer.
+  and the card gives up after the bind window. The project root's entry is
+  written too: for a git worktree Claude Code asks about the main checkout's
+  trust, so a trusted worktree under an untrusted root still stops on the
+  screen. Every entry Dark Army writes this way is first listed in
+  `~/.dark-army/claude-trust-grants.json` (0600), and `root_trusted` skips
+  a listed key, so the setup-script gate below still reads only the
+  person's own answer.
 
 `unmark` at release removes the Codex table carrying the marker and a Claude
 entry whose only key is ours. `_set_codex_title_writer`'s rules apply: a

@@ -197,6 +197,10 @@ AGENT_PACK_PATH = STATE_DIR / "agent-pack.json"
 # list of switches on this Mac. Project roots and phone ids, so it is in
 # `_PRIVATE_FILES`.
 FEATURE_FLAGS_PATH = STATE_DIR / "feature-flags.json"
+# The Claude Code trust entries Dark Army wrote for enrolled projects
+# (trust_marks.trust_enrolled), so the setup-script gate can tell them from
+# the person's own. Project roots, so the 0600 ring.
+CLAUDE_TRUST_GRANTS_PATH = STATE_DIR / "claude-trust-grants.json"
 # Which Claude account each extra config folder last reported, and whether a
 # session from it has ever reported at all (launch_accounts.py). Account ids
 # and percentages, so the 0600 ring.
@@ -312,6 +316,7 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # The feature-flag store (feature_flags.py): project roots
                   # and phone ids, so the same ring.
                   "feature-flags.json",
+                  CLAUDE_TRUST_GRANTS_PATH.name,
                   # Written by the panel, never read by the daemon: half-typed
                   # cards, which is project paths and instructions nobody has
                   # submitted. The panel chmods it 0600 on every write; this

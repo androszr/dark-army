@@ -25,6 +25,8 @@ def fake(tmp_path, monkeypatch):
     claude = tmp_path / "claude.json"
     monkeypatch.setattr(trust_marks, "CODEX_CONFIG_PATH", codex)
     monkeypatch.setattr(trust_marks, "CLAUDE_CONFIG_PATH", claude)
+    monkeypatch.setattr(trust_marks, "CLAUDE_GRANTS_PATH",
+                        tmp_path / "claude-trust-grants.json")
     return codex, claude
 
 
@@ -232,3 +234,27 @@ def test_trust_enrolled_keeps_an_existing_entrys_keys_and_never_creates_the_file
     assert json.loads(claude.read_text())["projects"][ROOT] == {
         "allowedTools": ["y"], "hasTrustDialogAccepted": True}
     assert trust_marks.trust_enrolled("") is False
+
+
+def test_trust_enrolled_trusts_the_root_too_but_never_opens_the_setup_gate(fake):
+    # For a git worktree Claude Code asks about the main checkout's trust,
+    # so a trusted worktree under an untrusted root still stopped on the
+    # screen. The root is trusted too — and listed as Dark Army's grant, so
+    # `root_trusted` (the setup script's gate) still says no.
+    _codex, claude = fake
+    claude.write_text(json.dumps({"projects": {}}) + "\n")
+    assert trust_marks.trust_enrolled(WT, ROOT) is True
+    projects = json.loads(claude.read_text())["projects"]
+    assert projects[WT] == {"hasTrustDialogAccepted": True}
+    assert projects[ROOT] == {"hasTrustDialogAccepted": True}
+    assert not trust_marks.root_trusted(ROOT, "claude")
+    assert trust_marks.trust_enrolled(WT, ROOT) is False
+
+
+def test_a_root_the_person_trusted_stays_theirs(fake):
+    _codex, claude = fake
+    claude.write_text(json.dumps({"projects": {
+        ROOT: {"hasTrustDialogAccepted": True}}}) + "\n")
+    assert trust_marks.trust_enrolled(WT, ROOT) is True
+    assert trust_marks.root_trusted(ROOT, "claude")
+    assert not trust_marks.root_trusted(WT, "claude")
