@@ -10,7 +10,9 @@ after a confirmed press per project.
   root; `PACK_DESTINATIONS` is the allowlist, re-checked (enrolled,
   contained, not-self) at the instant of the write. The daemon's card
   worktrees under `<root>/.worktrees/` are Dark Army's own folders, and the
-  pack copies there are `docs/card-worktrees.md`'s.
+  pack copies there are `docs/card-worktrees.md`'s. The one exception,
+  `pack_install.write_flags_file`, writes `.dark-army/flags.json` outside
+  `PACK_DESTINATIONS` (`docs/feature-flags.md`).
 - Markers splice `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` /
   `docs/context.md` / `.claude/review.md`; `.claude/settings.json` is a key
   merge of owned `permissions.allow` rows.

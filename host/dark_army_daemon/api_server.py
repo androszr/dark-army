@@ -335,6 +335,7 @@ _OMITTABLE_SECTIONS = (
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
+    "flags",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -1078,6 +1079,11 @@ class ApiServer:
             # `available` is stated; loopback-only, like `fleet_activity`.
             "spend": self._daemon.spend_snapshot()
             if hasattr(self._daemon, "spend_snapshot") else {},
+            # Feature flags (`feature_flags.section`): every switch with its
+            # rules and, per enrolled project, whether it is on and why.
+            # `available` is stated; no secret and no moving clock ride here.
+            "flags": self._daemon.flags_snapshot()
+            if hasattr(self._daemon, "flags_snapshot") else {},
             # The host Mac's power source for the phone's Fleet tab.
             # `available` is stated; no clock and no secret ride here.
             "power": self._daemon.power_snapshot()
@@ -1750,6 +1756,14 @@ class ApiServer:
                 status, ctype, body = await self._inbox_ack(*ack)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Feature-flag writes are awaited for the same reason: a refusal
+            # (a stale revision, an unknown project) is news the presser must
+            # hear. Panel only: neither verb is on a phone tuple.
+            flag_write = self._flag_write_request(request)
+            if flag_write is not None:
+                status, ctype, body = await self._flag_write(flag_write)
+                await self._respond(writer, status, ctype, body)
+                return
             # And the access alert's own acknowledgement, on the same
             # argument: a refusal is news the presser must hear.
             alert_ack = self._access_alert_ack_request(request)
@@ -2029,6 +2043,12 @@ class ApiServer:
             # door or action list names it.
             return 200, "application/json", json.dumps(
                 self._vitals_history()).encode()
+        if request.path == "/api/flags" and request.method == "GET":
+            # Feature flags for a managed project's own code. An ungated
+            # loopback read like `/api/state`, which carries the same answers;
+            # reached only past `_loopback_host`, on no sealed door and no
+            # action list.
+            return self._flags_read(request)
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Mission Control's
@@ -2283,6 +2303,68 @@ class ApiServer:
         ok, detail = await self._daemon.ack_inbox(key, kind, fingerprint)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
+
+    def _flag_write_request(self, request: _Request):
+        """The payload of an authorised `flag_save` / `flag_delete`, else None.
+        `_inbox_ack_request`'s shape: path, POST, desk token and Origin."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") not in ("flag_save", "flag_delete"):
+            return None
+        return payload
+
+    async def _flag_write(self, payload):
+        """200 on a write, 400 for a malformed one, 409 for a refusal with the
+        daemon's words and `current`, the flag as stored."""
+        def bad():
+            return 400, "application/json", json.dumps(
+                {"error": "unknown action",
+                 "action": payload.get("action")}).encode()
+        if not hasattr(self._daemon, "save_flag"):
+            return 404, "application/json", b'{"error":"not found"}'
+        if not isinstance(payload.get("key"), str):
+            return bad()
+        if payload.get("action") == "flag_delete":
+            try:
+                expected = int(str(payload.get("expected_revision")))
+            except (TypeError, ValueError):
+                return bad()
+            result = await self._daemon.delete_flag(payload["key"], expected)
+        else:
+            result = await self._daemon.save_flag(payload)
+        body = json.dumps({"ok": bool(result.get("ok")),
+                           "detail": result.get("detail", ""),
+                           "current": result.get("current")}).encode()
+        return (200 if result.get("ok") else 409), "application/json", body
+
+    def _flags_read(self, request: _Request):
+        """`GET /api/flags`: the held composition, every project's answers;
+        `?root=` is one project's file body. Serves what was composed last:
+        no git and no file read on the request path."""
+        if not hasattr(self._daemon, "flag_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        params = parse_qs(request.query or "", keep_blank_values=True)
+        roots = params.get("root")
+        if roots is None:
+            return 200, "application/json", json.dumps(
+                self._daemon.flag_report(None)).encode()
+        if len(roots) != 1 or not roots[0] or len(roots[0]) > 1024:
+            return 400, "application/json", json.dumps(
+                {"error": "root must name one project"}).encode()
+        found = self._daemon.flag_report(roots[0])
+        if found is None:
+            try:
+                found = self._daemon.flag_report(
+                    enrollment.normalise(roots[0]))
+            except (OSError, ValueError):
+                found = None
+        if found is None:
+            return 400, "application/json", json.dumps(
+                {"error": "that folder is not an enrolled project"}).encode()
+        return 200, "application/json", json.dumps(found).encode()
 
     def _access_alert_ack_request(self, request: _Request):
         """The alert id for an authorised `access_alert_ack`, else None.

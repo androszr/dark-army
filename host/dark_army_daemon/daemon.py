@@ -114,6 +114,7 @@ from .session_store import save_sessions, load_sessions, load_pending_questions
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
 from .daemon_recovery import RecoveryMixin
+from .daemon_flags import FlagsMixin
 from .daemon_steering import SteeringMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
@@ -1800,7 +1801,7 @@ class _HookStep(NamedTuple):
 
 class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 RecoveryMixin,
-                SteeringMixin):
+                SteeringMixin, FlagsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -1810,6 +1811,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         session_timeout: Optional[int] = None,
     ):
         self._socket = SocketServer(on_message=self._handle_message)
+        # Feature flags (`docs/feature-flags.md`): the store, read once so the
+        # first frame already carries the section.
+        self._flags_load()
         self._active_notifications: dict[str, dict] = {}
         # Channels, keyed by the loopback port each one listens on — the only
         # thing about a channel that is guaranteed unique, since two sessions in
@@ -14960,6 +14964,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             armed[0].cancel()
             self._hysteresis_timer = None
         await self._cancel_and_wait(getattr(self, "_leader_watch_task", None))
+        await self._cancel_and_wait(getattr(self, "_flags_task", None))
         # The phone legs in flight, before any store closes: a card buzz
         # sleeping through its grace would otherwise wake to append to a
         # closed ledger or read `_active_notifications` mid-teardown. A
@@ -15204,6 +15209,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             on_down=self._on_grok_leader_down,
         )
         self._leader_watch_task = asyncio.create_task(self._grok_leader_watcher())
+        # Feature flags' git facts and project files: their own single-flight
+        # executor job, never the agents-snapshot hop.
+        self._flags_task = asyncio.create_task(self._flags_tick())
 
         # the panel. A port already in use means another daemon owns it;
         # that is not worth refusing to run over, since everything else still works.

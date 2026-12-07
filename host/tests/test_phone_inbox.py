@@ -548,7 +548,8 @@ def _build_binaries(folder: Path) -> tuple[Path, Path]:
         into=folder)
     phone_bin = swift_build.build(
         [PHONE_MODELS, PHONE / "DeployGroup.swift", PHONE_AREA_WIRE, PHONE_COLLAB,
-         PHONE_RUN_FIGURES, PHONE_WORK_REPORT, PHONE_INBOX, PHONE_REVIEW_RULES],
+         PHONE_RUN_FIGURES, PHONE_WORK_REPORT, PHONE_INBOX, PHONE_REVIEW_RULES,
+         PHONE / "FlagRules.swift"],
         name="phone-inbox", harness=PHONE_HARNESS,
         harness_name="phone_main.swift", timeout=COMPILE_TIMEOUT_S,
         missing="fail", on_timeout="skip", into=folder)

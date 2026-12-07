@@ -44,6 +44,7 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
         "test_a_card_bound_to_a_stopped_session_takes_its_entry_the_phones_one_entry_rule",
         "ios/BobPhoneTests/PhoneInboxTests.swift",
     ),
+    "FlagRules": (_T + "test_feature_flag_rules.py",),
     # The other invariants a Swift-reading test guards.
     "CardActionWeight": (_T + "test_card_action_weight.py",
                          _T + "test_phone_parity_verbs.py"),
