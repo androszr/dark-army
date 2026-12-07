@@ -9,11 +9,12 @@ The panel merges it on an SSE frame (`?cards=delta`), the phone on a sealed
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 REPO = Path(__file__).resolve().parents[2]
 PANEL_FILE = REPO / "panel" / "Sources" / "BobPanel" / "BoardCardDelta.swift"
@@ -32,14 +33,12 @@ def test_the_two_copies_are_byte_identical_from_the_marker_down():
     assert _from_marker(PANEL_FILE) == _from_marker(PHONE_FILE)
 
 
+@pytest.mark.slow
 def test_the_phone_copy_runs():
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
-    return _run_phone_copy(swiftc)
+    return _run_phone_copy()
 
 
-def _run_phone_copy(swiftc, tmp=None):
+def _run_phone_copy(tmp=None):
     import tempfile
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
@@ -60,9 +59,9 @@ let out: [String: Any] = [
 print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
 ''')
         exe = tmp / "probe"
-        built = subprocess.run([swiftc, str(source), "-o", str(exe)],
-                               capture_output=True, text=True, timeout=180)
-        assert built.returncode == 0, built.stderr
+        swift_build.build([], name=exe.name, harness=source.read_text(encoding="utf-8"),
+                          harness_name=source.name, timeout=180, missing="skip",
+                          into=exe.parent)
         ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
         assert ran.returncode == 0, ran.stderr
     got = json.loads(ran.stdout)

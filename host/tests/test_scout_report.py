@@ -209,6 +209,7 @@ def _run(path) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, timeout=30)
 
 
+@pytest.mark.slow
 def test_main_prints_ok_and_exits_0(tmp_path):
     path = tmp_path / "report.md"
     path.write_text(_report(), encoding="utf-8")
@@ -217,6 +218,7 @@ def test_main_prints_ok_and_exits_0(tmp_path):
     assert done.stdout == "ok\n"
 
 
+@pytest.mark.slow
 def test_main_prints_each_problem_and_exits_1(tmp_path):
     path = tmp_path / "report.md"
     path.write_text(_report(drop=("Verdict",), headings=()), encoding="utf-8")
@@ -227,6 +229,7 @@ def test_main_prints_each_problem_and_exits_1(tmp_path):
     assert len(lines) == 1 + len(scout_report.HEADINGS)
 
 
+@pytest.mark.slow
 def test_main_on_a_missing_file_exits_1(tmp_path):
     done = _run(tmp_path / "nope.md")
     assert done.returncode == 1

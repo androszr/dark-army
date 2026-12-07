@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import swift_build
+
 ROOT = Path(__file__).resolve().parents[2]
 WIDGET_DIR = ROOT / "ios" / "BobPhoneWidget"
 TICK = WIDGET_DIR / "TickRing.swift"
@@ -96,6 +98,7 @@ def _kv(stdout: str) -> dict[str, str]:
     return out
 
 
+@pytest.mark.slow
 def test_the_ring_arithmetic_runs(tmp_path: Path):
     """Compile TickRing.swift against a generated main.swift and assert
     the printed answers. Edge cases that make the state *wrong* rather
@@ -106,17 +109,8 @@ def test_the_ring_arithmetic_runs(tmp_path: Path):
     must be 200 long."""
     _skip_without_swiftc()
     assert TICK.is_file(), "TickRing.swift missing"
-    main = tmp_path / "main.swift"
-    main.write_text(DRIVER)
-    probe = tmp_path / "probe"
-    try:
-        compiled = subprocess.run(
-            ["xcrun", "swiftc", "-o", str(probe), str(TICK), str(main)],
-            capture_output=True, timeout=120)
-    except subprocess.SubprocessError:
-        pytest.skip("the toolchain would not run")
-    assert compiled.returncode == 0, compiled.stderr.decode(
-        "utf-8", "replace")
+    probe = swift_build.build([TICK], name="probe", harness=DRIVER, timeout=120,
+                              missing="skip", on_timeout="skip", into=tmp_path)
     try:
         ran = subprocess.run(
             [str(probe)], capture_output=True, timeout=30, text=True)

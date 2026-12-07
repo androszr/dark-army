@@ -9,10 +9,11 @@ by source greps. No new action may reach either allow-list.
 from __future__ import annotations
 
 import pathlib
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -48,16 +49,11 @@ def _read(path: pathlib.Path) -> str:
     return path.read_text()
 
 
+@pytest.mark.slow
 def test_the_new_rules_run_alone(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository")
-    (tmp_path / "main.swift").write_text(HARNESS)
-    binary = tmp_path / "bin"
-    built = subprocess.run(
-        [swiftc, str(PHONE / "ScoutReports.swift"), str(tmp_path / "main.swift"),
-         "-o", str(binary)], capture_output=True, text=True, timeout=240)
-    assert built.returncode == 0, built.stderr
+    binary = swift_build.build([PHONE / "ScoutReports.swift"], name="bin",
+                               harness=HARNESS, timeout=240, missing="fail",
+                               into=tmp_path)
     out = subprocess.run([str(binary)], capture_output=True, text=True,
                          timeout=30).stdout.splitlines()
     assert out == [

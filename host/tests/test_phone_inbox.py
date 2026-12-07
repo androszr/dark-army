@@ -6,11 +6,12 @@ failure on this macOS repository, not a skip.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -157,13 +158,6 @@ def _dismissed_mix() -> dict:
             {"key": "c:c2", "kind": "ended_work", "fp": fingerprint("ended_work", "")},
         ],
     }
-
-
-def _require_swiftc() -> str:
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
-    return swiftc
 
 
 def _run(binary: Path, payload: dict) -> list[tuple[str, int, int]]:
@@ -519,26 +513,17 @@ def _phone_snapshot(payload: dict) -> dict:
 
 @pytest.fixture(scope="module")
 def binaries(tmp_path_factory):
-    swiftc = _require_swiftc()
     folder = tmp_path_factory.mktemp("phone-inbox")
-    desktop_main = folder / "desktop_main.swift"
-    desktop_main.write_text(DESKTOP_HARNESS)
-    desktop_bin = folder / "desktop-inbox"
-    built = subprocess.run(
-        [swiftc, str(PANEL_INBOX), str(PANEL_REVIEW_RULES), str(desktop_main),
-         "-o", str(desktop_bin)],
-        capture_output=True, text=True, timeout=60)
-    assert built.returncode == 0, built.stderr
-    phone_main = folder / "phone_main.swift"
-    phone_main.write_text(PHONE_HARNESS)
-    phone_bin = folder / "phone-inbox"
-    built = subprocess.run(
-        [swiftc, str(PHONE_MODELS), str(PHONE / "DeployGroup.swift"), str(PHONE_AREA_WIRE), str(PHONE_COLLAB),
-         str(PHONE_RUN_FIGURES), str(PHONE_WORK_REPORT), str(PHONE_INBOX),
-         str(PHONE_REVIEW_RULES), str(phone_main),
-         "-o", str(phone_bin)],
-        capture_output=True, text=True, timeout=90)
-    assert built.returncode == 0, built.stderr
+    desktop_bin = swift_build.build(
+        [PANEL_INBOX, PANEL_REVIEW_RULES], name="desktop-inbox",
+        harness=DESKTOP_HARNESS, harness_name="desktop_main.swift", timeout=60,
+        missing="fail", into=folder)
+    phone_bin = swift_build.build(
+        [PHONE_MODELS, PHONE / "DeployGroup.swift", PHONE_AREA_WIRE, PHONE_COLLAB,
+         PHONE_RUN_FIGURES, PHONE_WORK_REPORT, PHONE_INBOX, PHONE_REVIEW_RULES],
+        name="phone-inbox", harness=PHONE_HARNESS,
+        harness_name="phone_main.swift", timeout=90, missing="fail",
+        into=folder)
     return desktop_bin, phone_bin
 
 

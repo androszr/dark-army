@@ -108,6 +108,7 @@ def _queued_ids(store, project_label="bob"):
 # --- the walk ---------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_one_press_starts_one_card_and_lines_the_rest_up_in_board_order(
         daemon, project, monkeypatch):
@@ -134,6 +135,7 @@ async def test_one_press_starts_one_card_and_lines_the_rest_up_in_board_order(
         ["card 1", "card 2", "card 3", "card 4"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_bigger_dial_still_spawns_one_because_the_drain_starts_the_rest(
         daemon, project, monkeypatch):
@@ -231,6 +233,7 @@ async def test_a_card_already_queued_is_counted_and_not_restamped(
     assert "1 already waiting" in detail
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_the_walk_stops_at_the_stores_own_queue_ceiling(
         daemon, project, monkeypatch):

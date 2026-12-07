@@ -11,6 +11,7 @@ is a real one. `docs/card-worktrees.md`,
 
 import asyncio
 import os
+import shutil
 import subprocess
 import time
 
@@ -21,6 +22,7 @@ from dark_army_daemon import (daemon_board, dispatch, trust_marks, work_record,
 from dark_army_daemon import board
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
+from tests import slow_tier
 
 
 @pytest.fixture
@@ -42,16 +44,29 @@ def _git(root, *args) -> str:
     return done.stdout.decode()
 
 
-@pytest.fixture
-def repo(tmp_path):
-    root = tmp_path / "proj"
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory):
+    """The project every `repo` starts from, built once per module and
+    copied per test (`test_merge_card._template_repo` says why the two
+    `core.*` settings are there)."""
+    slow_tier.note("git_template")
+    root = tmp_path_factory.mktemp("dispatch-worktree-template") / "proj"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
     _git(root, "config", "user.email", "t@example.com")
     _git(root, "config", "user.name", "t")
+    _git(root, "config", "core.trustctime", "false")
+    _git(root, "config", "core.checkStat", "minimal")
     (root / "a.txt").write_text("one\n")
     _git(root, "add", "a.txt")
     _git(root, "commit", "-q", "-m", "first")
+    return root
+
+
+@pytest.fixture
+def repo(tmp_path, _template_repo):
+    root = tmp_path / "proj"
+    shutil.copytree(_template_repo, root, symlinks=True)
     return os.path.realpath(root)
 
 
@@ -161,6 +176,7 @@ async def test_isolation_off_starts_in_the_root_byte_for_byte(
     assert store.get(card["id"])["worktree_path"] == ""
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_root_that_is_not_a_git_checkout_makes_no_worktree(
         daemon, tmp_path, monkeypatch):
@@ -1540,6 +1556,7 @@ def _status_allows(root) -> bool:
     return worktrees.setup_status_allows(out)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_stale_submodule_left_behind_by_a_pull_is_refused(
         daemon, monkeypatch, tmp_path):
@@ -1672,6 +1689,7 @@ def _enrol(root):
         fh.write("k\n")
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_kelvin_spelled_script_pulled_into_an_enrolled_project_is_refused(
         daemon, monkeypatch, tmp_path):
@@ -1694,6 +1712,7 @@ async def test_a_kelvin_spelled_script_pulled_into_an_enrolled_project_is_refuse
     assert not ran.exists()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_kelvin_spelled_script_in_a_fresh_clone_then_enrolled_is_refused(
         daemon, monkeypatch, tmp_path):
@@ -1718,6 +1737,7 @@ async def test_a_kelvin_spelled_script_in_a_fresh_clone_then_enrolled_is_refused
     assert not ran.exists()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_an_ascii_variant_with_ignorecase_off_is_refused(
         daemon, monkeypatch, tmp_path):
@@ -1738,6 +1758,7 @@ async def test_an_ascii_variant_with_ignorecase_off_is_refused(
     assert not ran.exists()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_an_untracked_script_in_an_enrolled_project_still_runs(
         daemon, monkeypatch, tmp_path):
@@ -2483,6 +2504,7 @@ async def test_prune_waits_while_a_card_is_being_prepared_in_the_root(
     assert not d._worktree_prune_queue
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_project_with_no_commit_yet_is_told_so_on_the_card(
         daemon, tmp_path):
@@ -2498,6 +2520,7 @@ async def test_a_project_with_no_commit_yet_is_told_so_on_the_card(
     assert error == worktrees.NO_COMMIT_REFUSAL
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_git_that_cannot_answer_is_not_called_no_commit(
         daemon, tmp_path, monkeypatch):

@@ -453,6 +453,8 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `87a6fa8164e0` | The gate lives inside `_dispatch_card_locked` | `docs/context-board.md` (card dependencies, 24 Sep 2026) | 84 → 74 |
 | `4a16e136909b` | Three rules in the API layer (`Models.swift` — envelope and fleet | `docs/context-panel.md` (the flag count dropped, 3 Oct 2026: the *split transport contract* plan) | 127 → 126 |
 | `602f3af9a2c4` | The inbox routes; it does not answer | `docs/context-panel.md` (the phone's Needs you row answers a permission ask, 14 Nov 2026) | 209 → 233 |
+| `184597b10778` | Host dependencies (rumps, psutil, etc.) live in | `docs/context-development.md` (tightened for the role-load floor, 6 Dec 2026: the *tests speed fast tier* plan) | 16 → 14 |
+| `54785d73681c` | The phone does not clip prose | `docs/context-development.md` (same tightening, 6 Dec 2026) | 31 → 23 |
 
 | Old section | Paragraphs | Where they are now |
 |---|---:|---|

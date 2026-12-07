@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import swift_build
+
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 APP = PHONE / "BobPhoneApp.swift"
@@ -123,6 +125,7 @@ def test_old_names_are_read_through_the_stored_initialiser():
     assert "pendingUsage = true" in router
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(shutil.which("swiftc") is None, reason="needs swiftc")
 def test_old_tab_names_land_on_the_menu(tmp_path):
     """Compile the two enums as written and ask them."""
@@ -156,11 +159,8 @@ check(MenuSection(rawValue: "board") == nil, "section board")
 check(PhoneTab.allCases.count == 5, "five tabs")
 """,
     ])
-    path = tmp_path / "main.swift"
-    path.write_text(source)
-    built = subprocess.run(["swiftc", str(path), "-o", str(tmp_path / "menu")],
-                           capture_output=True, text=True, timeout=120)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name="menu", harness=source, timeout=120,
+                      missing="skip", into=tmp_path)
     ran = subprocess.run([str(tmp_path / "menu")], capture_output=True, text=True,
                          timeout=10)
     assert ran.returncode == 0, ran.stdout + ran.stderr

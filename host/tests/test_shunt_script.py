@@ -302,6 +302,7 @@ def test_a_session_under_home_never_arms_on_a_mirrored_skill(project):
     assert _run(payload, home) == ("", 0)
 
 
+@pytest.mark.slow
 def test_a_missing_path_and_non_json_stdin_print_nothing(project):
     root, home = project
     assert _run(_read(root, "nowhere.py"), home) == ("", 0)
@@ -309,6 +310,7 @@ def test_a_missing_path_and_non_json_stdin_print_nothing(project):
     assert _run_process(None, home, raw="") == ("", 0)
 
 
+@pytest.mark.slow
 def test_the_process_prints_what_decide_decides(project):
     """The installed bytes under a real interpreter agree with the in-process
     call on one deny and one allow, so the rest of the file can stay
@@ -321,6 +323,7 @@ def test_the_process_prints_what_decide_decides(project):
         "permissionDecision"] == "deny"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("how", ["broken pipe", "closed fd"])
 def test_a_deny_that_cannot_reach_stdout_is_a_silent_allow(project, how):
     """`_deny` used to sit outside `main()`'s try: a harness that had closed
@@ -574,6 +577,7 @@ def test_an_instruction_file_of_another_project_is_not_exempt(project, tmp_path)
     assert _deny(out)["permissionDecision"] == "deny"
 
 
+@pytest.mark.slow
 def test_the_installed_bytes_exempt_an_instruction_file_too(project):
     root, home = project
     skill = root / ".claude" / "skills" / "buildidea" / "SKILL.md"

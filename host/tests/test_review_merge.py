@@ -16,7 +16,7 @@ from dark_army_daemon import dispatch, merges, origin, terminal_title
 from dark_army_daemon.api_server import ApiServer
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     STEPS, _check_text, _done_card, _git, _rev, _settle,
-    _stub_spawn, daemon, repo)
+    _stub_spawn, _template_repo, daemon, repo)
 
 _SHIP = "VERDICT: SHIP\n\nFixed two findings; tests pass."
 

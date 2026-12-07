@@ -10,12 +10,12 @@ and executed, case by case; the phone job runs the same table
 """
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 import pytest
 
 from tests.test_detail_tabs import _block, _code
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -170,19 +170,13 @@ CASES = [
 
 @pytest.fixture(scope="module")
 def rules_binary(tmp_path_factory):
-    swift = shutil.which("swiftc")
-    if swift is None:
-        pytest.skip("Swift toolchain unavailable")
     folder = tmp_path_factory.mktemp("sheet-lead")
     (folder / "shim.swift").write_text(SHIM)
-    (folder / "main.swift").write_text(MAIN)
-    binary = folder / "rules"
-    subprocess.run([swift, str(PHONE / "PhoneSheet.swift"),
-                    str(PHONE / "ConversationModels.swift"), str(RULES),
-                    str(folder / "shim.swift"), str(folder / "main.swift"),
-                    "-o", str(binary)],
-                   check=True, capture_output=True, text=True)
-    return binary
+    return swift_build.build([PHONE / "PhoneSheet.swift",
+                              PHONE / "ConversationModels.swift", RULES,
+                              folder / "shim.swift"],
+                             name="rules", harness=MAIN, missing="skip",
+                             into=folder)
 
 
 @pytest.mark.parametrize("case", CASES)

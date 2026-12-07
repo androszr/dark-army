@@ -8,6 +8,13 @@ name: TestFlight
 #
 # The phone still talks to the Mac on the LAN. TestFlight is only how the
 # binary arrives; pairing is unchanged.
+#
+# Nothing uploads from a red commit. The `phone` job runs the phone tests
+# (`phone-tests.yml`, the same reusable workflow `tests.yml` calls) on this
+# commit first, and `upload` `needs:` it, so a failed or cancelled test run
+# skips the upload. Three builds shipped from red Tests runs on 5 Dec 2026
+# because the two workflows were independent; `needs:` cannot reach across
+# workflows, hence the job here rather than a trigger on *Tests*.
 
 on:
   push:
@@ -15,6 +22,7 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/testflight.yml'
+      - '.github/workflows/phone-tests.yml'
   workflow_dispatch:
 
 # Read-only by default: no job here writes to the repository, and a pinned
@@ -28,8 +36,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  phone:
+    name: Phone tests before upload
+    uses: ./.github/workflows/phone-tests.yml
+
   upload:
     name: Archive and upload to TestFlight
+    needs: phone
     # Only androszr/dark-army holds the App Store Connect key, and only in its
     # `testflight` environment, which admits the `main` branch alone. A copy
     # of this file anywhere else (a fork, the archived private repository)

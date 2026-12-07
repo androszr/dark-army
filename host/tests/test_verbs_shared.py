@@ -11,11 +11,12 @@ retired words. The `.help(` tooltips stay literal (`test_panel_tooltips.py`).
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -81,10 +82,8 @@ def test_the_list_is_foundation_only_and_built_into_the_phone():
         assert "import UIKit" not in code
 
 
+@pytest.mark.slow
 def test_the_table_prints_the_twelve_labels(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     harness = (
         "import Foundation\n" + _shared(PANEL_VERBS) + "\n"
         "for verb in Verbs.Verb.allCases {\n"
@@ -94,9 +93,9 @@ def test_the_table_prints_the_twelve_labels(tmp_path):
     path = tmp_path / "VerbsProbe.swift"
     executable = tmp_path / "VerbsProbe"
     path.write_text(harness)
-    built = subprocess.run([swiftc, str(path), "-o", str(executable)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
+                      harness_name=path.name, timeout=180, missing="skip",
+                      into=executable.parent)
     ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
     rows = [line.split("|") for line in ran.stdout.splitlines()]

@@ -231,6 +231,7 @@ async def test_open_spawns_once_in_the_checkout_with_the_mission_stamp(
     assert len(d._adhoc_launches) == 1, "the bind race is held like an ad-hoc launch"
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_second_open_while_alive_spawns_nothing(
         daemon, checkout, monkeypatch):
@@ -256,6 +257,7 @@ async def test_a_second_open_while_alive_spawns_nothing(
         await _close_all(d)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_dead_terminal_is_respawned_on_the_next_open(
         daemon, checkout, monkeypatch):
@@ -284,6 +286,7 @@ async def test_a_dead_terminal_is_respawned_on_the_next_open(
         await _close_all(d)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_terminal_spawned_on_an_older_brief_is_replaced_on_the_next_open(
         daemon, checkout, monkeypatch):
@@ -360,6 +363,7 @@ def test_a_side_folder_reads_as_the_main_checkout(daemon, checkout,
     assert daemon_board._find_own_checkout() == str(checkout)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_terminal_in_another_folder_is_replaced_not_kept_or_adopted(
         daemon, checkout, monkeypatch, tmp_path):
@@ -415,6 +419,7 @@ def test_load_record_defaults_the_brief_digest(tmp_path):
     assert len(mission.brief_digest("x")) == 16
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_live_terminal_wearing_the_name_is_adopted_not_doubled(
         daemon, checkout, monkeypatch):
@@ -567,6 +572,7 @@ async def test_a_card_start_during_the_bind_window_queues_and_the_entry_releases
 # --- end ---------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_end_mission_closes_the_recorded_terminal_and_persists(
         daemon, checkout, monkeypatch, tmp_path):
@@ -596,6 +602,7 @@ async def test_end_mission_closes_the_recorded_terminal_and_persists(
         await _close_all(d)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_the_next_open_after_end_clears_the_ended_mark(
         daemon, checkout, monkeypatch):
@@ -621,6 +628,7 @@ async def test_the_next_open_after_end_clears_the_ended_mark(
         await _close_all(d)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_an_unconfirmed_close_keeps_the_record_and_says_so(
         daemon, checkout, monkeypatch):
@@ -734,6 +742,7 @@ async def test_a_bound_session_must_carry_the_mission_stamp(daemon):
     assert d._adopt_named_mission_terminal() is None
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_end_closes_after_eviction_pruned_the_tombstone(daemon, checkout,
                                                               monkeypatch):
@@ -810,6 +819,7 @@ async def test_end_mission_says_not_running_with_no_terminal(daemon):
     assert not ok and detail == daemon_board.MISSION_NOT_RUNNING_REFUSAL
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_after_end_the_hosted_row_is_retired_as_terminal_closed(
         daemon, checkout, monkeypatch):

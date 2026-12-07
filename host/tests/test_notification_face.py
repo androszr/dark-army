@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import json
 import pathlib
-import shutil
 import subprocess
 import unicodedata
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FACE = ROOT / "ios" / "BobPhoneNotification" / "NotificationFace.swift"
@@ -46,18 +47,9 @@ for c in cases {
 
 @pytest.fixture(scope="module")
 def face_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("notification-face")
-    main = folder / "main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "notification-face"
-    built = subprocess.run(
-        [swiftc, str(FACE), str(main), "-o", str(binary)],
-        capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build([FACE], name="notification-face", harness=HARNESS,
+                             timeout=180, missing="fail", into=folder)
 
 
 def _rows(binary: pathlib.Path, directory: pathlib.Path, slugs: list[str]) -> list[str]:
@@ -115,20 +107,14 @@ print(NotificationFace.senderIdentifier(slug: "sawa", portrait: a))
 '''
 
 
+@pytest.mark.slow
 def test_new_art_under_a_kept_slug_is_a_new_sender(tmp_path):
     """iOS keeps the first picture it saw for a sender handle. A slug that
     survived the recast (captcha, sawa, …) with new art must therefore
     reach iOS as a different sender: the identity carries a fingerprint of
     the portrait's bytes, stable for the same art, new for new art."""
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
-    main = tmp_path / "main.swift"
-    main.write_text(SENDER_HARNESS)
-    binary = tmp_path / "sender"
-    built = subprocess.run([swiftc, str(FACE), str(main), "-o", str(binary)],
-                           capture_output=True, text=True, timeout=180)
-    assert built.returncode == 0, built.stderr
+    binary = swift_build.build([FACE], name="sender", harness=SENDER_HARNESS,
+                               timeout=180, missing="fail", into=tmp_path)
     same, again, changed, other = subprocess.run(
         [str(binary)], capture_output=True, text=True, timeout=30,
         check=True).stdout.split()
