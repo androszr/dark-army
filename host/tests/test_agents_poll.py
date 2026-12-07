@@ -1754,12 +1754,24 @@ def test_a_stub_with_no_roster_record_still_carries_its_folder():
     assert stub["cwd"] == "/x/proj/host"
 
 
-def test_the_roster_record_still_wins_over_the_stored_folder():
-    d = _daemon_with_records(AgentRecord("s1", cwd="/x/roster/repo"))
+def test_the_roster_record_still_wins_over_the_stored_folder(tmp_path):
+    roster = tmp_path / "roster" / "repo"
+    roster.mkdir(parents=True)
+    d = _daemon_with_records(AgentRecord("s1", cwd=str(roster)))
     d._session_states["s1"] = {
         "state": "idle", "last_event": 0, "cwd": "/x/proj/host",
     }
-    assert d._collect_agent_stubs()[0]["cwd"] == "/x/roster/repo"
+    assert d._collect_agent_stubs()[0]["cwd"] == str(roster)
+
+
+def test_a_roster_folder_gone_from_disk_yields_to_the_hook_folder():
+    """A checkout moved under a live session: the roster keeps the launch
+    folder, which no longer exists; the hooks name where it is now."""
+    d = _daemon_with_records(AgentRecord("s1", cwd="/x/gone/repo"))
+    d._session_states["s1"] = {
+        "state": "idle", "last_event": 0, "cwd": "/x/proj/host",
+    }
+    assert d._collect_agent_stubs()[0]["cwd"] == "/x/proj/host"
 
 
 def test_a_subdirectory_session_files_under_its_enrolled_project(monkeypatch):

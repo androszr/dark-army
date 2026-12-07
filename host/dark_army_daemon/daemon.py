@@ -623,6 +623,21 @@ LIVE_ACTIVITY_RETRY_SECONDS = 30.0
 LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS = 60.0
 
 
+def _row_cwd(roster_cwd: str, hook_cwd: str) -> str:
+    """A hook-tracked row's folder: the `claude agents` roster's first, as
+    before, unless that folder is gone from disk and the hook stream names
+    one. The roster reports the folder a session was *launched* in and never
+    updates it, so a checkout moved under a live session (Mission Control's
+    standing terminal, above all) kept naming the old, now unenrolled path,
+    and the final enrolment sweep dropped a row whose hooks — admitted at
+    the door, from the new path — said otherwise. One `stat`, only when both
+    are present and differ."""
+    if roster_cwd and hook_cwd and roster_cwd != hook_cwd \
+            and not os.path.isdir(roster_cwd):
+        return hook_cwd
+    return roster_cwd or hook_cwd or ""
+
+
 def _quiet_stamp(value) -> float:
     """A row's `quiet_since`: the source's own stamp as whole seconds, or
     0.0 (undated) where the source has none — never the current clock,
@@ -9296,7 +9311,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 "cli_name": rec.name if rec else "",
                 # Full path, unlike `project` (its basename): two repos can
                 # share a basename, and the detail view has room to disambiguate.
-                "cwd": (rec.cwd if rec is not None else "") or st.get("cwd") or "",
+                "cwd": _row_cwd(rec.cwd if rec is not None else "",
+                                st.get("cwd") or ""),
                 "provider": st.get("provider") or (
                     "grok" if sid in self._grok_records else "claude"
                 ),
