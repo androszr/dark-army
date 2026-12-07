@@ -121,7 +121,13 @@ assets/proposals/
 
 # Swift package build output for the native panel. 2,400+ files and ~160 MB of
 # object code and module caches; the binary is produced by host/build.sh.
+# On a machine that keeps it away from Spotlight (7 Dec 2026) the real folder
+# is `.build.noindex` — Spotlight skips a folder whose name ends `.noindex` —
+# and `.build` is a link to it, which `panel/.build/` (directories only) would
+# not match.
+panel/.build
 panel/.build/
+panel/.build.noindex/
 
 # iOS client (Xcode's usual ignore set)
 ios/DerivedData/

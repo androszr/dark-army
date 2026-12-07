@@ -9162,6 +9162,29 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             "can_resume": provider == "claude",
         }
 
+    #: How long a folder's enrolment answer is reused across agents passes
+    #: when the ledger has not changed: a symlink re-pointed under a live
+    #: session is seen within this.
+    ENROLLED_MEMO_SECONDS = 30.0
+
+    def _enrolled_memo_for_pass(self) -> dict:
+        """The folder → enrolled-root memo for this agents pass: the held one
+        while the enrolment ledger's stamp, the lookup function and the age
+        all still agree, a fresh empty one otherwise."""
+        now = time.monotonic()
+        try:
+            stamp = enrollment._revision(enrollment.paths.ENROLLMENT_PATH)
+        except Exception:
+            stamp = None
+        key = (enrollment.root_enrolled, stamp)
+        held = getattr(self, "_enrolled_memo", None)
+        if (held is not None and stamp is not None and held[0] == key
+                and now - held[1] < self.ENROLLED_MEMO_SECONDS):
+            return held[2]
+        memo: dict[str, str] = {}
+        self._enrolled_memo = (key, now, memo)
+        return memo
+
     def _collect_agent_stubs(self) -> list[dict]:
         """Snapshot the live session fields into plain dicts. Cheap and must run
         on the event-loop thread so it never races with _session_states mutation;
@@ -9185,14 +9208,15 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._samples.keep_only(categories.keys())
         stubs: list[dict] = []
         seen: set[str] = set()
-        enrolled_memo: dict[str, str] = {}
+        enrolled_memo = self._enrolled_memo_for_pass()
 
         def enrolled(cwd: str) -> str:
-            # One answer per folder per snapshot: many rows share a folder and
-            # each answer is a realpath walk on the loop (measured by the CPU
-            # ledger). Never kept across snapshots, so enrolment is as fresh
-            # as before; the module attribute is read per call, so a test's
-            # patch of `enrollment.root_enrolled` still applies.
+            # One answer per folder, kept across passes while the enrolment
+            # ledger is unchanged and for at most `ENROLLED_MEMO_SECONDS`:
+            # many rows share a folder and each answer is a realpath walk on
+            # the loop (measured by the CPU ledger). The memo is keyed on the
+            # function too, so a test's patch of `enrollment.root_enrolled`
+            # starts a fresh one.
             hit = enrolled_memo.get(cwd)
             if hit is None:
                 hit = enrolled_memo[cwd] = enrollment.root_enrolled(cwd)
