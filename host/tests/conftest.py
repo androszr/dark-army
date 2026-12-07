@@ -308,31 +308,45 @@ def pytest_configure(config):
         pass
 
 
-#: Module path -> whether its text names a `.swift` file; one read per path
-#: per process (`-n auto` runs this once in each worker).
+#: `(path, class, test name)` -> whether the test reads the apps' Swift; one
+#: answer per test per process (`-n 8` runs this once in each worker).
 _SWIFT_READERS: dict = {}
+_SWIFT_ANALYSER = None
 
 
 def pytest_collection_modifyitems(config, items):
-    """Mark every test whose module reads the apps' Swift as `swift_pin`.
+    """Mark each test that reads the apps' Swift as `swift_pin`.
 
-    A module that names a `.swift` file anywhere in its text reads the Mac
-    panel's or the phone's source, so `-m swift_pin` runs exactly the checks
-    a Swift change can turn red — run them before pushing one
-    (`docs/context-development.md`, *Tests*). The deliberate counts those
-    checks hold are `tests/ui_counts.py`, never imported here.
+    The mark is per test, from `tests/swift_pin_static.py`'s static rule: a
+    test reads Swift when its body, decorators or fixtures reach a string or
+    path naming a `.swift` / `.pbxproj` file or an app folder, or a helper
+    that reads one (`tests.swift_source`, `tests.xcode_project`,
+    `tests.swift_build`, `tests.ui_counts`). A `.swift` named only in a
+    comment, or in a module whose other tests read Swift, marks nothing. Where
+    the rule cannot tell (a class with bases, a generated test, a fixture
+    fetched by name) the test is marked, never skipped. `-m swift_pin` then
+    runs exactly the checks a Swift change can turn red — run them before
+    pushing one (`docs/context-development.md`, *Tests*;
+    `tools/swift_pin_audit.py check-marker` proves no reader is left out).
+    The deliberate counts those checks hold are `tests/ui_counts.py`, never
+    imported here.
     """
+    global _SWIFT_ANALYSER
+    from pathlib import Path
+    from tests import swift_pin_static
+    if _SWIFT_ANALYSER is None:
+        _SWIFT_ANALYSER = swift_pin_static.Analyser(Path(__file__).parent)
     marker = pytest.mark.swift_pin
     for item in items:
         path = getattr(item, "path", None)
         if path is None:
             continue
-        reads = _SWIFT_READERS.get(path)
+        klass = getattr(item, "cls", None)
+        name = getattr(item, "originalname", None) or item.name
+        key = (path, klass.__name__ if klass else None, name)
+        reads = _SWIFT_READERS.get(key)
         if reads is None:
-            try:
-                reads = ".swift" in path.read_text(encoding="utf-8")
-            except OSError:
-                reads = False
-            _SWIFT_READERS[path] = reads
+            reads = _SWIFT_ANALYSER.reads(path, name, key[1]) is not False
+            _SWIFT_READERS[key] = reads
         if reads:
             item.add_marker(marker)
