@@ -153,3 +153,22 @@ def test_read_ps_survives_non_ascii_command_lines(monkeypatch):
     rows = cpu_watch.read_ps()
     assert [r[0] for r in rows] == [10, 11, 12]
     assert rows[1][2] == 60.0
+
+
+def test_spawn_caller_names_the_asking_function_past_the_git_helpers():
+    from dark_army_daemon import cpu_watch as cw
+
+    def _git_blocking():          # a forwarder: skipped
+        return cw.spawn_caller()
+
+    def outer():
+        return _git_blocking()
+
+    # This test module is not `dark_army_*`, so nothing on the stack names a
+    # Dark Army caller: the honest answer is "?".
+    assert outer() == "?"
+    ns = {"__name__": "dark_army_daemon.example", "cw": cw}
+    exec("def _git_blocking():\n    return cw.spawn_caller()\n"
+         "def reader():\n    return _git_blocking()\n"
+         "def wrap():\n    return reader()\n", ns)
+    assert ns["wrap"]() == "example:reader"
