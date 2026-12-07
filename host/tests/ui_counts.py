@@ -44,7 +44,9 @@ FOLDERS = {
 #: hover gives the estimate's words (`RunEstimate`). 35 the same day: the
 #: dashboard's live fleet wears the same ring. 36 the same day: Mission
 #: Control's extra terminal tab names its close verb on hover (`CommRail`,
-#: `MissionTabRules.closeVerb`).
+#: `MissionTabRules.closeVerb`). 37 since 7 Dec 2026: the brand bar's Flags
+#: button is a glyph alone, so its hover says "Feature flags"
+#: (`plans/2026-12-06-feature-flags.md`).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
@@ -58,7 +60,7 @@ HELP_SITES = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 3,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 5,
+    "SettingsSection.swift": 6,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
 }

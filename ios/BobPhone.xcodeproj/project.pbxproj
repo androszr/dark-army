@@ -28,6 +28,7 @@
 		B0B0C0A000000000000001F7 /* OutcomeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0B0C0A000000000000001F6 /* OutcomeViews.swift */; };
 		B0B0C0A000000000000001F5 /* OutcomeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0B0C0A000000000000001F4 /* OutcomeModels.swift */; };
 		A1B2010B0000000000000002 /* KnowledgeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2010B0000000000000001 /* KnowledgeModels.swift */; };
+		F1A6F1A600000000000000A2 /* FlagRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6F1A600000000000000A1 /* FlagRules.swift */; };
 		A1B2010B0000000000000004 /* KnowledgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2010B0000000000000003 /* KnowledgeView.swift */; };
 		A1B20C4D0000000000000006 /* ManualChecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B20C4D0000000000000005 /* ManualChecksView.swift */; };
 		A1B20C4D0000000000000004 /* ManualCheckModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B20C4D0000000000000003 /* ManualCheckModels.swift */; };
@@ -275,6 +276,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		B0B0C0A000000000000001F6 /* OutcomeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutcomeViews.swift; sourceTree = "<group>"; };
 		B0B0C0A000000000000001F4 /* OutcomeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutcomeModels.swift; sourceTree = "<group>"; };
 		A1B2010B0000000000000001 /* KnowledgeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowledgeModels.swift; sourceTree = "<group>"; };
+		F1A6F1A600000000000000A1 /* FlagRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlagRules.swift; sourceTree = "<group>"; };
 		A1B2010B0000000000000003 /* KnowledgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowledgeView.swift; sourceTree = "<group>"; };
 		A1B20C4D0000000000000005 /* ManualChecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualChecksView.swift; sourceTree = "<group>"; };
 		A1B20C4D0000000000000003 /* ManualCheckModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualCheckModels.swift; sourceTree = "<group>"; };
@@ -662,6 +664,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				B0B0C0A000000000000001F6 /* OutcomeViews.swift */,
 				B0B0C0A000000000000001F4 /* OutcomeModels.swift */,
 				A1B2010B0000000000000001 /* KnowledgeModels.swift */,
+				F1A6F1A600000000000000A1 /* FlagRules.swift */,
 				A1B2010B0000000000000003 /* KnowledgeView.swift */,
 				A1B20C4D0000000000000005 /* ManualChecksView.swift */,
 				A1B20C4D0000000000000003 /* ManualCheckModels.swift */,
@@ -1041,6 +1044,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				B0B0C0A000000000000001F7 /* OutcomeViews.swift in Sources */,
 				B0B0C0A000000000000001F5 /* OutcomeModels.swift in Sources */,
 				A1B2010B0000000000000002 /* KnowledgeModels.swift in Sources */,
+				F1A6F1A600000000000000A2 /* FlagRules.swift in Sources */,
 				A1B2010B0000000000000004 /* KnowledgeView.swift in Sources */,
 				A1B20C4D0000000000000006 /* ManualChecksView.swift in Sources */,
 				A1B20C4D0000000000000004 /* ManualCheckModels.swift in Sources */,

@@ -163,6 +163,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var settingsWindow: SettingsWindowController!
     /// The one reused knowledge window, following Settings → Projects.
     var knowledgeWindow: KnowledgeWindowController!
+    /// The one reused Flags window (feature flags), opened by the top bar's
+    /// Flags button through `.panelOpenFlags`.
+    var flagsWindow: FlagsWindowController!
     /// The one reused Checks window, following Settings → Projects → Checks
     /// and a card window's Open in Checks.
     var manualChecksWindow: ManualChecksWindowController!
@@ -283,6 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         knowledgeWindow = KnowledgeWindowController(client: client)
         knowledgeWindow.screenHint = { [weak self] in self?.panel?.screen }
         knowledgeWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        flagsWindow = FlagsWindowController(client: client)
+        flagsWindow.screenHint = { [weak self] in self?.panel?.screen }
+        flagsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
         settingsWindow.actions.onKnowledge = { [weak self] root in
             self?.knowledgeWindow.present(root: root)
         }
@@ -313,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installBoardObserver()
         installSettingsObserver()
         installAccessLogObserver()
+        installFlagsObserver()
         installJumpObserver()
         // A boundary in the log at every launch: the app log holds every panel
         // this machine has run, and "which process wrote that line" is the first
@@ -381,6 +388,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { return }
                 self.accessLogWindow?.present()
                 Trace.log("access log shown")
+            }
+        }
+    }
+
+    /// The top bar's Flags press, `installAccessLogObserver`'s copy.
+    private func installFlagsObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenFlags, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.flagsWindow?.present()
+                Trace.log("flags shown")
             }
         }
     }
@@ -510,6 +530,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         cardWindow?.applyScale(percent)
         knowledgeWindow?.applyScale(percent)
+        flagsWindow?.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
         accessLogWindow?.applyScale(percent)
     }
@@ -543,6 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
+        flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
         // Never the app-wide hide here: on a `.regular` app it takes every
@@ -598,6 +620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
+        flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
         client.visible = false
@@ -684,6 +707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             || (cardWindow?.isVisiblyOnScreen ?? false)
             || (settingsWindow?.isVisiblyOnScreen ?? false)
             || (knowledgeWindow?.isVisiblyOnScreen ?? false)
+            || (flagsWindow?.isVisiblyOnScreen ?? false)
             || (manualChecksWindow?.isVisiblyOnScreen ?? false)
             || (accessLogWindow?.isVisiblyOnScreen ?? false)
     }
