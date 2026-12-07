@@ -156,6 +156,13 @@ DEFAULTS = {
     # not two that can drift). Additive and downgrade-safe: an older build
     # never reads the key and `save_preferences`' read-modify-write keeps it.
     "board_parallel_by_root": {},
+    # The load ceiling (`dark_army_daemon/fleet_load.py`): while Dark Army's
+    # own processes — every session it knows a pid for, their children, and
+    # the app itself — use at least this percent of the processor or the
+    # memory, no further card starts while one is running. 0 is off. Clamped
+    # to 10..95 by the daemon's own setter (one bound). Additive and
+    # downgrade-safe: an older build never reads the key.
+    "board_load_ceiling": 50,
     # Card isolation, per project (`docs/card-worktrees.md`): `{canonical
     # project root: false}`. On by default for every git project — a Start
     # works on its own branch in its own `.worktrees/` folder — so only the

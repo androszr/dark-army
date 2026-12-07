@@ -73,6 +73,7 @@ from . import mission
 from . import origin
 from . import power_source
 from . import machine_vitals
+from . import fleet_load
 from . import spend_today
 from . import paths as paths_mod
 from . import relay
@@ -2374,6 +2375,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # this attribute, so the number on screen is by construction the
         # number the gate obeys, even where `preferences.json` says 50.
         self.board_parallel_limit: int = BOARD_PARALLEL_MIN
+        # The load ceiling (`fleet_load`): while Dark Army's own processes
+        # use at least this percent of the processor or the memory, no
+        # further card starts while one is running. 0 is off. Written by the
+        # AppKit thread through `set_board_load_ceiling`, which clamps.
+        self.board_load_ceiling: int = fleet_load.DEFAULT_CEILING
         # And which projects say otherwise. `{canonical root: clamped int}`,
         # the `board_parallel_by_root` preference, resolved for every gate,
         # drain and readout by `_parallel_limit_for` — the machine dial above
@@ -9631,6 +9637,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._vitals = dict(reading)
         self._vitals_at = now
         self._vitals_wall = wall
+        # Dark Army's own share on the same cadence, for the load ceiling.
+        refresh = getattr(self, "_fleet_load_refresh", None)
+        if refresh is not None:
+            refresh()
         # One sample per read into the hour the dashboard charts, with the
         # battery from the power memo this same hop just refreshed. Made on
         # first use through `__dict__`, so a bare test object has one too.

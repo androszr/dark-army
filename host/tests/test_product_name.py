@@ -624,6 +624,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "projects_folder",
     "board_parallel",
     "board_parallel_by_root",
+    "board_load_ceiling",
     "board_isolation_by_root",
     "alerts_quiet_by_root",
     "deploy_remote_by_root",

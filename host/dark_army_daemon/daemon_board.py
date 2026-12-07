@@ -51,6 +51,7 @@ from . import card_prepare
 from . import channel_server
 from . import dispatch
 from . import enrollment
+from . import fleet_load
 from . import goals
 from . import grok_roster
 from . import identity
@@ -1441,6 +1442,14 @@ class BoardVerbsMixin:
                 str(out.get("project") or ""), 0))
             out["queue_reason"] = _D._queue_reason(
                 running, bool(self.board_autostart_enabled))
+            # A project with a free place whose card still waits is held by
+            # the load ceiling (`_load_holds`, the same two terms): say so.
+            if (running < self._parallel_limit_for(out.get("root"))
+                    and sum((running_by_project or {}).values()) > 0
+                    and fleet_load.over_ceiling(
+                        self.fleet_load_snapshot(),
+                        int(getattr(self, "board_load_ceiling", 0) or 0))):
+                out["queue_reason"] = self._load_reason()
         # Two answers about the same card, published rather than re-derived.
         # `work_active` is the queue gate's own per-card answer (`holds`),
         # kept on the wire with its meaning unchanged for installed panels:
@@ -5510,6 +5519,10 @@ class BoardVerbsMixin:
                    if str(c.get("id") or "") != cid]
         if len(running) >= self._parallel_limit_for(card.get("root")):
             return True
+        # The load ceiling: Dark Army's agents already use too much of this
+        # Mac and something is running, so no further card starts yet.
+        if self._load_holds(all_cards, active, exclude_id=cid):
+            return True
         queued = [c for c in all_cards
                   if str(c.get("project") or "") == project
                   and str(c.get("queue_state") or "") == "queued"
@@ -5595,8 +5608,14 @@ class BoardVerbsMixin:
         project = str(card.get("project") or "")
         if active is None:
             active = self._claiming_session_ids()
-        running = len(board_queue.claims(
-            await self._board_call("cards") or [], project, active))
+        all_cards = await self._board_call("cards") or []
+        running = len(board_queue.claims(all_cards, project, active))
+        if (running < self._parallel_limit_for(card.get("root"))
+                and self._load_holds(all_cards, active,
+                                     exclude_id=str(card.get("id") or ""))):
+            logger.info("queued card %s: over the load ceiling (%s)",
+                        card["id"][:8], self.fleet_load_snapshot())
+            return False, self._load_reason()
         logger.info("queued card %s: %s of %d places in %s are taken",
                     card["id"][:8], running,
                     self._parallel_limit_for(card.get("root")),
@@ -8711,6 +8730,23 @@ class BoardVerbsMixin:
                 snapshot if snapshot is not None
                 else self._agents_snapshot_cache)
             held = self._dependency_held_ids(cards, running_ids, active)
+            # The load ceiling, machine-wide. Over it with something
+            # running, nothing starts this pass; under it with something
+            # running, at most one card starts, and none until a fresh
+            # reading can include the last one's load (`SETTLE_SECONDS`).
+            ceiling = int(getattr(self, "board_load_ceiling", 0) or 0)
+            known = any(v is not None for v in (
+                self.fleet_load_snapshot().get("cpu_pct"),
+                self.fleet_load_snapshot().get("ram_pct")))
+            one_only = False
+            if (ceiling and known
+                    and any(board_queue.holds(c, active) for c in cards)):
+                if self._load_holds(cards, active):
+                    return candidates
+                last = float(self.__dict__.get("_load_last_pick") or 0.0)
+                if time.time() - last < fleet_load.SETTLE_SECONDS:
+                    return candidates
+                one_only = True
             by_project: dict = {}
             for card in queued:
                 by_project.setdefault(str(card.get("project") or ""),
@@ -8731,6 +8767,9 @@ class BoardVerbsMixin:
                     self._parallel_limit_for(rows[0].get("root")))
                 if head is not None:
                     candidates.append(str(head["id"]))
+                    if one_only:
+                        self._load_last_pick = time.time()
+                        break
         except Exception:
             logger.debug("queue decision failed", exc_info=True)
             return []
@@ -17134,6 +17173,74 @@ class BoardVerbsMixin:
             if override is not None:
                 return max(_D.BOARD_PARALLEL_MIN, int(override))
         return max(_D.BOARD_PARALLEL_MIN, int(self.board_parallel_limit or 0))
+
+    # --- The load ceiling (fleet_load.py) ---
+
+    def set_board_load_ceiling(self, percent) -> None:
+        """The share of this Mac Dark Army's processes may use before no
+        further card starts. Clamps (`fleet_load.clamp_ceiling`); 0 is off.
+
+        A plain attribute write, like the parallel dial: the gate reads it
+        at the moment it decides, so lowering it holds the *next* card and
+        never stops one already running."""
+        self.board_load_ceiling = fleet_load.clamp_ceiling(percent)
+        logger.info("Board load ceiling set to %s",
+                    f"{self.board_load_ceiling}%" if self.board_load_ceiling
+                    else "off")
+
+    def _fleet_load_refresh(self) -> dict:
+        """Re-read Dark Army's own share of the Mac. Executor-only; called
+        from `_vitals_refresh` on its cadence. Never raises."""
+        meter = self.__dict__.get("_fleet_load_meter")
+        if meter is None:
+            meter = self.__dict__.setdefault("_fleet_load_meter",
+                                             fleet_load.FleetLoad())
+        try:
+            states = list((getattr(self, "_session_states", None)
+                           or {}).values())
+            roots = set()
+            for state in states:
+                try:
+                    pid = int((state or {}).get("pid") or 0)
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if pid > 0:
+                    roots.add(pid)
+            return meter.read(roots)
+        except Exception:
+            logger.debug("fleet load read failed", exc_info=True)
+            return meter.reading
+
+    def fleet_load_snapshot(self) -> dict:
+        """The last reading: `cpu_pct`, `ram_pct` (None before the first),
+        `processes`. A copy; safe on any thread."""
+        meter = self.__dict__.get("_fleet_load_meter")
+        return dict(meter.reading) if meter is not None else {
+            "cpu_pct": None, "ram_pct": None, "processes": 0}
+
+    def _load_holds(self, all_cards: list, active: Optional[set] = None,
+                    exclude_id: str = "") -> bool:
+        """Whether the load ceiling holds a card from starting right now.
+
+        Holds only while the last reading is at or above the ceiling **and**
+        at least one other card anywhere on the board is running, so the
+        first card always goes and a ceiling can never wedge an idle board.
+        """
+        ceiling = int(getattr(self, "board_load_ceiling", 0) or 0)
+        if not fleet_load.over_ceiling(self.fleet_load_snapshot(), ceiling):
+            return False
+        if active is None:
+            active = self._claiming_session_ids()
+        return any(board_queue.holds(c, active)
+                   for c in (all_cards or ())
+                   if str(c.get("id") or "") != exclude_id)
+
+    def _load_reason(self) -> str:
+        """The sentence a card held by the load ceiling wears."""
+        return fleet_load.load_reason(
+            self.fleet_load_snapshot(),
+            int(getattr(self, "board_load_ceiling", 0) or 0),
+            bool(self.board_autostart_enabled))
 
     # --- Card isolation, per project (docs/card-worktrees.md) ---
 
