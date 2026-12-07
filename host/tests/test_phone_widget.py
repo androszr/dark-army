@@ -196,7 +196,10 @@ def test_the_tile_publishes_each_providers_headline_window():
     5h figure climbed. Nothing may sort, either — the daemon's order is the
     order, exactly as `UsageView` relies on."""
     client = _read(CLIENT)
-    assert "for bar in usage where headline[bar.provider] == nil {" in client
+    # Main's Claude account only: another account's bars come last in the
+    # daemon's order, but a Main with no bars must not let them stand in.
+    assert ("for bar in usage where headline[bar.provider] == nil "
+            "&& ComposerUsageRule.isMainAccount(bar) {") in client
     # The old shape, gone whole: no percent comparison, no fresh/stale
     # tables, and no alphabetical re-sort behind the daemon's own order.
     assert "keepHighest" not in client

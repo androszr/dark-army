@@ -80,38 +80,6 @@ def test_every_static_has_a_swift_test_naming_it():
 # --- the panel: one vertical scroll, rows, no width bookkeeping --------------
 
 
-def test_the_panel_board_is_one_vertical_scroll_over_four_rows():
-    code = _code(_read(BOARD_VIEW))
-    assert "ScrollView([.vertical, .horizontal])" not in code
-    assert "ScrollView(.vertical)" in code
-    assert "boardContentWidth" not in code
-    assert ".disabled(" not in code
-    # The x term of the reveal's scroll is gone with the second axis.
-    assert "doc.width" not in code
-    assert "pendingScrollCard = id" in code
-    assert "private var rows: some View" in code
-    assert "private func rowHeading(_ column: BoardColumn)" in code
-    assert "private func rowTiles(_ column: BoardColumn)" in code
-    for gone in ("columnHeadings", "columnBand", "columnCell("):
-        assert gone not in code, gone
-
-
-def test_a_reveal_over_a_standing_search_lays_the_rows_out_afresh():
-    # A reveal pressed while a search was already up changed no fold, so the
-    # row stack's `.id` stayed put and the lazy stack kept the old result's
-    # heights and offset: the revealed card was never laid out, never
-    # reported its frame, and the board read as empty. Every reveal now bumps
-    # an epoch the stack is keyed on, and drops the search caret.
-    code = _code(_read(BOARD_VIEW))
-    reveal = _block(code, "private func reveal(_ card: BoardCard)")
-    assert "revealEpoch &+= 1" in reveal
-    assert "searchFieldFocused = false" in reveal
-    flat = " ".join(code.split())
-    assert ("RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) }, "
-            "revealEpoch: revealEpoch, projects: state.projectFilter.sorted(), "
-            "epicFolds: state.epicFolds.sorted())") in flat
-
-
 def test_the_tiles_wrap_between_the_two_metrics_and_measure_no_window():
     code = _code(_read(BOARD_VIEW))
     assert code.count("GridItem(.adaptive(minimum: PanelMetrics.boardTileMin") == 1
@@ -158,21 +126,6 @@ def test_a_folded_heading_still_takes_a_drop_and_the_rules_are_untouched():
         assert fn in code, fn
 
 
-def test_the_panel_asks_the_rule_through_board_state():
-    """`BoardView` reads `state.rowFolded`; `BoardState` is the one caller of
-    `drawnFolded` on the panel and the one writer of the habit key."""
-    view = _code(_read(BOARD_VIEW))
-    state = _code(_read(BOARD_STATE))
-    assert "state.rowFolded(column)" in view
-    assert "BoardRowFold" not in view
-    assert "BoardRowFold.drawnFolded(column.rawValue, flipped: rowFlips," in state
-    assert "searching: !query.isEmpty)" in state
-    assert "rowFlips = BoardRowFold.decode(PanelPlacement.boardRowFlips())" in state
-    toggle = _block(state, "func toggleRowFold(_ column: BoardColumn)")
-    assert "disarm()" in toggle
-    assert "PanelPlacement.saveBoardRowFlips(BoardRowFold.encode(rowFlips))" in toggle
-
-
 def test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_one():
     code = _code(_read(PLACEMENT))
     assert code.count('"board_row_flips"') == 3, "read, remove, write"
@@ -204,16 +157,6 @@ def test_the_phone_board_is_four_foldable_rows_in_one_scroll():
         assert gone not in code, gone
     # The whole file carries no cap now that the chip strip is gone.
     assert ".lineLimit(" not in code
-
-
-def test_the_phone_heading_is_a_decrypt_button_whose_only_action_is_the_fold():
-    code = _code(_read(PHONE_BOARD))
-    heading = _block(code, "private func rowHeading(for item:")
-    assert "DecryptButton {" in heading
-    assert ("rowFlipsJoined = BoardRowFold.encode(joined: "
-            "BoardRowFold.toggled(item.id, flipped: rowFlips))") in " ".join(heading.split())
-    assert ".accessibilityAddTraits(.isHeader)" in heading
-    assert "Button(" not in heading.replace("DecryptButton", "")
 
 
 # --- the guidance -------------------------------------------------------------

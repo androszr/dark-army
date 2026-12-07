@@ -51,6 +51,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_frozen_bundle.py",
     "test_git_fingerprint.py",
     "test_ios_profile_privacy_preflight.py",
+    "test_launch_accounts.py",
     "test_launch_helper.py",
     "test_manual_check_case_sensitive_image.py",
     "test_mission_tabs.py",

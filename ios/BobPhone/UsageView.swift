@@ -374,7 +374,10 @@ enum UsageWords {
     /// live figure and a reset time.
     static func pace(_ bars: [UsageBar], now: Double = Date().timeIntervalSince1970) -> String? {
         let live = bars.filter { $0.percent != nil && $0.resetsAt != nil && !$0.stale }
-        guard let bar = live.first(where: { $0.kind == "weekly_all" }) ?? headline(live),
+        // Main's week only: another Claude account's would read unlabelled.
+        guard let bar = live.first(where: {
+                  $0.kind == "weekly_all" && ComposerUsageRule.isMainAccount($0)
+              }) ?? headline(live),
               let percent = bar.percent, let at = bar.resetsAt, at > now else { return nil }
         let reset = resetName(at: at, now: now)
         if percent >= 100 { return "Limit reached. It frees up at \(reset)." }
@@ -489,6 +492,12 @@ enum UsageChipText {
     static func figure(percent: Double?, stale: Bool) -> String {
         guard let percent = percent, !stale else { return "–" }
         return "\(Int(percent))%"
+    }
+
+    /// " · Work" after a figure's name, naming the Claude account a bar
+    /// belongs to; empty for a bar that names none.
+    static func accountCaption(_ label: String) -> String {
+        label.isEmpty ? "" : " · \(label)"
     }
 
     /// Above this age a reading stops being allowed to pass as current. Half an

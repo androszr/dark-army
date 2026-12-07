@@ -27,6 +27,11 @@ extension DaemonClient {
         /// loopback door has two tokens*). Empty until the first push; every
         /// panel write sends it as `X-Bob-Token`.
         var deskToken: String = ""
+        /// The email each Claude account signed in with, keyed by account id
+        /// (`"main"` for Main), for the usage chips' hover. Pushed on this
+        /// pipe only — the API never carries an email — and empty with one
+        /// account or the switch off.
+        var accountEmails: [String: String] = [:]
         /// Every preference, pushed by the menu bar.
         ///
         /// The panel is the only surface now, so it is also the only place these
@@ -160,6 +165,21 @@ extension DaemonClient {
         /// `notifier.STATUSES`' words. `unknown` until the menu bar has read
         /// it; only an explicit `denied` draws the warning.
         var notificationStatus = "unknown"
+        /// The other Claude accounts (`docs/launch-accounts.md`). Off, on
+        /// Automatic and empty against an older menu bar, which draws the
+        /// switch off and no list — never an account that is not there.
+        var launchAccountsEnabled = false
+        var launchAccountChoice = "auto"
+        var launchAccounts: [LaunchAccount] = []
+        /// Main's own reading, for the list's first row.
+        var launchAccountMain = LaunchAccount.main
+        /// Ids whose Add / Remove / Repair is running (`"new"` for an add).
+        var accountBusy: Set<String> = []
+        /// The last refusal, in words; empty when there is none.
+        var accountError = ""
+        /// What a set-up that worked wants said (its own status line, the
+        /// channel not there yet) — a note, never drawn as a refusal.
+        var accountNote = ""
 
         init() {}
 
@@ -219,6 +239,79 @@ extension DaemonClient {
             if let v = raw["notification_status"] as? String {
                 notificationStatus = v
             }
+            if let v = raw["launch_accounts_enabled"] as? Bool { launchAccountsEnabled = v }
+            if let v = raw["launch_account_choice"] as? String, !v.isEmpty {
+                launchAccountChoice = v
+            }
+            if let rows = raw["launch_accounts"] as? [[String: Any]] {
+                launchAccounts = rows.compactMap(LaunchAccount.init(row:))
+            }
+            if let main = raw["launch_account_main"] as? [String: Any] {
+                launchAccountMain = LaunchAccount.main.withReading(main)
+            }
+            if let ids = raw["account_busy"] as? [String] { accountBusy = Set(ids) }
+            if let v = raw["account_error"] as? String { accountError = v }
+            if let v = raw["account_note"] as? String { accountNote = v }
+        }
+    }
+
+    /// One Claude account the settings window lists. Decoded tolerantly: a
+    /// row without an id is dropped, every other absent key reads empty.
+    struct LaunchAccount: Equatable {
+        var id = ""
+        var label = ""
+        var configDir = ""
+        /// `account_setup.STATUSES`' word, `""` before the first reading.
+        var status = ""
+        var statusWords = ""
+        var seen = false
+        var ready = false
+        var fiveHourPct: Double?
+        var sevenDayPct: Double?
+
+        static let main = LaunchAccount(
+            id: "main", label: "Main", configDir: "~/.claude",
+            status: "current", statusWords: "", seen: true, ready: true)
+
+        init(id: String, label: String, configDir: String, status: String,
+             statusWords: String, seen: Bool, ready: Bool,
+             fiveHourPct: Double? = nil, sevenDayPct: Double? = nil) {
+            self.id = id
+            self.label = label
+            self.configDir = configDir
+            self.status = status
+            self.statusWords = statusWords
+            self.seen = seen
+            self.ready = ready
+            self.fiveHourPct = fiveHourPct
+            self.sevenDayPct = sevenDayPct
+        }
+
+        init?(row: [String: Any]) {
+            guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+            self.id = id
+            label = row["label"] as? String ?? ""
+            if label.isEmpty { label = id }
+            configDir = row["config_dir"] as? String ?? ""
+            status = row["status"] as? String ?? ""
+            statusWords = row["status_words"] as? String ?? ""
+            seen = row["seen"] as? Bool ?? false
+            ready = row["ready"] as? Bool ?? false
+            fiveHourPct = Self.percent(row["five_hour_pct"])
+            sevenDayPct = Self.percent(row["seven_day_pct"])
+        }
+
+        func withReading(_ raw: [String: Any]) -> LaunchAccount {
+            var copy = self
+            copy.fiveHourPct = Self.percent(raw["five_hour_pct"])
+            copy.sevenDayPct = Self.percent(raw["seven_day_pct"])
+            return copy
+        }
+
+        static func percent(_ value: Any?) -> Double? {
+            if let v = value as? Double { return v }
+            if let v = value as? Int { return Double(v) }
+            return nil
         }
     }
 

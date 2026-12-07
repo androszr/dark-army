@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import MappingProxyType
 from typing import NamedTuple, Optional
 
 import rumps
@@ -399,6 +400,10 @@ GAP_GROUP = 12.0          # a count → the next category's face
 GAP_USAGE = 14.0         # the last count → the usage ring. The largest gap on
                          # the strip: the ring is not a session number, and
                          # says so by standing apart.
+GAP_ACCOUNT_RING = 4.0   # Main's ring → the second Claude account's ring. Two
+                         # rings of one family, so they sit close; laid by the
+                         # spacer character, since kerning after an
+                         # attachment is discarded.
 
 # The usage ring at the right-hand end (`strip_art.ring_image`): one concentric
 # arc per provider, Claude outside, Grok, then Codex. No digits — the
@@ -431,15 +436,19 @@ class StripRung(NamedTuple):
 
     suffix: bool          # the subagent footnote
     usage: bool           # the usage ring, all of its lanes at once
+    account_ring: bool    # the second Claude account's own ring
 
 
 STRIP_LADDER = (
     # Every column is monotonically non-increasing: no rung re-enables anything,
     # or the width search would oscillate rather than settle. The usage ring
     # goes whole: its lanes share one circle, so dropping a lane buys no width.
-    StripRung(True,  True),      # everything
-    StripRung(False, True),      # - subagent suffix
-    StripRung(False, False),     # - the usage ring (the floor)
+    # The second account's ring goes before Main's: Main is the account Dark
+    # Army launches on by default (`docs/menubar-strip-contract.md`).
+    StripRung(True,  True,  True),     # everything
+    StripRung(False, True,  True),     # - subagent suffix
+    StripRung(False, True,  False),    # - the second account's ring
+    StripRung(False, False, False),    # - the usage ring (the floor)
 )
 
 # What the emergency menu's Restart row says once it has been clicked. The
@@ -558,6 +567,21 @@ def _battery_level(value) -> int:
 
 
 class BobCompanionApp(rumps.App, DaemonObserver):
+    # Immutable fallbacks for the account state `__init__` sets: every
+    # writer replaces these whole, so a class-level default is never
+    # mutated, and an app built without `__init__` (the tests) reads empty.
+    _account_busy: frozenset = frozenset()
+    _account_error: str = ""
+    _account_note: str = ""
+    _account_statuses: dict = MappingProxyType({})
+    _account_readings: dict = MappingProxyType({})
+    # The second Claude account's ring and the emails each account signed in
+    # with (`_account_ring_facts`), replaced whole by `_apply_limits`. The
+    # emails stay on this Mac: the strip's tooltip and the panel's stdin.
+    _account_ring = None
+    _account_emails: dict = MappingProxyType({})
+    _account_spoken: tuple = ()
+
     def __init__(self):
         super().__init__("Dark Army", quit_button=None)
 
@@ -600,6 +624,17 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # Roots whose pack install is in flight. A set, not a bool: two
         # projects can be installing at once, and the panel greys per row.
         self._pack_installing = set()
+        # The other Claude accounts (`docs/launch-accounts.md`): ids whose
+        # Add / Remove / Repair is running on its `account-setup` worker (and
+        # `"new"` for an add with no id yet), the last refusal in words for
+        # the Settings row, and what the limits worker last read off each
+        # folder and the daemon — `{id: status}` and `{id: reading}`. All
+        # main-thread state, replaced whole.
+        self._account_busy: set = set()
+        self._account_error: str = ""
+        self._account_note: str = ""
+        self._account_statuses: dict = {}
+        self._account_readings: dict = {}
         # Asked once: `_push_panel_context` runs on every panel action.
         self._pack_root = pack_install.pack_root()
         # Per-root `host/build.sh` stats. Filled on the limits worker (and
@@ -804,6 +839,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "phone_push": bool(prefs.get("phone_push", True)),
             # The level the phone is buzzed at on a low battery; 0 is off.
             "battery_buzz_percent": _battery_level(prefs.get("battery_buzz_percent", 0)),
+            # The other Claude accounts (docs/launch-accounts.md), already
+            # cleaned by `load_preferences`: the switch, the list and
+            # "Sessions start on".
+            "launch_accounts_enabled": prefs.get("launch_accounts_enabled") is True,
+            "launch_accounts": list(prefs.get("launch_accounts") or []),
+            "launch_account_choice": str(prefs.get("launch_account_choice") or "auto"),
             # Empty dict means no shortcut recorded. A recorded triple is
             # {key_code, modifiers, label}; anything else is treated as none.
             "dictation_shortcut": (
@@ -964,6 +1005,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("agent_efforts", {}))
         self._daemon.set_agent_effort_overrides(
             self._settings.get("agent_efforts_by_root", {}))
+        # Which Claude account each launch runs on: the switch, the accounts
+        # and "Sessions start on", cleaned by `load_preferences` and again by
+        # the daemon's setters. Readiness arrives with the first limits tick.
+        self._daemon.set_launch_accounts_enabled(
+            self._settings.get("launch_accounts_enabled", False))
+        self._daemon.set_launch_accounts(
+            self._settings.get("launch_accounts", []))
+        self._daemon.set_launch_account_choice(
+            self._settings.get("launch_account_choice", "auto"))
         self._daemon.board_close_terminal_enabled = bool(
             self._settings.get("board_close_terminal", True))
         # The stored timeout is the one value the daemon reads, handed over
@@ -1228,6 +1278,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         changes, and a session quietly burning through its budget makes none. 30s
         is well under the resolution of a five-hour window."""
         snapshot = self._agents_snapshot
+        accounts = list(self._settings.get("launch_accounts") or [])
 
         def work():
             claude, grok, codex = {}, {}, {}
@@ -1243,7 +1294,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 if self._daemon is not None:
                     getter = getattr(self._daemon, "live_statusline_metrics", None)
                     if callable(getter):
-                        payloads = getter()
+                        # Main's alone: the strip's ring never mixes another
+                        # account's figures in (`docs/launch-accounts.md`).
+                        payloads = getter(account="main")
                 if not payloads:
                     # Claude rows only — a Grok row files its weekly percentage
                     # under `five_hour_pct` and would otherwise draw the
@@ -1251,9 +1304,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     # `_session_metrics` is fed by Claude Code's statusline hook
                     # and nothing else. See `limits.claude_payloads`.
                     payloads = limits.claude_payloads(
-                        entry
-                        for group in snapshot.values() if isinstance(group, list)
-                        for entry in group
+                        (entry
+                         for group in snapshot.values() if isinstance(group, list)
+                         for entry in group),
+                        account="",
                     )
                 metrics = limits.pick_live(payloads)
                 claude = limits.snapshot(metrics)
@@ -1275,7 +1329,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # never has to: `check_staleness` is a glob+stat file-tree walk,
             # and it used to run on the AppKit thread on this same 30s cadence.
             probes = self._compute_panel_probes()
-            callAfter(self._apply_limits, claude, grok, codex, probes)
+            # Each extra account's folder, read here off the main thread,
+            # and the daemon's per-account readings (in-memory dicts).
+            statuses, readings = self._read_account_facts(accounts)
+            # The second account's ring and every account's email, from the
+            # same readings, read here: `.claude.json` is a file per account.
+            ring_facts = self._account_ring_facts(readings)
+            callAfter(self._apply_limits, claude, grok, codex, probes,
+                      ring_facts)
+            if accounts:
+                callAfter(self._apply_account_facts, statuses, readings)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1331,12 +1394,21 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         }
 
     def _apply_limits(self, snapshot: dict, grok: dict | None = None,
-                      codex: dict | None = None, probes: dict | None = None):
+                      codex: dict | None = None, probes: dict | None = None,
+                      accounts: dict | None = None):
         """Adopt a freshly-read limits snapshot. Main thread. The strip picks it
         up on its next animation tick and the panel reads its chips from the
         API, so neither needs poking here — except Grok's window, which is ours
-        alone and rides down with the panel context."""
+        alone and rides down with the panel context, and the accounts' emails
+        (`accounts`, `_account_ring_facts`), which ride it too."""
         self._limits = snapshot or {}
+        if accounts is not None:
+            ring = accounts.get("ring")
+            self._account_ring = dict(ring) if isinstance(ring, dict) else None
+            self._account_spoken = tuple(accounts.get("spoken") or ())
+            self._account_emails = MappingProxyType(
+                {str(k): str(v) for k, v in (accounts.get("emails") or {}).items()
+                 if k and isinstance(v, str) and v})
         if grok is not None:
             self._grok_limits = grok or {}
         if codex is not None:
@@ -1481,7 +1553,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                    self._subagent_count, menu_format.usage_text(self._limits),
                    menu_format.grok_usage_text(getattr(self, "_grok_limits", {}) or {}),
                    menu_format.codex_usage_text(getattr(self, "_codex_limits", {}) or {}),
-                   tuple(faces.get("work", ())), tuple(faces.get("attn", ())))
+                   tuple(faces.get("work", ())), tuple(faces.get("attn", ())),
+                   # The second account's ring: a new reading, or a ring
+                   # appearing, must re-run the width search.
+                   self._account_ring_key())
             searching = key != self._strip_key
             if searching:
                 self._strip_key = key
@@ -1495,6 +1570,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                         self._attention_count, self._subagent_count, level, faces,
                     ),
                     show_usage=STRIP_LADDER[level].usage,
+                    show_account_ring=STRIP_LADDER[level].account_ring,
                     measure=False,
                 )
                 return
@@ -1507,7 +1583,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 )
                 width = self._render_strip(
                     groups,
-                    show_usage=STRIP_LADDER[level].usage)
+                    show_usage=STRIP_LADDER[level].usage,
+                    show_account_ring=STRIP_LADDER[level].account_ring)
                 if (width is None or width <= STRIP_BUDGET_PT
                         or level + 1 >= len(STRIP_LADDER)):
                     break
@@ -1634,8 +1711,19 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._frame_cache[name] = img
         return img
 
+    def _account_ring_key(self):
+        """What the second account's ring draws from — its name, its label
+        and its percent — or None with no ring. Part of `_strip_key` and of
+        `sig`, or a new reading would never draw (`_render_strip` skips an
+        unchanged `sig`) and a ring that appeared would never re-measure."""
+        ring = getattr(self, "_account_ring", None)
+        if not isinstance(ring, dict) or not ring.get("usage"):
+            return None
+        return (ring.get("label") or "", ring.get("usage") or "",
+                ring.get("percent"))
+
     def _render_strip(self, groups, show_usage: bool = True,
-                      measure: bool = True):
+                      measure: bool = True, show_account_ring: bool = True):
         """Compose the animated multi-face strip as the status button's attributed
         title: an image attachment (current animation frame) + count per category,
         then the usage ring. Returns the composed width in
@@ -1693,8 +1781,22 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             grok_percent = None
         codex_percent = (menu_format.codex_limit_percent(codex_limits)
                          if codex_usage else None)
+        # The second Claude account's ring, after Main's: drawn only while
+        # the rung keeps both the usage ring and it.
+        ring_key = self._account_ring_key()
+        account_usage, account_percent = "", None
+        if ring_key is not None and show_usage and show_account_ring:
+            account_usage = ring_key[1]
+            if account_usage != menu_format.USAGE_UNKNOWN:
+                account_percent = ring_key[2]
         sig = (tuple(groups), tuple(frame_names), dark, usage, percent,
-               grok_usage, grok_percent, codex_usage, codex_percent)
+               grok_usage, grok_percent, codex_usage, codex_percent,
+               account_usage, account_percent,
+               # The words name every account even on a rung that hides the
+               # ring, so what they are built from is part of the signature.
+               tuple(getattr(self, "_account_spoken", ()) or ()),
+               # Main's email is spoken too: a new sign-in must reach the words.
+               (getattr(self, "_account_emails", None) or {}).get("main", ""))
         if sig == self._strip_sig and (self._strip_width is not None or not measure):
             # Byte-identical to what the button already shows. Rebuilding the
             # attributed string would allocate a dozen ObjC objects and dirty the
@@ -1711,7 +1813,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             runs = self._strip_runs(
                 groups, frame_names, dark, usage, percent, grok_usage,
                 grok_percent, codex_usage, codex_percent,
-                count_font, attn_font, suffix_font)
+                count_font, attn_font, suffix_font,
+                account_usage=account_usage, account_percent=account_percent)
             strip = self._assemble_strip(runs, count_font)
             if len(title_cache) >= STRIP_TITLE_CACHE_MAX:
                 title_cache.clear()
@@ -1731,7 +1834,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     def _strip_runs(self, groups, frame_names, dark, usage, percent, grok_usage,
                     grok_percent, codex_usage, codex_percent,
-                    count_font, attn_font, suffix_font) -> list:
+                    count_font, attn_font, suffix_font,
+                    account_usage: str = "", account_percent=None) -> list:
         """The strip's runs (payload, attributes, trailing gap) for one `sig`.
         Moved out of `_render_strip` whole so a title already built for the same
         `sig` skips it; main thread only, called by `_render_strip` alone."""
@@ -1817,14 +1921,25 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                                       ("grok", grok_usage, grok_percent),
                                       ("codex", codex_usage, codex_percent))
             if label)
-        if online and rows:
-            img, baseline = self._usage_ring_image(rows, dark)
+        def ring(lanes, before: float):
+            img, baseline = self._usage_ring_image(lanes, dark)
             sz = img.size()
             att = NSTextAttachment.alloc().init()
             att.setImage_(img)
             att.setBounds_(NSMakeRect(0, -baseline, sz.width, sz.height))
-            gap(GAP_USAGE)
+            gap(before)
             push(att, {})
+
+        if online and rows:
+            ring(rows, GAP_USAGE)
+        # The second Claude account's ring: one lane, Claude's, right after
+        # Main's — and only beside Main's Claude lane. Without that lane it
+        # would sit where Main's Claude figure goes (Grok's or Codex's ring
+        # can still be drawn) and read as Main's. The gap goes through
+        # `gap()` like every other, so the assembly lays a real spacer after
+        # Main's ring (an attachment).
+        if online and usage and account_usage:
+            ring((("claude", account_percent),), GAP_ACCOUNT_RING)
 
         return runs
 
@@ -1890,8 +2005,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         every tick would dirty the button four times a second while work
         animates. `getattr` on the setters because a missing or stand-in button
         must not make a repaint a crash."""
+        accounts = None
+        spoken = tuple(getattr(self, "_account_spoken", ()) or ())
+        if spoken:
+            emails = getattr(self, "_account_emails", None) or {}
+            main_usage = next((label for brand, label in readings
+                               if brand == "claude"), "")
+            accounts = [("Main", emails.get("main", ""), main_usage), *spoken]
         words = menu_format.strip_words(
-            groups, [(brand, label) for brand, label in readings if label])
+            groups, [(brand, label) for brand, label in readings if label],
+            accounts)
         if words == getattr(self, "_strip_words", None):
             return
         set_tip = getattr(button, "setToolTip_", None)
@@ -3081,6 +3204,411 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     # the rest ignore it. Kept as one table so the set of things the panel can do
     # to the app is readable in one place — this is a pipe from another process,
     # and anything not named here is ignored rather than guessed at.
+    # --- Which Claude account new sessions use (docs/launch-accounts.md) ---
+    #
+    # Six `PANEL_ACTIONS`, stdin/stdout only — `preferences.json` is this
+    # process's file, and no door, payload or LAN verb can name a folder, a
+    # choice or a ceiling. The two settings validate in memory and save; Add,
+    # Remove and Repair write into a folder, so they run on an
+    # `account-setup` worker and hop back with `callAfter`. Sign in hops to
+    # the daemon loop with `run_coroutine_threadsafe` and never waits.
+
+    def _read_account_facts(self, accounts) -> tuple:
+        """`({id: status}, {id: reading})` — blocking, limits worker only."""
+        from . import account_setup
+        statuses = {}
+        for acc in accounts or []:
+            if isinstance(acc, dict) and acc.get("id"):
+                try:
+                    statuses[str(acc["id"])] = account_setup.status(
+                        acc.get("config_dir"))
+                except Exception:
+                    logger.debug("could not read an account folder",
+                                 exc_info=True)
+                    statuses[str(acc["id"])] = "unreadable"
+        readings = {}
+        if self._daemon is not None:
+            getter = getattr(self._daemon, "launch_account_readings", None)
+            if callable(getter):
+                try:
+                    readings = getter() or {}
+                except Exception:
+                    logger.debug("could not read account readings",
+                                 exc_info=True)
+        return statuses, readings
+
+    def _account_ring_facts(self, readings, now=None) -> dict:
+        """The second Claude account's ring, the words for every account
+        with a reading, and the email each account signed in with —
+        blocking, limits worker only (`docs/menubar-strip-contract.md`, *Two
+        Claude accounts, two rings*).
+
+        `{"ring": {id, label, email, usage, percent} | None, "spoken":
+        ((label, email, usage), …), "emails": {id: email}}`. The ring is the
+        **first** registered account with a five-hour reading; a third is
+        spoken only. Off, or with no account registered, everything is
+        empty and no `.claude.json` is opened. Emails are read off each
+        account's own `.claude.json` (`limits.account_email_for`, cached on
+        the file's mtime) and go nowhere but this process's tooltip and the
+        panel's stdin; never a log line."""
+        empty = {"ring": None, "spoken": (), "emails": {}}
+        daemon = self._daemon
+        enabled = getattr(daemon, "launch_accounts_enabled", None)
+        if enabled is None:
+            enabled = self._settings.get("launch_accounts_enabled")
+        accounts = getattr(daemon, "launch_accounts", None)
+        if accounts is None:
+            accounts = self._settings.get("launch_accounts")
+        accounts = [a for a in (accounts or []) if isinstance(a, dict)]
+        if not enabled or not accounts:
+            return empty
+        try:
+            from dark_army_daemon import limits
+            bars = limits.other_account_bars(
+                accounts, readings if isinstance(readings, dict) else {},
+                True, now)
+            emails = {}
+            main_email = limits.account_email_for(limits.CLAUDE_CONFIG_PATH)
+            if main_email:
+                emails[limits.MAIN_ACCOUNT_ID] = main_email
+            for account in accounts:
+                acc_id = str(account.get("id") or "")
+                folder = str(account.get("config_dir") or "")
+                if not acc_id or not folder:
+                    continue
+                email = limits.account_email_for(Path(folder) / ".claude.json")
+                if email:
+                    emails[acc_id] = email
+            ring = None
+            spoken = []
+            for account in accounts:
+                acc_id = str(account.get("id") or "")
+                own = [b for b in bars if b.get("account") == acc_id]
+                usage = menu_format.usage_text({"bars": own})
+                if not usage:
+                    continue
+                label = str(account.get("label") or "")
+                spoken.append((label, emails.get(acc_id, ""), usage))
+                if ring is None:
+                    ring = {"id": acc_id, "label": label,
+                            "email": emails.get(acc_id, ""), "usage": usage,
+                            "percent": menu_format.limit_percent({"bars": own})}
+            return {"ring": ring, "spoken": tuple(spoken), "emails": emails}
+        except Exception:
+            # No `exc_info`: a traceback's locals could carry an email.
+            logger.warning("could not read the other Claude accounts' rings")
+            return empty
+
+    @staticmethod
+    def _account_facts_key(statuses: dict, readings: dict) -> tuple:
+        """What a change of is worth a context push: each status, and each
+        reading's whole percents and whether it has reported."""
+        def pct(value):
+            return int(value) if isinstance(value, (int, float)) else None
+        return (tuple(sorted(statuses.items())),
+                tuple(sorted(
+                    (k, pct(v.get("five_hour_pct")), pct(v.get("seven_day_pct")),
+                     bool(v.get("seen_at")))
+                    for k, v in readings.items() if isinstance(v, dict))))
+
+    def _apply_account_facts(self, statuses: dict, readings: dict) -> None:
+        """Main thread: hand each account's folder status to the daemon (its
+        readiness) and push the panel only when something it draws moved."""
+        before = self._account_facts_key(self._account_statuses,
+                                         self._account_readings)
+        self._account_statuses = dict(statuses or {})
+        self._account_readings = dict(readings or {})
+        self._feed_launch_accounts()
+        if self._account_facts_key(self._account_statuses,
+                                   self._account_readings) != before:
+            self._push_panel_context(respawn=False)
+
+    def _feed_launch_accounts(self) -> None:
+        """The stored accounts, each with the status last read, to the daemon."""
+        if not self._daemon:
+            return
+        rows = [dict(acc, status=self._account_statuses.get(
+                    str(acc.get("id") or ""), ""))
+                for acc in self._settings.get("launch_accounts") or []
+                if isinstance(acc, dict)]
+        self._daemon.set_launch_accounts(rows)
+
+    def _account_refuse(self, words: str) -> None:
+        """One log line and the words on the next context push; no write."""
+        logger.info("account setting refused: %s", words)
+        self._account_error = str(words or "")
+        self._account_note = ""
+
+    def _set_launch_accounts_enabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        self._account_error = ""
+        self._account_note = ""
+        self._settings["launch_accounts_enabled"] = enabled
+        save_preferences(updates={"launch_accounts_enabled": enabled})
+        if self._daemon:
+            self._daemon.set_launch_accounts_enabled(enabled)
+        logger.info("More than one Claude account: %s",
+                    "on" if enabled else "off")
+
+    def _set_launch_account_choice(self, value) -> None:
+        """"Sessions start on": `auto`, `main` or a present account's id. Any
+        other value is refused with no write — never coerced to a choice
+        the person did not make."""
+        from dark_army_daemon import launch_accounts
+        choice = value if isinstance(value, str) else ""
+        accounts = self._settings.get("launch_accounts") or []
+        if launch_accounts.normalise_choice(choice, accounts) != choice:
+            self._account_refuse("that is not an account Dark Army knows")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        self._settings["launch_account_choice"] = choice
+        save_preferences(updates={"launch_account_choice": choice})
+        if self._daemon:
+            self._daemon.set_launch_account_choice(choice)
+        logger.info("Sessions start on: %s", choice)
+
+    def _start_account_worker(self, busy_id: str, work) -> None:
+        """Mark `busy_id`, run `work()` on an `account-setup` thread and hand
+        its result to `_account_setup_finished` on the main thread."""
+        self._account_busy = set(self._account_busy) | {busy_id}
+
+        def worker():
+            try:
+                result = work()
+            except Exception as exc:
+                logger.exception("account setup failed to run")
+                result = {"ok": False, "words": str(exc)}
+            result = dict(result or {})
+            result["busy_id"] = busy_id
+            callAfter(self._account_setup_finished, result)
+
+        threading.Thread(target=worker, name="account-setup",
+                         daemon=True).start()
+
+    def _add_launch_account(self, value) -> None:
+        """Add an account: `{label, folder?}`. Without `folder` a new one is
+        made at `~/.claude-<slug>`; with one, that folder (which must exist)
+        is used. Shape checked here; the folder work runs on the worker."""
+        from dark_army_daemon import launch_accounts
+        if not isinstance(value, dict):
+            self._account_refuse("an account needs a name")
+            return
+        label = value.get("label")
+        why = launch_accounts.label_refusal(label)
+        if why:
+            self._account_refuse(why)
+            return
+        label = label.strip()
+        folder = value.get("folder")
+        if folder is not None and (not isinstance(folder, str) or not folder):
+            self._account_refuse("choose a folder for the account")
+            return
+        accounts = list(self._settings.get("launch_accounts") or [])
+        if len(accounts) >= launch_accounts.MAX_ACCOUNTS:
+            self._account_refuse(f"Dark Army keeps at most "
+                                 f"{launch_accounts.MAX_ACCOUNTS} accounts")
+            return
+        if any(str(a.get("label") or "").lower() == label.lower()
+               for a in accounts):
+            self._account_refuse(f"there is already an account called {label}")
+            return
+        if "new" in self._account_busy:
+            return
+        self._account_error = ""
+        self._account_note = ""
+        import secrets
+        acc_id = secrets.token_hex(4)
+        home = Path.home()
+
+        def work():
+            from . import account_setup
+            path = folder
+            if path is None:
+                path = str(launch_accounts.new_folder_for(label, home))
+                ok, words = account_setup.create_folder(path)
+                if not ok:
+                    return {"op": "add", "ok": False, "words": words}
+            else:
+                why = account_setup.refusal(path)
+                if why:
+                    return {"op": "add", "ok": False, "words": why}
+                if not os.path.isdir(path):
+                    return {"op": "add", "ok": False,
+                            "words": "that is not a folder"}
+            entry = {"id": acc_id, "label": label, "config_dir": path,
+                     "managed": True}
+            cleaned = launch_accounts.normalise(accounts + [entry], home)
+            if not any(a["id"] == acc_id for a in cleaned):
+                return {"op": "add", "ok": False,
+                        "words": "that folder is already an account"}
+            entry = next(a for a in cleaned if a["id"] == acc_id)
+            ok, words = account_setup.set_up(entry["config_dir"])
+            return {"op": "add", "ok": ok, "words": words, "entry": entry,
+                    "status": account_setup.status(entry["config_dir"])}
+
+        self._start_account_worker("new", work)
+
+    def _remove_launch_account(self, value) -> None:
+        """Remove an account: take Dark Army's pieces back out of its folder
+        (after a copy), then forget it. The folder and its sign-in stay."""
+        acc_id = value if isinstance(value, str) else ""
+        entry = next((a for a in self._settings.get("launch_accounts") or []
+                      if a.get("id") == acc_id), None)
+        if entry is None:
+            self._account_refuse("Dark Army does not know that account")
+            return
+        if acc_id in self._account_busy:
+            return
+        self._account_error = ""
+        self._account_note = ""
+        folder = str(entry.get("config_dir") or "")
+
+        def work():
+            from . import account_setup
+            ok, words = account_setup.take_down(folder)
+            return {"op": "remove", "ok": True, "id": acc_id,
+                    "words": words if not ok else ""}
+
+        self._start_account_worker(acc_id, work)
+
+    def _repair_launch_account(self, value) -> None:
+        """Set an account's folder up again (`account_setup.set_up`)."""
+        acc_id = value if isinstance(value, str) else ""
+        entry = next((a for a in self._settings.get("launch_accounts") or []
+                      if a.get("id") == acc_id), None)
+        if entry is None:
+            self._account_refuse("Dark Army does not know that account")
+            return
+        if acc_id in self._account_busy:
+            return
+        self._account_error = ""
+        self._account_note = ""
+        folder = str(entry.get("config_dir") or "")
+
+        def work():
+            from . import account_setup
+            ok, words = account_setup.set_up(folder)
+            return {"op": "repair", "ok": ok, "id": acc_id, "words": words,
+                    "status": account_setup.status(folder)}
+
+        self._start_account_worker(acc_id, work)
+
+    def _account_setup_finished(self, result) -> None:
+        """Main thread, after an Add / Remove / Repair worker: save the list,
+        feed the daemon, clear busy and push. A successful add then opens
+        the sign-in terminal."""
+        result = dict(result or {})
+        self._account_busy = set(self._account_busy) - {
+            str(result.get("busy_id") or "")}
+        op = result.get("op")
+        words = str(result.get("words") or "")
+        login_id = ""
+        try:
+            accounts = [dict(a) for a in
+                        self._settings.get("launch_accounts") or []]
+            if op == "add" and result.get("ok") and isinstance(
+                    result.get("entry"), dict):
+                entry = result["entry"]
+                accounts.append(entry)
+                self._account_statuses = dict(
+                    self._account_statuses,
+                    **{entry["id"]: str(result.get("status") or "")})
+                login_id = entry["id"]
+                self._save_launch_accounts(accounts)
+            elif op == "remove" and result.get("id"):
+                gone = str(result["id"])
+                accounts = [a for a in accounts if a.get("id") != gone]
+                self._account_statuses = {
+                    k: v for k, v in self._account_statuses.items() if k != gone}
+                self._save_launch_accounts(accounts)
+                if self._settings.get("launch_account_choice") == gone:
+                    self._settings["launch_account_choice"] = "main"
+                    save_preferences(updates={"launch_account_choice": "main"})
+                    if self._daemon:
+                        self._daemon.set_launch_account_choice("main")
+            elif op == "repair" and result.get("id"):
+                self._account_statuses = dict(
+                    self._account_statuses,
+                    **{str(result["id"]): str(result.get("status") or "")})
+                self._feed_launch_accounts()
+            # A refusal is an error; a set-up that worked with a note (a
+            # status line of the person's own, a channel not registered yet)
+            # is a note — drawn plainly, never as "Not done".
+            if result.get("ok"):
+                self._account_error = ""
+                self._account_note = words
+            else:
+                self._account_error = words
+                self._account_note = ""
+        except Exception:
+            logger.exception("Could not finish the account setup")
+        self._push_panel_context()
+        if login_id:
+            self._open_account_login(login_id)
+
+    def _save_launch_accounts(self, accounts: list) -> None:
+        stored = [{"id": a.get("id"), "label": a.get("label"),
+                   "config_dir": a.get("config_dir"),
+                   "managed": bool(a.get("managed"))} for a in accounts]
+        self._settings["launch_accounts"] = stored
+        save_preferences(updates={"launch_accounts": stored})
+        self._feed_launch_accounts()
+
+    def _open_account_login(self, value) -> None:
+        """Sign in: the daemon opens a Terminal window in an enrolled
+        project (Dark Army's own checkout first); the account rides the argv
+        lead. Crosses to the loop and never waits — the AppKit thread is
+        never blocked on the daemon; the outcome is a log line."""
+        acc_id = value if isinstance(value, str) else ""
+        if not acc_id or not self._daemon or not self._loop:
+            return
+        future = asyncio.run_coroutine_threadsafe(
+            self._daemon.open_account_login(acc_id), self._loop)
+
+        def done(fut):
+            try:
+                ok, detail = fut.result()
+            except Exception:
+                logger.warning("sign-in terminal failed to open", exc_info=True)
+                return
+            if not ok:
+                logger.info("sign-in terminal not opened: %s", detail)
+                callAfter(self._account_login_refused, str(detail or ""))
+
+        future.add_done_callback(done)
+
+    def _account_login_refused(self, words: str) -> None:
+        """Main thread: a Sign in the daemon refused, said on the row."""
+        self._account_error = words
+        self._account_note = ""
+        self._push_panel_context()
+
+    def _launch_account_rows(self) -> list:
+        """The accounts for the panel's settings window: each stored entry
+        with its folder status (and the words for it), whether it is ready
+        and its last reading. Folder paths ride the panel's stdin alone."""
+        from . import account_setup
+        rows = []
+        for acc in self._settings.get("launch_accounts") or []:
+            if not isinstance(acc, dict):
+                continue
+            acc_id = str(acc.get("id") or "")
+            state = self._account_statuses.get(acc_id, "")
+            reading = self._account_readings.get(acc_id) or {}
+            rows.append({
+                "id": acc_id,
+                "label": str(acc.get("label") or ""),
+                "config_dir": str(acc.get("config_dir") or ""),
+                "status": state,
+                "status_words": account_setup.STATUS_WORDS.get(state, ""),
+                "seen": bool(reading.get("seen_at")),
+                "ready": bool(state == "current" and reading.get("seen_at")),
+                "five_hour_pct": reading.get("five_hour_pct"),
+                "seven_day_pct": reading.get("seven_day_pct"),
+            })
+        return rows
+
     PANEL_ACTIONS = {
         "rebuild":                    lambda app, _v: app._on_rebuild(None),
         "restart":                    lambda app, _v: app._on_restart(None),
@@ -3129,6 +3657,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # not a request: it never raises the authorization dialog.
         "refresh_notification_status": lambda app, _v: app._refresh_notification_status(),
         "open_log":                   lambda app, _v: app._on_open_log(None),
+        # Which Claude account new sessions use (docs/launch-accounts.md).
+        "set_launch_accounts_enabled": lambda app, v: app._set_launch_accounts_enabled(bool(v)),
+        "set_launch_account_choice":  lambda app, v: app._set_launch_account_choice(v),
+        "add_launch_account":         lambda app, v: app._add_launch_account(v),
+        "remove_launch_account":      lambda app, v: app._remove_launch_account(v),
+        "repair_launch_account":      lambda app, v: app._repair_launch_account(v),
+        "open_account_login":         lambda app, v: app._open_account_login(v),
     }
 
     def _on_panel_action(self, name: str, value=None) -> None:
@@ -3337,7 +3872,24 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 "launch": LAUNCH_REPORT.to_dict(),
                 "notification_status": getattr(
                     self, "_notification_status", notifier.STATUS_UNKNOWN),
+                # The other Claude accounts, for Settings ▸ Board ▸ Accounts:
+                # each with its folder (this pipe only — never a snapshot),
+                # status, readiness and reading; Main's reading; which
+                # presses are running; and the last refusal in words.
+                "launch_accounts": self._launch_account_rows(),
+                "launch_account_main": {
+                    k: (getattr(self, "_account_readings", {}).get("main")
+                        or {}).get(k)
+                    for k in ("five_hour_pct", "seven_day_pct")},
+                "account_busy": sorted(getattr(self, "_account_busy", ())),
+                "account_error": getattr(self, "_account_error", ""),
+                "account_note": getattr(self, "_account_note", ""),
             },
+            # The email each Claude account signed in with, Main as "main"
+            # (`_account_ring_facts`), for the Dashboard's hover. This pipe
+            # only — never a snapshot, a door or a log line; empty with one
+            # account or the switch off.
+            account_emails=dict(getattr(self, "_account_emails", None) or {}),
         )
 
     def _install_emergency_menu_if_needed(self) -> None:
@@ -4139,6 +4691,21 @@ def main():
 
     threading.Thread(
         target=_resync_packs, name="agent-pack-sync", daemon=True
+    ).start()
+
+    # And every managed second-account folder, the same way and for the same
+    # reason (`docs/launch-accounts.md`): kept prepared at launch, as the
+    # main folder's hooks are, never on the AppKit thread.
+    def _resync_accounts():
+        try:
+            from . import account_setup
+            account_setup.resync(
+                list(app._settings.get("launch_accounts") or []))
+        except Exception:
+            logger.exception("account folder resync failed")
+
+    threading.Thread(
+        target=_resync_accounts, name="account-resync", daemon=True
     ).start()
     # The status item does not exist until rumps has built it, which happens
     # inside run(), so the handler cannot be attached before then. A one-shot

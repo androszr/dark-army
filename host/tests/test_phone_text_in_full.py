@@ -1,11 +1,11 @@
 """The phone app does not clip prose.
 
-`ios/` has no test target that runs — the decision, recorded in
-`test_phone_theme_drift.py`'s own docstring, is that this repo pins Swift
-source with a **Python lint** under `host/tests/`, because `cd host &&
-.venv/bin/pytest` is the suite that actually runs on this machine. Nothing
-here builds the phone app, so this file is the whole automatic guard under the
-sweep that took the ellipses off.
+The phone's XCTest targets (`BobPhoneTests`, `BobPhoneWidgetTests`) run in
+CI's phone job when `ios/**` or the workflow changes
+(`docs/context-development.md`, *Tests*). This **Python lint** under
+`host/tests/` runs on every push and on this machine, and nothing here builds
+the phone app, so it is the automatic guard under the sweep that took the
+ellipses off. The counts it holds live in `tests/ui_counts.py`.
 
 The contract, stated once:
 
@@ -37,6 +37,10 @@ import re
 from pathlib import Path
 
 import pytest
+
+from tests.ui_counts import PHONE_FIXED_SIZE_FLOOR as FIXED_SIZE_FLOOR
+from tests.ui_counts import PHONE_LINE_LIMIT_CEILING as CEILING
+from tests.ui_counts import PHONE_NAVIGATION_TITLES as TITLES
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -83,19 +87,8 @@ ALLOWED = {
         "scrolls the field",
 }
 
-#: How many caps each file that carries one is allowed to carry. A file absent
-#: from this table must carry none.
-CEILING = {
-    "FleetView.swift": 1,
-    "ProcessTable.swift": 1,
-    "Theme.swift": 1,
-    "BrandBar.swift": 2,
-    "ComposerView.swift": 2,
-    "AnswerBox.swift": 1,
-    "CommView.swift": 1,
-    "AgentDetailView.swift": 1,
-    "TerminalsView.swift": 1,
-}
+#: How many caps each file that carries one is allowed to carry
+#: (`ui_counts.PHONE_LINE_LIMIT_CEILING`). A file absent from it must carry none.
 
 #: The one file allowed its own text size: a real terminal is a grid of
 #: cells at the terminal's own size, not prose. It still carries **no**
@@ -118,14 +111,8 @@ SWEPT = (
 #: when it does.
 AT_MOST = ("Theme.swift", "FleetView.swift", "BrandBar.swift")
 
-#: Every `.navigationTitle` argument on the phone, as written. Three of them
-#: were a model field until this sweep; a new screen adds its title here.
-TITLES = {'"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
-          '"knowledge"', '"access log"', '"usage"', '"project"',
-          '"scouting"', '"manual checks"', '"scout reports"', '"report"',
-          '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
-          '"terminals"', '"files"', '"quick decisions"',
-          '"needs you"'}
+#: Every `.navigationTitle` argument on the phone, as written, is
+#: `ui_counts.PHONE_NAVIGATION_TITLES`; a new screen adds its title there.
 
 #: Sheet subjects still appear in full in their content, with no bar title.
 SHEET_HEADERS = (
@@ -137,17 +124,9 @@ SHEET_HEADERS = (
 
 FIXED = ".fixedSize(horizontal: false, vertical: true)"
 
-#: The floor under each file the sweep touched: what was there before plus
-#: what step 4-6 added. A cap removed without its companion is the silent
-#: no-op this counts against.
-FIXED_SIZE_FLOOR = {
-    "ProcessTable.swift": 5,
-    "ProfileView.swift": 3,
-    "UsageView.swift": 2,
-    "ComposerView.swift": 2,
-    "RecentlyView.swift": 2,
-    "AgentDetailView.swift": 5,
-}
+#: The floor under each file the sweep touched (`ui_counts.PHONE_FIXED_SIZE_FLOOR`):
+#: what was there before plus what step 4-6 added. A cap removed without its
+#: companion is the silent no-op this counts against.
 
 
 def _read(path: Path) -> str:

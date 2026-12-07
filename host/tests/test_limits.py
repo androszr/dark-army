@@ -513,3 +513,156 @@ def test_this_module_still_draws_the_cached_scoped_bar(config_path, tmp_path):
     assert "claude_usage.merge_snapshot" not in source
     assert "claude_usage.get_snapshot" not in source
 
+
+
+def test_claude_payloads_keep_one_account_at_a_time():
+    """Rate limits are per account (docs/launch-accounts.md): a row on
+    another Claude subscription never furnishes Main's bars, nor Main's its."""
+    from dark_army_daemon import limits as L
+    rows = [{"provider": "claude", "metrics": {"five_hour_pct": 1}},
+            {"provider": "claude", "account": "Work",
+             "metrics": {"five_hour_pct": 2}},
+            {"provider": "grok", "metrics": {"five_hour_pct": 3}}]
+    assert [m["five_hour_pct"] for m in L.claude_payloads(rows)] == [1]
+    assert [m["five_hour_pct"] for m in L.claude_payloads(rows, account="Work")] == [2]
+
+
+# --- a second Claude account's bars and the email it signed in with ---------
+# docs/transport-contract.md, *Usage bars name their account, never its email*.
+
+_NOW = 1_800_000_000.0
+_WORK_READING = {"five_hour_pct": 61.0, "five_hour_resets_at": _NOW + 3600,
+                 "seven_day_pct": 7.0, "seven_day_resets_at": _NOW + 86400,
+                 "received_at": _NOW - 30, "source": "live", "seen_at": _NOW - 60}
+_ACCOUNTS = [
+    {"id": "ab12", "label": "Work", "config_dir": "/x/work", "managed": True},
+    {"id": "cd34", "label": "Side", "config_dir": "/x/side", "managed": True},
+]
+
+
+def test_account_bars_carry_the_account_and_its_name_in_the_title():
+    bars = limits.account_bars("ab12", "Work", _WORK_READING, _NOW)
+    assert [b["kind"] for b in bars] == ["session", "weekly_all"]
+    session, weekly = bars
+    assert session["title"] == "Current session · Work"
+    assert weekly["title"] == "Current week (all models) · Work"
+    for bar in bars:
+        assert bar["provider"] == "claude"
+        assert bar["account"] == "ab12" and bar["account_label"] == "Work"
+        assert bar["source"] == "statusline" and bar["stale"] is False
+        assert bar["as_of"] == _NOW - 30
+        assert "config_dir" not in bar
+    assert session["percent"] == 61.0 and session["group"] == "session"
+    assert weekly["resets_at"] == _NOW + 86400 and weekly["group"] == "weekly"
+
+
+def test_account_bars_mark_a_passed_reset_stale():
+    reading = dict(_WORK_READING, five_hour_resets_at=_NOW - 1, five_hour_pct=0.0)
+    session = limits.account_bars("ab12", "Work", reading, _NOW)[0]
+    assert session["stale"] is True
+
+
+def test_account_bars_need_a_percentage():
+    assert limits.account_bars("ab12", "Work", {"seen_at": _NOW}, _NOW) == []
+    assert limits.account_bars("ab12", "Work", None, _NOW) == []
+
+
+def test_other_account_bars_skip_main_and_accounts_with_no_reading():
+    readings = {"main": dict(_WORK_READING, five_hour_pct=99.0),
+                "ab12": _WORK_READING, "cd34": {"seen_at": None}}
+    accounts = [{"id": "main", "label": "Main"}, *_ACCOUNTS]
+    bars = limits.other_account_bars(accounts, readings, True, _NOW)
+    assert {b["account"] for b in bars} == {"ab12"}
+    assert len(bars) == 2
+
+
+def test_other_account_bars_keep_the_registry_order():
+    readings = {"ab12": _WORK_READING,
+                "cd34": dict(_WORK_READING, five_hour_pct=5.0)}
+    bars = limits.other_account_bars(list(reversed(_ACCOUNTS)), readings, True, _NOW)
+    assert [b["account"] for b in bars] == ["cd34", "cd34", "ab12", "ab12"]
+
+
+def test_other_account_bars_are_empty_when_the_switch_is_off():
+    readings = {"ab12": _WORK_READING}
+    assert limits.other_account_bars(_ACCOUNTS, readings, False, _NOW) == []
+
+
+def test_label_main_bars_marks_only_claude_bars_without_an_account():
+    bars = [{"kind": "session", "title": "Current session"},
+            {"kind": "codex_primary", "provider": "codex", "title": "Codex, 5h"},
+            {"kind": "session", "provider": "claude", "account": "ab12",
+             "title": "Current session · Work"}]
+    out = limits.label_main_bars(bars)
+    assert out[0]["account"] == "main" and out[0]["account_label"] == "Main"
+    assert out[0]["title"] == "Current session"
+    assert "account" not in out[1]
+    assert out[2]["account"] == "ab12"
+    assert "account" not in bars[0], "the input is not mutated"
+
+
+@pytest.mark.parametrize("email", ["a@b.co", "someone.else+tag@example.org"])
+def test_account_email_accepts_an_address(email):
+    assert limits.account_email({"oauthAccount": {"emailAddress": email}}) == email
+
+
+@pytest.mark.parametrize("config", [
+    {},
+    {"oauthAccount": None},
+    {"oauthAccount": {}},
+    {"oauthAccount": {"emailAddress": 42}},
+    {"oauthAccount": {"emailAddress": "a@b@c.co"}},
+    {"oauthAccount": {"emailAddress": "nobody.example.com"}},
+    {"oauthAccount": {"emailAddress": "a b@c.co"}},
+    {"oauthAccount": {"emailAddress": "a@c.co\n"}},
+    {"oauthAccount": {"emailAddress": "a\x07@c.co"}},
+    {"oauthAccount": {"emailAddress": "@c.co"}},
+    {"oauthAccount": {"emailAddress": "a" * 300 + "@c.co"}},
+    "not a dict",
+])
+def test_account_email_refuses_anything_else(config):
+    assert limits.account_email(config) == ""
+
+
+def test_account_email_for_reads_once_until_the_file_changes(tmp_path, monkeypatch):
+    import os
+    path = tmp_path / ".claude.json"
+    path.write_text(json.dumps({"oauthAccount": {"emailAddress": "w@example.com"}}))
+    reads = []
+    real = limits.read_config
+    monkeypatch.setattr(limits, "read_config",
+                        lambda p=None: reads.append(p) or real(p))
+    assert limits.account_email_for(path) == "w@example.com"
+    assert limits.account_email_for(path) == "w@example.com"
+    assert len(reads) == 1
+    path.write_text(json.dumps({"oauthAccount": {"emailAddress": "x@example.com"}}))
+    stamp = path.stat().st_mtime_ns + 1_000_000_000
+    os.utime(path, ns=(stamp, stamp))
+    assert limits.account_email_for(path) == "x@example.com"
+    assert len(reads) == 2
+
+
+def test_account_email_for_a_missing_file_is_empty(tmp_path):
+    assert limits.account_email_for(tmp_path / "nowhere" / ".claude.json") == ""
+
+
+def test_account_email_is_never_logged(tmp_path, caplog):
+    path = tmp_path / ".claude.json"
+    path.write_text(json.dumps({"oauthAccount": {"emailAddress": "w@example.com"}}))
+    with caplog.at_level("DEBUG"):
+        limits.account_email_for(path)
+    assert "w@example.com" not in caplog.text
+
+
+def test_account_email_for_retries_a_file_caught_mid_write(tmp_path):
+    """A half-written `.claude.json` parses to nothing; that answer is not
+    cached, so the next tick finds the email once the write has finished —
+    even if the finished file keeps the same mtime."""
+    import os
+    path = tmp_path / ".claude.json"
+    path.write_text('{"oauthAccount": {"emailAdd')
+    stamp = path.stat().st_mtime_ns
+    assert limits.account_email_for(path) == ""
+    path.write_text(json.dumps({"oauthAccount": {"emailAddress": "w@example.com"}}))
+    os.utime(path, ns=(stamp, stamp))
+    assert limits.account_email_for(path) == "w@example.com"

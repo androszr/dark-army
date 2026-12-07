@@ -661,6 +661,10 @@ struct Agent: Decodable, Identifiable, Equatable {
     var agentActivity = ""
     var kind = ""
     var provider = ""
+    /// The Claude account this session runs on, by label
+    /// (`docs/launch-accounts.md`); `""` for Main, on every other provider
+    /// and from an older daemon.
+    var account = ""
     var idleSeconds: Double = 0
     /// When the session first started — the one number on the row that does not
     /// move. It is what the list is *ordered* by, precisely because everything
@@ -826,6 +830,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case nickname, name, project, branch, subagents, pid, address
         case cwd
         case addressable, alive, stats, metrics, trend, signals, kind, provider
+        case account
         case channel
         case replyVia = "reply_via"
         case interactionNote = "interaction_note"
@@ -892,6 +897,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         agentActivity = c.value(.agentActivity, "")
         kind = c.value(.kind, "")
         provider = c.value(.provider, "")
+        account = c.value(.account, "")
         idleSeconds = c.value(.idleSeconds, 0)
         startedAt = c.maybe(.startedAt)
         subagents = c.value(.subagents, 0)

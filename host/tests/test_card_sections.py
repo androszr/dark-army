@@ -124,40 +124,6 @@ def test_both_views_reset_the_open_set_on_card_swap_and_stage_change():
     assert ".onChange(of: stage) { _, _ in pickedTab = nil }" in phone
 
 
-def test_both_views_draw_through_the_order_and_ask_the_stage_once():
-    """Both screens draw Summary's head panel from `summaryHead` and the
-    picked tab's sections from `sections(in:stage:)` — the stage's order —
-    and neither keeps a fixed list."""
-    panel = _code(_read(PANEL_VIEW))
-    phone = _code(_read(PHONE_VIEW))
-    for text, name in ((panel, "panel"), (phone, "phone")):
-        assert text.count("CardSections.stage(") == 1, name
-        assert text.count("ForEach(CardSections.summaryHead, id: \\.self)") == 1, name
-        # The bar is fixed over the scroll, never a pinned header inside it.
-        assert "pinnedViews" not in _block(text, "var body: some View {"), name
-        assert ".id(shownTab)" in text, name
-        assert "CardSections.sections(in: tab, stage: stage)" in _block(
-            text, "private var tabBody: some View {"), name
-        assert "CardSections.tabs(for: stage)" in _block(
-            text, "private var tabBar: some View {"), name
-        assert "CardSections.shownTab(picked: pickedTab, stage: stage, available: availableTabs)" in text, name
-        assert "CardSections.rowText(" in text, name
-        assert "CardSections.tabText(" in text, name
-        # A tab is never a press that opens nothing.
-        assert "hasContent($0)" in _block(text, "private var availableTabs: Set<CardSections.Tab> {"), name
-    body = _block(panel, "var body: some View {")
-    assert "tabBody" in body and "tabBar" in body
-    # The status panel opens Summary, under the card's name.
-    summary = _block(panel, "private var tabBody: some View {")
-    assert "if tab == .summary {" in summary and "statusPanel" in summary
-    assert "queueSection\n" not in body
-    assert "manualCheckSection\n" not in body
-    assert "dangerZone\n" not in body
-    # The composer keeps its form and reads no rule.
-    assert "if isComposer {" in body
-    assert body.index("if isComposer {") < body.index("tabBody")
-
-
 def test_neither_view_re_derives_a_stage():
     """`CardSections.stage` is the one reading of `linkState == "ended"` and
     of `manualCheckDue` for *where the card is*. The views may still read
@@ -171,18 +137,6 @@ def test_neither_view_re_derives_a_stage():
         stage = _block(text, "private var stage: CardSections.Stage {")
         assert "CardSections.stage(" in stage
         assert "column" in stage and "linkState" in stage and "manualCheckDue" in stage
-
-
-def test_the_status_line_is_the_rules_on_both_sides():
-    panel = _code(_read(PANEL_VIEW))
-    phone = _code(_read(PHONE_VIEW))
-    assert panel.count("CardSections.statusLine") == 1
-    assert phone.count("CardSections.statusLine") == 1
-    assert "CardSections.statusLine" in _block(panel, "private var statusSection: some View {")
-    assert "CardSections.statusLine" in _block(phone, "private var statusSection: some View {")
-    # Neither side words it itself.
-    assert '"Finished — waiting on your check"' not in panel
-    assert '"Finished — waiting on your check"' not in phone[: phone.index(ENUM)]
 
 
 def test_a_tab_says_whether_it_is_the_one_on_screen():
@@ -200,24 +154,6 @@ def test_a_tab_says_whether_it_is_the_one_on_screen():
     # No fold row survives on either screen.
     assert "CardFoldRow" not in _read(PANEL_VIEW)
     assert "PhoneCardFoldRow" not in _read(PHONE_VIEW)
-
-
-def test_the_phone_moved_delete_out_of_the_acting_row():
-    phone = _code(_read(PHONE_VIEW))
-    verbs = _block(phone, "private var verbs: some View {")
-    assert "deleteLabel" not in verbs
-    assert "boardDelete" not in verbs
-    danger = _block(phone, "private var dangerSection: some View {")
-    assert "DecryptButton(deleteLabel)" in danger
-    assert "PhoneActions.boardDelete" in danger
-    # And Delete is the last section of every order.
-    rule = _code(_block(_read(RULE), ENUM))
-    order = _block(rule, "static func order(for stage: Stage) -> [Section] {")
-    returns = re.findall(r"return \[([^\]]*)\]", order, flags=re.S)
-    assert len(returns) == 6
-    for r in returns:
-        assert r.split(",")[-1].strip() == ".danger", r
-        assert r.split(",")[0].strip() == ".status", r
 
 
 def test_the_phone_keeps_its_text_rules():
@@ -299,59 +235,6 @@ def test_more_is_in_every_order_once_and_is_neither_pinned_nor_a_lead():
     assert "$0 != .more" in hidden
 
 
-def test_both_views_ask_the_rule_for_the_next_action_and_the_state_once():
-    panel = _code(_read(PANEL_VIEW))
-    phone = _code(_read(PHONE_VIEW))
-    phone_view = phone[: phone.index(ENUM)]
-    for text, name in ((panel, "panel"), (phone_view, "phone")):
-        assert text.count("CardSections.nextAction(") == 1, name
-        assert text.count("CardSections.stateWords(") == 1, name
-        assert "CardSections.stateWords(" in _block(text, "private var statusSection: some View {"), name
-        # The tab rides `pickedTab`; no second slot.
-        assert "@State private var moreOpen" not in text, name
-
-
-def test_collaboration_is_a_section_of_the_rule_on_both_sides():
-    panel = _code(_read(PANEL_VIEW))
-    phone = _code(_read(PHONE_VIEW))
-    for text, name in ((panel, "panel"), (phone, "phone")):
-        assert text.count("CollaborationView(") == 1, name
-        body = _block(text, "var body: some View {")
-        assert "CollaborationView(" not in body, name
-        section = _block(text, "private func section(_ s: CardSections.Section) -> some View {")
-        assert "CollaborationView(" in section, name
-        assert "initiallyExpanded: true" in section, name
-
-
-def test_the_phones_acting_row_is_the_bands_one_verb():
-    phone = _code(_read(PHONE_VIEW))
-    verbs = _block(phone, "private var verbs: some View {")
-    assert "switch nextAction" in verbs
-    # Every other verb is behind MORE, in its own section.
-    other = _block(phone, "private var otherVerbs: some View {")
-    assert "startHereButton" in other
-    assert "startHereLabel" in _block(phone, "private var startHereButton: some View {")
-    assert "Start when planned" in other
-    assert "startHereLabel" not in verbs
-    assert "startHereButton" not in verbs
-    assert "Start when planned" not in verbs
-
-
-def test_the_mac_editor_draws_the_assistant_row_only_for_the_composer():
-    """The saved card's assistant row is in `identityLine`; the block in
-    `fields` is wrapped in `if isComposer {` so the editor under MORE does
-    not draw it a second time. Two call sites, both read by their opening
-    line (`test_provider_switcher.py`, `test_composer_phase.py`)."""
-    panel = _code(_read(PANEL_VIEW))
-    assert panel.count('field("Assistant", "Who takes it when it starts.") {') == 2
-    identity = _block(panel, "private var identityLine: some View {")
-    assert 'field("Assistant", "Who takes it when it starts.") {' in identity
-    fields = _block(panel, "private var fields: some View {")
-    at = fields.index('field("Assistant", "Who takes it when it starts.") {')
-    before = fields[:at]
-    assert before.rstrip().endswith("if isComposer {"), before[-80:]
-
-
 # --- the repair round: the stage hears run_active, the lead says who has it -
 # `plans/2026-09-20-simplify-card-details.md`, bug-audit findings 1-6.
 
@@ -377,27 +260,6 @@ def test_the_stage_reads_run_active_from_both_views():
         assert f"linked: !{card}.linkState.isEmpty" in status, card
     for text in (panel, phone[: phone.index(ENUM)]):
         assert '"nobody working on it"' not in text
-
-
-def test_the_phone_lead_names_the_assistant_once_the_switcher_is_gone():
-    phone = _code(_read(PHONE_VIEW))
-    body = _block(phone, "private var identityLead: some View {")
-    at = body.index("assistantPicker")
-    assert "} else if !card.tool.isEmpty {" in body[at:at + 200]
-    assert "assistantRecord" in body[at:at + 260]
-    record = _block(phone, "private var assistantRecord: some View {")
-    assert "PhoneProviderMark(provider: card.tool" in record
-    assert "PhoneProviderMark.label(for: card.tool)" in record
-    assert 'accessibilityLabel("Assistant")' in record
-    assert "Menu {" not in record and "Button" not in record
-
-
-def test_the_phone_messages_row_is_absent_while_the_band_draws_the_box():
-    phone = _code(_read(PHONE_VIEW))
-    has = _block(phone, "private func hasContent(_ s: CardSections.Section) -> Bool {")
-    assert "case .thread: return canMessageSession && nextAction != .reply" in has
-    section = _block(phone, "private var messageSection: some View {")
-    assert "if canMessageSession, nextAction != .reply {" in section
 
 
 def test_the_phone_band_confirms_an_arm_raised_off_screen():

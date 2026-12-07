@@ -88,6 +88,15 @@ struct SettingsRow: Equatable, Identifiable {
         /// Copy the loopback door's desk token to the clipboard, armed then
         /// confirmed — for the person's own command-line tools.
         case copyDeskToken
+        /// Settings ▸ Board ▸ Accounts: the add dialog, then
+        /// `add_launch_account` (`docs/launch-accounts.md`).
+        case addAccount
+        /// Remove an account, armed then confirmed.
+        case removeAccount(id: String)
+        /// Write Dark Army's settings back into an account's folder.
+        case repairAccount(id: String)
+        /// Open a Terminal window on the account for the person to sign in.
+        case accountLogin(id: String)
     }
 
     enum Kind: Equatable {
@@ -142,6 +151,7 @@ enum SettingsMenuModel {
         "set_limit_resume",
         "set_board_dispatch",
         "set_board_autostart",
+        "set_launch_accounts_enabled",
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_epics",
@@ -174,6 +184,7 @@ enum SettingsMenuModel {
         stopSyncArmed: String? = nil,
         killArmed: Bool = false,
         deskTokenArmed: Bool = false,
+        removeAccountArmed: String? = nil,
         agentModels: DaemonClient.AgentModels? = nil,
         security: SecuritySection = SecuritySection(),
         epicRegroup: EpicRegroupStatus = .none
@@ -276,6 +287,14 @@ enum SettingsMenuModel {
                              tooltip: option.tooltip)
                     }),
             ]))
+
+        // Which Claude account the sessions Dark Army opens use
+        // (`docs/launch-accounts.md`); drawn on Board after Pipeline.
+        out.append(submenu(
+            "Accounts", id: accountsGroupId,
+            tooltip: "Which Claude subscription the sessions Dark Army opens "
+                + "sign in as.",
+            rows: accountRows(s, removeArmed: removeAccountArmed)))
 
         // Absent, not empty, against a menu bar that sends no table.
         if models.available {

@@ -52,6 +52,7 @@ from . import goals
 from . import grok_roster
 from . import identity
 from . import inbox_ack
+from . import launch_accounts
 from . import limits
 from . import manual_check
 from . import merges
@@ -1619,6 +1620,13 @@ class BoardVerbsMixin:
         batch = self._batch_mark(out, batch_sizes)
         if batch is not None:
             out["batch"] = batch
+        # Which Claude account the card's run opened on, as one sentence the
+        # clients draw verbatim (`docs/launch-accounts.md`). Absent where the
+        # card recorded none — every card from before, and every launch
+        # while the switch was off.
+        line = launch_accounts.card_line(out.get("run_account"))
+        if line:
+            out["account_line"] = line
         return out
 
     @staticmethod
@@ -4109,7 +4117,8 @@ class BoardVerbsMixin:
     async def dispatch_card(self, card_id: str,
                             allow_unplanned: bool = False,
                             queued_replay: bool = False,
-                            own_terminal: Optional[bool] = None) -> tuple:
+                            own_terminal: Optional[bool] = None,
+                            *, account_ceiling: Optional[float] = None) -> tuple:
         """Start the assistant a card names, in that card's own project. (ok, detail)
 
         The one verb in this app that creates a process nobody asked for by
@@ -4139,7 +4148,7 @@ class BoardVerbsMixin:
         async with self._dispatch_lock:
             ok, detail = await self._dispatch_card_locked(
                 card_id, allow_unplanned, queued_replay,
-                own_terminal=own_terminal)
+                own_terminal=own_terminal, account_ceiling=account_ceiling)
         # The press answered the ask, whichever way the start went: a
         # started or queued card no longer needs asking about.
         if ok:
@@ -4510,9 +4519,17 @@ class BoardVerbsMixin:
                                     allow_unplanned: bool = False,
                                     queued_replay: bool = False,
                                     own_terminal: Optional[bool] = None,
-                                    batch: Optional[list] = None) -> tuple:
+                                    batch: Optional[list] = None,
+                                    *, account_ceiling: Optional[float] = None
+                                    ) -> tuple:
         """The body of `dispatch_card`, under `_dispatch_lock`. No other caller
         but the batch press (`_start_cards_locked`), which passes `batch`.
+
+        `account_ceiling` is autopilot's share (`_flush_goal_starts`): the
+        Automatic account choice then moves on at that share instead of
+        `SWAP_AT_PERCENT`, and an unknown reading holds — the goal gate's own
+        judgement, on the same account, at the same instant. Internal: no
+        payload, door or surface can set it (`docs/launch-accounts.md`).
 
         `queued_replay` says the caller is the queue's drain rather than a
         person, and it changes **two things**. First, what happens to a card
@@ -4833,6 +4850,13 @@ class BoardVerbsMixin:
                 str(card.get("area") or ""), list(shown.values()))
             name = dispatch.stacked_title(agent, len(batch))
             argv = dispatch.with_session_name(card["tool"], argv, name)
+        # Which Claude account the session runs on, chosen now — a card that
+        # waited in the queue chooses with this instant's readings
+        # (`docs/launch-accounts.md`). Claude only; `""` while the switch is
+        # off, and then the argv is untouched.
+        argv, run_account = await self._account_wrap(
+            card["tool"], argv, ceiling=account_ceiling,
+            unknown_holds=account_ceiling is not None)
         # Everything the fleet already had. The session this launch produces is
         # the first one that is *not* in here — see `_bind_dispatched_card`.
         # Taken *before* the spawn await: the extension's reply can lose the
@@ -4938,6 +4962,12 @@ class BoardVerbsMixin:
             "queue_state": "",
             "queued_at": None,
         }
+        # The account the terminal opened on, as its label — the daemon's
+        # ring, never a surface's. Written only when there is one to write or
+        # an earlier run's to clear, so with the switch off the update is
+        # byte-identical to what Start always wrote.
+        if run_account or card.get("run_account"):
+            fields["run_account"] = run_account
         if batch is not None:
             # The batch's mark, on the head alone: the waiting members are
             # marked by the caller once this write has landed. Only here, so
@@ -5805,6 +5835,8 @@ class BoardVerbsMixin:
             model=self._agent_model_for(card.get("root"), tool, "main"),
             effort=self._agent_effort_for(card.get("root"), tool, "main"))
         name = ("refine: " + (card.get("title") or "card"))[:40]
+        # The account the planning session runs on (`docs/launch-accounts.md`).
+        argv, run_account = await self._account_wrap(tool, argv)
         # Before the spawn await, for `_dispatch_card_locked`'s stated reason:
         # a SessionStart that beats the spawn reply must not land in the
         # baseline it is measured against.
@@ -5820,7 +5852,8 @@ class BoardVerbsMixin:
             return False, spawn_detail
 
         await self._note_refine_spawn(card, time.time(), baseline, shell_pid,
-                                      use_own, batch="")
+                                      use_own, batch="",
+                                      run_account=run_account)
         await self._publish_board()
         logger.info("refining card %s in %s", card["id"][:8], card["root"])
         self._log_card_event(card, "card_dispatched", tool=tool,
@@ -5829,7 +5862,7 @@ class BoardVerbsMixin:
 
     async def _note_refine_spawn(self, card: dict, now: float, baseline: set,
                                  shell_pid, use_own: bool, *, batch: str = "",
-                                 rank: int = 0) -> None:
+                                 rank: int = 0, run_account: str = "") -> None:
         """Record one card's side of a refinement spawn: the cooldown stamp,
         the bind baseline, the terminal receipt and the store's
         `refine_state = "dispatching"`.
@@ -5880,6 +5913,10 @@ class BoardVerbsMixin:
             "dispatched_at": now,
             "dispatch_error": "",
         }
+        # The account the planning terminal opened on —
+        # `_dispatch_card_locked`'s field and its byte-identical-when-off rule.
+        if run_account or card.get("run_account"):
+            fields["run_account"] = run_account
         if batch:
             fields["batch_id"] = batch
             fields["batch_rank"] = str(rank)
@@ -6000,6 +6037,7 @@ class BoardVerbsMixin:
             str(cards[0].get("area") or ""), list(shown.values()))
         name = dispatch.stacked_title(agent, n)
         argv = dispatch.with_session_name(tool, argv, name)
+        argv, run_account = await self._account_wrap(tool, argv)
         # Before the spawn await, `_refine_card_locked`'s stated reason.
         baseline = self._live_session_ids()
         spawner = dispatch.spawner(launcher)
@@ -6015,7 +6053,8 @@ class BoardVerbsMixin:
         now = time.time()
         for k, card in enumerate(cards, start=1):
             await self._note_refine_spawn(card, now, baseline, shell_pid,
-                                          use_own, batch=token, rank=k)
+                                          use_own, batch=token, rank=k,
+                                          run_account=run_account)
         await self._publish_board()
         logger.info("refining %d cards in one session in %s", n, root)
         for card in cards:
@@ -6190,14 +6229,25 @@ class BoardVerbsMixin:
             # and every rung above runs again at that instant.
             return True, _skip_lines(detail, skips)
         waiting = 0
+        # The account the one session opened on, as the head recorded it —
+        # every member runs in that session (`docs/launch-accounts.md`).
+        run_account = ""
+        if token:
+            head_now = await self._board_call("get", str(head["id"])) or {}
+            run_account = str(head_now.get("run_account") or "")
         for rank, card in enumerate(survivors[1:], start=2):
             if not token:
                 break
             # `bump=False`: Dark Army's own bookkeeping, not a person's edit.
             # The column stays `backlog`; only the mark is written.
-            marked, _why = await self._board_call("update", card["id"], {
-                "batch_id": token, "batch_rank": str(rank),
-                "dispatch_error": ""}, bump=False) or (None, "")
+            mark = {"batch_id": token, "batch_rank": str(rank),
+                    "dispatch_error": ""}
+            # Byte-identical with the switch off: written only when there is
+            # a label, or an earlier run's to clear.
+            if run_account or card.get("run_account"):
+                mark["run_account"] = run_account
+            marked, _why = await self._board_call(
+                "update", card["id"], mark, bump=False) or (None, "")
             if marked is not None:
                 waiting += 1
         await self._publish_board()
@@ -6544,6 +6594,8 @@ class BoardVerbsMixin:
             model=self._agent_model_for(card.get("root"), "claude", "main"),
             effort=self._agent_effort_for(card.get("root"), "claude", "main"))
         name = ("ask: " + (card.get("title") or "card"))[:40]
+        # Which Claude account the consult runs on (`docs/launch-accounts.md`).
+        argv, _account = await self._account_wrap("claude", argv)
         # Before the spawn await, for `_dispatch_card_locked`'s stated reason:
         # a SessionStart that beats the extension reply must not land in the
         # baseline it is measured against.
@@ -6941,6 +6993,9 @@ class BoardVerbsMixin:
             if not executable:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
             argv = dispatch.adhoc_argv(str(tool), executable)
+            # + TERMINAL with Claude follows "Sessions start on" too; Codex
+            # and Grok come back untouched (`docs/launch-accounts.md`).
+            argv, _account = await self._account_wrap(str(tool), argv)
             name = f"{tool} · {label or 'terminal'}"[:40]
             # A terminal Dark Army opened on a press, and it says so too. There is
             # no card here — this is the one kind that names none — but a row
@@ -10743,15 +10798,40 @@ class BoardVerbsMixin:
                 return str(card.get("id") or "")
         return ""
 
-    def _goal_window_reading(self, snapshot: Optional[dict] = None) -> tuple:
-        """`(pct, resets_at)` of the account's five-hour window, from the
-        live Claude rows (`limits.claude_payloads` filters Grok out)."""
+    def _goal_window_reading(self, snapshot: Optional[dict] = None,
+                             share: Optional[float] = None) -> tuple:
+        """`(pct, resets_at)` of the five-hour window of the account the next
+        goal card would start on.
+
+        With "Use more than one Claude account" off this is Main's, from the
+        live Claude rows (`limits.claude_payloads` filters Grok and every
+        other account out), exactly as before. On, it is the account
+        `_launch_account_for("claude", ceiling=share, unknown_holds=True)`
+        chooses — the one `_flush_goal_starts` then launches on with the same
+        ceiling — so the gate and the launch judge one account, at one share
+        (`docs/launch-accounts.md`)."""
+        if self.launch_accounts_enabled:
+            account, _reason = self._launch_account_for(
+                "claude", ceiling=share, unknown_holds=True)
+            reading = self.launch_account_readings().get(
+                str(account.get("id") or ""))
+            return goals.window_reading(reading)
         snapshot = snapshot if snapshot is not None else (
             self._agents_snapshot_cache or {})
         rows = [agent for group in snapshot.values() if isinstance(group, list)
                 for agent in group]
         return goals.window_reading(limits.pick_live(
-            limits.claude_payloads(rows)))
+            limits.claude_payloads(rows, account="")))
+
+    @staticmethod
+    def _goal_share(goal: dict) -> int:
+        """The charter's budget share, the default where it names none.
+        Blocking (reads the charter, cached by file identity)."""
+        charter = goals.read_charter(str(goal.get("plan_path") or ""),
+                                     str(goal.get("root") or ""))
+        share = goals.budget_share(str(charter.get("budget") or ""))
+        return share if share is not None else goals.BUDGET_SHARES[
+            goals.DEFAULT_BUDGET]
 
     @staticmethod
     def _goal_allows(goal: dict, kid_count: int, pct: Optional[float],
@@ -10855,6 +10935,10 @@ class BoardVerbsMixin:
                         and self.board_autostart_enabled):
                     continue
                 goal_root = str(goal.get("root") or "")
+                if self.launch_accounts_enabled:
+                    # Each goal's own share picks the account it is judged on.
+                    pct, resets_at = self._goal_window_reading(
+                        snapshot, self._goal_share(goal))
                 if not self._goal_allows(goal, len(kids), pct, resets_at, now):
                     continue
                 # Any card of the goal In progress (starting, its work folder
@@ -10941,12 +11025,19 @@ class BoardVerbsMixin:
                 kids = goals.goal_children(
                     str(goal.get("id") or ""),
                     await self._board_call("cards") or [])
-                pct, resets_at = self._goal_window_reading()
+                share = await loop.run_in_executor(
+                    None, self._goal_share, goal)
+                pct, resets_at = self._goal_window_reading(share=share)
                 if not await loop.run_in_executor(
                         None, self._goal_allows, goal, len(kids), pct,
                         resets_at, time.time()):
                     continue
-                ok, detail = await self.dispatch_card(card_id)
+                # The same share bounds the account the card launches on:
+                # autopilot moves to an account under it instead of pausing
+                # (`docs/launch-accounts.md`).
+                ok, detail = await self.dispatch_card(card_id, **(
+                    {"account_ceiling": share}
+                    if self.launch_accounts_enabled else {}))
                 if ok:
                     logger.info("autopilot started card %s", card_id[:8])
                     continue
@@ -10982,6 +11073,12 @@ class BoardVerbsMixin:
             kids = goals.goal_children(str(out.get("id") or ""), cards)
             charter = goals.read_charter(str(out.get("plan_path") or ""),
                                          str(out.get("root") or ""))
+            if self.launch_accounts_enabled:
+                # The goal's own share picks the account its line reads —
+                # `_goal_decision`'s reading, so the line and the gate agree
+                # (`docs/launch-accounts.md`).
+                reading = self._goal_window_reading(
+                    share=self._goal_share(out))
             pct, resets_at = reading if reading is not None else (None, None)
             out["goal_line"] = goals.goal_line(out, kids, charter, pct,
                                                resets_at)
@@ -14266,6 +14363,7 @@ class BoardVerbsMixin:
                 model=self._agent_model_for(root, tool, "main"),
                 effort=self._agent_effort_for(root, tool, "main"))
             name = ("fix: " + (card.get("title") or "card"))[:40]
+            argv, _account = await self._account_wrap(tool, argv)
             spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
             ok, spawn_detail, _pid = await spawner(
@@ -14339,6 +14437,7 @@ class BoardVerbsMixin:
                 model=self._agent_model_for(root, "claude", "main"),
                 effort=self._agent_effort_for(root, "claude", "main"))
             name = ("review: " + (card.get("title") or "card"))[:40]
+            argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
             spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
@@ -14892,6 +14991,7 @@ class BoardVerbsMixin:
                 model=self._agent_model_for(root, "claude", "main"),
                 effort=self._agent_effort_for(root, "claude", "main"))
             name = ("review+merge: " + (card.get("title") or "card"))[:40]
+            argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
             spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
@@ -17033,6 +17133,194 @@ class BoardVerbsMixin:
         else:
             current.pop(key, None)
         self.agent_model_overrides = current
+
+    # --- Which Claude account a launch runs on (docs/launch-accounts.md) ---
+
+    def set_launch_accounts_enabled(self, enabled) -> None:
+        """The "Use more than one Claude account" switch. Off, every launch is
+        Main and no card is written an account. AppKit thread or startup."""
+        self.launch_accounts_enabled = bool(enabled)
+
+    def set_launch_accounts(self, accounts) -> None:
+        """The registered accounts, normalised (`launch_accounts.normalise`)
+        and each carrying the `status` the menu bar's worker read off its
+        folder. Replaced whole, never mutated: the loop and the executor read
+        it while the AppKit thread writes it."""
+        raw = list(accounts) if isinstance(accounts, (list, tuple)) else []
+        cleaned = launch_accounts.normalise(raw, os.path.expanduser("~"))
+        statuses = {str(a.get("id") or ""): str(a.get("status") or "")
+                    for a in raw if isinstance(a, dict)}
+        for acc in cleaned:
+            acc["status"] = statuses.get(acc["id"], "")
+        self.launch_accounts = cleaned
+        self.launch_account_choice = launch_accounts.normalise_choice(
+            self.launch_account_choice, cleaned)
+
+    def set_launch_account_choice(self, choice) -> None:
+        """"Sessions start on": `auto`, `main` or an account id."""
+        self.launch_account_choice = launch_accounts.normalise_choice(
+            choice, self.launch_accounts)
+
+    def _launch_accounts_ready(self, readings: dict) -> list:
+        """The registered accounts with `ready` set: the folder set up
+        (`status == "current"`, read by the menu bar) and a session from it
+        having reported at least once (`seen_at`)."""
+        out = []
+        for acc in self.launch_accounts:
+            entry = dict(acc)
+            seen = (readings.get(entry["id"]) or {}).get("seen_at")
+            entry["ready"] = bool(entry.get("status") == "current" and seen)
+            out.append(entry)
+        return out
+
+    def _launch_account_for(self, tool: str, *, ceiling=None,
+                            unknown_holds: bool = False) -> tuple:
+        """`(account, reason)` for a launch of `tool` now. Main, reason
+        `not claude`, for Codex and Grok; Main, reason `off`, with the switch
+        off. Reads in-memory state only, so it is safe on the loop."""
+        if str(tool or "") != "claude":
+            return launch_accounts.main_account(), "not claude"
+        if not self.launch_accounts_enabled:
+            return launch_accounts.main_account(), "off"
+        readings = self.launch_account_readings()
+        return launch_accounts.choose(
+            self._launch_accounts_ready(readings), readings,
+            enabled=True, choice=self.launch_account_choice,
+            ceiling=ceiling, unknown_holds=unknown_holds)
+
+    async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
+                            unknown_holds: bool = False) -> tuple:
+        """`(argv, label)` — the launch's argv led by the chosen account's
+        `CLAUDE_CONFIG_DIR` (`dispatch.account_argv`), and the label a card
+        records (`""` while the switch is off, `Main` for Main once it is on).
+
+        Claude only: any other tool's argv comes back untouched with `""`.
+        The chosen folder is re-checked on the executor at the instant of
+        the launch — a folder that has gone is Main, reason `folder
+        missing` — and one log line names the account and why."""
+        argv = list(argv)
+        if str(tool or "") != "claude" or not self.launch_accounts_enabled:
+            return argv, ""
+        account, reason = self._launch_account_for(
+            "claude", ceiling=ceiling, unknown_holds=unknown_holds)
+        folder = str(account.get("config_dir") or "")
+        if folder:
+            present = await asyncio.get_running_loop().run_in_executor(
+                None, os.path.isdir, folder)
+            if not present:
+                account, reason = launch_accounts.main_account(), "folder missing"
+                folder = ""
+        label = str(account.get("label") or launch_accounts.MAIN_LABEL)
+        logger.info("launch account: %s (%s)", label, reason)
+        return dispatch.account_argv(argv, folder), label
+
+    #: How soon a second Sign in press on one account is refused.
+    ACCOUNT_LOGIN_COOLDOWN = 10.0
+
+    async def open_account_login(self, account_id: str) -> tuple:
+        """Open a Terminal window on an account not signed in yet, for the
+        person to sign in there. `(ok, detail)`.
+
+        Takes an **id**, never a path: the folder is the registered one.
+        Refused while Dark Army may not start sessions (the master switch
+        covers every terminal it opens), for an unknown id, a folder that is
+        not there (checked on the executor), a second press within
+        `ACCOUNT_LOGIN_COOLDOWN`, or by `dispatch.adhoc_guard` for the
+        chosen project. Always a real Terminal window in an enrolled project
+        (Dark Army's own checkout first, `_sign_in_root`), no prompt;
+        `LAUNCH_SCRIPT` unchanged — the account rides the argv lead
+        (`dispatch.account_argv`).
+
+        It is an **ad-hoc launch** like `open_adhoc_terminal`'s, held to the
+        same rules under `_dispatch_lock`: `adhoc_guard` against
+        `_launch_inflight` for that root, and an `_adhoc_launches` entry from
+        the spawn receipt, so binding by elimination can never hand the
+        sign-in session to a card starting in the same project."""
+        from . import daemon_review
+        if not self.board_dispatch_enabled:
+            return False, daemon_review.DISPATCH_OFF_REFUSAL
+        account = next((a for a in self.launch_accounts
+                        if a.get("id") == str(account_id or "")), None)
+        if account is None:
+            return False, "Dark Army does not know that account"
+        now = time.time()
+        stamps = self.__dict__.setdefault("_account_login_at", {})
+        last = stamps.get(account["id"])
+        if last is not None and now - last < self.ACCOUNT_LOGIN_COOLDOWN:
+            return False, "that sign-in window was just opened — give it a moment"
+        folder = str(account.get("config_dir") or "")
+        loop = asyncio.get_running_loop()
+        if not folder or not await loop.run_in_executor(
+                None, os.path.isdir, folder):
+            return False, "that account's folder is not there any more"
+        # The Terminal opens in an **enrolled project**, never the account
+        # folder: a session there carries that project's key, so Dark Army
+        # admits its hooks and statusline, and the first one from the
+        # account's folder is what marks the account ready. In the account
+        # folder (under home, where every key walk-up stops) its hooks carry
+        # no key and are refused — it could never become ready.
+        where = await loop.run_in_executor(None, self._sign_in_root)
+        if not where:
+            return False, ("enrol a project first — the sign-in window opens "
+                           "in one so Dark Army can see the account report")
+        async with self._dispatch_lock:
+            # `open_adhoc_terminal`'s own bound: one launch per project at a
+            # time, whichever verb made it. The sign-in keeps its own
+            # per-account cooldown, so the ad-hoc one is not asked.
+            enrolled = await loop.run_in_executor(
+                None, enrollment.enrolled_roots)
+            roots = {dispatch.normalise_root(r) for r in enrolled if r}
+            roots.discard("")
+            label = await loop.run_in_executor(
+                None, enrollment.enrolled_label, where)
+            all_cards = await self._board_call("cards") or []
+            ok, detail = dispatch.adhoc_guard(
+                root=where, project=label, roots=roots,
+                in_flight=self._launch_inflight(all_cards), tool="claude",
+                now=time.time(), last_attempt=None)
+            if not ok:
+                return False, detail
+            executable = await loop.run_in_executor(
+                None, dispatch.resolve_executable, "claude")
+            if not executable:
+                return False, dispatch.NOT_INSTALLED_REFUSAL.format(
+                    tool="claude")
+            stamps[account["id"]] = now
+            argv = dispatch.account_argv([executable], folder)
+            name = f"sign in · {account.get('label')}"[:40]
+            ok, detail, pid = await dispatch.spawn_terminal_app(
+                where, argv, name, stamp=origin.stamp("adhoc"))
+            if not ok:
+                stamps.pop(account["id"], None)
+                return False, detail
+            # A Terminal window has no pty handle; the receipt pid, when
+            # there is one, lets the sweep release the entry the moment a
+            # session reports it — the bind window otherwise.
+            entry = {"project": label, "root": where, "handle": "",
+                     "at": time.time()}
+            if pid:
+                entry["pid"] = int(pid)
+            self._adhoc_launches[secrets.token_hex(4)] = entry
+        logger.info("opened a sign-in terminal for account %s",
+                    account.get("label"))
+        return True, detail
+
+    @staticmethod
+    def _sign_in_root() -> str:
+        """Where the sign-in Terminal opens: Dark Army's own checkout when it
+        is enrolled, else the first enrolled project (by path, so the choice
+        is the same every time) that is still a folder; `""` with none.
+        Blocking — executor only. Never the account folder or home, and
+        nothing is enrolled here."""
+        roots = sorted({dispatch.normalise_root(r)
+                        for r in enrollment.enrolled_roots() if r} - {""})
+        own = dispatch.normalise_root(str(_find_own_checkout() or ""))
+        ordered = ([own] if own and own in roots else []) + roots
+        home = os.path.realpath(os.path.expanduser("~"))
+        for root in ordered:
+            if root != home and os.path.isdir(root):
+                return root
+        return ""
 
     def set_agent_model_overrides(self, mapping) -> None:
         """The whole stored override map at once — the startup feed."""
