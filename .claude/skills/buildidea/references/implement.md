@@ -339,7 +339,7 @@ packet*).
 
 Run gates reached by the final delta:
 
-- Always: `cd host && .venv/bin/pytest -q -n auto -p no:cacheprovider` —
+- Always: `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
   across workers, about three minutes; nine to ten single-process under
   fleet load, which is where the two-hour runs went
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`

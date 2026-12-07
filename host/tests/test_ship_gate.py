@@ -635,7 +635,7 @@ def _flat(path: Path) -> str:
 def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
         text = _flat(path)
-        assert ".venv/bin/pytest -q -n auto -p no:cacheprovider" in text, path
+        assert ".venv/bin/pytest -q -n 8 -p no:cacheprovider" in text, path
         assert ".venv/bin/pytest -q`" not in text, f"{path}: a single-process full suite is still named"
     ini = (REPO / "host/pytest.ini").read_text(encoding="utf-8")
     assert "timeout = 300" in ini and "-n" not in ini.split("timeout")[-1]

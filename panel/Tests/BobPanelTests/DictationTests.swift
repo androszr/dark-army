@@ -4,6 +4,14 @@ import XCTest
 
 final class DictationTests: XCTestCase {
 
+    /// `NSApp` is nil until something makes the application; the shipped
+    /// panel always has one. A test run on its own (a parallel worker) has
+    /// had no earlier test to make it.
+    override func setUp() async throws {
+        try await super.setUp()
+        await MainActor.run { _ = NSApplication.shared }
+    }
+
     func testSidedLabelsNameTheRightHandKeys() {
         XCTAssertEqual(DictationKey.sidedLabel[54], "R⌘")
         XCTAssertEqual(DictationKey.sidedLabel[55], "⌘")
