@@ -124,6 +124,13 @@ logger = logging.getLogger("dark-army.board")
 #: surface. A v34 build INSERTs without it and simply never auto-starts.
 #: v36: three `cards` columns and one `epics` table, additive; a v35 build
 #: INSERTs without them and SELECT * ignores them (`docs/epics.md`).
+#: v36 also adds `run_account` (the two landed on parallel branches; the
+#: number gates no migration, columns are added one by one):
+#: through the ADD COLUMN list,
+#: the label of the Claude account the card's last launch opened on
+#: (`docs/launch-accounts.md`), `''` while the switch is off and on every
+#: older card. The daemon's ring (`_WRITABLE`, never `ApiServer._BOARD_FIELDS`,
+#: never `REVISED_COLUMNS`); a v35 build INSERTs without it and never reads it.
 #: v37 adds one `cards` column, `review_rubric`, through the ADD COLUMN list:
 #: the pull-request rubric a review wrote under its verdict, as JSON carrying
 #: the tip it judged (`docs/card-worktrees.md`, *The review carries the
@@ -573,6 +580,11 @@ CREATE TABLE IF NOT EXISTS cards (
     epic_id TEXT NOT NULL DEFAULT '',
     epic_rank TEXT NOT NULL DEFAULT '',
     epic_pinned TEXT NOT NULL DEFAULT '',
+    -- The Claude account the card's last launch opened on, at v36: its label
+    -- (`docs/launch-accounts.md`), `''` while the switch is off. Daemon
+    -- bookkeeping written in the dispatch's own update — `_WRITABLE`, never
+    -- an API field, never counted by `revision`.
+    run_account TEXT NOT NULL DEFAULT '',
     -- The card's own worktree, at v30: the folder under
     -- `<root>/.worktrees/` its terminal opens in and the branch checked out
     -- there (`docs/card-worktrees.md`). Daemon bookkeeping, written by
@@ -1111,6 +1123,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # a session. Not `SINGLE_WRITER` (the reconcile and `reset_card`
         # clear it through `update`), not `REVISED_COLUMNS` (bookkeeping).
         "batch_id", "batch_rank",
+        # The launch account, at v36 — the batch mark's ring: written by the
+        # daemon in the dispatch's and refinement's own `update`, absent from
+        # `ApiServer._BOARD_FIELDS`, so no surface can claim a card ran on an
+        # account it did not (`docs/launch-accounts.md`).
+        "run_account",
         # The queue pair, at v8 — `session_id`'s ring exactly: store-writable
         # (the dispatch path writes them through `update`) and excluded at the
         # API layer (`ApiServer._BOARD_FIELDS`), so a surface can never put a
@@ -1389,6 +1406,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ("epic_id", "TEXT NOT NULL DEFAULT ''"),
         ("epic_rank", "TEXT NOT NULL DEFAULT ''"),
         ("epic_pinned", "TEXT NOT NULL DEFAULT ''"),
+        # The Claude account the last launch opened on, at v36. Same DEFAULT
+        # rule: a schema-35 build goes on INSERTing without it.
+        ("run_account", "TEXT NOT NULL DEFAULT ''"),
         # The review's rubric, at v37. Same DEFAULT rule: a schema-36 build
         # INSERTs and records verdicts without it and never reads it.
         # Spelled identically to the CREATE path above, reading

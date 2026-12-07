@@ -204,4 +204,46 @@ final class UsageSheetWordsTests: XCTestCase {
         XCTAssertEqual(try ring(90, 85), "session:90")
         XCTAssertEqual(try ring(60, 82), "weekly_all:82")
     }
+
+    /// A second Claude account's bars never stand in for Main's: not when
+    /// they come first, and not when Main has no reading at all.
+    func testOnlyMainsClaudeBarsArePicked() throws {
+        let decoded = try bars("""
+        [
+          {"kind":"session","provider":"claude","account":"ab12","account_label":"Work","title":"Current session · Work","percent":91,"stale":false},
+          {"kind":"weekly_all","provider":"claude","account":"ab12","account_label":"Work","title":"Current week (all models) · Work","percent":77,"stale":false},
+          {"kind":"session","provider":"claude","account":"main","account_label":"Main","percent":18,"stale":false},
+          {"kind":"weekly_all","provider":"claude","account":"main","account_label":"Main","percent":42,"stale":false}
+        ]
+        """)
+        XCTAssertEqual(ComposerUsageRule.fiveHour(for: "claude", in: decoded)?.percent, 18.0)
+        XCTAssertEqual(ComposerUsageRule.sevenDay(for: "claude", in: decoded)?.percent, 42.0)
+        XCTAssertEqual(UsageWords.headline(decoded)?.percent, 18.0)
+        let otherOnly = Array(decoded.prefix(2))
+        XCTAssertNil(ComposerUsageRule.fiveHour(for: "claude", in: otherOnly))
+        XCTAssertNil(ComposerUsageRule.sevenDay(for: "claude", in: otherOnly))
+        XCTAssertEqual(UsageChipText.accountCaption("Work"), " · Work")
+        XCTAssertEqual(UsageChipText.accountCaption(""), "")
+    }
+
+    /// The pace sentence reads Main's week: with Main's stale, another
+    /// account's fresh week never speaks for it, unlabelled.
+    func testThePaceNeverReadsAnotherAccountsWeek() throws {
+        let now = 1_800_000_000.0
+        let decoded = try bars("""
+        [
+          {"kind":"weekly_all","provider":"claude","account":"main","percent":42,"resets_at":\(now + 86400),"stale":true},
+          {"kind":"weekly_all","provider":"claude","account":"ab12","account_label":"Work","title":"Current week (all models) · Work","percent":70,"resets_at":\(now + 86400),"stale":false}
+        ]
+        """)
+        XCTAssertNil(UsageWords.pace(decoded, now: now))
+        let mainFresh = try bars("""
+        [
+          {"kind":"weekly_all","provider":"claude","account":"ab12","account_label":"Work","percent":99,"resets_at":\(now + 86400),"stale":false},
+          {"kind":"weekly_all","provider":"claude","account":"main","percent":10,"resets_at":\(now + 86400),"stale":false}
+        ]
+        """)
+        XCTAssertEqual(UsageWords.pace(mainFresh, now: now),
+                       "On track. You should reach tomorrow's reset with room to spare.")
+    }
 }

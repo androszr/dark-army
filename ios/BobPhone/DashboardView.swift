@@ -523,7 +523,10 @@ struct DashboardView: View {
                                                         title: bar.title)
                         HStack(spacing: 10) {
                             UsageRing(percent: bar.percent).frame(width: 18, height: 18)
-                            Text("\(bar.provider) \(label)")
+                            // Another Claude account's bar ends with its
+                            // name ("claude 5h · Work"); Main's with two.
+                            Text("\(bar.provider) \(label)"
+                                 + UsageChipText.accountCaption(bar.accountLabel))
                                 .font(Theme.mono(11))
                                 .foregroundStyle(Theme.phosphorBright)
                             Spacer(minLength: 4)

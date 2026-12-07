@@ -3369,9 +3369,17 @@ struct UsageBar: Decodable, Identifiable, Equatable {
     /// colliding pair is undefined. Only one scoped window has ever arrived at
     /// once, which is why this never bit; the live fetch can return more.
     /// One rule for every kind: a split id rule is how the collision returns.
-    var id: String { "\(provider):\(kind):\(title)" }
+    /// The account is in it too: two Claude accounts each have a `session`
+    /// bar (`docs/transport-contract.md`, *Usage bars name their account*).
+    var id: String { "\(provider):\(account):\(kind):\(title)" }
     var kind = ""
     var provider = "claude"
+    /// Which Claude account the bar measures: its id (`"main"` for Main),
+    /// or empty — Main, against a Mac with one account or an older build.
+    var account = ""
+    /// The account's name as the person typed it ("Main", "Work"); empty
+    /// where the Mac names none. The phone is told nothing more personal.
+    var accountLabel = ""
     var shortLabel = ""
     var title = ""
     var percent: Double?
@@ -3391,16 +3399,19 @@ struct UsageBar: Decodable, Identifiable, Equatable {
     var group = ""
 
     enum CodingKeys: String, CodingKey {
-        case kind, provider, title, percent, stale, source, group
+        case kind, provider, title, percent, stale, source, group, account
         case shortLabel = "label"
         case resetsAt = "resets_at"
         case asOf = "as_of"
+        case accountLabel = "account_label"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = c.value(.kind, "")
         provider = c.value(.provider, "claude")
+        account = c.value(.account, "")
+        accountLabel = c.value(.accountLabel, "")
         shortLabel = c.value(.shortLabel, "")
         title = c.value(.title, "")
         percent = c.maybe(.percent)

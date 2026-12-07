@@ -34,7 +34,11 @@ are cached per input (`DashboardCardCache`, `DashboardRedrawTests`). It decides 
 every press goes through `PanelView`'s navigation and leaves a ‹ at the
 bar's leading edge back to it (`BrandBarRules.showsBackToDashboard`).
 Wide pane and rail stay mounted beneath (opacity 0, no hits, no
-VoiceOver). Long form: `docs/panel-window-contract.md`.
+VoiceOver). Long form: `docs/panel-window-contract.md`. With two Claude
+accounts the limits box and the rail's band draw one run per account
+(`UsageAccountRules`), each opening with its name, the hover naming its
+email off the stdin context (`docs/transport-contract.md`, *Usage bars name
+their account, never its email*).
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the

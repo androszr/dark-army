@@ -92,7 +92,11 @@ figures and their counts. The search runs when the numbers change
 circle, so dropping a provider buys no width. The full reading (two faces with
 counts and a footnote, three providers) measures under 120pt.
 
-The rungs are named `StripRung` fields, not positional booleans. The strip
+The rungs are named `StripRung` fields (`suffix`, `usage`, `account_ring`),
+not positional booleans: everything → − the footnote → − **the second Claude
+account's ring** → − the usage ring (the floor). The second account's ring
+goes before Main's because Main is the account Dark Army launches on by
+default; with both rings the full reading measures under 145pt. The strip
 measures itself and steps down because macOS never says when neighbours crowd
 it.
 
@@ -129,8 +133,8 @@ lane; a stale reading (a window that has reset) is a dashed lane with no arc.
 The lanes are built from the labels `sig` and `_strip_key` already carry.
 **Colour is an exception signal**: neutral ink to
 `menu_format.USAGE_WARN_PERCENT` (75%), amber to `USAGE_CRIT_PERCENT` (90%),
-red above; nothing is colour-alone. The same reading feeds the panel's footer
-chips.
+red above; nothing is colour-alone. The panel's chips draw the same windows
+from `/api/usage`.
 
 **The usage ring has no digits; the percentages are spoken.**
 `menu_format.strip_words` spells the whole strip in words — "3 working · 1
@@ -139,6 +143,24 @@ on the button's tooltip and accessibility label, **only when the sentence
 changes** (`_strip_words`), so hovering reads every number. The counts are in
 the words as well as the percentages because an accessibility label replaces
 the title VoiceOver would read; offline says only "Dark Army is offline".
+
+**Two Claude accounts, two rings.** With launch accounts switched on
+(`docs/launch-accounts.md`) and another account's reading in hand, a second,
+single-lane Claude ring follows Main's after `GAP_ACCOUNT_RING` (4pt, laid by
+the spacer character: it follows an attachment). Only the **first**
+registered account with a five-hour reading gets a ring; a third is spoken
+only. The limits worker computes it (`_account_ring_facts`) from
+`limits.other_account_bars` over `launch_account_readings()`, the same bars
+`/api/usage` appends, and `_strip_key` and `sig` both carry it, or a new
+reading would never draw. The words then speak Claude once per account, Main
+first — `Claude you@example.com 40% · Claude work@example.org 61%` — the
+email where one was read, else the account's name. **The email comes from
+each account's own `.claude.json`** (`oauthAccount.emailAddress`,
+`limits.account_email_for`, mtime-cached, read on the worker only) and
+**never leaves the Mac**: it reaches this tooltip and the panel's stdin
+context push (`account_emails`), never `/api/usage`, a snapshot, a door or a
+log line. One account, or the switch off: the strip and its words are
+exactly as before.
 
 `menu_format.py` formats the strip's usage ring and its words and nothing
 else: `limit_percent`, `usage_text`, `usage_tier`, `grok_usage_text`,

@@ -684,6 +684,32 @@ def adhoc_argv(tool: str, executable: str) -> list:
     return [str(executable)]
 
 
+def account_argv(argv, config_dir: str) -> list:
+    """`argv` led by `/usr/bin/env CLAUDE_CONFIG_DIR=<config_dir>`, so the
+    session runs on another Claude account's folder; the same list for `""`
+    (Main), byte for byte.
+
+    Argv, not environment, and that is the whole design
+    (`docs/launch-accounts.md`): the persistent broker keeps only
+    `origin.ENV_KEY_RE`'s keys, the Terminal helper only `ALLOWED_ENV`, and the
+    login shell `subprocess_env.shell_argv` wraps around this list would let a
+    profile export win over an env key. A lead *inside* the shell wrapper beats
+    all three — `PtyHost._login_path_argv`'s precedent — and `env` execs the
+    program, so the pid the spawners report is still the agent's own.
+
+    Property 5 still holds: the executable after `env` is
+    `resolve_executable`'s, the card's prompt is still one element and still
+    last, nothing is joined or quoted, and `config_dir` comes from
+    `preferences.json` after `launch_accounts.normalise`, never from a
+    payload. Claude only — the callers apply it to a `claude` launch alone.
+    """
+    out = [str(a) for a in argv]
+    folder = str(config_dir or "")
+    if not folder:
+        return out
+    return ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={folder}", *out]
+
+
 def mission_argv(executable: str, agents_json: str, allowed_tools,
                  agent_name: str, prompt: str, display_name: str = "") -> list:
     """The argv of Mission Control, the one standing chief-of-staff session:

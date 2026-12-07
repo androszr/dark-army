@@ -43,10 +43,13 @@ struct EnrolButton: View {
 
 /// One account's budget reading, as the header's right-hand chip.
 struct BudgetChip: Identifiable {
-    var id: String { provider }
+    var id: String { account.isEmpty ? provider : "\(provider)|\(account)" }
     let provider: String
     let label: String
     let tint: Color
+    /// The Claude account's label, `""` for Main (`docs/launch-accounts.md`):
+    /// a second subscription's window is its own budget, so its own chip.
+    var account = ""
 }
 
 /// Drawn as its own view rather than inline in `tallies`: the header stack is
