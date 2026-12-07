@@ -1703,8 +1703,12 @@ by `test_phone_wake_fast.py`.
 A record whose pair reply carried `relay_ws_url` (`PairingRecord.relayWSURL`,
 tolerant decode, part of `identity` so a changed address restarts the
 poller as a changed mailbox address does) gets a `RelaySocket` on its
-`RelayChannel` from `PhoneClient.start()` alone — `backgroundRefresh` and
-`lockScreenWrite` never open a line. The socket is **wanted** while
+`RelayChannel` from `PhoneClient.start()`, and from `lockScreenWrite` for
+the one press it carries — wanted before the write, closed before it
+returns, waiting up to `lockScreenLineGrace` (3 s) for the line when the
+last poll went away, because the mailbox alone waits out the Mac's idle
+pacing (up to `IDLE_GAP_MAX`, 30 s) and the Live Activity's buttons read as
+dead; `backgroundRefresh` never opens a line. The socket is **wanted** while
 `via == .relay` and the app is on screen, and on every launch, return and
 Face ID prompt until a home answer lands: `via`'s `didSet` opens it on
 `.relay` and closes it on `.lan`, `suspend()` closes it at `.background`
