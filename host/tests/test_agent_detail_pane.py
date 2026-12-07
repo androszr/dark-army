@@ -99,6 +99,28 @@ def test_answer_bars_read_no_ticking_agent_field():
         assert reset in steady
 
 
+def test_answer_bars_observe_no_client():
+    """The bars hold the client for presses only
+    (`plans/2026-12-07-answer-bars-own-agent-only.md`): dictation and rebuild
+    come from `client.answerBars`, `StdoutPane` is `Equatable` and each caller
+    applies `.equatable()`, so another agent's frame redraws no bar."""
+    table = _read(PANEL / "ProcessTable.swift")
+    drawn = {
+        "StdoutPane": _code(_block(table, "struct StdoutPane: View {")),
+        "MultiQuestionAnswer": _code(_block(table, "struct MultiQuestionAnswer: View {")),
+        "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
+    }
+    for name, code in drawn.items():
+        assert "@ObservedObject var client" not in code, f"{name} observes the client"
+        assert "client.context" not in code, f"{name} reads the client's context"
+        assert "let client: DaemonClient" in code, name
+    assert "extension StdoutPane: Equatable" in table
+    detail = _code(_block(_read(DETAIL), "private func stdout("))
+    assert ".equatable()" in detail
+    chat = _code(_block(_read(PANEL / "MissionChatPane.swift"), "private func answerBars("))
+    assert ".equatable()" in chat
+
+
 def test_left_pane_is_decided_by_rail_layout():
     view = _read(PANEL_VIEW)
     assert view.count("RailLayout.leftPane(") == 1
