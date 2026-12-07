@@ -909,7 +909,10 @@ limits box opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`)
 With two Claude accounts connected the limits box lists each account's bars,
 every line ending with the account's name (`UsageChipText.accountCaption`,
 byte-equal with the panel's) — never an email, which the phone is never
-sent; the top bar's ring, the composer's figures and the widget stay Main's
+sent. The top bar draws **two rings** then, as the Mac's strip does: Main's
+headline ring, then the first other account's live five-hour ring
+(`UsageWords.otherAccountRing`), spoken with that account's name; the
+composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 

@@ -125,22 +125,22 @@ struct PhoneBrandBar: View {
             .accessibilityLabel("New card")
         }
         let headline = UsageWords.headline(usage)
+        // A second Claude account's five-hour ring beside Main's — the Mac
+        // strip's two rings; nil with one account, and the bar is unchanged.
+        let other = UsageWords.otherAccountRing(usage)
         DecryptButton(action: onUsage) {
-            ZStack {
-                UsageRing(percent: headline?.percent)
-                Text(headline?.percent.map { "\(Int($0))" } ?? "–")
-                    .font(Theme.Text.micro.mono(.semibold))
-                    .foregroundStyle(Theme.phosphor)
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.7)
+            HStack(spacing: 4) {
+                ringFace(headline?.percent)
+                if let other {
+                    ringFace(other.percent)
+                }
             }
-            .frame(width: 28, height: 28)
-            .frame(width: 44, height: 44)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Usage")
-        .accessibilityValue(headline.map(UsageWords.spokenHeadline) ?? "no usage reading")
+        .accessibilityValue(usageSpoken(headline: headline, other: other))
         DecryptButton(action: onProfile) {
             Image(systemName: "person")
                 .font(Theme.Text.body.mono(.medium))
@@ -150,6 +150,25 @@ struct PhoneBrandBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Profile")
+    }
+
+    /// One ring with its figure inside.
+    private func ringFace(_ percent: Double?) -> some View {
+        ZStack {
+            UsageRing(percent: percent)
+            Text(percent.map { "\(Int($0))" } ?? "–")
+                .font(Theme.Text.micro.mono(.semibold))
+                .foregroundStyle(Theme.phosphor)
+                .monospacedDigit()
+                .minimumScaleFactor(0.7)
+        }
+        .frame(width: 28, height: 28)
+    }
+
+    private func usageSpoken(headline: UsageBar?, other: UsageBar?) -> String {
+        let main = headline.map(UsageWords.spokenHeadline) ?? "no usage reading"
+        guard let other else { return main }
+        return main + "; " + UsageWords.spokenAccountRing(other)
     }
 
     /// The away window, in one quiet line. At home it shows the window
