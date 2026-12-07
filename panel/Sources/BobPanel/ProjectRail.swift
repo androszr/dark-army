@@ -57,6 +57,29 @@ enum ProjectRailRules {
         return out
     }
 
+    /// One bucket's sessions split between the project tiles and the
+    /// **Mission Control** tile (7 Dec 2026). Mission Control lives in Dark
+    /// Army's own checkout, so its row names that project; counted there,
+    /// its question lit the project's red badge while the work waiting was
+    /// Mission Control's. Matched by `CommRules.isMissionRow`, the rule the
+    /// Fleet lists already use to keep it out of the project.
+    static func split(_ rows: [Agent], mission: MissionSection)
+        -> (projects: [String], mission: Int) {
+        let tabIds = mission.tabs.map(\.sessionId)
+        var projects: [String] = []
+        var missionCount = 0
+        for row in rows {
+            if CommRules.isMissionRow(sessionId: row.sessionId, originBy: row.originBy,
+                                      missionSessionId: mission.sessionId,
+                                      tabSessionIds: tabIds) {
+                missionCount += 1
+            } else {
+                projects.append(row.project)
+            }
+        }
+        return (projects, missionCount)
+    }
+
     /// Two capitals: the first letters of the first two words (split on
     /// `-`, `_`, `.` and spaces), or the first two letters of a one-word
     /// name. `dark-army` → `DA`, `fit-app` → `FA`, `jar` → `JA`.
@@ -213,9 +236,16 @@ struct ProjectRail: View {
         let snap = client.snapshot
         return ProjectRailRules.tiles(
             onBoard: snap.board.projects,
-            waiting: snap.agents.waiting.map(\.project),
-            working: snap.agents.running.map(\.project),
+            waiting: ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).projects,
+            working: ProjectRailRules.split(snap.agents.running, mission: snap.mission).projects,
             selected: boardMirror.projectFilter)
+    }
+
+    /// Mission Control's own sessions waiting on a person and working.
+    private var missionState: (needsYou: Int, working: Int) {
+        let snap = client.snapshot
+        return (ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).mission,
+                ProjectRailRules.split(snap.agents.running, mission: snap.mission).mission)
     }
 
     var body: some View {
@@ -315,6 +345,7 @@ struct ProjectRail: View {
     /// show.
     private var missionTile: some View {
         let lit = missionShown
+        let state = missionState
         return Button(action: onMission) {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 8)
@@ -325,6 +356,26 @@ struct ProjectRail: View {
                     .overlay(Image(systemName: "antenna.radiowaves.left.and.right")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(lit ? Theme.phosphorBright : Theme.dim))
+                    .overlay(alignment: .topTrailing) {
+                        if state.needsYou > 0 {
+                            Text("\(state.needsYou)")
+                                .font(Theme.mono(9, weight: .semibold))
+                                .foregroundStyle(Theme.onNeedsYou)
+                                .frame(minWidth: 15, minHeight: 15)
+                                .background(Circle().fill(Theme.needsYou))
+                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
+                                .offset(x: 6, y: -6)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if state.working > 0 {
+                            Circle()
+                                .fill(Theme.phosphor)
+                                .frame(width: 9, height: 9)
+                                .overlay(Circle().stroke(Theme.bar, lineWidth: 2))
+                                .offset(x: 4, y: 4)
+                        }
+                    }
                 Text("mission\ncontrol")
                     .font(Theme.mono(ProjectRailRules.captionSize))
                     .multilineTextAlignment(.center)
@@ -336,7 +387,9 @@ struct ProjectRail: View {
         }
         .railPress()
         .help("Mission Control")
-        .accessibilityLabel("Mission Control")
+        .accessibilityLabel(state.needsYou > 0
+                            ? "Mission Control, \(state.needsYou) need\(state.needsYou == 1 ? "s" : "") you"
+                            : "Mission Control")
         .accessibilityHint(lit ? "Closes Mission Control's terminals and shows the board"
                                : "Opens Mission Control's terminals")
         .accessibilityAddTraits(lit ? .isSelected : [])
