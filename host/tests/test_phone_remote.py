@@ -484,9 +484,18 @@ def test_the_client_opens_the_socket_on_screen_and_away_only():
     assert "channel?.onPush" in start and "channel?.onSocketState" in start
     background = client.split("func backgroundRefresh(")[1].split("\n    func ")[0]
     lock = client.split("func lockScreenWrite(")[1].split("\n    func ")[0]
+    assert "socket: true" not in background
     for body in (background, lock):
-        assert "socket: true" not in body
         assert "onPush" not in body
+    # A lock-screen press opens its own line for the one write and closes it
+    # before returning: the mailbox alone waited out the Mac's idle pacing
+    # (16-22 s), so the Live Activity's buttons read as dead.
+    assert "buildChannel(record, socket: true)" in lock
+    assert "line?.wanted = true" in lock
+    assert lock.index("line?.wanted = true") < lock.index("quietPost(")
+    assert lock.index("quietPost(") < lock.index("line?.wanted = false")
+    assert "line.ready(within: Self.lockScreenLineGrace)" in lock
+    assert "static let lockScreenLineGrace: TimeInterval = 3" in client
     assert "channel?.socket?.wanted = via == .relay && departedAt == nil" in client
     suspend = client.split("func suspend()")[1].split("\n    func ")[0]
     assert "channel?.socket?.wanted = false" in suspend

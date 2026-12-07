@@ -1019,8 +1019,8 @@ final class PhoneClient: ObservableObject {
     /// record handed in, so a restart resumes where the persisted counters
     /// left off rather than replaying from the published copy's.
     /// `socket` attaches the socket lane where the record carries an
-    /// address — `start()` alone asks for it; `backgroundRefresh` and
-    /// `lockScreenWrite` never open a line.
+    /// address — `start()` asks for it, and `lockScreenWrite` for the one
+    /// press it carries; `backgroundRefresh` never opens a line.
     private func buildChannel(_ record: PairingRecord,
                               socket: Bool = false) -> RelayChannel? {
         guard !record.relayKey.isEmpty, !record.relayURL.isEmpty,
@@ -1620,13 +1620,24 @@ final class PhoneClient: ObservableObject {
     /// `quietPost`'s walk — no Face ID sheet (iOS asked for the unlock on
     /// the action itself), no receipt, no outbox. The Mac still checks the
     /// pairing, the lease and the verb.
+    ///
+    /// **The press opens its own socket line and closes it when done.** A
+    /// phone quiet for ten minutes has let the Mac's mailbox connector fall
+    /// to its idle pacing (`relay_client.IDLE_GAP_MAX`, 30 s), so a press
+    /// through the mailbox alone sat there 16-22 s and the Lock Screen card
+    /// never moved while anyone was looking: the button read as dead. The
+    /// line answers in milliseconds where the Mac is on it, and opening it
+    /// is the relay's `peer:1` to the Mac, which cuts the mailbox's idle
+    /// sleep and arms its held polls, so even the fallthrough is prompt.
+    /// It is wanted for this one write only and closed before returning,
+    /// so no background line is ever left for iOS to suspend.
     func lockScreenWrite(record: PairingRecord, action: String,
                          fields: [String: String]) async -> Bool {
         stop()
         self.record = record
         guard let home = buildHomeChannel(record) else { return false }
         homeChannel = home
-        channel = buildChannel(record)
+        channel = buildChannel(record, socket: true)
         channel?.onCounters = { [weak self, token = record.token] send, recv in
             self?.noteCounters(token: token, send: send, recv: recv)
         }
@@ -1634,12 +1645,24 @@ final class PhoneClient: ObservableObject {
             self?.noteHomeCounters(token: token, send: send, recv: recv)
         }
         seedRouteFromLastPoll()
+        let line = channel?.socket
+        line?.wanted = true
+        if knowsItIsAway, let line {
+            _ = await line.ready(within: Self.lockScreenLineGrace)
+        }
         let ok = await quietPost(record: record, channel: channel, home: home,
                                  action: action, fields: fields)
+        line?.wanted = false
         flushCounters()
         flushHomeCounters()
         return ok
     }
+
+    /// How long an away press waits for its own line to come up before it
+    /// goes the mailbox way: a cold socket from a background launch needs
+    /// more than `RelaySocket.readyGrace`, and the mailbox it would fall to
+    /// can cost `relay_client.IDLE_GAP_MAX`.
+    static let lockScreenLineGrace: TimeInterval = 3
 
     /// The registration send, on the client's own live record and channels.
     /// False (never a prompt, never an error surface) when unpaired.
