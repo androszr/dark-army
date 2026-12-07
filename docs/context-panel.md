@@ -26,8 +26,10 @@ rail**: Decide now, the fleet, the tiles and the pipeline keep the
 rail's choice (`DashboardRules.inScope`), "N more waiting in other
 projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
 limits, spend, Mission Control and the pulse stay fleet-wide ("all
-projects"). Waits, ages and "last change" ride `Clocks.SecondHand` as leaf
-`TimelineView`s gated on `client.visible`. It decides nothing itself
+projects"). Waits, ages and "last change" ride `DashboardAgeClock` (each second while
+an age is under a minute, then near each minute or hour edge) as leaf
+`TimelineView`s gated on `client.visible`; stages and the session → card map
+are cached per input (`DashboardCardCache`, `DashboardRedrawTests`). It decides nothing itself
 (`DashboardRules`, `MachineChartRules`) and opens nothing its own way:
 every press goes through `PanelView`'s navigation and leaves a ‹ at the
 bar's leading edge back to it (`BrandBarRules.showsBackToDashboard`).
@@ -443,14 +445,14 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 stacked, foldable rows, **Prep → Backlog → In progress → Done**, each with
 a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.adaptive)`,
 `boardTileMin`..`boardColumn`) in **one vertical scroll**, drawn from
-`DaemonClient.boardFeed`, not the client; plain reading surfaces with no CRT
-overlay. Done starts
+`DaemonClient.boardFeed`, not the client; no CRT overlay. Done starts
 folded; flips from that default persist in `panel-position.json` as
 `board_row_flips`. The rule is `BoardRowFold`, copied byte-equal into the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
-fold, and a folded heading takes a drop. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Refine in Prep, Start in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+fold, and a folded heading takes a drop. Epics: `BoardEpics`
+(`docs/epics.md`). Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Refine in Prep, Start in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
-**The board draws one line per card** (13 Nov 2026, `BoardRowDensity`; the
+**The board draws one line per card** (`BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
 (MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
@@ -465,13 +467,13 @@ whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
 renamed, panel-only, off `PHONE_PREFERENCES`), carried to
 `BoardState.compactCards` by `PanelView`.
 
-**The phone's Prep row has a select mode too** (25 Sep 2026): SELECT, a
+**The phone's Prep row has a select mode too**: SELECT, a
 tick on every card whose own screen offers Refine (`PhoneRowSelection`),
 one armed-then-confirmed press sending
 `board_refine_batch` through the press queue, drawn only where the board
 says `refine_batch_supported`. In full, batch planning session too: `docs/phone-contract.md`.
 
-**The phone's Backlog row selects too** (25 Sep 2026): the same ticks,
+**The phone's Backlog row selects too**: the same ticks,
 judged by the Start rule, and one armed-then-confirmed press sending
 `board_start_batch` synchronously, never queued, behind
 `start_batch_supported`. In full in `docs/phone-contract.md`.
@@ -483,7 +485,7 @@ mark: `docs/phone-contract.md`.
 
 **A held phone card opens the batch bar** (3 Oct 2026): a half-second hold on a Prep or Backlog card enters that row's select mode with the card ticked, and the verb, CANCEL and the assistant row sit in a bar above the tab bar; in full in `docs/phone-contract.md`.
 
-**The Mac board's ticks outlive looking away too** (25 Sep 2026): a
+**The Mac board's ticks outlive looking away too**: a
 search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).

@@ -161,6 +161,14 @@ final class PhoneProjectChoice: ObservableObject {
         static func settled(wantShown: Bool, listed: Bool) -> Bool {
             wantShown == listed
         }
+
+        /// The root a strip chip's long-press Hide acts on: the first listed
+        /// project of that name, as the strip itself keeps the first. Nil
+        /// for ALL (`""`) or a name the board no longer lists.
+        static func hideRoot(name: String, listed: [(name: String, root: String)]) -> String? {
+            guard !name.isEmpty else { return nil }
+            return listed.first(where: { $0.name == name && !$0.root.isEmpty })?.root
+        }
     }
 }
 
@@ -179,6 +187,25 @@ enum PhoneProjectShow {
         return { [weak client, weak choice] project in
             guard let client, let choice else { return }
             choice.send(root: project.root, show: true, client: client, surface: surface)
+        }
+    }
+}
+
+extension PhoneProjectShow {
+    /// The strip chip's long-press **Hide from the list** (6 Dec 2026): the
+    /// same `board_project_hide` the project screen's armed Hide sends, so a
+    /// hidden project leaves the strip here and the rail on the Mac, and
+    /// comes back only from the + menu. Nil where the Mac does not honour
+    /// the pair, so the chip grows no inert menu.
+    static func onHide(board: Board, client: PhoneClient,
+                       choice: PhoneProjectChoice, surface: String) -> ((String) -> Void)? {
+        guard board.projectShowWritable else { return nil }
+        let listed = board.projects.map { (name: $0.name, root: $0.root) }
+        return { [weak client, weak choice] name in
+            guard let client, let choice,
+                  let root = PhoneProjectChoice.Rules.hideRoot(name: name, listed: listed)
+            else { return }
+            choice.send(root: root, show: false, client: client, surface: surface)
         }
     }
 }

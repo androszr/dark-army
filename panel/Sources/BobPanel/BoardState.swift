@@ -163,6 +163,7 @@ final class BoardState: ObservableObject {
         // union rule in `projectFilterItems`.
         projectFilter = Set(PanelPlacement.boardProjects() ?? [])
         rowFlips = BoardRowFold.decode(PanelPlacement.boardRowFlips())
+        epicFolds = Set(PanelPlacement.boardEpicFolds() ?? [])
         // The DRAFTS button has to be right on the first frame, not after the
         // first autosave tick.
         drafts = CardDrafts.all()
@@ -236,6 +237,81 @@ final class BoardState: ObservableObject {
         // draws the batch control, so the count and CANCEL stay in reach.
         rowFlips = BoardRowFold.toggled(column.rawValue, flipped: rowFlips)
         PanelPlacement.saveBoardRowFlips(BoardRowFold.encode(rowFlips))
+    }
+
+    /// A press on an epic heading: fold it or open it, and save the folds for
+    /// the epics the board still knows.
+    func toggleEpicFold(_ epicId: String, known: Set<String>) {
+        epicFolds = BoardEpics.pruned(BoardEpics.toggled(epicFolds, epicId),
+                                      known: known.union([epicId]))
+        PanelPlacement.saveBoardEpicFolds(BoardEpics.encode(joined: epicFolds).split(separator: ",").map(String.init))
+    }
+
+    /// The epic heading's START: first press arms, second fires
+    /// (`pressStartSelected`'s arm-then-confirm).
+    func pressStartEpic(_ epicId: String, client: DaemonClient) {
+        if epicStartArmed == epicId {
+            startEpic(epicId, client: client)
+        } else {
+            disarm()
+            epicStartArmed = epicId
+        }
+    }
+
+    /// One `board_start_epic`; the daemon's words, including what it left
+    /// behind, are drawn under the heading whether or not the press landed.
+    func startEpic(_ epicId: String, client: DaemonClient) {
+        epicStartArmed = nil
+        refusals[epicId] = ""
+        Task { @MainActor in
+            let result = await client.boardStartEpic(epicId)
+            refusals[epicId] = result.detail
+            await client.refresh()
+        }
+    }
+
+    /// Put a card into an epic (or out of any with an empty id), a person's
+    /// placement.
+    func moveCardToEpic(_ cardId: String, epicId: String, before: String = "",
+                        client: DaemonClient) {
+        Task { @MainActor in
+            let result = await client.boardEpicMove(cardId: cardId, epicId: epicId,
+                                                    before: before)
+            if !result.ok { refusals[cardId] = result.detail }
+            await client.refresh()
+        }
+    }
+
+    /// "New epic from this card": make "New epic" holding the card and open
+    /// its name field.
+    func createEpic(from card: BoardCard, client: DaemonClient) {
+        Task { @MainActor in
+            let result = await client.boardEpicCreate(root: card.root, title: "New epic",
+                                                      cardIds: [card.id])
+            if result.ok {
+                renamingEpic = result.detail
+            } else {
+                refusals[card.id] = result.detail
+            }
+            await client.refresh()
+        }
+    }
+
+    func renameEpic(_ epicId: String, to title: String, client: DaemonClient) {
+        renamingEpic = nil
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        Task { @MainActor in
+            _ = await client.boardEpicRename(epicId, title: name)
+            await client.refresh()
+        }
+    }
+
+    func deleteEpic(_ epicId: String, client: DaemonClient) {
+        Task { @MainActor in
+            _ = await client.boardEpicDelete(epicId)
+            await client.refresh()
+        }
     }
 
     /// Whether this row draws its cards as lines (`BoardRowDensity`).
@@ -496,6 +572,12 @@ final class BoardState: ObservableObject {
     /// moves when a launch does not happen, so a discarded `detail` reads as a
     /// press that did not register.
     @Published var refusals: [String: String] = [:]
+    /// The epics a person folded (`BoardEpics`), persisted to the habit file.
+    @Published var epicFolds: Set<String> = []
+    /// The epic whose heading is showing its name field, and the epic whose
+    /// START is armed (the first press arms, the second fires).
+    @Published var renamingEpic: String?
+    @Published var epicStartArmed: String?
     /// The drag hover target and its drop-time latch. A plain `let`: its
     /// changes fan out per row (`BoardRowDrag`) and never publish this object.
     let drag = BoardDragState()
@@ -619,6 +701,7 @@ final class BoardState: ObservableObject {
     /// moving on disarms — both gates, because a click elsewhere is not evidence
     /// for either of them.
     func disarm() {
+        epicStartArmed = nil
         armed = nil
         armedHere = nil
         deleteArmed = nil

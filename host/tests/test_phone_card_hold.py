@@ -342,7 +342,7 @@ def test_the_bar_is_a_bottom_inset_and_holds_the_verb():
     assert "} else if selectingRow == item.id {" not in board
     # Clear done, batch Start and Review & merge all,
     # Move up / Move down, and the Done line's Clear closing the terminal.
-    assert board.count("client.post(") == 5
+    assert board.count("client.post(") == 6
     assert board.count(".refreshable {") == 2
     assert "withAnimation(" not in board
     # Cancel: the two headings and the bar, plus the inline pairs of

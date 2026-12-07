@@ -536,3 +536,77 @@ def test_the_startup_feed_hands_the_stored_table_to_the_daemon():
     feed = inspect.getsource(A.BobCompanionApp._start_daemon_thread)
     assert 'set_deploy_remotes(\n            self._settings.get("deploy_remote_by_root", {}))' in feed
     assert A.BobCompanionApp.PANEL_ACTIONS["set_deploy_remote_root"]
+
+
+# --- the timed refresh reuses an unmoved repository's reading -------------------
+
+
+def _age(daemon, root):
+    at, reading = daemon._deploy_cache[root]
+    daemon._deploy_cache[root] = (at - deploys.REFRESH_SECONDS - 1, reading)
+
+
+def _spy_git(daemon, monkeypatch):
+    from dark_army_daemon import cpu_watch
+    asked = []
+    real = daemon._git_blocking
+
+    def spy(argv, root, **kw):
+        asked.append(cpu_watch.spawn_label(argv))
+        return real(argv, root, **kw)
+    monkeypatch.setattr(daemon, "_git_blocking", spy)
+    return asked
+
+
+def test_a_timed_refresh_of_an_unmoved_repo_asks_git_status_only(
+        daemon, project, monkeypatch):
+    root = dispatch.normalise_root(str(project))
+    daemon._reconcile_deploy()
+    first = daemon.deploy_snapshot()["projects"]
+    _age(daemon, root)
+    asked = _spy_git(daemon, monkeypatch)
+    daemon._reconcile_deploy()
+    assert asked == ["git status"]
+    assert daemon.deploy_snapshot()["projects"] == first
+
+
+def test_a_commit_or_an_edit_makes_the_timed_refresh_read_in_full(
+        daemon, project, monkeypatch):
+    root = dispatch.normalise_root(str(project))
+    daemon._reconcile_deploy()
+    asked = _spy_git(daemon, monkeypatch)
+    # A new commit moves `.git`: the fingerprint differs, read in full.
+    (project / "b2.txt").write_text("x\n")
+    _git(project, "add", "b2.txt")
+    _git(project, "commit", "-q", "-m", "more")
+    _age(daemon, root)
+    daemon._reconcile_deploy()
+    assert len(asked) > 2 and "git status" in asked
+    # An uncommitted edit leaves `.git` alone but moves the dirty count.
+    asked.clear()
+    (project / "loose-2.txt").write_text("y\n")
+    _age(daemon, root)
+    daemon._reconcile_deploy()
+    assert len(asked) > 2
+
+
+def test_a_forced_reading_never_reuses(daemon, project, monkeypatch):
+    root = dispatch.normalise_root(str(project))
+    daemon._reconcile_deploy()
+    asked = _spy_git(daemon, monkeypatch)
+    daemon._deploy_forget(root)
+    daemon._reconcile_deploy()
+    assert len(asked) > 2
+
+
+def test_a_reading_past_the_reuse_ceiling_is_read_in_full(
+        daemon, project, monkeypatch):
+    root = dispatch.normalise_root(str(project))
+    daemon._reconcile_deploy()
+    printed, changed, at = daemon._deploy_prints[root]
+    daemon._deploy_prints[root] = (printed, changed,
+                                   at - deploys.REUSE_MAX_SECONDS - 1)
+    _age(daemon, root)
+    asked = _spy_git(daemon, monkeypatch)
+    daemon._reconcile_deploy()
+    assert len(asked) > 2

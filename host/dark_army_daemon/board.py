@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from . import attachments, board_outcomes, merges, scout_report, work_record, worktrees
+from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
@@ -121,7 +122,9 @@ logger = logging.getLogger("dark-army.board")
 #: (`plans/2026-12-05-autopilot-goals.md`), `''` on every other card. Written
 #: by `create` alone, from the filing session's own binding — never by a
 #: surface. A v34 build INSERTs without it and simply never auto-starts.
-SCHEMA_VERSION = 35
+#: v36: three `cards` columns and one `epics` table, additive; a v35 build
+#: INSERTs without them and SELECT * ignores them (`docs/epics.md`).
+SCHEMA_VERSION = 36
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -557,6 +560,13 @@ CREATE TABLE IF NOT EXISTS cards (
     -- Never `_WRITABLE`, never an API field. Deliberately single-spaced so
     -- the CREATE and ALTER spellings can be pinned by a grep.
     goal_id TEXT NOT NULL DEFAULT '',
+    -- The epic this card belongs to, at v36 (`docs/epics.md`): the epic's id,
+    -- its place in that epic's order and whether a person placed it.
+    -- Written by `set_card_epic` / `apply_epic_regroup` alone — never
+    -- `_WRITABLE`, never an API field, never counted by `revision`.
+    epic_id TEXT NOT NULL DEFAULT '',
+    epic_rank TEXT NOT NULL DEFAULT '',
+    epic_pinned TEXT NOT NULL DEFAULT '',
     -- The card's own worktree, at v30: the folder under
     -- `<root>/.worktrees/` its terminal opens in and the branch checked out
     -- there (`docs/card-worktrees.md`). Daemon bookkeeping, written by
@@ -947,6 +957,12 @@ SINGLE_WRITER = {
     "merge_note": "record_merge",
     "review_verdict": "record_review_verdict",
     "review_tip": "record_review_verdict",
+    # Epics (v36): `set_card_epic` for a person's placement,
+    # `apply_epic_regroup` for the helper's, whose every UPDATE carries
+    # `epic_pinned=''` in its own WHERE.
+    "epic_id": "set_card_epic",
+    "epic_rank": "set_card_epic",
+    "epic_pinned": "set_card_epic",
 }
 
 #: Which columns the card's `revision` counts.
@@ -1044,7 +1060,7 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
-                JournalStoreMixin, SteeringStoreMixin):
+                JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1356,6 +1372,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # Spelled identically to the CREATE path above, reading
         # goal_id TEXT NOT NULL DEFAULT ''.
         ("goal_id", "TEXT NOT NULL DEFAULT ''"),
+        # The epic columns, at v36. Same DEFAULT rule: a schema-35 build
+        # INSERTs without them and never reads them.
+        ("epic_id", "TEXT NOT NULL DEFAULT ''"),
+        ("epic_rank", "TEXT NOT NULL DEFAULT ''"),
+        ("epic_pinned", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -1417,6 +1438,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_lifecycle()
         self._connect_journal()
         self._connect_steering()
+        self._connect_epics()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
