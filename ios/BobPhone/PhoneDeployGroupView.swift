@@ -388,7 +388,7 @@ struct PhoneLiveGroupView: View {
                      + LiveRules.age(card.deployedAt, now: Date().timeIntervalSince1970))
                     .font(Theme.mono(12))
                     .foregroundStyle(Theme.faint)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
