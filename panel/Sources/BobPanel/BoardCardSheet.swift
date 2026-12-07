@@ -1254,6 +1254,7 @@ struct BoardCardSheet: View {
     /// the tile and this window share one.
     private func startButton(_ live: BoardCard, ownTerminal: Bool) -> some View {
         let starting = state.starting.contains(live.id) || live.isQueued
+            || live.isPreparingFolder
         return Button("Start") { pressStart(live, ownTerminal: ownTerminal) }
             .buttonStyle(AlarmOutline(variant: .primary))
             .disabled(starting)

@@ -566,6 +566,18 @@ def _battery_level(value) -> int:
         return 0
 
 
+def _load_ceiling(value) -> int:
+    """A stored or chosen load ceiling as an int percent; 0 is off and
+    anything unparseable is the default, 50. The daemon's setter is the one
+    bound (`fleet_load.clamp_ceiling`)."""
+    if isinstance(value, bool):
+        return 50
+    try:
+        return max(0, min(100, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return 50
+
+
 class BobCompanionApp(rumps.App, DaemonObserver):
     # Immutable fallbacks for the account state `__init__` sets: every
     # writer replaces these whole, so a class-level default is never
@@ -761,6 +773,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # own setter is where an out-of-range value is refused, so there is
             # one bound rather than two that can drift.
             "board_parallel": int(prefs.get("board_parallel", 1) or 1),
+            # The load ceiling, stored raw; the daemon's setter clamps.
+            "board_load_ceiling": _load_ceiling(
+                prefs.get("board_load_ceiling", 50)),
             # And the projects that say otherwise. Unclamped here for
             # `board_parallel`'s reason: one bound, at the daemon.
             "board_parallel_by_root": (
@@ -977,6 +992,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # for, and startup is where such a file first arrives.
         self._daemon.set_board_parallel(
             self._settings.get("board_parallel", 1))
+        # And the load ceiling, through its clamping setter.
+        self._daemon.set_board_load_ceiling(
+            self._settings.get("board_load_ceiling", 50))
         # And the per-project dials, through the same clamp for the same
         # reason. An unusable entry is dropped by the setter rather than
         # failing the lot.
@@ -2342,6 +2360,19 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             asyncio.run_coroutine_threadsafe(
                 self._daemon.request_epic_regroup(), self._loop)
 
+    def _set_board_load_ceiling(self, percent: int) -> None:
+        """The share of this Mac Dark Army's processes may use before no
+        further card starts (`fleet_load.py`); 0 is off. Stored as sent,
+        applied clamped, republished so a queued card's sentence follows."""
+        percent = _load_ceiling(percent)
+        self._settings["board_load_ceiling"] = percent
+        save_preferences(updates={"board_load_ceiling": percent})
+        if self._daemon:
+            self._daemon.set_board_load_ceiling(percent)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
     def _set_board_parallel(self, n: int) -> None:
         """How many agents may work at once in any one project.
 
@@ -3627,6 +3658,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
+        "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
         "set_alerts_quiet_root":      lambda app, v: app._set_alerts_quiet_root(v),

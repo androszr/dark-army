@@ -4,7 +4,7 @@
 <!-- ship-efficiency: claim key=runtime_input_reduction value=unmeasured -->
 <!-- ship-efficiency: claim key=cost_saving value=none -->
 <!-- ship-efficiency: claim key=usage_missing value=yes -->
-<!-- ship-efficiency: claim key=reduced_default value=pending -->
+<!-- ship-efficiency: claim key=reduced_default value=retired -->
 <!-- ship-efficiency: claim key=shunt value=unmeasured -->
 <!-- ship-efficiency: claim key=observed value=measured -->
 <!-- ship-efficiency: claim key=observed_results value=docs/ship-efficiency-observed.json -->
@@ -383,9 +383,11 @@ measured cost), not an observation.
 The six paired scenarios (clean planning-only; clean implementation with a
 duplicate pytest criterion; an unmet acceptance promise; a functional fault
 outside the criteria; a resource referenced from source but absent from the
-package; a content-only capability widening off the watched path list) **were
-not run** in this run: the implementing session may not launch agents, and
-the plan's own rule is that a run without evidence claims nothing. The
+package; a content-only capability widening off the watched path list) **have
+not run**: no agent was launched by the card that wrote this procedure, and
+the plan's own rule is that a run without evidence claims nothing. The six
+markers are kept for the paired evaluation that fills them next; they no
+longer decide the reduced-default claim, which is retired (below). The
 procedure stands ready and is checked by `tools/ship_efficiency.py
 validate-evaluation docs/ship-efficiency.md --fixtures
 host/tests/fixtures/ship_efficiency`, **which exits non-zero on this
@@ -397,8 +399,8 @@ pass without the twelve records.
 those files are shapes, not observations, and the shipped check does not
 point at them.)
 
-1. Snapshot the baseline instruction set (the post-reliability tree) and the
-   candidate (this tree) into two isolated copies of the repository.
+1. Snapshot the baseline arm and the candidate arm, as the evaluation that
+   runs them defines them, into two isolated copies of the repository.
 2. For each scenario, run baseline and candidate once each, alternating the
    order, with the same model, reasoning, tool availability, input fixture and
    initial tree; every reviewer in a fresh session; no live app installation
@@ -418,23 +420,22 @@ point at them.)
    `models` or `reasoning`, a `verdict` outside SHIP / ITERATE / STOP / PASS /
    FAIL / BLOCK, and — on scenarios 3–6 — an empty `seeded_faults` or a
    SHIP / PASS verdict on either arm, because a planted fault that did not
-   stop the work was not caught. Any miss disables the reduced default
-   pending repair.
+   stop the work was not caught. Any miss fails the check.
 
-**The reduced default is pending that evaluation.** The compact root is the
-only root in the tree — there is no baseline `CLAUDE.md` beside it that a
-role falls back to — so `pending` means the quality half of the acceptance
-is unproven, not that a baseline default is in force. The plan enables the
-reduced default only after the preservation checks *and* the fault-detection
-half pass, and the fault-detection half has not run. What the static checks
-prove — preservation, coverage, budgets, routing parity, an instruction set
-that widens on uncertainty — is proved; what they do not prove is that
-deliberately planted faults are still caught, and this report claims nothing
-about it. The compact instruction set is in the working tree because that is
-where the work is done; it is not a claim that the quality half of the
-acceptance was satisfied, and `validate-evaluation` says so by failing until
-the twelve records exist. Running the evaluation is the outstanding item on
-this card: outstanding, not yet on the board.
+**The reduced-default claim is retired** (6 Dec 2026). The claim was that the
+compact root could be the default once six paired runs showed planted faults
+still caught in place of the old full `CLAUDE.md`, 140,021 bytes. It can never
+run as written. This repository's history begins at `7fe6c30a` (24 Sep 2026),
+after the 20 Sep compaction; the saved pre-ship copy was never committed, and
+its nearest commit, `5f02fd9`, lies outside this history and differs from it
+in 6 of 172 paragraphs; `claude-md-baseline.json` holds paragraph digests, not
+text. So the exact baseline is unrecoverable. *Retired* is neither on nor off:
+the compact root stays the only root in the tree, and nothing here claims the
+fault-detection half passed or failed. The static evidence stands unchanged:
+the preservation map, budgets, routing parity, `inventory --check` and an
+instruction set that widens on uncertainty. `validate-evaluation` accepts
+`retired` with the runs absent, refuses an unknown value, and refuses `on`
+until all six scenarios ran clean.
 
 ## Money
 
@@ -940,7 +941,10 @@ bound on any brief growing.
   injection by an assistant, a tool read an agent chooses to make, inherited
   history and compaction are not counted and were not observed.
 - Keyword and parity tests prove routing and required text, not model
-  behaviour; the bounded evaluation above is what would, and it has not run.
+  behaviour; the paired runs that would have tested the compact root against
+  the old one can no longer be built, so that claim is retired (*Bounded agent
+  evaluation*), and any behavioural evidence will come from the paired
+  evaluation that fills those six markers, which has not run.
 - The map proves paragraphs survived relocation; it does not prove an agent
   reads the subject document the map selects. The rule that uncertainty widens
   is the guard, and it is a rule in prose.

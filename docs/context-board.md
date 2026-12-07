@@ -201,6 +201,23 @@ Backlog row heading, drawn only while the project picker names **one**
 project — `BoardView.projectControl`); `start_project_writable` is the
 phone's absent-never-inert marker.
 
+**A load ceiling holds further starts while Dark Army's agents use too much
+of the Mac** — machine-wide, beside the per-project slot rule below
+(`fleet_load.py`, the `board_load_ceiling` preference, default
+**50**%, 0 = off, clamped 10..95 by `set_board_load_ceiling`; the Settings ▸
+Pipeline ▸ *Load ceiling* picker). The reading is the process trees of every
+session with a pid plus Dark Army's own, re-read on `_vitals_refresh`'s
+cadence: CPU as a share of every core, memory as summed resident size over
+physical memory. It is an **admission** gate, never a throttle: nothing
+running is stopped. `_load_holds` holds a card only while the reading is at
+or above the ceiling **and** another card anywhere on the board holds a
+claim, so the first card always goes; an unknown reading holds nothing.
+`_slot_refusal` asks it (a press queues with `fleet_load.load_reason`'s
+sentence, which decoration also wears where the project has a free place),
+and `_queue_decision`, when the ceiling is on, the reading known and
+something running, starts **at most one** card per pass and then none for
+`fleet_load.SETTLE_SECONDS`, so a fresh reading includes the last start.
+
 The slot count (`slot_head` over `_parallel_limit_for`) is the only rule,
 and its cost stands: **at a limit above 1, two agents may edit one tree, the
 same file included.**

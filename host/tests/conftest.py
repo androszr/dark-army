@@ -51,6 +51,15 @@ REAL_PID_IS_SESSION_NOW = _daemon_mod._pid_is_session_now
 
 
 @pytest.fixture(autouse=True)
+def _no_real_fleet_load(monkeypatch):
+    """The load ceiling reads this machine's processes; a test's daemon
+    never does, so the gate stays unknown (and open) unless a test hands
+    `fleet_load` a stand-in psutil (test_load_ceiling.py)."""
+    from dark_army_daemon import fleet_load
+    monkeypatch.setattr(fleet_load, "psutil", None)
+
+
+@pytest.fixture(autouse=True)
 def _never_signal_a_real_terminal(monkeypatch):
     """Close ends every process on a tab's tty before closing it; a test tty
     such as `/dev/ttys007` may be a real tab on this Mac. No test signals a

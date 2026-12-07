@@ -128,7 +128,7 @@ async def test_a_second_host_reconnects_and_sees_what_was_typed(persist_host, tm
     assert restored is not None
     assert "hello" in "".join(restored.screen.text())
     assert restored.pid == pid
-    await other.close(handle)
+    await other.close(handle, grace=0.1)
     await other.stop_broker()
 
 
@@ -138,7 +138,7 @@ async def test_close_still_kills_the_child(persist_host, tmp_path):
     ok, _detail, pid = await host.start(str(tmp_path), ["/bin/cat"], "cat")
     assert ok
     handle = host.owns(pid)
-    assert await host.close(handle)
+    assert await host.close(handle, grace=0.1)
     assert host.owns(pid) is None
 
     def gone():
@@ -178,8 +178,8 @@ async def test_a_terminal_with_a_big_ring_still_reconnects(persist_host, tmp_pat
     assert len(restored.ring) > 65536
     ok2, detail2, pid2 = await other.start(str(tmp_path), ["/bin/cat"], "second")
     assert ok2, detail2
-    await other.close(handle)
-    await other.close(other.owns(pid2))
+    await other.close(handle, grace=0.1)
+    await other.close(other.owns(pid2), grace=0.1)
     await other.stop_broker()
 
 
@@ -262,7 +262,7 @@ async def test_reconnect_when_the_hello_exceeds_64k(persist_host, tmp_path):
     assert restored.bytes_read == term.bytes_read
     assert bytes(restored.ring).endswith(b"x")
     assert bytes(restored.ring).count(b"x") >= 120000
-    await other.close(handle)
+    await other.close(handle, grace=0.1)
     await other.stop_broker()
 
 
@@ -284,7 +284,7 @@ async def test_a_full_read_arrives_whole(persist_host, tmp_path):
     term = host.get(handle)
     assert await _wait_for(lambda: term.ring.count(b"y") >= 65536, timeout=10.0)
     assert term.bytes_read >= 65536
-    await host.close(handle)
+    await host.close(handle, grace=0.1)
     await host.stop_broker()
 
 
@@ -771,8 +771,10 @@ async def _hello_host(hello: bytes, hook_sock):
     """A stand-in broker that greets and then holds each connection open
     for at most two seconds, so a replaced link never pins the server."""
     sock = _short_sock()
+    writers = []
 
     async def serve(reader, writer):
+        writers.append(writer)
         writer.write(hello)
         await writer.drain()
         try:
@@ -782,7 +784,8 @@ async def _hello_host(hello: bytes, hook_sock):
         writer.close()
 
     server = await asyncio.start_unix_server(serve, path=sock)
-    return server, PtyHost(persist=True, sock_path=sock, hook_sock=hook_sock)
+    return server, writers, PtyHost(persist=True, sock_path=sock,
+                                    hook_sock=hook_sock)
 
 
 @pytest.mark.asyncio
@@ -791,7 +794,7 @@ async def test_an_old_broker_is_named_once_at_attach(caplog):
     for as long as it lives — said at attach, once, never "fixed"."""
     import logging
     caplog.set_level(logging.WARNING, logger=ptyhost.logger.name)
-    server, host = await _hello_host(b'{"hello": true, "pid": 0, "terminals": []}\n',
+    server, writers, host = await _hello_host(b'{"hello": true, "pid": 0, "terminals": []}\n',
                                      "/tmp/x/hook.sock")
     try:
         for _ in range(2):
@@ -802,6 +805,8 @@ async def test_an_old_broker_is_named_once_at_attach(caplog):
         assert host.broker_hook_sock == ""
     finally:
         await host.disconnect()
+        for held in writers:  # end each handler now, not at its 2 s hold
+            held.close()
         server.close()
         await server.wait_closed()
 
@@ -810,7 +815,7 @@ async def test_an_old_broker_is_named_once_at_attach(caplog):
 async def test_a_current_broker_is_not_warned_about(caplog):
     import logging
     caplog.set_level(logging.WARNING, logger=ptyhost.logger.name)
-    server, host = await _hello_host(
+    server, writers, host = await _hello_host(
         b'{"hello": true, "pid": 0, "hook_sock": "/tmp/x/hook.sock", "terminals": []}\n',
         "/tmp/x/hook.sock")
     try:
@@ -820,6 +825,8 @@ async def test_a_current_broker_is_not_warned_about(caplog):
                     if "predates the private hook socket" in r.getMessage()]
     finally:
         await host.disconnect()
+        for held in writers:  # end each handler now, not at its 2 s hold
+            held.close()
         server.close()
         await server.wait_closed()
 

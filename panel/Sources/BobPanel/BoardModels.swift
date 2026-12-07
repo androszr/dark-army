@@ -984,6 +984,14 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// Written by an assistant through Dark Army's channel rather than by hand.
     var isAgentAuthored: Bool { !author.isEmpty && author != "user" }
     var isDispatching: Bool { linkState == "dispatching" }
+    /// Dark Army is preparing this card's own folder after a Start: the
+    /// press was accepted, the terminal opens once the folder is ready, and
+    /// until then the card is neither `dispatching` nor queued. The daemon
+    /// publishes `worktree_note` off a Done card only while it prepares
+    /// (`_worktree_note`), so a note outside Done is that state.
+    var isPreparingFolder: Bool {
+        !worktreeNote.isEmpty && column != BoardColumn.done.rawValue
+    }
     /// Dark Army has a session on this card, or is about to. The set the pipeline
     /// band starts from before `runActive` splits it into working and over.
     var isInFlight: Bool { linkState == "live" || linkState == "dispatching" }
