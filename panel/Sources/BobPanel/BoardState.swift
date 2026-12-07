@@ -27,6 +27,10 @@ extension Foundation.Notification.Name {
     /// reason: the window is this process's and a view has no handle on
     /// `AppDelegate`.
     static let panelOpenAccessLog = Foundation.Notification.Name("bob.panelOpenAccessLog")
+    /// The top bar's Flags press asking for the Flags window
+    /// (`FlagsWindow.swift`), `panelOpenAccessLog`'s copy and for its reason:
+    /// the window is this process's and a view has no handle on `AppDelegate`.
+    static let panelOpenFlags = Foundation.Notification.Name("bob.panelOpenFlags")
 }
 
 /// Ask the main panel to put this session's row in front, on the Agents tab,

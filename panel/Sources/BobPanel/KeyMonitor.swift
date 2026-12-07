@@ -63,6 +63,12 @@ extension AppDelegate {
                 || self.knowledgeWindow?.isKey == true {
                 return event
             }
+            // **And the Flags window**, same two-test shape: its key, version
+            // and commit fields are editors with no caret guard of their own.
+            if self.flagsWindow?.owns(event.window) == true
+                || self.flagsWindow?.isKey == true {
+                return event
+            }
             // **And the Checks window**, same two-test shape: its search and
             // note fields are editors with no caret guard of their own.
             if self.manualChecksWindow?.owns(event.window) == true

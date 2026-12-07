@@ -60,6 +60,9 @@ struct Snapshot: Decodable {
     /// whether one is running and how the last one ended. Older Macs send
     /// none, which decodes `available == false` and the Menu tile stays dim.
     var rebuild = RebuildSection()
+    /// Feature flags, read-only (`FlagRules.swift`). Older Macs send none,
+    /// which decodes `available == false`; the phone draws nothing from it.
+    var flags = FlagsSection()
 
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
@@ -72,7 +75,7 @@ struct Snapshot: Decodable {
         case generatedAt = "generated_at"
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
-        case enrollment, inbox, security, mission, power, vitals, rebuild, review
+        case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags
         case stateDigest = "state_digest"
     }
 
@@ -96,6 +99,7 @@ struct Snapshot: Decodable {
         vitals = c.value(.vitals, VitalsSection())
         rebuild = c.value(.rebuild, RebuildSection())
         review = c.value(.review, ReviewSection())
+        flags = c.value(.flags, FlagsSection())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -109,7 +113,7 @@ struct Snapshot: Decodable {
     /// sections and are never carried.
     enum Section: String, CaseIterable {
         case counts, notifications, agents, collaboration, permissions, board
-        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review
+        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -136,6 +140,7 @@ struct Snapshot: Decodable {
         case .vitals: vitals = held.vitals
         case .rebuild: rebuild = held.rebuild
         case .review: review = held.review
+        case .flags: flags = held.flags
         }
         return true
     }
