@@ -436,6 +436,26 @@ enum UsageWords {
         return fullest(pressing) ?? fiveHour ?? fullest(sevenDays)
     }
 
+    /// The top bar's second ring: the **first** other Claude account with a
+    /// live five-hour reading, in the daemon's order — the Mac strip's rule
+    /// (`docs/menubar-strip-contract.md`, *Two Claude accounts, two rings*):
+    /// single-lane, the session window only, and a third account is not
+    /// drawn. Nil with one account, which leaves the bar as it always was.
+    static func otherAccountRing(_ bars: [UsageBar]) -> UsageBar? {
+        bars.first {
+            $0.provider == "claude" && $0.kind == "session"
+                && !ComposerUsageRule.isMainAccount($0)
+                && $0.percent != nil && !$0.stale
+        }
+    }
+
+    /// "Work current session, 61 percent used" — the second ring spoken with
+    /// its account's name, since a bare figure would read as Main's.
+    static func spokenAccountRing(_ bar: UsageBar) -> String {
+        let name = bar.accountLabel.isEmpty ? "Other account" : bar.accountLabel
+        return "\(name) current session, \(Int(bar.percent ?? 0)) percent used"
+    }
+
     static func spokenHeadline(_ bar: UsageBar) -> String {
         "\(PhoneProviderMark.label(for: bar.provider)) \(title(bar).lowercased()), "
             + "\(Int(bar.percent ?? 0)) percent used"
