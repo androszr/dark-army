@@ -5058,13 +5058,17 @@ class BoardVerbsMixin:
         # folder it has no trust record for, and a card's folder in a project
         # nobody ever opened Claude in has none to copy. Enrolment is the
         # person's trust decision, so the folder the terminal opens in is
-        # recorded trusted here, every start (a reused worktree included).
+        # recorded trusted here, every start (a reused worktree included),
+        # and so is the project root: for a worktree Claude Code asks about
+        # the main checkout's trust. Dark Army lists what it wrote, so the
+        # setup-script gate still reads only the person's own answer.
         # On the executor: `~/.claude.json` is a file write.
         if str(card.get("tool") or "") == "claude":
-            folder = cwd or str(card.get("root") or "")
+            root = str(card.get("root") or "")
+            folder = cwd or root
             if folder and enrollment.root_enrolled(folder):
                 await asyncio.get_running_loop().run_in_executor(
-                    None, trust_marks.trust_enrolled, folder)
+                    None, trust_marks.trust_enrolled, folder, root)
         # The intent is written, and committed, before the terminal opens; a
         # restart between here and the update below finds it with no result
         # and never opens a second terminal (`docs/action-journal.md`).
