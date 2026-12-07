@@ -476,7 +476,8 @@ def test_first_run_reports_a_bootstrap_failure_as_failed(prefs_file, monkeypatch
     assert report.applied is True
     assert report.login_status == "failed"
     # The marker is still down: the next launch is an ordinary one.
-    assert json.loads(prefs_file.read_text()) == {first_run.FIRST_RUN_KEY: True}
+    assert json.loads(prefs_file.read_text()) == {first_run.FIRST_RUN_KEY: True,
+                                                  "channel_enabled": True}
 
 
 def test_first_run_reports_a_registered_agent_as_changed(prefs_file, monkeypatch):
@@ -540,7 +541,9 @@ def test_the_boolean_face_is_unchanged(prefs_file, monkeypatch):
     monkeypatch.setattr(first_run.launchd, "is_enabled", lambda: True)
     assert first_run.apply_first_run_defaults(prefs_file) is True
     assert first_run.apply_first_run_defaults(prefs_file) is False
-    assert first_run.FIRST_RUN_PREFERENCES == {}
+    # A fresh install registers the board server: without it no session on
+    # the Mac has the board tools.
+    assert first_run.FIRST_RUN_PREFERENCES == {"channel_enabled": True}
 
 
 # ── the editor extension is gone from the launch report ──────────────────────

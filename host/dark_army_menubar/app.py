@@ -4636,8 +4636,9 @@ def main():
     ).start()
 
     # Before the hooks and before the app: on a machine that has never run
-    # Dark Army, the marker is written and launch at login is enabled — and nothing
-    # else (`first_run.FIRST_RUN_PREFERENCES` is empty). What the login item
+    # Dark Army, the marker is written, launch at login is enabled and the
+    # channel switch is opted in (`first_run.FIRST_RUN_PREFERENCES`: the board
+    # server every session's board tools come from). What the login item
     # actually came to is recorded for the launch line, never re-run for it.
     first = first_run.apply_first_run()
     LAUNCH_REPORT.set(launch_report.LOGIN_ITEM, first.login_status,

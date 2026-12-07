@@ -31,11 +31,11 @@ DEFAULTS = {
     # appears, so the user gets the last word whatever this says.
     "notification_banners": True,
     # Dark Army's channel: the MCP server that lets the daemon put a line in front of
-    # a running session, and relay its permission prompts back out. Off, and
-    # unlike every other row here it stays off for new installs too — it cannot
-    # be switched on for a session that is already open. Turning it on installs
-    # the server and prints the command a session has to be *started* with, so
-    # a default-on would put a preference in the menu that appears to do nothing.
+    # a running session, and relay its permission prompts back out — and the
+    # server every session's board tools come from. Off here so an upgrade
+    # never opts an existing install in behind its back; a fresh install is
+    # opted in by `first_run.FIRST_RUN_PREFERENCES`, because without the
+    # registration no session can file or attach a card.
     "channel_enabled": False,
     # Reply by typing: deliver the panel's and the phone's free-text reply by
     # typing onto the session's own input line in its Dark Army terminal or
