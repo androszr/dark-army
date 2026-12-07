@@ -335,9 +335,32 @@ struct PhoneProcessRow: View {
         // front: it hid the title (the Mac's `ProcessRow.baseTitle`).
         if !cardLine.isEmpty { return cardLine }
         if !agent.cardTitle.isEmpty { return agent.cardTitle }
-        if !agent.name.isEmpty { return agent.name }
+        if !agent.name.isEmpty { return Self.headline(agent.name) }
         if !agent.currentTool.isEmpty { return agent.currentTool }
         return "—"
+    }
+
+    /// The longest a session's own name is drawn on the row.
+    static let headlineLimit = 120
+
+    /// A session the daemon has not titled yet is named by its whole first
+    /// prompt — a review run's orders ran to thirty lines on the Fleet tab.
+    /// The line stays uncapped (`test_phone_text_in_full.py`), so the words
+    /// are cut here instead: the first line, then the first sentence, then
+    /// at most `headlineLimit` characters ending on a whole word, with `…`.
+    /// A short name passes through untouched; the sheet keeps the full text.
+    static func headline(_ name: String) -> String {
+        var text = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let newline = text.firstIndex(where: \.isNewline) {
+            text = String(text[..<newline])
+        }
+        if let stop = text.range(of: ". ") {
+            text = String(text[..<stop.lowerBound]) + "."
+        }
+        guard text.count > headlineLimit else { return text }
+        let cut = text.prefix(headlineLimit)
+        let word = cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut
+        return word.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"
     }
 
     /// Live buckets only. Empty `subagentSummary` (count 0) draws nothing.
