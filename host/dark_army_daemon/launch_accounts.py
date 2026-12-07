@@ -183,8 +183,14 @@ def normalise(raw, home) -> list:
         seen_dirs.add(real)
         seen_ids.add(acc_id)
         seen_labels.add(label.lower())
-        out.append({"id": acc_id, "label": label, "config_dir": real,
-                    "managed": bool(entry.get("managed") is True)})
+        cleaned = {"id": acc_id, "label": label, "config_dir": real,
+                   "managed": bool(entry.get("managed") is True)}
+        # `remote_control` is carried only when it was stored as a bool: an
+        # absent key means the default (`remote_control_for`), so a list
+        # written before the key existed reads exactly as it did.
+        if isinstance(entry.get("remote_control"), bool):
+            cleaned["remote_control"] = entry["remote_control"]
+        out.append(cleaned)
     return out
 
 
@@ -368,6 +374,69 @@ def choose(accounts: Iterable[Mapping], readings: Mapping, *, enabled: bool,
             return dict(acc), ("automatic, no reading yet" if near is None
                                else "automatic, Main near its limit")
     return main, "every account is near its limit"
+
+
+def usage_share(reading_: Optional[Mapping], now: float) -> Optional[float]:
+    """How much of its usage an account has spent: the larger of its
+    five-hour and seven-day shares, a window whose reset has passed reading
+    0; `None` for no reading."""
+    if not isinstance(reading_, Mapping):
+        return None
+    shares = []
+    for pct_key, reset_key in _WINDOWS:
+        pct = _num(reading_.get(pct_key))
+        if pct is None:
+            continue
+        reset = _num(reading_.get(reset_key))
+        shares.append(0.0 if reset is not None and reset <= now else pct)
+    return max(shares) if shares else None
+
+
+def least_used(accounts: Iterable[Mapping], readings: Mapping, *,
+               enabled: bool, now: Optional[float] = None) -> tuple:
+    """`(account, reason)` for a new Mission Control terminal: the ready
+    account that has spent the least of its usage (`usage_share`, compared
+    in whole percents, as the strip shows them). Main — Mission Control's
+    account before this rule — on a tie, while Main has no reading, and with
+    the switch off; an account with no reading is never chosen. Pure."""
+    now = time.time() if now is None else now
+    main = main_account()
+    if not enabled:
+        return main, "off"
+    main_share = usage_share(readings.get(MAIN_ID), now)
+    if main_share is None:
+        return main, "least used, Main has no reading"
+    best, best_share = main, int(main_share)
+    for acc in accounts:
+        if not isinstance(acc, Mapping) or not acc.get("ready"):
+            continue
+        share = usage_share(readings.get(acc.get("id")), now)
+        if share is None or int(share) >= best_share:
+            continue
+        best, best_share = acc, int(share)
+    if best is main:
+        return main, "least used"
+    return dict(best), (f"least used, {best_share}% against Main's "
+                        f"{int(main_share)}%")
+
+
+def remote_control_for(account: Optional[Mapping],
+                       accounts: Iterable[Mapping]) -> bool:
+    """Whether a Claude session launched on `account` starts with Remote
+    Control on (`dispatch.remote_control_argv`). The account's own
+    `remote_control` when stored; otherwise on for the **second** Claude
+    account — the first registered one, Main being the first — and off for
+    every other. Main is always off: its launches stay byte-equal."""
+    if not isinstance(account, Mapping):
+        return False
+    acc_id = str(account.get("id") or "")
+    if not acc_id or acc_id in (MAIN_ID, OTHER_ID):
+        return False
+    stored = account.get("remote_control")
+    if isinstance(stored, bool):
+        return stored
+    registered = [a for a in accounts if isinstance(a, Mapping)]
+    return bool(registered) and str(registered[0].get("id") or "") == acc_id
 
 
 def card_line(label) -> str:

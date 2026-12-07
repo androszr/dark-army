@@ -709,14 +709,238 @@ async def test_mission_control_stays_on_main(daemon, folder, tmp_path, monkeypat
 
 
 def test_the_background_helpers_stay_on_main():
-    """The small `claude -p` helpers and Mission Control bill Main by
-    decision: none of them asks for the account."""
+    """The small `claude -p` helpers bill Main by decision: none of them
+    asks for the account. (Mission Control's main terminal is pinned by
+    `test_mission_control_stays_on_main`; its extra tabs choose the least
+    used account, below.)"""
     import inspect
-    for fn in ("_prepare_card_text_locked", "_spawn_mission_terminal",
-               "open_mission_tab"):
+    for fn in ("_prepare_card_text_locked",):
         body = inspect.getsource(getattr(BobDaemon, fn))
         assert "_account_wrap" not in body, fn
         assert "account_argv" not in body, fn
+
+
+# --- a new Mission Control tab: the least used account ------------------------
+
+
+def _mission_checkout(d, monkeypatch, tmp_path):
+    from pathlib import Path
+    from dark_army_daemon import enrollment, paths
+    from dark_army_menubar import dev_build
+    repo = Path(__file__).resolve().parents[2]
+    checkout = tmp_path / "dark-army"
+    (checkout / "docs").mkdir(parents=True)
+    (checkout / "docs" / "mission-control-brief.md").write_text(
+        (repo / "docs" / "mission-control-brief.md").read_text())
+    monkeypatch.setattr(paths, "MISSION_PATH", tmp_path / "mission.json")
+    monkeypatch.setattr(dev_build, "find_repo_root", lambda: checkout)
+    canonical = dispatch.normalise_root(str(checkout))
+    monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {canonical})
+    monkeypatch.setattr(enrollment, "enrolled_label", lambda _c: "dark-army")
+    monkeypatch.setattr(d._pty, "owns", lambda pid: "h-mission")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("main_pct,acc_pct,on_account", [
+    (60, 20, True),     # the account has spent less: it takes the tab
+    (20, 60, False),    # Main has spent less: Main, as before
+    (40, 40, False),    # a tie keeps Main
+    (None, 10, False),  # Main unknown keeps Main
+    (40, None, False),  # the account unknown keeps Main
+])
+async def test_a_new_mission_tab_opens_on_the_least_used_account(
+        daemon, folder, tmp_path, monkeypatch, main_pct, acc_pct, on_account):
+    d, _store = daemon
+    _mission_checkout(d, monkeypatch, tmp_path)
+    # "Sessions start on" says Main; the tab's rule is its own.
+    _accounts_on(d, folder, choice="main")
+    if main_pct is not None:
+        _main_at(d, main_pct)
+    if acc_pct is not None:
+        _account_at(d, folder, acc_pct)
+    opened = []
+    _record_spawns(monkeypatch, opened)
+    ok, detail, _spawned = await d._spawn_mission_terminal(least_used=True)
+    assert ok, detail
+    argv = opened[0]["argv"]
+    if on_account:
+        assert argv[0:2] == _lead(folder)
+        assert argv[2] == "/usr/local/bin/claude"
+        # The first registered account is the second Claude account:
+        # Remote Control on by default.
+        assert argv[3] == dispatch.REMOTE_CONTROL_FLAG
+    else:
+        assert argv[0] == "/usr/local/bin/claude"
+        assert dispatch.REMOTE_CONTROL_FLAG not in argv
+
+
+@pytest.mark.asyncio
+async def test_open_mission_tab_asks_for_the_least_used_account(
+        daemon, monkeypatch):
+    d, _store = daemon
+    seen = []
+
+    async def spawn(*, least_used=False):
+        seen.append(least_used)
+        return False, "stop here", None
+
+    monkeypatch.setattr(d, "_spawn_mission_terminal", spawn)
+    monkeypatch.setattr(type(d._pty), "connected", property(lambda _s: True))
+    ok, detail = await d.open_mission_tab()
+    assert (ok, detail) == (False, "stop here")
+    assert seen == [True]
+
+
+@pytest.mark.asyncio
+async def test_the_main_mission_terminal_ignores_the_least_used_rule(
+        daemon, folder, tmp_path, monkeypatch):
+    d, _store = daemon
+    _mission_checkout(d, monkeypatch, tmp_path)
+    _accounts_on(d, folder)
+    _main_at(d, 80)
+    _account_at(d, folder, 5)
+    opened = []
+    _record_spawns(monkeypatch, opened)
+    ok, detail, _spawned = await d._spawn_mission_terminal()
+    assert ok, detail
+    assert opened[0]["argv"][0] == "/usr/local/bin/claude"
+
+
+@pytest.mark.asyncio
+async def test_a_mission_tab_with_the_switch_off_is_main(
+        daemon, folder, tmp_path, monkeypatch):
+    d, _store = daemon
+    _mission_checkout(d, monkeypatch, tmp_path)
+    _accounts_on(d, folder)
+    d.set_launch_accounts_enabled(False)
+    _main_at(d, 80)
+    _account_at(d, folder, 5)
+    opened = []
+    _record_spawns(monkeypatch, opened)
+    ok, detail, _spawned = await d._spawn_mission_terminal(least_used=True)
+    assert ok, detail
+    assert opened[0]["argv"][0] == "/usr/local/bin/claude"
+    assert dispatch.REMOTE_CONTROL_FLAG not in opened[0]["argv"]
+
+
+def test_least_used_rule():
+    now = time.time()
+    later = now + 3600
+    acc = _ready()
+    readings = {"main": {"five_hour_pct": 50.0, "five_hour_resets_at": later},
+                ACC_ID: {"five_hour_pct": 10.0, "five_hour_resets_at": later,
+                         "seven_day_pct": 30.0}}
+    chosen, why = la.least_used([acc], readings, enabled=True, now=now)
+    assert chosen["id"] == ACC_ID and "30%" in why
+    # The larger window is what counts: 70% of the week is more spent.
+    readings[ACC_ID]["seven_day_pct"] = 70.0
+    assert la.least_used([acc], readings, enabled=True,
+                         now=now)[0]["id"] == "main"
+    # A passed reset reads 0.
+    readings["main"]["five_hour_resets_at"] = now - 1
+    readings[ACC_ID]["seven_day_pct"] = 5.0
+    assert la.least_used([acc], readings, enabled=True,
+                         now=now)[0]["id"] == "main"
+    # Whole percents: 40.9 against 40.2 is a tie, and a tie is Main.
+    ties = {"main": {"five_hour_pct": 40.9}, ACC_ID: {"five_hour_pct": 40.2}}
+    assert la.least_used([acc], ties, enabled=True, now=now)[0]["id"] == "main"
+    # Not ready, or the switch off: Main.
+    lopsided = {"main": {"five_hour_pct": 90.0}, ACC_ID: {"five_hour_pct": 1.0}}
+    assert la.least_used([_ready(ready=False)], lopsided, enabled=True,
+                         now=now)[0]["id"] == "main"
+    assert la.least_used([acc], lopsided, enabled=False,
+                         now=now) == (la.main_account(), "off")
+    # The lowest of several wins.
+    acc2 = _ready(ACC2_ID, "Side")
+    three = {"main": {"five_hour_pct": 50.0}, ACC_ID: {"five_hour_pct": 30.0},
+             ACC2_ID: {"five_hour_pct": 10.0}}
+    assert la.least_used([acc, acc2], three, enabled=True,
+                         now=now)[0]["id"] == ACC2_ID
+
+
+# --- Remote Control on the second account -------------------------------------
+
+
+def test_remote_control_is_on_for_the_second_account_only(tmp_path):
+    first, second = tmp_path / "one", tmp_path / "two"
+    accounts = la.normalise([_acc(first), _acc(second, ACC2_ID, "Side")],
+                            HOME)
+    assert all("remote_control" not in a for a in accounts)
+    assert la.remote_control_for(accounts[0], accounts) is True
+    assert la.remote_control_for(accounts[1], accounts) is False
+    assert la.remote_control_for(la.main_account(), accounts) is False
+    assert la.remote_control_for(None, accounts) is False
+    # A stored choice wins over the default, both ways, and survives
+    # `normalise`; anything that is not a bool is the default.
+    stored = la.normalise([_acc(first, remote_control=False),
+                           _acc(second, ACC2_ID, "Side", remote_control=True)],
+                          HOME)
+    assert stored[0]["remote_control"] is False
+    assert la.remote_control_for(stored[0], stored) is False
+    assert la.remote_control_for(stored[1], stored) is True
+    junk = la.normalise([_acc(first, remote_control="yes")], HOME)
+    assert "remote_control" not in junk[0]
+
+
+def test_remote_control_argv():
+    argv = ["/usr/local/bin/claude", "/buildidea implement plans/x.md"]
+    out = dispatch.remote_control_argv(argv)
+    # One element after the executable, so the optional `[name]` value can
+    # never swallow the prompt, which stays last and whole.
+    assert out == ["/usr/local/bin/claude", "--remote-control=",
+                   "/buildidea implement plans/x.md"]
+    assert dispatch.remote_control_argv(out) == out
+    assert dispatch.remote_control_argv([]) == []
+    assert dispatch.remote_control_argv(["/usr/local/bin/claude"]) == [
+        "/usr/local/bin/claude", "--remote-control="]
+
+
+@pytest.mark.asyncio
+async def test_a_start_on_the_second_account_turns_remote_control_on(
+        daemon, folder, tmp_path, monkeypatch):
+    d, store = daemon
+    _accounts_on(d, folder, choice=ACC_ID)
+    opened = []
+    _record_spawns(monkeypatch, opened)
+    _card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
+    assert ok, detail
+    argv = opened[0]["argv"]
+    assert argv[0:3] == [*_lead(folder), "/usr/local/bin/claude"]
+    assert argv[3] == dispatch.REMOTE_CONTROL_FLAG
+    assert argv.count(dispatch.REMOTE_CONTROL_FLAG) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_third_account_and_main_leave_remote_control_off(
+        daemon, folder, tmp_path, monkeypatch):
+    d, store = daemon
+    other = tmp_path / "acct-side"
+    other.mkdir()
+    d.set_launch_accounts_enabled(True)
+    d.set_launch_accounts([_acc(folder, status="current"),
+                           _acc(other, ACC2_ID, "Side", status="current")])
+    d.set_launch_account_choice(ACC2_ID)
+    d._account_ledger = {ACC_ID: {"seen_at": time.time()},
+                         ACC2_ID: {"seen_at": time.time()}}
+    opened = []
+    _record_spawns(monkeypatch, opened)
+    _card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
+    assert ok, detail
+    assert opened[0]["argv"][0:2] == _lead(other)
+    assert dispatch.REMOTE_CONTROL_FLAG not in opened[0]["argv"]
+
+
+@pytest.mark.asyncio
+async def test_main_leaves_remote_control_off(
+        daemon, folder, tmp_path, monkeypatch):
+    d, store = daemon
+    _accounts_on(d, folder, choice="main")
+    opened = []
+    _record_spawns(monkeypatch, opened)
+    _card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
+    assert ok, detail
+    assert opened[0]["argv"][0] == "/usr/local/bin/claude"
+    assert dispatch.REMOTE_CONTROL_FLAG not in opened[0]["argv"]
 
 
 # --- Sign in -----------------------------------------------------------------
