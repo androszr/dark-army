@@ -512,6 +512,12 @@ struct Devices: Decodable {
     var remoteStated = false
     var remoteEnabled = false
     var relayURL = ""
+    /// Whether a push password is stored on this Mac (`push_secret_set`, a
+    /// bare bool — never the password and never the pass derived from it).
+    /// Absent decodes false; `pushSecretStated` says whether the daemon
+    /// said anything, so an older daemon is never read as "none stored".
+    var pushSecretSet = false
+    var pushSecretStated = false
     var remoteActivity: [RemoteAction] = []
     /// The away link's standing. Absent on an older daemon, and absent too
     /// while no channel has polled yet — `relayHealth.stated` is the test.
@@ -541,6 +547,7 @@ struct Devices: Decodable {
         case lanEnabled = "lan_enabled"
         case remoteEnabled = "remote_enabled"
         case relayURL = "relay_url"
+        case pushSecretSet = "push_secret_set"
         case remoteActivity = "remote_activity"
         case relayHealth = "relay_health"
         case relayWSEnabled = "relay_ws_enabled"
@@ -559,6 +566,9 @@ struct Devices: Decodable {
         remoteStated = stated != nil
         remoteEnabled = stated ?? false
         relayURL = c.value(.relayURL, "")
+        let pushStated: Bool? = c.maybe(.pushSecretSet)
+        pushSecretStated = pushStated != nil
+        pushSecretSet = pushStated ?? false
         remoteActivity = c.value(.remoteActivity, [])
         relayHealth = c.value(.relayHealth, RelayHealth())
         let socketStated: Bool? = c.maybe(.relayWSEnabled)

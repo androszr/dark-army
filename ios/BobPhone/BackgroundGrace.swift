@@ -65,6 +65,9 @@ enum BackgroundGrace {
         /// like a changed mailbox address. Defaulted so a record from
         /// before the socket lane still builds an identity.
         var relayWSURL: String = ""
+        // Deliberately **not** the relay pass: a pass learned at a home
+        // check-in is persisted without a publish, and widening this would
+        // restart the poller every time one landed (`keepsPoller`).
     }
 
     /// The pairing-record change handler's decision: true when the running

@@ -22,6 +22,26 @@ final class RelaySocketTests: XCTestCase {
                        "wss://sock.example/ws?ch=\(channel)&side=phone")
     }
 
+    func testTheUpgradeCarriesTheSignedPassAndNeedsOne() {
+        let pass = Data(repeating: 9, count: 32)
+        let request = RelaySocket.request(base: "wss://sock.example", channel: channel,
+                                          pass: pass,
+                                          now: Date(timeIntervalSince1970: 1_765_000_000))
+        XCTAssertEqual(request?.url?.absoluteString,
+                       "wss://sock.example/ws?ch=\(channel)&side=phone")
+        XCTAssertEqual(
+            request?.value(forHTTPHeaderField: RelayPass.headerName),
+            RelayPass.header(pass: pass, lane: "ws", verb: "GET", channel: channel,
+                             target: "phone",
+                             now: Date(timeIntervalSince1970: 1_765_000_000)))
+        XCTAssertNil(RelaySocket.request(base: "wss://sock.example", channel: channel,
+                                         pass: Data()))
+        let socket = RelaySocket(base: "wss://sock.example", channel: channel)
+        socket.wanted = true
+        XCTAssertEqual(socket.state, .off)  // no pass: it does not knock
+        socket.wanted = false
+    }
+
     func testRefusesEveryOtherScheme() {
         XCTAssertNil(RelaySocket.url(base: "https://sock.example", channel: channel))
         XCTAssertNil(RelaySocket.url(base: "ws" + "://sock.example", channel: channel))

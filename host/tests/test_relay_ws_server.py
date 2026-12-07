@@ -39,7 +39,7 @@ def test_no_logging_of_anything_carried():
 
 
 def test_small_enough_to_audit_in_one_read():
-    assert len(_read(SERVER).splitlines()) <= 200
+    assert len(_read(SERVER).splitlines()) <= 220
 
 
 def _code(text: str) -> str:
@@ -48,12 +48,31 @@ def _code(text: str) -> str:
                      if not line.strip().startswith("//"))
 
 
-def test_no_environment_variable_and_no_secret():
+def test_the_only_environment_variable_is_push_secret_and_it_is_never_logged():
+    """The relay reads one variable, `PUSH_SECRET`, only to check passes."""
     text = _read(SERVER)
-    assert "process.env" not in text
     code = _code(text)
-    for word in ("Bearer", "secret", "SECRET", "token", "password"):
+    reads = [line for line in code.splitlines() if "process.env" in line]
+    assert len(reads) == 1 and "process.env.PUSH_SECRET" in reads[0], reads
+    # No logging call exists, so the value cannot be written anywhere; and
+    # it is handed to nothing but `verify` and the unset check.
+    assert "console" not in code
+    uses = [line for line in code.splitlines() if "secret" in line]
+    assert all("verify(" in line or "secret =" in line or "!secret" in line
+               for line in uses), uses
+    for word in ("Bearer", "token", "password"):
         assert word not in code, word
+
+
+def test_the_pass_gate_precedes_every_count_and_attach():
+    """No pass, no line — and the check runs before a refused upgrade can
+    count against a cap or displace a held side."""
+    code = _code(_read(SERVER))
+    gate = code.index('verify(secret, req.headers["x-dark-army-pass"]')
+    assert gate < code.index("connections >= MAX_CONNECTIONS")
+    assert gate < code.index(">= MAX_CONNECTIONS_PER_ADDRESS")
+    assert gate < code.index("wss.handleUpgrade(")
+    assert '503, "Unconfigured"' in code and '401, "Unauthorized"' in code
 
 
 def test_the_frame_cap_is_the_librarys_bound():
@@ -136,7 +155,8 @@ def test_the_readme_names_the_five_properties_and_the_pairing_note():
     for phrase in ("fly launch --no-deploy", "fly deploy", "fly status",
                    "fly logs", "fly scale count 1", "auto_stop_machines = false",
                    "Socket address", "pair the phone", "channel ids",
-                   "IP addresses", "timing and volume", "wss://"):
+                   "IP addresses", "timing and volume", "wss://",
+                   "fly secrets set PUSH_SECRET"):
         assert phrase in text, phrase
 
 

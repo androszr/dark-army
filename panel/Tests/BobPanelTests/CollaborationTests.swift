@@ -264,6 +264,12 @@ extension CollaborationTests {
         defer { URLProtocol.unregisterClass(CollaborationRequestSpy.self) }
         CollaborationRequestSpy.reset()
         let client = DaemonClient()
+        // `client.visible = true` below starts the stream, which would
+        // outlive this test (the task holds the client while it reads),
+        // reconnect to whatever answers on the daemon's port and feed
+        // `CommRowFeed.shared` — the singleton every hosted chat reads — in
+        // the middle of `CommChatRedrawTests`' zeroed counters.
+        defer { client.stop() }
         client.snapshot = try controlSnapshot()
         let board = BoardState()
         let keys = KeyRouter()

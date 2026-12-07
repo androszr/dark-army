@@ -25,6 +25,8 @@ from dark_army_daemon import devices, paths, relay, relay_bot, relay_ws
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon import BobDaemon
 
+from tests import relay_pass_fake
+
 
 @pytest.fixture(autouse=True)
 def _no_fleet_snapshot(monkeypatch):
@@ -41,6 +43,9 @@ def store(tmp_path, monkeypatch):
                         tmp_path / "state" / "grok-bot-mcp-token")
     relay.reset()
     devices.reset()
+    # The socket relay asks every upgrade for a pass made from the push
+    # password; the bot's pass is derived from it at pairing.
+    relay_pass_fake.store_secret()
     yield
     relay.reset()
     devices.reset()
@@ -175,6 +180,8 @@ def test_pair_bot_mints_a_channel_beside_an_existing_phone(server):
     assert base64.b64decode(result["relay_key"]) == relay.channel_key(
         result["device_id"])
     assert result["relay_ws_url"] == "wss://socket.example"
+    assert result["relay_pass"] == relay.pass_for_device(result["device_id"])
+    assert len(result["relay_pass"]) == 64
     # The bot acts on its Write grant, not the day lease, which pairing
     # clamps to 0 days so nothing can re-arm it.
     assert relay.bot_grant_valid(result["device_id"], "write")
@@ -185,6 +192,7 @@ def test_pair_bot_mints_a_channel_beside_an_existing_phone(server):
     assert result["channel_id"] not in snap
     assert result["relay_key"] not in snap
     assert result["home_key"] not in snap
+    assert result["relay_pass"] not in snap
     ok, _detail = daemon.unpair_device(result["device_id"])
     assert ok
     assert relay.channel_key(result["device_id"]) is None
@@ -254,6 +262,75 @@ def test_a_pair_file_keeps_its_secrets_beside_it():
     assert loaded["relay_key"] == key
     again = json.loads(paths.BOT_PAIR_PATH.read_text())
     assert "relay_key" not in again and again["send_ctr"] == 1
+
+
+def test_the_relay_pass_leaves_the_pair_file_and_never_prints(capsys):
+    key = base64.b64encode(relay.mint_key()).decode("ascii")
+    home = base64.b64encode(relay.mint_key()).decode("ascii")
+    pass_hex = "ab" * 32
+    record = relay_bot.record_from_reply({
+        "ok": True, "name": "Vex", "device_id": "abc", "token": "sekret",
+        "home_key": home, "relay_key": key, "relay_pass": pass_hex,
+        "relay_ws_url": "wss://socket.example",
+        "channel_id": relay.channel_id(base64.b64decode(key)),
+    })
+    assert record["relay_pass"] == pass_hex
+    assert "relay_pass" in relay_bot.SECRET_FIELDS
+    public, secret = relay_bot.split_secrets(record)
+    assert "relay_pass" not in public and secret["relay_pass"] == pass_hex
+    relay_bot.write_record(paths.BOT_PAIR_PATH, public)
+    relay_bot.write_record(relay_bot.secrets_path(paths.BOT_PAIR_PATH), secret)
+    assert pass_hex not in paths.BOT_PAIR_PATH.read_text()
+    # A malformed pass reads as none.
+    bad = relay_bot.record_from_reply({
+        "ok": True, "name": "Vex", "device_id": "abc", "home_key": home,
+        "relay_key": key, "relay_pass": "not hex",
+        "relay_ws_url": "wss://socket.example",
+        "channel_id": relay.channel_id(base64.b64decode(key)),
+    })
+    assert bad["relay_pass"] == ""
+    # `show` says held / none, never the pass.
+    assert relay_bot.cmd_show() == 0
+    out = capsys.readouterr().out
+    assert "Relay pass: held" in out and pass_hex not in out
+
+
+def test_a_pass_learned_at_renew_goes_to_the_sidecar_not_the_pair_file():
+    key = base64.b64encode(relay.mint_key()).decode("ascii")
+    home = base64.b64encode(relay.mint_key()).decode("ascii")
+    record = relay_bot.record_from_reply({
+        "ok": True, "name": "Vex", "device_id": "abc", "token": "sekret",
+        "home_key": home, "relay_key": key,
+        "relay_ws_url": "wss://socket.example",
+        "channel_id": relay.channel_id(base64.b64decode(key)),
+    })
+    assert record["relay_pass"] == ""  # a pair made before the pass existed
+    public, secret = relay_bot.split_secrets(record)
+    relay_bot.write_record(paths.BOT_PAIR_PATH, public)
+    relay_bot.write_record(relay_bot.secrets_path(paths.BOT_PAIR_PATH), secret)
+    fresh = "cd" * 32
+    relay_bot._update(paths.BOT_PAIR_PATH,
+                      lambda rec: rec.__setitem__("relay_pass", fresh))
+    assert fresh not in paths.BOT_PAIR_PATH.read_text()
+    side = json.loads(relay_bot.secrets_path(paths.BOT_PAIR_PATH).read_text())
+    assert side["relay_pass"] == fresh and side["token"] == "sekret"
+    assert relay_bot._update(paths.BOT_PAIR_PATH)["relay_pass"] == fresh
+
+
+@pytest.mark.asyncio
+async def test_a_bot_with_no_pass_refuses_in_words_and_dials_nothing():
+    key = base64.b64encode(relay.mint_key()).decode("ascii")
+    home = base64.b64encode(relay.mint_key()).decode("ascii")
+    record = relay_bot.record_from_reply({
+        "ok": True, "name": "Vex", "device_id": "abc", "token": "t",
+        "home_key": home, "relay_key": key,
+        "relay_ws_url": "ws://127.0.0.1:9",
+        "channel_id": relay.channel_id(base64.b64decode(key)),
+    })
+    relay_bot.write_record(paths.BOT_PAIR_PATH, record)
+    with pytest.raises(relay_bot.BotError, match="no relay pass yet"):
+        async with relay_bot.BotSession():
+            pass
 
 
 def test_the_pair_file_is_private_and_roundtrips():
@@ -349,6 +426,10 @@ class _FakeRelay:
         side = (qs.get("side") or [""])[0]
         if side not in ("mac", "phone") or len(ch) != 32:
             await ws.close(1008, "bad request")
+            return
+        header = ws.request.headers.get(relay.PASS_HEADER)
+        if relay_pass_fake.verify(header, "ws", "GET", ch, side) != "ok":
+            await ws.close(1008, "unauthorized")
             return
         entry = self.channels[ch]
         other = "phone" if side == "mac" else "mac"

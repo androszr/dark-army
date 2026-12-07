@@ -14,8 +14,13 @@ minted on the LAN at pairing time and never sent to the relay. The AAD binds
 protocol version, channel and direction, so a frame cannot be replayed back
 at its sender; a per-direction monotonic counter refuses replays outright,
 with a ±``RELAY_SKEW_SECONDS`` timestamp window as the backstop for counter
-loss. The channel id is derived from the key but is deliberately **not** a
-credential: knowing it buys ciphertext and denial of service only.
+loss. The channel id is derived from the key and is an *address*, not a
+credential: **the relay's credential is the pass** (``pass_for_channel``,
+derived from the push password, presented as a per-request tag in
+``X-Dark-Army-Pass``), and both relays turn a request without one away
+before they touch storage or a held line. The pass is the relay's gate, never
+the content boundary — that stays the AEAD (``docs/transport-contract.md``,
+*The relay asks for a pass before it touches storage*).
 
 **The lease never exists at the relay.** It is a number in ``relay.json``,
 armed only by a successful device resolve on the LAN socket, and checked on
@@ -48,6 +53,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import math
@@ -197,9 +204,9 @@ def _hkdf(key: bytes, info: bytes) -> bytes:
 def channel_id(key: bytes, *, ns: Namespace = RELAY) -> str:
     """The mailbox address for this key: 16 derived bytes as 32 hex chars.
 
-    Derived, not random, so both ends compute it from the one shared secret;
-    and deliberately not a credential — it buys ciphertext, DoS and one
-    held-poll window per ``PEER_REARM_SECONDS`` (`note_phone_arrived`) only.
+    Derived, not random, so both ends compute it from the one shared secret.
+    It is an address, not a credential: the relays ask for a pass
+    (``pass_for_channel``) before they spend storage or touch a held line.
     """
     return _hkdf(key, ns.info_channel_id)[:16].hex()
 
@@ -1141,6 +1148,44 @@ def get_push_secret() -> str:
     """The mailbox's push password. For the connector's push POST alone —
     never a snapshot, never a log line."""
     return str(load().get("push_secret") or "")
+
+
+#: The relay's credential (``relay/lib/pass.js`` is the verifier, byte-equal
+#: in ``relay-ws/pass.js``). One pass per channel, derived from the push
+#: password; a per-request tag proves it without sending it.
+PASS_HEADER = "X-Dark-Army-Pass"
+PASS_INFO = b"dark-army relay pass v1|"
+TAG_INFO = "dark-army relay tag v1|"
+
+
+def pass_for_channel(chan: str) -> bytes | None:
+    """The 32-byte pass for one channel, or None without a stored push
+    password. Never a snapshot, never a log line."""
+    secret = get_push_secret()
+    if not secret or not chan:
+        return None
+    return hmac.new(secret.encode("utf-8"), PASS_INFO + chan.encode("ascii"),
+                    hashlib.sha256).digest()
+
+
+def pass_header(pass_bytes: bytes, lane: str, verb: str, chan: str,
+                target: str, now: int | None = None) -> str:
+    """``<t>.<tag hex>``: the per-request proof. ``lane`` is ``box`` or
+    ``ws``; ``verb`` is GET/POST; ``target`` the mailbox direction or the
+    socket side. Valid for ``RELAY_SKEW_SECONDS`` either side of ``t``."""
+    t = int(time.time() if now is None else now)
+    msg = f"{TAG_INFO}{lane}|{verb}|{chan}|{target}|{t}".encode("utf-8")
+    return f"{t}.{hmac.new(pass_bytes, msg, hashlib.sha256).hexdigest()}"
+
+
+def pass_for_device(device_id: str) -> str:
+    """The device's pass as 64 hex, for the pair replies and the home
+    ``state`` envelope; ``""`` without a channel or a stored push password."""
+    key = channel_key(device_id)
+    if key is None:
+        return ""
+    pass_bytes = pass_for_channel(channel_id(key))
+    return pass_bytes.hex() if pass_bytes else ""
 
 
 #: The socket address refusal, in words — the panel's sheet shows it verbatim.

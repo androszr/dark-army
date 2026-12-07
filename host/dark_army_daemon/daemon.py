@@ -14735,6 +14735,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             "home_key": base64.b64encode(home).decode("ascii"),
             "relay_key": relay_key,
             "relay_url": relay_url,
+            "relay_pass": relay.pass_for_device(device_id),
             "relay_ws_url": relay_ws_url,
             "channel_id": chan,
         }
@@ -14798,6 +14799,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         out["hosts"] = self._current_lan_hosts()
         out["remote_enabled"] = bool(self.remote_access_enabled)
         out["relay_url"] = relay.get_url()
+        # Presence only, `push`'s rule: whether a push password is stored,
+        # never the password and never the pass derived from it.
+        out["push_secret_set"] = relay.get_push_secret() != ""
         out["remote_activity"] = list(self._remote_activity)
         # Whether the away link is currently working, so "when did away last
         # work?" has an answer without reading the log. Statuses and clock

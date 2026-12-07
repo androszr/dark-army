@@ -1,0 +1,114 @@
+{
+ "secret": "correct horse battery staple",
+ "t": 1765000000,
+ "cases": [
+  {
+   "ch": "00000000000000000000000000000001",
+   "lane": "box",
+   "verb": "GET",
+   "target": "to-mac",
+   "t": 1765000000,
+   "header": "1765000000.4e3d81e10c985df780728a2d814bc3eb638bced8624f9c74bc8842270c6a985f",
+   "pass": "4b388aecba0b5494fd60d17800f5d403cfe408988c908642527addd7b3a6d7ed"
+  },
+  {
+   "ch": "00000000000000000000000000000001",
+   "lane": "box",
+   "verb": "GET",
+   "target": "to-phone",
+   "t": 1765000000,
+   "header": "1765000000.84f7aa8867037aee5dc1cf283c59f3352d9b3188dc57bc7e0cfc5bbb11826e80",
+   "pass": "4b388aecba0b5494fd60d17800f5d403cfe408988c908642527addd7b3a6d7ed"
+  },
+  {
+   "ch": "00000000000000000000000000000001",
+   "lane": "box",
+   "verb": "POST",
+   "target": "to-mac",
+   "t": 1765000000,
+   "header": "1765000000.9804aeba8b57a9a86003f5059d5b1cae502ca8990f08e7cf3b353c9b7450460b",
+   "pass": "4b388aecba0b5494fd60d17800f5d403cfe408988c908642527addd7b3a6d7ed"
+  },
+  {
+   "ch": "00000000000000000000000000000001",
+   "lane": "box",
+   "verb": "POST",
+   "target": "to-phone",
+   "t": 1765000000,
+   "header": "1765000000.6669f93df65d557138a0a7ea054cbb4d06a7a524b479f5558b8950e79c976d48",
+   "pass": "4b388aecba0b5494fd60d17800f5d403cfe408988c908642527addd7b3a6d7ed"
+  },
+  {
+   "ch": "00000000000000000000000000000001",
+   "lane": "ws",
+   "verb": "GET",
+   "target": "mac",
+   "t": 1765000000,
+   "header": "1765000000.62943647ff4c77f7f91957c3672543079fae9d3c82db16299e9806d13baa080b",
+   "pass": "4b388aecba0b5494fd60d17800f5d403cfe408988c908642527addd7b3a6d7ed"
+  },
+  {
+   "ch": "00000000000000000000000000000001",
+   "lane": "ws",
+   "verb": "GET",
+   "target": "phone",
+   "t": 1765000000,
+   "header": "1765000000.cd54061160fdd375f0326094c8338ef34224e2be63cffb4b50ce9ec0f038b11a",
+   "pass": "4b388aecba0b5494fd60d17800f5d403cfe408988c908642527addd7b3a6d7ed"
+  },
+  {
+   "ch": "00000000000000000000000000000002",
+   "lane": "box",
+   "verb": "GET",
+   "target": "to-mac",
+   "t": 1765000000,
+   "header": "1765000000.d13ca3015c76d138c99d151ba650181bfc10234394234eec86fbbb44de530161",
+   "pass": "73412bd88ee686fd4daacb6a81583b01d348d9fc039a07ab55bae28563982503"
+  },
+  {
+   "ch": "00000000000000000000000000000002",
+   "lane": "box",
+   "verb": "GET",
+   "target": "to-phone",
+   "t": 1765000000,
+   "header": "1765000000.3f444c37d276cd32a7a5af1219593ae27dada54ba227f3b59ecfa8ccd36890d2",
+   "pass": "73412bd88ee686fd4daacb6a81583b01d348d9fc039a07ab55bae28563982503"
+  },
+  {
+   "ch": "00000000000000000000000000000002",
+   "lane": "box",
+   "verb": "POST",
+   "target": "to-mac",
+   "t": 1765000000,
+   "header": "1765000000.63adba34e4ae2857e33fcb3b38ca3bc33bd1016029b35aa311a026e02eadd243",
+   "pass": "73412bd88ee686fd4daacb6a81583b01d348d9fc039a07ab55bae28563982503"
+  },
+  {
+   "ch": "00000000000000000000000000000002",
+   "lane": "box",
+   "verb": "POST",
+   "target": "to-phone",
+   "t": 1765000000,
+   "header": "1765000000.7915b9535932ddb76436b3e4ed6d7c2b46d2aaed885854824b803b9d75b2f618",
+   "pass": "73412bd88ee686fd4daacb6a81583b01d348d9fc039a07ab55bae28563982503"
+  },
+  {
+   "ch": "00000000000000000000000000000002",
+   "lane": "ws",
+   "verb": "GET",
+   "target": "mac",
+   "t": 1765000000,
+   "header": "1765000000.d494f2b1f2086e9dfbf336e69a54dc0e5e57109c1f0cbcbb748370e6bd8d230a",
+   "pass": "73412bd88ee686fd4daacb6a81583b01d348d9fc039a07ab55bae28563982503"
+  },
+  {
+   "ch": "00000000000000000000000000000002",
+   "lane": "ws",
+   "verb": "GET",
+   "target": "phone",
+   "t": 1765000000,
+   "header": "1765000000.899c9d709d6f82d08fd9adf04514b15f8f3d256d5759cbd81ec99a4b301f3a32",
+   "pass": "73412bd88ee686fd4daacb6a81583b01d348d9fc039a07ab55bae28563982503"
+  }
+ ]
+}

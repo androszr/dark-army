@@ -3256,13 +3256,24 @@ class ApiServer:
             status, ctype, out = 404, "application/json", b'{"error":"not found"}'
         run_seconds = time.monotonic() - run_at
         seal_at = time.monotonic()
-        body = self._home_answer(device_id, key, {
+        envelope = {
             "re": str(frame.get("id") or ""),
             "status": int(status),
             "content_type": str(ctype),
             "body": out.decode("utf-8", "replace"),
             "timing": {"open": open_seconds, "run": run_seconds},
-        }, kind="reply")
+        }
+        if kind == "state":
+            # The relay's pass for this device, sealed under the home key
+            # beside `timing` — never in the state body (`_state_digest`
+            # stays untouched), never on the relay door's envelopes, never
+            # on a snapshot. It is how a phone paired before the relay
+            # asked for a pass collects it with no re-pair, and how a
+            # rotated push password heals at the next home check-in.
+            relay_pass = relay.pass_for_device(device_id)
+            if relay_pass:
+                envelope["relay_pass"] = relay_pass
+        body = self._home_answer(device_id, key, envelope, kind="reply")
         seal_seconds = time.monotonic() - seal_at
         self.note_link_timing("lan", device_id, kind, {
             "open": open_seconds, "run": run_seconds, "seal": seal_seconds,
@@ -3538,6 +3549,7 @@ class ApiServer:
                     "device_id": device_id,
                     "relay_key": relay_key,
                     "relay_url": relay_url,
+                    "relay_pass": relay.pass_for_device(device_id),
                     "relay_ws_url": relay_ws_url,
                     "M2": M2.hex(),
                 }),
@@ -3602,6 +3614,7 @@ class ApiServer:
                 "device_id": device_id,
                 "relay_key": relay_key,
                 "relay_url": relay_url,
+                "relay_pass": relay.pass_for_device(device_id),
                 "relay_ws_url": relay_ws_url,
             }),
         }, kind="reply")

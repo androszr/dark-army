@@ -34,6 +34,7 @@ import fcntl
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -43,9 +44,17 @@ import urllib.request
 from . import command_receipts, paths, relay
 
 FILE_VERSION = 1
-#: These three leave the pair file. A Grok bot asks for them on its own
-#: secret prompt. The Mac keeps them in ``grok-bot.secrets``.
-SECRET_FIELDS = ("token", "home_key", "relay_key")
+#: These four leave the pair file. A Grok bot asks for them on its own
+#: secret prompt. The Mac keeps them in ``grok-bot.secrets``. The relay pass
+#: is the relay's credential for this device's channel (``relay.py``).
+SECRET_FIELDS = ("token", "home_key", "relay_key", "relay_pass")
+_PASS_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _pass_hex(value) -> str:
+    """The pass as 64 lowercase hex, or ``""`` when it is not that shape."""
+    text = str(value or "")
+    return text if _PASS_HEX.match(text) else ""
 _PEER_WAIT_SECONDS = 20.0
 _ANSWER_SECONDS = 20.0
 
@@ -96,6 +105,7 @@ def record_from_reply(reply: dict) -> dict:
         "home_key": str(reply["home_key"]),
         "relay_key": str(reply["relay_key"]),
         "relay_url": str(reply.get("relay_url") or ""),
+        "relay_pass": _pass_hex(reply.get("relay_pass")),
         "relay_ws_url": ws_url,
         "channel_id": chan,
         "send_ctr": 0,
@@ -202,10 +212,20 @@ def _update(path, change=None) -> dict:
         record = _read_fd(fd)
         borrowed = _fill_secrets(record, path)
         if change is not None:
+            was = {key: record.get(key) for key in SECRET_FIELDS}
             change(record)
+            # A secret the change moved goes back to the sidecar (when the
+            # file holds none of its secrets inline), never into the file a
+            # bot is handed.
+            moved = {key: record[key] for key in SECRET_FIELDS
+                     if record.get(key) and record.get(key) != was[key]
+                     and (key in borrowed or secrets_path(path).exists())}
             stored = {key: value for key, value in record.items()
-                      if key not in borrowed}
+                      if key not in borrowed and key not in moved}
             _write_fd(fd, stored)
+            if moved:
+                write_record(secrets_path(path),
+                             {**_load_secrets(path), **moved})
         return record
     finally:
         os.close(fd)
@@ -265,11 +285,20 @@ class BotSession:
             chan = str(self.record.get("channel_id") or "")
             if not url or not chan:
                 raise BotError("the pair file has no socket address")
+            held = _pass_hex(self.record.get("relay_pass"))
+            if not held:
+                raise BotError(
+                    "this bot has no relay pass yet — run "
+                    "`python -m dark_army_daemon.relay_bot renew` with "
+                    "Phone access on")
+            signed = relay.pass_header(bytes.fromhex(held), "ws", "GET",
+                                       chan, "phone")
             # ``origin=None``: a browser-shaped upgrade is refused by the
             # relay.
             self.ws = await websockets.connect(
                 f"{url}/ws?ch={chan}&side=phone",
                 origin=None,
+                additional_headers={relay.PASS_HEADER: signed},
                 max_size=relay.RELAY_FRAME_MAX_BYTES + 1024,
                 ping_interval=20,
                 ping_timeout=20,
@@ -684,6 +713,10 @@ def cmd_renew() -> int:
         if err or frame is None:
             raise BotError("the home door's answer did not open")
         record["home_recv_ctr"] = int(frame["ctr"])
+        body = frame.get("body")
+        fresh = _pass_hex(body.get("relay_pass")) if isinstance(body, dict) else ""
+        if fresh:
+            record["relay_pass"] = fresh
         opened.append(frame)
 
     opened: list = []
@@ -1055,6 +1088,13 @@ def cmd_serve() -> int:
     return 0
 
 
+def _held_pass(path, record: dict) -> bool:
+    """Whether a pass is held, in the pair file or its sidecar. A bool:
+    ``show`` never prints it."""
+    return bool(_pass_hex(record.get("relay_pass"))
+                or _pass_hex(_load_secrets(path).get("relay_pass")))
+
+
 def cmd_show() -> int:
     path = paths.BOT_PAIR_PATH
     try:
@@ -1070,6 +1110,7 @@ def cmd_show() -> int:
     print(f"Socket: {record.get('relay_ws_url') or ''}")
     print(f"Send counter: {record.get('send_ctr')}")
     print(f"Receive counter: {record.get('recv_ctr')}")
+    print(f"Relay pass: {'held' if _held_pass(path, record) else 'none'}")
     return 0
 
 

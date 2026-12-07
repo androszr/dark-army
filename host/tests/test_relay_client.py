@@ -23,6 +23,8 @@ import pytest_asyncio
 
 from dark_army_daemon import devices, paths, relay, relay_client
 from dark_army_daemon.api_server import ApiServer
+
+from tests import relay_pass_fake
 from dark_army_daemon.daemon import BobDaemon
 
 
@@ -38,6 +40,8 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "STATE_DIR", tmp_path / "state")
     relay.reset()
     devices.invalidate()
+    # The mailbox asks every request for a pass made from the push password.
+    relay_pass_fake.store_secret()
     yield
     relay.reset()
     devices.invalidate()
@@ -54,9 +58,35 @@ class _Mailbox(BaseHTTPRequestHandler):
     #: When set, every request is answered with this status instead — the
     #: seam for "the mailbox is refusing" (429, 503).
     refuse: int = 0
+    #: When True the relay plays one with no PUSH_SECRET set (503).
+    unconfigured: bool = False
+    #: Every pass header seen, ``(verb, dir, header)``; None when absent.
+    passes: list = []
 
     def log_message(self, *args):  # quiet
         pass
+
+    def _gate(self, verb: str) -> bool:
+        """The real relay's gate (`relay/api/box.js`): True when the request
+        is turned away, before it touches any box."""
+        key = self._key()
+        if key is None:
+            return False  # the shape check answers 400 first
+        header = self.headers.get(relay.PASS_HEADER)
+        with _Mailbox.lock:
+            _Mailbox.passes.append((verb, key[1], header))
+        if _Mailbox.unconfigured:
+            status, text = 503, b"unconfigured"
+        else:
+            verdict = relay_pass_fake.verify(header, "box", verb, key[0], key[1])
+            if verdict == "ok":
+                return False
+            status, text = 401, verdict.encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text)
+        return True
 
     def _key(self):
         from urllib.parse import parse_qs, urlparse
@@ -79,6 +109,8 @@ class _Mailbox(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if self._gate("POST"):
+            return
         if self._refused():
             return
         key = self._key()
@@ -98,6 +130,8 @@ class _Mailbox(BaseHTTPRequestHandler):
     def do_GET(self):
         with _Mailbox.lock:
             _Mailbox.gets.append((time.monotonic(), self.path))
+        if self._gate("GET"):
+            return
         if self._refused():
             return
         key = self._key()
@@ -132,6 +166,8 @@ def mailbox():
     _Mailbox.boxes = defaultdict(deque)
     _Mailbox.gets = []
     _Mailbox.refuse = 0
+    _Mailbox.unconfigured = False
+    _Mailbox.passes = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Mailbox)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -189,16 +225,25 @@ def _make_channel_idle(device_id: str = "dev-1") -> None:
     relay._frame_mem.pop(device_id, None)
 
 
+def _phone_header(verb: str, chan: str, direction: str) -> str:
+    """The phone's tag, made from the push password the way the Mac's pass
+    is (the phone's own copy of the pass is the same 32 bytes)."""
+    return relay.pass_header(relay.pass_for_channel(chan), "box", verb, chan,
+                             direction)
+
+
 def _post_box(url: str, chan: str, direction: str, wire: str) -> None:
     req = urllib.request.Request(
         f"{url}/api/box?ch={chan}&dir={direction}", data=wire.encode(),
-        method="POST")
+        method="POST", headers={relay.PASS_HEADER: _phone_header(
+            "POST", chan, direction)})
     urllib.request.urlopen(req, timeout=5).read()
 
 
 def _pop_box(url: str, chan: str, direction: str) -> str:
     req = urllib.request.Request(
-        f"{url}/api/box?ch={chan}&dir={direction}&wait=1")
+        f"{url}/api/box?ch={chan}&dir={direction}&wait=1",
+        headers={relay.PASS_HEADER: _phone_header("GET", chan, direction)})
     resp = urllib.request.urlopen(req, timeout=5)
     if resp.status != 200:
         return ""
@@ -334,13 +379,13 @@ async def test_concurrent_answers_reach_the_mailbox_in_ctr_order(
     real_http = conn._http
     slowed = {"done": False}
 
-    async def slow_first_answer_post(method, target, data=None):
+    async def slow_first_answer_post(method, target, data=None, headers=None):
         # Only the first to-phone POST stalls — inside the lock, which is
         # exactly where an unlocked implementation lets the race in.
         if method == "POST" and "to-phone" in target and not slowed["done"]:
             slowed["done"] = True
             await asyncio.sleep(0.5)
-        return await real_http(method, target, data)
+        return await real_http(method, target, data, headers)
 
     monkeypatch.setattr(conn, "_http", slow_first_answer_post)
 
@@ -629,10 +674,6 @@ async def test_the_snapshot_carries_health_and_no_secret(connector):
     daemon = conn._api._daemon
     daemon.remote_access_enabled = True
     daemon._relay_connector = conn
-    data = relay.load()
-    data["push_secret"] = "buzzword-9000"
-    assert relay.save(data)
-    relay.invalidate()
     await _phone_send(key, url, 1, "state", {})
     frame = await _phone_receive(key, url, 0)
     assert frame is not None
@@ -647,8 +688,12 @@ async def test_the_snapshot_carries_health_and_no_secret(connector):
     assert not _re.search(r"[0-9a-f]{32}", blob), blob
     # The push secret is for the connector's Bearer header alone — never a
     # snapshot field, on either surface.
-    assert "buzzword-9000" not in blob
-    assert "buzzword-9000" not in json.dumps(_srv.state())
+    secret = relay_pass_fake.TEST_PUSH_SECRET
+    for text in (blob, json.dumps(_srv.state())):
+        assert secret not in text
+        assert relay.pass_for_device("dev-1") not in text
+        assert "relay_pass" not in text
+    assert snap["push_secret_set"] is True
 
 
 # --- link timing: the Mac's legs on the reply, the rollup on the log ------------
@@ -1031,6 +1076,10 @@ async def test_push_alert_sends_the_stored_push_secret_as_a_bearer(connector):
         return 200, b"ok"
 
     conn._http = fake_http
+    data = relay.load()
+    data["push_secret"] = ""
+    assert relay.save(data)
+    relay.invalidate()
     assert await conn.push_alert("dev-1", {"title": "x", "badge": 0}) is True
     assert seen[0] == {}
 

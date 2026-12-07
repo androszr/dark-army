@@ -375,7 +375,7 @@ async def test_the_two_steps_pair_and_the_reply_is_sealed(server):
     assert frame["body"]["content_type"] == "application/json"
     inner = json.loads(frame["body"]["body"])
     assert set(inner) == {"token", "device_id", "relay_key", "relay_url",
-                          "relay_ws_url", "M2"}
+                          "relay_pass", "relay_ws_url", "M2"}
     assert inner["token"] and inner["device_id"]
     assert "home_key" not in inner
     expected_m2 = srp.server_proof(PARAMS, int(record["A"], 16),
@@ -847,7 +847,7 @@ async def test_a_sealed_pair_on_an_armed_pairing_still_works(server):
     assert frame["body"]["status"] == 200
     inner = json.loads(frame["body"]["body"])
     assert set(inner) == {"token", "device_id", "relay_key", "relay_url",
-                          "relay_ws_url"}
+                          "relay_pass", "relay_ws_url"}
     assert "home_key" not in inner and "M2" not in inner
     assert devices.home_key(inner["device_id"]) == key
     assert devices.last_home_recv_ctr(inner["device_id"]) == 1

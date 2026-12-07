@@ -84,6 +84,7 @@ from test_relay_client import (  # noqa: E402
 from test_relay_ws import (  # noqa: E402
     _FakeRelay, _Phone, _build_connector as _build_socket_connector, _until,
 )
+import relay_pass_fake  # noqa: E402
 import websockets  # noqa: E402
 
 TRIPS = ("state", "state_unchanged", "usage", "action")
@@ -268,6 +269,7 @@ async def _bench(args) -> dict:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     relay.reset()
+    relay_pass_fake.store_secret()  # the fakes ask for a pass, as the relays do
     # The bench asks faster than any phone: thirty rounds of four trips in
     # a few seconds would trip `RELAY_MAX_FRAMES_PER_MINUTE` (60) and
     # `RELAY_MAX_WRITES_PER_MINUTE` (10) and measure the buckets, not the
@@ -380,6 +382,7 @@ async def _socket_bench(args) -> dict:
                                     process_request=fake.process_request)
     url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
     relay.reset()
+    relay_pass_fake.store_secret()  # the fakes ask for a pass, as the relays do
     relay.RELAY_MAX_FRAMES_PER_MINUTE = 1_000_000
     relay.RELAY_MAX_WRITES_PER_MINUTE = 1_000_000
     # The push bucket is lifted like the frame buckets; the coalescing

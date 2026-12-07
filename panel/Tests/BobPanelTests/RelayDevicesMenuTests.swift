@@ -244,6 +244,37 @@ final class RelayDevicesMenuTests: XCTestCase {
         XCTAssertEqual(line, "away link failing (status 429) for 60m")
     }
 
+    /// The pass standings (`relay_client.HEALTH_NO_PASS` /
+    /// `HEALTH_UNCONFIGURED`) are not failures and never read as an OK.
+    func testNoPassAndUnconfiguredNeverReadAwayLinkOK() throws {
+        let noPass = SettingsMenuModel.awayHealthLine(
+            device(lastFrameAt: 1),
+            health: try health(#"{"state": "no-pass", "status": 0, "failing_for": 30}"#))
+        XCTAssertEqual(noPass, "away link off: no push password stored — add it under Relay address…")
+        XCTAssertFalse(noPass?.contains("OK") ?? true)
+        let unconfigured = SettingsMenuModel.awayHealthLine(
+            device(lastFrameAt: 1),
+            health: try health(#"{"state": "unconfigured", "status": 0}"#))
+        XCTAssertEqual(unconfigured, "away link off: the relay has no push password (PUSH_SECRET) set")
+        let refused = SettingsMenuModel.awayHealthLine(
+            device(lastFrameAt: 1),
+            health: try health(#"{"state": "failing", "status": 401, "failing_for": 5}"#))
+        XCTAssertEqual(refused, "away link refused: this Mac's push password does not match the relay's")
+    }
+
+    func testTheSocketLineNamesAMissingOrMismatchedPassword() throws {
+        let phone = device()
+        XCTAssertEqual(SettingsMenuModel.socketLine(
+            phone, health: try health(#"{"state": "no-pass", "status": 0}"#)),
+            "socket link: no push password stored")
+        XCTAssertEqual(SettingsMenuModel.socketLine(
+            phone, health: try health(#"{"state": "failing", "status": 401, "failing_for": 5}"#)),
+            "socket link refused (status 401): set the same PUSH_SECRET on the socket relay")
+        XCTAssertEqual(SettingsMenuModel.socketLine(
+            phone, health: try health(#"{"state": "failing", "status": 503, "failing_for": 5}"#)),
+            "socket link failing (status 503): the socket relay may have no PUSH_SECRET set")
+    }
+
     func testAFailureWithNoAnswerAtAllSaysSo() throws {
         let line = SettingsMenuModel.awayHealthLine(
             device(),
@@ -502,8 +533,8 @@ final class RelayDevicesMenuTests: XCTestCase {
         phone.socket = "connecting"
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(
-                #"{"state": "failing", "status": 503, "failing_for": 3600}"#)),
-            "socket link failing (status 503) for 60m")
+                #"{"state": "failing", "status": 502, "failing_for": 3600}"#)),
+            "socket link failing (status 502) for 60m")
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(
                 #"{"state": "failing", "status": 0, "failing_for": 30}"#)),

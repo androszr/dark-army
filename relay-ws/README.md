@@ -19,13 +19,17 @@ Five properties, each pinned by a test:
 - **It caps how fast either side may send** — 240 frames a minute per side
   per channel, then the line is closed with `4008 slow down`.
 - **It drops anything oversized** — a frame over 1 MiB closes the line.
-- **It holds no password** that could be used against the Mac: no
-  environment variable is read and no secret is stored. Knowing a channel's
-  address buys an attacker ciphertext and denial of service, nothing more.
+- **It reads one variable, `PUSH_SECRET`, only to check passes.** An upgrade
+  without a valid `X-Dark-Army-Pass` header is refused (401) before it is
+  counted or can touch a held line; with the variable unset every upgrade is
+  refused (503) — off, never open. The value is never logged or stored, and
+  the mailbox carries the phone meanwhile.
 
 A second socket on a side already held replaces the first (`4001
-replaced`), so a phone that reconnects does not fight its own ghost. An
-upgrade carrying an `Origin` header (a browser) is refused with 403.
+replaced`), so a phone that reconnects does not fight its own ghost; taking a
+side over needs a pass, so a stranger who knows a channel's address can no
+longer displace either end. An upgrade carrying an `Origin` header (a
+browser) is refused with 403.
 
 ## Deploy, in five commands
 
@@ -36,7 +40,24 @@ fly deploy               # builds the Dockerfile and starts one machine
 fly status               # the app's https://…fly.dev address
 fly logs                 # nothing carried is ever logged; only starts and stops
 fly scale count 1        # one always-on shared machine
+fly secrets set PUSH_SECRET=…   # the same password the mailbox holds
 ```
+
+Set `PUSH_SECRET` to the **same** push password you stored in the panel's
+**Relay address…** sheet and set on Vercel, with no leading or trailing space
+or newline (the Mac stores it trimmed; a stray space makes every pass
+mismatch). It should be the random value `relay/README.md` asks for
+(`openssl rand -hex 32`), never a memorable password: passes and tags are
+derived from it, so a captured one lets a weak password be guessed offline.
+`fly secrets set` restarts the machine and drops open lines once.
+The machine now holds a value that also authorises the mailbox's push route
+(`relay/api/push.js`); buzzing still needs a device's push token, which only
+your Mac sends.
+
+**Rolling it out:** update the Mac, open the phone once on home Wi-Fi (it
+collects its pass), update the mailbox (`relay/`), then set `PUSH_SECRET` here
+and deploy. In another order the phone and the Mac say what they are waiting
+for, and coming home once fixes it.
 
 `fly.toml` keeps `auto_stop_machines = false` and `min_machines_running = 1`
 on purpose: a machine Fly puts to sleep drops every open line. The cost is

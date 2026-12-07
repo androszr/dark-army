@@ -348,6 +348,10 @@ final class PairingStore: ObservableObject {
             // The socket relay's address rides the same reply; an older
             // Mac, or one with no socket set, sends none: no socket lane.
             relayWSURL: obj["relay_ws_url"] as? String ?? "",
+            // The relay's pass for this channel, derived by the Mac from its
+            // push password. Shape-checked; an older Mac sends none and the
+            // phone collects it at its first home check-in instead.
+            relayPass: Self.passOrEmpty(obj["relay_pass"]),
             homeKey: key.base64EncodedString(),
             homeSendCtr: sendCtr,
             homeRecvCtr: recvCtr,
@@ -405,6 +409,33 @@ final class PairingStore: ObservableObject {
         try? Self.writeKeychain(current, service: service, account: account)
     }
 
+    /// The relay pass a home check-in delivered: `persistCounters`' token
+    /// guard and read-merge-write, and **never** a publish — a learned pass
+    /// must not restart the client (`PairingIdentity` leaves it out).
+    func persistRelayPass(token: String, pass: String) {
+        guard RelayPass.isPassHex(pass),
+              var current = Self.readKeychain(service: service,
+                                              account: account) else { return }
+        guard token == current.token, pass != current.relayPass else { return }
+        current.relayPass = pass
+        try? Self.writeKeychain(current, service: service, account: account)
+    }
+
+    /// The Keychain's own pass (64 hex), which may be ahead of the published
+    /// `record` — what `PhoneClient` builds its channel from. Nil when none.
+    func storedRelayPass() -> String? {
+        guard let stored = Self.readKeychain(service: service,
+                                             account: account),
+              RelayPass.isPassHex(stored.relayPass) else { return nil }
+        return stored.relayPass
+    }
+
+    /// A pair reply's `relay_pass`: 64 hex or empty.
+    private static func passOrEmpty(_ value: Any?) -> String {
+        guard let text = value as? String, RelayPass.isPassHex(text) else { return "" }
+        return text
+    }
+
     func storedHomeCounters() -> (send: Int, recv: Int)? {
         guard let stored = Self.readKeychain(service: service,
                                              account: account) else { return nil }
@@ -433,6 +464,9 @@ final class PairingStore: ObservableObject {
             current.recvCtr = max(current.recvCtr, stored.recvCtr)
             current.homeSendCtr = max(current.homeSendCtr, stored.homeSendCtr)
             current.homeRecvCtr = max(current.homeRecvCtr, stored.homeRecvCtr)
+            // The relay pass is persisted without a publish too: the
+            // Keychain's is never wound back by the published copy's.
+            if !stored.relayPass.isEmpty { current.relayPass = stored.relayPass }
         }
         try? Self.writeKeychain(current, service: service, account: account)
         record = current
@@ -466,6 +500,9 @@ final class PairingStore: ObservableObject {
             current.recvCtr = max(current.recvCtr, stored.recvCtr)
             current.homeSendCtr = max(current.homeSendCtr, stored.homeSendCtr)
             current.homeRecvCtr = max(current.homeRecvCtr, stored.homeRecvCtr)
+            // The relay pass is persisted without a publish too: the
+            // Keychain's is never wound back by the published copy's.
+            if !stored.relayPass.isEmpty { current.relayPass = stored.relayPass }
         }
         try? Self.writeKeychain(current, service: service, account: account)
         record = current
@@ -558,6 +595,12 @@ struct PairingRecord: Codable, Equatable {
     /// paired — the away link's fast lane. Empty means no socket: the
     /// mailbox alone, and re-pairing at home is how a phone gains it.
     var relayWSURL: String
+    /// The relay's pass for this channel, 64 hex — the credential both relays
+    /// ask for before they touch storage or a held line. Delivered by the Mac
+    /// in the pair reply or, to a phone paired before, on a home `state`
+    /// reply; never shown. Empty means none yet. An older build's rewrite of
+    /// the record drops it; the next home check-in collects it again.
+    var relayPass: String
     /// The sealed-frame counters, persisted so a relaunch cannot replay.
     var sendCtr: Int
     var recvCtr: Int
@@ -577,7 +620,7 @@ struct PairingRecord: Codable, Equatable {
 
     init(token: String, host: String, hosts: [String] = [], port: Int,
          deviceId: String, relayKey: String = "", relayURL: String = "",
-         relayWSURL: String = "",
+         relayWSURL: String = "", relayPass: String = "",
          sendCtr: Int = 0, recvCtr: Int = 0, homeKey: String = "",
          homeSendCtr: Int = 0, homeRecvCtr: Int = 0,
          homeKeyCrossedInClear: Bool = false) {
@@ -589,6 +632,7 @@ struct PairingRecord: Codable, Equatable {
         self.relayKey = relayKey
         self.relayURL = relayURL
         self.relayWSURL = relayWSURL
+        self.relayPass = relayPass
         self.sendCtr = sendCtr
         self.recvCtr = recvCtr
         self.homeKey = homeKey
@@ -616,6 +660,7 @@ struct PairingRecord: Codable, Equatable {
         relayKey = (try? box.decodeIfPresent(String.self, forKey: .relayKey)) ?? ""
         relayURL = (try? box.decodeIfPresent(String.self, forKey: .relayURL)) ?? ""
         relayWSURL = (try? box.decodeIfPresent(String.self, forKey: .relayWSURL)) ?? ""
+        relayPass = (try? box.decodeIfPresent(String.self, forKey: .relayPass)) ?? ""
         sendCtr = (try? box.decodeIfPresent(Int.self, forKey: .sendCtr)) ?? 0
         recvCtr = (try? box.decodeIfPresent(Int.self, forKey: .recvCtr)) ?? 0
         // A record from before sealed home access has none of these: empty

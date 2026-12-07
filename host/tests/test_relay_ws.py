@@ -32,6 +32,8 @@ from dark_army_daemon import api_server, relay_ws
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon import BobDaemon
 
+from tests import relay_pass_fake
+
 CH_SHAPE = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -47,6 +49,9 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "STATE_DIR", tmp_path / "state")
     relay.reset()
     devices.invalidate()
+    # The socket relay asks every upgrade for a pass made from the push
+    # password; every fixture stores one, tests of its absence clear it.
+    relay_pass_fake.store_secret()
     yield tmp_path / "relay.json"
     relay.reset()
     devices.invalidate()
@@ -63,10 +68,21 @@ class _FakeRelay:
         self.refuse = 0
         self.url = ""
         self.attaches: list = []
+        #: The pass header of every upgrade the relay saw (None when absent).
+        self.upgrade_headers: list = []
 
     def process_request(self, connection, request):
         if self.refuse:
             return connection.respond(HTTPStatus(self.refuse), "refused\n")
+        # The real relay's gate (`relay-ws/server.js`): no pass, no line.
+        parsed = urlparse(request.path)
+        qs = parse_qs(parsed.query)
+        ch = (qs.get("ch") or [""])[0]
+        side = (qs.get("side") or [""])[0]
+        header = request.headers.get(relay.PASS_HEADER)
+        self.upgrade_headers.append(header)
+        if relay_pass_fake.verify(header, "ws", "GET", ch, side) != "ok":
+            return connection.respond(HTTPStatus.UNAUTHORIZED, "unauthorized\n")
         return None
 
     async def handler(self, ws):
@@ -179,8 +195,13 @@ class _Phone:
         self.held: list = []
 
     async def connect(self):
+        # The phone's tag, made from the push password the way the Mac's
+        # pass is (the phone holds the same 32 bytes).
+        header = relay.pass_header(relay.pass_for_channel(self.chan), "ws",
+                                   "GET", self.chan, "phone")
         self.ws = await websockets.connect(
-            f"{self.url}/ws?ch={self.chan}&side=phone")
+            f"{self.url}/ws?ch={self.chan}&side=phone",
+            additional_headers={relay.PASS_HEADER: header})
         return self
 
     async def close(self):

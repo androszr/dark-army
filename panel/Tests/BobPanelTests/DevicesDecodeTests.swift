@@ -81,6 +81,17 @@ final class DevicesDecodeTests: XCTestCase {
         XCTAssertEqual(snap.devices.devices[0].lastFrameAt, 0)
     }
 
+    func testPushSecretSetIsABoolAndAbsentDecodesFalse() throws {
+        let said = try JSONDecoder().decode(Devices.self, from: Data(
+            #"{"available": true, "push_secret_set": true}"#.utf8))
+        XCTAssertTrue(said.pushSecretSet)
+        XCTAssertTrue(said.pushSecretStated)
+        let absent = try JSONDecoder().decode(Devices.self, from: Data(
+            #"{"available": true}"#.utf8))
+        XCTAssertFalse(absent.pushSecretSet)
+        XCTAssertFalse(absent.pushSecretStated)
+    }
+
     func testAbsentPairingOpenDecodesFalse() throws {
         let snap = try decode("""
         {"generated_at": 1, "agents": {}, "counts": {},
