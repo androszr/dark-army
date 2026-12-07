@@ -688,6 +688,11 @@ struct PanelView: View {
             .onChange(of: boardMirror.switcherFocused) { _, holder in
                 keys.controlFocused = holder != nil
             }
+            // Drawn above the content below it: in the titled window that
+            // content's background reaches up into the hidden title row and,
+            // built against the macOS 26 SDK, painted over the whole bar
+            // (a blank row beside the traffic lights).
+            .zIndex(1)
             HStack(spacing: 0) {
                 // The project rail down the left edge is the window's project
                 // selection (`ProjectRail.swift`): the board shows what it
