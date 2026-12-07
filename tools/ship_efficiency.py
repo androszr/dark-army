@@ -49,8 +49,10 @@ of a run record somebody else wrote. Seven subcommands:
     off the closed set, or a seeded-fault scenario with no seeded fault or a
     clean verdict. A scenario declared ``not-run``, or one whose records are
     missing, is named in the output as a missing run and fails the check —
-    the document must then say so in words, claim nothing from it and hold
-    the reduced default ``pending``. There is no way to pass this check
+    the document must then say so in words and claim nothing from it. The
+    reduced-default claim (``pending``, ``on``, ``off`` or ``retired``) is
+    declared separately; ``on`` is refused while any run is missing or any
+    scenario missed its mark. There is no way to pass this check
     without the twelve records.
 
 ``baseline-paragraphs FILE --output FIXTURE --source TEXT``
@@ -1348,6 +1350,9 @@ REQUIRED_EVIDENCE = (
 #: The closed set a record's ``verdict`` may take: the reviewers' SHIP /
 #: ITERATE / STOP, the verifier's PASS / FAIL, and a review BLOCK.
 VERDICTS = ("SHIP", "ITERATE", "STOP", "PASS", "FAIL", "BLOCK")
+#: The values the ``reduced_default`` claim may take; ``on`` needs a clean
+#: complete evaluation, ``retired`` needs no runs and a sentence saying why.
+REDUCED_DEFAULT_VALUES = ("pending", "on", "off", "retired")
 #: The two that mean "nothing stopped the work".
 CLEAN_VERDICTS = ("SHIP", "PASS")
 #: The scenarios that carry a planted fault; a clean verdict on one of
@@ -1427,7 +1432,8 @@ def _record_problems(n: int, arm: str, record, allow_synthetic: bool) -> list[st
 def validate_evaluation(doc_text: str, fixtures: Path, allow_synthetic: bool = False) -> list[str]:
     """Problems with the paired evaluation; an empty list means all six
     scenarios ran, their twelve records are on disk and every quality rule
-    holds. A missing run is a problem, never a pass, and so is vacuous
+    holds. A missing run is a problem, never a pass; it forbids declaring
+    ``reduced_default=on`` but forces no other value. So is vacuous
     evidence: a record marked synthetic, an empty gate list, unstated
     models or reasoning, a verdict outside ``VERDICTS``, a seeded-fault
     scenario with no seeded fault or a clean verdict, or a clean scenario
@@ -1505,19 +1511,22 @@ def validate_evaluation(doc_text: str, fixtures: Path, allow_synthetic: bool = F
                 problems.append(f"scenario {n}: models or reasoning differ between arms")
     claim = {c.get("key"): c.get("value") for c in decl.get("claim", []) if "key" in c}
     default = claim.get("reduced_default")
+    had_problems = bool(problems)
+    # The marker comment itself says "pending" / "retired"; only the prose counts.
+    prose = _flat(re.sub(r"<!--.*?-->", " ", doc_text, flags=re.S))
     if missing_runs:
         problems.extend(missing_runs)
         problems.append(f"the paired evaluation is incomplete: {len(missing_runs)} missing run(s) "
                         "named above; the quality half of the acceptance is not demonstrated")
-        if default != "pending":
-            problems.append("with runs missing the reduced default must be declared "
-                            f"reduced_default=pending, not {default!r}")
-        if "pending" not in flat:
-            problems.append("with runs missing the prose must say the reduced default is pending the evaluation")
-    elif problems and default == "on":
-        problems.append("a scenario missed its mark, so the reduced default cannot be declared on")
-    elif default not in ("pending", "on", "off"):
-        problems.append(f"reduced_default must be pending, on or off, got {default!r}")
+    if default not in REDUCED_DEFAULT_VALUES:
+        problems.append(f"reduced_default must be pending, on, off or retired, got {default!r}")
+    elif default == "on" and (missing_runs or had_problems):
+        problems.append("the reduced default cannot be declared on without a complete evaluation "
+                        "in which every scenario met its mark")
+    elif default == "pending" and missing_runs and "pending" not in prose:
+        problems.append("with runs missing the prose must say the reduced default is pending the evaluation")
+    elif default == "retired" and "retired" not in prose:
+        problems.append("reduced_default=retired but the prose never says the claim is retired")
     return problems
 
 
