@@ -88,7 +88,7 @@ person, and the receipt judges MERGE by `merge_state` moving
 review, its `review_verdict`) differs from what the press saw, so a merge that
 ends in the state it began in, or a review that answers between two polls,
 still settles. These two effects are never judged "already landed" before sending (`evidenceBeforeSending` says no): a line or verdict that moved for another reason must not drop a queued MERGE or Run review; the Mac dedupes the token and refuses in words.
-**Review & merge** (`board_review_merge`, 15 Nov 2026): where `review_merge_offered`, a Done card's line verb (armed, then sent), the opened card's list and the card screen, also with a manual check open; judged like Run review; `review_merge_running` draws "Reviewing…" (`docs/card-worktrees.md`).
+**Review & merge** (`board_review_merge`, 15 Nov 2026): where `review_merge_offered`, a Done card's line verb (armed, then sent), the opened card's list and the card screen, also with a manual check open; judged like Run review; `review_merge_running` draws "Reviewing…" (`docs/card-worktrees.md`). The CHANGES section draws `review.rubric_lines` verbatim above the ahead/behind line while `review.current`.
 
 **Clear** (5 Dec 2026): a Done card whose `merge_state` is `merged`, with neither Fix nor Review & merge left, wears an `xmark.bin` line verb (armed in Delete's slot, then sent; the opened card lists CLEAR). The send closes the card's terminal first when its link is still `live` — `close_terminal` with `by_person`, posted and awaited, so a refused close deletes nothing — then deletes the card with `board_delete`, whose own live-run refusal still applies (`PhoneCardSwipe.finishOffered`, `BoardView.pressSwipeFinish`).
 

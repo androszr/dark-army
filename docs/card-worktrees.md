@@ -505,6 +505,14 @@ emptied by leaving Done through `update()`'s documented bypass) and
 leaving Done and age by `review_tip`). None is in `_WRITABLE`,
 `ApiServer._BOARD_FIELDS` or `REVISED_COLUMNS`.
 
+Schema v37 adds `review_rubric` (`TEXT NOT NULL DEFAULT ''`), the same ring:
+the review's pull-request rubric as a JSON object (`merges.rubric_json`)
+naming the tip it was written for, written by `record_review_verdict` alone
+in the verdict's own UPDATE (a non-object or one over
+`merges.MAX_RUBRIC_JSON_CHARS` is refused; an empty verdict empties it). It
+follows the review pair: it survives leaving Done and is read only through
+`merges.load_rubric`, which wants its own tip to equal `review_tip`.
+
 The `add` and `record` steps of a Start's preparation are journalled
 (`docs/action-journal.md`). A restart in the middle of either writes
 `RESTART_DURING_PREPARE_NOTE` on the card, dequeues a queued press, records
@@ -541,7 +549,10 @@ analyzer honours `.gitignore`.
 An older build reads past the six columns (`SELECT *` into a dict) and never
 removes a worktree or lands a branch: the folders and branches stay until the
 newer build returns. A card finished on the newer build keeps its branch name in
-`worktree_branch`, which the older build ignores; a phone paired with an older
+`worktree_branch`, which the older build ignores; an older build's verdict
+UPDATE leaves `review_rubric` behind, and the rubric's own `tip` no longer
+matching `review_tip` is what keeps a newer build from showing, gating on or
+stamping it; a phone paired with an older
 Mac sees none of the merge controls (no marker, no keys). `preferences.json` gains one dict key an older build ignores.
 
 ## Committing on the card branch, and what is not yet done
@@ -849,6 +860,50 @@ bringing the main line in and re-checking that), at most
 `REVIEW_MERGE_MAX_ROUNDS` (3) rounds a press; past it the stop stands and Fix
 is offered. A person's press starts the count afresh.
 
+**The review carries the pull-request rubric** (7 Dec 2026). Both review
+prompts end with `dispatch.RUBRIC_ORDERS`: directly under the `VERDICT:`
+line, `Intent:`, `Door: two-way|one-way`, `Cleanup: none|needed|done`,
+`What to delete:` (when needed), `System recap:` and `Risk:`, restated from
+the change with the main line merged in and no folder path; the plan's own
+`**Door:**` / `**Cleanup:**` header lines (`board_workflow.read_plan_rubric`,
+read on the executor through `resolve_plan_file`) ride the prompt, and the
+plan's door is kept on the consult as `plan_door` (absent from an older
+`review-merge.json`: the answer reads the plan again). `merges.parse_rubric`
+reads up to 12 non-blank lines under the verdict (bullets and bold
+tolerated, labels in any case); `settle_door` makes a one-way plan one-way
+whatever the answer said, never the reverse. The rubric is stored with the
+verdict and tip in one `record_review_verdict` only when complete. **Gates**:
+a Review & merge SHIP that left a field out (or out of its closed set) arms
+nothing and stops with `REVIEW_RUBRIC_MISSING_NOTE` naming it, the terminal
+left as a STOP leaves it; the next press starts over. A plain Run review
+stores a complete rubric and never gates. **One-way**: a complete one-way
+SHIP closes the helper's terminal and arms no `_review_merge_pending` (so the
+project's line moves on and Review & merge all counts it finished); the card
+then reads `REVIEW_ONE_WAY_LINE`, publishes `review_merge_offered: false`
+with MERGE still offered (Done outlines nothing; the verb the person presses
+is MERGE), and `review_merge_card` refuses `REVIEW_ONE_WAY_REFUSAL` while the
+branch is still the reviewed tip — a moved branch may be reviewed again. The
+snapshot cannot see a moved branch, so `review_merge_offered` stays false
+until Run review refreshes the verdict. **The merge commit**: every merge
+`_merge_run` builds passes `merges.merge_body(card, branch_tip)` as a second
+`-m` after the unchanged subject: for a verdict given at that tip, the
+Intent and System recap paragraphs, then the trailers `Card`, `Review`,
+`Reviewed-Tip` and, from a rubric stored for that tip, `Door`, `Cleanup`,
+`What-To-Delete` and `Risk`; otherwise `Card: <id>` and `Review: none`.
+Every value goes through `merges.public_text` (one line, control and
+direction characters gone, home and absolute paths `<path>`, `Merge card/`
+and `Merge branch '` rewritten so `argv_landed` and Deploy still find cards
+by subject alone), clamped to `MAX_BODY_CHARS` with the trailers kept
+whole. A later push carries it to the remote (`docs/deploy.md`). **The
+Changes read** adds `review.rubric_lines` (`merges.rubric_lines`: Dark
+Army's words, plus `PLAN_ONE_WAY_KEPT_LINE` where the plan kept a two-way
+answer one-way), `[]` unless the verdict is current and the stored rubric
+loads for its tip; both clients draw them verbatim above the ahead/behind
+line. `review_rubric` is never on `/api/state`, SSE or the phone's poll;
+the raw card read carries the stored JSON, as it carries `review_tip`.
+`review-merge.json` gains no
+key but the consult's optional `plan_door`.
+
 **A finished assistant still open.** A MERGE or Review & merge refused only on
 the card's own `sleeping`/`finished` sessions closes them (not `by_person`) and
 waits in `_card_press_waiting`; `_flush_card_press_waiting` presses again. A
@@ -878,8 +933,9 @@ next pass fills it). Each waiting card publishes `review_merge_place`
 **The card says so.** Decoration (`_decorate_merge`) publishes `merge_state`
 (`merging` while the task runs), `merge_line` (composed on the daemon, with
 `HELPER_AT_WORK_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
-and `review_running` where non-empty; the stored `merge_note` and `review_tip`
-never ride a snapshot. No git runs on the snapshot path. `_worktree_note`
+and `review_running` where non-empty; the stored `merge_note`, `review_tip`
+and `review_rubric` never ride a snapshot (the raw card read, `card` /
+`card_sync` and loopback `GET /api/board?card=`, carries them as stored). No git runs on the snapshot path. `_worktree_note`
 returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` or `folder_dirty` stop.
 
 **The Changes read** (`card_changes`, loopback `GET /api/card-changes?card=`

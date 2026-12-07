@@ -20,8 +20,10 @@ form only, after the merge.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import unicodedata
 
 from . import work_record, worktrees
 
@@ -87,11 +89,64 @@ CHANGES_KEYS = (
 COMMIT_KEYS = ("sha8", "author", "at", "subject")
 FILE_ROW_KEYS = ("path", "added", "removed", "binary")
 DIFF_KEYS = ("available", "path", "text", "truncated", "reason")
-REVIEW_KEYS = ("verdict", "tip", "current")
+REVIEW_KEYS = ("verdict", "tip", "current", "rubric_lines")
+
+#: The pull-request rubric a review writes under its `VERDICT:` line
+#: (`docs/card-worktrees.md`, *The review carries the pull-request rubric*):
+#: the two doors, the three cleanup words and the six fields, by their keys
+#: in the stored JSON (`review_rubric`, board schema v37).
+DOORS = ("two-way", "one-way")
+CLEANUPS = ("none", "needed", "done")
+RUBRIC_KEYS = ("intent", "door", "cleanup", "delete", "recap", "risk")
+#: One field's words are cut here; the stored JSON and the merge commit's
+#: body have their own ceilings, so reviewer text is bounded three times.
+RUBRIC_FIELD_MAX_CHARS = 300
+MAX_RUBRIC_JSON_CHARS = 4000
+MAX_BODY_CHARS = 2000
+#: How many labelled lines under the `VERDICT:` line are read for the block;
+#: a hard-wrapped continuation does not count (its field's cap bounds it).
+RUBRIC_MAX_LINES = 12
+#: A safety bound on every non-blank line scanned, wraps included — generous
+#: so a well-formed form never reaches it.
+RUBRIC_MAX_SCAN_LINES = 60
 
 _TIP = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 _VERDICT = re.compile(r"^\s*VERDICT:\s*(SHIP|STOP)\b", re.IGNORECASE)
 _SPACES = re.compile(r"\s+")
+#: A rubric line: `Label: value`, a leading `-` / `*` bullet and `**` bold
+#: already taken off.
+_RUBRIC_LINE = re.compile(r"^([A-Za-z][A-Za-z \-]{0,40}?)\s*:\s*(.*)$")
+#: The labels a rubric line may carry, normalised (lower case, hyphens as
+#: spaces) to the stored key.
+_RUBRIC_LABELS = {"intent": "intent", "door": "door", "cleanup": "cleanup",
+                  "what to delete": "delete", "system recap": "recap",
+                  "recap": "recap", "risk": "risk"}
+#: The words `missing` names, in the order the form lists them.
+_RUBRIC_NAMES = (("intent", "Intent"), ("door", "Door"),
+                 ("cleanup", "Cleanup"), ("recap", "System recap"),
+                 ("risk", "Risk"))
+_DOOR_WORD = re.compile(r"^(one|two)[\s\-]?way\b", re.IGNORECASE)
+_CLEANUP_WORD = re.compile(r"^(none|needed|done)\b", re.IGNORECASE)
+#: A run of text that names a place on this Mac: the home folder's `~`
+#: (`~/`, `~name/`), `$HOME` / `${HOME}`, or an absolute path under one of
+#: the roots a private file lives in, in any case. Each must begin a token
+#: — not after a word character, `/`, `.` or `:` — so a relative path
+#: (`host/tmp/cache`), a URL's path and `~5/10` survive. `/Users/` and
+#: `/Volumes/`, in any case, are caught wherever they start (`a/Users/r/x`,
+#: `file:///users/r/x`): a relative `api/users/list` is scrubbed with them,
+#: the price of never leaking a user name.
+_PRIVATE_PATH = re.compile(
+    r"(?:(?<![\w/.:~$])(?:\$\{?HOME\}?|~(?:[A-Za-z_][\w.\-]*)?|/Users"
+    r"|/home|/private|/var|/tmp|/Volumes)|/Users|/Volumes)"
+    r"/[^\s'\"`<>()\[\]{}]*", re.IGNORECASE)
+#: A numbered-list lead (`1.`, `2)`) on a rubric line.
+_LIST_NUMBER = re.compile(r"^\d{1,2}[.)]\s+")
+#: A line that opens markdown structure — a heading, a table row, a rule,
+#: bold, a quote, a bullet, a numbered item or a code fence. Straight after
+#: a field it is the review's own text beginning, never a wrapped value.
+_MARKDOWN_LEAD = re.compile(
+    r"^\s*(?:#|\||-{3,}|\*{2,}|_{3,}|>|[-*+](?:\s|$)|\d+[.)](?:\s|$)"
+    r"|```|~~~)")
 
 
 # --- the sentences -----------------------------------------------------------
@@ -147,6 +202,20 @@ REVIEW_MERGE_TIP_UNREAD_NOTE = ("Review & merge stopped: Dark Army could not "
                                 "read the card's branch, so nothing was "
                                 "merged. Press MERGE when it can.")
 REVIEW_MERGE_REFUSED_NOTE = "Review & merge stopped: {0}"
+#: `.format(<the missing fields>)` — a SHIP whose rubric block left a field
+#: out (or out of its closed set): nothing merges, the press starts over.
+REVIEW_RUBRIC_MISSING_NOTE = ("Review & merge stopped: the review said SHIP "
+                              "but left out {0} — press Review & merge "
+                              "again.")
+#: A stored one-way SHIP: Dark Army never merges it on its own.
+REVIEW_ONE_WAY_LINE = ("Reviewed SHIP — a one-way change, so Dark Army "
+                       "leaves the merge to you: press Merge when you are "
+                       "sure.")
+REVIEW_ONE_WAY_REFUSAL = ("This card's review said SHIP on a one-way change "
+                          "— the merge is yours: press Merge.")
+#: The Changes line under the rubric when the plan's one-way overrode a
+#: two-way answer.
+PLAN_ONE_WAY_KEPT_LINE = "The plan called this one-way, so it stays one-way."
 REVIEW_MERGE_CHECK_PASSED_NOTE = "Passed by Review & merge"
 #: The card's own assistant finished but still sits in its terminal: the
 #: press closes that terminal and carries on once it has gone.
@@ -499,10 +568,17 @@ def argv_checkout_branch(path: str, branch: str) -> list:
     return work_record._git(path) + ["checkout", "--quiet", str(branch), "--"]
 
 
-def argv_merge(path: str, branch: str, subject: str) -> list:
-    """The merge commit: always a commit (`--no-ff`), titled `subject`."""
-    return work_record._git(path) + [
-        "merge", "--no-ff", "--quiet", "-m", str(subject), str(branch)]
+def argv_merge(path: str, branch: str, subject: str, body: str = "") -> list:
+    """The merge commit: always a commit (`--no-ff`), titled `subject`. A
+    non-empty `body` (`merge_body`) is a second `-m` after the subject, so
+    the subject stays the first `-m` and the branch stays last. `--no-log`
+    keeps a person's `merge.log` setting from appending a commit summary
+    after the trailers, which would stop git reading them as trailers."""
+    argv = work_record._git(path) + [
+        "merge", "--no-ff", "--no-log", "--quiet", "-m", str(subject)]
+    if body:
+        argv += ["-m", str(body)]
+    return argv + [str(branch)]
 
 
 def argv_merge_abort(path: str) -> list:
@@ -815,6 +891,279 @@ def verdict_word(verdict: str) -> str:
 def review_current(review_tip, branch_tip) -> bool:
     """Whether a verdict was given for the branch as it stands."""
     return bool(review_tip) and str(review_tip) == str(branch_tip or "")
+
+
+# --- the pull-request rubric ---------------------------------------------------
+
+def _clamp(text: str, limit: int) -> str:
+    if limit <= 0:
+        return ""
+    if len(text) > limit:
+        text = text[:max(limit - 1, 0)].rstrip() + "…"
+    return text
+
+
+def public_text(value, limit: int = RUBRIC_FIELD_MAX_CHARS) -> str:
+    """Reviewer-written words made fit for a commit message that a later push
+    makes public: one line, control and direction-override characters gone,
+    every home or absolute path on this Mac replaced with `<path>`, every
+    `Merge card/` (the subject's own words, which `argv_landed` greps the
+    whole message for) and `Merge branch '` (git's own) rewritten, clamped
+    to `limit`."""
+    text = _text(value)
+    text = _SPACES.sub(" ", text)
+    # Control characters, and every format character (direction overrides
+    # and isolates, zero-width joiners): invisible, and able to make a
+    # commit message read differently from what it says.
+    text = "".join(ch for ch in text
+                   if unicodedata.category(ch) not in ("Cc", "Cf"))
+    text = _PRIVATE_PATH.sub("<path>", text)
+    text = text.replace("Merge card/", "merge of card/")
+    text = text.replace("Merge branch '", "merge of branch '")
+    return _clamp(text.strip(), int(limit))
+
+
+def door_word(value) -> str:
+    """`one-way`, `two-way` or `""`, off the value's leading word — so
+    `one-way — a stored shape` counts and `maybe` does not."""
+    text = _text(value).strip().lstrip("`*_\"' ")
+    found = _DOOR_WORD.match(text)
+    return f"{found.group(1).lower()}-way" if found else ""
+
+
+def cleanup_word(value) -> str:
+    """`none`, `needed`, `done` or `""`, off the value's leading word."""
+    text = _text(value).strip().lstrip("`*_\"' ")
+    found = _CLEANUP_WORD.match(text)
+    return found.group(1).lower() if found else ""
+
+
+def _unquote(value: str) -> str:
+    """One matching pair of backticks around a value taken off."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] == "`":
+        value = value[1:-1].strip()
+    return value
+
+
+def _rubric_shape(line: str) -> str:
+    """A rubric line with its list lead (`-`, `*`, `1.`), bold and a
+    backtick pair around the label or the whole `Label: value` taken off."""
+    text = line.strip()
+    if text[:1] in "-*" and text[1:2] in (" ", "\t"):
+        text = text[2:].strip()
+    text = _LIST_NUMBER.sub("", text)
+    text = text.replace("**", "").strip()
+    if text.startswith("`"):
+        end = text.find("`", 1)
+        if end > 0:
+            text = text[1:end] + text[end + 1:]
+    return text.strip()
+
+
+def _rubric_label(raw: str) -> str:
+    label = _SPACES.sub(" ", raw.replace("-", " ")).strip().lower()
+    return _RUBRIC_LABELS.get(label, "")
+
+
+def parse_rubric(text) -> tuple:
+    """`(rubric, missing)` off a review's answer. The first non-empty line
+    must be the `VERDICT:` line (else `({}, ("verdict",))`); blank lines
+    after it are skipped, then up to `RUBRIC_MAX_LINES` labelled lines are
+    read as `Label: value` (one blank line between fields tolerated), a
+    leading bullet, number, backticks and bold tolerated; a line with no
+    label straight after a field is a hard wrap joined onto its value (and
+    not counted) unless it opens markdown structure (`_MARKDOWN_LEAD`),
+    which, like one after a blank line, ends the block; at most
+    `RUBRIC_MAX_SCAN_LINES` lines are scanned; labels in any case, unknown
+    labels ignored, the first of each kept. `rubric` carries every `RUBRIC_KEYS` key (`door` and `cleanup` as
+    their closed words or `""`); `missing` names, in the form's order, each
+    field absent or outside its closed set, and What to delete when Cleanup
+    is `needed` without it."""
+    lines = _text(text).splitlines()
+    at = 0
+    while at < len(lines) and not lines[at].strip():
+        at += 1
+    if at >= len(lines) or not _VERDICT.match(lines[at]):
+        return {}, ("verdict",)
+    at += 1
+    while at < len(lines) and not lines[at].strip():
+        at += 1
+    raw: dict = {}
+    read = 0  # labelled lines
+    scanned = 0  # every non-blank line, wraps included
+    blank_run = 0
+    last = ""  # the field a wrapped line continues, while it may
+    for line in lines[at:]:
+        if not line.strip():
+            blank_run += 1
+            # Before the block starts a blank line ends the look; inside it
+            # one blank line between fields is tolerated, two are not.
+            if not raw or blank_run > 1:
+                break
+            continue
+        follows_blank = blank_run > 0
+        blank_run = 0
+        scanned += 1
+        if scanned > RUBRIC_MAX_SCAN_LINES:
+            break
+        found = _RUBRIC_LINE.match(_rubric_shape(line))
+        if not found:
+            if last and not follows_blank and not _MARKDOWN_LEAD.match(line):
+                # A value hard-wrapped onto the next line: join it on.
+                raw[last] = f"{raw[last]} {line.strip()}".strip()
+                continue
+            if raw:
+                break  # prose after a blank line: the account has begun
+            continue
+        read += 1
+        if read > RUBRIC_MAX_LINES:
+            break
+        key = _rubric_label(found.group(1))
+        last = ""
+        if key and key not in raw:
+            raw[key] = _unquote(found.group(2))
+            last = key
+    rubric = {key: public_text(raw.get(key, "")) for key in RUBRIC_KEYS}
+    rubric["door"] = door_word(raw.get("door", ""))
+    rubric["cleanup"] = cleanup_word(raw.get("cleanup", ""))
+    if rubric["delete"].strip().lower() in ("none", "n/a", "-", "—"):
+        rubric["delete"] = ""
+    missing = [name for key, name in _RUBRIC_NAMES if not rubric[key]]
+    if rubric["cleanup"] == "needed" and not rubric["delete"]:
+        missing.append("What to delete")
+    return rubric, tuple(missing)
+
+
+def settle_door(rubric, plan_door) -> dict:
+    """The reviewer's door against the plan's: a plan that says one-way keeps
+    the change one-way whatever the answer said. Raises, never lowers; a
+    plan with no door (or no plan) imposes nothing. The answer's own word is
+    kept as `answered_door`, for the Changes line that says so."""
+    out = dict(rubric or {})
+    out["answered_door"] = str(out.get("door") or "")
+    if door_word(plan_door) == "one-way":
+        out["door"] = "one-way"
+    return out
+
+
+def rubric_json(rubric, tip, plan_door) -> str:
+    """The stored form of a settled rubric (`review_rubric`): sorted keys,
+    `version`, the reviewed `tip` (the downgrade guard `load_rubric` checks)
+    and the plan's door. Fields are cut shorter until it fits
+    `MAX_RUBRIC_JSON_CHARS`."""
+    rubric = rubric if isinstance(rubric, dict) else {}
+    limit = RUBRIC_FIELD_MAX_CHARS
+    while True:
+        record = {"version": 1, "tip": str(tip or ""),
+                  "plan_door": door_word(plan_door),
+                  "answered_door": door_word(rubric.get("answered_door")
+                                             or rubric.get("door"))}
+        for key in RUBRIC_KEYS:
+            record[key] = _clamp(str(rubric.get(key) or ""), limit)
+        text = json.dumps(record, sort_keys=True, ensure_ascii=False)
+        if len(text) <= MAX_RUBRIC_JSON_CHARS or limit <= 20:
+            return text if len(text) <= MAX_RUBRIC_JSON_CHARS else ""
+        limit //= 2
+
+
+def load_rubric(text, review_tip) -> dict:
+    """The stored rubric for the verdict beside it, or `{}`: empty, not JSON,
+    not an object, written for another tip (an older build recorded a newer
+    verdict and left this one behind) or a door or cleanup outside its
+    closed set. Unknown keys are ignored, missing ones read `""`."""
+    if not text or not review_tip:
+        return {}
+    try:
+        record = json.loads(str(text))
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(record, dict) \
+            or str(record.get("tip") or "") != str(review_tip):
+        return {}
+    out = {key: str(record.get(key) or "") for key in RUBRIC_KEYS}
+    if out["door"] not in DOORS or out["cleanup"] not in CLEANUPS:
+        return {}
+    out["plan_door"] = door_word(record.get("plan_door"))
+    out["answered_door"] = door_word(record.get("answered_door"))
+    return out
+
+
+def one_way_ship(card) -> bool:
+    """A stored SHIP on a one-way change with no merge state since: Dark
+    Army arms no merge for it, and the merge is the person's own press."""
+    card = card if isinstance(card, dict) else {}
+    if str(card.get("review_verdict") or "") != "ship" \
+            or str(card.get("merge_state") or ""):
+        return False
+    rubric = load_rubric(card.get("review_rubric"), card.get("review_tip"))
+    return rubric.get("door") == "one-way"
+
+
+def rubric_lines(rubric) -> list:
+    """The Changes section's lines, in Dark Army's words, drawn verbatim by
+    both clients. `[]` for an empty rubric."""
+    rubric = rubric if isinstance(rubric, dict) else {}
+    if not rubric:
+        return []
+    lines = []
+    if rubric.get("intent"):
+        lines.append(f"Intent: {rubric['intent']}")
+    door = rubric.get("door")
+    if door == "one-way":
+        lines.append("Door: one-way — expensive to undo, so the merge is "
+                     "yours")
+    elif door == "two-way":
+        lines.append("Door: two-way — cheap to reverse")
+    cleanup = rubric.get("cleanup")
+    if cleanup == "needed":
+        lines.append(f"Cleanup: needed — delete: {rubric.get('delete') or ''}"
+                     .rstrip())
+    elif cleanup:
+        lines.append(f"Cleanup: {cleanup}")
+    if rubric.get("recap"):
+        lines.append(f"System recap: {rubric['recap']}")
+    if rubric.get("risk"):
+        lines.append(f"Risk: {rubric['risk']}")
+    if rubric.get("plan_door") == "one-way" \
+            and rubric.get("answered_door") != "one-way":
+        lines.append(PLAN_ONE_WAY_KEPT_LINE)
+    return lines
+
+
+def merge_body(card, branch_tip) -> str:
+    """The body of Dark Army's merge commit: when the card's verdict was
+    given for `branch_tip`, the Intent and System recap paragraphs, then the
+    trailers `Card`, `Review`, `Reviewed-Tip` and, from a rubric stored for
+    that tip, `Door`, `Cleanup`, `What-To-Delete` (when any) and `Risk`;
+    otherwise exactly `Card: <id>` and `Review: none`. Every value goes
+    through `public_text`, and the whole is clamped to `MAX_BODY_CHARS`
+    with the trailers kept whole (the paragraphs are cut first)."""
+    card = card if isinstance(card, dict) else {}
+    cid = public_text(card.get("id"), 64)
+    verdict = str(card.get("review_verdict") or "")
+    tip = str(card.get("review_tip") or "")
+    if verdict not in ("ship", "stop") or not review_current(tip, branch_tip):
+        return f"Card: {cid}\nReview: none"
+    trailers = [f"Card: {cid}", f"Review: {verdict_word(verdict)}",
+                f"Reviewed-Tip: {public_text(tip, 64)}"]
+    rubric = load_rubric(card.get("review_rubric"), tip)
+    paragraphs = []
+    if rubric:
+        trailers.append(f"Door: {rubric['door']}")
+        trailers.append(f"Cleanup: {rubric['cleanup']}")
+        if rubric["delete"]:
+            trailers.append(f"What-To-Delete: {public_text(rubric['delete'])}")
+        if rubric["risk"]:
+            trailers.append(f"Risk: {public_text(rubric['risk'])}")
+        paragraphs = [public_text(rubric[k]) for k in ("intent", "recap")
+                      if rubric[k]]
+    tail = "\n".join(trailers)
+    room = MAX_BODY_CHARS - len(tail) - 2
+    head = _clamp("\n\n".join(p for p in paragraphs if p), room)
+    if not head or len(head) < 2:
+        return tail[:MAX_BODY_CHARS]
+    return f"{head}\n\n{tail}"
 
 
 def conflict_note(trunk: str, files) -> str:

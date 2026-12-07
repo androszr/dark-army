@@ -441,6 +441,21 @@ def test_the_review_and_merge_lines_read_plainly_and_carry_no_path():
         == "The review of Add it says ship it"
     assert sentence("card_review_verdict", title="Add it", verdict="stop") \
         == "The review of Add it says stop"
+    # A one-way SHIP says the merge waits; a two-way one reads as before.
+    assert sentence("card_review_verdict", title="Add it", verdict="ship",
+                    door="one-way") == ("The review of Add it says ship it — "
+                                        "a one-way change, so the merge waits "
+                                        "for you")
+    assert sentence("card_review_verdict", title="Add it", verdict="ship",
+                    detail={"door": "two-way"}) \
+        == "The review of Add it says ship it"
+    assert sentence("card_review_verdict", title="Add it", verdict="stop",
+                    door="one-way") == "The review of Add it says stop"
+    # A SHIP stopped for a missing field says nothing merged.
+    assert sentence("card_review_verdict", title="Add it", verdict="ship",
+                    detail={"missing": "Door, Risk"}) \
+        == ("The review of Add it says ship it but left out Door, Risk, so "
+            "nothing merged")
     for kind in ("card_merged", "card_merge_blocked", "card_review_verdict"):
         assert "/" not in sentence(kind, title="Add it", state="conflict",
                                    verdict="ship", project="bob")
