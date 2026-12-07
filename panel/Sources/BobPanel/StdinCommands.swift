@@ -79,6 +79,17 @@ extension AppDelegate {
                             ctx.deskToken = tok
                         }
                         ctx.grokPercent = self.jsonDouble(obj["grok_percent"])
+                        // Each Claude account's email, string values only;
+                        // absent (an older app) is none.
+                        var emails: [String: String] = [:]
+                        if let raw = obj["account_emails"] as? [String: Any] {
+                            for (key, value) in raw {
+                                if let email = value as? String, !email.isEmpty {
+                                    emails[key] = email
+                                }
+                            }
+                        }
+                        ctx.accountEmails = emails
                         ctx.grokResetsAt = self.jsonDouble(obj["grok_resets_at"])
                         if let raw = obj["settings"] as? [String: Any] {
                             // Qualified: SwiftUI has its own `Settings`, a Scene.

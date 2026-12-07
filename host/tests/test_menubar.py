@@ -120,20 +120,23 @@ def test_strip_nothing_active_shows_resting_idle():
 # macOS never tells a status item that its neighbours are crowding it, so the
 # strip measures itself and steps down. What each rung gives up is the point.
 
-def test_the_ladder_gives_up_the_footnote_then_the_ring():
+def test_the_ladder_gives_up_the_footnote_then_the_rings():
     """The red attention count is not a ladder flag at all and cannot be
-    dropped; the footnote goes first, then the usage ring, and the floor is
-    faces and counts.
+    dropped; the footnote goes first, then the second account's ring, then
+    the usage ring, and the floor is faces and counts.
 
     Pinned by *rung order*, by name: a reordered or renamed field fails
     `_fields` below, and a reordered rung fails the concession sequence."""
     from dark_army_menubar.app import STRIP_LADDER, StripRung
-    assert StripRung._fields == ("suffix", "usage")
-    assert len(STRIP_LADDER) == 3
+    assert StripRung._fields == ("suffix", "usage", "account_ring")
+    assert len(STRIP_LADDER) == 4
     # The first step down takes *exactly* the subagent suffix and nothing else.
     assert STRIP_LADDER[0].suffix is True and STRIP_LADDER[1].suffix is False
     assert STRIP_LADDER[0]._replace(suffix=False) == STRIP_LADDER[1]
-    assert [rung.usage for rung in STRIP_LADDER] == [True, True, False]
+    assert [rung.usage for rung in STRIP_LADDER] == [True, True, True, False]
+    assert [rung.account_ring for rung in STRIP_LADDER] == [True, True, False, False]
+    # The second account's ring goes before Main's, and alone.
+    assert STRIP_LADDER[1]._replace(account_ring=False) == STRIP_LADDER[2]
 
 
 def _bare_app():
@@ -246,13 +249,13 @@ def test_animate_icon_passes_the_rungs_usage_flag():
     app._strip_key = None
     app._strip_level = 0
     app._compose_strip = MagicMock(return_value=[("work", "2", "")])
-    # Too wide until the ladder has given up two things, so it settles part way
-    # down rather than at the top.
+    # Too wide until the ladder has given up three things, so it settles at
+    # the floor rather than at the top.
     over, under = STRIP_BUDGET_PT + 10.0, STRIP_BUDGET_PT - 10.0
-    app._render_strip = MagicMock(side_effect=[over, over, under])
+    app._render_strip = MagicMock(side_effect=[over, over, over, under])
 
     BobCompanionApp._animate_icon(app, None)     # counts changed -> searches
-    assert app._strip_level == 2 == len(STRIP_LADDER) - 1
+    assert app._strip_level == 3 == len(STRIP_LADDER) - 1
     app._render_strip.reset_mock()
     app._render_strip.side_effect = None
     app._render_strip.return_value = under
@@ -261,6 +264,7 @@ def test_animate_icon_passes_the_rungs_usage_flag():
     settled = STRIP_LADDER[app._strip_level]
     kwargs = app._render_strip.call_args.kwargs
     assert kwargs["show_usage"] is settled.usage is False
+    assert kwargs["show_account_ring"] is settled.account_ring is False
     assert "show_todo" not in kwargs
 
 
@@ -370,7 +374,268 @@ def test_the_floor_is_faces_counts_and_nothing_else():
     """The last rung did not silently gain a column."""
     from dark_army_menubar.app import STRIP_LADDER
 
-    assert STRIP_LADDER[-1] == (False, False)
+    assert STRIP_LADDER[-1] == (False, False, False)
+
+
+# --- two Claude accounts, two rings ------------------------------------------
+# plans/2026-12-06-two-claude-account-rings.md: the second account's ring sits
+# right after Main's, is given up first, and the words name both accounts.
+
+_WORK_RING = {"id": "ab12", "label": "Work", "email": "work@example.org",
+              "usage": "61%", "percent": 61.0}
+
+
+def _two_ring_instance(ring=_WORK_RING):
+    instance, button = _strip_instance()
+    _three_limits(instance)
+    instance._account_ring = dict(ring) if ring else None
+    instance._account_spoken = (
+        (ring["label"], ring["email"], ring["usage"]),) if ring else ()
+    instance._account_emails = {"main": "main@example.com",
+                                "ab12": "work@example.org"} if ring else {}
+    return instance, button
+
+
+def _attachments(strip) -> int:
+    from AppKit import NSAttachmentAttributeName
+    count = 0
+    for i in range(strip.length()):
+        if strip.attribute_atIndex_effectiveRange_(
+                NSAttachmentAttributeName, i, None)[0] is not None:
+            count += 1
+    return count
+
+
+def test_two_rings_with_an_account_reading():
+    """The success criterion, on the menu bar: one face plus two rings."""
+    instance, button = _two_ring_instance()
+    instance._render_strip([("work", "2", "")], measure=True)
+    strip = button.setAttributedTitle_.call_args[0][0]
+    assert _attachments(strip) == 3
+
+
+def test_two_rings_need_a_reading():
+    """No second reading, no second ring: one face plus Main's ring."""
+    instance, button = _two_ring_instance(ring=None)
+    instance._render_strip([("work", "2", "")], measure=True)
+    strip = button.setAttributedTitle_.call_args[0][0]
+    assert _attachments(strip) == 2
+
+
+def test_the_full_reading_with_two_rings_fits():
+    instance, _button = _two_ring_instance()
+    width = instance._render_strip([("work", "2", "+1"), ("attn", "1", "")],
+                                   measure=True)
+    assert width <= 145.0, width
+
+
+def test_shedding_the_account_ring_narrows_the_strip():
+    def width(show_account_ring):
+        instance, button = _two_ring_instance()
+        instance._render_strip([("work", "2", "")], measure=True,
+                               show_account_ring=show_account_ring)
+        return button.setAttributedTitle_.call_args[0][0].size().width
+
+    assert width(True) >= width(False) + 16.0
+
+
+def test_the_account_ring_comes_after_mains_with_one_claude_lane():
+    instance, _button = _two_ring_instance()
+    seen = []
+    real = instance._usage_ring_image
+
+    def spy(rows, dark):
+        seen.append(rows)
+        return real(rows, dark)
+
+    instance._usage_ring_image = spy
+    instance._render_strip([("work", "2", "")], measure=True)
+    assert seen == [(("claude", 9.0), ("grok", 47.0), ("codex", 29.0)),
+                    (("claude", 61.0),)]
+    from dark_army_menubar import app as A
+    assert A.GAP_ACCOUNT_RING == 4.0
+
+
+def test_the_usage_rung_drops_both_rings():
+    instance, _button = _two_ring_instance()
+    seen = []
+    instance._usage_ring_image = lambda rows, dark: seen.append(rows)
+    instance._render_strip([("work", "2", "")], show_usage=False, measure=True)
+    assert seen == []
+
+
+def test_a_new_account_reading_redraws_the_strip():
+    """`sig` carries the second ring: an unchanged sig skips the repaint."""
+    instance, button = _two_ring_instance()
+    instance._render_strip([("work", "2", "")], measure=True)
+    first = button.setAttributedTitle_.call_count
+    instance._account_ring = dict(_WORK_RING, usage="70%", percent=70.0)
+    instance._render_strip([("work", "2", "")], measure=True)
+    assert button.setAttributedTitle_.call_count == first + 1
+
+
+def test_the_strip_key_carries_the_account_ring():
+    from unittest.mock import MagicMock
+    from dark_army_menubar.app import BobCompanionApp
+
+    app = object.__new__(BobCompanionApp)
+    app._daemon_thread = MagicMock(is_alive=lambda: True)
+    app._working_count, app._idle_count = 1, 0
+    app._attention_count = app._subagent_count = 0
+    app._limits, app._anim_i = None, 0
+    app._strip_key, app._strip_level = None, 0
+    app._compose_strip = MagicMock(return_value=[("work", "1", "")])
+    app._render_strip = MagicMock(return_value=10.0)
+    BobCompanionApp._animate_icon(app, None)
+    before = app._strip_key
+    app._account_ring = dict(_WORK_RING)
+    BobCompanionApp._animate_icon(app, None)
+    assert app._strip_key != before
+    assert app._render_strip.call_args.kwargs.get("measure") is not False
+
+
+def test_the_strip_words_name_both_accounts_by_email():
+    instance, button = _two_ring_instance()
+    instance._render_strip([("work", "2", "")], measure=True)
+    words = button.setToolTip_.call_args[0][0]
+    assert ("Claude main@example.com 9% · Claude work@example.org 61% · "
+            "Grok 47% · Codex 29%") in words, words
+    assert words == button.setAccessibilityLabel_.call_args[0][0]
+
+
+def test_strip_words_with_one_account_are_unchanged():
+    from dark_army_menubar import menu_format as mf
+    groups = [("work", "3", "+2"), ("cast:relay:attn", "1", "")]
+    readings = [("claude", "7%"), ("grok", "70%"), ("codex", "95%")]
+    today = mf.strip_words(groups, readings)
+    assert mf.strip_words(groups, readings, None) == today
+    assert mf.strip_words(groups, readings, [("Main", "m@x.io", "7%")]) == today
+
+
+def test_strip_words_name_an_account_without_an_email_by_its_label():
+    from dark_army_menubar import menu_format as mf
+    words = mf.strip_words(
+        [("work", "1", "")], [("claude", "7%")],
+        [("Main", "", "7%"), ("Work", "", mf.USAGE_UNKNOWN), ("Side", "s@x.io", "3%")])
+    assert words == ("1 working · Claude Main 7% · "
+                     "Claude Work: window reset, no reading · Claude s@x.io 3%")
+
+
+def test_the_panel_context_carries_the_account_emails():
+    """The emails ride the stdin push, with every 30s limits tick."""
+    app = _context_app(_panel=_LivenessPanel(alive=True))
+    app._apply_limits({}, {}, {}, dict(_PROBES), {
+        "ring": dict(_WORK_RING), "spoken": (("Work", "work@example.org", "61%"),),
+        "emails": {"main": "main@example.com", "ab12": "work@example.org",
+                   "cd34": ""}})
+    context = app._panel.contexts[-1]
+    assert context["account_emails"] == {"main": "main@example.com",
+                                         "ab12": "work@example.org"}
+    assert app._account_ring["label"] == "Work"
+    # A tick with no account facts keeps what was adopted.
+    app._apply_limits({}, {}, {}, dict(_PROBES))
+    assert app._panel.contexts[-1]["account_emails"] == context["account_emails"]
+    # One account: no emails at all.
+    app._apply_limits({}, {}, {}, dict(_PROBES),
+                      {"ring": None, "spoken": (), "emails": {}})
+    assert app._panel.contexts[-1]["account_emails"] == {}
+    assert app._account_ring is None
+
+
+def test_the_limits_worker_hands_the_account_facts_in(monkeypatch):
+    from dark_army_menubar import app as A
+
+    class _InlineThread:
+        def __init__(self, target=None, **kwargs):
+            self._target = target
+
+        def start(self):
+            self._target()
+
+    landed = []
+    monkeypatch.setattr(A.threading, "Thread", _InlineThread)
+    monkeypatch.setattr(A, "callAfter", lambda fn, *args: landed.append(args))
+    monkeypatch.setattr(A, "ax_is_process_trusted", lambda: True)
+    monkeypatch.setattr(A, "macwhisper_installed", lambda: False)
+    monkeypatch.setattr(A.dev_build, "check_staleness", lambda *a: None)
+    app = _context_app(_daemon=None, _agents_snapshot={})
+    app._refresh_limits(None)
+    assert landed[0][4] == {"ring": None, "spoken": (), "emails": {}}
+
+
+def test_account_emails_reach_no_log_line(monkeypatch, caplog, tmp_path):
+    """The worker reads the emails; nothing it logs may carry one."""
+    import json as _json
+    from types import SimpleNamespace
+    from dark_army_daemon import limits
+    main = tmp_path / "claude.json"
+    main.write_text(_json.dumps({"oauthAccount": {"emailAddress": "m@example.com"}}))
+    monkeypatch.setattr(limits, "CLAUDE_CONFIG_PATH", main)
+    app = _context_app(_daemon=SimpleNamespace(
+        launch_accounts_enabled=True,
+        launch_accounts=[{"id": "ab12", "label": "Work",
+                          "config_dir": str(tmp_path / "missing")}]))
+    monkeypatch.setattr(limits, "other_account_bars",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    with caplog.at_level("DEBUG"):
+        facts = app._account_ring_facts({"ab12": {"five_hour_pct": 5.0}})
+    assert facts == {"ring": None, "spoken": (), "emails": {}}
+    assert "m@example.com" not in caplog.text
+
+
+def test_two_rings_never_the_account_ring_alone():
+    """With no Main ring (no reading for any provider), the account's ring is
+    not drawn in Main's slot: it would read as Main's."""
+    instance, button = _two_ring_instance()
+    instance._limits = {}
+    instance._grok_limits = {}
+    instance._codex_limits = {}
+    seen = []
+    real = instance._usage_ring_image
+
+    def spy(rows, dark):
+        seen.append(rows)
+        return real(rows, dark)
+
+    instance._usage_ring_image = spy
+    instance._render_strip([("work", "2", "")], measure=True)
+    assert seen == []
+    strip = button.setAttributedTitle_.call_args[0][0]
+    assert _attachments(strip) == 1
+
+
+def test_two_rings_never_the_account_ring_without_mains_claude_lane():
+    """Grok has a reading but Main's Claude has none: Grok's ring is drawn,
+    the account's ring is not — beside Grok alone it would read as Main's
+    Claude figure."""
+    instance, button = _two_ring_instance()
+    instance._limits = {}
+    instance._codex_limits = {}
+    seen = []
+    real = instance._usage_ring_image
+
+    def spy(rows, dark):
+        seen.append(rows)
+        return real(rows, dark)
+
+    instance._usage_ring_image = spy
+    instance._render_strip([("work", "2", "")], measure=True)
+    assert len(seen) == 1
+    assert [brand for brand, _ in seen[0]] == ["grok"]
+    strip = button.setAttributedTitle_.call_args[0][0]
+    assert _attachments(strip) == 2
+
+
+def test_a_new_main_sign_in_refreshes_the_words():
+    """Main's email is in the words, so it is in `sig`: a changed sign-in
+    must reach the tooltip even when nothing else on the strip moved."""
+    instance, button = _two_ring_instance()
+    instance._render_strip([("work", "2", "")], measure=True)
+    assert "main@example.com" in button.setToolTip_.call_args[0][0]
+    instance._account_emails = {"main": "other@example.com",
+                                "ab12": "work@example.org"}
+    instance._render_strip([("work", "2", "")], measure=True)
+    assert "other@example.com" in button.setToolTip_.call_args[0][0]
 
 
 def test_strip_frame_keys_exist():

@@ -913,6 +913,26 @@ included, are shown verbatim and never reworded there.
 
 How the phone chooses its route once it knows it is away — relay-first for writes, the direct walk's probe length, the cold-launch seed — is the phone's own rule and lives in `docs/phone-contract.md`. While the socket lane is open the phone sends every request down the socket first and falls the same request through to this mailbox; the rule is `docs/phone-contract.md`'s too.
 
+## Usage bars name their account, never its email
+
+**Usage bars name their account, never its email.** With launch accounts
+switched on (`docs/launch-accounts.md`) and another Claude account's reading
+in hand, `/api/usage` (loopback, the sealed `usage` read on both doors and
+the state fold's `with_usage`) carries that account's `session` and
+`weekly_all` bars too, from `limits.other_account_bars` over
+`launch_account_readings()`. Two keys name the account: `account` (its id,
+`main` for Main) and `account_label` (the name the person typed). **Absent
+means Main**, and Main's bars are labelled only while another account's are
+present, so a single account's body is byte-identical to before. Other
+accounts' bars are appended **last**, after Codex and Grok, with the label
+in the title (`Current session · Work`), so every first-match reader keeps
+finding Main's and an older client's `provider:kind:title` id never
+collides; `snapshot`, which `_window_start` reads, stays Main's. **No email
+and no folder rides any door**: the email each account signed in with is
+read on the menu bar (`limits.account_email_for`) for the strip's tooltip
+and the panel's stdin `account_emails`, nothing else. Pinned by
+`test_account_rings.py`.
+
 ## Phone Spenders are grouped by provider
 
 **Phone Spenders are grouped by provider.** `/api/usage` retains legacy

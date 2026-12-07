@@ -64,6 +64,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -537,3 +538,165 @@ def snapshot(metrics: Optional[dict] = None,
         "fetched_at": cached["fetched_at"],
         "available": bool(bars),
     }
+
+
+# ── a second Claude account's bars (docs/transport-contract.md) ────────────
+#
+# Main's bars are `snapshot()`'s, unchanged. Every other account registered
+# with `launch_accounts` (`docs/launch-accounts.md`) has its own reading — the
+# newest statusline payload of a session running on that account, or the
+# remembered one — and these turn it into the same two account-wide bars.
+# Nothing here reads a credential or calls anything: the reading is in memory.
+
+# `launch_accounts.MAIN_ID` / `MAIN_LABEL`, spelled out rather than imported:
+# `launch_accounts` imports this module, and an import back would be a cycle.
+MAIN_ACCOUNT_ID = "main"
+MAIN_ACCOUNT_LABEL = "Main"
+_OTHER_ACCOUNT_ID = "other"
+
+
+def account_bars(account_id: str, label: str, reading,
+                 now: Optional[float] = None) -> list[dict]:
+    """The `session` and `weekly_all` bars for one account other than Main,
+    from its reading (`BobDaemon.launch_account_readings()[id]`).
+
+    **The label sits in the title** (`Current session · Work`) as well as in
+    `account_label`: an older client ignores the new keys and identifies a
+    bar by `provider:kind:title`, so two `session` bars with one title would
+    collide in its `ForEach`. A reading without a percentage gives no bar —
+    an account that has never reported has no figure to draw. `stale` is the
+    vocabulary every surface already has: the window this reading measured
+    has reset, so its figure is not old but wrong."""
+    if not isinstance(reading, dict):
+        return []
+    now = time.time() if now is None else now
+    label = str(label or "").strip()
+    out = []
+    for kind, field in _STATUSLINE_FIELDS.items():
+        percent = _num(reading.get(field))
+        if percent is None:
+            continue
+        resets = _num(reading.get(_STATUSLINE_RESET_FIELDS[kind]))
+        title = _title_for({"kind": kind})
+        out.append({
+            "kind": kind,
+            "group": _BAR_GROUPS.get(kind, ""),
+            "provider": "claude",
+            "account": str(account_id or ""),
+            "account_label": label,
+            "title": f"{title} · {label}" if label else title,
+            "percent": percent,
+            "resets_at": resets,
+            "severity": "normal",
+            "source": "statusline",
+            "as_of": _num(reading.get("received_at")),
+            "stale": bool(resets is not None and resets <= now),
+        })
+    return out
+
+
+def other_account_bars(accounts, readings, enabled,
+                       now: Optional[float] = None) -> list[dict]:
+    """Every registered account's bars but Main's, in the registry's order.
+
+    `[]` while the switch is off, for an account with no reading, and for
+    Main (whose bars are `snapshot()`'s). The caller appends these **last**,
+    after every provider's bars: every reader that takes the first matching
+    `kind` (`menu_format._bar_for`, the phone's `ComposerUsageRule`,
+    `ApiServer._window_start`) keeps finding Main's."""
+    if not enabled or not isinstance(readings, dict):
+        return []
+    now = time.time() if now is None else now
+    out: list[dict] = []
+    for account in accounts or []:
+        if not isinstance(account, dict):
+            continue
+        account_id = str(account.get("id") or "")
+        if not account_id or account_id in (MAIN_ACCOUNT_ID, _OTHER_ACCOUNT_ID):
+            continue
+        out.extend(account_bars(account_id, str(account.get("label") or ""),
+                                readings.get(account_id), now))
+    return out
+
+
+def label_main_bars(bars) -> list[dict]:
+    """Main's Claude bars, each marked `account: "main"`, `account_label:
+    "Main"` — only once another account's bars sit beside them, so a single
+    account's report is byte-identical to what it was. Titles are left
+    alone: Main's bars keep the identity every older client already keys on."""
+    out = []
+    for bar in bars or []:
+        if not isinstance(bar, dict):
+            continue
+        bar = dict(bar)
+        if (bar.get("provider") or "claude") == "claude" and "account" not in bar:
+            bar["account"] = MAIN_ACCOUNT_ID
+            bar["account_label"] = MAIN_ACCOUNT_LABEL
+        out.append(bar)
+    return out
+
+
+# ── the email an account signed in with (the Mac only) ─────────────────────
+#
+# **Personal data, and it never leaves the Mac.** The menu bar reads it here,
+# on its limits worker, for its own tooltip and the panel's stdin context
+# push. It never enters `/api/usage`, a snapshot, a log line or anything the
+# phone or the network can read. Only `oauthAccount.emailAddress` is read.
+
+_EMAIL_MAX = 254
+_email_lock = threading.Lock()
+_email_cache: dict = {}     # str(path) -> (st_mtime_ns, email)
+
+
+def account_email(config) -> str:
+    """`oauthAccount.emailAddress` from a parsed `.claude.json`, or `""`.
+
+    A string of 3–254 characters with exactly one `@` (something on each
+    side) and no whitespace or control character; any other shape is `""`."""
+    if not isinstance(config, dict):
+        return ""
+    account = config.get("oauthAccount")
+    if not isinstance(account, dict):
+        return ""
+    email = account.get("emailAddress")
+    if not isinstance(email, str) or not 3 <= len(email) <= _EMAIL_MAX:
+        return ""
+    if email.count("@") != 1:
+        return ""
+    local, _, domain = email.partition("@")
+    if not local or not domain:
+        return ""
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in email):
+        return ""
+    return email
+
+
+def account_email_for(path) -> str:
+    """The email in one account's `.claude.json` (`account_email`), or `""`.
+
+    Cached on the file's `st_mtime_ns`: the file is ~100 KB and the menu bar
+    asks every 30 s, so it is parsed again only after Claude Code wrote it.
+    A missing file is `""` — never a guessed path, never a keychain read."""
+    path = Path(path)
+    key = str(path)
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        with _email_lock:
+            _email_cache.pop(key, None)
+        return ""
+    with _email_lock:
+        hit = _email_cache.get(key)
+        if hit is not None and hit[0] == mtime:
+            return hit[1]
+    config = read_config(path)
+    email = account_email(config)
+    if not config:
+        # Unreadable or caught mid-write (`read_config` answers `{}`): not
+        # remembered, so the next tick reads the file again.
+        return email
+    with _email_lock:
+        if len(_email_cache) > 16:
+            _email_cache.clear()
+        _email_cache[key] = (mtime, email)
+    return email

@@ -906,6 +906,12 @@ is pushed on the Dashboard's own stack ("needs you ›", the needs-you tile);
 a buzz or `bobphone://needs` lands on the Dashboard, Decide now at its top.
 It decides nothing itself (`DashboardRules`, `DashboardRulesTests`) and the
 limits box opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`).
+With two Claude accounts connected the limits box lists each account's bars,
+every line ending with the account's name (`UsageChipText.accountCaption`,
+byte-equal with the panel's) — never an email, which the phone is never
+sent; the top bar's ring, the composer's figures and the widget stay Main's
+(`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
+bars name their account, never its email*).
 
 Five tabs (1 Dec 2026; Dashboard first since 6 Dec): Dashboard, Fleet, Board, **Comm** (`CommView.swift`,
 below), **Menu** (`MenuView.swift`), a grid **two across at every size** of

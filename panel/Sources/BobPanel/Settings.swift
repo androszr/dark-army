@@ -27,6 +27,11 @@ extension DaemonClient {
         /// loopback door has two tokens*). Empty until the first push; every
         /// panel write sends it as `X-Bob-Token`.
         var deskToken: String = ""
+        /// The email each Claude account signed in with, keyed by account id
+        /// (`"main"` for Main), for the usage chips' hover. Pushed on this
+        /// pipe only — the API never carries an email — and empty with one
+        /// account or the switch off.
+        var accountEmails: [String: String] = [:]
         /// Every preference, pushed by the menu bar.
         ///
         /// The panel is the only surface now, so it is also the only place these
