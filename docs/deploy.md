@@ -218,8 +218,12 @@ neither phone tuple) calls `clear_live`.
 **The dashboard.** The pipeline reads Prep → Backlog → In progress → Done →
 Deploy (the unpushed cards in `board.deploy`) → Live (`board.live.cards`).
 
-**Not yet.** The phone decodes neither key: its Done rows still list a
-deployed card and it draws no Live group.
+**The phone** (7 Dec 2026) decodes `board.live` through the same
+`LiveGroup` / `LiveRules` (in the byte-equal `DeployGroup.swift`), draws
+the group under Deploy (`PhoneLiveGroupView`), leaves `off_done` off Done's
+rows (`Board.shownCards(in:)`) and takes `done_recorded` off the Done
+heading (`Board.doneShownCount`). It offers no Clear: `live_clear` rides
+neither phone tuple.
 
 ## Branches not merged (`branch_merges.py`)
 

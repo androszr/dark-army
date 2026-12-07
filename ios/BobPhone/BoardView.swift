@@ -226,6 +226,11 @@ struct BoardView: View {
                     // when nothing is unpushed or the Mac sends no group.
                     PhoneDeployGroupView(client: client, activeProject: activeProject,
                                          onCard: openDeployCard)
+                    // The Live group under Deploy (docs/deploy.md *Live*):
+                    // on the remote, for a week. Absent when empty or when
+                    // the Mac sends no group.
+                    PhoneLiveGroupView(client: client, activeProject: activeProject,
+                                       onCard: openLiveCard)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -362,8 +367,8 @@ struct BoardView: View {
     /// returns here.
     private func count(for id: String) -> Int {
         board.counts.isEmpty
-            ? board.cards(in: id).count
-            : (board.counts[id] ?? 0)
+            ? board.shownCards(in: id).count
+            : id == "done" ? board.doneShownCount : (board.counts[id] ?? 0)
     }
 
     /// The project filter first, then the search, for every column, once.
@@ -383,7 +388,7 @@ struct BoardView: View {
         let query = query
         return BoardVisibleCards(
             columns: Self.columns.map(\.id),
-            cards: { board.cards(in: $0) },
+            cards: { board.shownCards(in: $0) },
             keepProject: { BoardProjects.matches(project: $0.project, active: activeProject) },
             keepSearch: { BoardSearch.matches(query: query, title: $0.title, summary: $0.summary, project: $0.project, id: $0.id) })
     }
@@ -613,8 +618,9 @@ struct BoardView: View {
         // Every card the Mac listed, including one whose delete is in
         // flight — that one is drawn greyed and inert by `cardLink`, not
         // filtered away. `Board.cards(in:)` stays raw: the outbox's landed
-        // check reads the same list.
-        let cards = board.cards(in: id)
+        // check reads the same list. Only Done's cards that moved on to Live
+        // are left out here (`Board.shownCards(in:)`).
+        let cards = board.shownCards(in: id)
         let visible = all.visible(in: id)
         if id == "prep" {
             prepBatchControl(all)
@@ -628,8 +634,8 @@ struct BoardView: View {
             clearDoneChrome
         }
         if cards.isEmpty {
-            if id == "done" && board.doneCount > 0 {
-                doneEmptyLine(count: board.doneCount)
+            if id == "done" && board.doneShownCount > 0 {
+                doneEmptyLine(count: board.doneShownCount)
             } else {
                 CommentLine(text: "nothing here")
             }
@@ -862,6 +868,15 @@ struct BoardView: View {
         arm.disarm()
         query = card.title
         opened = card.id
+    }
+
+    /// A Live row's press: its card has left Done's rows, so there is no
+    /// line to open in place — open its card screen. A card the phone does
+    /// not hold (outside the Done preview) is left alone.
+    private func openLiveCard(_ id: String) {
+        guard let card = board.cards.first(where: { $0.id == id }) else { return }
+        arm.disarm()
+        sheets.show(.card(card))
     }
 
     @ViewBuilder
