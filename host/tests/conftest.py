@@ -309,7 +309,7 @@ def pytest_configure(config):
 
 
 #: `(path, class, test name)` -> whether the test reads the apps' Swift; one
-#: answer per test per process (`-n auto` runs this once in each worker).
+#: answer per test per process (`-n 8` runs this once in each worker).
 _SWIFT_READERS: dict = {}
 _SWIFT_ANALYSER = None
 
