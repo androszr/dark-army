@@ -248,13 +248,27 @@ take `after.json` after a minute, and `compare`.
    check `mdutil -s /`, add `.worktrees`, `node_modules`, `.build`, `.venv` and
    `~/.dark-army` to System Settings ▸ Spotlight ▸ Search Privacy, or let the
    re-index finish. *The check:* the `Spotlight` family stays under 10% over a
-   60-second `watch`.
+   60-second `watch`. *Without the Settings pane* (measured 7 Dec 2026 on
+   macOS 26): a `.metadata_never_index` file inside a folder is **ignored** —
+   the probe's marked folder was indexed within seconds — but a folder whose
+   name ends `.noindex` is skipped. So the main checkout's `panel/.build` (2.2
+   GB, rewritten by every Swift build) is a link to `panel/.build.noindex`:
+   `mv panel/.build panel/.build.noindex && ln -s .build.noindex panel/.build`
+   with no build running. `host/dist` and `host/build` are left alone:
+   `build.sh` deletes and recreates them on every run, and unregisters
+   `dist/Dark Army.app` from LaunchServices by that exact path.
 5. **Dark Army itself (9-10% CPU, about 240 MB).**
    *Why:* it is the daemon, the menu bar and the panel together; the figure is
    known and measured by `tools/daemon_churn_probe.py --threads` (the reading
    is under *Dark Army's own share* above). *The step:* none here;
    a sustained figure above 10% is its own card. *The check:* the `Dark Army`
-   family over a 60-second `watch`.
+   family over a 60-second `watch`. Three repeated lookups the CPU ledger
+   caught (7 Dec 2026) are now held: a transcript's first prompt (until the
+   file changes), a folder's enrolled project (30 s, or until the enrolment
+   ledger changes) and, for one board snapshot only, each project folder's
+   resolved path (`dispatch.normalise_memo` around `_build_board_state`) —
+   outside a snapshot `normalise_root` resolves afresh, as every other
+   caller expects.
 6. **The editor (last, on purpose).**
    *Why:* about 3.6% CPU and 1.35 GB is real but small, and a main process that
    has been up 62 days is worth restarting. *The step:* quit and reopen VS Code,

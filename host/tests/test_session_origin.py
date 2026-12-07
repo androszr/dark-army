@@ -360,6 +360,7 @@ def _stub_spawn(d, monkeypatch, seen):
     monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_start_stamps_the_card_and_its_next_declared_stage(
         daemon, monkeypatch):
@@ -373,6 +374,7 @@ async def test_start_stamps_the_card_and_its_next_declared_stage(
         "by": "card-start", "card_id": card["id"], "stage": "bc-implementer"}
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_start_names_the_stage_after_the_one_already_run(
         daemon, monkeypatch):
@@ -386,6 +388,7 @@ async def test_start_names_the_stage_after_the_one_already_run(
     assert origin.parse(seen[-1])["stage"] == "bc-verifier"
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_card_declaring_no_stages_names_none(daemon, monkeypatch):
     """Never invented: a stamp naming a stage nobody wrote down would be a

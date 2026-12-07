@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "phone_board_measure.py"
 SAMPLE = Path(__file__).parent / "fixtures" / "phone_board_measure" / "sample.jsonl"
@@ -73,6 +75,7 @@ def test_no_change_reports_zeros_and_the_summary_still_parses():
     assert m.summarise([]) ["board_changes"] == 0
 
 
+@pytest.mark.slow
 def test_the_replay_prints_the_json_line_last():
     ran = subprocess.run(
         [sys.executable, str(TOOL), "--frames", str(SAMPLE)],

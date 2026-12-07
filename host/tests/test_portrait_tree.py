@@ -50,6 +50,7 @@ def _read(path: Path) -> str:
 
 # ── the tool ─────────────────────────────────────────────────────────────────
 
+@pytest.mark.slow
 def test_check_passes_on_the_tree_as_it_stands():
     """The shipped tree — empty, partial or full — is in step. `--check` is
     stdlib-only so this runs on a CI box with no Pillow."""

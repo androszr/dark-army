@@ -15,10 +15,11 @@ from __future__ import annotations
 import itertools
 import json
 import pathlib
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -87,17 +88,9 @@ print("{" + out.joined(separator: ", ") + "}")
 
 @pytest.fixture(scope="module")
 def table(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("phone-rebuild-away")
-    main = folder / "main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "rebuild-away"
-    built = subprocess.run(
-        [swiftc, str(RULES), str(main), "-o", str(binary)],
-        capture_output=True, text=True, timeout=240)
-    assert built.returncode == 0, built.stderr
+    binary = swift_build.build([RULES], name="rebuild-away", harness=HARNESS,
+                               timeout=240, missing="fail", into=folder)
     ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     return json.loads(ran.stdout)

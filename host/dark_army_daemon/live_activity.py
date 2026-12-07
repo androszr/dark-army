@@ -329,8 +329,10 @@ def shown_sessions(snapshot: dict, prompts: dict, notified=None,
     one.
 
     The buzz gate reads this (`docs/transport-contract.md`, *A buzz names
-    only what the phone lists*). `waiters` / `subject` deliberately do not:
-    the Live Activity's accepted drift (`docs/phone-contract.md`).
+    only what the phone lists*), and so does the Live Activity's face when
+    the daemon hands `waiters` / `subject` / `fleet_face` the acks — an
+    Acknowledge pressed on the card takes the face off it
+    (`docs/phone-contract.md`).
     """
     snapshot = snapshot or {}
     prompts = prompts or {}
@@ -382,7 +384,7 @@ def shown_sessions(snapshot: dict, prompts: dict, notified=None,
 
 
 def waiters(snapshot: dict, prompts: dict, notified=None,
-            cards=None, review_runs=None) -> list[dict]:
+            cards=None, review_runs=None, acks=None) -> list[dict]:
     """The whole of Needs you's session half, in the phone's order; `subject`
     is its head.
 
@@ -396,7 +398,10 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
     "quiet_since"}`` — the row's own figures, re-derived from nothing.
     ``review_runs`` is the published `review` section's runs: each one in
     the ``picks`` state is a further candidate of kind ``picks`` carrying
-    its ``run_id`` (see the module docstring).
+    its ``run_id`` (see the module docstring). ``acks`` — the ack store's
+    rows — drops every session the person dismissed, `shown_sessions`' rule,
+    so an Acknowledge takes the face off the Live Activity as it takes the
+    row off the phone's list; absent, nothing is dropped.
     """
     snapshot = snapshot or {}
     prompts = prompts or {}
@@ -408,7 +413,8 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
     live_rows: dict[str, dict] = {}
     held: set[str] = set()      # bound sessions keeping their own entry
     carded_ids = carded_sessions(cards)
-    listed = listed_sessions(snapshot, prompts, notified)
+    listed = (shown_sessions(snapshot, prompts, notified, cards, acks)
+              if acks else listed_sessions(snapshot, prompts, notified))
     seen: set[str] = set()
     candidates: list[tuple[int, tuple, str, dict]] = []
     for bucket in LIVE_BUCKETS:
@@ -493,7 +499,7 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
 
 
 def subject(snapshot: dict, prompts: dict, notified=None,
-            cards=None, review_runs=None) -> dict | None:
+            cards=None, review_runs=None, acks=None) -> dict | None:
     """The top session waiter, or ``None`` when nobody needs a person.
 
     ``snapshot`` is the published agents snapshot (bucket name → rows);
@@ -505,12 +511,12 @@ def subject(snapshot: dict, prompts: dict, notified=None,
     Returns ``{"session_id", "nickname", "name", "kind", "idle_seconds",
     "quiet_since"}`` — the row's own figures, re-derived from nothing.
     """
-    ranked = waiters(snapshot, prompts, notified, cards, review_runs)
+    ranked = waiters(snapshot, prompts, notified, cards, review_runs, acks)
     return ranked[0] if ranked else None
 
 
 def fleet_face(snapshot: dict, prompts: dict, notified=None,
-               cards=None, review_runs=None) -> dict | None:
+               cards=None, review_runs=None, acks=None) -> dict | None:
     """The face on the fleet card (shape 2): `subject`, else the head of the
     published ``waiting`` bucket as an ``attention`` face.
 
@@ -521,14 +527,20 @@ def fleet_face(snapshot: dict, prompts: dict, notified=None,
     face-only card (shape 1) keeps `subject` alone; the phone's
     `NeedsYouActivityRule.fleetState` restates this rule.
     """
-    head = subject(snapshot, prompts, notified, cards, review_runs)
+    head = subject(snapshot, prompts, notified, cards, review_runs, acks)
     if head is not None:
         return head
+    shown = (shown_sessions(snapshot or {}, prompts or {}, notified, cards, acks)
+             if acks else None)
     for row in (snapshot or {}).get("waiting") or []:
         if not isinstance(row, dict):
             continue
         sid = str(row.get("session_id") or "")
         if not sid:
+            continue
+        if shown is not None and sid not in shown \
+                and sid in listed_sessions(snapshot or {}, prompts or {}, notified):
+            # Dismissed by the person: no face, as on the phone's list.
             continue
         try:
             idle = float(row.get("idle_seconds") or 0.0)

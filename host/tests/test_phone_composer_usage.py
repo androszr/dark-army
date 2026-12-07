@@ -7,11 +7,12 @@ No new poll. A stale or missing bar is no reading.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -46,10 +47,8 @@ def _struct_chunk(text: str, name: str) -> str:
     return _brace_chunk(text, start)
 
 
+@pytest.mark.slow
 def test_the_rule_picks_the_named_windows(tmp_path):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.skip("Swift toolchain unavailable")
     models = _read(MODELS)
     helper = _brace_chunk(models, models.index("extension KeyedDecodingContainer"))
     usage = _struct_chunk(models, "UsageBar")
@@ -106,19 +105,32 @@ let noGroup = try decode("""
 assert(noGroup[0].group == "")
 assert(ComposerUsageRule.rows(tools: ["codex"], bars: noGroup)[0].figures[0].percent == 11.0)
 
+// A second Claude account's bars come first here, and Main still wins:
+// the top-bar ring, the composer and the widget read Main's alone.
+let twoAccounts = try decode("""
+[
+  {"kind":"session","group":"session","provider":"claude","account":"ab12","account_label":"Work","title":"Current session · Work","percent":91,"stale":false},
+  {"kind":"weekly_all","group":"weekly","provider":"claude","account":"ab12","account_label":"Work","title":"Current week (all models) · Work","percent":77,"stale":false},
+  {"kind":"session","group":"session","provider":"claude","account":"main","account_label":"Main","title":"Current session","percent":18,"stale":false},
+  {"kind":"weekly_all","group":"weekly","provider":"claude","account":"main","account_label":"Main","title":"Current week (all models)","percent":42,"stale":false}
+]
+""")
+assert(twoAccounts[0].accountLabel == "Work")
+assert(ComposerUsageRule.fiveHour(for: "claude", in: twoAccounts)?.percent == 18.0)
+assert(ComposerUsageRule.sevenDay(for: "claude", in: twoAccounts)?.percent == 42.0)
+let workOnly = Array(twoAccounts.prefix(2))
+assert(ComposerUsageRule.fiveHour(for: "claude", in: workOnly) == nil)
+assert(ComposerUsageRule.sevenDay(for: "claude", in: workOnly) == nil)
+assert(ComposerUsageRule.rows(tools: ["claude"], bars: workOnly)[0].figures[0].percent == nil)
+
 let absent = try decode("""
 [{"kind":"weekly_all","group":"weekly","provider":"claude","stale":false}]
 """)
 assert(ComposerUsageRule.rows(tools: ["claude"], bars: absent)[0].figures[0].percent == nil)
 assert(ComposerUsageRule.rows(tools: ["claude"], bars: absent)[0].figures[0].stale == false)
 '''
-    source = tmp_path / "main.swift"
-    source.write_text(program)
-    built = subprocess.run(
-        [swiftc, str(source), "-o", str(tmp_path / "pick")],
-        capture_output=True, text=True, timeout=60,
-    )
-    assert built.returncode == 0, built.stderr
+    swift_build.build([], name="pick", harness=program, timeout=60,
+                      missing="skip", into=tmp_path)
     ran = subprocess.run(
         [str(tmp_path / "pick")], capture_output=True, text=True, timeout=10,
     )

@@ -6,10 +6,11 @@ pinned here, run through `swiftc` against a decoded `board.deploy`."""
 
 import json
 import pathlib
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "DeployGroup.swift"
@@ -68,19 +69,11 @@ def test_the_rule_is_foundation_only():
 
 @pytest.fixture(scope="module")
 def rules_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository")
     folder = tmp_path_factory.mktemp("deploy-rules")
     (folder / "helper.swift").write_text(HELPER)
-    (folder / "main.swift").write_text(HARNESS)
-    binary = folder / "deploy-rules"
-    built = subprocess.run(
-        [swiftc, str(PANEL), str(folder / "helper.swift"),
-         str(folder / "main.swift"), "-o", str(binary)],
-        capture_output=True, text=True, timeout=240)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build([PANEL, folder / "helper.swift"], name="deploy-rules",
+                             harness=HARNESS, timeout=240, missing="fail",
+                             into=folder)
 
 
 def _run(binary, group) -> dict:
@@ -160,19 +153,13 @@ for typed in CommandLine.arguments.dropFirst() {
 '''
 
 
+@pytest.mark.slow
 def test_the_settings_alert_refuses_what_the_app_would_drop(tmp_path):
     """The alert says "not saved" for exactly the shapes `clean_remote`
     drops, so a typed remote is never thrown away in silence."""
     from dark_army_daemon import deploys
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository")
-    (tmp_path / "main.swift").write_text(SETTING_HARNESS)
-    binary = tmp_path / "setting"
-    built = subprocess.run([swiftc, str(SETTING), str(tmp_path / "main.swift"),
-                            "-o", str(binary)],
-                           capture_output=True, text=True, timeout=240)
-    assert built.returncode == 0, built.stderr
+    binary = swift_build.build([SETTING], name="setting", harness=SETTING_HARNESS,
+                               timeout=240, missing="fail", into=tmp_path)
     cases = ["origin", "team/mirror", "https://github.com/me/app.git",
              "git@github.com:me/app.git", "/srv/git/app.git", "-o",
              "--upload-pack=x", "origin main", "a..b", "x;y"]

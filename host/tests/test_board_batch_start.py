@@ -1007,3 +1007,39 @@ async def test_a_member_whose_earlier_dependency_is_still_in_progress_is_refused
     assert store.get(c3["id"])["dispatch_error"] in (
         daemon_board.BATCH_DEPENDENCY_REFUSAL, "")
     assert not (bound and bound["id"] == c3["id"])
+
+
+@pytest.mark.asyncio
+async def test_every_member_of_a_batch_records_the_sessions_account(
+        daemon, project, monkeypatch, tmp_path):
+    """One session runs the whole batch, so each member carries the account
+    the head recorded (docs/launch-accounts.md)."""
+    d, store = daemon
+    folder = tmp_path / "acct-work"
+    folder.mkdir()
+    d.set_launch_accounts_enabled(True)
+    d.set_launch_accounts([{"id": "a1b2c3d4", "label": "Work",
+                            "config_dir": str(folder), "status": "current"}])
+    d.set_launch_account_choice("a1b2c3d4")
+    d._account_ledger = {"a1b2c3d4": {"seen_at": time.time()}}
+    cards, _opened = await _started_batch(d, store, project, monkeypatch)
+    assert [store.get(c["id"])["run_account"] for c in cards] == ["Work"] * 3
+
+
+@pytest.mark.asyncio
+async def test_a_batch_with_accounts_off_marks_members_as_before(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    writes: list = []
+    real_update = store.update
+
+    def recording(card_id, fields, **kw):
+        writes.append(dict(fields))
+        return real_update(card_id, fields, **kw)
+
+    monkeypatch.setattr(store, "update", recording)
+    cards, _ = await _started_batch(d, store, project, monkeypatch)
+    marks = [w for w in writes if "batch_rank" in w and w["batch_rank"] != "1"]
+    assert marks and all(set(w) == {"batch_id", "batch_rank", "dispatch_error"}
+                         for w in marks)
+    assert all(store.get(c["id"])["run_account"] == "" for c in cards)

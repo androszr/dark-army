@@ -314,6 +314,7 @@ async def test_a_refining_card_blocks_a_same_project_dispatch(daemon,
     assert store.get(other["id"])["link_state"] == ""
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_dispatching_card_blocks_a_same_project_refine(daemon,
                                                                monkeypatch):
@@ -1184,6 +1185,7 @@ async def _drain_auto_starts(d):
         await asyncio.gather(*tasks)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_ticked_card_starts_itself_when_its_plan_lands(daemon,
                                                                tmp_path,
@@ -1266,6 +1268,7 @@ async def test_an_unknown_project_root_refuses_the_same_way(daemon, tmp_path,
     assert after["dispatch_error"]
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_second_attach_is_refused_and_schedules_nothing(daemon,
                                                                 tmp_path,

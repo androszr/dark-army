@@ -200,6 +200,52 @@ async def test_two_commits_list_two_commits_and_files_with_counts(setup):
         assert word not in text
 
 
+def _rubric(tip):
+    rubric, missing = merges.parse_rubric(
+        "VERDICT: SHIP\nIntent: the point\nDoor: two-way\nCleanup: done\n"
+        "System recap: the board\nRisk: low")
+    assert missing == ()
+    return merges.rubric_json(rubric, tip, "")
+
+
+@pytest.mark.asyncio
+async def test_the_rubric_lines_ride_only_a_current_review(setup):
+    api, daemon, store, root = setup
+    card, branch = _card_with_branch(store, root)
+    tip = _git(root, "rev-parse", branch).strip()
+    store.record_review_verdict(card["id"], "ship", tip, _rubric(tip))
+    page = await _page(api, card["id"])
+    assert set(page["review"]) == set(merges.REVIEW_KEYS)
+    assert page["review"]["current"] is True
+    assert page["review"]["rubric_lines"] == [
+        "Intent: the point", "Door: two-way — cheap to reverse",
+        "Cleanup: done", "System recap: the board", "Risk: low"]
+    # A verdict for another version carries no lines, even with a rubric.
+    store.record_review_verdict(card["id"], "ship", "a" * 40,
+                                _rubric("a" * 40))
+    page = await _page(api, card["id"])
+    assert page["review"]["current"] is False
+    assert page["review"]["rubric_lines"] == []
+    # A verdict without a rubric: current, and no lines.
+    store.record_review_verdict(card["id"], "stop", tip)
+    page = await _page(api, card["id"])
+    assert page["review"]["current"] is True
+    assert page["review"]["rubric_lines"] == []
+    # A rubric whose own tip is another's (an older build's leftover).
+    store.record_review_verdict(card["id"], "ship", tip, _rubric("b" * 40))
+    page = await _page(api, card["id"])
+    assert page["review"]["rubric_lines"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_unavailable_page_carries_an_empty_rubric(setup):
+    api, daemon, store, root = setup
+    page = await _page(api, "no-such-card")
+    assert page["available"] is False
+    assert set(page["review"]) == set(merges.REVIEW_KEYS)
+    assert page["review"]["rubric_lines"] == []
+
+
 @pytest.mark.asyncio
 async def test_a_branch_equal_to_main_is_zero_ahead_with_no_files(setup):
     api, daemon, store, root = setup

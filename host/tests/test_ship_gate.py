@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -40,20 +41,33 @@ def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None) -> sub
                           env=env, capture_output=True, text=True)
 
 
-@pytest.fixture
-def run(tmp_path: Path):
-    """A committed repository with one test file — one green test, one red —
-    and a scratch directory outside it holding the Phase 0 baseline."""
-    repo = tmp_path / "repo"
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory) -> tuple[Path, str]:
+    """The committed repository `run` copies, built once per module, and its
+    HEAD. `core.trustctime=false` and `core.checkStat=minimal` because a copy
+    keeps mtimes but not inodes or ctimes (`test_merge_card._template_repo`)."""
+    repo = tmp_path_factory.mktemp("ship-gate-template") / "repo"
     (repo / "host" / "tests").mkdir(parents=True)
     (repo / "host/tests/test_thing.py").write_text(
         "def test_a():\n    assert True\n\n\ndef test_b():\n    assert False\n", encoding="utf-8")
     _git(repo, "init", "-q", ".")
+    _git(repo, "config", "core.trustctime", "false")
+    _git(repo, "config", "core.checkStat", "minimal")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init")
+    return repo, _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def run(tmp_path: Path, _template_repo):
+    """A committed repository with one test file — one green test, one red —
+    and a scratch directory outside it holding the Phase 0 baseline."""
+    template, head = _template_repo
+    repo = tmp_path / "repo"
+    shutil.copytree(template, repo, symlinks=True)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    (scratch / "pre-ship-head.txt").write_text(head, encoding="utf-8")
     (scratch / "pre-ship.patch").write_text("", encoding="utf-8")
     (scratch / "pre-ship-staged.patch").write_text("", encoding="utf-8")
     (scratch / "pre-ship-status.txt").write_text("", encoding="utf-8")

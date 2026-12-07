@@ -1,19 +1,18 @@
 """Run the real finite Swift model and pin intentional interaction entry points."""
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios/BobPhone"
 
 
+@pytest.mark.slow
 def test_actual_swift_projection_and_reducer(tmp_path):
-    swift = shutil.which("swiftc")
-    if not swift:
-        pytest.skip("Swift toolchain unavailable")
     main = tmp_path / "main.swift"
     main.write_text(r'''
 import Foundation
@@ -64,8 +63,9 @@ state.returnedFromPresentation(at: 14.01)
 precondition(state.generation == appeared)
 print("projection/reducer passed")
 ''')
-    binary = tmp_path / "decrypt"
-    subprocess.run([swift, str(PHONE / "DecryptMotion.swift"), str(main), "-o", str(binary)], check=True, capture_output=True, text=True)
+    binary = swift_build.build([PHONE / "DecryptMotion.swift"], name="decrypt",
+                               harness=main.read_text(), missing="skip",
+                               into=tmp_path)
     assert subprocess.check_output([str(binary)], text=True).strip() == "projection/reducer passed"
 
 

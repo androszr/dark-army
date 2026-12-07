@@ -416,6 +416,7 @@ async def test_handle_board_attach_report_request_answers_ok(
 # --- the gate -----------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_scout_start_is_not_gated(daemon, monkeypatch):
     d, store = daemon

@@ -1895,6 +1895,7 @@ def _dead_pid() -> int:
     return proc.pid
 
 
+@pytest.mark.slow
 def test_a_roster_row_whose_process_has_gone_is_not_published():
     dead = _dead_pid()
     d = _daemon_with_records(

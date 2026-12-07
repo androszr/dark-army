@@ -16,10 +16,11 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-import shutil
 import subprocess
 
 import pytest
+
+from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -108,19 +109,10 @@ def _function(text: str, name: str) -> str:
 
 @pytest.fixture(scope="module")
 def plans_bin(tmp_path_factory):
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        pytest.fail("swiftc is required on this macOS repository; it was not found")
     folder = tmp_path_factory.mktemp("phone-plans")
-    main = folder / "main.swift"
-    main.write_text(HARNESS)
-    binary = folder / "phone-plans"
-    built = subprocess.run(
-        [swiftc, str(PHONE / "Plans.swift"), str(PHONE / "ScoutReports.swift"),
-         str(main), "-o", str(binary)],
-        capture_output=True, text=True, timeout=240)
-    assert built.returncode == 0, built.stderr
-    return binary
+    return swift_build.build([PHONE / "Plans.swift", PHONE / "ScoutReports.swift"], name="phone-plans",
+                             harness=HARNESS, timeout=240,
+                             missing="fail", into=folder)
 
 
 def _run(binary: pathlib.Path, cases: list) -> list:

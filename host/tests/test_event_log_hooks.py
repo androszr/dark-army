@@ -356,6 +356,7 @@ def _arm_spawn(d, monkeypatch):
     monkeypatch.setattr(dispatch, "spawn_local", accept)
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_a_dispatch_logs_card_dispatched(board, monkeypatch):
     d, store = board
@@ -496,6 +497,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
     )
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_an_auto_start_logs_card_dispatched(board, monkeypatch, tmp_path):
     d, store = board

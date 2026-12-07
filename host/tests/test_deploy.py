@@ -112,6 +112,37 @@ def test_a_merge_subject_names_its_card():
     assert deploys.card_short_id("Merge branch 'main'") == ""
 
 
+@pytest.mark.slow
+def test_a_merge_commit_with_a_rubric_body_still_names_its_card(tmp_path):
+    """Dark Army's merge commits carry the review as a body and trailers;
+    the unpushed log reads subjects only, so the card is still named."""
+    import subprocess
+    from dark_army_daemon import merges
+    root = tmp_path / "proj"
+    root.mkdir()
+
+    def git(*args):
+        done = subprocess.run(["git", "-C", str(root), *args],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=merges.merge_env())
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    card = {"id": "8469feb3aa", "title": "Show the thing"}
+    body = merges.merge_body(card, "")
+    assert body == "Card: 8469feb3aa\nReview: none"
+    git("commit", "-q", "--allow-empty", "-m", merges.merge_subject(card),
+        "-m", "the point\n\nthe board\n\n" + body)
+    argv = deploys.argv_unpushed(str(root), "origin", "main", False)
+    done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert done.returncode == 0, done.stderr
+    rows = deploys.parse_log(done.stdout)
+    assert [deploys.card_short_id(r["subject"]) for r in rows] == ["8469feb3"]
+
+
 def test_the_entry_splits_cards_from_other_commits_and_says_how_many_more():
     commits = [{"sha": "a" * 40, "subject": "Merge card/11111111: One"},
                {"sha": "b" * 40, "subject": "Tidy the docs"}]

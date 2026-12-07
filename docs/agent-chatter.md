@@ -6,9 +6,9 @@ Lifted out of `CLAUDE.md` on 6 Sep 2026, unchanged.
 fourth marker-pinned pair — byte-identical below `enum AgentChatter {` on both
 sides, pinned by `host/tests/test_agent_chatter.py`, which also counts
 `ProgressView` at **zero** across `panel/Sources/BobPanel` and
-`ios/BobPhone`). `PHONE_CALL_SITES` in that test is the phone's count:
-adding or removing an `AgentChatterView(` on the phone updates the constant
-in the same change, so a later daemon ship does not discover the drift.
+`ios/BobPhone`). `CHATTER_CALL_SITES` in `host/tests/ui_counts.py` holds
+each app's count: adding or removing an `AgentChatterView(` updates its one
+line in the same change, so a later daemon ship does not discover the drift.
 `AgentChatter.Wait` names what is being waited on and
 `pool(for:)` is a shipped, total list of short lowercase lines in Dark Army's own
 register, chosen by `Cast`'s djb2 over the seed (copied, never imported) plus

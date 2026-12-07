@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import time
 
@@ -23,6 +24,7 @@ from dark_army_daemon import (daemon_board, dispatch, enrollment, merges,
                               trust_marks, work_record, worktrees)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
+from tests import slow_tier
 
 STEPS = "1. Open the menu bar.\nWhy not automated: a real screen."
 
@@ -47,17 +49,31 @@ def _git(root, *args, check=True) -> str:
     return done.stdout.decode()
 
 
-@pytest.fixture
-def repo(tmp_path, monkeypatch):
-    root = tmp_path / "proj"
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory):
+    """The project every `repo` starts from, built once per module and
+    copied per test. `core.trustctime=false` and `core.checkStat=minimal`
+    because a copy keeps mtimes (`copy2`) but not inodes or ctimes, and
+    without them git's stat cache could read the copy as modified."""
+    slow_tier.note("git_template")
+    root = tmp_path_factory.mktemp("merge-card-template") / "proj"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
     _git(root, "config", "user.email", "t@example.com")
     _git(root, "config", "user.name", "t")
+    _git(root, "config", "core.trustctime", "false")
+    _git(root, "config", "core.checkStat", "minimal")
     (root / "a.txt").write_text("one\n")
     (root / "b.txt").write_text("keep\n")
     _git(root, "add", ".")
     _git(root, "commit", "-q", "-m", "first")
+    return root
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch, _template_repo):
+    root = tmp_path / "proj"
+    shutil.copytree(_template_repo, root, symlinks=True)
     real = os.path.realpath(root)
     monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {real})
     return real
@@ -627,7 +643,7 @@ async def test_run_review_spawns_claude_in_the_folder_and_records_the_verdict(
     # The version judged ages with a later commit.
     page = d._card_changes_sync(card["id"])
     assert page["review"] == {"verdict": "stop", "tip": tip[:8],
-                              "current": True}
+                              "current": True, "rubric_lines": []}
     with open(os.path.join(card["worktree_path"], "later.txt"), "w") as fh:
         fh.write("later\n")
     _git(card["worktree_path"], "add", ".")
@@ -794,3 +810,138 @@ def _fixer_row(sid, cid, path, text, **kw):
            "question": {}}
     row.update(kw)
     return row
+
+
+# --- the review's rubric rides the merge commit ------------------------------------
+
+
+_RUBRIC_ANSWER = ("VERDICT: SHIP\n"
+                  "Intent: the merge carries the review\n"
+                  "Door: two-way\n"
+                  "Cleanup: needed\n"
+                  "What to delete: the old flag in /Users/someone/x.py\n"
+                  "System recap: daemon, board\n"
+                  "Risk: low\n\nThe review itself.")
+
+
+def _record_rubric(store, card, tip, answer=_RUBRIC_ANSWER):
+    rubric, missing = merges.parse_rubric(answer)
+    assert missing == ()
+    got, detail = store.record_review_verdict(
+        card["id"], merges.parse_verdict(answer), tip,
+        merges.rubric_json(rubric, tip, ""))
+    assert got is not None, detail
+
+
+def _trailer(root, ref, key):
+    return _git(root, "log", "-1",
+                f"--format=%(trailers:key={key},valueonly)", ref).strip()
+
+
+@pytest.mark.asyncio
+async def test_a_reviewed_merge_carries_the_rubric_trailers_and_survives_a_push(
+        daemon, repo, tmp_path, monkeypatch):
+    """The success criterion: the merge on main names the verdict, intent,
+    door, cleanup and recap — and so does the same commit read back from a
+    repository it was pushed to."""
+    from dark_army_daemon import deploys
+    d, store = daemon
+    card = await _done_card(d, store, repo)
+    tip = _rev(repo, card["worktree_branch"])
+    _record_rubric(store, card, tip)
+    ok, detail = await _merge(d, card["id"])
+    assert ok, detail
+    assert store.get(card["id"])["merge_state"] == "merged"
+    subject = _git(repo, "log", "-1", "--format=%s", "main").strip()
+    assert subject == merges.merge_subject(card)
+    assert _trailer(repo, "main", "Review") == "SHIP"
+    assert _trailer(repo, "main", "Door") == "two-way"
+    assert _trailer(repo, "main", "Cleanup") == "needed"
+    assert _trailer(repo, "main", "Reviewed-Tip") == tip
+    body = _git(repo, "log", "-1", "--format=%b", "main")
+    assert body.startswith("the merge carries the review\n\ndaemon, board")
+    assert "/Users" not in body and "<path>" in body
+    # Deploy still names the card off the subject, body or not.
+    log = _git(repo, *deploys.argv_unpushed(repo, "origin", "main", False)[
+        len(work_record._git(repo)):])
+    assert [deploys.card_short_id(r["subject"])
+            for r in deploys.parse_log(log)][0] == _id8(card)
+    # Pushed to a bare repository, the message reads back unchanged.
+    bare = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(bare))
+    _git(repo, "push", "-q", str(bare), "main")
+    assert _git(bare, "log", "-1", "--format=%s", "main").strip() == subject
+    assert _trailer(bare, "main", "Review") == "SHIP"
+    assert _trailer(bare, "main", "Door") == "two-way"
+    assert _trailer(bare, "main", "Cleanup") == "needed"
+    assert _git(bare, "log", "-1", "--format=%b", "main").startswith(
+        "the merge carries the review")
+
+
+@pytest.mark.asyncio
+async def test_a_merge_with_no_review_has_a_review_none_body(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card = await _done_card(d, store, repo)
+    ok, detail = await _merge(d, card["id"])
+    assert ok, detail
+    body = _git(repo, "log", "-1", "--format=%b", "main").strip()
+    assert body == f"Card: {card['id']}\nReview: none"
+    assert _trailer(repo, "main", "Review") == "none"
+
+
+@pytest.mark.asyncio
+async def test_a_merge_reviewed_at_an_older_tip_has_a_review_none_body(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card = await _done_card(d, store, repo)
+    old = _rev(repo, card["worktree_branch"])
+    _record_rubric(store, card, old)
+    with open(os.path.join(card["worktree_path"], "later.txt"), "w") as fh:
+        fh.write("later\n")
+    _git(card["worktree_path"], "add", ".")
+    _git(card["worktree_path"], "commit", "-q", "-m", "later")
+    ok, detail = await _merge(d, card["id"])
+    assert ok, detail
+    assert _trailer(repo, "main", "Review") == "none"
+    assert _trailer(repo, "main", "Door") == ""
+
+
+@pytest.mark.asyncio
+async def test_run_review_stores_a_complete_rubric_and_the_changes_lines(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    card = await _done_card(d, store, repo)
+    ok, detail = await d.run_card_review(card["id"])
+    assert ok, detail
+    assert dispatch.RUBRIC_ORDERS in opened[0]["argv"][-1]
+    assert d._consults[card["id"]]["plan_door"] == ""
+    d._consults[card["id"]]["session_id"] = "rev-r"
+    await d.answer_card_by_session("rev-r", _RUBRIC_ANSWER)
+    row = store.get(card["id"])
+    assert row["review_verdict"] == "ship"
+    stored = merges.load_rubric(row["review_rubric"], row["review_tip"])
+    assert stored["door"] == "two-way" and stored["cleanup"] == "needed"
+    page = d._card_changes_sync(card["id"])
+    assert set(page["review"]) == set(merges.REVIEW_KEYS)
+    assert page["review"]["rubric_lines"][0] == \
+        "Intent: the merge carries the review"
+
+
+@pytest.mark.asyncio
+async def test_run_review_with_an_incomplete_rubric_records_only_the_verdict(
+        daemon, repo, monkeypatch):
+    """A plain review never gates: an incomplete block records the verdict
+    and no rubric."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    card = await _done_card(d, store, repo)
+    ok, detail = await d.run_card_review(card["id"])
+    assert ok, detail
+    d._consults[card["id"]]["session_id"] = "rev-s"
+    await d.answer_card_by_session("rev-s", "VERDICT: SHIP\nIntent: x")
+    row = store.get(card["id"])
+    assert row["review_verdict"] == "ship" and row["review_rubric"] == ""

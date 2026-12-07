@@ -8,6 +8,8 @@ cuts against `menu_format.py`, wire-key parity, and the read-only door.
 import re
 from pathlib import Path
 
+import pytest
+
 from dark_army_menubar.menu_format import (
     USAGE_CRIT_PERCENT,
     USAGE_WARN_PERCENT,
@@ -45,9 +47,13 @@ WIRE_KEYS = (
     # Window family (`session` / `weekly`). Codex slots are not windows;
     # the composer rule picks 7d by this, with the label suffix as fallback.
     "group",
+    # Which Claude account a bar measures, and its name — never its email
+    # (`docs/transport-contract.md`, *Usage bars name their account*).
+    "account",
+    "account_label",
 )
 
-FUNCS = ("label", "modelSuffix", "figure", "ageNote")
+FUNCS = ("label", "modelSuffix", "figure", "ageNote", "accountCaption")
 
 
 def _read(path: Path) -> str:
@@ -280,6 +286,8 @@ def test_a_usage_bar_is_identified_by_its_title_too():
         chunk = _struct_chunk(_read(path), "UsageBar")
         line = next(l for l in chunk.splitlines() if "var id: String" in l)
         assert "title" in line, f"{path.name}: UsageBar.id does not include the title"
+        # Two Claude accounts each send a `session` bar.
+        assert "account" in line, f"{path.name}: UsageBar.id does not include the account"
         assert stale not in chunk, (
             f"{path.name}: the two-part id literal is back")
 
@@ -363,6 +371,7 @@ def test_spenders_have_per_provider_cap_measurement_coverage_and_replace_on_both
     assert "attribution = UsageAttribution()" in reset
 
 
+@pytest.mark.slow
 def test_real_swift_spenders_decoder_handles_legacy_empty_malformed_and_groups(tmp_path):
     """Compile the production Foundation types rather than reimplement decoding."""
     import subprocess
@@ -393,11 +402,9 @@ assert(try decode("{}").spenderGroups.isEmpty)
     # Swift's assert autoclosure does not accept a throwing expression.
     program = program.replace('assert(try decode("{}").spenderGroups.isEmpty)',
                               'let absent = try decode("{}"); assert(absent.spenderGroups.isEmpty)')
-    source = tmp_path / "main.swift"
-    source.write_text(program)
-    built = subprocess.run(["swiftc", str(source), "-o", str(tmp_path / "decode")],
-                           capture_output=True, text=True, timeout=60)
-    assert built.returncode == 0, built.stderr
+    from tests import swift_build
+    swift_build.build([], name="decode", harness=program, timeout=60,
+                      missing="fail", into=tmp_path)
     ran = subprocess.run([str(tmp_path / "decode")], capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
 
@@ -450,3 +457,18 @@ def test_usage_report_row_labels_wrap():
         chunk = view[idx:idx + 400]
         assert ".fixedSize(horizontal: false, vertical: true)" in chunk, label
         assert ".lineLimit(" not in chunk, label
+
+
+def test_the_pace_and_the_widget_read_mains_bars_only():
+    """Another Claude account's bars come last, but where Main has no live
+    week (or no bar at all) they must not speak for it unlabelled: the pace
+    sentence and the widget summary filter to Main's account."""
+    view = _read(USAGE_VIEW)
+    start = view.find("static func pace(")
+    assert start >= 0, "no UsageWords.pace"
+    pace = _brace_chunk(view, start)
+    assert ('$0.kind == "weekly_all" && ComposerUsageRule.isMainAccount($0)'
+            in pace)
+    client = _read(CLIENT)
+    assert ("headline[bar.provider] == nil && ComposerUsageRule.isMainAccount(bar)"
+            in client)

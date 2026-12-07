@@ -1661,7 +1661,22 @@ def _table_from_rows(rows) -> dict:
 HOOKS_CONFIG = _table_from_rows(_HOOK_ROWS)
 
 
-def _backup_unusable_settings(why: str) -> None:
+def _settings_path(settings_path=None) -> Path:
+    """The settings file a Claude installer works on: `settings_path`, or the
+    main `CLAUDE_SETTINGS_PATH` read **at call time**, so a test that
+    monkeypatches the constant still bites. A second account's folder
+    (`account_setup.py`) passes its own; the main install passes nothing and
+    is byte for byte what it was."""
+    return Path(settings_path) if settings_path else CLAUDE_SETTINGS_PATH
+
+
+def _path_kw(settings_path) -> dict:
+    """`{}` for the main file, `{"settings_path": p}` for another — so a main
+    install calls its helpers exactly as it always did."""
+    return {"settings_path": settings_path} if settings_path else {}
+
+
+def _backup_unusable_settings(why: str, settings_path=None) -> None:
     """Preserve a settings.json a write path found unreadable.
 
     The name is timestamped rather than a fixed .bak: a second failure would
@@ -1673,32 +1688,31 @@ def _backup_unusable_settings(why: str) -> None:
     read* (`is_title_env_installed` runs on every launch), filling the folder
     with identical copies. One backup per distinct content is the whole
     point of a backup, so an existing .bak with these exact bytes means skip."""
+    path = _settings_path(settings_path)
     try:
-        current = CLAUDE_SETTINGS_PATH.read_bytes()
-        for existing in CLAUDE_SETTINGS_PATH.parent.glob(
-                CLAUDE_SETTINGS_PATH.name + ".*.bak"):
+        current = path.read_bytes()
+        for existing in path.parent.glob(path.name + ".*.bak"):
             try:
                 if existing.read_bytes() == current:
                     return
             except OSError:
                 continue
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        backup = CLAUDE_SETTINGS_PATH.with_name(
-            f"{CLAUDE_SETTINGS_PATH.name}.{stamp}.bak"
-        )
-        shutil.copy2(CLAUDE_SETTINGS_PATH, backup)
+        backup = path.with_name(f"{path.name}.{stamp}.bak")
+        shutil.copy2(path, backup)
         logger.warning(
             "%s in %s — it will be replaced. Previous contents saved to %s",
-            why, CLAUDE_SETTINGS_PATH, backup,
+            why, path, backup,
         )
     except OSError:
         logger.warning(
             "%s in %s and it could not be backed up; it will be replaced",
-            why, CLAUDE_SETTINGS_PATH, exc_info=True,
+            why, path, exc_info=True,
         )
 
 
-def read_claude_settings(for_write: bool = False) -> tuple[bool, dict]:
+def read_claude_settings(for_write: bool = False,
+                         settings_path=None) -> tuple[bool, dict]:
     """``(ok, settings)`` for a read-modify-write of ~/.claude/settings.json.
 
     ``ok`` is False when the file exists but could not be read as an object.
@@ -1717,19 +1731,25 @@ def read_claude_settings(for_write: bool = False) -> tuple[bool, dict]:
 
     A missing file is ``(True, {})``: nothing to lose, and building one is the
     point of the install path.
+
+    ``settings_path`` names another account's file (`account_setup.py`);
+    absent is the main one.
     """
-    CLAUDE_SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if not CLAUDE_SETTINGS_PATH.exists():
+    path = _settings_path(settings_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
         return True, {}
     try:
-        settings = json.loads(CLAUDE_SETTINGS_PATH.read_text(encoding="utf-8"))
+        settings = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         if for_write:
-            _backup_unusable_settings("Could not parse JSON")
+            _backup_unusable_settings("Could not parse JSON",
+                                      **_path_kw(settings_path))
         return False, {}
     if not isinstance(settings, dict):
         if for_write:
-            _backup_unusable_settings("Top-level value is not an object")
+            _backup_unusable_settings("Top-level value is not an object",
+                                      **_path_kw(settings_path))
         return False, {}
     return True, settings
 
@@ -1741,7 +1761,7 @@ def load_claude_settings() -> dict:
     return read_claude_settings()[1]
 
 
-def write_claude_settings(settings: dict) -> None:
+def write_claude_settings(settings: dict, settings_path=None) -> None:
     """Replace settings.json atomically.
 
     Write-then-rename rather than `write_text`: a truncating write that dies
@@ -1753,19 +1773,20 @@ def write_claude_settings(settings: dict) -> None:
     `mkstemp` sibling rather than the fixed `.tmp` name, so two processes
     saving at once cannot interleave writes into one temp file.
     """
-    CLAUDE_SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    path = _settings_path(settings_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        mode = stat.S_IMODE(CLAUDE_SETTINGS_PATH.stat().st_mode)
+        mode = stat.S_IMODE(path.stat().st_mode)
     except OSError:
         mode = 0o644
-    fd, tmp_name = tempfile.mkstemp(dir=str(CLAUDE_SETTINGS_PATH.parent),
-                                    prefix=CLAUDE_SETTINGS_PATH.name + ".",
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
+                                    prefix=path.name + ".",
                                     suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(settings, indent=2) + "\n")
         os.chmod(tmp_name, mode)
-        os.replace(tmp_name, CLAUDE_SETTINGS_PATH)
+        os.replace(tmp_name, path)
     except OSError:
         try:
             os.unlink(tmp_name)
@@ -2080,12 +2101,14 @@ def are_codex_hooks_installed() -> bool:
     return _hooks_dict_is_current(data.get("hooks", {}), codex_hooks_config())
 
 
-def are_claude_hooks_installed() -> bool:
-    """True only if every Dark Army hook is registered in Claude settings."""
-    if not CLAUDE_SETTINGS_PATH.exists():
+def are_claude_hooks_installed(settings_path=None) -> bool:
+    """True only if every Dark Army hook is registered in Claude settings
+    (the main file, or another account's at ``settings_path``)."""
+    path = _settings_path(settings_path)
+    if not path.exists():
         return False
     try:
-        settings = json.loads(CLAUDE_SETTINGS_PATH.read_text(encoding="utf-8"))
+        settings = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return False
     if not isinstance(settings, dict):
@@ -2168,23 +2191,28 @@ def set_title_env() -> None:
     _set_codex_title_writer()
 
 
-def _set_claude_title_env() -> None:
-    ok, settings = read_claude_settings(for_write=True)
+def _set_claude_title_env(settings_path=None) -> bool:
+    """The title env key in the main settings, or another account's at
+    ``settings_path``. False when the file could not be read (nothing
+    written), True otherwise."""
+    ok, settings = read_claude_settings(for_write=True,
+                                        **_path_kw(settings_path))
     if not ok:
         # The Grok half of this pair has always had this guard. Without it the
         # tab badge — a cosmetic feature, running on every launch — is enough
         # to reduce an unreadable settings.json to a single env key.
         logger.info("settings.json is not readable; not touching %s", TITLE_ENV_KEY)
-        return
+        return False
     env = settings.get("env")
     if not isinstance(env, dict):
         env = {}
     if str(env.get(TITLE_ENV_KEY, "")) == "1":
-        return
+        return True
     env[TITLE_ENV_KEY] = "1"
     settings["env"] = env
-    write_claude_settings(settings)
-    logger.info("Set %s in %s", TITLE_ENV_KEY, CLAUDE_SETTINGS_PATH)
+    write_claude_settings(settings, **_path_kw(settings_path))
+    logger.info("Set %s in %s", TITLE_ENV_KEY, _settings_path(settings_path))
+    return True
 
 
 # Grok's own tab writer. Default true; we turn it off so the daemon can name
@@ -2391,17 +2419,62 @@ def _set_codex_title_writer(path: Path | None = None) -> None:
     logger.info("Disabled Codex terminal_title in %s", dest)
 
 
-def install_claude_hooks() -> None:
-    """Merge Dark Army hooks into Claude Code settings without clobbering."""
-    ok, settings = read_claude_settings(for_write=True)
+def install_claude_hooks(settings_path=None) -> bool:
+    """Merge Dark Army hooks into Claude Code settings without clobbering.
+
+    The main `~/.claude/settings.json`, or another account's folder's file at
+    ``settings_path`` (`account_setup.py`, `docs/launch-accounts.md`). False
+    when the file could not be read and nothing was written."""
+    ok, settings = read_claude_settings(for_write=True,
+                                        **_path_kw(settings_path))
     if not ok:
         # "Without clobbering" has to hold for the whole file, not just for the
         # hooks block we merge into.
         logger.warning("settings.json is not readable; not installing hooks")
-        return
+        return False
     settings["hooks"] = _merge_hook_config(settings.get("hooks"), HOOKS_CONFIG)
-    write_claude_settings(settings)
-    logger.info("Wrote the hook groups into %s", CLAUDE_SETTINGS_PATH)
+    write_claude_settings(settings, **_path_kw(settings_path))
+    logger.info("Wrote the hook groups into %s", _settings_path(settings_path))
+    return True
+
+
+def uninstall_claude_hooks(settings_path) -> bool:
+    """Take Dark Army's own hook groups back out of an account folder's
+    settings, leaving every group of the person's — even one where their
+    command sits beside ours (`_is_our_managed_group`). Used by Remove
+    (`account_setup.take_down`) so a folder Dark Army no longer resyncs never
+    keeps a hook naming a script a later build renamed. Never the main file:
+    ``settings_path`` is required. False when the file could not be read."""
+    if not settings_path:
+        return False
+    ok, settings = read_claude_settings(for_write=True,
+                                        settings_path=settings_path)
+    if not ok:
+        logger.warning("settings.json is not readable; not removing hooks")
+        return False
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return True
+    kept = {}
+    changed = False
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            kept[event] = groups
+            continue
+        left = [g for g in groups
+                if not (isinstance(g, dict) and _is_our_managed_group(g))]
+        changed = changed or len(left) != len(groups)
+        if left:
+            kept[event] = left
+    if not changed:
+        return True
+    if kept:
+        settings["hooks"] = kept
+    else:
+        settings.pop("hooks", None)
+    write_claude_settings(settings, settings_path=settings_path)
+    logger.info("Removed the hook groups from %s", settings_path)
+    return True
 
 
 def install_grok_rules() -> None:

@@ -60,6 +60,7 @@ def test_an_unreadable_account_entry_means_no_shell(monkeypatch):
     assert subprocess_env.user_shell() == ""
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not os.access("/bin/zsh", os.X_OK), reason="no zsh")
 def test_the_profile_export_reaches_the_agent_and_the_pid_is_kept(
         tmp_path, shell_on):
