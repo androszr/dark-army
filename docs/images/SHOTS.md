@@ -123,6 +123,15 @@ their hue. `host/tests/test_showcase_images.py` pins the set, the size, the
 footer (no flag red, no name read by the Mac's text recognition) and the
 README embeds. Never edit these by hand either: re-run the tool.
 
+When the deck is not on the machine, the phone screens alone can be
+refreshed in the committed hero and phone slides: render the phone shots as
+above, scale each to the old screen's rectangle (302 x 657 px at x = 88, 449,
+810, y = 298 on `walk-away-from-the-desk.png`; 267 x 580 px at 852, 472 on
+`hero-mission-control.png`), paste it under a rounded mask, keep the old
+status bar strip (the top 7.4 % of the screen) and bake the result with
+`showcase_ingest._bake`. The frame, the type and the Mac half stay as they
+were, so the deck still owns everything else.
+
 ## The look a person still takes
 
 1. Open the `docs/images` folder in Finder.
