@@ -31,6 +31,7 @@ import tempfile
 import threading
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -7081,6 +7082,18 @@ class BoardVerbsMixin:
             return None
         record = self._mission or {}
         if str(record.get("session_id") or "") != session_id:
+            # An extra tab answers to the id it was started with, on the same
+            # terms: alive and not named for somebody else.
+            for entry in self._mission_extras():
+                if str(entry.get("session_id") or "") != session_id:
+                    continue
+                handle = str(entry.get("handle") or "")
+                term = self._pty.get(handle) if handle else None
+                if term is None or term.exited:
+                    return None
+                if term.session_id and term.session_id != session_id:
+                    return None
+                return handle
             return None
         term = self._mission_terminal()
         if term is None or term.exited:
@@ -7258,14 +7271,14 @@ class BoardVerbsMixin:
             ok, detail, spawned_at = await self._spawn_mission_terminal()
             if not ok:
                 return False, detail
-            handle, canonical, label, digest = spawned_at
+            handle, canonical, label, digest, pinned = spawned_at
             now = time.time()
             # A prior record whose terminal has exited is replaced whole:
             # the exited terminal is left for `PtyHost.reap`.
             self._mission = {
                 "handle": handle,
                 "root": canonical,
-                "session_id": "",
+                "session_id": pinned,
                 "opened_at": now,
                 "ended": False,
                 "ended_at": 0.0,
@@ -7327,12 +7340,14 @@ class BoardVerbsMixin:
             None, dispatch.resolve_executable, "claude")
         if not executable:
             return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"), None
+        session_id = str(uuid.uuid4())
         argv = dispatch.mission_argv(
             executable,
             card_prepare.agents_json(
                 mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
             mission.allowed_tools(canonical), mission.AGENT_NAME,
-            mission.OPENING_PROMPT, display_name=mission.NAME)
+            mission.OPENING_PROMPT, display_name=mission.NAME,
+            session_id=session_id)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
             canonical, argv, mission.PTY_NAME,
             stamp=origin.stamp("mission"))
@@ -7341,8 +7356,14 @@ class BoardVerbsMixin:
 
         self._mission_attempt = time.time()
         handle = self._pty.owns(pid) or ""
+        # The id it was started with goes on the record (never a `bind`: the
+        # terminal stays unnamed until the first hook, so the one-per-project
+        # bind window holds as before). The record's id resolves the pane
+        # (`_mission_handle_if_named`), so a terminal stopped on Claude Code's
+        # folder-trust prompt — where no hook fires — can still be opened and
+        # answered.
         return True, "", (handle, canonical, label,
-                          mission.brief_digest(brief))
+                          mission.brief_digest(brief), session_id)
 
     # --- extra Mission Control tabs ---------------------------------
 
@@ -7380,12 +7401,12 @@ class BoardVerbsMixin:
             ok, detail, spawned = await self._spawn_mission_terminal()
             if not ok:
                 return False, detail
-            handle, canonical, label, _digest = spawned
+            handle, canonical, label, _digest, pinned = spawned
             tab_id = secrets.token_hex(4)
             now = time.time()
             self._set_mission_extras(live + [{
                 "id": tab_id, "handle": handle, "root": canonical,
-                "opened_at": now}])
+                "opened_at": now, "session_id": pinned}])
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
                 "project": label, "root": canonical, "handle": handle,
@@ -7465,7 +7486,9 @@ class BoardVerbsMixin:
             # (`_inbox_session_entry`). A `/clear` keeps the process, so the
             # old id can linger in `_session_states` off the snapshot while
             # its successor runs in the same pid — still not watched.
-            sid = str(term.session_id or "")
+            # An unnamed terminal answers to the id it was started with, so
+            # the tab is reachable before its first hook (`_spawn_mission_terminal`).
+            sid = str(term.session_id or entry.get("session_id") or "")
             listed = bool(getattr(self, "_agents_snapshot_cache", None))
             unwatched = sid not in self._session_states or (
                 listed and self._inbox_session_entry(sid)[0] is None)

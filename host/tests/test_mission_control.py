@@ -1258,6 +1258,52 @@ async def test_open_names_the_session_mission_control(daemon, checkout,
     assert argv[argv.index("--name") + 1] == "Mission Control"
 
 
+def test_the_argv_pins_a_session_id_only_when_given():
+    argv = dispatch.mission_argv("/x/claude", "{}", ["Grep"], "a", "p",
+                                 session_id="abc")
+    assert argv[argv.index("--session-id") + 1] == "abc"
+    assert argv[-1] == "p"
+    assert "--session-id" not in dispatch.mission_argv(
+        "/x/claude", "{}", ["Grep"], "a", "p")
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_a_fresh_mission_terminal_is_reachable_before_any_hook(
+        daemon, checkout, monkeypatch):
+    """A first launch in a folder Claude Code has not trusted sits on the
+    trust prompt and sends no hook. The id Dark Army started it with is
+    published and resolves its pane — main tab and extra tab alike — so the
+    person can open it and answer. The terminal itself stays unnamed, so
+    the bind window still holds."""
+    d, _store = daemon
+    _enrol(monkeypatch, checkout)
+    opened = []
+    _real_spawn(monkeypatch, d, opened)
+    try:
+        ok, handle = await d.open_mission()
+        assert ok
+        argv = opened[0]["argv"]
+        sid = argv[argv.index("--session-id") + 1]
+        assert d.mission_snapshot()["session_id"] == sid
+        assert d._pty_handle_for(sid) == handle
+        assert d._pty.get(handle).session_id == ""
+
+        d._mission_attempt = 0.0
+        monkeypatch.setattr(dispatch, "adhoc_guard",
+                            lambda **_kw: (True, ""))
+        ok, tab_id = await d.open_mission_tab()
+        assert ok, tab_id
+        argv = opened[1]["argv"]
+        tab_sid = argv[argv.index("--session-id") + 1]
+        assert tab_sid != sid
+        tabs = d.mission_snapshot()["tabs"]
+        assert [t["session_id"] for t in tabs] == [tab_sid]
+        assert d._pty_handle_for(tab_sid) not in (None, handle)
+    finally:
+        await _close_all(d)
+
+
 def _row_named(d, sid):
     for rows in d.detailed_snapshot().values():
         if isinstance(rows, list):
