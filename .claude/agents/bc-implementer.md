@@ -1,5 +1,6 @@
 ---
 name: bc-implementer
+model: sonnet
 description: Builds an approved plan, then runs the tests and the lint.
   Runs when somebody presses Start. Changes code; never commits or pushes.
 tools: Read, Write, Edit, Glob, Grep, Bash
