@@ -153,7 +153,11 @@ person presses Start. So:
   change check (`CLAUDE.md`), stage only the files this work changed (by
   path, never `-A`; other sessions edit this checkout at once) and make one
   commit with a plain message. Never push it. A red test or a failed build
-  is reported and not committed.
+  is reported and not committed. Spell it as two separate one-line `Bash`
+  calls, so each matches the settings' allow rules and reads as the routine
+  step it is: `git add <path> <path> …`, then `git commit -m "<subject>"`
+  with each attribution line as its own `--trailer "<line>"` — no `&&`
+  chain, no `-q`, no message spanning lines.
 - **After direct work, offer what comes next.** When a "do it here"
   instruction has changed files — whether you made the edits or a helper
   you spawned to build it did — end with the one-line report (naming the
