@@ -672,6 +672,19 @@ chat and on `PanelExit`. Both Markdown parses are memoised by source
 (`Markdown.blocks` / `inline`, `NSCache`, both copies). `CommChatRedrawTests`
 pins the counts.
 
+**The answer bars observe no client** (7 Dec 2026,
+`plans/2026-12-07-answer-bars-own-agent-only.md`). `StdoutPane`,
+`MultiQuestionAnswer` and every bar in `RowBars.swift` hold the client for
+presses only (`let client`) and read dictation and rebuild from
+`client.answerBars` (`AnswerBarBox`, fed from `context`'s `didSet`, published
+only when a fact moved). `StdoutPane` is `Equatable` on a `CommAnswers` built
+from its own fields (the row's clocks and meters left out, closures excluded)
+plus `messageHidden`, `chrome`, `barsAbove` and the client's identity, and
+each caller applies `.equatable()`, so a frame about another agent redraws no
+bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop,
+as `pruneStopping` and `pruneWrapping` already did. `AnswerBarRedrawTests`
+pins the counts.
+
 ## The History tab's layout
 
 (Rebuilt 5 Dec 2026; `plans/2026-12-05-history-rebuild.md`.) A **filter bar**
