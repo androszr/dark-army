@@ -1867,6 +1867,10 @@ struct Board: Decodable {
     /// an older Mac: no group, and DEPLOY drawn absent, never inert.
     var deploy = DeployGroup()
     var deployWritable = false
+    /// The Live group (`board.live`, docs/deploy.md *Live*): cards whose
+    /// merge reached the remote, for a week. Absent from an older Mac: no
+    /// group, and Done keeps every card.
+    var live = LiveGroup()
     /// This Mac serves a project's own git page (`project_git`).
     var projectGitSupported = false
     /// Whether the next Start opens Dark Army's own terminal. START HERE
@@ -1900,6 +1904,21 @@ struct Board: Decodable {
 
     /// Store-wide, unlike the bounded Done preview in `cards`.
     var doneCount: Int { max(0, counts["done"] ?? 0) }
+
+    /// Done's count less the cards that moved on to Live — what the Done
+    /// heading says, the Mac's `Board.doneShownCount`. `doneCount` stays the
+    /// store's whole Done, the scope Clear Done confirms against.
+    var doneShownCount: Int { max(0, doneCount - live.doneRecorded) }
+
+    /// A row's cards as the Board tab draws them: Done leaves out the cards
+    /// that moved on to Live (`board.live.off_done`), the Mac's
+    /// `BoardVisible.compute`. `cards(in:)` stays raw for every other reader.
+    func shownCards(in column: String) -> [BoardCard] {
+        let all = cards(in: column)
+        guard column == "done", !live.offDone.isEmpty else { return all }
+        let off = Set(live.offDone)
+        return all.filter { !off.contains($0.id) }
+    }
 
     var hasSafeDoneClearToken: Bool {
         doneClearToken.count == 64
@@ -1961,6 +1980,7 @@ struct Board: Decodable {
         case mergeWritable = "merge_writable"
         case deploy
         case deployWritable = "deploy_writable"
+        case live
         case reviewRunWritable = "review_run_writable"
         case projectGitSupported = "project_git_supported"
         case ownTerminalEnabled = "own_terminal_enabled"
@@ -2036,6 +2056,7 @@ struct Board: Decodable {
         mergeWritable = c.value(.mergeWritable, false)
         deploy = c.value(.deploy, DeployGroup())
         deployWritable = c.value(.deployWritable, false)
+        live = c.value(.live, LiveGroup())
         reviewRunWritable = c.value(.reviewRunWritable, false)
         projectGitSupported = c.value(.projectGitSupported, false)
         ownTerminalEnabled = c.value(.ownTerminalEnabled, false)

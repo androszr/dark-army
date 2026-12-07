@@ -306,3 +306,94 @@ struct PhoneDeployGroupView: View {
         }
     }
 }
+
+/// The board's **Live** group on the phone, under Deploy (docs/deploy.md
+/// *Live*): the Mac's `board.live`, drawn verbatim through `LiveRules`. The
+/// cards whose merge reached the remote, each for `days` days. Read-only:
+/// Clear (`live_clear`) is loopback-only and rides neither phone tuple.
+struct PhoneLiveGroupView: View {
+    @ObservedObject var client: PhoneClient
+    /// The Board tab's project choice (`""` = all), as every row obeys.
+    var activeProject: String = ""
+    /// A card row's press: open that card, when the phone holds it.
+    var onCard: (String) -> Void = { _ in }
+
+    @State private var folded = false
+
+    private var live: LiveGroup { client.snapshot.board.live }
+    private var shown: [LiveCard] {
+        live.cards.filter {
+            BoardProjects.matches(project: $0.project, active: activeProject)
+        }
+    }
+
+    var body: some View {
+        if live.available && !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                heading
+                if !folded {
+                    ForEach(shown) { card in row(card) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var heading: some View {
+        DecryptButton { folded.toggle() } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.down")
+                        .font(Theme.mono(11, weight: .semibold))
+                        .rotationEffect(.degrees(folded ? -90 : 0))
+                        .foregroundStyle(Theme.faint)
+                        .accessibilityHidden(true)
+                    Text("\(LiveRules.title)  \(shown.count)")
+                        .font(Theme.prose(17, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                }
+                if !folded {
+                    Text(LiveRules.phoneCaption(days: live.days))
+                        .font(Theme.prose(14))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(LiveRules.title), \(shown.count) cards, \(folded ? "folded" : "open")")
+        .accessibilityHint(folded ? "Shows the cards" : "Hides the cards")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ card: LiveCard) -> some View {
+        DecryptButton { onCard(card.id) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(card.title)
+                        .font(Theme.prose(15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 4)
+                    Text("LIVE")
+                        .font(Theme.mono(11, weight: .semibold))
+                        .foregroundStyle(Theme.phosphor)
+                }
+                Text(card.project + " · "
+                     + LiveRules.age(card.deployedAt, now: Date().timeIntervalSince1970))
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.faint)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(card.title), live, \(card.project)")
+    }
+}

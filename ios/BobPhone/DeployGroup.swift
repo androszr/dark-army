@@ -500,3 +500,87 @@ enum DeployRules {
         }
     }
 }
+
+// The board's **Live** group (`board.live`, docs/deploy.md *Live*): the last
+// stage of a card's road, kept in this shared file so both clients decode it
+// and word it the same way.
+struct LiveGroup: Decodable, Equatable {
+    var available = false
+    var days = 7
+    var cards: [LiveCard] = []
+    /// This snapshot's cards the daemon has recorded as deployed (shown or
+    /// retired): Done's rows leave them out, so the road ends here.
+    var offDone: [String] = []
+    /// How many cards in the whole Done column are recorded here: the Done
+    /// heading and the dashboard take them off Done's count.
+    var doneRecorded = 0
+
+    enum CodingKeys: String, CodingKey {
+        case available, days, cards
+        case offDone = "off_done"
+        case doneRecorded = "done_recorded"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        days = max(1, c.value(.days, 7))
+        cards = c.value(.cards, [])
+        offDone = c.value(.offDone, [])
+        doneRecorded = max(0, c.value(.doneRecorded, 0))
+    }
+}
+
+struct LiveCard: Decodable, Equatable, Identifiable {
+    var id = ""
+    var title = ""
+    var project = ""
+    var deployedAt: Double = 0
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, project
+        case deployedAt = "deployed_at"
+    }
+
+    init(id: String = "", title: String = "", project: String = "",
+         deployedAt: Double = 0) {
+        self.id = id
+        self.title = title
+        self.project = project
+        self.deployedAt = deployedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        title = c.value(.title, "")
+        project = c.value(.project, "")
+        deployedAt = c.value(.deployedAt, 0)
+    }
+}
+
+enum LiveRules {
+    static let title = "Live"
+    static func caption(days: Int) -> String {
+        "on the remote — each card leaves after \(days) days, or press Clear"
+    }
+    /// The phone's caption: Clear is a desk verb (`live_clear` rides
+    /// neither phone tuple), so the phone does not offer it.
+    static func phoneCaption(days: Int) -> String {
+        "on the remote — each card leaves after \(days) days"
+    }
+    static func clearLabel(count: Int, armed: Bool) -> String {
+        armed ? "Clear all \(count) from Live?" : "Clear all (\(count))"
+    }
+    /// "today", "1 day ago", "3 days ago" from the moment it was seen live.
+    static func age(_ deployedAt: Double, now: Double) -> String {
+        let days = Int(max(0, now - deployedAt) / 86_400)
+        switch days {
+        case 0: return "today"
+        case 1: return "1 day ago"
+        default: return "\(days) days ago"
+        }
+    }
+}
