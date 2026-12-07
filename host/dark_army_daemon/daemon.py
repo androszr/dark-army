@@ -3163,6 +3163,32 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         await self._wake_surfaces()
         return True, ""
 
+    async def acknowledge_session(self, sid: str) -> tuple[bool, str]:
+        """A phone's Acknowledge on one agent — the Live Activity's, the
+        banner's and the Needs-you tile's button, all of which send
+        `dismiss` with the session alone.
+
+        `dismiss_notification` by itself only drops a notification card, and
+        an agent with a question open has none: the press used to answer
+        "ok" and change nothing, so the Lock Screen card never moved. This
+        records the same hide the phone's own Dismiss records — the
+        session's live Needs-you entry, read off `_inbox_live`, through
+        `ack_inbox` — and then drops any card. A permission ask is never
+        acknowledged (`inbox_ack.NEVER_KINDS`); with nothing live to hide
+        the press is the old card drop. Always answers True: an agent that
+        already moved on is not a failed press."""
+        sid = sid if isinstance(sid, str) else ""
+        if not sid:
+            return False, inbox_ack.INBOX_ACK_MISSING_REFUSAL
+        live = self._inbox_live("s:" + sid)
+        if live is not None and live[0] in inbox_ack.ACK_KINDS \
+                and live[0] not in inbox_ack.NEVER_KINDS:
+            ok, _ = await self.ack_inbox("s:" + sid, live[0], live[1])
+            if ok:
+                return True, ""
+        await self.dismiss_notification(sid)
+        return True, ""
+
     async def _settle_acknowledged_session(self, sid: str, kind: str) -> None:
         """What acknowledging a *session* subject does beyond the hide list.
 
@@ -13162,6 +13188,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 self._listed_fault_logged = True
             return None
 
+    def _inbox_ack_records(self) -> list:
+        """The ack store's rows, or none: a daemon with no store (or one that
+        cannot be read) dismisses nothing from the Live Activity."""
+        store = getattr(self, "_inbox_acks", None)
+        if store is None:
+            return []
+        try:
+            return store.records()
+        except Exception:
+            logger.debug("inbox acks unreadable for the live card", exc_info=True)
+            return []
+
     def _activity_subject(self, snapshot: dict) -> dict | None:
         """`live_activity.subject` over the published buckets, the alert
         policy's own prompt view, the sessions holding a *published*
@@ -13183,7 +13221,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         return live_activity.subject(
             snapshot or {}, self._prompts_by_session(),
             notified=notified, cards=cards,
-            review_runs=self._published_review_runs())
+            review_runs=self._published_review_runs(),
+            acks=self._inbox_ack_records())
 
     def _activity_content(self, subject: dict) -> dict:
         """The wire dict for one subject, `work` on `_compose_push_work`'s
@@ -13213,7 +13252,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         subject = live_activity.fleet_face(
             snapshot or {}, self._prompts_by_session(),
             notified=notified, cards=cards,
-            review_runs=self._published_review_runs())
+            review_runs=self._published_review_runs(),
+            acks=self._inbox_ack_records())
         face = (self._activity_content(subject) if subject
                 else live_activity.empty_face(time.time()))
         return live_activity.fleet_state(

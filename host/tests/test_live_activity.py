@@ -354,18 +354,19 @@ def test_a_card_never_adds_a_session_listed_sessions_left_out():
                                         cards=cards, acks=acks) == set()
 
 
-def test_the_composer_ignores_acks_the_accepted_drift():
-    """`waiters` / `subject` take no acks: the Live Activity's drift is a
-    recorded decision (`docs/phone-contract.md`), and Bearings subtracts
-    acks after `waiters`. The buzz gate alone reads `shown_sessions`."""
-    import inspect
-    assert "acks" not in inspect.signature(live_activity.waiters).parameters
-    assert "acks" not in inspect.signature(live_activity.subject).parameters
+def test_the_composer_drops_acked_sessions_only_when_handed_the_acks():
+    """`waiters` / `subject` read the acks when the daemon hands them over
+    (the Live Activity, so an Acknowledge takes the face off the card —
+    the old accepted drift left it there, 7 Dec 2026) and change nothing
+    without them, which is how Bearings calls `waiters` before it
+    subtracts acks itself."""
     snap = {"waiting": [_row("w1", "Vex")]}
     acks = [_ack("s:w1", "waiting")]
     assert live_activity.shown_sessions(snap, {}, acks=acks) == set()
     assert [w["session_id"] for w in live_activity.waiters(snap, {})] == ["w1"]
     assert live_activity.subject(snap, {})["session_id"] == "w1"
+    assert live_activity.waiters(snap, {}, acks=acks) == []
+    assert live_activity.subject(snap, {}, acks=acks) is None
 
 
 def test_a_question_with_no_text_is_not_a_question():
@@ -1311,7 +1312,8 @@ def test_the_glue_hands_the_composer_the_published_cards_not_the_raw_dict(monkey
                         lambda: [{"session_id": "shown"}])
     seen = {}
 
-    def subject(snapshot, prompts, *, notified, cards, review_runs=None):
+    def subject(snapshot, prompts, *, notified, cards, review_runs=None,
+                acks=None):
         seen["notified"] = list(notified)
         seen["review_runs"] = review_runs
         return None
@@ -1957,3 +1959,37 @@ def test_two_runs_break_a_tie_on_the_phones_entry_title_not_the_bound_nickname()
     assert "let name = run.project.isEmpty ? run.root : run.project" in swift
     src = (ROOT / "host" / "dark_army_daemon" / "live_activity.py").read_text()
     assert '"Review · " + (name or str(run.get("root") or ""))' in src
+
+
+# --- an Acknowledge takes the face off the card ---------------------------------
+
+
+def test_a_dismissed_question_is_not_the_subject_with_the_acks():
+    """The phone's Acknowledge on a question records the session's hide;
+    handed the acks, the card's face moves to the next waiter."""
+    snap = {"waiting": [_row("q1", "Proxy", 600, questions=[{"id": "t1", "text": "Which?"}]),
+                        _row("w2", "Vex", 30)]}
+    acks = [_ack("s:q1", "question", "t1")]
+    assert live_activity.subject(snap, {})["session_id"] == "q1"
+    assert live_activity.subject(snap, {}, acks=acks)["session_id"] == "w2"
+    assert live_activity.subject(snap, {}, acks=[]) == live_activity.subject(snap, {})
+
+
+def test_a_lone_dismissed_waiter_leaves_the_fleet_card_faceless():
+    snap = {"waiting": [_row("q1", "Proxy", 60, questions=[{"id": "t1", "text": "Which?"}])]}
+    acks = [_ack("s:q1", "question", "t1")]
+    assert live_activity.fleet_face(snap, {})["session_id"] == "q1"
+    assert live_activity.fleet_face(snap, {}, acks=acks) is None
+
+
+def test_a_new_question_after_an_acknowledge_comes_back():
+    snap = {"waiting": [_row("q1", "Proxy", 5, questions=[{"id": "t2", "text": "Next?"}])]}
+    stale = [_ack("s:q1", "question", "t1")]
+    assert live_activity.subject(snap, {}, acks=stale)["session_id"] == "q1"
+
+
+def test_a_permission_ask_keeps_its_face_whatever_the_acks():
+    snap = {"running": [_row("p1", "Mira", 5)]}
+    prompts = {"p1": {"request_id": "r1", "session_id": "p1"}}
+    acks = [_ack("s:p1", "waiting"), _ack("s:p1", "permission")]
+    assert live_activity.subject(snap, prompts, acks=acks)["session_id"] == "p1"
