@@ -7712,9 +7712,12 @@ class ApiServer:
 
         Claude rows only, and that is not a detail: a Grok row reports its weekly
         percentage under the same `five_hour_pct` key, so an unfiltered gather
-        lets it furnish the five-hour bar. See `limits.claude_payloads`."""
+        lets it furnish the five-hour bar. See `limits.claude_payloads`.
+        Main's rows only, too: another Claude subscription's figures are its
+        own (`docs/launch-accounts.md`)."""
         return limits.pick_live(limits.claude_payloads(
-            agent for group in self._agents.values() for agent in group
+            (agent for group in self._agents.values() for agent in group),
+            account="",
         ))
 
     def _window_start(self, key: str, days: float,

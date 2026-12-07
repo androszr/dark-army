@@ -18,6 +18,7 @@ final class SettingsMenuModelTests: XCTestCase {
         packArmed: String? = nil,
         stopSyncArmed: String? = nil,
         killArmed: Bool = false,
+        removeAccountArmed: String? = nil,
         agentModels: DaemonClient.AgentModels? = nil
     ) -> [SettingsRow] {
         SettingsMenuModel.rows(
@@ -26,6 +27,7 @@ final class SettingsMenuModelTests: XCTestCase {
             unenrolArmed: unenrolArmed, unpairArmed: unpairArmed,
             packArmed: packArmed, stopSyncArmed: stopSyncArmed,
             killArmed: killArmed,
+            removeAccountArmed: removeAccountArmed,
             agentModels: agentModels)
     }
 
@@ -123,6 +125,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "—",
             "Dark Army may start sessions",
             "Pipeline",
+            "Accounts",
             "Agent models",
             "Close the terminal when a card is done",
             "Compact cards",
@@ -150,7 +153,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Agent models", "Panel size", "Hosted terminal", "Dictation",
+            "Notifications", "Pipeline", "Accounts", "Agent models", "Panel size", "Hosted terminal", "Dictation",
             "Projects", "Devices", "Security", "Design system", "Advanced",
         ])
         let removed = [
@@ -215,6 +218,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         })
         XCTAssertEqual(pickActions, ["set_board_parallel", "set_board_launcher",
+                                      "set_launch_account_choice",
                                       "set_panel_scale", "set_battery_buzz_percent"])
     }
 
@@ -985,6 +989,117 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(stale[0].title, "Access log unavailable")
         XCTAssertEqual(SettingsMenuModel.securityRows(SecuritySection())[0].title,
                        "Access log unavailable")
+    }
+
+    // MARK: - Accounts (docs/launch-accounts.md)
+
+    private func accountSettings(choice: String = "auto",
+                                 status: String = "current") -> DaemonClient.Settings {
+        DaemonClient.Settings([
+            "launch_accounts_enabled": true,
+            "launch_account_choice": choice,
+            "launch_accounts": [[
+                "id": "a1b2c3d4", "label": "Work", "config_dir": "/Users/x/.claude-work",
+                "status": status, "status_words": "needs a repair", "seen": true,
+                "ready": status == "current", "five_hour_pct": 42.0,
+            ]],
+            "launch_account_main": ["five_hour_pct": 91],
+        ], base: DaemonClient.Settings())
+    }
+
+    func testTheAccountsSwitchIsAToggleAction() {
+        XCTAssertTrue(SettingsMenuModel.toggleActions.contains("set_launch_accounts_enabled"))
+        let flat = SettingsMenuModel.flattened(rows(settings: accountSettings()))
+        let row = flat.first { $0.id == "toggle:set_launch_accounts_enabled" }
+        XCTAssertEqual(row.flatMap(toggleIsOn), true)
+        XCTAssertEqual(row?.title, "Use more than one Claude account")
+    }
+
+    func testAnOlderMenuBarDrawsTheSwitchOffAndNoAccounts() {
+        let s = DaemonClient.Settings()
+        XCTAssertFalse(s.launchAccountsEnabled)
+        XCTAssertEqual(s.launchAccountChoice, "auto")
+        XCTAssertTrue(s.launchAccounts.isEmpty)
+        let list = submenuRows(rows(), id: "submenu:account-list") ?? []
+        XCTAssertEqual(list.map(\.id), ["info:account:main"])
+    }
+
+    func testTheChoicePicksSendAutoMainAndIdsAndMarkTheCurrentOne() {
+        let choices = submenuRows(rows(settings: accountSettings(choice: "a1b2c3d4")),
+                                  id: "submenu:new-sessions-use") ?? []
+        var sent: [String] = []
+        var selected: [String] = []
+        for row in choices {
+            guard case .pick(let action, let value, let isSelected) = row.kind,
+                  case .string(let text) = value else { return XCTFail("not a pick") }
+            XCTAssertEqual(action, "set_launch_account_choice")
+            sent.append(text)
+            if isSelected { selected.append(text) }
+        }
+        XCTAssertEqual(sent, ["auto", "main", "a1b2c3d4"])
+        XCTAssertEqual(selected, ["a1b2c3d4"])
+        XCTAssertEqual(choices.map(\.title).last, "Work")
+    }
+
+    func testAStaleAccountOffersRepairAndACurrentOneDoesNot() {
+        let stale = submenuRows(rows(settings: accountSettings(status: "stale")),
+                                id: "submenu:account:a1b2c3d4") ?? []
+        XCTAssertTrue(stale.contains { $0.kind == .custom(.repairAccount(id: "a1b2c3d4")) })
+        let current = submenuRows(rows(settings: accountSettings()),
+                                  id: "submenu:account:a1b2c3d4") ?? []
+        XCTAssertFalse(current.contains { $0.kind == .custom(.repairAccount(id: "a1b2c3d4")) })
+        XCTAssertTrue(current.contains { $0.kind == .custom(.accountLogin(id: "a1b2c3d4")) })
+        XCTAssertTrue(current.contains { $0.title == "Ready · 5h 42% used" })
+    }
+
+    func testAnArmedRemoveReadsItsConfirmWords() {
+        let idle = submenuRows(rows(settings: accountSettings()),
+                               id: "submenu:account:a1b2c3d4") ?? []
+        let plain = idle.first { $0.id == "custom:removeAccount:a1b2c3d4" }
+        XCTAssertEqual(plain?.title, "Remove")
+        XCTAssertEqual(plain?.danger, false)
+        let armed = submenuRows(rows(settings: accountSettings(), removeAccountArmed: "a1b2c3d4"),
+                                id: "submenu:account:a1b2c3d4") ?? []
+        let row = armed.first { $0.id == "custom:removeAccount:a1b2c3d4" }
+        XCTAssertEqual(row?.title, "Press again: remove Work")
+        XCTAssertEqual(row?.danger, true)
+    }
+
+    func testMainLeadsTheListWithItsReadingAndAddClosesTheGroup() {
+        let group = submenuRows(rows(settings: accountSettings()), id: "submenu:accounts") ?? []
+        XCTAssertEqual(group.last?.kind, .custom(.addAccount))
+        let list = submenuRows(rows(settings: accountSettings()), id: "submenu:account-list") ?? []
+        XCTAssertEqual(list.first?.title, "Main · ~/.claude · 5h 91% used")
+    }
+
+    func testANoteIsNotDrawnAsARefusal() {
+        let s = DaemonClient.Settings(["account_note": "it keeps a status line of its own"],
+                                      base: accountSettings())
+        let group = submenuRows(rows(settings: s), id: "submenu:accounts") ?? []
+        XCTAssertTrue(group.contains { $0.title == "Set up. Note: it keeps a status line of its own" })
+        XCTAssertFalse(group.contains { $0.title.hasPrefix("Not done") })
+        XCTAssertEqual(DaemonClient.Settings().accountNote, "")
+    }
+
+    func testAnAccountNobodySignedInToSaysItIsWaiting() {
+        let raw: [String: Any] = ["launch_accounts": [[
+            "id": "a1b2c3d4", "label": "Work", "config_dir": "/x",
+            "status": "current", "seen": false, "ready": false]]]
+        let s = DaemonClient.Settings(raw, base: DaemonClient.Settings())
+        let block = submenuRows(rows(settings: s), id: "submenu:account:a1b2c3d4") ?? []
+        XCTAssertTrue(block.contains {
+            $0.title.hasPrefix("Waiting for you to sign in")
+        })
+    }
+
+    func testAnAddInFlightAndARefusalAreSaid() {
+        var s = accountSettings()
+        s = DaemonClient.Settings(["account_busy": ["new"], "account_error": "no room"], base: s)
+        let group = submenuRows(rows(settings: s), id: "submenu:accounts") ?? []
+        let add = group.first { $0.id == SettingsMenuModel.addAccountRowId }
+        XCTAssertEqual(add?.disabled, true)
+        XCTAssertEqual(add?.title, "Adding an account…")
+        XCTAssertTrue(group.contains { $0.title == "Not done: no room" })
     }
 }
 

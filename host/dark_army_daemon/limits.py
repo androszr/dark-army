@@ -299,7 +299,7 @@ def cached_bars(config: dict) -> dict:
     return {"bars": bars, "fetched_at": fetched / 1000 if fetched else None}
 
 
-def claude_payloads(entries) -> list[dict]:
+def claude_payloads(entries, account: str = "") -> list[dict]:
     """The metrics of the agent rows that are spending *this* account's windows.
 
     Every bar in this module is a Claude window, and the field they are drawn
@@ -319,12 +319,22 @@ def claude_payloads(entries) -> list[dict]:
 
     `signals.evaluate_global` and the panel's own budget chips already group by
     provider; this is the third consumer of that field, and the one that had no
-    guard."""
+    guard.
+
+    **The second filter is the account** (`docs/launch-accounts.md`). A row
+    carries `account`, the label of the Claude account its session runs on —
+    absent or `""` for Main — and only rows whose `account` equals `account`
+    are kept, so a second subscription's figures never furnish Main's bars,
+    and Main's never furnish another's. Rate limits are per account: one
+    `pick_live` across two of them elects whichever ticked last."""
     out = []
+    wanted = str(account or "")
     for entry in entries:
         if not isinstance(entry, dict):
             continue
         if (entry.get("provider") or "claude") != "claude":
+            continue
+        if str(entry.get("account") or "") != wanted:
             continue
         metrics = entry.get("metrics")
         if isinstance(metrics, dict):

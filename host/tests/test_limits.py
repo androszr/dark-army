@@ -513,3 +513,15 @@ def test_this_module_still_draws_the_cached_scoped_bar(config_path, tmp_path):
     assert "claude_usage.merge_snapshot" not in source
     assert "claude_usage.get_snapshot" not in source
 
+
+
+def test_claude_payloads_keep_one_account_at_a_time():
+    """Rate limits are per account (docs/launch-accounts.md): a row on
+    another Claude subscription never furnishes Main's bars, nor Main's its."""
+    from dark_army_daemon import limits as L
+    rows = [{"provider": "claude", "metrics": {"five_hour_pct": 1}},
+            {"provider": "claude", "account": "Work",
+             "metrics": {"five_hour_pct": 2}},
+            {"provider": "grok", "metrics": {"five_hour_pct": 3}}]
+    assert [m["five_hour_pct"] for m in L.claude_payloads(rows)] == [1]
+    assert [m["five_hour_pct"] for m in L.claude_payloads(rows, account="Work")] == [2]

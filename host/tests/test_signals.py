@@ -468,3 +468,23 @@ def test_signals_serialise_to_plain_dicts():
     signal = out["by_session"]["s1"][0]
     assert set(signal) == {"rule", "severity", "text", "action", "provider"}
     assert all(isinstance(v, str) for v in signal.values())
+
+
+def test_budget_is_per_claude_account():
+    """A second Claude subscription is its own five-hour window
+    (docs/launch-accounts.md): Main hot and Work cool raise Main's budget
+    alone, and Work hot raises a rule of its own that names the account."""
+    hot = {"provider": "claude", "metrics": {"five_hour_pct": 95}, "subagents": 0}
+    cool = dict(hot, metrics={"five_hour_pct": 10})
+    snapshot = {"running": [
+        dict(hot, session_id="m1"), dict(hot, session_id="m2"),
+        dict(cool, session_id="w1", account="Work"),
+        dict(cool, session_id="w2", account="Work")]}
+    assert {s.rule for s in sg.evaluate_global(snapshot)} == {"budget"}
+    snapshot = {"running": [
+        dict(cool, session_id="m1"), dict(cool, session_id="m2"),
+        dict(hot, session_id="w1", account="Work"),
+        dict(hot, session_id="w2", account="Work")]}
+    found = sg.evaluate_global(snapshot)
+    assert {s.rule for s in found} == {"budget:Work"}
+    assert "Work 5h budget 95%" in by_rule(found, "budget:Work").text
