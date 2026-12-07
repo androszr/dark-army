@@ -137,6 +137,21 @@ def _row(w, sid="s1"):
     raise AssertionError("no row for " + sid)
 
 
+async def _until_typing(w, sid="s1", limit=2.0):
+    """The row's queue once its first item is being typed, or the last
+    reading after `limit` seconds — a bounded wait, never a fixed sleep a
+    loaded worker can lose."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + limit
+    while True:
+        mq = _row(w, sid).get("message_queue")
+        items = (mq or {}).get("items") or []
+        if (items and items[0].get("status") == "being typed now") \
+                or loop.time() >= deadline:
+            return mq
+        await asyncio.sleep(0.005)
+
+
 def _walk(value, found):
     if isinstance(value, dict):
         for k, v in value.items():
@@ -156,8 +171,7 @@ async def test_a_waiting_and_a_refused_message_ride_the_row(world):
     samples = []
 
     async def sample():
-        await asyncio.sleep(0.02)
-        samples.append(_row(world).get("message_queue"))
+        samples.append(await _until_typing(world))
 
     first = asyncio.ensure_future(d.reply_to_session("s1", "first words"))
     second = asyncio.ensure_future(d.reply_to_session("s1", "second words"))
@@ -239,8 +253,7 @@ async def test_a_queued_terminal_line_lists_without_its_words(world):
                                            work=slow))
     second = asyncio.ensure_future(d._steer(
         "terminal_line", "s1", {"text": "hunter2"}, work=slow))
-    await asyncio.sleep(0.01)
-    mq = _row(world)["message_queue"]
+    mq = await _until_typing(world)
     assert [i["status"] for i in mq["items"]] == [
         "being typed now", "waiting its turn"]
     assert mq["items"][1]["excerpt"] == "" and "hunter2" not in str(mq)
