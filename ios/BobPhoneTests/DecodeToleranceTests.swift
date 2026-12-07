@@ -422,4 +422,35 @@ extension DecodeToleranceTests {
         XCTAssertEqual(q.items.first?.undelivered, true)
         XCTAssertEqual(q.moreLine, "and 1 more")
     }
+
+    // MARK: - the parked one-way decision
+
+    func testAbsentDecisionKeysDecodeToNoDecision() throws {
+        let card = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
+        XCTAssertEqual(card.decisionQuestion, "")
+        XCTAssertEqual(card.decisionAnswer, "")
+        XCTAssertFalse(card.decisionDue)
+    }
+
+    func testAQuestionWithNoAnswerIsDueAndAnAnsweredOneIsNot() throws {
+        let due = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop the column?"}"#)
+        XCTAssertTrue(due.decisionDue)
+        let answered = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_answer": "Yes"}"#)
+        XCTAssertFalse(answered.decisionDue)
+        let held = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_due": false}"#)
+        XCTAssertFalse(held.decisionDue)
+    }
+
+    func testAnAbsentDecisionAnswerWritableDecodesFalse() throws {
+        let board = try decode(Board.self, #"{}"#)
+        XCTAssertFalse(board.decisionAnswerWritable)
+        let newer = try decode(Board.self, #"{"decision_answer_writable": true}"#)
+        XCTAssertTrue(newer.decisionAnswerWritable)
+    }
 }

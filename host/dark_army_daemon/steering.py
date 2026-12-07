@@ -129,6 +129,7 @@ TYPING_SITES = frozenset({
     "_terminal_line_input",
     "_message_card_now",
     "_ask_card_push_now",
+    "_decision_push_now",
 })
 
 #: Bodies the lane runs that reach a typing site without containing the call.

@@ -73,6 +73,10 @@ KINDS = (
     # A person recording Passed or Failed on a manual check file — the
     # outcome, never the file's path.
     "card_manual_outcome",
+    # A one-way question parked on a card, and the person's answer — the
+    # card only, never the question or the answer.
+    "card_decision",
+    "card_decision_answered",
     "card_dispatch_failed",
     "card_plan_attached",
     "card_plan_approved",
@@ -214,6 +218,10 @@ def sentence(kind: str, **fields) -> str:
         return f"{_who(merged, use_title=False)} finished the card {title or ''}".rstrip()
     if kind == "card_manual":
         return f"{title or 'a card'} needs a manual check"
+    if kind == "card_decision":
+        return f"{title or 'a card'} is waiting on your decision"
+    if kind == "card_decision_answered":
+        return f"you answered the decision on {title or 'a card'}"
     if kind == "card_manual_outcome":
         outcome = str(merged.get("status") or "").strip().lower()
         word = outcome if outcome in ("passed", "failed") else "recorded"

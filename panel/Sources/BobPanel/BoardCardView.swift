@@ -555,10 +555,11 @@ struct BoardCardView: View {
             refining: isRefining,
             working: bucket == "running",
             attention: card.column != BoardColumn.done.rawValue
-                && (card.runHealth?.attention ?? false)
+                && (card.runHealth?.attention ?? false),
+            decision: card.decisionDue
         ).map { word in
             switch word {
-            case "MANUAL CHECK", "CONFLICT", "CHECKS FAILED", "MERGE STOPPED":
+            case "DECISION", "MANUAL CHECK", "CONFLICT", "CHECKS FAILED", "MERGE STOPPED":
                 return (word, Theme.amber)
             case "MERGED", "FIXING…", "MERGING…": return (word, Theme.phosphor)
             case "REFUSED", "ENDED": return (word, Theme.attention)
@@ -578,11 +579,13 @@ struct BoardCardView: View {
                           waits: Bool, refused: Bool, review: Bool = false,
                           needsYou: Bool = false, ended: Bool = false,
                           refining: Bool = false, working: Bool = false,
-                          attention: Bool = false) -> [String] {
+                          attention: Bool = false,
+                          decision: Bool = false) -> [String] {
         var out: [String] = []
         // Where a Done card's merge stands comes first: MERGED, CONFLICT,
         // FIXING… (`CardMerge.statusWord`).
         if let merge { out.append(merge) }
+        if decision { out.append("DECISION") }
         if manualCheck { out.append("MANUAL CHECK") }
         if review { out.append("REVIEW") }
         if needsYou { out.append("NEEDS YOU") }
@@ -638,6 +641,16 @@ struct BoardCardView: View {
     private var tileFace: some View {
         VStack(alignment: .leading, spacing: 6) {
             statusBanner
+            if card.decisionDue {
+                // The agent stopped and asked: your turn, in the check's
+                // amber and never the orange a refusal wears. Above the
+                // title, which is never rewritten.
+                Text("DECISION NEEDED")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.amber)
+                    .tracking(0.8)
+                    .accessibilityLabel("Decision needed")
+            }
             if card.manualCheckDue {
                 // Above the title, because it is the first thing about this
                 // card that is true: the work is finished and it is now

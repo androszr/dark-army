@@ -34,6 +34,8 @@ import time
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
 
+from . import board_queue
+
 KIND_GOAL = "goal"
 
 #: The budget words the interview offers, and the share of the five-hour
@@ -232,10 +234,12 @@ def awaiting_merge(card: Optional[Mapping]) -> bool:
 
 
 def goal_running(goal: Optional[Mapping]) -> bool:
-    """A goal is on while its card stands In progress."""
+    """A goal is on while its card stands In progress and its own pilot has
+    not parked a question for the person (`board_queue.decision_pending`)."""
     goal = goal or {}
     return (str(goal.get("kind") or "") == KIND_GOAL
-            and str(goal.get("column_name") or "") == "in_progress")
+            and str(goal.get("column_name") or "") == "in_progress"
+            and not board_queue.decision_pending(goal))
 
 
 def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
@@ -332,11 +336,14 @@ def pilot_prompt(card: Mapping) -> str:
 #: The lines a goal's card opens with, above the ordinary implement handoff.
 CHILD_PREAMBLE = (
     "AUTOPILOT — this card belongs to the goal \"{goal}\" and nobody is "
-    "watching it run. Do not ask the person anything: where you would ask, "
-    "choose the option you would recommend and write it down under a "
-    "\"## Decisions made without you\" heading in your report. Finish with "
-    "the verification the plan names, then close the card yourself. Never "
-    "push, tag or release."
+    "watching it run. A two-way choice (cheap to reverse) is yours: choose "
+    "the option you would recommend and list it under a "
+    "\"## Decisions made without you\" heading in your report. A one-way "
+    "choice (expensive to undo: a stored data shape, a public contract, "
+    "deleting user data) that the plan does not settle is never yours: call "
+    "dark_army_needs_decision with the question and the options, then stop "
+    "and leave the card open. Otherwise finish with the verification the "
+    "plan names, then close the card yourself. Never push, tag or release."
 )
 
 

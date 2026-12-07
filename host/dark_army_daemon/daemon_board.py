@@ -1196,6 +1196,11 @@ class BoardVerbsMixin:
             # which decodes false, so Mark checked / Mark reviewed are drawn
             # *absent* rather than present and 404ing.
             "manual_clear_writable": True,
+            # The needs-decision answer, on `queue_writable`'s argument: this
+            # daemon carries `board_decision_answer` on both phone tuples, an
+            # older one sends no key, which decodes false, so the phone draws
+            # no Answer (absent, never inert).
+            "decision_answer_writable": True,
             "review_writable": True,
             # The Review section (docs/review-runs.md): this daemon serves
             # `state.review` and GET /api/review and carries three review
@@ -1495,6 +1500,9 @@ class BoardVerbsMixin:
             out["start_ask_id"] = ask["id"]
             out["start_asked_at"] = ask["asked_at"]
             out["start_asked_by"] = START_ASK_BY
+        # The one predicate the gate, the hold and the goal share, composed
+        # once here; both clients draw it and never re-derive it.
+        out["decision_due"] = board_queue.decision_pending(out)
         out["manual_check_due"] = (
             bool(str(out.get("manual_steps") or "").strip())
             and not self._card_session_working(
@@ -2958,6 +2966,9 @@ class BoardVerbsMixin:
         if len(open_cards) > 1:
             return None, ("this session is on more than one card — "
                           "close it on the board")
+        if board_queue.decision_pending(open_cards[0]):
+            return None, ("this card is waiting on the person's decision — "
+                          "leave it open; they answer on the card")
         card, detail = await self._board_call(
             "declare_done", open_cards[0]["id"], session_id, note)
         if card is not None:
@@ -3098,6 +3109,114 @@ class BoardVerbsMixin:
             str(card.get("id") or ""),
             str(card.get("closed_by") or card.get("session_id") or ""))
         return True, "marked as checked"
+
+    async def flag_decision_by_session(self, session_id: str,
+                                       question: str) -> tuple:
+        """Park a one-way question on the one card this session is working
+        on. `(card_or_None, detail)`.
+
+        `flag_manual_by_session`'s resolution, cut down: the card is resolved
+        from the session and never named by the caller, ambiguity fails
+        closed, and only an **open** card is flagged (a decision parks work
+        that is not finished — a card in Done is refused in words). Moves no
+        card and closes nothing.
+        """
+        if self._board is None:
+            return None, "the board is not open"
+        if not session_id:
+            return None, "Dark Army could not tell which session asked"
+        cards = await self._board_call("by_session", session_id) or []
+        open_cards = self._narrow_batch_open(
+            [c for c in cards if c.get("column_name") != "done"])
+        if not open_cards:
+            if not cards:
+                return None, "no card on Dark Army's board names this session"
+            return None, "that card is already done — nothing was flagged"
+        if len(open_cards) > 1:
+            return None, ("this session is on more than one card — "
+                          "say which on the board")
+        card, detail = await self._board_call(
+            "flag_decision", open_cards[0]["id"], session_id, question)
+        if card is not None:
+            await self._publish_board()
+            self._log_card_event(card, "card_decision", session_id=session_id)
+        return card, detail
+
+    async def answer_card_decision(self, card_id: str, answer: str,
+                                   expected_question: str) -> tuple:
+        """A person answering the question parked on a card. `(ok, detail)`.
+
+        The only route by which `decision_answer` is written
+        (`BoardStore.answer_decision`, whose WHERE re-checks the echo at the
+        write). Answering **starts nothing** — the person still presses
+        Start — but it does type the answer into the card's live session when
+        one is listening, `board_message`'s precedent; an unreachable session
+        is the ordinary case and the answer waits on the card for the next
+        start (`dispatch.decision_block`).
+        """
+        if self._board is None:
+            return False, "the board is not open"
+        card, detail = await self._board_call(
+            "answer_decision", card_id, answer, expected_question)
+        if card is None:
+            return False, detail
+        await self._publish_board()
+        # Names the card only, never the question or the answer.
+        self._log_card_event(card, "card_decision_answered")
+        session_id = str(card.get("session_id") or "")
+        if session_id:
+            content = (f"Your decision on this card: "
+                       f"{card.get('decision_question')}\n"
+                       f"Answer: {card.get('decision_answer')}")
+            # In the session's steering lane, after anything already waiting
+            # for it, as a memory-only entry: the answer is on the card for
+            # the next start whatever becomes of this push, so a restart
+            # replays nothing (`docs/steering-queue.md`).
+            try:
+                await self._steer(
+                    "reply", session_id, {"text": content},
+                    work=lambda: self._decision_push_now(session_id, content))
+            except Exception:
+                logger.info("decision answer not delivered to session %s",
+                            session_id[:12], exc_info=True)
+        return True, "answered"
+
+    async def _decision_push_now(self, session_id: str, content: str) -> tuple:
+        """`answer_card_decision`'s push, run in the session's steering lane
+        at its turn. An unreachable session is the ordinary case, not an
+        error: the answer waits on the card (`dispatch.decision_block`)."""
+        pushed = await self.push_channel_event(
+            session_id, content, {"kind": "user"})
+        if not pushed:
+            return False, "That session is no longer listening."
+        return True, "sent"
+
+    async def _handle_board_decision_request(self, msg: dict) -> dict:
+        """A session parking a one-way question, through Dark Army's channel.
+
+        `_handle_board_manual_request`'s attribution and scope, verbatim in
+        meaning: **no card id** crosses the wire, the card is the one the
+        calling session is bound to (`_board_request_session_fresh`, the
+        same fresh native-holder proof for Codex), and what a forger who
+        reaches the port achieves is a marker on a card that session is
+        already executing. Nothing moves, nothing is typed anywhere, and no
+        tool clears it — the answer is a person's.
+        """
+        port = int(msg.get("port") or 0)
+        session_id = (await self._board_request_session_fresh(port) or "") if port else ""
+        if not session_id:
+            return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        if self._board is None:
+            return {"ok": False, "detail": "the board is not open"}
+        card, detail = await self.flag_decision_by_session(
+            session_id, str(msg.get("question") or ""))
+        if card is None:
+            return {"ok": False, "detail": detail}
+        logger.info("session %s parked a decision on board card %s",
+                    session_id[:12], card["id"][:8])
+        return {"ok": True, "detail": "decision parked",
+                "card_id": card["id"], "column": card["column_name"],
+                "title": card["title"]}
 
     def _settle_checked_card(self, card_id: str) -> None:
         """Mark checked is the person's hand on this card, so the Needs you
@@ -4850,6 +4969,21 @@ class BoardVerbsMixin:
                 None, os.path.isfile,
                 os.path.join(str(card.get("root") or ""), brief))
             prompt += dispatch.area_block(card, brief_present)
+            # The person's answer to the question this card's last run
+            # parked, after `guard` judged the prompt like the objective:
+            # empty on an undecided card, so its argv is byte-identical.
+            prompt += dispatch.decision_block(card)
+            # A build card whose plan declares Door and Cleanup carries the
+            # orders to restate them and to park a one-way choice. The read
+            # is blocking file I/O on the executor, with the roots already
+            # fetched above; `{}` on any failure, so an older plan adds
+            # nothing.
+            if (str(card.get("plan_path") or "")
+                    and str(card.get("kind") or "") not in ("scout", "goal")):
+                rubric = await loop.run_in_executor(
+                    None, board_workflow.read_plan_rubric,
+                    card["plan_path"], card.get("root"), roots)
+                prompt += dispatch.door_block(rubric)
         prompt += resume
 
         # The card's own model wins; a card left at Default takes the
@@ -9495,6 +9629,13 @@ class BoardVerbsMixin:
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
         if self._board is None:
             return {"ok": False, "detail": "the board is not open"}
+        # A cleanup card says when it is safe, before anything is written: a
+        # card an agent files for leftover cleanup with no falsifiable "ready
+        # when" is refused. Only this door — a person's own card never is.
+        unready = board_workflow.cleanup_ready_refusal(
+            str(msg.get("title") or ""), str(msg.get("notes") or ""))
+        if unready:
+            return {"ok": False, "detail": unready}
 
         own_cwd, own_project = self._session_place(session_id)
         author_guard = self._board_author_guard(port)
@@ -10981,12 +11122,26 @@ class BoardVerbsMixin:
                 ended_now = {str(k["id"]) for k in kids
                              if str(k.get("column_name") or "") == "in_progress"
                              and str(k.get("link_state") or "") == "ended"}
+                # A child that parked a one-way question for the person: the
+                # pilot hears of it once and never decides it.
+                parked_now = {str(k["id"]) for k in kids
+                              if board_queue.decision_pending(k)}
                 before = seen.get(gid)
-                seen[gid] = (done_now, failed_now, ended_now)
+                seen[gid] = (done_now, failed_now, ended_now, parked_now)
                 if before is not None and pilot:
+                    # `_goal_seen` is in memory only: a three-element entry
+                    # from before this element existed reads as nothing
+                    # parked, never an IndexError inside the reconcile's try.
+                    parked_before = before[3] if len(before) > 3 else set()
                     for kid in kids:
                         kid_id = str(kid["id"])
-                        if kid_id in done_now - before[0]:
+                        if kid_id in parked_now - parked_before:
+                            wakes.append((pilot, (
+                                f"AUTOPILOT: the card \"{kid.get('title')}\" "
+                                "is waiting for the person's decision. Note "
+                                "it in progress.md; do not decide it, and do "
+                                "not refile the card.")))
+                        elif kid_id in done_now - before[0]:
                             note = str(kid.get("close_note") or "").strip()
                             wakes.append((pilot, (
                                 f"AUTOPILOT: the card \"{kid.get('title')}\" "
@@ -11035,6 +11190,7 @@ class BoardVerbsMixin:
                          and str(k.get("root") or "") == goal_root
                          and str(k.get("plan_path") or "")
                          and not str(k.get("dispatch_error") or "")
+                         and not board_queue.decision_pending(k)
                          and not str(k.get("batch_id") or "")
                          and now - float(attempts.get(str(k["id"]), 0.0))
                          > self.GOAL_RETRY_SECONDS

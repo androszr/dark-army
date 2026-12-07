@@ -135,18 +135,18 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Eleven tools, the only inbound verbs here**, each scoped so that winning
+  **Twelve tools, the only inbound verbs here**, each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
-  it (Claude eleven, Codex the six board verbs, Grok unregistered
-  and so none; Codex's six all spend `_board_request_session_fresh`;
+  it (Claude all, Codex the board verbs, Grok unregistered
+  and so none; Codex's all spend `_board_request_session_fresh`;
   `dark_army_next_card` moves a batch session to its next card,
   `docs/channel-tools.md`). **No
   verb but Mission Control's `dark_army_request_start` (which starts
   nothing) takes a `card_id`, and none takes a project** — Mission
   Control's `dark_army_create_project` takes a new folder *name*, never a
-  path or an existing project: the seven card verbs
+  path or an existing project: the eight card verbs
   resolve the card from `_channel_session(port)` alone —
   by pid at the moment of use, refusing what they cannot attribute — and an
   agent-written card lands in `prep`, always, whatever the tool's own reply

@@ -166,7 +166,9 @@ def test_the_screen_posts_no_verb_beyond_the_approval():
     phone tuples and armed here — plus `board_merge`, `board_merge_fix` and
     `board_review_run` (3 Oct 2026), chosen on both phone tuples, the first
     two armed here and the third one press — plus `board_review_merge`
-    (15 Nov 2026), armed here — and nothing else."""
+    (15 Nov 2026), armed here — plus `board_decision_answer` (6 Dec 2026),
+    the Answer on a parked one-way question, armed here — and nothing
+    else."""
     import re
     src = _read(DETAIL)
     named = set(re.findall(r"PhoneActions\.([A-Za-z]+)", src))
@@ -176,7 +178,8 @@ def test_the_screen_posts_no_verb_beyond_the_approval():
                      "boardMessage", "boardManualClear", "boardReview",
                      "boardPromote", "closeTerminal", "boardUnqueue",
                      "boardManualOutcome", "boardMerge", "boardMergeFix",
-                     "boardReviewRun", "boardReviewMerge"}, named
+                     "boardReviewRun", "boardReviewMerge",
+                     "boardDecisionAnswer"}, named
 
 
 def test_the_changed_plan_refusal_has_its_own_matcher_and_label():

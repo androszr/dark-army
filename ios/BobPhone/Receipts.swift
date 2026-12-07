@@ -259,6 +259,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.prepareCard: return "Prepare a card"
         case PhoneActions.inboxAck: return "Acknowledge a Needs you item"
         case PhoneActions.boardManualClear: return "Mark a check done"
+        case PhoneActions.boardDecisionAnswer: return "Answer a decision"
         case PhoneActions.boardReview: return "Mark a result reviewed"
         case PhoneActions.boardPromote: return "Promote a report to a build card"
         case PhoneActions.boardMerge: return "Merge a card into main"

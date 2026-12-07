@@ -2472,6 +2472,15 @@ struct PhoneBoardCard: View {
 
     private var tileFace: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if card.decisionDue {
+                // The agent stopped and asked: your turn, in the check's
+                // amber and never the orange a refusal wears. The title is
+                // never rewritten.
+                Text("DECISION NEEDED")
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.amber)
+                    .tracking(0.8)
+            }
             if card.manualCheckDue {
                 // Above the title, because it is the first thing about this
                 // card that is true. Amber rather than the orange a refusal
@@ -2664,6 +2673,7 @@ struct PhoneBoardCard: View {
     /// come to disagree.
     private var spoken: String {
         var parts: [String] = []
+        if card.decisionDue { parts.append("decision needed") }
         if card.manualCheckDue { parts.append("manual check needed") }
         if card.column != "done" && bucket.elementsEqual("waiting") { parts.append("needs you") }
         if card.column != "done" && card.runHealth?.attention == true {
@@ -2928,6 +2938,7 @@ enum PhoneCardLine {
                                            fixRunning: card.mergeFixRunning) {
             out.append(word)
         }
+        if card.decisionDue { out.append("DECISION") }
         if card.manualCheckDue { out.append("MANUAL CHECK") }
         if card.column == "done" && card.awaitsReview { out.append("REVIEW") }
         if bucket == "waiting" { out.append("NEEDS YOU") }

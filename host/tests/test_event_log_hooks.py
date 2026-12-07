@@ -481,6 +481,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "card_dispatched", "card_done", "card_manual",
         # A person's Passed / Failed on a manual check file.
         "card_manual_outcome",
+        # A one-way question parked on a card and its answer.
+        "card_decision", "card_decision_answered",
         "card_dispatch_failed", "card_plan_attached",
         "card_plan_approved", "card_work_recorded",
         # The phone doors' burst alert (access_log.py) — its own event, not

@@ -385,7 +385,7 @@ Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
 measure): the importance number, the title **in full** — it wraps, the
 line grows — and the first of the card's marks with a count of the rest
 (DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
-CONFLICT, FIXING…; then MANUAL CHECK, REVIEW,
+CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW,
 NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
 WORKING, QUEUED, WAITS). NEEDS YOU and WORKING read the bucket
 `Agents.row(session:)` returns for `card.sessionId` (`waiting` / `running`;
@@ -2495,3 +2495,20 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   (`Theme.increasedContrast`): under Increase Contrast `line → control` and
   `muted → text`, so `hair`, `rule` and `dim` follow; the token values the
   drift test compares never move.
+
+## A card waiting on a decision
+
+(6 Dec 2026, `plans/2026-12-06-door-cleanup-one-way-park.md`.) A session
+that reached a one-way choice (`dark_army_needs_decision`) parks its question
+on its card. The tile wears an amber `DECISION NEEDED` line above the title
+(the title is never rewritten), the line tag `DECISION` and the spoken part
+"decision needed", and the pipeline list the same line; all three read
+`decision_due`, composed once by the Mac and decoded tolerantly (absent keys
+mean no decision). The card screen draws a `DECISION` section directly after
+STATUS (`CardSections.Section.decision`, pinned, byte-copied from the Mac):
+the question verbatim, a field and **Answer**, armed then confirmed and sent
+through the queue as `board_decision_answer` with `expected_decision_question`,
+so a late replay against a replaced question is refused, not misapplied.
+**Answer is drawn absent** unless the board says `decision_answer_writable`;
+once answered the section reads "You answered: …". Answering starts nothing;
+the bot paired on the phone link is refused the verb.

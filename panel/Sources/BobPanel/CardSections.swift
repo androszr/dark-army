@@ -66,6 +66,11 @@ enum CardSections {
         /// after WAITS ON so the earlier labels keep their lines). Fetched
         /// on the row's open, never on a poll.
         case changes = "CHANGES"
+        /// The one-way question a session parked on this card, with the
+        /// answer box (added 6 Dec 2026, after CHANGES so the earlier
+        /// labels keep their lines). Pinned and first after STATUS, and
+        /// it draws nothing on a card with no question.
+        case decision = "DECISION"
     }
 
     /// Where the card is in its life. Four columns, with In progress split
@@ -107,9 +112,10 @@ enum CardSections {
     /// promise that something is behind it, and these are never hidden.
     /// WAITS ON is pinned beside QUEUED and, like it, draws nothing on a
     /// card with nothing to say.
-    static let pinned: Set<Section> = [.status, .verbs, .queue, .dependencies]
+    /// DECISION is the fifth, and draws nothing on a card without a question.
+    static let pinned: Set<Section> = [.status, .decision, .verbs, .queue, .dependencies]
 
-    /// The full order per stage: the pinned four and the stage's lead
+    /// The full order per stage: the pinned five and the stage's lead
     /// first, then MORE, then everything MORE hides, Delete always last.
     /// QUEUED is in every order because a queued card does not move — a
     /// Prep card pressed Start waits in Prep — and it draws nothing unless
@@ -119,32 +125,32 @@ enum CardSections {
     static func order(for stage: Stage) -> [Section] {
         switch stage {
         case .prep:
-            return [.status, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .editor, .objective,
                     .instructions, .crew, .otherVerbs, .collaboration, .timeline,
                     .attachments, .documents, .thread, .danger]
         case .backlog:
-            return [.status, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .plan, .report, .editor,
                     .objective, .instructions, .crew, .otherVerbs, .collaboration,
                     .timeline, .documents, .attachments, .thread, .danger]
         case .running:
-            return [.status, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
+            return [.status, .decision, .verbs, .queue, .dependencies, .more, .report, .session, .thread,
                     .manualCheck, .workRecord, .plan, .instructions, .editor,
                     .crew, .run, .otherVerbs, .objective, .collaboration,
                     .timeline, .attachments, .documents, .danger]
         case .manualCheck:
-            return [.status, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
+            return [.status, .decision, .manualCheck, .verbs, .queue, .dependencies, .more, .workRecord,
                     .report, .run, .plan, .instructions, .editor, .crew, .session,
                     .thread, .otherVerbs, .objective, .collaboration, .timeline,
                     .attachments, .documents, .danger]
         case .ended:
-            return [.status, .report, .verbs, .queue, .dependencies, .more, .workRecord,
+            return [.status, .decision, .report, .verbs, .queue, .dependencies, .more, .workRecord,
                     .changes, .run,
                     .manualCheck, .closeSignature, .plan, .instructions, .editor,
                     .session, .thread, .crew, .otherVerbs, .objective,
                     .collaboration, .timeline, .attachments,
                     .documents, .danger]
         case .done:
-            return [.status, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
+            return [.status, .decision, .manualCheck, .closeSignature, .report, .verbs, .queue, .dependencies, .more,
                     .objective, .workRecord, .changes, .run, .plan, .instructions, .crew,
                     .session, .thread, .editor, .otherVerbs, .collaboration,
                     .timeline, .attachments, .documents, .danger]
@@ -355,7 +361,7 @@ enum CardSections {
     static func tab(for s: Section) -> Tab? {
         switch s {
         case .more: return nil
-        case .status, .verbs, .queue, .manualCheck, .closeSignature, .report,
+        case .status, .decision, .verbs, .queue, .manualCheck, .closeSignature, .report,
              .objective, .dependencies, .otherVerbs:
             return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:
