@@ -331,8 +331,8 @@ def doc():
 
 def test_the_shipped_document_fails_the_evaluation_while_the_runs_are_absent(doc):
     """The six paired scenarios have not run, so the validator must say so
-    and refuse — a missing run is never a pass, and the reduced default is
-    declared pending, not enabled."""
+    and refuse — a missing run is never a pass — while the retired
+    reduced-default claim draws no complaint of its own."""
     assert not any((FIXTURES / f"scenario-{n}-{arm}.json").exists()
                    for n in range(1, 7) for arm in ("baseline", "candidate")), \
         "run evidence appeared at the shipped path; the document must be re-read before it claims anything"
@@ -341,8 +341,9 @@ def test_the_shipped_document_fails_the_evaluation_while_the_runs_are_absent(doc
     for n in range(1, 7):
         assert any(p.startswith(f"scenario {n}: not run") for p in problems), n
     assert any("incomplete" in p and "6 missing run(s)" in p for p in problems)
-    assert "pending" in doc.lower()
-    assert not any("reduced_default=pending" in p for p in problems), problems
+    assert "claim key=reduced_default value=retired" in doc
+    assert "retired" in doc.lower()
+    assert not any("reduced_default" in p or "reduced default" in p for p in problems), problems
 
 
 def test_a_complete_synthetic_evidence_set_passes_and_a_hole_in_it_fails(doc, tmp_path):
@@ -368,8 +369,8 @@ def test_a_complete_synthetic_evidence_set_passes_and_a_hole_in_it_fails(doc, tm
     problems = se.validate_evaluation(ran, tmp_path, allow_synthetic=True)
     assert any("scenario 5" in p and "scenario-5-candidate.json is missing" in p for p in problems)
     assert any("1 missing run(s)" in p for p in problems)
-    on = ran.replace("claim key=reduced_default value=pending", "claim key=reduced_default value=on")
-    assert any("reduced_default=pending" in p for p in se.validate_evaluation(on, tmp_path, allow_synthetic=True))
+    on = ran.replace("claim key=reduced_default value=retired", "claim key=reduced_default value=on")
+    assert any("cannot be declared on" in p for p in se.validate_evaluation(on, tmp_path, allow_synthetic=True))
     assert se.validate_evaluation(on, synthetic, allow_synthetic=True) == []
 
 
@@ -528,6 +529,55 @@ def test_validate_report_exits_zero_and_validate_evaluation_exits_one_on_the_shi
     for n in range(1, 7):
         assert f"scenario {n}: not run" in proc.stdout, proc.stdout
     assert "incomplete" in proc.stdout
+    assert not any("reduced" in line for line in proc.stdout.splitlines()), proc.stdout
+
+
+def _doc_with(default, prose, scenarios="not-run claims=none"):
+    lines = [f"<!-- ship-efficiency: evaluation scenario={n} status={scenarios} -->" for n in range(1, 7)]
+    if default is not None:
+        lines.append(f"<!-- ship-efficiency: claim key=reduced_default value={default} -->")
+    return "\n".join(lines) + "\n" + prose + "\n"
+
+
+def test_a_retired_claim_needs_no_runs(tmp_path):
+    for value in ("retired", "off"):
+        text = _doc_with(value, "The runs were not run; the claim is retired.")
+        problems = se.validate_evaluation(text, tmp_path)
+        assert sum("not run" in p for p in problems) >= 6, problems
+        assert not any("reduced" in p for p in problems), (value, problems)
+
+
+def test_on_is_refused_while_any_run_is_missing_or_any_scenario_missed(doc, tmp_path):
+    missing = _doc_with("on", "Not run.")
+    assert any("cannot be declared on" in p for p in se.validate_evaluation(missing, tmp_path))
+    synthetic = FIXTURES / "evaluation-synthetic"
+    ran = _doc_with("on", "All ran.", scenarios="ran")
+    assert se.validate_evaluation(ran, synthetic, allow_synthetic=True) == []
+    for name in (p.name for p in synthetic.glob("scenario-*.json")):
+        rec = json.loads((synthetic / name).read_text(encoding="utf-8"))
+        if name == "scenario-5-candidate.json":
+            rec["caught"] = []
+        (tmp_path / name).write_text(json.dumps(rec), encoding="utf-8")
+    problems = se.validate_evaluation(ran, tmp_path, allow_synthetic=True)
+    assert any("scenario 5: the candidate missed a seeded fault" in p for p in problems), problems
+    assert any("cannot be declared on" in p for p in problems), problems
+
+
+def test_an_unknown_or_absent_reduced_default_is_refused(tmp_path):
+    maybe = se.validate_evaluation(_doc_with("maybe", "Not run."), tmp_path)
+    assert any("must be pending, on, off or retired, got 'maybe'" in p for p in maybe)
+    absent = se.validate_evaluation(_doc_with(None, "Not run."), tmp_path)
+    assert any("must be pending, on, off or retired, got None" in p for p in absent)
+
+
+def test_a_retired_claim_the_prose_never_explains_is_refused(tmp_path):
+    problems = se.validate_evaluation(_doc_with("retired", "The runs were not run."), tmp_path)
+    assert any("never says the claim is retired" in p for p in problems)
+
+
+def test_a_pending_claim_with_runs_missing_still_needs_the_prose(tmp_path):
+    problems = se.validate_evaluation(_doc_with("pending", "The runs were not run."), tmp_path)
+    assert any("prose must say the reduced default is pending" in p for p in problems)
 
 
 def test_a_claimed_run_without_evidence_fails_the_evaluation(doc, tmp_path):

@@ -240,7 +240,9 @@ take `after.json` after a minute, and `compare`.
    *Why:* Chrome at about 3.1 GB and six assistants at about 1.8 GB leave the
    Mac paging, which is what makes typing lag. *The step:* close finished
    sessions (press Close on the row), keep `board_parallel` at 1, trim Chrome
-   tabs. *The check:* `swap:` used falls and `pageouts` stops rising between two
+   tabs. Settings ▸ Pipeline ▸ *Load ceiling* (default 50%) holds further card
+   starts while Dark Army's agents use more than that share of the Mac
+   (`docs/context-board.md`). *The check:* `swap:` used falls and `pageouts` stops rising between two
    `watch` readings.
 4. **Spotlight (128% CPU on the first reading).**
    *Why:* `mds_stores` indexes `node_modules`, `.build`, `.venv` and every

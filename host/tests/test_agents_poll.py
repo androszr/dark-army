@@ -154,8 +154,12 @@ async def test_query_returns_none_on_nonzero_exit(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_query_kills_and_reaps_on_timeout(tmp_path, monkeypatch):
     """A hung CLI must be killed *and waited on*. This runs every 10s for the life
-    of the app, so an unreaped child per timeout is an unbounded zombie leak."""
-    cli = _fake_cli(tmp_path, "sleep 30\n")
+    of the app, so an unreaped child per timeout is an unbounded zombie leak.
+
+    The fake CLI `exec`s `sleep`: without it the killed pid is the shell while
+    a grandchild holds the stdout pipe, and asyncio's `wait()` blocks for the
+    grandchild's whole life. With `exec` the killed pid is the pipe holder."""
+    cli = _fake_cli(tmp_path, "exec sleep 30\n")
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
 
     spawned = []

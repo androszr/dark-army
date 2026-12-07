@@ -127,6 +127,28 @@ def decision_pending(card: Optional[Mapping]) -> bool:
             and not str(card.get("decision_answer") or "").strip())
 
 
+def _manual_check_releases(card: Optional[Mapping]) -> bool:
+    """Whether the card's hand-check flag releases its place.
+
+    Only a flag the card's *current* run raised does. `manual_steps` is
+    cleared by a person alone (`Board.clear_manual`), so it survives a
+    second Start: a card started again with an earlier run's check still
+    open carries steps its new session never wrote, and reading those as
+    "this run's work is over" let the fresh run hold no place — three
+    agents in a project whose limit was two (7 Dec 2026). The flagging
+    session is on the row as `manual_session_id`; a flag from another
+    session (or a run not yet bound, `dispatching`) leaves the claim
+    standing. A legacy flag with no recorded session keeps the old release.
+    """
+    card = card or {}
+    if not str(card.get("manual_steps") or "").strip():
+        return False
+    flagged_by = str(card.get("manual_session_id") or "")
+    if not flagged_by:
+        return True
+    return flagged_by == str(card.get("session_id") or "")
+
+
 def holds(card: Optional[Mapping],
           active_sessions: Optional[Set[str]] = None) -> bool:
     """Whether this one card is holding its project's tree.
@@ -143,7 +165,7 @@ def holds(card: Optional[Mapping],
     goal card, whose pilot only plans (`goals.py`).
     """
     return (run_active(card, active_sessions)
-            and not str((card or {}).get("manual_steps") or "").strip()
+            and not _manual_check_releases(card)
             and not decision_pending(card)
             # A goal's pilot plans and files cards and waits for them; it
             # edits nothing they edit. Holding a place would wedge a project
