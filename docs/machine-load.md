@@ -277,6 +277,47 @@ aside: Dark Army takes the title pen from all three harnesses
 (`docs/context-host.md`, *`terminal_title.py`*), so the only title in a hosted
 terminal is its own badge, never a harness's busy spinner.
 
+## Agent suites at low priority
+
+*Measured 8 December 2026 on an Apple M5 Max, 18 cores (`hw.perflevel0` 6,
+`hw.perflevel1` 12); the follow-up to
+`plans/2026-12-07-run-suites-at-low-priority.md`.*
+
+Every suite and build an agent starts runs through
+`.claude/skills/buildidea/low-priority.sh` (`gate.sh run` and the baseline
+replay do it themselves; the verifier's suite rows name it). CI does not.
+`SHIP_PRIORITY=normal` is the person's switch for a run they are waiting on.
+
+The full host suite, `cd host && <prefix> .venv/bin/pytest -q -n 8 -p
+no:cacheprovider`, was run once per candidate with `/usr/bin/time -p`, while a
+normal-priority probe (2,000-odd `time.sleep(0.005)` calls for as long as the
+suite ran) recorded how late each wake-up came. Another agent's work shared the
+Mac, so the 1-minute load was 5.2 at the start (above the plan's 4; it could
+not be brought lower) and 8 to 12 during the runs.
+
+| Candidate | Prefix | Wall s | User s | Sys s | p50 ms | p99 ms | Green | Chosen |
+|---|---|---|---|---|---|---|---|---|
+| A | none | 67.3 | 217.3 | 167.1 | 1.26 | 1.29 | yes | no |
+| B | `nice -n 10` | 68.3 | 231.6 | 175.7 | 1.26 | 1.62 | yes | yes |
+| C | `nice -n 10 taskpolicy -c utility` | 151.7 | 402.4 | 287.6 | 1.26 | 2.52 | yes | no |
+| D | `nice -n 10 taskpolicy -b` | 229.5 | 519.8 | 338.4 | 1.29 | 2.57 | yes | no |
+
+**Rule.** Eligible means green and wall time within 1.3 times A's (87.5 s).
+Choose the eligible candidate with the lowest p99; if a milder one (B, then C,
+then D) is within 20 % of that p99, take the milder; if none is eligible, B.
+C and D are slower than the limit; B is the only eligible candidate and is
+chosen. Every candidate keeps `nice -n 10`.
+
+**What it shows, plainly.** On 18 cores the sleep probe is not squeezed by the
+suite at all: p50 is 1.26 ms in every row and p99 stays within about 1.5 ms of
+it. A repeat of A and B gave p99 1.28 and 1.30 ms, so B's 1.62 ms above is
+noise, not a cost; the probe cannot separate B from A on this Mac. The choice
+therefore rests on the rule and on `nice` being inherited by every worker and
+child for free, not on a measured gain in this probe. Whether typing feels
+better is the manual check on the card. `taskpolicy` cost two to three times
+the wall time for no better p99, so it stays out. Processes launchd starts on
+the command's behalf (the iOS simulator) do not inherit the priority.
+
 ## Six steps, in order of measured CPU
 
 Each step is: why, the step, the check. Take `before.json` first, do one step,

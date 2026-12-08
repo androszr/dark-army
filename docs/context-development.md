@@ -63,6 +63,8 @@ cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cach
 ```
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
+Agent gates run at low priority through `.claude/skills/buildidea/low-priority.sh`;
+CI does not (`docs/machine-load.md`, *Agent suites at low priority*).
 
 **Concurrent suites share the cores.** `host/conftest.py` hands `-n` its
 workers from one machine-wide budget (`host/tests/worker_share.py`): a run
