@@ -11,6 +11,7 @@ that make the helper the route.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -32,11 +33,17 @@ def _git(cwd: Path, *args: str) -> str:
     ).stdout
 
 
-def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
+          extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     # The helper's pytest boots carry no plugin autoload: the throwaway repo
     # needs none, and each boot was 1.5 s of xdist/asyncio/timeout imports.
-    env = dict(os.environ, SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
-               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+    # The suite lock is a scratch file and the re-entry variable is dropped, so
+    # a run of this file never queues behind (or ahead of) a real agent's suite.
+    env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
+    env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
+               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
+    env.update(extra_env or {})
     return subprocess.run(["bash", str(GATE), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
 
@@ -207,6 +214,54 @@ def test_the_full_suite_has_a_budget_of_two(run):
     assert _gate(repo, scratch, "run", "pytest-full", "2", "--", *green).returncode == 0
     assert _gate(repo, scratch, "run", "pytest-full", "2", "--", *green).returncode == 3
     assert _gate(repo, scratch, "run", "pytest-full", "3", "--", *green).returncode == 0, "a new dispatch starts at attempt 0"
+
+
+def test_whole_suite_gates_queue_on_the_suite_lock_and_targeted_ones_do_not(run):
+    repo, scratch = run
+    green = ["sh", "-c", "echo ok"]
+    _gate(repo, scratch, "run", "pytest-full", "1", "--", *green)
+    _gate(repo, scratch, "run", "swift", "1", "--", *green)
+    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *green)
+    full = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8")
+    swift = (scratch / "gate-swift-d1-a0.log").read_text(encoding="utf-8")
+    targeted = (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8")
+    assert "tools/suite_lock.py --label pytest-full --" in full.splitlines()[0]
+    assert "tools/suite_lock.py --label swift --" in swift.splitlines()[0]
+    assert "suite_lock" not in targeted
+    assert (scratch / "suite.lock").exists()
+
+
+def test_an_argv_already_through_the_wrapper_is_not_wrapped_twice(run):
+    repo, scratch = run
+    lock = REPO / "tools/suite_lock.py"
+    done = _gate(repo, scratch, "run", "pytest-full", "1", "--",
+                 sys.executable, str(lock), "--", "sh", "-c", "echo ok")
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
+    assert argv.count("suite_lock.py") == 1
+
+
+def test_a_lock_timeout_is_not_an_attempt(run):
+    repo, scratch = run
+    held = open(scratch / "suite.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        done = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran",
+                     extra_env={"DARK_ARMY_SUITE_LOCK_TIMEOUT": "1"})
+    finally:
+        held.close()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "LOCK TIMEOUT" in done.stdout and "not an attempt" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+    green = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran")
+    assert green.returncode == 0 and "attempt 0" in green.stdout
+
+
+def test_an_exit_75_with_no_ids_is_not_an_attempt_either(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", "exit 75")
+    assert done.returncode == 75 and "LOCK TIMEOUT" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
 
 
 def test_a_non_pytest_gate_records_its_first_error_line(run):
@@ -697,6 +752,8 @@ def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
         text = _flat(path)
         assert ".venv/bin/pytest -q -n 8 -p no:cacheprovider" in text, path
+        assert "tools/suite_lock.py" in text, f"{path}: the suite lock is not named"
+        assert "-n auto" not in text, f"{path}: a worker per core is still asked for"
         assert ".venv/bin/pytest -q`" not in text, f"{path}: a single-process full suite is still named"
     ini = (REPO / "host/pytest.ini").read_text(encoding="utf-8")
     assert "timeout = 300" in ini and "-n" not in ini.split("timeout")[-1]
