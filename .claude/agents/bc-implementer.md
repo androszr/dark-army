@@ -91,9 +91,9 @@ name in brackets is the row's `gate` value in the ledger.
 | Gate | Command | Run when |
 |---|---|---|
 | Tests, targeted (`pytest-targeted`) | `cd host && .venv/bin/pytest -q -p no:cacheprovider <files>` — the plan's `## Test plan` files plus `host/tests/test_<module>.py` for every module the delta touched **when that file exists**. A touched module with no such file is named in `NOTES` and is never passed as a pytest path | always, first |
-| Tests, full (`pytest-full`) | `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about three minutes; never without `-n 8`; the cap keeps a card run from taking every core | always, once at the end after every other gate is green. After a fix, re-run the failing ids and the targeted files; the full suite runs **at most once more**, and only when the fix reached a module the targeted files do not cover — its budget is two, attempts 0 and 1, never a third run; `-m "not slow"`: ungated inner loop |
+| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about three minutes; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. After a fix, re-run the failing ids and the targeted files; the full suite runs **at most once more**, and only when the fix reached a module the targeted files do not cover — its budget is two, attempts 0 and 1, never a third run; `-m "not slow"`: ungated inner loop |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
-| Panel (`swift`) | `cd panel && swift build --build-tests && swift test --skip-build` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
+| Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 | Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-full`; never otherwise — a `PHONE: skip` is reported as `skipped — CI's phone job`; `-only-testing` while fixing is no licence for extra full runs |
 
@@ -106,7 +106,11 @@ still require the strict tagged, clean version gate.
 command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
-report `STATUS: partial` now. Never write a ledger row by hand.
+report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
+the suite lock itself for `pytest-full` and `swift`; give those calls the tool's
+longest timeout, since a wait counts against it. It runs every gate at low
+priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
+switch, never set by an agent.
 
 **Every gate run is evidence with an owner, and the owner is you.** Beside the
 ledger row keep the exact argv, cwd, the interpreter and toolchain identity,

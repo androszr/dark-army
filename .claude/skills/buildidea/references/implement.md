@@ -339,17 +339,26 @@ packet*).
 
 Run gates reached by the final delta:
 
-- Always: `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
-  across workers, about three minutes; nine to ten single-process under
+- Always: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
+  across workers, eight (never one per core), about three minutes; nine to ten single-process under
   fleet load, which is where the two-hour runs went
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
-- Swift: `cd panel && swift build --build-tests && swift test --skip-build`
+- Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
 - Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta), once, at the end: `cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<an available iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`; otherwise CI's phone job
+
+`gate.sh run` runs every gate at low priority through
+`.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
+person's switch, never set by an agent. Priority is no part of a command's
+identity: a comparison of commands strips the helper.
 
 Development packaging uses `--allow-untagged` for the version gate alone;
 panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
+
+Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
+which `gate.sh run` applies to `pytest-full` and `swift`; a lock timeout
+(exit 75) is not an attempt.
 
 The implementer runs these in order, every one through `gate.sh run`: the
 plan's test files and the touched modules' test files first

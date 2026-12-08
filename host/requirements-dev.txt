@@ -6,7 +6,7 @@
 # Test suite. pytest-asyncio 1.x requires pytest >= 8.2.
 pytest>=8.2
 pytest-asyncio>=0.21
-# The full suite runs across workers (`-n auto`, 9 min -> 3) and every test
+# The full suite runs across workers (`-n 8` locally, `-n auto` in CI; 9 min -> 3) and every test
 # carries the ceiling host/pytest.ini sets.
 pytest-xdist>=3.5
 pytest-timeout>=2.3

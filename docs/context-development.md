@@ -57,12 +57,14 @@ Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
 cd host && .venv/bin/pytest -v
 # Across workers (~3 min); one file runs plain. -m "not slow":
 # ungated inner loop (tests/slow_tier.py).
-cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
 
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
+Agent gates run at low priority through `.claude/skills/buildidea/low-priority.sh`;
+CI does not (`docs/machine-load.md`, *Agent suites at low priority*).
 
 **Concurrent suites share the cores.** `host/conftest.py` hands `-n` its
 workers from one machine-wide budget (`host/tests/worker_share.py`): a run
@@ -71,7 +73,9 @@ other live runs left, at most half the cores and at least two, and frees it
 on exit; `-n N` is a ceiling, `DARK_ARMY_TEST_WORKERS=N` overrides. Four card
 runs once stacked 62 workers on 18 cores (load 115, 7 Dec 2026).
 
-Before pushing a Swift change run `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`. The marker is per test, `tools/swift_pin_audit.py report` measures the readers, and `host/tests/swift_pin_keep.py` is the protected list a batch never deletes from.
+Every run across workers, and the panel's build-and-test, goes through `tools/suite_lock.py` — one at a time per Mac, eight workers (`docs/machine-load.md`, *One suite at a time*). CI keeps `-n auto`.
+
+Before pushing a Swift change run `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`. The marker is per test, `tools/swift_pin_audit.py report` measures the readers, and `host/tests/swift_pin_keep.py` is the protected list a batch never deletes from.
 
 **SwiftPM builds only the panel.** `tests.yml`'s phone job runs `BobPhone`
 `xcodebuild test` (`BobPhoneTests`, `BobPhoneWidgetTests`) on an `xcode-27`

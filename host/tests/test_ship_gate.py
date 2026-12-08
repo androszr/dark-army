@@ -11,6 +11,7 @@ that make the helper the route.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -32,11 +33,17 @@ def _git(cwd: Path, *args: str) -> str:
     ).stdout
 
 
-def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
+          extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     # The helper's pytest boots carry no plugin autoload: the throwaway repo
     # needs none, and each boot was 1.5 s of xdist/asyncio/timeout imports.
-    env = dict(os.environ, SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
-               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+    # The suite lock is a scratch file and the re-entry variable is dropped, so
+    # a run of this file never queues behind (or ahead of) a real agent's suite.
+    env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
+    env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
+               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
+    env.update(extra_env or {})
     return subprocess.run(["bash", str(GATE), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
 
@@ -207,6 +214,54 @@ def test_the_full_suite_has_a_budget_of_two(run):
     assert _gate(repo, scratch, "run", "pytest-full", "2", "--", *green).returncode == 0
     assert _gate(repo, scratch, "run", "pytest-full", "2", "--", *green).returncode == 3
     assert _gate(repo, scratch, "run", "pytest-full", "3", "--", *green).returncode == 0, "a new dispatch starts at attempt 0"
+
+
+def test_whole_suite_gates_queue_on_the_suite_lock_and_targeted_ones_do_not(run):
+    repo, scratch = run
+    green = ["sh", "-c", "echo ok"]
+    _gate(repo, scratch, "run", "pytest-full", "1", "--", *green)
+    _gate(repo, scratch, "run", "swift", "1", "--", *green)
+    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *green)
+    full = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8")
+    swift = (scratch / "gate-swift-d1-a0.log").read_text(encoding="utf-8")
+    targeted = (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8")
+    assert "tools/suite_lock.py --label pytest-full --" in full.splitlines()[0]
+    assert "tools/suite_lock.py --label swift --" in swift.splitlines()[0]
+    assert "suite_lock" not in targeted
+    assert (scratch / "suite.lock").exists()
+
+
+def test_an_argv_already_through_the_wrapper_is_not_wrapped_twice(run):
+    repo, scratch = run
+    lock = REPO / "tools/suite_lock.py"
+    done = _gate(repo, scratch, "run", "pytest-full", "1", "--",
+                 sys.executable, str(lock), "--", "sh", "-c", "echo ok")
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
+    assert argv.count("suite_lock.py") == 1
+
+
+def test_a_lock_timeout_is_not_an_attempt(run):
+    repo, scratch = run
+    held = open(scratch / "suite.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        done = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran",
+                     extra_env={"DARK_ARMY_SUITE_LOCK_TIMEOUT": "1"})
+    finally:
+        held.close()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "LOCK TIMEOUT" in done.stdout and "not an attempt" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+    green = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran")
+    assert green.returncode == 0 and "attempt 0" in green.stdout
+
+
+def test_an_exit_75_with_no_ids_is_not_an_attempt_either(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", "exit 75")
+    assert done.returncode == 75 and "LOCK TIMEOUT" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
 
 
 def test_a_non_pytest_gate_records_its_first_error_line(run):
@@ -735,6 +790,8 @@ def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
         text = _flat(path)
         assert ".venv/bin/pytest -q -n 8 -p no:cacheprovider" in text, path
+        assert "tools/suite_lock.py" in text, f"{path}: the suite lock is not named"
+        assert "-n auto" not in text, f"{path}: a worker per core is still asked for"
         assert ".venv/bin/pytest -q`" not in text, f"{path}: a single-process full suite is still named"
     ini = (REPO / "host/pytest.ini").read_text(encoding="utf-8")
     assert "timeout = 300" in ini and "-n" not in ini.split("timeout")[-1]
@@ -876,3 +933,107 @@ def test_snapshot_refuses_the_prune_when_git_would_forget_a_present_folder(run):
     assert "not pruning" in done.stderr and str(hollow.resolve()) in done.stderr
     assert hollow.is_dir()
     assert str(dead.resolve()) in _porcelain(repo)
+
+
+# --- agent suites run at low priority -------------------------------------
+
+LOW_PRIORITY_SCRIPT = REPO / ".claude/skills/buildidea/low-priority.sh"
+
+
+def _logged_niceness(scratch: Path, gate: str = "lint", attempt: int = 0) -> int:
+    log = (scratch / f"gate-{gate}-d1-a{attempt}.log").read_text(encoding="utf-8").splitlines()
+    return int(log[2].strip())
+
+
+def test_a_gate_runs_at_low_priority(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "ps -o nice= -p $$")
+    assert done.returncode == 0, done.stdout + done.stderr
+    nice = _logged_niceness(scratch)
+    assert nice > os.nice(0) or nice == 19
+    assert (scratch / "gate-lint-d1-a0.log").read_text(encoding="utf-8").splitlines()[-1] == "priority: low"
+
+
+def test_the_normal_switch_runs_at_the_callers_priority(run, monkeypatch):
+    repo, scratch = run
+    monkeypatch.setenv("SHIP_PRIORITY", "normal")
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "ps -o nice= -p $$")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _logged_niceness(scratch) == os.nice(0)
+    assert (scratch / "gate-lint-d1-a0.log").read_text(encoding="utf-8").splitlines()[-1] == "priority: normal"
+
+
+def test_an_unknown_priority_value_is_refused(run, monkeypatch):
+    repo, scratch = run
+    monkeypatch.setenv("SHIP_PRIORITY", "fast")
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "echo MARKER-RAN")
+    assert done.returncode == 2
+    assert "MARKER-RAN" not in done.stdout
+    assert all(row["exit"] != 0 for row in _ledger(scratch) if row["gate"] == "lint")
+
+
+def test_the_baseline_replay_runs_at_low_priority(run, tmp_path):
+    repo, scratch = run
+    out = tmp_path / "nice.txt"
+    stub = tmp_path / "stub-pytest"
+    stub.write_text(f'#!/bin/sh\nps -o nice= -p $$ > "{out}"\necho "$4 PASSED"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    env = dict(os.environ, SCRATCH=str(scratch), SHIP_PYTEST=str(stub))
+    done = subprocess.run(["bash", str(GATE), "classify", "tests/test_thing.py::test_a"], cwd=repo,
+                          env=env, capture_output=True, text=True)
+    assert "YOURS tests/test_thing.py::test_a" in done.stdout, done.stdout + done.stderr
+    nice = int(out.read_text(encoding="utf-8").strip())
+    assert nice > os.nice(0) or nice == 19
+
+
+def test_a_missing_command_is_still_an_operator_error(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", "/nonexistent/pytest")
+    assert done.returncode == 127
+    assert "OPERATOR" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or not _ledger(scratch)
+
+
+def test_the_priority_policy_is_spelled_in_one_file():
+    spelled = set()
+    for root in (REPO / ".claude/skills/buildidea", REPO / ".claude/agents"):
+        for path in root.rglob("*"):
+            if not path.is_file() or path.suffix in {".png", ".pyc"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if "nice -n" in text or "taskpolicy" in text:
+                spelled.add(path)
+    assert spelled == {LOW_PRIORITY_SCRIPT}
+
+
+def test_the_verifier_runs_its_suites_through_the_helper():
+    text = _flat(VERIFIER)
+    # Low priority outside, the machine-wide suite lock inside: the wait and
+    # the run both yield to the person's foreground.
+    lock = "low-priority.sh python3 ../tools/suite_lock.py --"
+    assert f"{lock} .venv/bin/pytest -q -n 8 -p no:cacheprovider" in text
+    assert f"{lock} sh -c 'swift build --build-tests && swift test --skip-build'" in text
+
+
+def test_ci_runs_at_normal_priority():
+    for path in (REPO / ".github/workflows").iterdir():
+        text = path.read_text(encoding="utf-8")
+        for word in ("nice", "taskpolicy", "low-priority"):
+            assert word not in text, f"{path.name} names {word}"
+
+
+def test_the_allow_list_names_the_helper_no_wider():
+    allow = json.loads((REPO / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+    helper = "../.claude/skills/buildidea/low-priority.sh"
+    for entry in (f"Bash(cd host && {helper} .venv/bin/pytest:*)",
+                  f"Bash(cd panel && {helper} swift build:*)",
+                  f"Bash(cd panel && {helper} swift test:*)",
+                  f"Bash(cd host && {helper} python3 ../tools/suite_lock.py:*)",
+                  f"Bash(cd panel && {helper} python3 ../tools/suite_lock.py:*)"):
+        assert entry in allow, entry
+    for entry in allow:
+        assert not entry.startswith(("Bash(nice", "Bash(taskpolicy")), entry
+        assert not entry.endswith("low-priority.sh:*)"), entry
