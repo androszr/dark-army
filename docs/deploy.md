@@ -107,7 +107,7 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
 `visibility` (`review_run.RECORD_DEFAULTS`, forward-compatible), and
 `run.json` names the mode.
 
-`deploys.steps_for` gives exactly three steps, in order:
+`deploys.steps_for` gives exactly four steps, in order:
 
 1. **security**: read every outgoing commit one by one (`git log -p
    <remote>/<branch>..HEAD`, or `git log -p HEAD --not --remotes=<remote>`
@@ -130,6 +130,25 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
 3. **push**: `git push <remote> refs/heads/<branch>:refs/heads/<branch>`,
    never `--force`, so a HEAD moved meanwhile never reaches the trunk. A
    moved remote is a failed step in git's words.
+4. **ci**: only after the push is done, the run follows the GitHub Actions
+   runs the pushed commit started (`gh run list --commit`, `gh run watch`)
+   to their end. A run that failed before any of its own steps ran — no
+   runner acquired, runner lost, cancelled or timed out while queued — is
+   infrastructure, not the code, and is tried again — a fresh run of the same
+   workflow (`gh workflow run <file> --ref <branch>`) when it has
+   `workflow_dispatch`, since a workflow may refuse a re-run (stockHODL's
+   TestFlight build number refuses `run_attempt` above 1), else
+   `gh run rerun --failed` — at
+   most `deploy_ci_reruns` times — the preference behind Settings → Pipeline
+   → *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
+   `deploys.CI_RERUNS`, 2; clamped by `DeployVerbsMixin.set_deploy_ci_reruns`).
+   Dark Army's own review run's TestFlight step (`review_run.OWN_STEPS`)
+   follows the same rule (`deploys.rerun_rule`): it starts the workflow,
+   follows it to its end and re-runs it the same way; a run that failed in its own steps is
+   named, never re-run. No workflow is edited, started or cancelled. No
+   workflows, no working `gh` or no push is `STEP ci: skipped`. (Added 8 Dec
+   2026 after a TestFlight build sat unrun because GitHub gave it no
+   runner.)
 
 A project whose own review steps leave the push out (the pack's
 `after_steps`; `review_offer`'s `push_allowed`) is refused

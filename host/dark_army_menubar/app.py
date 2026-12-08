@@ -566,6 +566,17 @@ def _battery_level(value) -> int:
         return 0
 
 
+def _ci_reruns(value) -> int:
+    """A stored or chosen deploy re-run count as an int in 0..3; anything
+    unparseable is the default, 2."""
+    if isinstance(value, bool):
+        return 2
+    try:
+        return max(0, min(3, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return 2
+
+
 def _load_ceiling(value) -> int:
     """A stored or chosen load ceiling as an int percent; 0 is off and
     anything unparseable is the default, 50. The daemon's setter is the one
@@ -776,6 +787,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # The load ceiling, stored raw; the daemon's setter clamps.
             "board_load_ceiling": _load_ceiling(
                 prefs.get("board_load_ceiling", 50)),
+            # Re-runs of a GitHub run no runner picked up; the daemon clamps.
+            "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
             # And the projects that say otherwise. Unclamped here for
             # `board_parallel`'s reason: one bound, at the daemon.
             "board_parallel_by_root": (
@@ -995,6 +1008,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # And the load ceiling, through its clamping setter.
         self._daemon.set_board_load_ceiling(
             self._settings.get("board_load_ceiling", 50))
+        # And the deploy watch's re-run count, through its clamping setter.
+        self._daemon.set_deploy_ci_reruns(
+            self._settings.get("deploy_ci_reruns", 2))
         # And the per-project dials, through the same clamp for the same
         # reason. An unusable entry is dropped by the setter rather than
         # failing the lot.
@@ -2360,6 +2376,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             asyncio.run_coroutine_threadsafe(
                 self._daemon.request_epic_regroup(), self._loop)
 
+    def _set_deploy_ci_reruns(self, count: int) -> None:
+        """How many times a deploy re-runs a GitHub run no runner picked up
+        (Settings → Pipeline); 0 is off. Stored and applied clamped, and
+        read by the next deploy or review run that starts."""
+        count = _ci_reruns(count)
+        self._settings["deploy_ci_reruns"] = count
+        save_preferences(updates={"deploy_ci_reruns": count})
+        if self._daemon:
+            self._daemon.set_deploy_ci_reruns(count)
+
     def _set_board_load_ceiling(self, percent: int) -> None:
         """The share of this Mac Dark Army's processes may use before no
         further card starts (`fleet_load.py`); 0 is off. Stored as sent,
@@ -3659,6 +3685,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
+        "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
         "set_alerts_quiet_root":      lambda app, v: app._set_alerts_quiet_root(v),
