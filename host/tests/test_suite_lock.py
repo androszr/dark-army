@@ -87,19 +87,29 @@ def test_two_suites_queue_one_after_the_other(lock, tmp_path):
 
 
 def test_a_killed_holder_lets_the_next_suite_straight_in(lock):
-    first = _wrapper("--", "sleep", "30")
+    # Its own session, so the orphaned `sleep 30` can be reaped by group,
+    # never by a name that would match another process on this Mac.
+    first = _wrapper("--", "sleep", "30", start_new_session=True)
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline and not (lock.exists() and lock.read_text().strip()):
         time.sleep(0.05)
     assert lock.read_text().strip(), "the first wrapper never took the lock"
-    first.send_signal(signal.SIGKILL)
-    first.wait(timeout=10)
+    try:
+        first.send_signal(signal.SIGKILL)
+        first.wait(timeout=10)
+        _assert_next_suite_gets_straight_in()
+    finally:
+        try:
+            os.killpg(first.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def _assert_next_suite_gets_straight_in():
     started = time.monotonic()
     done = _run("--", sys.executable, "-c", "pass")
     assert done.returncode == 0
     assert time.monotonic() - started < 3 + 1.5  # acquires within 3 s of the kill
-    # the orphaned `sleep 30` is not ours to leave behind
-    subprocess.run(["pkill", "-f", "^sleep 30$"], check=False)
 
 
 def test_a_wait_that_runs_out_exits_75_and_runs_nothing(lock, tmp_path):
