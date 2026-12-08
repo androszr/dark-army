@@ -82,8 +82,9 @@ Before pushing a Swift change run `cd host && python3 ../tools/suite_lock.py -- 
 simulator (Xcode 27 or newer, as TestFlight) for `ios/**` or workflow
 changes, via `phone-tests.yml`, which TestFlight's upload `needs:`. Always on:
 `test_phone_offline_and_receipts.test_every_phone_source_parses` (`xcrun
-swiftc -parse` over `ios/`, ~4s). Locally: `-skipPackagePluginValidation`
-and a `-derivedDataPath` under `$SCRATCH/build`.
+swiftc -parse` over `ios/`, ~4s). Locally **only for an `ios/` change** (`gate.sh phone`), once, with
+`-skipPackagePluginValidation` and a `-derivedDataPath` under `$SCRATCH/build`;
+`docs/machine-load.md`, *The phone's simulator tests*.
 
 **The phone does not clip prose** — no `.lineLimit(` on a line that wraps, and
 a `.navigationTitle` is always a literal (`test_phone_text_in_full.py`,

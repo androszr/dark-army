@@ -95,6 +95,7 @@ name in brackets is the row's `gate` value in the ledger.
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
+| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-full`; never otherwise — a `PHONE: skip` is reported as `skipped — CI's phone job`; `-only-testing` while fixing is no licence for extra full runs |
 
 The development bundle gate bypasses only the version gate. Panel
 freshness stays strict: never substitute `--dev` or `--install`. Release builds
@@ -164,7 +165,7 @@ dispatch, before any fix, and is not a retry; every run after a fix is the
 next attempt. A row carries exactly:
 
 - `gate` — one of `pytest-targeted`, `pytest-full`, `compileall`, `swift`,
-  `bundle`
+  `bundle`, `phone`
 - `attempt` — integer; `0`, `1`, `2`
 - `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
   error line; a PRE-EXISTING id is excluded

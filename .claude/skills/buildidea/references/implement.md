@@ -345,6 +345,7 @@ Run gates reached by the final delta:
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
+- Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta), once, at the end: `cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<an available iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`; otherwise CI's phone job
 
 `gate.sh run` runs every gate at low priority through
 `.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
