@@ -902,8 +902,9 @@ What changed, and what it measured:
   parameter's closing bracket, else up to the ` - ` that opens the message),
   **never word-split**, so `[ /clear]` matches the pre-existing list.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
-- **Three failure classes.** `YOURS` (the delta touches the test, its
-  module, or a tree the test greps, or the id is green at the baseline),
+- **Three failure classes.** `YOURS` (the delta touches the test or its
+  module, or a tree the test greps *and* the id is green at the baseline,
+  or the id is green at the baseline),
   `PRE-EXISTING` (red at the baseline too — never fixed in the run) and
   `IN-FLIGHT` (a candidate dirty now, clean at this run's baseline, and
   absent from the delta — including `ios/BobPhone/`, `docs/`, or the agent trees
@@ -927,6 +928,14 @@ one grep. Verifier cites the full suite for a subset pytest. `LANE:
 full` spawns 6.7–6.9 together. New API prose goes in the long-form
 contract; inventory is a standing convention; a load-set REQ-minor does
 not `ITERATE` when the floor is already over.
+
+**7 Dec 2026 — a tree-owned id replays at baseline first.** A test the delta
+owns only through a broad candidate (`docs/`, `ios/BobPhone/`, the agent
+trees, `CLAUDE.md` / `AGENTS.md`) is replayed once at the baseline: red there
+is `PRE-EXISTING`, green there is `YOURS` (`— green at baseline` after the
+parenthesis). The test's own file and its module still own at once, with no
+replay. A `docs/` delta had made an inventory failure that predated the card
+`YOURS`.
 
 Not changed: the role loads. `CLAUDE.md`'s rule that a selected document is
 read whole stands, and each role's own budget in `inventory --check`
