@@ -26,6 +26,9 @@ final class DaemonClient: ObservableObject {
     /// The board's own feed (`BoardFeed`): the board and its cards observe
     /// this, never the client, so an agents-only frame does not redraw them.
     let boardFeed = BoardFeed()
+    /// The answer bars' narrow feed (`AnswerBarBox`): dictation and rebuild
+    /// facts from `context`; the bars hold the client for presses only.
+    let answerBars = AnswerBarBox()
     /// The card window's last answers per card (`CardFetchHold`): a reopened
     /// card shows them at once while they are read again.
     let cardHold = CardFetchHold()
@@ -80,7 +83,10 @@ final class DaemonClient: ObservableObject {
     /// is stale, and the Grok window, which it fetches itself.
     /// The chat's row facts (`CommRowFeed`) read the dictation settings.
     @Published var context = PanelContext() {
-        didSet { CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings) }
+        didSet {
+            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            answerBars.take(context)
+        }
     }
 
     private let host = "127.0.0.1"

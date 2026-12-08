@@ -390,6 +390,25 @@ struct ProcessTableHeader: View {
     }
 }
 
+/// The pane's redraw key, `CommAnswers`' own (the clocks and meters are left
+/// out, closures excluded) plus the three layout flags and the client the
+/// presses go to. The bars observe `actions` and `client.answerBars` on their
+/// own, so this key never hides those.
+extension StdoutPane: Equatable {
+    static func == (l: StdoutPane, r: StdoutPane) -> Bool {
+        func key(_ p: StdoutPane) -> CommAnswers {
+            CommAnswers(agent: p.agent, category: p.category, card: p.card,
+                        prompt: p.prompt, actions: p.actions,
+                        uncheckedFlagged: p.uncheckedFlagged, checkKey: p.checkKey)
+        }
+        return key(l) == key(r)
+            && l.messageHidden == r.messageHidden
+            && l.chrome == r.chrome
+            && l.barsAbove == r.barsAbove
+            && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
+    }
+}
+
 /// The selected process's last words and the verbs that apply to it.
 /// Reply, Allow/Deny and Wrap up stay the same controls — this is only
 /// where they sit: inside `AgentDetailPane`, in the board's place, under a
@@ -400,12 +419,15 @@ struct StdoutPane: View {
     let card: Notification?
     let prompt: PermissionPrompt?
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    /// Presses only: the bars read the client's facts from `client.answerBars`.
+    let client: DaemonClient
     var onReplyFocus: (Bool) -> Void = { _ in }
     /// The session's own card carries a manual check, and the press that
     /// opens it; both are passed to the report's Unchecked caption.
     var uncheckedFlagged = false
     var onOpenCheck: (() -> Void)? = nil
+    /// Which check `onOpenCheck` opens, so a changed card is a changed key.
+    var checkKey = ""
     /// When true, skip the `# stdout` header and the last-message dump —
     /// the hosted terminal already is that document. The action bars
     /// (permission, questions, reply, wrap-up) still draw.
@@ -576,6 +598,7 @@ struct StdoutPane: View {
             }
             if layout.reply {
                 ReplyBar(agent: agent, actions: actions, client: client,
+                         bar: client.answerBars,
                          onFocusChange: onReplyFocus)
             }
             }
@@ -590,8 +613,8 @@ struct StdoutPane: View {
             if category == .abandoned {
                 DeleteBar(agent: agent, actions: actions, client: client)
             }
-            if agent.rebuildOffered, client.context.canRebuild {
-                RebuildBar(agent: agent, client: client)
+            if agent.rebuildOffered {
+                RebuildBar(agent: agent, client: client, bar: client.answerBars)
             }
             if prompt == nil, stopped, agent.canLowPriority {
                 LowPriorityBar(agent: agent, actions: actions, client: client)
@@ -781,7 +804,7 @@ struct MultiQuestionAnswer: View {
     let questions: [AgentQuestion]
     let pressable: Bool
     @ObservedObject var actions: RowActions
-    @ObservedObject var client: DaemonClient
+    let client: DaemonClient
 
     /// The picks per question position. A set on every question: a
     /// pick-one question holds at most one (a press replaces), a

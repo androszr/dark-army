@@ -866,7 +866,9 @@ struct MissionChatPane: View {
         StdoutPane(agent: a.agent, category: a.category, card: a.card, prompt: a.prompt,
                    actions: a.actions, client: client, onReplyFocus: a.onReplyFocus,
                    uncheckedFlagged: a.uncheckedFlagged, onOpenCheck: a.onOpenCheck,
+                   checkKey: a.checkKey,
                    messageHidden: true, chrome: false)
+            .equatable()
             .environment(\.answerProse, true)
     }
 

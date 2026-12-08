@@ -77,6 +77,8 @@ LEGACY_LEAD_DIGESTS = frozenset({
     "f1a0158a3c417fc51c476771c72a133665eed8085ac44a196af3d943d2616808",
     # pocket.md once the cast name Ptyś became the ASCII Ptys (25 Sep 2026).
     "8e0461ef90fc7acd593da1fdeffce2e0fc9b296ae976d2e8577d7995c494abac",
+    # pocket.md once its simulator checks became conditional on gate.sh phone (8 Dec 2026).
+    "a7999d190fd65c9766d6a10d1464608bb36c847b69ab382ebddae9e8d168a850",
 })
 PREFIX_RE = re.compile(r"^[a-z][a-z0-9]{0,7}$")
 _PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")

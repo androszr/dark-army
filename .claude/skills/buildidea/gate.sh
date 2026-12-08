@@ -9,7 +9,9 @@
 # attempts working out which red tests were its own. The rules are the
 # briefs'; this file only makes them one command each. It needs `SCRATCH`
 # (the run's scratch directory), `git`, `python3` and, for the baseline
-# replay, `host/.venv/bin/pytest` (or `SHIP_PYTEST`).
+# replay, `host/.venv/bin/pytest` (or `SHIP_PYTEST`). `SHIP_PRIORITY=normal`
+# is a person's switch: every gate and baseline replay otherwise runs at low
+# priority through low-priority.sh.
 #
 #   gate.sh snapshot                       Phase 0 text-only baseline (no binaries)
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
@@ -18,10 +20,13 @@
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
 #   gate.sh lane                           fast or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
+#   gate.sh phone                          run or skip the phone's simulator tests, from the delta
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
-# both mean stop and report `STATUS: partial`, never a fourth try.
+# both mean stop and report `STATUS: partial`, never a fourth try. `pytest-full`
+# and `swift` queue on the machine-wide suite lock (tools/suite_lock.py); exit
+# 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
 
 SCRATCH="${SCRATCH:-}"
@@ -33,6 +38,9 @@ mkdir -p "$SCRATCH"
 REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 LEDGER="$SCRATCH/ship-attempts.json"
 PYTEST="${SHIP_PYTEST:-$REPO/host/.venv/bin/pytest}"
+# The priority policy lives in low-priority.sh, found beside this script
+# (never through $REPO, which is the cwd's repository, not this checkout).
+LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
 FAST_LINES="${SHIP_FAST_LINES:-150}"
@@ -55,6 +63,12 @@ SNAPSHOT_EXCLUDES=(
 INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
 SECURITY_PATHS='ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth|HomeTransport|HostAddress|Outbox|LeaseReminder|BobPhoneApp)\.swift|ios/BobPhoneWidget/|dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py|panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift'
 SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token'
+# The phone's simulator tests run on this Mac only for a phone change. CI's
+# `changes` job in tests.yml matches this and, as well, the two workflow files
+# (`^ios/|^\.github/workflows/(tests|phone-tests)\.yml$`), a superset: the
+# workflow files are proved by running them in CI, which a local simulator run
+# cannot do, so they are CI's alone. Everything the phone shares lives in ios/.
+PHONE_PATHS='^ios/'
 
 delta_digest() {
     (cd "$REPO" && { git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {} 2>/dev/null; } \
@@ -267,10 +281,25 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
+    # Whole-suite gates take their turn on the machine-wide suite lock. The
+    # wrapper is found from this script's own path, not $REPO (a throwaway repo
+    # in the tests has no tools/), and skipped when it is not there or the
+    # argv already goes through it.
+    case "$gate" in
+        pytest-full|swift)
+            local suite_lock w named=""
+            suite_lock="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)/tools/suite_lock.py"
+            for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done
+            if [ -z "$named" ] && [ -f "$suite_lock" ]; then
+                set -- python3 "$suite_lock" --label "$gate" -- "$@"
+            fi
+            ;;
+    esac
     echo "argv: $*" > "$log"
     echo "cwd: $(pwd)" >> "$log"
-    "$@" 2>&1 | tee -a "$log"
+    "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
+    echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
     local ids="" id
     case "$gate" in
         pytest*)
@@ -295,6 +324,10 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ "$count" -eq 0 ] && { [ "$code" = "127" ] || [ "$code" = "4" ] || [ "$code" = "5" ]; }; then
         echo "OPERATOR: no failing ids parsed (exit $code) — cwd/argv, not a test failure; this run is not an attempt"
         exit "$code"
+    fi
+    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ]; }; then
+        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt"
+        exit 75
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last)"
@@ -380,7 +413,7 @@ cmd_baseline() {
     # never collected.
     for id in "$@"; do
         echo "=== $id" >> "$log"
-        (cd "$SCRATCH/baseline/host" && "$PYTEST" -v -p no:cacheprovider "$id") >> "$log" 2>&1
+        (cd "$SCRATCH/baseline/host" && "$LOW_PRIORITY" "$PYTEST" -v -p no:cacheprovider "$id") >> "$log" 2>&1
         if grep -qF -- "$id PASSED" "$log"; then
             echo "YOURS $id (green at baseline)"
         elif grep -qF -- "$id FAILED" "$log" || grep -qF -- "$id ERROR" "$log"; then
@@ -622,6 +655,36 @@ cmd_lane() {
     echo "security: ${security:-no}${content:+ content: $content}"
 }
 
+# cmd_phone: PHONE: run (exit 0) when the delta has an ios/ path, else
+# PHONE: skip (exit 1) — use it as `gate.sh phone && gate.sh run phone …`, never
+# inside `gate.sh run`, so a skip is not ledgered as a failure. The delta is
+# $SCRATCH/ship-delta-paths.txt when present; before the orchestrator writes
+# it, the status lines that differ from the Phase 0 snapshot; with no snapshot
+# at all, the whole tree status (fail toward running, as CI does). Known
+# limit: an ios/ file already dirty before the run whose status line is
+# unchanged reads as the person's and answers skip in the fallback; CI's phone
+# job and the always-on swiftc parse floor still cover it.
+cmd_phone() {
+    local paths="$SCRATCH/ship-delta-paths.txt" snap="$SCRATCH/pre-ship-status.txt" lines matched
+    if [ -f "$paths" ]; then
+        lines="$(cat "$paths")"
+    else
+        lines="$(git -C "$REPO" status --porcelain --untracked-files=all)"
+        if [ -f "$snap" ]; then
+            lines="$(printf '%s\n' "$lines" | grep -vxFf "$snap" || true)"
+        fi
+        lines="$(printf '%s\n' "$lines" | sed -e 's/^...//' -e 's/^.* -> //')"
+    fi
+    matched="$(printf '%s\n' "$lines" | grep -E "$PHONE_PATHS" | tr '\n' ' ' | sed 's/ $//' || true)"
+    if [ -n "$matched" ]; then
+        echo "PHONE: run"
+        echo "phone: $matched"
+        return 0
+    fi
+    echo "PHONE: skip — no ios/ path in this delta; CI's phone job runs it when one is pushed"
+    return 1
+}
+
 case "${1:-}" in
     snapshot) cmd_snapshot ;;
     dispatch) shift; cmd_dispatch "$@" ;;
@@ -630,5 +693,6 @@ case "${1:-}" in
     classify) shift; cmd_classify "$@" ;;
     lane) cmd_lane ;;
     digest) delta_digest ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    phone) cmd_phone ;;
+    *) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
