@@ -295,3 +295,38 @@ take `after.json` after a minute, and `compare`.
    or choose the Terminal launcher in Settings so the editor is optional
    (`docs/terminal-launchers.md`). *The check:* the `VS Code` family's memory
    falls after a restart.
+
+## The phone's simulator tests
+
+**The rule.** `xcodebuild test` on `BobPhone` boots an iPhone simulator and
+builds the whole phone app, the heaviest job an agent starts on this Mac: six
+runs in about three hours on 7 Dec 2026. It runs locally only when the change
+touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
+(`PHONE: run`, exit 0, or `PHONE: skip`, exit 1), and once per role per
+dispatch. Any other change leaves it to CI's `Phone (xcodebuild test)` job,
+which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
+unchanged.
+
+**Why `^ios/` alone.** Everything the phone shares lives inside `ios/`:
+`BobPhone.xcodeproj/project.pbxproj` references no source outside it (the only
+`../` hits are `@executable_path` run paths), the byte-identical cross-client
+copies sit under `ios/` and are pinned by always-on host tests, and the
+generated inputs are written under `ios/` by their tools.
+`test_phone_local_rule.py` pins that. CI's filter also names
+`.github/workflows/(tests|phone-tests).yml`; those files are proved by running
+them in CI, which a local simulator run cannot do, so the local rule leaves
+them out. CI's rule is a superset and fails toward running.
+
+**What stays on.** The `swiftc`-based phone checks are not gated further:
+`host/tests/swift_build.py` keys every build on every input byte and caches
+green builds, so with `ios/` untouched `test_every_phone_source_parses` took
+0.09 s and `test_phone_card_hold.py` 14 tests in 0.26 s. They are the always-on
+floor the `host` job and the verifier rely on.
+
+**The command.** `cd ios && xcodebuild test -project BobPhone.xcodeproj
+-scheme BobPhone -destination 'platform=iOS Simulator,name=<an available
+iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`.
+Before the orchestrator writes `ship-delta-paths.txt`, `gate.sh phone` reads
+the tree against the Phase 0 snapshot; an `ios/` file already dirty before the
+run with an unchanged status line reads as the person's and answers skip, which
+CI's phone job still covers.

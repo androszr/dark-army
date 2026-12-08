@@ -603,6 +603,44 @@ def test_classify_dirty_agent_sibling_wins_over_owned_brief_reader_test(run):
     assert not (scratch / "pre-existing.txt").exists()
 
 
+@pytest.mark.parametrize("delta, verdict, code, named", [
+    ("ios/BobPhone/CardDetailView.swift\n", "PHONE: run", 0, "ios/BobPhone/CardDetailView.swift"),
+    ("panel/Sources/BobPanel/Settings.swift\n", "PHONE: skip", 1, None),
+    ("host/dark_army_daemon/board.py\n", "PHONE: skip", 1, None),
+    (".github/workflows/phone-tests.yml\n", "PHONE: skip", 1, None),
+    ("host/dark_army_daemon/board.py\nios/BobPhoneWidget/Widget.swift\n", "PHONE: run", 0,
+     "ios/BobPhoneWidget/Widget.swift"),
+])
+def test_the_phone_gate_is_read_off_the_delta(run, delta, verdict, code, named):
+    repo, scratch = run
+    (scratch / "ship-delta-paths.txt").write_text(delta, encoding="utf-8")
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == code, done.stdout + done.stderr
+    assert done.stdout.startswith(verdict), done.stdout
+    if named:
+        assert f"phone: {named}" in done.stdout.splitlines()
+        assert "host/" not in done.stdout
+
+
+def test_the_phone_gate_without_a_delta_reads_the_tree_and_the_snapshot(run):
+    repo, scratch = run
+    (scratch / "ship-delta-paths.txt").unlink()
+    (scratch / "pre-ship-status.txt").unlink()
+    x = repo / "ios" / "BobPhone" / "X.swift"
+    x.parent.mkdir(parents=True)
+    x.write_text("x\n", encoding="utf-8")
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == 0 and "phone: ios/BobPhone/X.swift" in done.stdout, done.stdout
+    assert _gate(repo, scratch, "snapshot").returncode == 0
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == 1 and done.stdout.startswith("PHONE: skip"), done.stdout
+    (repo / "ios" / "BobPhone" / "Y.swift").write_text("y\n", encoding="utf-8")
+    done = _gate(repo, scratch, "phone")
+    assert done.returncode == 0, done.stdout
+    assert "phone: ios/BobPhone/Y.swift" in done.stdout.splitlines()
+    assert "X.swift" not in done.stdout
+
+
 def test_a_missing_pytest_is_not_an_attempt(run):
     """Exit 127/4/5 with no parsed ids is cwd/argv, not a test failure."""
     repo, scratch = run
