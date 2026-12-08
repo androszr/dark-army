@@ -256,6 +256,13 @@ after a confirmed press per project.
   line is a new line, so a project already offered `docs/research/`
   keeps it and receives `/scout/` on its next launch resync, not at once.
   `docs/context.md`'s template names the folder in one table row.
+- **The self-check fragment** (`fragments/self-check.md`, `{{SELF_CHECK}}` in
+  the implementer and verifier briefs) names a profile's drivers: the web
+  profile Playwright where the project already depends on it, the iOS profile
+  the simulator. Their allow rows are `Bash(pnpm exec playwright test:*)`, `…screenshot:*` (never a bare `playwright:*`, which admits `install`) and five
+  `xcrun simctl` verbs, never `dlx`, install, `erase` or `delete`; a project
+  without the tool answers `no-driver:` and files a Prep follow-up, never an
+  install. `docs/agent-checks.md`.
 - **A leftover check is a file with a checker** (25 Sep 2026, the *manual
   check folder* plan). The implement reference's Phase 7b and the
   implementer brief write each manual check as

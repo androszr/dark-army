@@ -125,6 +125,10 @@ struct BoardCardSheet: View {
     /// Nil until it lands and nil from an older daemon, which is what draws
     /// the TIMELINE row absent.
     @State private var timeline: CardTimelineReport?
+    /// What the agent checked itself, off the same single-card read as the
+    /// timeline (no second request); nil until it lands, and from an older
+    /// daemon.
+    @State private var evidence: CardEvidence?
     /// The file whose changes are open, by its index in the record's own
     /// list — an index, never a path, which is the whole containment story.
     @State private var openFile: Int?
@@ -928,11 +932,13 @@ struct BoardCardSheet: View {
     }
 
     private func loadTimeline() async {
-        guard !isComposer, let live else { timeline = nil; return }
+        guard !isComposer, let live else { timeline = nil; evidence = nil; return }
         let id = live.id
         // Held answer first (`CardFetchHold`); a failed read keeps it.
         timeline = client.cardHold.timeline.value(for: id)
-        guard let fresh = await client.boardCardReport(id)?.timeline else { return }
+        guard let report = await client.boardCardReport(id) else { return }
+        if !Task.isCancelled { evidence = report.evidence }
+        guard let fresh = report.timeline else { return }
         client.cardHold.timeline.store(fresh, for: id)
         if !Task.isCancelled { timeline = fresh }
     }
@@ -2211,6 +2217,9 @@ struct BoardCardSheet: View {
                 Text(live.closeNote)
                     .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
+                if let evidence, evidence.available {
+                    CardEvidenceView(evidence: evidence)
+                }
                 Text("The assistant that did this card said so itself. Dark Army "
                      + "checked nothing — Reopen sends it back and throws the "
                      + "claim away.")

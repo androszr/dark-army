@@ -141,7 +141,12 @@ logger = logging.getLogger("dark-army.board")
 #: needs-decision marker: `decision_question`, `decision_answer`,
 #: `decision_session_id` (`flag_decision` / `answer_decision`). A v37 build
 #: INSERTs without them and never reads them.
-SCHEMA_VERSION = 38
+#: v39 adds one `cards` column, `evidence_path`, through the ADD COLUMN list:
+#: the `evidence.md` an agent attached when it closed the card
+#: (`docs/agent-checks.md`), `''` on every other card. Written by
+#: `declare_done` alone and cleared with `closed_by` when a card leaves Done;
+#: a v38 build INSERTs without it and never reads it.
+SCHEMA_VERSION = 39
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -430,6 +435,9 @@ CREATE TABLE IF NOT EXISTS cards (
     -- signature nobody made.
     closed_by       TEXT NOT NULL DEFAULT '',
     close_note      TEXT NOT NULL DEFAULT '',
+    -- The agent's own proof, at v39: the evidence.md it closed with.
+    -- `declare_done` alone writes it; `update` clears it with `closed_by`.
+    evidence_path   TEXT NOT NULL DEFAULT '',
     -- The outstanding hand-check, at v9. Non-empty means *somebody still has
     -- to check this*, and the text **is** the steps — one column rather than a
     -- boolean plus a note, because two columns for one fact is two things that
@@ -969,6 +977,7 @@ SINGLE_WRITER = {
     "crew_trail": "record_agents",
     "closed_by": "declare_done",
     "close_note": "declare_done",
+    "evidence_path": "declare_done",
     "manual_steps": "flag_manual",
     "manual_check_path": "flag_manual",
     "manual_session_id": "flag_manual",
@@ -1026,7 +1035,7 @@ REVISED_COLUMNS = frozenset({
     "title", "summary", "prompt", "workflow", "column_name", "tool",
     "model", "effort", "project", "root", "blocked_by",
     "attachments", "plan_path", "closed_by", "close_note", "manual_steps",
-    "start_when_planned",
+    "evidence_path", "start_when_planned",
     # The importance number, at v18. In here because it is drawn on the card
     # face: a change to it must move the card's change number, or a phone
     # holding a stale copy would never re-fetch it. The
@@ -1068,9 +1077,23 @@ MANUAL_CHECK_MALFORMED_REFUSAL = "that check is not in the manual-check shape �
 #: A check file named anywhere but `<root>/manual-check/<date>-<slug>/`.
 MANUAL_CHECK_PLACE_REFUSAL = ("a manual check file lives under the project's "
                               "manual-check folder")
+#: A check flagged with a "Why not automated" line that gives no reason from
+#: `manual_check.REASONS`; `check_reason`'s sentence follows it.
+MANUAL_CHECK_REASON_REFUSAL = "that check's reason is not allowed: "
 #: A second Passed / Failed on a check whose file already says so. Equal to
 #: `manual_check.RECORDED` (pinned by a test): the store cannot import it.
 MANUAL_OUTCOME_RECORDED_REFUSAL = "that check already has an outcome"
+#: The four refusals of a close that carries `evidence`
+#: (`docs/agent-checks.md`): each one sentence, and each refuses the close.
+EVIDENCE_PLACE_REFUSAL = ("the evidence file lives at manual-check/<date>-"
+                          "<slug>/evidence.md in this project")
+EVIDENCE_MALFORMED_REFUSAL = ("that evidence is not in the evidence shape "
+                              "(manual_check.py --evidence): ")
+EVIDENCE_FAILED_REFUSAL = ("your own evidence says a check failed, so the "
+                           "card cannot close: fix the work and re-run it")
+EVIDENCE_CARD_REFUSAL = ("the evidence's Card line does not match this card's "
+                         "title: write this card's title there")
+EVIDENCE_FILE_REFUSAL = "the evidence names a file that cannot be used: "
 #: The person's note on a recorded outcome, clamped (`close_note`'s rule).
 MAX_MANUAL_OUTCOME_CHARS = 400
 #: The review's twin: the close a phone echoes back is not the close on the
@@ -1443,6 +1466,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ("decision_question", "TEXT NOT NULL DEFAULT ''"),
         ("decision_answer", "TEXT NOT NULL DEFAULT ''"),
         ("decision_session_id", "TEXT NOT NULL DEFAULT ''"),
+        # The agent's own proof, at v39. Same spelling as `_SCHEMA` above.
+        ("evidence_path", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -2929,6 +2954,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 # only ever remove a claim, never manufacture one.
                 updates["closed_by"] = ""
                 updates["close_note"] = ""
+                # The proof goes with the claim it backed.
+                updates["evidence_path"] = ""
                 # And the acknowledgement goes with the close it acknowledged —
                 # the third field through this documented bypass, same argument
                 # verbatim: Reopen undoes the *whole* close, and a card sent
@@ -2985,7 +3012,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             self._outcome_samples[card_id] = next_sample
         return self.get(card_id), "updated"
 
-    def declare_done(self, card_id: str, session_id: str, note: str) -> tuple:
+    def declare_done(self, card_id: str, session_id: str, note: str,
+                     evidence_path: str = "") -> tuple:
         """A session says the card it is working on is finished. `(card_or_None,
         detail)`.
 
@@ -3047,10 +3075,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "UPDATE cards SET column_name = 'done', done_at = ?,"
-                " closed_by = ?, close_note = ?, updated_at = ?,"
-                " revision = revision + 1"
+                " closed_by = ?, close_note = ?, evidence_path = ?,"
+                " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND session_id = ? AND column_name = ?",
-                (now, caller, text, now, str(card_id), caller, seen_column))
+                (now, caller, text, str(evidence_path or ""), now,
+                 str(card_id), caller, seen_column))
             changed = cur.rowcount
             if changed:
                 after = self.get(card_id)

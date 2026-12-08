@@ -338,3 +338,66 @@ def test_after_steps_for_a_both_install_merges_without_repeating_an_id():
     assert len(ids) == len(set(ids))
     assert "testflight" in ids and "lint" in ids
     assert pack_render.after_steps_for("no-such-profile") == []
+
+
+# --- the self-check fragment: each profile's drivers (docs/agent-checks.md) ---
+
+_IMPLEMENTER = ".claude/agents/xx-implementer.md"
+_VERIFIER = ".claude/agents/xx-verifier.md"
+
+
+def test_the_web_profile_names_playwright_and_allows_it():
+    mapping = pack_render.render("web", "xx", "app")
+    for brief in (_IMPLEMENTER, _VERIFIER):
+        text = mapping[brief].decode()
+        assert "pnpm exec playwright" in text
+        assert "Never install anything and never `pnpm dlx`" in text
+    allow = json.loads(mapping[".claude/settings.json"])["permissions"]["allow"]
+    assert "Bash(pnpm exec playwright test:*)" in allow
+    assert "Bash(pnpm exec playwright screenshot:*)" in allow
+    assert not any("dlx" in row for row in allow)
+
+
+def test_no_rendered_allow_row_admits_playwright_install():
+    for profile in ("web", "both"):
+        mapping = pack_render.render(profile, "xx", "app")
+        allow = json.loads(mapping[".claude/settings.json"])[
+            "permissions"]["allow"]
+        for row in allow:
+            assert row != "Bash(pnpm exec playwright:*)", row
+            if "playwright" in row:
+                assert row.startswith(("Bash(pnpm exec playwright test",
+                                       "Bash(pnpm exec playwright screenshot"))
+
+
+def test_the_ios_profile_names_the_simulator_and_never_erases_it():
+    mapping = pack_render.render("ios", "xx", "app")
+    assert "xcrun simctl io" in mapping[_IMPLEMENTER].decode()
+    settings = mapping[".claude/settings.json"].decode()
+    assert "xcrun simctl io" in settings
+    assert "erase" not in settings and "delete" not in settings
+
+
+def test_both_gets_both_under_profile_headings():
+    text = pack_render.render("both", "xx", "app")[_IMPLEMENTER].decode()
+    assert "### web-next-vercel" in text and "### ios-swift-testflight" in text
+    assert "playwright" in text and "xcrun simctl io" in text
+
+
+def test_a_profile_without_the_fragment_renders_no_leftover_placeholder(
+        tmp_path):
+    mine = tmp_path / "mine"
+    _profile(mine, "python-cli", {"summary": "A Python command-line tool."})
+    mapping = pack_render.render("python-cli", "pc", "tool", user_dir=mine)
+    for value in mapping.values():
+        assert b"{{SELF_CHECK}}" not in value
+    assert "playwright" not in mapping[
+        ".claude/agents/pc-implementer.md"].decode()
+
+
+def test_the_briefs_carry_the_try_first_rule_in_every_profile():
+    for profile in ("web", "ios", "both"):
+        mapping = pack_render.render(profile, "xx", "app")
+        text = mapping[_IMPLEMENTER].decode()
+        assert "Drive it first" in text and "no-driver:" in text
+        assert "feel:" in text and "evidence.md" in text

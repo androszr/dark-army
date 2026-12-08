@@ -369,5 +369,6 @@ def test_the_loopback_shape_is_unchanged(daemon, tmp_path):
     d, store = daemon
     card, _plan = _planned(store, tmp_path)
     report = _collect(d, card["id"], with_plan=False)
-    assert set(report) == {"available", "range", "generated_at", "cards"}
+    assert set(report) == {"available", "range", "generated_at", "cards",
+                           "evidence"}
     assert report["cards"][0]["messages"] == []

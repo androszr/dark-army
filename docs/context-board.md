@@ -330,18 +330,16 @@ branch is contained, never moved by a commit and its worktree clean; a card
 in the main checkout, a batch or a flagged manual check finishes as before.
 **A card with an open manual check goes to Done** (25 Sep 2026): the check
 is a file under `manual-check/`, the flag names it (`manual_check_path`)
-and the close follows; `docs/channel-tools.md` has the order.
-It inherits `close_card_by_session`'s three exclusions: a refining session is
-invisible to `by_session`; the Done-arrival hook is unreachable, so this
-cannot chase `_wrap_up_for_done`; a card already in Done is a no-op. Codex is **not** excluded here — this writes a
-board row and types nothing. The cost: `update` does not clear `session_id`
+and the close follows (`docs/channel-tools.md`); agents try first and attach
+evidence — `docs/agent-checks.md`. It inherits `close_card_by_session`'s three exclusions: a refining session is
+invisible to `by_session`; the Done-arrival hook is unreachable (no
+`_wrap_up_for_done`); a card already in Done is a no-op. Codex is **not** excluded — this writes a board row, types nothing. The cost: `update` does not clear `session_id`
 when a card leaves In progress, so closing a terminal can finish a card
-somebody had dragged back to Backlog. The human drag arrives by **two** verbs,
+dragged back to Backlog. The human drag arrives by **two** verbs,
 `update_card` and `reorder_card`; both hold `_board_write_lock` across their
-read-then-write and then call `_after_board_write(before, after)`. The Done
-leg is close-only: the card moves, the session keeps its context and its
-`## Work done` report on screen. The card always moves; a refused close is
-one log line and no orange note.
+read-then-write and call `_after_board_write(before, after)`. The Done leg is
+close-only: the card moves, the session keeps its context and its `## Work
+done` report on screen. The card always moves; a refused close is one log line.
 
 ## A complete Prep card is the handoff
 
@@ -431,11 +429,12 @@ real columns and to what the prompt builders send.
   | `session_id`, `link_state`, `refine_session_id`, `refine_state` | the daemon, through `update` (`_WRITABLE` only; the refine pair is `REFINE_STATES`-validated) | Dark Army's own bookkeeping; a surface may clear a dead link via `board_reset`, never set one |
   | `plan_path` | `attach_plan` alone | a surface that could set it could stamp a card "planned" and walk it past the plan gate with no plan behind it |
   | `report_path` | `attach_report` alone | a surface that could set it could show a scout as reported against a file nobody wrote |
-  | `plan_approved`, `plan_approved_at` | `approve_plan` alone | a surface that could set them could show a card as approved against a plan nobody read — the digest is the *version* somebody said yes to |
+  | `plan_approved`, `plan_approved_at` | `approve_plan` alone | a surface that could set them could show a card as approved against a plan nobody read |
   | `agent_trail` | `BobDaemon._record_card_stages` alone | a surface that could write it could claim a stage happened that never did |
   | `closed_by`, `close_note` | `declare_done` alone | it could otherwise paint a hand-dragged card with a verifier's signature |
+  | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
-  | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person; both in `REVISED_COLUMNS`, neither in `_WRITABLE` or `_BOARD_FIELDS` |
+  | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
   | `project` (following a folder rename) | `relabel_root` alone | a rename is Dark Army observing, not a person's edit: one statement over every card of the root, never an `update()` per card |
 

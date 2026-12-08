@@ -110,20 +110,13 @@ blindly. Open the shunt exemption window first — `python3
   panel. Surface MANUAL items to the user as a checklist; they are not
   done until the user confirms.
 
-**Before surfacing a MANUAL item, try once more to kill it.** A `MANUAL:`
-criterion is legitimate only where the observation genuinely cannot be made
-in-process — a real window on a real screen, a second real terminal, a timing
-you can only feel. Everything else has a seam this codebase already uses (a
-stubbed `dispatch.spawn`, a fake path, a store on a temp file, `PanelMetrics`
-arithmetic, a snapshot dict). If a MANUAL item can be turned into a test, write
-the test and mark the criterion PASS instead of handing back a chore. More than
-two surviving MANUAL items means going back to the seams, not writing the chores
-out more carefully.
-
-What does survive is written as **numbered steps somebody can follow** — what to
-open, what to press, what they should see, in words a non-developer could act on
-— followed by one line beginning `Why not automated:`. That line is required: a
-check that cannot say why it is manual is one that should have been a test.
+**Before surfacing a MANUAL item, drive it first.** Try it with the driver
+`docs/agent-checks.md` names for its surface — a stubbed seam, the test-harness
+render, a headless browser, the simulator — and attach what you ran as
+`evidence.md` (Phase 7b); a passing run is PASS, not a chore. Only `feel`,
+`device`, `judgement`, `outside` or `no-driver` (what was tried) survives, as
+**numbered steps somebody can follow** and a line beginning `Why not
+automated:`. More than two means going back to the seams.
 
 **The `Success criterion` row is reported, never gated.** When the plan tags a
 criterion `(success criterion)` — the person's own test of the work, carried
@@ -494,41 +487,26 @@ A finding marked `In scope: no` — filed or listed — never blocks the close; 
 `ESCALATE` row awaiting the person's answer does, because the run ended on that
 question.
 
-**A leftover check is a file, and then the card closes.** Every MANUAL item
-that survived "try once more to kill it" is written, before any board call, as
-`manual-check/<YYYY-MM-DD>-<slug>/check.md` at the project root — one folder per
-check, git-ignored, anything gathered beside the file — in exactly this shape:
-
-```
-# <what is being checked, as a title>
-
-- **Card:** <the card's title, as the prompt gave it>
-- **Project:** <the project's name>
-- **Check:** <what is being checked, one line>
-- **Created:** <ISO 8601 with time and offset, e.g. 2026-09-25T14:32:00+02:00>
-- **Status:** open
-- **Outcome:** none
-- **Checked at:** none
-
-## Steps
-
-1. <one action per line: what to open, what to press, what they should see>
-
-## Why not automated
-
-<one line at least>
-```
-
-Run `python3 .claude/skills/buildidea/manual_check.py <the file>` until it prints
-`ok`. The run's checks share one file unless they are genuinely separate. Then,
-in this order: `dark_army_needs_manual_check` with the same numbered steps and
-the `Why not automated:` line as `steps` and the file's absolute path as
-`path`; **then** `dark_army_close_card`. The card goes to Done wearing a
-manual-check badge; the check waits in the Checks section of both apps, open,
-until a person records **Passed** or **Failed**, which Dark Army writes into
-the file's `Status`, `Outcome` and `Checked at` lines — those three are Dark
-Army's to rewrite, never the agent's after the flag. The `**Card:**` line reads
-`Moved to Done: <note> — check: <absolute path of the file>`.
+**What you ran is evidence; a leftover check is a file.** What you drove
+yourself is written, before any board call, as
+`manual-check/<YYYY-MM-DD>-<slug>/evidence.md` at the project root with its
+screenshots and logs beside it (`manual_check.py --evidence-template` prints the
+shape), and `python3 .claude/skills/buildidea/manual_check.py --evidence <file>`
+must print `ok`; pass its absolute path to `dark_army_close_card` as `evidence`.
+`Result: failed` never closes a card, and you never write Passed into a person's
+check. Every MANUAL item no tool could make is written as `check.md` in the same
+folder (`manual_check.py --template` prints the shape), git-ignored, its first
+line under `## Why not automated` beginning `feel:`, `device:`, `judgement:`,
+`outside:` or `no-driver:` (what was tried); `manual_check.py <file>` and
+`--reason <file>` must both print `ok`. The run's checks share one file unless
+they are genuinely separate. Then, in this order:
+`dark_army_needs_manual_check` with the same numbered steps and the `Why not
+automated:` line as `steps` and the file's absolute path as `path`; **then**
+`dark_army_close_card`. The card goes to Done wearing a manual-check badge; the
+check waits in the Checks section of both apps, open, until a person records
+**Passed** or **Failed**, which Dark Army writes into the file's `Status`,
+`Outcome` and `Checked at` lines — Dark Army's to rewrite, never the agent's. The
+`**Card:**` line reads `Moved to Done: <note> — check: <absolute path>`.
 
 A MANUAL item that is only a sentence in the terminal does not qualify: what
 nobody has verified must be somewhere a person will find it, which is the file,

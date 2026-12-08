@@ -6858,6 +6858,9 @@ class ApiServer:
         report = {"available": True, "range": range_key,
                   "generated_at": time.time(),
                   "cards": [card] if card else []}
+        # The agent's own proof rides on both shapes (the Mac's loopback read
+        # and the phone's sealed one): one read, no second request.
+        report["evidence"] = self._card_evidence(card)
         if with_plan:
             report["plan"] = self._card_plan(card)
             report["report"] = self._card_report(card)
@@ -6968,6 +6971,14 @@ class ApiServer:
             return {"available": False, "path": path, "text": "",
                     "reason": "that check could not be read"}
         return {"available": True, "path": path, "text": text, "reason": ""}
+
+    def _card_evidence(self, card) -> dict:
+        """The evidence a card closed with, `_card_manual_check`'s twin on
+        `evidence_path`: `{available, path, text, files, reason}`, the text
+        bounded at `manual_check.MAX_CHECK_BYTES`, only the names and paths
+        of files that exist (never their bytes). **Blocking — executor
+        only**, reached only from `_card_collect`."""
+        return daemon_board.BoardVerbsMixin._card_evidence_sync(card)
 
     async def _card_report_for(self, query: str):
         """`GET`-shaped card read for the sealed doors: `card=<id>` on the
