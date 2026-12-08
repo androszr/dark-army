@@ -172,7 +172,14 @@ def test_an_entry_with_nothing_is_not_offered():
 def test_the_security_step_is_first_and_stricter_unless_marked_private():
     private = deploys.steps_for(remote="origin", branch="main", vis="private",
                                 card_titles=["One"])
-    assert [s["id"] for s in private] == ["security", "commit", "push"]
+    assert [s["id"] for s in private] == ["security", "commit", "push", "ci"]
+    # The watch after the push re-runs only a run no runner picked up,
+    # a bounded number of times, and never touches a workflow.
+    ci = private[3]["how"]
+    assert "only after STEP push is done" in ci
+    assert "was not acquired by Runner" in ci
+    assert f"at most {deploys.CI_RERUNS} times" in ci
+    assert "is not re-run" in ci and "Never edit a workflow" in ci
     assert "PUBLIC" not in private[0]["how"]
     for vis in ("public", "unset"):
         how = deploys.steps_for(remote="origin", branch="main", vis=vis,
@@ -273,7 +280,7 @@ async def test_deploy_opens_a_review_run_in_deploy_mode(daemon, project):
     assert rec["mode"] == deploys.MODE and rec["remote"] == "origin"
     # Every deploy is a numbered release: the version step leads, so the
     # security check reads the notes and the commit carries them.
-    assert [s["id"] for s in rec["steps"]] == ["version", "security", "commit", "push"]
+    assert [s["id"] for s in rec["steps"]] == ["version", "security", "commit", "push", "ci"]
     assert rec["release_version"] == "0.1.0"
     assert rec["steps"][0]["label"] == "Version 0.1.0"
     assert "never create a git tag" in rec["steps"][0]["how"]
@@ -303,14 +310,15 @@ async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, projec
     _write(run_id, "steps.md", "STEP version: done — 0.1.0\n"
                                "STEP security: done — clean\n"
                                "STEP commit: done — one commit\n"
-                               "STEP push: done — pushed\nDONE\n")
+                               "STEP push: done — pushed\n"
+                               "STEP ci: done — CI passed\nDONE\n")
     _observe(daemon)
     assert daemon._review_find(run_id)["state"] == "done"
     daemon._deploy_forget()
     daemon._reconcile_deploy()
     line = next(p for p in daemon.deploy_snapshot()["projects"]
                 if p["run"].get("id") == run_id)["run"]
-    assert [s["status"] for s in line["steps"]] == ["done", "done", "done", "done"]
+    assert [s["status"] for s in line["steps"]] == ["done", "done", "done", "done", "done"]
     assert line["version"] == "0.1.0"
     # The pushed run is recorded as a release, once, with its notes.
     rel = daemon._build_board_state()["deploy"]["releases"]
