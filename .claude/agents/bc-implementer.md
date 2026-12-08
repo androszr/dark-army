@@ -105,7 +105,9 @@ still require the strict tagged, clean version gate.
 command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
-report `STATUS: partial` now. Never write a ledger row by hand.
+report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run`
+runs every gate at low priority through `low-priority.sh`; `SHIP_PRIORITY=normal`
+is the person's switch, never set by an agent.
 
 **Every gate run is evidence with an owner, and the owner is you.** Beside the
 ledger row keep the exact argv, cwd, the interpreter and toolchain identity,

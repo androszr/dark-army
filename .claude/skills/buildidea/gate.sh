@@ -9,7 +9,9 @@
 # attempts working out which red tests were its own. The rules are the
 # briefs'; this file only makes them one command each. It needs `SCRATCH`
 # (the run's scratch directory), `git`, `python3` and, for the baseline
-# replay, `host/.venv/bin/pytest` (or `SHIP_PYTEST`).
+# replay, `host/.venv/bin/pytest` (or `SHIP_PYTEST`). `SHIP_PRIORITY=normal`
+# is a person's switch: every gate and baseline replay otherwise runs at low
+# priority through low-priority.sh.
 #
 #   gate.sh snapshot                       Phase 0 text-only baseline (no binaries)
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
@@ -33,6 +35,9 @@ mkdir -p "$SCRATCH"
 REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 LEDGER="$SCRATCH/ship-attempts.json"
 PYTEST="${SHIP_PYTEST:-$REPO/host/.venv/bin/pytest}"
+# The priority policy lives in low-priority.sh, found beside this script
+# (never through $REPO, which is the cwd's repository, not this checkout).
+LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
 FAST_LINES="${SHIP_FAST_LINES:-150}"
@@ -269,8 +274,9 @@ cmd_run() {
     fi
     echo "argv: $*" > "$log"
     echo "cwd: $(pwd)" >> "$log"
-    "$@" 2>&1 | tee -a "$log"
+    "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
+    echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
     local ids="" id
     case "$gate" in
         pytest*)
@@ -380,7 +386,7 @@ cmd_baseline() {
     # never collected.
     for id in "$@"; do
         echo "=== $id" >> "$log"
-        (cd "$SCRATCH/baseline/host" && "$PYTEST" -v -p no:cacheprovider "$id") >> "$log" 2>&1
+        (cd "$SCRATCH/baseline/host" && "$LOW_PRIORITY" "$PYTEST" -v -p no:cacheprovider "$id") >> "$log" 2>&1
         if grep -qF -- "$id PASSED" "$log"; then
             echo "YOURS $id (green at baseline)"
         elif grep -qF -- "$id FAILED" "$log" || grep -qF -- "$id ERROR" "$log"; then
