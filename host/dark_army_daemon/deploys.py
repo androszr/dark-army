@@ -402,14 +402,19 @@ def rerun_rule(reruns=CI_RERUNS) -> str:
              "picked it up (\"was not acquired by Runner\"), the runner was "
              "lost, or it was cancelled or timed out while queued — ")
     if reruns:
-        first += (f"is re-run with gh run rerun <id> --failed, at most "
-                  f"{reruns} times per run, and followed again. ")
+        first += (f"is tried again, at most {reruns} times per run, and "
+                  "followed again: when the workflow file has "
+                  "workflow_dispatch, start a fresh run of that same "
+                  "workflow on the pushed branch (gh workflow run <its file> "
+                  "--ref <branch>), because a workflow may refuse a re-run "
+                  "(a TestFlight build number refuses run_attempt above 1); "
+                  "otherwise gh run rerun <id> --failed. ")
     else:
         first += "is not re-run (re-runs are off in Settings): report it. "
     return (first + "A run that failed in its own steps (a build, a test, an "
             "upload) is not re-run: name the workflow and the failing step. "
-            "Never edit a workflow, never start a workflow the push did not "
-            "start, never cancel a run.")
+            "Never edit a workflow, never start any other workflow, never "
+            "cancel a run.")
 
 
 def ci_how(reruns=CI_RERUNS) -> str:
