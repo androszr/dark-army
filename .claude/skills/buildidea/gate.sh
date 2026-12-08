@@ -21,7 +21,9 @@
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
-# both mean stop and report `STATUS: partial`, never a fourth try.
+# both mean stop and report `STATUS: partial`, never a fourth try. `pytest-full`
+# and `swift` queue on the machine-wide suite lock (tools/suite_lock.py); exit
+# 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
 
 SCRATCH="${SCRATCH:-}"
@@ -267,6 +269,20 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
+    # Whole-suite gates take their turn on the machine-wide suite lock. The
+    # wrapper is found from this script's own path, not $REPO (a throwaway repo
+    # in the tests has no tools/), and skipped when it is not there or the
+    # argv already goes through it.
+    case "$gate" in
+        pytest-full|swift)
+            local suite_lock w named=""
+            suite_lock="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)/tools/suite_lock.py"
+            for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done
+            if [ -z "$named" ] && [ -f "$suite_lock" ]; then
+                set -- python3 "$suite_lock" --label "$gate" -- "$@"
+            fi
+            ;;
+    esac
     echo "argv: $*" > "$log"
     echo "cwd: $(pwd)" >> "$log"
     "$@" 2>&1 | tee -a "$log"
@@ -295,6 +311,10 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ "$count" -eq 0 ] && { [ "$code" = "127" ] || [ "$code" = "4" ] || [ "$code" = "5" ]; }; then
         echo "OPERATOR: no failing ids parsed (exit $code) — cwd/argv, not a test failure; this run is not an attempt"
         exit "$code"
+    fi
+    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ]; }; then
+        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt"
+        exit 75
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last)"
