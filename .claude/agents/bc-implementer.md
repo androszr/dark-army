@@ -107,7 +107,9 @@ ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
 report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
 the suite lock itself for `pytest-full` and `swift`; give those calls the tool's
-longest timeout, since a wait counts against it.
+longest timeout, since a wait counts against it. It runs every gate at low
+priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
+switch, never set by an agent.
 
 **Every gate run is evidence with an owner, and the owner is you.** Beside the
 ledger row keep the exact argv, cwd, the interpreter and toolchain identity,

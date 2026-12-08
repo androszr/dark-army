@@ -346,6 +346,11 @@ Run gates reached by the final delta:
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
 
+`gate.sh run` runs every gate at low priority through
+`.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
+person's switch, never set by an agent. Priority is no part of a command's
+identity: a comparison of commands strips the helper.
+
 Development packaging uses `--allow-untagged` for the version gate alone;
 panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
