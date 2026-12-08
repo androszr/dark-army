@@ -135,7 +135,12 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    to their end. A run that failed before any of its own steps ran — no
    runner acquired, runner lost, cancelled or timed out while queued — is
    infrastructure, not the code, and is re-run (`gh run rerun --failed`) at
-   most `deploys.CI_RERUNS` (2) times; a run that failed in its own steps is
+   most `deploy_ci_reruns` times — the preference behind Settings → Pipeline
+   → *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
+   `deploys.CI_RERUNS`, 2; clamped by `DeployVerbsMixin.set_deploy_ci_reruns`).
+   Dark Army's own review run's TestFlight step (`review_run.OWN_STEPS`)
+   follows the same rule (`deploys.rerun_rule`): it starts the workflow,
+   follows it to its end and re-runs it the same way; a run that failed in its own steps is
    named, never re-run. No workflow is edited, started or cancelled. No
    workflows, no working `gh` or no push is `STEP ci: skipped`. (Added 8 Dec
    2026 after a TestFlight build sat unrun because GitHub gave it no
