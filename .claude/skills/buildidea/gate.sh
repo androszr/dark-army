@@ -694,5 +694,5 @@ case "${1:-}" in
     lane) cmd_lane ;;
     digest) delta_digest ;;
     phone) cmd_phone ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
