@@ -777,3 +777,103 @@ def test_snapshot_refuses_the_prune_when_git_would_forget_a_present_folder(run):
     assert "not pruning" in done.stderr and str(hollow.resolve()) in done.stderr
     assert hollow.is_dir()
     assert str(dead.resolve()) in _porcelain(repo)
+
+
+# --- agent suites run at low priority -------------------------------------
+
+LOW_PRIORITY_SCRIPT = REPO / ".claude/skills/buildidea/low-priority.sh"
+
+
+def _logged_niceness(scratch: Path, gate: str = "lint", attempt: int = 0) -> int:
+    log = (scratch / f"gate-{gate}-d1-a{attempt}.log").read_text(encoding="utf-8").splitlines()
+    return int(log[2].strip())
+
+
+def test_a_gate_runs_at_low_priority(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "ps -o nice= -p $$")
+    assert done.returncode == 0, done.stdout + done.stderr
+    nice = _logged_niceness(scratch)
+    assert nice > os.nice(0) or nice == 19
+    assert (scratch / "gate-lint-d1-a0.log").read_text(encoding="utf-8").splitlines()[-1] == "priority: low"
+
+
+def test_the_normal_switch_runs_at_the_callers_priority(run, monkeypatch):
+    repo, scratch = run
+    monkeypatch.setenv("SHIP_PRIORITY", "normal")
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "ps -o nice= -p $$")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _logged_niceness(scratch) == os.nice(0)
+    assert (scratch / "gate-lint-d1-a0.log").read_text(encoding="utf-8").splitlines()[-1] == "priority: normal"
+
+
+def test_an_unknown_priority_value_is_refused(run, monkeypatch):
+    repo, scratch = run
+    monkeypatch.setenv("SHIP_PRIORITY", "fast")
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "sh", "-c", "echo MARKER-RAN")
+    assert done.returncode == 2
+    assert "MARKER-RAN" not in done.stdout
+    assert all(row["exit"] != 0 for row in _ledger(scratch) if row["gate"] == "lint")
+
+
+def test_the_baseline_replay_runs_at_low_priority(run, tmp_path):
+    repo, scratch = run
+    out = tmp_path / "nice.txt"
+    stub = tmp_path / "stub-pytest"
+    stub.write_text(f'#!/bin/sh\nps -o nice= -p $$ > "{out}"\necho "$4 PASSED"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    env = dict(os.environ, SCRATCH=str(scratch), SHIP_PYTEST=str(stub))
+    done = subprocess.run(["bash", str(GATE), "classify", "tests/test_thing.py::test_a"], cwd=repo,
+                          env=env, capture_output=True, text=True)
+    assert "YOURS tests/test_thing.py::test_a" in done.stdout, done.stdout + done.stderr
+    nice = int(out.read_text(encoding="utf-8").strip())
+    assert nice > os.nice(0) or nice == 19
+
+
+def test_a_missing_command_is_still_an_operator_error(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", "/nonexistent/pytest")
+    assert done.returncode == 127
+    assert "OPERATOR" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or not _ledger(scratch)
+
+
+def test_the_priority_policy_is_spelled_in_one_file():
+    spelled = set()
+    for root in (REPO / ".claude/skills/buildidea", REPO / ".claude/agents"):
+        for path in root.rglob("*"):
+            if not path.is_file() or path.suffix in {".png", ".pyc"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if "nice -n" in text or "taskpolicy" in text:
+                spelled.add(path)
+    assert spelled == {LOW_PRIORITY_SCRIPT}
+
+
+def test_the_verifier_runs_its_suites_through_the_helper():
+    text = _flat(VERIFIER)
+    assert "low-priority.sh .venv/bin/pytest -q -n 8 -p no:cacheprovider" in text
+    assert "low-priority.sh swift build --build-tests" in text
+    assert "low-priority.sh swift test --skip-build" in text
+
+
+def test_ci_runs_at_normal_priority():
+    for path in (REPO / ".github/workflows").iterdir():
+        text = path.read_text(encoding="utf-8")
+        for word in ("nice", "taskpolicy", "low-priority"):
+            assert word not in text, f"{path.name} names {word}"
+
+
+def test_the_allow_list_names_the_helper_no_wider():
+    allow = json.loads((REPO / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+    helper = "../.claude/skills/buildidea/low-priority.sh"
+    for entry in (f"Bash(cd host && {helper} .venv/bin/pytest:*)",
+                  f"Bash(cd panel && {helper} swift build:*)",
+                  f"Bash(cd panel && {helper} swift test:*)"):
+        assert entry in allow, entry
+    for entry in allow:
+        assert not entry.startswith(("Bash(nice", "Bash(taskpolicy")), entry
+        assert not entry.endswith("low-priority.sh:*)"), entry
