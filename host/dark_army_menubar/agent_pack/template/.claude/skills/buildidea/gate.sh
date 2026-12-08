@@ -479,11 +479,16 @@ sys.exit(1)
 ' "$1" "$2" "$3" "$cands"
 }
 
-# cmd_classify <id…>: YOURS when the delta touches the test's file or a tree
-# it greps *and no sibling in that tree outside the delta is dirty*; else
-# PRE-EXISTING when red at baseline; else IN-FLIGHT when a candidate is
-# dirty now, was clean at baseline and is not in the delta — another run's
-# half-built work, reported, never fixed, never counted; else YOURS.
+# cmd_classify <id…>: ownership is split. The test's own file is an *exact*
+# owner: YOURS at once, no replay. A tree from SHIP_SOURCE_TREES (a trailing
+# slash) is a *broad* owner and only suggests ownership — a docs-only delta
+# once made an inventory test that was red before the card began YOURS — so a
+# broad-owned id is replayed at baseline in the one cmd_baseline call: red
+# there is PRE-EXISTING, green there is YOURS, and a baseline that cannot run
+# is YOURS too, the reason after the closing parenthesis. A candidate dirty
+# now, clean at baseline and absent from the delta is IN-FLIGHT — another
+# run's half-built work, reported, never fixed, never counted. An id with no
+# owner is replayed and then checked the same way.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
     [ -f "$DELTA_PATHS" ] || cmd_delta >/dev/null
@@ -491,35 +496,59 @@ cmd_classify() {
     status_now="$(git -C "$REPO" status --porcelain --untracked-files=all 2>/dev/null | cut -c4-)"
     status_then="$(cut -c4- "$SCRATCH/pre-ship-status.txt" 2>/dev/null || true)"
     delta_blob="$(cat "$DELTA_PATHS")"
-    local -a pending=()
-    local id cand owned flight
+    local -a pending=() replay=() replay_owned=()
+    local id cand owned broad flight
     for id in "$@"; do
         owned=""
+        broad=""
         while IFS= read -r cand; do
             [ -n "$cand" ] || continue
-            if in_list "$cand" "$delta_blob"; then owned="$cand"; break; fi
+            if [[ "$cand" == */ ]]; then
+                if [ -z "$broad" ] && in_list "$cand" "$delta_blob"; then broad="$cand"; fi
+            elif in_list "$cand" "$delta_blob"; then
+                owned="$cand"
+                break
+            fi
         done < <(candidate_paths "$id")
         if [ -n "$owned" ]; then
-            # A tree prefix owns every file under it in the delta; a sibling
-            # there that another run dirtied since the baseline still wins.
-            if [[ "$owned" == */ ]]; then
-                flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
-                if [ -n "$flight" ]; then
-                    echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
-                    grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || echo "$id" >> "$IN_FLIGHT"
-                    continue
-                fi
-            fi
             echo "YOURS $id (the delta touches $owned)"
+        elif [ -n "$broad" ]; then
+            # A sibling in the tree that another run dirtied since the
+            # baseline still wins over the replay.
+            flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
+            if [ -n "$flight" ]; then
+                echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
+                grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || echo "$id" >> "$IN_FLIGHT"
+                continue
+            fi
+            replay+=("$id")
+            replay_owned+=("$broad")
         else
             pending+=("$id")
         fi
     done
+    [ $((${#pending[@]} + ${#replay[@]})) -gt 0 ] || return 0
+    local -a all=()
+    [ ${#pending[@]} -eq 0 ] || all+=("${pending[@]}")
+    [ ${#replay[@]} -eq 0 ] || all+=("${replay[@]}")
+    local verdicts line tail i
+    verdicts="$(cmd_baseline "${all[@]}")"
+    if [ ${#replay[@]} -gt 0 ]; then
+        for i in "${!replay[@]}"; do
+            id="${replay[$i]}"
+            line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
+            case "$line" in
+                "PRE-EXISTING "*) echo "$line" ;;
+                "YOURS "*) echo "YOURS $id (the delta touches ${replay_owned[$i]}) — green at baseline" ;;
+                *)
+                    tail="${line#* $id (}"; tail="${tail%)}"
+                    echo "YOURS $id (the delta touches ${replay_owned[$i]}) — $tail"
+                    ;;
+            esac
+        done
+    fi
     [ ${#pending[@]} -gt 0 ] || return 0
-    local verdicts
-    verdicts="$(cmd_baseline "${pending[@]}")"
     for id in "${pending[@]}"; do
-        local line
         line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
         case "$line" in
             "PRE-EXISTING "*) echo "$line"; continue ;;

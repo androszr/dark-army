@@ -295,6 +295,7 @@ def test_classify_names_the_three_classes_and_replays_by_id(run):
         "tests/test_thing.py::test_a", "tests/test_thing.py::test_c"}
     log = (scratch / "baseline-0.log").read_text(encoding="utf-8")
     assert log.count("=== tests/test_thing.py::") == 3, "one pytest run per id, never the whole suite"
+    assert "=== tests/test_other.py" not in log, "an exact owner is never replayed"
     assert (scratch / "baseline" / ".git").exists(), "the worktree lives under the scratch directory"
     assert _git(repo, "status", "--porcelain").rstrip() == " M host/tests/test_thing.py", "the tree itself is untouched"
 
@@ -388,7 +389,7 @@ def test_classify_phone_grep_is_yours_when_the_delta_touches_ios(run):
     done = _gate(repo, scratch, "classify",
                  "tests/test_phone_terminal.py::test_x")
     assert done.returncode == 0, done.stderr + done.stdout
-    assert "YOURS tests/test_phone_terminal.py::test_x (the delta touches ios/BobPhone/)" in done.stdout
+    assert "YOURS tests/test_phone_terminal.py::test_x (the delta touches ios/BobPhone/) — green at baseline" in done.stdout
 
 
 def test_classify_phone_grep_is_in_flight_when_a_sibling_is_dirty(run):
@@ -469,7 +470,67 @@ def test_classify_inventory_grep_is_yours_when_only_the_delta_docs_moved(run):
     done = _gate(repo, scratch, "classify",
                  "tests/test_ship_context.py::test_inventory_check_passes_on_this_tree")
     assert done.returncode == 0, done.stderr + done.stdout
-    assert "YOURS tests/test_ship_context.py::test_inventory_check_passes_on_this_tree (the delta touches docs/)" in done.stdout
+    assert "YOURS tests/test_ship_context.py::test_inventory_check_passes_on_this_tree (the delta touches docs/) — green at baseline" in done.stdout
+
+
+def _broad_red_at_baseline(repo: Path, scratch: Path, test_rel: str, owner_rel: str,
+                           id_: str, delta: str) -> subprocess.CompletedProcess[str]:
+    """Commit a test that is red and a file under the broad owner, refresh the
+    baseline head, edit the owner, and classify the id."""
+    test = repo / test_rel
+    test.write_text("def test_x():\n    assert False\n", encoding="utf-8")
+    owner = repo / owner_rel
+    owner.parent.mkdir(parents=True, exist_ok=True)
+    owner.write_text("old\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "red at baseline")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    (scratch / "ship-delta-paths.txt").write_text(delta, encoding="utf-8")
+    owner.write_text("new\n", encoding="utf-8")
+    return _gate(repo, scratch, "classify", id_)
+
+
+def test_classify_inventory_grep_red_at_baseline_is_pre_existing_though_the_delta_touches_docs(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_ship_context.py",
+                                  "docs/context-host.md", id_, "docs/context-host.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+    assert (scratch / "pre-existing.txt").read_text(encoding="utf-8").split() == [id_]
+    assert f"=== {id_}" in (scratch / "baseline-0.log").read_text(encoding="utf-8")
+
+
+def test_classify_load_set_red_at_baseline_is_pre_existing(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_ship_context.py",
+                                  "CLAUDE.md", id_, "CLAUDE.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+    assert (scratch / "pre-existing.txt").read_text(encoding="utf-8").split() == [id_]
+
+
+def test_classify_phone_grep_red_at_baseline_is_pre_existing(run):
+    repo, scratch = run
+    id_ = "tests/test_phone_terminal.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_phone_terminal.py",
+                                  "ios/BobPhone/AgentDetailView.swift", id_,
+                                  "ios/BobPhone/AgentDetailView.swift\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+
+
+def test_classify_an_owned_test_file_is_yours_without_replay_even_beside_docs(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(
+        repo, scratch, "host/tests/test_ship_context.py", "docs/context-host.md", id_,
+        "host/tests/test_ship_context.py\ndocs/context-host.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert f"YOURS {id_} (the delta touches host/tests/test_ship_context.py)" in done.stdout
+    assert "green at baseline" not in done.stdout
+    assert not list(scratch.glob("baseline-*.log")), "an exact owner is never replayed"
 
 
 def test_classify_shim_policy_is_in_flight_when_another_run_dirtied_a_codex_shim(run):
