@@ -689,6 +689,9 @@ def test_the_re_run_count_is_a_clamped_setting_shared_with_own_testflight():
     three = deploys.steps_for(remote="origin", branch="main", vis="private",
                               ci_reruns=3)[3]["how"]
     assert "at most 3 times per run" in three
+    # A fresh run when the workflow allows it: a re-run may be refused.
+    assert "gh workflow run <its file> --ref <branch>" in three
+    assert "run_attempt above 1" in three
     off = deploys.steps_for(remote="origin", branch="main", vis="private",
                             ci_reruns=0)[3]["how"]
     assert "gh run rerun" not in off and "re-runs are off" in off

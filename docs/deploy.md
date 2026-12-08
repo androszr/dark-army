@@ -134,7 +134,11 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    runs the pushed commit started (`gh run list --commit`, `gh run watch`)
    to their end. A run that failed before any of its own steps ran — no
    runner acquired, runner lost, cancelled or timed out while queued — is
-   infrastructure, not the code, and is re-run (`gh run rerun --failed`) at
+   infrastructure, not the code, and is tried again — a fresh run of the same
+   workflow (`gh workflow run <file> --ref <branch>`) when it has
+   `workflow_dispatch`, since a workflow may refuse a re-run (stockHODL's
+   TestFlight build number refuses `run_attempt` above 1), else
+   `gh run rerun --failed` — at
    most `deploy_ci_reruns` times — the preference behind Settings → Pipeline
    → *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
    `deploys.CI_RERUNS`, 2; clamped by `DeployVerbsMixin.set_deploy_ci_reruns`).
