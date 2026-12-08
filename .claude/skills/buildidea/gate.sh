@@ -20,6 +20,7 @@
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
 #   gate.sh lane                           fast or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
+#   gate.sh phone                          run or skip the phone's simulator tests, from the delta
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
@@ -62,6 +63,12 @@ SNAPSHOT_EXCLUDES=(
 INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
 SECURITY_PATHS='ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth|HomeTransport|HostAddress|Outbox|LeaseReminder|BobPhoneApp)\.swift|ios/BobPhoneWidget/|dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py|panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift'
 SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token'
+# The phone's simulator tests run on this Mac only for a phone change. CI's
+# `changes` job in tests.yml matches this and, as well, the two workflow files
+# (`^ios/|^\.github/workflows/(tests|phone-tests)\.yml$`), a superset: the
+# workflow files are proved by running them in CI, which a local simulator run
+# cannot do, so they are CI's alone. Everything the phone shares lives in ios/.
+PHONE_PATHS='^ios/'
 
 delta_digest() {
     (cd "$REPO" && { git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {} 2>/dev/null; } \
@@ -648,6 +655,36 @@ cmd_lane() {
     echo "security: ${security:-no}${content:+ content: $content}"
 }
 
+# cmd_phone: PHONE: run (exit 0) when the delta has an ios/ path, else
+# PHONE: skip (exit 1) — use it as `gate.sh phone && gate.sh run phone …`, never
+# inside `gate.sh run`, so a skip is not ledgered as a failure. The delta is
+# $SCRATCH/ship-delta-paths.txt when present; before the orchestrator writes
+# it, the status lines that differ from the Phase 0 snapshot; with no snapshot
+# at all, the whole tree status (fail toward running, as CI does). Known
+# limit: an ios/ file already dirty before the run whose status line is
+# unchanged reads as the person's and answers skip in the fallback; CI's phone
+# job and the always-on swiftc parse floor still cover it.
+cmd_phone() {
+    local paths="$SCRATCH/ship-delta-paths.txt" snap="$SCRATCH/pre-ship-status.txt" lines matched
+    if [ -f "$paths" ]; then
+        lines="$(cat "$paths")"
+    else
+        lines="$(git -C "$REPO" status --porcelain --untracked-files=all)"
+        if [ -f "$snap" ]; then
+            lines="$(printf '%s\n' "$lines" | grep -vxFf "$snap" || true)"
+        fi
+        lines="$(printf '%s\n' "$lines" | sed -e 's/^...//' -e 's/^.* -> //')"
+    fi
+    matched="$(printf '%s\n' "$lines" | grep -E "$PHONE_PATHS" | tr '\n' ' ' | sed 's/ $//' || true)"
+    if [ -n "$matched" ]; then
+        echo "PHONE: run"
+        echo "phone: $matched"
+        return 0
+    fi
+    echo "PHONE: skip — no ios/ path in this delta; CI's phone job runs it when one is pushed"
+    return 1
+}
+
 case "${1:-}" in
     snapshot) cmd_snapshot ;;
     dispatch) shift; cmd_dispatch "$@" ;;
@@ -656,5 +693,6 @@ case "${1:-}" in
     classify) shift; cmd_classify "$@" ;;
     lane) cmd_lane ;;
     digest) delta_digest ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    phone) cmd_phone ;;
+    *) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

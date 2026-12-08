@@ -171,7 +171,9 @@ between them — only relocate it.
   pointer, because that file is copied into eight role loads. Do not list
   `tests/test_ship_context.py` as an acceptance-criterion command unless
   the card's purpose is ship-efficiency — inventory is a standing
-  convention, classified when red.
+  convention, classified when red. An `xcodebuild` acceptance criterion only
+  in a plan whose `## Files to change` / `## New files` name a path under
+  `ios/`; the rest leave the simulator to CI's phone job.
 - **Panel decoding is ragged.** Swift's synthesized `Decodable` throws on a
   missing key even when the property has a default, and this payload legitimately
   varies by row type. New fields in `/api/state` decode through the tolerant
