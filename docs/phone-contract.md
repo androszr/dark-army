@@ -1646,8 +1646,11 @@ last successful poll travelled by relay (`PhoneClient.knowsItIsAway`,
 `via == .relay`, the same field `BrandBar` draws as AWAY, never a second
 derivation): `post`, `quietPost` and `prepareCard` run the sealed leg
 *before* the home walk, `upload` refuses in `photosNeedHome`'s words at
-once, and the away `poll` asks the relay first and then probes home,
-which is what turns AWAY off again by itself. **PREPARE's reply can go
+once, and the away `poll` probes the address on file first for
+`awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
+every address behind it once a minute — which is what turns AWAY off
+again by itself, within one poll of coming home rather than after a
+whole relay round (8 Dec 2026). **PREPARE's reply can go
 missing and is asked for again** (21 Sep 2026): the press carries a
 `command_token` of its own (`PhoneClient.prepareMark`, minted for this
 verb and never through `receipts.open` — a draft is not a pending press,

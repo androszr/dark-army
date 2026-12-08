@@ -84,6 +84,10 @@ extension DaemonClient {
         /// further card starts while one runs. 0 is off; an older menu bar
         /// omits the key and the row draws the default, 50.
         var boardLoadCeiling = 50
+        /// How many times a deploy re-runs a GitHub run no runner picked up
+        /// (`deploys.rerun_rule`), 0 to 3; 0 is off. An older menu bar
+        /// omits the key and the row draws the default, 2.
+        var deployCiReruns = 2
         /// The battery level the paired phone is buzzed at, once per
         /// discharge. 0 is off; an older menu bar omits the key and the row
         /// draws Off.
@@ -206,6 +210,7 @@ extension DaemonClient {
             if let v = raw["board_epics"] as? Bool { boardEpics = v }
             if let v = raw["board_parallel"] as? Int { boardParallel = v }
             if let v = raw["board_load_ceiling"] as? Int { boardLoadCeiling = v }
+            if let v = raw["deploy_ci_reruns"] as? Int { deployCiReruns = v }
             if let v = raw["battery_buzz_percent"] as? Int { batteryBuzzPercent = v }
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }

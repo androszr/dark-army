@@ -158,7 +158,8 @@ class ReviewVerbsMixin:
         own = bool(own_root) and dispatch.normalise_root(own_root) == canonical
         steps = review_run.steps_for(
             own=own, after_steps=self._pack_after_steps(canonical),
-            has_upstream=bool(upstream))
+            has_upstream=bool(upstream),
+            ci_reruns=getattr(self, "deploy_ci_reruns", 2))
         # Whether this project's own after-steps let a push happen at all,
         # upstream or not — the Deploy press reaches no further than that.
         push_allowed = any(s["id"] == "push" for s in review_run.steps_for(
