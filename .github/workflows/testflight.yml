@@ -49,11 +49,15 @@ jobs:
     # skips the job instead of failing on a secret it was never given.
     if: github.repository == 'androszr/dark-army'
     environment: testflight
-    # `xcode-27` is GitHub's Xcode 27 image. From April 2027 App Store
-    # Connect refuses uploads not built with the iOS 27 SDK, and the
-    # previous image stops at Xcode 26.6; the step below fails the job on
-    # anything older.
-    runs-on: xcode-27
+    # `macos-26` for now, not `xcode-27`: since early December 2026 GitHub's
+    # xcode-27 machines are so scarce that this job waited 15 minutes and was
+    # dropped ("not acquired by Runner", run 47928610466), so the widget's
+    # dashboard never reached the phone. macos-26's newest is Xcode 26.6
+    # (iOS 26.5 SDK), which App Store Connect still takes with a warning
+    # (ITMS-90725) until April 2027; the step below refuses it from then on.
+    # Move back to `xcode-27` before April 2027. The phone tests stay on
+    # xcode-27, so the code is still checked against the iOS 27 SDK.
+    runs-on: macos-26
     timeout-minutes: 45
 
     steps:
@@ -78,9 +82,14 @@ jobs:
             exit 1
           fi
           major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          # Before April 2027 an older Xcode is a warning, not a stop, so the
+          # job can run on macos-26 while xcode-27 machines are scarce.
           if [ "${major:-0}" -lt 27 ]; then
-            echo "::error::Xcode 27 or newer is required (App Store Connect takes only iOS 27 SDK builds from April 2027); this image's newest is $(xcodebuild -version | head -1)"
-            exit 1
+            if [ "$(date -u +%Y%m)" -ge 202704 ]; then
+              echo "::error::Xcode 27 or newer is required (App Store Connect takes only iOS 27 SDK builds from April 2027); this image's newest is $(xcodebuild -version | head -1)"
+              exit 1
+            fi
+            echo "::warning::Built with $(xcodebuild -version | head -1); App Store Connect requires the iOS 27 SDK from April 2027 — move this job back to xcode-27"
           fi
 
       - name: Take the App Store Connect key

@@ -95,12 +95,26 @@ def test_the_phone_job_runs_on_the_sdk_the_archive_ships_from():
     assert "runs-on: xcode-27" in _body()
 
 
-def test_both_phone_workflows_demand_xcode_27():
+def test_the_upload_runs_on_macos_26_until_april_2027():
+    # GitHub's xcode-27 machines could not be acquired in December 2026, so
+    # the upload builds on macos-26 (Xcode 26.6), which App Store Connect
+    # takes with a warning until April 2027; the guard refuses it from then.
     testflight = TESTFLIGHT.read_text()
-    for name, text in (("phone-tests.yml phone", _body()),
+    assert "runs-on: macos-26" in testflight
+    assert "runs-on: xcode-27" not in testflight
+    step = testflight[testflight.index("Use the newest Xcode on the image"):]
+    step = step[:step.index("\n      - name:", 10)]
+    assert '"$(date -u +%Y%m)" -ge 202704' in step
+    assert "::warning::" in step
+
+
+def test_both_phone_workflows_guard_the_xcode_version():
+    testflight = TESTFLIGHT.read_text()
+    phone = _body()
+    assert "runs-on: xcode-27" in phone
+    assert "macos-26" not in phone
+    for name, text in (("phone-tests.yml phone", phone),
                        ("testflight.yml", testflight)):
-        assert "runs-on: xcode-27" in text, name
-        assert "macos-26" not in text, name
         assert "iOS 26 SDK" not in text, name
         assert "-lt 27" in text, name
         step = text[text.index("Use the newest Xcode on the image"):]
