@@ -69,6 +69,8 @@ twelve processes by CPU and by memory, and a `family` line each for Spotlight,
 Storage scan, VS Code, Chrome, Assistants, Dark Army and Other agent (anything
 else is `other`). `compare` prints the signed change of each. It reads
 `sysctl`, `vm_stat` and `ps` only, sends no signal and walks no folder.
+The readers drop `LC_ALL` and set `LC_NUMERIC=C`, so a comma-decimal Mac reads
+like CI (`8.91`, never `8,91`); `test_machine_load_probe.py` pins it.
 
 ## One suite at a time
 

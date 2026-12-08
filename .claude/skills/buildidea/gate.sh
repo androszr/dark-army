@@ -418,6 +418,8 @@ cmd_baseline() {
 # ios/BobPhone/, docs/, and the agent trees .claude/agents/,
 # .codex/agents/, .grok/agents/. A test that reads a repo tree outside
 # host/ lists that tree here. A trailing slash matches every path under it.
+# A trailing-slash or load-set (CLAUDE.md, AGENTS.md) candidate owns only
+# after a baseline replay; the test file, module and named files own at once.
 candidate_paths() {
     local file="${1%%::*}" name
     name="$(basename "$file" .py)"
@@ -524,16 +526,20 @@ sys.exit(1)
 ' "$now" "$then" "$delta" "$cands"
 }
 
-# cmd_classify <id…>: YOURS when the delta touches the test, its module, or
-# a tree the test greps *and no sibling outside the delta is dirty*; else
-# PRE-EXISTING when red at baseline; else IN-FLIGHT when a candidate
-# (including ios/BobPhone/, docs/, and the agent trees .claude/agents/,
-# .codex/agents/, .grok/agents/) is dirty now, was not at baseline, and
-# is not in the delta. A prefix match on one of these trees is not YOURS when another file
-# in that tree outside the delta is the dirty source — that sibling is
-# IN-FLIGHT. CLAUDE.md / AGENTS.md on an inventory id are the same
-# load-set: a dirty docs/ sibling still wins. An unbuildable baseline
-# does not default remaining ids to YOURS when those dirty sources exist.
+# cmd_classify <id…>: ownership is split in two. An *exact* owner — the
+# test's own file, the module it is named after, or one named file such as
+# agent_models.py — is YOURS at once, no replay: the delta edited the very
+# thing the test is about. A *broad* owner — a trailing-slash tree the test
+# greps (ios/BobPhone/, docs/, the agent trees .claude/agents/,
+# .codex/agents/, .grok/agents/) or the inventory load set CLAUDE.md /
+# AGENTS.md — only suggests ownership: on 6 Dec 2026 a docs/ delta made an
+# inventory failure that was red before the card began YOURS. So a broad-
+# owned id is replayed at baseline in the one cmd_baseline call: red there
+# is PRE-EXISTING, green there is YOURS, and an unbuildable or uncollected
+# baseline is YOURS too (the rule fails toward fixing). The note goes after
+# the closing parenthesis. Before any of that, a candidate dirty now, clean
+# at baseline and absent from the delta is IN-FLIGHT (another run's work),
+# and an id with no owner at all is replayed and then checked the same way.
 # A file dirty at baseline and changed again stays YOURS.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
@@ -543,21 +549,24 @@ cmd_classify() {
     status_then="$(awk '{print $2}' "$SCRATCH/pre-ship-status.txt" 2>/dev/null || true)"
     delta_blob=""
     [ -f "$paths_file" ] && delta_blob="$(cat "$paths_file")"
-    local -a pending=()
-    local id cand owned flight
+    local -a pending=() replay=() replay_owned=()
+    local id cand owned broad flight
     for id in "$@"; do
         owned=""
+        broad=""
         while IFS= read -r cand; do
             [ -n "$cand" ] || continue
-            if in_list "$cand" "$delta_blob"; then owned="$cand"; break; fi
+            if [[ "$cand" == */ || "$cand" == "CLAUDE.md" || "$cand" == "AGENTS.md" ]]; then
+                if [ -z "$broad" ] && in_list "$cand" "$delta_blob"; then broad="$cand"; fi
+            elif in_list "$cand" "$delta_blob"; then
+                owned="$cand"
+                break
+            fi
         done < <(candidate_paths "$id")
         if [ -n "$owned" ]; then
-            # A directory prefix matches every file in that tree. The test
-            # file is the first candidate, so owning it can mask a later
-            # dirty tree candidate. CLAUDE.md / AGENTS.md are in the
-            # inventory load set with docs/. Check for foreign candidates
-            # before calling any of those owned paths YOURS.
-            if [[ "$owned" == */ || "$owned" == "CLAUDE.md" || "$owned" == "AGENTS.md" || "$owned" == "host/${id%%::*}" ]]; then
+            # The test file is the first candidate, so owning it can mask a
+            # later dirty tree candidate: check for foreign candidates first.
+            if [[ "$owned" == "host/${id%%::*}" ]]; then
                 flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
                 if [ -n "$flight" ]; then
                     echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
@@ -566,15 +575,38 @@ cmd_classify() {
                 fi
             fi
             echo "YOURS $id (the delta touches $owned)"
+        elif [ -n "$broad" ]; then
+            flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
+            if [ -n "$flight" ]; then
+                echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
+                grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
+                continue
+            fi
+            replay+=("$id")
+            replay_owned+=("$broad")
         else
             pending+=("$id")
         fi
     done
+    [ $((${#pending[@]} + ${#replay[@]})) -gt 0 ] || return 0
+    local -a all=()
+    [ ${#pending[@]} -eq 0 ] || all+=("${pending[@]}")
+    [ ${#replay[@]} -eq 0 ] || all+=("${replay[@]}")
+    local verdicts line i
+    verdicts="$(cmd_baseline "${all[@]}")"
+    if [ ${#replay[@]} -gt 0 ]; then
+        for i in "${!replay[@]}"; do
+            id="${replay[$i]}"
+            line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
+            case "$line" in
+                "PRE-EXISTING "*) echo "$line" ;;
+                "YOURS "*) echo "YOURS $id (the delta touches ${replay_owned[$i]}) — green at baseline" ;;
+                *) echo "YOURS $id (the delta touches ${replay_owned[$i]}) — not replayed at baseline: treat as yours" ;;
+            esac
+        done
+    fi
     [ ${#pending[@]} -gt 0 ] || return 0
-    local verdicts
-    verdicts="$(cmd_baseline "${pending[@]}")"
     for id in "${pending[@]}"; do
-        local line flight
         line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
         case "$line" in
             "PRE-EXISTING "*) echo "$line"; continue ;;

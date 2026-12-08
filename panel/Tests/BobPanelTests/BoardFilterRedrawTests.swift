@@ -84,19 +84,17 @@ final class BoardFilterRedrawTests: XCTestCase {
             let digits = text[match].filter(\.isNumber)
             return "\(title), \(digits) cards, folded"
         }
-        /// Up to ten seconds for the window to say `expected`: a loaded
+        /// At least nine looks (three at each scale) for the window to say `expected`: a loaded
         /// machine (a parallel run) draws late, and a stale heading never
         /// gets there at all. Each look is an OCR pass that draws the view, so the
         /// poll leaves the run loop 0.3 s between looks to finish the redraw
         /// (a 0.05 s gap never let the third heading land).
         func heading(_ title: String, becomes expected: String) -> String? {
             var last: String?
-            var look = 0
-            PumpWait.until(timeout: 10, step: 0.3) {
+            PumpWait.looks(minimum: 9) { n in
                 // OCR drops the small count badge at one scale and finds it
                 // at another, on a cold run: vary the scale per look.
-                last = heading(title, scale: [3, 4, 2][look % 3])
-                look += 1
+                last = heading(title, scale: [3, 4, 2][n % 3])
                 return last == expected
             }
             return last
@@ -161,7 +159,7 @@ final class BoardFilterRedrawTests: XCTestCase {
         }
         func screen(showing words: String) -> String {
             var text = ""
-            PumpWait.until(timeout: 10, step: 0.3) {
+            PumpWait.looks(minimum: 3) { _ in
                 text = screen()
                 return text.contains(words)
             }
