@@ -19,6 +19,8 @@ final class AgentTabChatRedrawTests: XCTestCase {
     private let other = "s-other"
     private var window: NSWindow?
     private var frames = 0
+    /// The host's `RowActions`, so `feed` can run the prunes `PanelView` runs.
+    private var actions = RowActions()
 
     override func tearDown() async throws {
         window?.contentView = nil
@@ -89,6 +91,16 @@ final class AgentTabChatRedrawTests: XCTestCase {
         snap.agents.running = [otherRow(tick: tick)]
         snap.permissions = [ask]
         client.apply(snap, normalized: "frame-\(frames)", via: "test")
+        // `PanelView`'s `.onChange(of: snapshot.generatedAt)` prunes on every
+        // frame; each assigns its published set only on a real drop, so a
+        // frame that prunes nothing must publish nothing.
+        let rows = snap.agents.waiting + snap.agents.running
+        let needing = Set(snap.agents.waiting.map(\.id))
+        let prompted = Set(snap.permissions.map(\.sessionId))
+        let live = Set(rows.map(\.id))
+        actions.pruneSending(needing, prompted: prompted)
+        actions.pruneStopping(live)
+        actions.pruneWrapping(live)
     }
 
     private func turns() -> [CommChat.Turn] {
@@ -106,7 +118,8 @@ final class AgentTabChatRedrawTests: XCTestCase {
         memory.setTab(.terminal, for: session)
         feed(client, tick: 0, ask: prompt("req-1", tool: "Bash"))
         CommChatFeed.shared.adopt(turns: turns(), session: session)
-        let host = NSHostingView(rootView: AgentTabHost(client: client, actions: RowActions(),
+        actions = RowActions()
+        let host = NSHostingView(rootView: AgentTabHost(client: client, actions: actions,
                                                         memory: memory, session: session))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -164,8 +177,9 @@ final class AgentTabChatRedrawTests: XCTestCase {
 
     /// Twenty frames that change only another agent — and re-send this one
     /// with its idle and run clocks stepped — redraw the chat zero times.
-    /// The bars' own count is recorded, not asserted: they observe the
-    /// client themselves (the plan's *Out of scope*).
+    /// The answer bars hold the client for presses only and `StdoutPane` is
+    /// `Equatable` (`plans/2026-12-07-answer-bars-own-agent-only.md`), so
+    /// their count is zero too.
     func testOtherAgentsFramesRedrawNoChatOnTheAgentTab() throws {
         let (client, host) = hostedAgentTab()
         drawn(host)
@@ -185,6 +199,7 @@ final class AgentTabChatRedrawTests: XCTestCase {
         let line = reading("other agents")
         #if DEBUG
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, line)
+        XCTAssertEqual(StdoutPane.bodyEvaluations, 0, line)
         #endif
     }
 

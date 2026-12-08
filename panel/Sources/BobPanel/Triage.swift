@@ -530,7 +530,9 @@ final class RowActions: ObservableObject {
     func pruneSending(_ stillNeeding: Set<String>, prompted: Set<String> = []) {
         let keepPostSuccess = stillNeeding.subtracting(prompted)
         let finished = skipDwell.subtracting(keepPostSuccess)
-        sending.subtract(finished)
+        // A published set mutated in place fires `objectWillChange` even when
+        // nothing leaves; assign only a real drop.
+        if !finished.isEmpty { sending.subtract(finished) }
         skipDwell.formIntersection(keepPostSuccess)
         for id in finished { cancelSendingTimeout(id) }
     }
@@ -539,7 +541,8 @@ final class RowActions: ObservableObject {
     /// eventually, and an id remembered forever would silently swallow a real
     /// prompt months later.
     func pruneAnswered(_ live: Set<String>) {
-        answered.formIntersection(live)
+        let kept = answered.intersection(live)
+        if kept != answered { answered = kept }
     }
 
     private func armSendingTimeout(_ id: String) {
