@@ -374,9 +374,36 @@ _SECURITY_TAIL = (
 )
 
 
+#: The watch after the push: a workflow GitHub never gave a runner (a
+#: TestFlight build that "was not acquired by Runner") is infrastructure,
+#: not the code, so it is re-run a bounded number of times; a workflow that
+#: failed in its own steps is reported, never re-run.
+CI_RERUNS = 2
+_CI_HOW = (
+    "only after STEP push is done: when the project has .github/workflows "
+    "and gh answers gh auth status, list the runs the pushed commit started "
+    "(gh run list --commit <the pushed HEAD sha> --json databaseId,name,"
+    "status,conclusion; ask again for up to two minutes until they appear) "
+    "and follow each to its end (gh run watch <id> --exit-status, in a "
+    "background shell or repeated short waits, since a build can take 20 "
+    "minutes). A run that failed before any of its own steps ran — no "
+    "runner picked it up (\"was not acquired by Runner\"), the runner was "
+    "lost, or it was cancelled or timed out while queued — is re-run with "
+    f"gh run rerun <id> --failed, at most {CI_RERUNS} times per run, and "
+    "followed again. A run that failed in its own steps (a build, a test, "
+    "an upload) is not re-run: name the workflow and the failing step. "
+    "Never edit a workflow, never start a workflow the push did not start, "
+    "never cancel a run. Write STEP ci: done — <each workflow and how it "
+    "ended, with any re-runs> when every run passed, STEP ci: failed — "
+    "<the workflow, the step and the run URL> otherwise, and STEP ci: "
+    "skipped — <why> with no push, no workflows or no working gh"
+)
+
+
 def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
               card_titles=None) -> list:
-    """The deploy run's three steps, in order: security, commit, push.
+    """The deploy run's four steps, in order: security, commit, push and
+    the watch of the checks the push started (`ci`).
     `remote` and `branch` have passed `safe_name` / `safe_branch`; no card
     title or other board text is put in a step (`card_titles` is accepted
     and ignored, for older callers)."""
@@ -402,6 +429,7 @@ def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
          "how": f"git push {remote} refs/heads/{branch}:refs/heads/{branch} "
                 f"— never --force; when the remote has moved on, write STEP "
                 f"push: failed with git's words and stop"},
+        {"id": "ci", "label": "Watch the remote's checks", "how": _CI_HOW},
     ]
 
 
