@@ -679,3 +679,34 @@ def test_a_reading_past_the_reuse_ceiling_is_read_in_full(
     asked = _spy_git(daemon, monkeypatch)
     daemon._reconcile_deploy()
     assert len(asked) > 2
+
+
+def test_the_re_run_count_is_a_clamped_setting_shared_with_own_testflight():
+    assert deploys.clamp_ci_reruns(9) == deploys.CI_RERUNS_MAX
+    assert deploys.clamp_ci_reruns(-1) == 0
+    assert deploys.clamp_ci_reruns("x") == deploys.CI_RERUNS
+    assert deploys.clamp_ci_reruns(True) == deploys.CI_RERUNS
+    three = deploys.steps_for(remote="origin", branch="main", vis="private",
+                              ci_reruns=3)[3]["how"]
+    assert "at most 3 times per run" in three
+    off = deploys.steps_for(remote="origin", branch="main", vis="private",
+                            ci_reruns=0)[3]["how"]
+    assert "gh run rerun" not in off and "re-runs are off" in off
+    own = review_run.steps_for(own=True, after_steps=None, has_upstream=True,
+                               ci_reruns=1)
+    tf = next(s for s in own if s["id"] == "testflight")["how"]
+    assert "gh workflow run testflight.yml" in tf
+    assert "at most 1 times per run" in tf and "gh run watch" in tf
+
+
+def test_the_daemon_setter_clamps_and_the_deploy_reads_it():
+    from dark_army_daemon.daemon_deploy import DeployVerbsMixin
+
+    class D(DeployVerbsMixin):
+        pass
+    d = D()
+    assert d._ci_reruns() == deploys.CI_RERUNS
+    d.set_deploy_ci_reruns(7)
+    assert d._ci_reruns() == deploys.CI_RERUNS_MAX
+    d.set_deploy_ci_reruns(0)
+    assert d._ci_reruns() == 0
