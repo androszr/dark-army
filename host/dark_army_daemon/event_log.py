@@ -225,6 +225,8 @@ def sentence(kind: str, **fields) -> str:
     if kind == "card_manual_outcome":
         outcome = str(merged.get("status") or "").strip().lower()
         word = outcome if outcome in ("passed", "failed") else "recorded"
+        if outcome == "unchecked":
+            word = "not checked — merged"
         text = f"{title or 'a card'}: manual check {word}"
         note = " ".join(str(merged.get("note") or "").split())
         if note and note.lower() != "none":

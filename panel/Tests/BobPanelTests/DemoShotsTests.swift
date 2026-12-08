@@ -162,6 +162,76 @@ final class DemoShotsTests: XCTestCase {
                      "a saved, titled card holds nothing back from Save")
     }
 
+    // MARK: - On request: the agent's evidence on a finished card
+
+    /// The seam this card's own `evidence.md` was made through
+    /// (`docs/agent-checks.md`): the "Checked by the assistant" block under a
+    /// close note, drawn by the panel's own `CardEvidenceView` with a fixture
+    /// `CardEvidence` holding one picture, into `BOB_DEMO_SHOTS_OUT`.
+    @MainActor
+    func testRenderEvidenceBlock() throws {
+        guard let outPath = ProcessInfo.processInfo.environment["BOB_DEMO_SHOTS_OUT"],
+              !outPath.isEmpty else {
+            throw XCTSkip("Set BOB_DEMO_SHOTS_OUT (tools/demo_shots.py panel) to render.")
+        }
+        let out = URL(fileURLWithPath: outPath, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+
+        // The attached picture: a small made-up screenshot, written beside.
+        let picture = out.appendingPathComponent("fixture-sheet.png")
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 360, pixelsHigh: 140, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.1, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 360, height: 140).fill()
+        NSColor(calibratedRed: 0.3, green: 0.9, blue: 0.5, alpha: 1).setFill()
+        NSRect(x: 16, y: 96, width: 200, height: 22).fill()
+        NSRect(x: 16, y: 60, width: 288, height: 14).fill()
+        NSRect(x: 16, y: 32, width: 150, height: 14).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: picture)
+
+        let text = """
+        # The strip fits
+
+        - **Card:** Fit the strip
+        - **Driver:** test-harness render
+        - **Result:** passed
+
+        ## Checks
+
+        1. `swift test --filter DemoShotsTests` - passed - the sheet drew
+
+        ## Files
+
+        - fixture-sheet.png
+        """
+        let evidence = CardEvidence(
+            available: true, path: out.appendingPathComponent("evidence.md").path,
+            text: text,
+            files: [CardEvidenceFile(name: "fixture-sheet.png", path: picture.path),
+                    CardEvidenceFile(name: "missing.png", path: out.appendingPathComponent("missing.png").path)])
+        let window = DemoWindow(size: NSSize(width: 520, height: 420)) {
+            CardEvidenceView(evidence: evidence)
+                .padding(14)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Color(nsColor: Theme.nsBg))
+        }
+        defer { window.close() }
+        window.settle(1.2)
+        let shot = out.appendingPathComponent("evidence-block.png")
+        try window.write(to: shot)
+        let size = (try FileManager.default.attributesOfItem(atPath: shot.path)[.size]
+            as? NSNumber)?.intValue ?? 0
+        XCTAssertGreaterThan(size, 1000, "the evidence render must be written and non-empty")
+    }
+
     // MARK: - On request: the render
 
     @MainActor

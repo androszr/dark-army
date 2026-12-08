@@ -26,9 +26,12 @@ struct BoardReport: Decodable {
     /// top-level sibling of `plan`, never on the card. Nil from an older
     /// daemon, and nil on every other shape.
     var timeline: CardTimelineReport?
+    /// What the agent checked itself before it closed the card, on the
+    /// single-card read (`docs/agent-checks.md`). Nil from an older daemon.
+    var evidence: CardEvidence?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, timeline
+        case available, cards, timeline, evidence
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
     }
@@ -41,9 +44,66 @@ struct BoardReport: Decodable {
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
         timeline = c.maybe(.timeline)
+        evidence = c.maybe(.evidence)
     }
 
     init() {}
+}
+
+/// One file the agent's `evidence.md` names: its name and the absolute path
+/// the daemon resolved (only files that exist and are regular are listed).
+struct CardEvidenceFile: Decodable, Equatable {
+    var name = ""
+    var path = ""
+
+    enum CodingKeys: String, CodingKey { case name, path }
+
+    init(name: String = "", path: String = "") {
+        self.name = name
+        self.path = path
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.value(.name, "")
+        path = c.value(.path, "")
+    }
+}
+
+/// The agent's own proof for a card it closed: the text of its `evidence.md`
+/// and the files beside it. `available` false carries the reason in words.
+struct CardEvidence: Decodable, Equatable {
+    var available = false
+    var path = ""
+    var text = ""
+    var reason = ""
+    var files: [CardEvidenceFile] = []
+
+    enum CodingKeys: String, CodingKey { case available, path, text, reason, files }
+
+    init(available: Bool = false, path: String = "", text: String = "",
+         reason: String = "", files: [CardEvidenceFile] = []) {
+        self.available = available
+        self.path = path
+        self.text = text
+        self.reason = reason
+        self.files = files
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        path = c.value(.path, "")
+        text = c.value(.text, "")
+        reason = c.value(.reason, "")
+        files = c.value(.files, [])
+    }
+
+    /// The files drawn as pictures: the extensions a bitmap decoder reads.
+    var pictures: [CardEvidenceFile] {
+        files.filter { ["png", "jpg", "jpeg"].contains(
+            ($0.name as NSString).pathExtension.lowercased()) }
+    }
 }
 
 /// One message on a card's question-and-answer thread. Rides the per-card

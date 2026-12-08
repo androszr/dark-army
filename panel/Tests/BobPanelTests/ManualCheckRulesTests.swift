@@ -46,11 +46,22 @@ final class ManualCheckRulesTests: XCTestCase {
         XCTAssertFalse(ManualCheckRules.mayRecord(broken))
         XCTAssertTrue(ManualCheckRules.mayRecord(open))
         XCTAssertFalse(ManualCheckRules.mayRecord(passed))
+        // Review & merge writes `unchecked`: never a pass, never offered
+        // Passed / Failed again, and the note rides on the line.
+        let unchecked = entry("e", status: "unchecked",
+                              created: "2026-09-25T14:32:00+02:00",
+                              outcome: "Not checked — merged by Review & merge")
+        XCTAssertEqual(ManualCheckRules.statusWord(unchecked), "NOT CHECKED")
+        XCTAssertEqual(ManualCheckRules.outcomeLine(unchecked),
+                       "NOT CHECKED — Not checked — merged by Review & merge")
+        XCTAssertFalse(ManualCheckRules.mayRecord(unchecked))
+        XCTAssertFalse(ManualCheckRules.isOpen(unchecked))
     }
 
     func testFiltersAndTheNoteClamp() {
-        XCTAssertEqual(ManualCheckRules.statusFilters, ["all", "open", "passed", "failed"])
+        XCTAssertEqual(ManualCheckRules.statusFilters, ["all", "open", "passed", "failed", "unchecked"])
         XCTAssertEqual(ManualCheckRules.filterWord("open"), "OPEN")
+        XCTAssertEqual(ManualCheckRules.filterWord("unchecked"), "NOT CHECKED")
         let long = String(repeating: "x", count: 500)
         XCTAssertEqual(ManualCheckRules.clampedNote(long).count, ManualCheckRules.noteLimit)
         XCTAssertEqual(ManualCheckRules.clampedNote(" two\nlines "), "two lines")

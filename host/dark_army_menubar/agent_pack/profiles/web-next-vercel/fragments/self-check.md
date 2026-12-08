@@ -1,0 +1,9 @@
+**Drive a web check yourself.** Where `package.json` already depends on
+`@playwright/test`, start the app on a spare port in the background (`PORT=3999
+pnpm dev`), then `pnpm exec playwright test` or `pnpm exec playwright
+screenshot http://localhost:3999/<page> manual-check/<date>-<slug>/<name>.png`.
+Keep the screenshots and the trace in that folder, list them in `evidence.md`,
+and stop the dev server you started: a leftover one holds the port for the
+person's own run. Never install anything and never `pnpm dlx`. With no
+Playwright, the reason is `no-driver:` naming what you tried, and a Prep
+follow-up "add Playwright" is filed.

@@ -543,9 +543,11 @@ CLOSE_TOOL = {
     "description": (
         "Declare that the Dark Army board card this session was started for is "
         "finished. Use it only when the work the card names is done **and "
-        "checked** — every verification you can run yourself has passed. If "
-        "anything is left for a person to try by hand, say nothing and leave "
-        "the card in progress. It closes the one card this session is bound "
+        "checked** — every verification you can run yourself has passed. Pass "
+        "`evidence`, the path of the evidence.md you wrote beside your "
+        "checks (python3 .claude/skills/buildidea/manual_check.py "
+        "--evidence on it); a failing one is refused. If anything is left "
+        "for a person to try by hand, flag it first. It closes the one card this session is bound "
         "to and can touch no other; the note is the single sentence somebody "
         "reading the Done column will see under your name. In a batch of "
         "cards, this closes the card Dark Army shows In progress for you; "
@@ -558,6 +560,10 @@ CLOSE_TOOL = {
                      "description": ("One sentence saying why this is "
                                      "finished — what was done and what "
                                      "checked it.")},
+            "evidence": {"type": "string", "maxLength": 1024,
+                         "description": ("Absolute path of the evidence.md "
+                                         "you wrote at manual-check/<YYYY-MM-"
+                                         "DD>-<slug>/evidence.md. Optional.")},
         },
         "required": ["note"],
     },
@@ -601,9 +607,11 @@ MANUAL_TOOL = {
         "with an open check goes to Done, and the check waits in the Checks "
         "section until a person records Passed or Failed. Write the steps as a "
         "numbered list a non-developer could follow - what to open, what to "
-        "press, what they should see - and end with one line saying why a "
-        "test could not do it. If you can check it in code instead, do that "
-        "and do not call this."
+        "press, what they should see - and end with one line saying why no "
+        "tool could do it, beginning with feel:, device:, judgement:, "
+        "outside: or no-driver: (the last says what you tried). If you can "
+        "check it in code instead, or drive it with a tool, do that and do "
+        "not call this."
     ),
     "inputSchema": {
         "type": "object",
@@ -2000,7 +2008,7 @@ class ChannelServer:
         note = str(args.get("note") or "").strip()[:400]
         if not note:
             return self._tool_result("a close needs a reason", is_error=True)
-        reply = self.call_daemon({
+        message = {
             "type": "board_close_request",
             # The port is the whole of the addressing. There is deliberately no
             # card id: the daemon resolves *who is asking* and closes only the
@@ -2008,7 +2016,13 @@ class ChannelServer:
             "port": self.port,
             "pid": os.getppid(),
             "note": note,
-        })
+        }
+        # The agent's own proof rides only when named: an empty `evidence`
+        # sends exactly the message this verb sent before it existed.
+        evidence = str(args.get("evidence") or "").strip()[:1024]
+        if evidence:
+            message["evidence"] = evidence
+        reply = self.call_daemon(message)
         if reply is None:
             return self._tool_result(
                 "Dark Army did not answer — the card was not closed.", is_error=True)

@@ -25,8 +25,16 @@ then the two H2 headings in `HEADINGS`, in order:
     <one line at least>
 
 `Status`, `Outcome` and `Checked at` are the three lines Dark Army rewrites
-when a person records Passed or Failed (`write_outcome`); every other byte
-is the agent's and is never touched.
+when a person records Passed or Failed (`write_outcome`), or when Review &
+merge settles an open check nobody made (`write_unchecked`, `unchecked`);
+every other byte is the agent's and is never touched.
+
+A check is left for a person only for a reason in `REASONS`: the first line
+under `## Why not automated` begins `<reason>:` (`check_reason`, run by the
+flag and by `--reason`, never by `check`, so a file written before the rule
+still lists). What an agent ran itself is `evidence.md` beside the check
+(`check_evidence`, `evidence_files`; `--evidence`): the agent never writes
+Passed into a person's check. `docs/agent-checks.md` is the contract.
 
 This one file serves three callers, so it imports nothing but the standard
 library and parses under Python 3.9:
@@ -68,9 +76,21 @@ CHECK_NAME = "check.md"
 #: The answer block's keys, in the order a check writes them. All required.
 HEADER_KEYS = ("Card", "Project", "Check", "Created", "Status", "Outcome",
                "Checked at")
-STATUSES = ("open", "passed", "failed")
+STATUSES = ("open", "passed", "failed", "unchecked")
 #: The statuses a person may record; `open` is the only one they replace.
+#: `unchecked` is written only by Review & merge (`write_unchecked`).
 OUTCOMES = ("passed", "failed")
+
+#: The only reasons a check is left for a person (`check_reason`).
+REASONS = ("feel", "device", "judgement", "outside", "no-driver")
+
+#: The agent's own proof, beside the check in the same dated folder.
+EVIDENCE_NAME = "evidence.md"
+EVIDENCE_KEYS = ("Card", "Project", "Ran at", "Driver", "Result")
+EVIDENCE_RESULTS = ("passed", "failed")
+EVIDENCE_HEADINGS = ("Checks", "Files")
+EVIDENCE_EXTENSIONS = ("png", "jpg", "jpeg", "txt", "log", "json", "html")
+MAX_EVIDENCE_FILES = 12
 
 #: The two H2 headings after the answer block, in order.
 HEADINGS = ("Steps", "Why not automated")
@@ -116,6 +136,11 @@ _H1 = re.compile(r"^# (\S.*)$")
 _H2 = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _STEP = re.compile(r"^\s*\d+\.\s+\S")
+_EVIDENCE_LINE = re.compile(
+    r"^- \*\*(" + "|".join(re.escape(k) for k in EVIDENCE_KEYS)
+    + r"):\*\*\s*(.*)$")
+_EVIDENCE_FILE = re.compile(r"^[A-Za-z0-9._-]+$")
+_TRIED = re.compile(r"\btried\b[\s:,-]*\S", re.IGNORECASE)
 #: `Created` as the Swift side's `ISO8601DateFormatter` reads it: a date, a
 #: `T`, a time with seconds, an optional fraction and an offset or `Z`.
 _CREATED = re.compile(
@@ -408,6 +433,18 @@ def write_outcome(path, status: str, note: str = "", when=None) -> str:
     wanted = str(status or "").strip().lower()
     if wanted not in OUTCOMES:
         return BAD_OUTCOME
+    return _write_status(path, wanted, note, when)
+
+
+def write_unchecked(path, note: str = "", when=None) -> str:
+    """`write_outcome`'s twin for Review & merge: writes `Status: unchecked`
+    (nobody checked it) on a still-`open` check, the same re-read, the same
+    refusals, the same three lines, the same temporary file and
+    `os.replace`. `""` when written, else the refusal in words."""
+    return _write_status(path, "unchecked", note, when)
+
+
+def _write_status(path, wanted: str, note: str, when) -> str:
     payload = _read_bytes(path, MAX_CHECK_BYTES, False)
     if payload is None:
         return UNREADABLE
@@ -460,6 +497,191 @@ def write_outcome(path, status: str, note: str = "", when=None) -> str:
             pass
         return UNREADABLE
     return ""
+
+
+REASON_MISSING = ('the first line under "## Why not automated" must begin '
+                  "with one of " + ", ".join(w + ":" for w in REASONS)
+                  + " and then say why")
+REASON_NO_WORDS = "a reason word needs words after it"
+REASON_NO_TRIED = ('"no-driver:" must say what was tried, e.g. '
+                   '"no-driver: tried <what> and <what happened>"')
+
+
+def check_reason(text: str) -> list:
+    """Why the check is left for a person, held to the closed list.
+
+    `[]` when the first non-empty line under `## Why not automated` begins
+    `<word>:` with `word` in `REASONS` and words after it; a `no-driver:`
+    line must also say what was tried. Not part of `check`, so a file
+    written before the rule still passes `check` and `scan`."""
+    first = ""
+    for line in _section_body(text, "Why not automated"):
+        if line.strip():
+            first = line.strip()
+            break
+    if not first or _is_placeholder(first):
+        return [REASON_MISSING]
+    word, colon, rest = first.partition(":")
+    word = word.strip().lower()
+    if not colon or word not in REASONS:
+        return [REASON_MISSING]
+    rest = rest.strip()
+    if _blank(rest):
+        return [REASON_NO_WORDS]
+    if word == "no-driver" and not _TRIED.search(rest):
+        return [REASON_NO_TRIED]
+    return []
+
+
+def _evidence_entries(text: str) -> tuple:
+    """`(names, problems)` from the `## Files` section: one file per
+    `- name.ext` line (a description may follow the name)."""
+    names: list = []
+    problems: list = []
+    for line in _section_body(text, "Files"):
+        item = line.strip()
+        if not item:
+            continue
+        if item[:1] in "-*":
+            item = item[1:].strip()
+        token = item.split()[0].strip("`") if item.split() else ""
+        if _nothing(token):
+            continue
+        extension = token.rsplit(".", 1)[-1].lower() if "." in token else ""
+        if (not _EVIDENCE_FILE.match(token) or token.startswith(".")
+                or extension not in EVIDENCE_EXTENSIONS):
+            problems.append('evidence file "%s" must be one file name '
+                            "ending in %s" % (token[:60], ", ".join(
+                                EVIDENCE_EXTENSIONS)))
+            continue
+        if token in names:
+            continue
+        names.append(token)
+    if len(names) > MAX_EVIDENCE_FILES:
+        problems.append("at most %d evidence files" % MAX_EVIDENCE_FILES)
+    return names, problems
+
+
+def evidence_files(text: str) -> list:
+    """The file names under `## Files` that are safe to name: one path
+    component from `[A-Za-z0-9._-]`, an extension in `EVIDENCE_EXTENSIONS`,
+    at most `MAX_EVIDENCE_FILES` of them. A line that is not one is left
+    out (and `check_evidence` says so)."""
+    return _evidence_entries(text)[0][:MAX_EVIDENCE_FILES]
+
+
+def _evidence_header(text: str) -> tuple:
+    """`(start, first)`: the index after the title line (`-1` when there is
+    none) and the first value of each key in the answer block that follows
+    it. Blank lines after the title are skipped, then every consecutive line
+    matching a known key is the block; anything above the title or after the
+    block is not read, so `check_evidence` and `evidence_result` agree."""
+    lines = (text or "").splitlines()
+    start = -1
+    for index, line in enumerate(lines):
+        if _H1.match(line.rstrip("\r\n")):
+            start = index + 1
+            break
+    first: dict = {}
+    if start < 0:
+        return -1, first
+    index = start
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    while index < len(lines):
+        match = _EVIDENCE_LINE.match(lines[index].rstrip())
+        if not match:
+            break
+        first.setdefault(match.group(1), match.group(2).strip())
+        index += 1
+    return start, first
+
+
+def check_evidence(text: str) -> list:
+    """Every way `text` falls short of the evidence shape, one sentence
+    each; `[]` when it is well-formed. Whether the listed files exist is
+    for the caller (the daemon looks beside the file)."""
+    start, first = _evidence_header(text)
+    problems = []
+    if start < 0:
+        problems.append("missing a title line (# ...)")
+    for key in EVIDENCE_KEYS:
+        if key not in first or _blank(first[key]):
+            problems.append(MISSING % key)
+    result = first.get("Result", "")
+    if not _blank(result) and result.strip().lower() not in EVIDENCE_RESULTS:
+        problems.append("result must be one of " + ", ".join(EVIDENCE_RESULTS))
+    ran = first.get("Ran at", "")
+    if not _blank(ran) and not _valid_created(ran):
+        problems.append("ran at must be an ISO 8601 time, e.g. "
+                        "2026-09-25T14:32:00+02:00")
+    found = [name for name, _body in _sections(text)]
+    last = -1
+    present = []
+    for heading in EVIDENCE_HEADINGS:
+        if heading not in found:
+            problems.append(HEADING_MISSING % heading)
+            continue
+        present.append(heading)
+        position = found.index(heading)
+        if position < last:
+            problems.append(HEADING_OUT_OF_ORDER % heading)
+        else:
+            last = position
+    if "Checks" in present:
+        body = _section_body(text, "Checks")
+        if not any(_STEP.match(line) for line in body):
+            problems.append('no numbered check ("1. ...") under "## Checks"')
+    if "Files" in present:
+        problems.extend(_evidence_entries(text)[1])
+    return problems
+
+
+def evidence_result(text: str) -> str:
+    """The evidence's `Result`, lowercased; `""` where it states none."""
+    return _evidence_header(text)[1].get("Result", "").strip().lower()
+
+
+def evidence_card(text: str) -> str:
+    """The evidence's `Card` value from the same header block; `""` if none."""
+    return _evidence_header(text)[1].get("Card", "").strip()
+
+
+TEMPLATE = """# <title>
+
+- **Card:** <the card's title>
+- **Project:** <project>
+- **Check:** <what is being checked, one line>
+- **Created:** <ISO 8601 time, e.g. 2026-09-25T14:32:00+02:00>
+- **Status:** open
+- **Outcome:** none
+- **Checked at:** none
+
+## Steps
+
+1. <one action per line>
+
+## Why not automated
+
+<feel|device|judgement|outside|no-driver>: <why; no-driver says what was tried>
+"""
+
+EVIDENCE_TEMPLATE = """# <title>
+
+- **Card:** <the card's title>
+- **Project:** <project>
+- **Ran at:** <ISO 8601 time, e.g. 2026-09-25T14:32:00+02:00>
+- **Driver:** <playwright, test-harness render, simulator, ...>
+- **Result:** passed
+
+## Checks
+
+1. `<the exact command>` - passed - <what it showed>
+
+## Files
+
+- <screenshot.png>
+"""
 
 
 def _entry(path: str, folder: str, text: str, problems: list) -> dict:
@@ -570,29 +792,51 @@ def matches(entry: dict, query: str) -> bool:
     return False
 
 
-def main(argv: list) -> int:
-    """`manual_check.py <check.md>`: print `ok` and exit 0, or one problem
-    per line and exit 1."""
-    if len(argv) != 1:
-        print("usage: python3 .claude/skills/buildidea/manual_check.py "
-              "manual-check/<YYYY-MM-DD>-<slug>/" + CHECK_NAME,
-              file=sys.stderr)
-        return 2
-    path = Path(argv[0])
+def _read_for_cli(name: str):
+    """`(text, "")` of a file the CLI was pointed at, or `("", problem)`."""
+    path = Path(name)
     try:
         size = path.stat().st_size
     except OSError:
-        print("cannot read %s" % argv[0])
-        return 1
+        return "", "cannot read %s" % name
     if size > MAX_CHECK_BYTES:
-        print("check larger than %d KiB" % (MAX_CHECK_BYTES // 1024))
-        return 1
+        return "", "check larger than %d KiB" % (MAX_CHECK_BYTES // 1024)
     text = read_text(path)
     if not text and size:
-        print("cannot read %s (not a regular file, or not UTF-8 text)"
-              % argv[0])
+        return "", ("cannot read %s (not a regular file, or not UTF-8 text)"
+                    % name)
+    return text, ""
+
+
+def main(argv: list) -> int:
+    """`manual_check.py <check.md>`: print `ok` and exit 0, or one problem
+    per line and exit 1. `--reason <check.md>` holds the reason to
+    `REASONS`; `--evidence <evidence.md>` checks the agent's proof;
+    `--template` and `--evidence-template` print the two shapes."""
+    if argv == ["--template"]:
+        sys.stdout.write(TEMPLATE)
+        return 0
+    if argv == ["--evidence-template"]:
+        sys.stdout.write(EVIDENCE_TEMPLATE)
+        return 0
+    judge = check
+    if len(argv) == 2 and argv[0] == "--reason":
+        judge = check_reason
+        argv = argv[1:]
+    elif len(argv) == 2 and argv[0] == "--evidence":
+        judge = check_evidence
+        argv = argv[1:]
+    if len(argv) != 1:
+        print("usage: python3 .claude/skills/buildidea/manual_check.py "
+              "[--reason | --evidence] manual-check/<YYYY-MM-DD>-<slug>/"
+              + CHECK_NAME + " (or --template, --evidence-template)",
+              file=sys.stderr)
+        return 2
+    text, refusal = _read_for_cli(argv[0])
+    if refusal:
+        print(refusal)
         return 1
-    problems = check(text)
+    problems = judge(text)
     if not problems:
         print(OK)
         return 0

@@ -133,11 +133,11 @@ This list is what the blind verifier executes — it stays fully technical; its
 human-readable counterpart lives in `## How you'll know it worked` above.
 
 **A `MANUAL:` criterion has to earn its place.** It is legitimate only where
-the observation genuinely cannot be made in-process — a real window on a real
-screen, a second real terminal, a timing you can only feel. Everything else has
-a seam this codebase already uses (a stubbed `dispatch.spawn`, a fake path, a
-store reopened on a temp file, `PanelMetrics` arithmetic, a snapshot dict), and
-the plan must use it and **name it**. More than two `MANUAL:` criteria is a
+the observation genuinely cannot be made in-process: `feel`, `device`,
+`judgement`, `outside` or `no-driver` (what was tried). Everything else has a
+seam (a stubbed `dispatch.spawn`, a store on a temp file, a snapshot dict, the
+test-harness render, a headless browser, the simulator), and the plan must use
+it and **name it**. More than two `MANUAL:` criteria is a
 plan that has not looked hard enough, not a hard problem — say so and go back
 to the seams.
 

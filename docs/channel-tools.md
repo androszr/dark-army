@@ -49,8 +49,16 @@ they did not have:
   session is bound to every card it has worked, so the batch's current card
   is the one bound `live`; a member the session moved past wears `ended`
   and is not counted (`_narrow_batch_open`); the next member is the lowest
-  `batch_rank` still waiting. The schema is still `{note}`, and a flag after
+  `batch_rank` still waiting. The schema is `{note, evidence?}`, and a flag after
   the close but before the next call picks the newest Done card of the batch.
+  **`evidence`** is the optional absolute path of the agent's own
+  `manual-check/<folder>/evidence.md` (`manual_check.check_evidence`), sent
+  only when given. `_evidence_path_refusal` refuses the close, in words and
+  writing nothing, four ways: `EVIDENCE_PLACE_REFUSAL` (not the enrolled
+  project's, a symlink), `EVIDENCE_MALFORMED_REFUSAL`, `EVIDENCE_FAILED_REFUSAL`
+  (`Result: failed`) and `EVIDENCE_FILE_REFUSAL` (a listed file missing,
+  linked or over 10 MiB); a side-folder copy is hoisted with its files.
+  `declare_done` stores it as `evidence_path`; `docs/agent-checks.md`.
 - `dark_army_attach_plan` — a refinement session attaching the plan it wrote,
   moving its card Prep → Backlog. Same no-`card_id` shape;
   `attach_plan_by_session` resolves in a two-rung ladder (the Prep card
@@ -102,6 +110,11 @@ they did not have:
   category flip writes no board row, so `_reconcile_board` ends with a drift
   check over the flagged cards alone (`_manual_due_seen`). The **sheet**
   draws the steps and **Mark checked** unconditionally.
+
+  **The reason is one of five words** (`manual_check.REASONS`): the first
+  line under `## Why not automated` begins `feel:`, `device:`, `judgement:`,
+  `outside:` or `no-driver:` (saying what was tried); the flag refuses
+  otherwise (`check_reason`, `MANUAL_CHECK_REASON_REFUSAL`), the reads never do.
 
   **The check is a file, and the flag names it** (25 Sep 2026, the *manual
   check folder* plan). The tool takes an optional `path` beside `steps`: the
