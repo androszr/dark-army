@@ -133,6 +133,15 @@ enum SettingsMenuModel {
         ("Off", 0),
     ]
 
+    /// The deploy watch's re-run rungs (`set_deploy_ci_reruns`): how many
+    /// times a GitHub run no runner picked up is run again; 0 is off.
+    static let ciRerunOptions: [(label: String, value: Int)] = [
+        ("Off", 0),
+        ("Once", 1),
+        ("Twice", 2),
+        ("Three times", 3),
+    ]
+
     /// The action the two launcher picks send; its value is one of
     /// `launcherOptions`' strings. The menu bar's `set_board_launcher`
     /// refuses any other.
@@ -310,6 +319,22 @@ enum SettingsMenuModel {
                         pick(option.label, action: "set_board_load_ceiling",
                              value: .int(option.value),
                              selected: s.boardLoadCeiling == option.value)
+                    }),
+                submenu(
+                    "Re-run checks GitHub never started",
+                    id: "submenu:deploy-ci-reruns",
+                    tooltip: "After DEPLOY pushes, it waits for the project's "
+                        + "GitHub checks (a TestFlight build among them). A "
+                        + "check GitHub gave no machine to — it fails after "
+                        + "about 15 minutes without running a step — is run "
+                        + "again this many times. A check that failed in its "
+                        + "own build or tests is reported, never re-run. "
+                        + "Dark Army's own TestFlight step follows the same "
+                        + "rule.",
+                    rows: ciRerunOptions.map { option in
+                        pick(option.label, action: "set_deploy_ci_reruns",
+                             value: .int(option.value),
+                             selected: s.deployCiReruns == option.value)
                     }),
             ]))
 

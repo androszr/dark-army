@@ -163,6 +163,11 @@ DEFAULTS = {
     # to 10..95 by the daemon's own setter (one bound). Additive and
     # downgrade-safe: an older build never reads the key.
     "board_load_ceiling": 50,
+    # How many times a deploy's watch of the GitHub checks its push started
+    # (and Dark Army's own TestFlight step) re-runs a run no runner picked
+    # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's
+    # setter. Additive and downgrade-safe: an older build never reads it.
+    "deploy_ci_reruns": 2,
     # Card isolation, per project (`docs/card-worktrees.md`): `{canonical
     # project root: false}`. On by default for every git project — a Start
     # works on its own branch in its own `.worktrees/` folder — so only the

@@ -64,6 +64,22 @@ _RESTART_HOW = (
     "after the app comes back"
 )
 
+def _testflight_how(reruns) -> str:
+    """Dark Army's own TestFlight step: start the workflow, then follow it
+    to its end and re-run it when no runner picked it up, as many times as
+    the `deploy_ci_reruns` preference says (`deploys.rerun_rule`)."""
+    from . import deploys
+    return (
+        "gh workflow run testflight.yml --ref main, then gh run list "
+        "--workflow testflight.yml --limit 1 for the run URL, and follow it "
+        "to its end (gh run watch <id> --exit-status, in a background shell "
+        "or repeated short waits). " + deploys.rerun_rule(reruns) + " Write "
+        "STEP testflight: done — <the run URL> when it passed, STEP "
+        "testflight: failed — <the step and the run URL> otherwise; if gh is "
+        "absent the step is failed in words, never done"
+    )
+
+
 #: Dark Army's own five. Each is `{id, label, how}`.
 OWN_STEPS = (
     {"id": "rebuild", "label": "Rebuild",
@@ -75,10 +91,7 @@ OWN_STEPS = (
     {"id": "push", "label": "Push to the remote",
      "how": "git push to the upstream branch"},
     {"id": "testflight", "label": "TestFlight",
-     "how": "gh workflow run testflight.yml --ref main, then gh run list "
-            "--workflow testflight.yml --limit 1 for the run URL, and write "
-            "STEP testflight: started with that URL; if gh is absent the "
-            "step is failed in words, never done"},
+     "how": _testflight_how(2)},
 )
 
 #: What a project with no profile offers. Byte-equal to
@@ -114,12 +127,16 @@ def _clean_step(raw) -> Optional[dict]:
             "how": how.strip()[:MAX_FIX_CHARS * 2]}
 
 
-def steps_for(*, own: bool, after_steps, has_upstream: bool) -> list:
+def steps_for(*, own: bool, after_steps, has_upstream: bool,
+              ci_reruns: int = 2) -> list:
     """The after-steps a project offers: Dark Army's own five for its own
     checkout; else the pack ledger row's `after_steps`; else the generic
     commit and push. `push` is dropped without an upstream. Ids are unique."""
     if own:
         base = [dict(s) for s in OWN_STEPS]
+        for step in base:
+            if step["id"] == "testflight":
+                step["how"] = _testflight_how(ci_reruns)
     else:
         base = []
         for raw in after_steps if isinstance(after_steps, list) else []:
