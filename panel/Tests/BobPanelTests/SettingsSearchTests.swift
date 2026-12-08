@@ -132,9 +132,9 @@ final class SettingsSearchTests: XCTestCase {
             if case .picks = $0 { return true }
             return false
         }
-        // The dial, the launcher choice and the load ceiling: three runs,
-        // each its own action.
-        XCTAssertEqual(runs.count, 3)
+        // The dial, the launcher choice, the load ceiling and the deploy
+        // re-runs: four runs, each its own action.
+        XCTAssertEqual(runs.count, 4)
         if case .picks(let action, let entries) = runs[0] {
             XCTAssertEqual(action, "set_board_parallel")
             XCTAssertEqual(entries.count, SettingsMenuModel.parallelOptions.count)
@@ -146,6 +146,10 @@ final class SettingsSearchTests: XCTestCase {
         if case .picks(let action, let entries) = runs[2] {
             XCTAssertEqual(action, "set_board_load_ceiling")
             XCTAssertEqual(entries.count, SettingsMenuModel.loadCeilingOptions.count)
+        }
+        if case .picks(let action, let entries) = runs[3] {
+            XCTAssertEqual(action, "set_deploy_ci_reruns")
+            XCTAssertEqual(entries.count, SettingsMenuModel.ciRerunOptions.count)
         }
     }
 
@@ -216,7 +220,8 @@ final class SettingsSearchTests: XCTestCase {
         let pipeline = grouped.first { $0.id == "submenu:pipeline" }!
         let dial = pipeline.entries.compactMap(SettingsSearch.runKey)
         XCTAssertEqual(Set(dial), ["set_board_parallel", "set_board_launcher",
-                                   "set_board_load_ceiling"])
+                                   "set_board_load_ceiling",
+                                   "set_deploy_ci_reruns"])
     }
 
     // MARK: - Folding
