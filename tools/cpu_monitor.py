@@ -235,8 +235,9 @@ def findings(windows: list[dict]) -> list[tuple[float, str]]:
     if test_cpu >= 100:
         out.append((test_cpu, f"**Test suites take {test_cpu:.0f}% (≈{test_cpu/100:.1f} "
                     "cores).** Setup: lower the board's parallel card limit so "
-                    "fewer card runs test at once, or cap xdist (`-n 4` instead "
-                    "of `-n auto`) in the implementer/verifier briefs; run the "
+                    "fewer card runs test at once; full suites already queue on "
+                    "`tools/suite_lock.py` at eight workers, so a suite started "
+                    "outside it (one worker per core) is the one to find; run the "
                     "touched test files rather than the whole suite."))
     build_cpu = sum(v for k, v in progs.items()
                     if any(x in k for x in ("swift", "xcodebuild", "xctest", "SWBBuild")))

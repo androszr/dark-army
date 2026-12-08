@@ -98,9 +98,9 @@ Run all of these every time; report each as a criterion.
 
 | Check | Command | Pass condition |
 |---|---|---|
-| Tests | `cd host && ../.claude/skills/buildidea/low-priority.sh .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers, about three minutes; never without `-n 8`; the cap keeps a card run from taking every core) | exit 0 — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
+| Tests | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers, about three minutes; eight workers (`-n 8`), never one per core; it runs at low priority and queues behind another agent's suite) | exit 0 — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
-| Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh swift build --build-tests && ../.claude/skills/buildidea/low-priority.sh swift test --skip-build` | exit 0 |
+| Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` | exit 0 |
 | No platform branching | `grep -rn 'sys\.platform\|platform\.system()' host/dark_army_daemon host/dark_army_menubar --include='*.py'` | no output |
 | Hook handler stays stdlib-only | see below | no output |
 | Cast parity | see below | counts match |

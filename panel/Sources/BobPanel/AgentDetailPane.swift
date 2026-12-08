@@ -351,9 +351,13 @@ struct AgentDetailPane: View {
             onReplyFocus: onReplyFocus,
             uncheckedFlagged: manualCheckCard != nil,
             onOpenCheck: onOpenManualCheck,
+            checkKey: manualCheckCard.map { $0.id + "|" + $0.manualCheckPath } ?? "",
             messageHidden: messageHidden,
             chrome: chrome,
             barsAbove: barsAbove)
+            // Redrawn only for this agent's own inputs (`StdoutPane ==`), not
+            // for the fleet frame that re-creates this pane every second.
+            .equatable()
     }
 }
 

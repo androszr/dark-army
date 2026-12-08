@@ -91,9 +91,9 @@ name in brackets is the row's `gate` value in the ledger.
 | Gate | Command | Run when |
 |---|---|---|
 | Tests, targeted (`pytest-targeted`) | `cd host && .venv/bin/pytest -q -p no:cacheprovider <files>` — the plan's `## Test plan` files plus `host/tests/test_<module>.py` for every module the delta touched **when that file exists**. A touched module with no such file is named in `NOTES` and is never passed as a pytest path | always, first |
-| Tests, full (`pytest-full`) | `cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about three minutes; never without `-n 8`; the cap keeps a card run from taking every core | always, once at the end after every other gate is green. After a fix, re-run the failing ids and the targeted files; the full suite runs **at most once more**, and only when the fix reached a module the targeted files do not cover — its budget is two, attempts 0 and 1, never a third run; `-m "not slow"`: ungated inner loop |
+| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about three minutes; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. After a fix, re-run the failing ids and the targeted files; the full suite runs **at most once more**, and only when the fix reached a module the targeted files do not cover — its budget is two, attempts 0 and 1, never a third run; `-m "not slow"`: ungated inner loop |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
-| Panel (`swift`) | `cd panel && swift build --build-tests && swift test --skip-build` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
+| Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 
 The development bundle gate bypasses only the version gate. Panel
@@ -105,9 +105,11 @@ still require the strict tagged, clean version gate.
 command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
-report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run`
-runs every gate at low priority through `low-priority.sh`; `SHIP_PRIORITY=normal`
-is the person's switch, never set by an agent.
+report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
+the suite lock itself for `pytest-full` and `swift`; give those calls the tool's
+longest timeout, since a wait counts against it. It runs every gate at low
+priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
+switch, never set by an agent.
 
 **Every gate run is evidence with an owner, and the owner is you.** Beside the
 ledger row keep the exact argv, cwd, the interpreter and toolchain identity,
@@ -125,9 +127,9 @@ Every red id outside the files you touched goes through `bash
 .claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
 of three words per id:
 
-- **YOURS** — the delta touches the test, the module it is named after, or a
-  tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`), or the
-  id is green at a working baseline with no such dirty sources: fix it.
+- **YOURS** — the delta touches the test or the module it is named after, or
+  a tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) **and** the
+  id is green at the baseline, or it is green at a working baseline: fix it.
 - **PRE-EXISTING** — red at the baseline too. The helper replays the id in a
   baseline worktree, a second tree beside this one cut with `git worktree add`
   at `baseline_head` with the pre-ship patches applied — never a rewrite of

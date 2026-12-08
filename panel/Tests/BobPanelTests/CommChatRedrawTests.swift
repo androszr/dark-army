@@ -203,14 +203,25 @@ final class CommChatRedrawTests: XCTestCase {
 
     /// Sixty quick keystrokes redraw the composer alone: the conversation
     /// re-runs no body and re-reads no message, and the draft reaches the
-    /// disk at most once.
+    /// disk at most once per pause; a pause the machine makes counts.
     func testSixtyKeystrokesRedrawOnlyTheComposer() throws {
         let (_, host) = hostedChat()
         let f = try XCTUnwrap(field(in: host))
         XCTAssertTrue(window!.makeFirstResponder(f.textView))
         settle(host, f)
         zero()
+        // A pause the machine itself makes (a stall of about `persistDelay`
+        // between two keystrokes) lets the debounce fire mid-typing: one
+        // write per pause is the intended behaviour, so count those gaps.
+        var longGaps = 0
+        var previous: Date?
         for i in 0..<60 {
+            let now = Date()
+            if let before = previous,
+               now.timeIntervalSince(before) >= CommDrafts.persistDelay - 0.05 {
+                longGaps += 1
+            }
+            previous = now
             f.textView.insertText(i % 6 == 5 ? " " : "x",
                                   replacementRange: f.textView.selectedRange())
             PumpWait.turn(0.002)
@@ -222,12 +233,13 @@ final class CommChatRedrawTests: XCTestCase {
         }, "the draft never reached the disk")
         settle(host, f)
         let line = reading("typing")
+        print("COMM-REDRAW typing longGaps=\(longGaps)")
         XCTAssertEqual(f.textView.string.count, 60, "every keystroke landed")
         #if DEBUG
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, line)
         XCTAssertEqual(Markdown.parses, 0, line)
         XCTAssertEqual(Markdown.inlines, 0, line)
-        XCTAssertLessThanOrEqual(CommDrafts.writes, 1, line)
+        XCTAssertLessThanOrEqual(CommDrafts.writes, 1 + longGaps, line + " longGaps=\(longGaps)")
         XCTAssertLessThanOrEqual(CyberTextFieldMac.updates, 62, line)
         #endif
     }
@@ -247,6 +259,9 @@ final class CommChatRedrawTests: XCTestCase {
         let start = clip.bounds.origin.y
         let target = start > reach / 2 ? max(0, start - 4000) : min(reach, start + 4000)
         XCTAssertGreaterThan(abs(target - start), 2000, "the scroll must travel")
+        // Hosting's own tail (a late pane body, a late field update, the
+        // overlay's wake) must land before counting starts.
+        settle(host, nil, "the chat never held still after hosting")
         zero()
         var travelled: CGFloat = 0
         for end in [target, start] {
@@ -276,6 +291,8 @@ final class CommChatRedrawTests: XCTestCase {
     /// nothing of the chat and leave the field untouched.
     func testAgentsOnlyFramesRedrawNoChat() throws {
         let (client, host) = hostedChat()
+        // Hosting's own tail must land before counting starts.
+        settle(host, nil, "the chat never held still after hosting")
         zero()
         for tick in 1...20 {
             feed(client, otherIdle: Double(tick))
