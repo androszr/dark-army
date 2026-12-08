@@ -11,6 +11,7 @@ that make the helper the route.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -32,11 +33,17 @@ def _git(cwd: Path, *args: str) -> str:
     ).stdout
 
 
-def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
+          extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     # The helper's pytest boots carry no plugin autoload: the throwaway repo
     # needs none, and each boot was 1.5 s of xdist/asyncio/timeout imports.
-    env = dict(os.environ, SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
-               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+    # The suite lock is a scratch file and the re-entry variable is dropped, so
+    # a run of this file never queues behind (or ahead of) a real agent's suite.
+    env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
+    env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
+               PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
+    env.update(extra_env or {})
     return subprocess.run(["bash", str(GATE), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
 
@@ -209,6 +216,54 @@ def test_the_full_suite_has_a_budget_of_two(run):
     assert _gate(repo, scratch, "run", "pytest-full", "3", "--", *green).returncode == 0, "a new dispatch starts at attempt 0"
 
 
+def test_whole_suite_gates_queue_on_the_suite_lock_and_targeted_ones_do_not(run):
+    repo, scratch = run
+    green = ["sh", "-c", "echo ok"]
+    _gate(repo, scratch, "run", "pytest-full", "1", "--", *green)
+    _gate(repo, scratch, "run", "swift", "1", "--", *green)
+    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *green)
+    full = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8")
+    swift = (scratch / "gate-swift-d1-a0.log").read_text(encoding="utf-8")
+    targeted = (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8")
+    assert "tools/suite_lock.py --label pytest-full --" in full.splitlines()[0]
+    assert "tools/suite_lock.py --label swift --" in swift.splitlines()[0]
+    assert "suite_lock" not in targeted
+    assert (scratch / "suite.lock").exists()
+
+
+def test_an_argv_already_through_the_wrapper_is_not_wrapped_twice(run):
+    repo, scratch = run
+    lock = REPO / "tools/suite_lock.py"
+    done = _gate(repo, scratch, "run", "pytest-full", "1", "--",
+                 sys.executable, str(lock), "--", "sh", "-c", "echo ok")
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
+    assert argv.count("suite_lock.py") == 1
+
+
+def test_a_lock_timeout_is_not_an_attempt(run):
+    repo, scratch = run
+    held = open(scratch / "suite.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        done = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran",
+                     extra_env={"DARK_ARMY_SUITE_LOCK_TIMEOUT": "1"})
+    finally:
+        held.close()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "LOCK TIMEOUT" in done.stdout and "not an attempt" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+    green = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran")
+    assert green.returncode == 0 and "attempt 0" in green.stdout
+
+
+def test_an_exit_75_with_no_ids_is_not_an_attempt_either(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", "exit 75")
+    assert done.returncode == 75 and "LOCK TIMEOUT" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+
+
 def test_a_non_pytest_gate_records_its_first_error_line(run):
     repo, scratch = run
     done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", 'echo "error: thing.swift:3: no"; exit 1')
@@ -240,6 +295,7 @@ def test_classify_names_the_three_classes_and_replays_by_id(run):
         "tests/test_thing.py::test_a", "tests/test_thing.py::test_c"}
     log = (scratch / "baseline-0.log").read_text(encoding="utf-8")
     assert log.count("=== tests/test_thing.py::") == 3, "one pytest run per id, never the whole suite"
+    assert "=== tests/test_other.py" not in log, "an exact owner is never replayed"
     assert (scratch / "baseline" / ".git").exists(), "the worktree lives under the scratch directory"
     assert _git(repo, "status", "--porcelain").rstrip() == " M host/tests/test_thing.py", "the tree itself is untouched"
 
@@ -333,7 +389,7 @@ def test_classify_phone_grep_is_yours_when_the_delta_touches_ios(run):
     done = _gate(repo, scratch, "classify",
                  "tests/test_phone_terminal.py::test_x")
     assert done.returncode == 0, done.stderr + done.stdout
-    assert "YOURS tests/test_phone_terminal.py::test_x (the delta touches ios/BobPhone/)" in done.stdout
+    assert "YOURS tests/test_phone_terminal.py::test_x (the delta touches ios/BobPhone/) — green at baseline" in done.stdout
 
 
 def test_classify_phone_grep_is_in_flight_when_a_sibling_is_dirty(run):
@@ -414,7 +470,67 @@ def test_classify_inventory_grep_is_yours_when_only_the_delta_docs_moved(run):
     done = _gate(repo, scratch, "classify",
                  "tests/test_ship_context.py::test_inventory_check_passes_on_this_tree")
     assert done.returncode == 0, done.stderr + done.stdout
-    assert "YOURS tests/test_ship_context.py::test_inventory_check_passes_on_this_tree (the delta touches docs/)" in done.stdout
+    assert "YOURS tests/test_ship_context.py::test_inventory_check_passes_on_this_tree (the delta touches docs/) — green at baseline" in done.stdout
+
+
+def _broad_red_at_baseline(repo: Path, scratch: Path, test_rel: str, owner_rel: str,
+                           id_: str, delta: str) -> subprocess.CompletedProcess[str]:
+    """Commit a test that is red and a file under the broad owner, refresh the
+    baseline head, edit the owner, and classify the id."""
+    test = repo / test_rel
+    test.write_text("def test_x():\n    assert False\n", encoding="utf-8")
+    owner = repo / owner_rel
+    owner.parent.mkdir(parents=True, exist_ok=True)
+    owner.write_text("old\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "red at baseline")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    (scratch / "ship-delta-paths.txt").write_text(delta, encoding="utf-8")
+    owner.write_text("new\n", encoding="utf-8")
+    return _gate(repo, scratch, "classify", id_)
+
+
+def test_classify_inventory_grep_red_at_baseline_is_pre_existing_though_the_delta_touches_docs(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_ship_context.py",
+                                  "docs/context-host.md", id_, "docs/context-host.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+    assert (scratch / "pre-existing.txt").read_text(encoding="utf-8").split() == [id_]
+    assert f"=== {id_}" in (scratch / "baseline-0.log").read_text(encoding="utf-8")
+
+
+def test_classify_load_set_red_at_baseline_is_pre_existing(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_ship_context.py",
+                                  "CLAUDE.md", id_, "CLAUDE.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+    assert (scratch / "pre-existing.txt").read_text(encoding="utf-8").split() == [id_]
+
+
+def test_classify_phone_grep_red_at_baseline_is_pre_existing(run):
+    repo, scratch = run
+    id_ = "tests/test_phone_terminal.py::test_x"
+    done = _broad_red_at_baseline(repo, scratch, "host/tests/test_phone_terminal.py",
+                                  "ios/BobPhone/AgentDetailView.swift", id_,
+                                  "ios/BobPhone/AgentDetailView.swift\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert done.stdout.startswith(f"PRE-EXISTING {id_}"), done.stdout
+
+
+def test_classify_an_owned_test_file_is_yours_without_replay_even_beside_docs(run):
+    repo, scratch = run
+    id_ = "tests/test_ship_context.py::test_x"
+    done = _broad_red_at_baseline(
+        repo, scratch, "host/tests/test_ship_context.py", "docs/context-host.md", id_,
+        "host/tests/test_ship_context.py\ndocs/context-host.md\n")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert f"YOURS {id_} (the delta touches host/tests/test_ship_context.py)" in done.stdout
+    assert "green at baseline" not in done.stdout
+    assert not list(scratch.glob("baseline-*.log")), "an exact owner is never replayed"
 
 
 def test_classify_shim_policy_is_in_flight_when_another_run_dirtied_a_codex_shim(run):
@@ -636,6 +752,8 @@ def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
         text = _flat(path)
         assert ".venv/bin/pytest -q -n 8 -p no:cacheprovider" in text, path
+        assert "tools/suite_lock.py" in text, f"{path}: the suite lock is not named"
+        assert "-n auto" not in text, f"{path}: a worker per core is still asked for"
         assert ".venv/bin/pytest -q`" not in text, f"{path}: a single-process full suite is still named"
     ini = (REPO / "host/pytest.ini").read_text(encoding="utf-8")
     assert "timeout = 300" in ini and "-n" not in ini.split("timeout")[-1]
@@ -855,9 +973,11 @@ def test_the_priority_policy_is_spelled_in_one_file():
 
 def test_the_verifier_runs_its_suites_through_the_helper():
     text = _flat(VERIFIER)
-    assert "low-priority.sh .venv/bin/pytest -q -n 8 -p no:cacheprovider" in text
-    assert "low-priority.sh swift build --build-tests" in text
-    assert "low-priority.sh swift test --skip-build" in text
+    # Low priority outside, the machine-wide suite lock inside: the wait and
+    # the run both yield to the person's foreground.
+    lock = "low-priority.sh python3 ../tools/suite_lock.py --"
+    assert f"{lock} .venv/bin/pytest -q -n 8 -p no:cacheprovider" in text
+    assert f"{lock} sh -c 'swift build --build-tests && swift test --skip-build'" in text
 
 
 def test_ci_runs_at_normal_priority():
@@ -872,7 +992,9 @@ def test_the_allow_list_names_the_helper_no_wider():
     helper = "../.claude/skills/buildidea/low-priority.sh"
     for entry in (f"Bash(cd host && {helper} .venv/bin/pytest:*)",
                   f"Bash(cd panel && {helper} swift build:*)",
-                  f"Bash(cd panel && {helper} swift test:*)"):
+                  f"Bash(cd panel && {helper} swift test:*)",
+                  f"Bash(cd host && {helper} python3 ../tools/suite_lock.py:*)",
+                  f"Bash(cd panel && {helper} python3 ../tools/suite_lock.py:*)"):
         assert entry in allow, entry
     for entry in allow:
         assert not entry.startswith(("Bash(nice", "Bash(taskpolicy")), entry

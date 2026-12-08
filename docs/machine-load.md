@@ -69,6 +69,63 @@ twelve processes by CPU and by memory, and a `family` line each for Spotlight,
 Storage scan, VS Code, Chrome, Assistants, Dark Army and Other agent (anything
 else is `other`). `compare` prints the signed change of each. It reads
 `sysctl`, `vm_stat` and `ps` only, sends no signal and walks no folder.
+The readers drop `LC_ALL` and set `LC_NUMERIC=C`, so a comma-decimal Mac reads
+like CI (`8.91`, never `8,91`); `test_machine_load_probe.py` pins it.
+
+## One suite at a time
+
+Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive
+`flock` on `~/.dark-army/heavy-suite.lock` while a suite runs and lets the next
+one in the moment it ends.
+
+```bash
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
+cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'
+```
+
+- **Why eight workers.** Measured on 7 Dec 2026 with `-n auto` (18 workers on 18
+  cores): the full host suite took 60 s wall but 413 s of CPU (211 s user, 202 s
+  system), about seven cores busy, and the load average peaked at 9.6. The suite
+  cannot keep more than about seven cores busy, so the other workers were pure
+  contention once a second suite started. Eight is also the count
+  `docs/ship-efficiency.md` measured the xdist speed-up at. It is one literal in
+  the briefs, `gate.sh`'s callers and the docs; do not compute it. CI keeps
+  `-n auto`: its runner is its own machine.
+- **The lock file and its holder line.** The holder writes one JSON line
+  (`pid`, `label`, `since` in epoch seconds, `cwd`). The path is
+  `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not
+  `$TMPDIR`, which a sandboxed session can see differently, splitting the
+  machine-wide lock into per-session ones). The descriptor is not inherited, so
+  the suite's own processes never hold it.
+- **The wait line.** A run that has to wait prints
+  `suite lock: waiting for another suite (pid N, label, since HH:MM:SS, Nm Ns ago)`
+  on stderr, repeats it every 60 s as `still waiting for ...`, and says
+  `acquired (label) after Nm Ns` when it gets in.
+- **The timeout.** 900 s (`--timeout`, or `DARK_ARMY_SUITE_LOCK_TIMEOUT`). Past
+  it the wrapper prints `gave up after ... nothing ran - not a test failure` and
+  exits **75**. `gate.sh run` reads exit 75 with no failing ids as
+  `LOCK TIMEOUT` and appends no ledger row: a wait is not an attempt. A wait
+  also counts against the agent's shell-call timeout, so whole-suite calls get
+  the tool's longest one.
+- **A dead holder.** The kernel drops a `flock` when its process dies, so a
+  killed run never strands the queue; the next waiting run starts at once.
+  `SIGKILL` on the wrapper alone leaves its pytest running unlocked, which is
+  accepted: letting the child inherit the descriptor would let a lingering
+  build-service process hold the lock forever. Other signals are forwarded and
+  waited on.
+- **Re-entry.** The child runs with `DARK_ARMY_SUITE_LOCK_HELD=<wrapper pid>`.
+  A wrapper that starts with that variable naming a live pid runs its command
+  directly, because a suite whose tests call `gate.sh run pytest-full` must not
+  wait on itself. A dead pid is ignored.
+- **What is locked.** Whole-suite runs and the panel's build-and-test, and
+  `gate.sh run` wraps its `pytest-full` and `swift` gates itself unless the argv
+  already names `suite_lock.py`. Not locked: a single test file, `gate.sh`'s
+  baseline replay and `classify` (by id), and CI. A lock that cannot be opened
+  at all (a sandbox that refuses `~/.dark-army`) runs the command unlocked with
+  a line saying so; the lock is never the reason a run cannot happen.
+- **Low priority.** `child_argv()` in the tool is the one place the command line
+  is shaped; a change that runs suites under `nice` adds it there and nowhere
+  else.
 
 ## Dark Army's own share
 
@@ -283,7 +340,7 @@ take `after.json` after a minute, and `compare`.
    sessions (press Close on the row), keep `board_parallel` at 1, trim Chrome
    tabs. Settings ▸ Pipeline ▸ *Load ceiling* (default 50%) holds further card
    starts while Dark Army's agents use more than that share of the Mac
-   (`docs/context-board.md`). *The check:* `swap:` used falls and `pageouts` stops rising between two
+   (`docs/context-board.md`). Full test suites also queue one at a time (`tools/suite_lock.py`). *The check:* `swap:` used falls and `pageouts` stops rising between two
    `watch` readings.
 4. **Spotlight (128% CPU on the first reading).**
    *Why:* `mds_stores` indexes `node_modules`, `.build`, `.venv` and every

@@ -3,7 +3,7 @@ import Foundation
 
 /// The suite's one run-loop wait: wait for the thing, not for the clock.
 ///
-/// Two rules, stated once:
+/// Three rules, stated once:
 ///
 /// 1. **A quiet wait is for a negative check.** `quiet` returns once the probe
 ///    has held still for `hold`; that proves "nothing more happened", but it
@@ -18,7 +18,12 @@ import Foundation
 ///    that debounce's *result* with `until`. A window that *is* the assertion
 ///    (`PanelIdleRedrawTests`' 1.5 s) is never shortened.
 ///
-/// Both pump `RunLoop.main` on the main thread, the same mechanism the fixed
+/// 3. **An expensive look is bounded by looks, not by the clock.** A look that
+///    draws a window and runs text recognition costs seconds on a busy Mac, so
+///    a deadline in seconds can end the poll after one or two looks. `looks`
+///    gives up only after a minimum number of looks (and a floor in seconds).
+///
+/// All pump `RunLoop.main` on the main thread, the same mechanism the fixed
 /// waits used, in small slices; nothing blocks on a semaphore.
 @MainActor
 enum PumpWait {
@@ -35,6 +40,24 @@ enum PumpWait {
         while true {
             if done() { return true }
             if Date() >= deadline { return false }
+            turn(step)
+        }
+    }
+
+    /// Look until `look(n)` holds. An expensive look (a text-recognition
+    /// pass) is bounded by how many were taken, not by the clock: gives up
+    /// only once `minimum` looks *and* `floor` seconds have passed, or at
+    /// `timeout`. Pumps `step` between looks so a redraw can land.
+    @discardableResult
+    static func looks(minimum: Int, floor: TimeInterval = 10, timeout: TimeInterval = 90,
+                      step: TimeInterval = 0.3, _ look: (Int) -> Bool) -> Bool {
+        let start = Date()
+        var n = 0
+        while true {
+            if look(n) { return true }
+            n += 1
+            let elapsed = Date().timeIntervalSince(start)
+            if (n >= minimum && elapsed >= floor) || elapsed >= timeout { return false }
             turn(step)
         }
     }

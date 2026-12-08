@@ -636,6 +636,7 @@ struct MissionTerminalColumn: View {
                                         onInputFocus: onInputFocus,
                                         onShowTerminal: { tabChoice.flipped.toggle() },
                                         answers: answers(activeSession))
+                            .equatable()
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
