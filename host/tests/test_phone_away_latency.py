@@ -149,17 +149,28 @@ def test_the_away_prepare_deadline_covers_the_macs_worst_case():
 # --- coming home is automatic -------------------------------------------------
 
 
-def test_the_poll_asks_the_relay_first_and_still_probes_for_home():
-    """The away poll is what turns AWAY off again: the relay answers, then
-    one short probe of the address on file — and once a minute, of every
-    address, in case the Mac's own address changed. A 200 from that probe
-    sets `via = .lan` through the existing assignment."""
+def test_the_away_poll_probes_home_briefly_before_the_relay():
+    """The away poll is what turns AWAY off again: one short probe of the
+    address on file *first* (`awayHomeFirstProbe`), and only on a miss the
+    relay round — several mailbox trips that left a phone at home reading
+    AWAY for a minute when the probe waited behind them (8 Dec 2026). Once
+    a minute every address is walked behind the relay, in case the Mac's own
+    address changed. A 200 sets `via = .lan` through the existing
+    assignment, and a hit skips the relay entirely."""
     client = _read(CLIENT)
     body = _body(client, "private func pollOnce(_ record: PairingRecord, "
                          "probeHome: Bool = true) async {")
     assert "knowsItIsAway" in body
-    assert body.index("pollViaRelay") < body.index("pollDirect"), (
-        "the away branch must ask the relay before probing home")
+    away = body[body.index("if knowsItIsAway"):]
+    assert away.index("pollDirect(") < away.index("pollViaRelay"), (
+        "the away branch must probe home before the relay round")
+    assert client.count(
+        "static let awayHomeFirstProbe: TimeInterval = 2") == 1
+    assert "firstTimeout: Self.awayHomeFirstProbe" in away
+    assert "let homeFirst = probeHome || waking" in away
+    first = away[:away.index("pollViaRelay")]
+    assert "via == .lan {\n                    return" in first, (
+        "a home answer must skip the relay round")
     assert client.count(
         "static let homeRediscoveryInterval: TimeInterval = 60") == 1
     assert "Self.homeRediscoveryInterval" in body

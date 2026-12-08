@@ -56,6 +56,16 @@ class DeployVerbsMixin:
 
     # --- the setting -----------------------------------------------------------
 
+    def set_deploy_ci_reruns(self, value) -> None:
+        """How many times a deploy's watch (and Dark Army's own TestFlight
+        step) re-runs a GitHub run no runner picked up — the
+        `deploy_ci_reruns` preference, clamped here, the one bound."""
+        self.deploy_ci_reruns = deploys.clamp_ci_reruns(value)
+
+    def _ci_reruns(self) -> int:
+        return deploys.clamp_ci_reruns(
+            getattr(self, "deploy_ci_reruns", deploys.CI_RERUNS))
+
     def set_deploy_remotes(self, mapping) -> None:
         """The whole stored map at once — the startup feed. Replaced, never
         mutated, so a reader on another thread never sees half of it."""
@@ -731,7 +741,8 @@ class DeployVerbsMixin:
         steps = deploys.steps_for(remote=reading["remote"],
                                   branch=reading["branch"],
                                   vis=reading["visibility"],
-                                  tracked=bool(reading.get("tracked")))
+                                  tracked=bool(reading.get("tracked")),
+                                  ci_reruns=self._ci_reruns())
         # Every deploy is a numbered release (`releases.py`): the version is
         # decided here, its notes written by the run ahead of the security
         # check, so the check reads them and the commit carries them.
