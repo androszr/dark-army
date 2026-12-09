@@ -292,3 +292,142 @@ def test_a_symlinked_manual_check_folder_lists_nothing(tmp_path):
     root.mkdir()
     (root / "manual-check").symlink_to(elsewhere)
     assert mc.scan(root) == []
+
+
+# --- unchecked, the reason words and the agent's evidence ---------------------
+
+EVIDENCE = """# The strip fits
+
+- **Card:** Fit the strip
+- **Project:** dark-army
+- **Ran at:** 2026-12-06T10:00:00+01:00
+- **Driver:** test-harness render
+- **Result:** passed
+
+## Checks
+
+1. `swift test --filter DemoShotsTests` - passed - the sheet drew
+
+## Files
+
+- sheet.png
+- run.log - the output
+"""
+
+
+def _with_reason(reason: str) -> str:
+    return GOOD.replace("It is a real menu bar on a real screen.", reason)
+
+
+def test_unchecked_is_a_status_and_never_an_outcome():
+    assert "unchecked" in mc.STATUSES and "unchecked" not in mc.OUTCOMES
+    assert mc.check(GOOD.replace("Status:** open", "Status:** unchecked")) == []
+
+
+def test_write_unchecked_rewrites_three_lines_and_refuses_a_settled_file(tmp_path):
+    path = _write(tmp_path / "c", GOOD)
+    before = GOOD.splitlines()
+    assert mc.write_unchecked(path, "Not checked - merged") == ""
+    after = path.read_text().splitlines()
+    assert len(after) == len(before)
+    assert [i for i, (a, b) in enumerate(zip(before, after)) if a != b] == [6, 7, 8]
+    assert "- **Status:** unchecked" in after
+    assert mc.check(path.read_text()) == []
+    assert mc.write_unchecked(path, "again") == mc.RECORDED
+    assert mc.write_outcome(path, "passed", "") == mc.RECORDED
+    assert mc.write_outcome(_write(tmp_path / "d", GOOD), "unchecked") == mc.BAD_OUTCOME
+
+
+@pytest.mark.parametrize("word", mc.REASONS)
+def test_each_reason_word_is_accepted(word):
+    said = "%s: " % word + ("tried playwright, it was missing"
+                            if word == "no-driver" else "because")
+    assert mc.check_reason(_with_reason(said)) == []
+
+
+@pytest.mark.parametrize("reason", [
+    "needs a real window", "feel:", "window: it needs one", "no-driver: no tool",
+    "<feel|device|judgement|outside|no-driver>: why"])
+def test_a_bad_reason_is_refused(reason):
+    assert mc.check_reason(_with_reason(reason))
+
+
+def test_the_reason_is_not_part_of_check_so_old_files_still_scan(tmp_path):
+    assert mc.check(GOOD) == [] and mc.check_reason(GOOD)
+    _write(tmp_path / "manual-check" / "2026-09-25-x", GOOD)
+    assert [e["malformed"] for e in mc.scan(tmp_path)] == [False]
+
+
+def test_a_good_evidence_file_passes():
+    assert mc.check_evidence(EVIDENCE) == []
+    assert mc.evidence_files(EVIDENCE) == ["sheet.png", "run.log"]
+    assert mc.evidence_result(EVIDENCE) == "passed"
+
+
+@pytest.mark.parametrize("key", mc.EVIDENCE_KEYS)
+def test_each_missing_evidence_key_is_named(key):
+    text = "\n".join(l for l in EVIDENCE.splitlines()
+                     if not l.startswith("- **%s:**" % key)) + "\n"
+    assert mc.check_evidence(text) == [mc.MISSING % key]
+
+
+def test_evidence_headings_and_result_are_checked():
+    assert mc.check_evidence(EVIDENCE.replace("## Files", "## Other")) == [
+        mc.HEADING_MISSING % "Files"]
+    assert mc.check_evidence(EVIDENCE.replace("## Checks", "## Nope")) == [
+        mc.HEADING_MISSING % "Checks"]
+    assert mc.check_evidence(EVIDENCE.replace("Result:** passed",
+                                              "Result:** fine"))
+
+
+@pytest.mark.parametrize("name", ["../x.png", "a/b.png", "x.exe", ".h.png", "x"])
+def test_evidence_files_refuses_unsafe_names(name):
+    text = EVIDENCE.replace("- sheet.png", "- " + name)
+    assert name not in mc.evidence_files(text)
+    assert mc.check_evidence(text)
+
+
+def test_a_thirteenth_evidence_file_is_refused():
+    many = EVIDENCE + "".join("- f%d.png\n" % n for n in range(12))
+    assert len(mc.evidence_files(many)) == mc.MAX_EVIDENCE_FILES
+    assert any("at most" in p for p in mc.check_evidence(many))
+
+
+def _cli(capsys, *args):
+    code = mc.main(list(args))
+    return code, capsys.readouterr().out
+
+
+def test_the_cli_flags(tmp_path, capsys):
+    ev = _write(tmp_path / "e", EVIDENCE, "evidence.md")
+    ck = _write(tmp_path / "c", GOOD)
+    assert _cli(capsys, "--evidence", str(ev)) == (0, "ok\n")
+    assert _cli(capsys, "--evidence", str(ck))[0] == 1
+    assert _cli(capsys, str(ck)) == (0, "ok\n")
+    code, out = _cli(capsys, "--reason", str(ck))
+    assert code == 1 and "feel:" in out
+    fixed = _write(tmp_path / "f", _with_reason("device: a real phone"))
+    assert _cli(capsys, "--reason", str(fixed)) == (0, "ok\n")
+
+
+def _filled(text):
+    return (text.replace("ISO 8601 time, e.g. ", "").replace("<", "")
+            .replace(">", ""))
+
+
+def test_the_templates_print_and_pass_once_filled(capsys):
+    shown = _cli(capsys, "--template")[1]
+    assert mc.check(_filled(shown)) == []
+    shown = _cli(capsys, "--evidence-template")[1]
+    assert shown.count("\n## ") == 2
+    assert mc.check_evidence(_filled(shown)) == []
+
+
+def test_check_and_result_read_the_same_header_block():
+    stray = "- **Result:** passed\n\n" + EVIDENCE.replace(
+        "Result:** passed", "Result:** failed")
+    assert mc.evidence_result(stray) == "failed"
+    assert mc.check_evidence(stray) == []
+    assert mc.evidence_card(stray) == "Fit the strip"
+    below = EVIDENCE + "\n- **Result:** failed\n"
+    assert mc.evidence_result(below) == "passed"

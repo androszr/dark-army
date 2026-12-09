@@ -842,8 +842,9 @@ review blocks `ask_card` on that card, as any consult does.
 
 **Review & merge** (`review_merge_card`, `board_review_merge`, 15 Nov 2026) is
 Run review plus a merge. The gate is Run review's with `open_ok=True`: open
-hand-check steps are accepted and the press records Passed (`record_manual_outcome`,
-else clears the steps); a Failed file still refuses. The Claude helper is
+hand-check steps are accepted and the press records **Not checked**
+(`unchecked`, `_record_unchecked_for_merge`: never Passed, because nobody
+checked it; else clears the steps); a Failed file still refuses. The Claude helper is
 Run review's (`purpose: "review_merge"`, stamp `card-review-merge`,
 `dispatch.review_merge_prompt`: first `git merge <trunk>` into the card branch,
 so the review judges what will land, then fix every BLOCK and FIX on the card

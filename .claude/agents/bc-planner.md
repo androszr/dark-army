@@ -220,17 +220,17 @@ changes the verdict: the person accepts the outcome, not the plan.
 
 ### A MANUAL criterion has to justify itself
 
-A `MANUAL:` criterion is legitimate **only** where the observation genuinely
-cannot be made in-process. In practice that is a real window on a real screen, a
-real second terminal, or a timing you can only feel. Everything else has a seam
-this codebase already uses — a stubbed `dispatch.spawn`, a fake path, a store
-reopened on a temp file, `PanelMetrics` arithmetic, a snapshot dict — and the
-plan must use it and **name the seam** in the criterion or in the test plan.
+A `MANUAL:` criterion is legitimate **only** where the observation cannot be
+made in-process, for one reason: `feel` (a timing), `device` (a real phone or
+machine), `judgement` (taste or wording), `outside` (beyond the computer) or
+`no-driver` (say what was tried). Everything else has a seam — a stubbed
+`dispatch.spawn`, a store on a temp file, a snapshot dict, the test-harness
+render, a headless browser, the simulator — and the plan must use it and **name
+the seam** in the criterion or in the test plan.
 
-Treat the count as a signal, not a neutral fact: **a plan listing more than two
-`MANUAL:` criteria has not looked hard enough.** Say that out loud in the plan
-rather than filing the pile, and go back through them for the seam that would
-automate each one.
+**A plan listing more than two `MANUAL:` criteria has not looked hard enough.**
+Say that out loud in the plan rather than filing the pile, and go back for the
+seam that would automate each one.
 
 ### And it is written as steps, not as a hint
 

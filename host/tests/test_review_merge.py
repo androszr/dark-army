@@ -86,7 +86,7 @@ async def test_a_failed_check_file_refuses_even_with_open_steps_allowed(
 
 
 @pytest.mark.asyncio
-async def test_the_press_records_passed_spawns_and_names_the_orders(
+async def test_the_press_records_unchecked_spawns_and_names_the_orders(
         daemon, repo, monkeypatch):
     d, store = daemon
     opened: list = []
@@ -97,7 +97,9 @@ async def test_the_press_records_passed_spawns_and_names_the_orders(
     assert ok, detail
     with open(path) as handle:
         text = handle.read()
-    assert "passed" in text.lower() and merges.REVIEW_MERGE_CHECK_PASSED_NOTE in text
+    assert "Status:** unchecked" in text
+    assert merges.REVIEW_MERGE_UNCHECKED_NOTE in text
+    assert "Status:** passed" not in text
     assert store.get(card["id"])["manual_steps"] == ""
     assert len(opened) == 1
     spawn = opened[0]
@@ -319,7 +321,7 @@ def _snap(d, store, cid):
 
 
 @pytest.mark.asyncio
-async def test_a_refused_spawn_does_not_record_the_check_passed(
+async def test_a_refused_spawn_does_not_record_the_check_unchecked(
         daemon, repo, monkeypatch):
     d, store = daemon
     opened: list = []
@@ -332,7 +334,7 @@ async def test_a_refused_spawn_does_not_record_the_check_passed(
     card, path = await _open_check_card(d, store, repo)
     ok, detail = await d.review_merge_card(card["id"])
     assert (ok, detail) == (False, "no terminal")
-    assert merges.REVIEW_MERGE_CHECK_PASSED_NOTE not in open(path).read()
+    assert merges.REVIEW_MERGE_UNCHECKED_NOTE not in open(path).read()
     assert store.get(card["id"])["manual_steps"] != ""
     assert card["id"] not in d._consults
 
@@ -345,10 +347,10 @@ async def test_a_settle_refusal_after_the_spawn_keeps_the_check_open_in_words(
     _stub_spawn(d, monkeypatch, repo, opened)
     card, _path = await _open_check_card(d, store, repo)
 
-    async def refuse(path, status, note=""):
+    async def refuse(path):
         return False, "The check file changed under you."
 
-    monkeypatch.setattr(d, "record_manual_outcome", refuse)
+    monkeypatch.setattr(d, "_record_unchecked_for_merge", refuse)
     ok, detail = await d.review_merge_card(card["id"])
     # The helper is running, so the press is ok; nothing is closed or cleared.
     assert ok and "The check file changed under you." in detail

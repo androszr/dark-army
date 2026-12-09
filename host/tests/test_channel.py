@@ -1872,7 +1872,7 @@ def test_the_close_tool_takes_no_card_id_at_all():
     to mark arbitrary work finished, and would delete the whole justification —
     which is why the absence is pinned by a test rather than by a comment."""
     schema = cs.CLOSE_TOOL["inputSchema"]
-    assert set(schema["properties"]) == {"note"}
+    assert set(schema["properties"]) == {"note", "evidence"}
     assert schema["required"] == ["note"]
     assert cs.CLOSE_TOOL_NAME == "dark_army_close_card"
 
@@ -1903,6 +1903,24 @@ def test_a_close_call_carries_the_port_and_no_card(monkeypatch):
     assert sent["port"] == 51000
     assert sent["note"] == "tests pass"
     assert "card_id" not in sent
+
+
+def test_a_close_carries_evidence_only_when_it_is_given(monkeypatch):
+    server = _server()
+    server.port = 51000
+    sent = []
+    monkeypatch.setattr(server, "call_daemon", lambda msg: sent.append(dict(msg))
+                        or {"ok": True, "detail": "moved to Done"})
+    server.call_tool({"name": "dark_army_close_card",
+                      "arguments": {"note": "ok", "evidence": "  "}})
+    server.call_tool({"name": "dark_army_close_card",
+                      "arguments": {"note": "ok",
+                                    "evidence": "/p/manual-check/d/evidence.md"}})
+    assert "evidence" not in sent[0]
+    assert sent[1]["evidence"] == "/p/manual-check/d/evidence.md"
+    assert cs.CLOSE_TOOL["inputSchema"]["properties"]["evidence"][
+        "maxLength"] == 1024
+    assert "feel:" in cs.MANUAL_TOOL["description"]
 
 
 def test_a_refused_close_comes_back_in_the_daemons_words(monkeypatch):
@@ -2892,8 +2910,11 @@ def test_the_next_tool_takes_no_properties_at_all():
     assert cs.NEXT_TOOL["inputSchema"]["properties"] == {}
     assert "required" not in cs.NEXT_TOOL["inputSchema"]
     assert cs.NEXT_TOOL_NAME == "dark_army_next_card"
-    # And the close schema is still the note alone.
-    assert set(cs.CLOSE_TOOL["inputSchema"]["properties"]) == {"note"}
+    # And the close schema is the note and the optional evidence path, never
+    # a card id.
+    assert set(cs.CLOSE_TOOL["inputSchema"]["properties"]) == {
+        "note", "evidence"}
+    assert cs.CLOSE_TOOL["inputSchema"]["required"] == ["note"]
     assert "dark_army_next_card" in cs.CLOSE_TOOL["description"]
 
 

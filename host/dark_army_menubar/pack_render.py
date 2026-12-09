@@ -421,6 +421,10 @@ def build_substitutions(
             profiles, "implementer-rules", heading=True),
         "RISK_DOMAINS": joined_fragment(
             profiles, "risk-domains", heading=True),
+        # The profile's own drivers for trying a check before handing one to
+        # the person (`docs/agent-checks.md`); `""` for a profile without it.
+        "SELF_CHECK": joined_fragment(
+            profiles, "self-check", heading=True),
     }
 
 

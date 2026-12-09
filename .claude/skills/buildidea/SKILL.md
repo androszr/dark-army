@@ -123,9 +123,9 @@ for that agent — the banner marks *a spawn*, not *a phase*.
   `dark_army_next_card` are in every session; only the channel needs
   `server:dark-army`. Born before the
   rename, a session has them as `mcp__bob__bob_*`, and keeps that list.
-  A leftover check is a file, `manual-check/<YYYY-MM-DD>-<slug>/check.md`,
-  checked by `python3 .claude/skills/buildidea/manual_check.py`, flagged with its
-  path and then closed (`references/implement.md`, Phase 7b).
+  What an agent ran is `evidence.md`, a leftover check `check.md`, both under
+  `manual-check/<YYYY-MM-DD>-<slug>/`, checked by `python3
+  .claude/skills/buildidea/manual_check.py` (Phase 7b).
 - **The gates:** `bash .claude/skills/buildidea/gate.sh` — the dispatch row, a
   gate run with its log and its budget, the baseline replay by id, the three
   failure classes (`YOURS`, `PRE-EXISTING`, `IN-FLIGHT`) and the lane, one

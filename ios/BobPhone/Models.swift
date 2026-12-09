@@ -3732,9 +3732,14 @@ struct CardFull: Decodable {
     /// The check file the card was flagged with (`manual_check_path`),
     /// `report`'s twin on the on-open read. Nil from an older Mac.
     var manualCheck: CardPlan?
+    /// What the agent checked itself before it closed the card
+    /// (`evidence_path`): the text of its `evidence.md`, which names the
+    /// files by name (the pictures are not sent to the phone). Nil from an
+    /// older Mac.
+    var evidence: CardPlan?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, plan, report, timeline
+        case available, cards, plan, report, timeline, evidence
         case manualCheck = "manual_check"
     }
 
@@ -3747,6 +3752,7 @@ struct CardFull: Decodable {
         report = c.maybe(.report)
         timeline = c.maybe(.timeline)
         manualCheck = c.maybe(.manualCheck)
+        evidence = c.maybe(.evidence)
     }
 
     init() {}

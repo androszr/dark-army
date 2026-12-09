@@ -1382,6 +1382,15 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
                 .textSelection(.enabled)
+            // What the agent checked itself, as text: the evidence file's
+            // own words, which name the screenshots (not drawn here).
+            if let evidence = cardFull?.evidence, evidence.available,
+               fetched != nil {
+                Text("checked by the assistant")
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+                MarkdownText(source: evidence.text, base: 12, mono: true)
+            }
             // The band draws the press on a Done card; this copy is for the
             // ended-stage row under MORE.
             if nextAction != .review {

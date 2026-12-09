@@ -48,16 +48,18 @@ read; nothing another role executed is yours to cite.
    - If it contains a command → run it, record actual output.
    - If it is a `grep` assertion → run the grep, record the count.
    - If it is a file assertion → check the file.
-   - If it is prefixed `MANUAL:` → mark `MANUAL` and restate the exact steps the
-     human must perform, verbatim. Do not guess at the outcome.
-     A `MANUAL:` criterion must carry **numbered or arrowed steps** and a line
-     beginning `Why not automated:`. One that carries neither is not a check
-     anybody can act on — mark it `FAIL` against the plan (the criterion is
-     unusable, not the code), and say which half is missing.
+   - If it is prefixed `MANUAL:` → drive it first with the project's driver
+     for its surface: it holds → PASS, evidence path under `$SCRATCH/evidence/`;
+     else `MANUAL`, steps verbatim, no guess at the outcome. `FAIL` against the
+     plan a `MANUAL:` whose reason is not one of `feel`, `device`, `judgement`,
+     `outside`, `no-driver` (saying what was tried), that a named driver could
+     make here, or that lacks **numbered or arrowed steps** or a line beginning
+     `Why not automated:` — say what is missing.
 4. Then run the standing convention checks below regardless of what the plan
    says — through the same table, so a command already executed for a
    criterion is cited, not repeated.
 
+{{SELF_CHECK}}
 ## Delegating big reads and boilerplate
 
 The shunt skill (`.claude/skills/shunt/SKILL.md`) hands a whole-file read or a
