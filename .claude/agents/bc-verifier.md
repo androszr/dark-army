@@ -70,12 +70,14 @@ you read; nothing another role executed is yours to cite.
    - If it contains a command → run it, record actual output.
    - If it is a `grep` assertion → run the grep, record the count.
    - If it is a file assertion → check the file.
-   - If it is prefixed `MANUAL:` → mark `MANUAL` and restate the exact steps the
-     human must perform, verbatim. Do not guess at the outcome.
-     A `MANUAL:` criterion must carry **numbered or arrowed steps** and a line
-     beginning `Why not automated:`. One that carries neither is not a check
-     anybody can act on — mark it `FAIL` against the plan (the criterion is
-     unusable, not the code), and say which half is missing.
+   - If it is prefixed `MANUAL:` → drive it first with the driver
+     `docs/agent-checks.md` names for its surface: it holds → PASS, evidence
+     path under `$SCRATCH/evidence/`; else `MANUAL`, steps verbatim, no guess
+     at the outcome. `FAIL` against the plan a
+     `MANUAL:` whose reason is not in `manual_check.REASONS` (`feel`,
+     `device`, `judgement`, `outside`, `no-driver` saying what was tried),
+     that a named driver could make here, or that lacks **numbered or arrowed
+     steps** or a line beginning `Why not automated:` — say what is missing.
 4. Then run the standing convention checks below regardless of what the plan
    says — through the same table, so a command already executed for a
    criterion is cited, not repeated.
@@ -206,9 +208,7 @@ It is a report, not a gate. This row never changes `VERIFY VERDICT`: a
 the person, who alone accepts the outcome. `CANNOT TELL` is the honest answer
 where the criterion needs a real screen or a real user.
 
-If more than two criteria came back `MANUAL`, say so in one line under the
-table: that is a plan that has not looked hard enough for the seam, and it is
-worth naming before somebody is handed the chores.
+More than two `MANUAL` criteria: say so in one line under the table.
 
 Never edit code. Never mark a criterion PASS because it "looks implemented" — run
 the check or mark it MANUAL.

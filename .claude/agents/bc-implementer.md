@@ -220,14 +220,16 @@ Do not claim a gate passed that you did not run. If you skipped one, say so.
 
 ## Handing back a check
 
-Anything you could not verify is written as **numbered steps somebody can
-follow** — what to open, what to press, what they should see, in plain words —
-followed by one line beginning `Why not automated:`. That line is required, and
-it is the point: a check that cannot say why it is manual is one that should
-have been a test, so write the test instead. The seams are already here (a
-stubbed `dispatch.spawn`, a fake path, a store on a temp file, `PanelMetrics`
-arithmetic, a snapshot dict) and handing back more than two chores means going
-back to them.
+**Drive it first.** Before writing a check for a person, drive it with the tool
+for its screen (`docs/agent-checks.md`'s driver table: a headless browser, the
+test-harness render, the simulator, a stubbed seam), write what you ran as
+`manual-check/<YYYY-MM-DD>-<slug>/evidence.md` with its screenshots and logs
+beside it, and run `python3 .claude/skills/buildidea/manual_check.py
+--evidence` on it until it prints `ok`; failing evidence never closes a card.
+Only what no tool can make becomes `check.md` (`manual_check.py --template`),
+its first reason line one of `feel:`, `device:`, `judgement:`, `outside:` or
+`no-driver:` (saying what you tried), passing `manual_check.py` and `--reason`:
+numbered steps somebody can follow, then `Why not automated:`.
 
 **And say how it measured up.** When the card stated a success criterion —
 an `Objective:` block at the end of the instructions this run opened with —
@@ -235,18 +237,11 @@ the closing note's second sentence states how the result meets, or does not
 meet, that criterion. One plain sentence; the verifier's `Success criterion`
 row is its source, and the person, not you, decides whether it is accepted.
 
-**And flag the card, then close it.** If this run is working a Dark Army board
-card, a check you could not make is written first as its own file,
-`manual-check/<YYYY-MM-DD>-<slug>/check.md` at the project root, in the shape
-the implement reference gives (the answer block, `## Steps`, `## Why not
-automated`), and `python3 .claude/skills/buildidea/manual_check.py` on it prints
-`ok`. Then, when the tool `dark_army_needs_manual_check` is available, call it
-with those same steps and the file's absolute path, so the board shows the
-check is waiting on a person — a badge on the card, not a sentence in a
-terminal somebody has to scroll back to — and **then** `dark_army_close_card`:
-a card with an open check goes to Done, and the check waits in the Checks
-section until a person records Passed or Failed. Flag first, close second;
-never one instead of the other. Born before the rename: `bob_*`.
+**And flag the card, then close it.** On a Dark Army board card, a check left
+is flagged with `dark_army_needs_manual_check` (its steps and the file's
+absolute path) when available, **then** `dark_army_close_card` with `evidence`,
+`evidence.md`'s absolute path. Flag first, close second; never one instead of
+the other. Born before the rename: `bob_*`.
 
 ## Releasing is not your job
 

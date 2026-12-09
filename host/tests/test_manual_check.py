@@ -255,7 +255,7 @@ _CHECK = """# The strip fits
 
 ## Why not automated
 
-A real screen.
+device: a real screen.
 """
 
 
@@ -1131,5 +1131,29 @@ async def test_a_review_leaves_a_live_question_on_needs_you(tmp_path):
         reviewed, detail = await daemon.review_card(card["id"])
         assert reviewed is not None, detail
         assert "s:s1" not in _hidden(daemon)
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_a_flag_whose_reason_is_not_on_the_list_is_refused(
+        tmp_path, monkeypatch):
+    """The flag holds the reason to `manual_check.REASONS`; the refusal names
+    the words and the command, so one round fixes the file."""
+    daemon, store = _board_daemon(tmp_path)
+    try:
+        _bind(daemon, store)
+        root, _check = _project(
+            tmp_path, _CHECK.replace("device: a real screen.",
+                                     "It needs a real window."))
+        _enrolled(monkeypatch, root)
+        card, _ = store.create({"title": "mine", "project": "bob",
+                                "root": root})
+        store.bind_session(card["id"], "s1")
+        reply = await _flag(daemon, "manual-check/2026-09-25-strip/check.md")
+        assert reply["ok"] is False
+        assert "no-driver:" in reply["detail"]
+        assert "manual_check.py --reason" in reply["detail"]
+        assert store.get(card["id"])["manual_steps"] == ""
     finally:
         store.close()

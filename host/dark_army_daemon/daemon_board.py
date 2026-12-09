@@ -668,6 +668,9 @@ def _card_window(card: Optional[dict], shared: Optional[bool] = None):
 #: two presses on one check cannot both see `Status: open` and both write.
 #: One lock for every check: a press is a person's, and they are rare.
 _MANUAL_OUTCOME_LOCK = threading.Lock()
+#: One evidence file's ceiling (a screenshot, a log), for the close's check
+#: and the hoist (`_evidence_path_refusal`).
+MAX_EVIDENCE_FILE_BYTES = 10 * 1024 * 1024
 
 class BoardVerbsMixin:
     """The board verbs of `BobDaemon`. Never instantiated on its own."""
@@ -2916,7 +2919,8 @@ class BoardVerbsMixin:
         return True
 
     async def close_card_by_session(self, session_id: str, note: str,
-                                    *, by: str = "") -> tuple:
+                                    *, by: str = "",
+                                    evidence: str = "") -> tuple:
         """Close the one card this session is working on. `(card_or_None, detail)`.
 
         The card is resolved from the session and never named by the caller —
@@ -2978,8 +2982,21 @@ class BoardVerbsMixin:
         if board_queue.decision_pending(open_cards[0]):
             return None, ("this card is waiting on the person's decision — "
                           "leave it open; they answer on the card")
+        extra = ()
+        if str(evidence or "").strip():
+            # The agent's own proof: refused in words, before anything is
+            # written, if it is misplaced, malformed, failing or names a
+            # file that is not there (`_evidence_path_refusal`).
+            loop = asyncio.get_running_loop()
+            resolved, refusal = await loop.run_in_executor(
+                None, self._evidence_path_refusal,
+                open_cards[0].get("root") or "", str(evidence)[:1024],
+                str(open_cards[0].get("title") or ""))
+            if refusal:
+                return None, refusal
+            extra = (resolved,)
         card, detail = await self._board_call(
-            "declare_done", open_cards[0]["id"], session_id, note)
+            "declare_done", open_cards[0]["id"], session_id, note, *extra)
         if card is not None:
             await self._publish_board()
             # Logged here and only here: this verb never enters
@@ -3073,7 +3090,7 @@ class BoardVerbsMixin:
             loop = asyncio.get_running_loop()
             resolved, refusal = await loop.run_in_executor(
                 None, self._manual_check_path_refusal,
-                target.get("root") or "", path)
+                target.get("root") or "", path, True)
             if refusal:
                 return None, refusal
             extra = (resolved,)
@@ -3534,7 +3551,8 @@ class BoardVerbsMixin:
         return out
 
     @staticmethod
-    def _manual_check_home(resolved: str) -> str:
+    def _manual_check_home(resolved: str,
+                           name: str = manual_check.CHECK_NAME) -> str:
         """The enrolled root a resolved check path belongs to, or `""`.
 
         **The one place rule** the flag, the Checks list and the outcome
@@ -3551,12 +3569,13 @@ class BoardVerbsMixin:
                 continue
             rest = text[len(base) + len(os.sep):].split(os.sep)
             if (len(rest) == 3 and rest[0] == manual_check.FOLDER
-                    and rest[1] and rest[2] == manual_check.CHECK_NAME):
+                    and rest[1] and rest[2] == name):
                 return base
         return ""
 
     @staticmethod
-    def _manual_check_path_refusal(root: str, path: str) -> tuple:
+    def _manual_check_path_refusal(root: str, path: str,
+                                   require_reason: bool = False) -> tuple:
         """Validate the check file a session names. `(resolved, detail)`.
 
         **Blocking** (realpath, stats, one bounded read) — executor only. A
@@ -3568,6 +3587,11 @@ class BoardVerbsMixin:
         the problems. The same rule `_manual_check_place` applies at the
         press, so a flag the daemon accepts is a check the list shows and
         the press can reach.
+
+        `require_reason` is the flag's alone: the first line under `## Why
+        not automated` must begin with one of `manual_check.REASONS`
+        (`check_reason`), else `MANUAL_CHECK_REASON_REFUSAL`. The reads
+        never ask, so a check written before the rule still lists.
         """
         base = dispatch.normalise_root(root)
         if not base:
@@ -3597,6 +3621,12 @@ class BoardVerbsMixin:
                         + manual_check.brief(problems)
                         + " (run python3 .claude/skills/buildidea/manual_check.py"
                         " on it)")
+        if require_reason:
+            why = manual_check.check_reason(manual_check.read_text(resolved))
+            if why:
+                return "", (board.MANUAL_CHECK_REASON_REFUSAL + why[0]
+                            + " (run python3 .claude/skills/buildidea/"
+                            "manual_check.py --reason on it)")
         if hoisted:
             detail = BoardVerbsMixin._manual_check_hoist(resolved, hoisted)
             if detail:
@@ -3605,7 +3635,8 @@ class BoardVerbsMixin:
         return resolved, ""
 
     @staticmethod
-    def _manual_check_side_folder(resolved: str) -> tuple:
+    def _manual_check_side_folder(
+            resolved: str, name: str = manual_check.CHECK_NAME) -> tuple:
         """`(main-checkout path, enrolled root)` for a check an isolated run
         wrote inside its card's side folder —
         `<root>/.worktrees/<card>/manual-check/<folder>/check.md` — else
@@ -3623,9 +3654,9 @@ class BoardVerbsMixin:
             rest = text[len(base) + len(os.sep):].split(os.sep)
             if (len(rest) == 5 and rest[0] == worktrees.WORKTREES_DIR
                     and rest[1] and rest[2] == manual_check.FOLDER
-                    and rest[3] and rest[4] == manual_check.CHECK_NAME):
+                    and rest[3] and rest[4] == name):
                 return (os.path.join(base, manual_check.FOLDER, rest[3],
-                                     manual_check.CHECK_NAME), base)
+                                     name), base)
         return "", ""
 
     @staticmethod
@@ -3656,6 +3687,192 @@ class BoardVerbsMixin:
         except OSError:
             return board.MANUAL_CHECK_PLACE_REFUSAL
         return ""
+
+    @staticmethod
+    def _evidence_regular(path: str, bound: int) -> bool:
+        """A regular file (never a symlink) of at most `bound` bytes."""
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return False
+        return stat_mod.S_ISREG(info.st_mode) and info.st_size <= bound
+
+    @staticmethod
+    def _evidence_path_refusal(root: str, path: str, title: str = "") -> tuple:
+        """Validate the `evidence.md` a session closes its card with.
+        `(resolved, detail)`. **Blocking** (realpath, `lstat`, bounded reads
+        and copies) — executor only. **A security boundary**: the path and
+        every file name in it come from an agent.
+
+        `_manual_check_path_refusal`'s blocking twin for the agent's own
+        proof. The file is `<enrolled root>/manual-check/<folder>/evidence.md`
+        in the project the card's root belongs to — or in the card's side
+        folder, which is hoisted (`_evidence_hoist`) with the files it names
+        — a regular file that is not a symlink, in a folder that is not a
+        symlink. It must pass `manual_check.check_evidence`, say `Result:
+        passed` (a failing agent check is failing work, not a chore), and
+        every file it lists must sit beside it as a regular non-symlink of
+        at most `MAX_EVIDENCE_FILE_BYTES`. A refusal refuses the close and
+        writes nothing."""
+        base = dispatch.normalise_root(root)
+        if not base:
+            return "", "this card does not say which folder to work in"
+        text = str(path or "").strip()
+        if not text:
+            return "", board.EVIDENCE_PLACE_REFUSAL
+        typed = os.path.expanduser(text)
+        candidate = typed if os.path.isabs(typed) else os.path.join(base, typed)
+        try:
+            if not stat_mod.S_ISREG(os.lstat(candidate).st_mode):
+                return "", board.EVIDENCE_PLACE_REFUSAL
+            if not stat_mod.S_ISDIR(
+                    os.lstat(os.path.dirname(candidate)).st_mode):
+                return "", board.EVIDENCE_PLACE_REFUSAL
+        except OSError:
+            return "", board.EVIDENCE_PLACE_REFUSAL
+        resolved = BoardVerbsMixin._canonical_path(candidate)
+        base = BoardVerbsMixin._canonical_path(base)
+        name = manual_check.EVIDENCE_NAME
+        home = BoardVerbsMixin._manual_check_home(resolved, name)
+        hoisted = ""
+        if not home:
+            hoisted, home = BoardVerbsMixin._manual_check_side_folder(
+                resolved, name)
+        if not home or not (base == home or base.startswith(home + os.sep)):
+            return "", board.EVIDENCE_PLACE_REFUSAL
+        body = manual_check.read_text(resolved)
+        if not body:
+            return "", board.EVIDENCE_PLACE_REFUSAL
+        problems = manual_check.check_evidence(body)
+        if problems:
+            return "", (board.EVIDENCE_MALFORMED_REFUSAL
+                        + manual_check.brief(problems)
+                        + " (run python3 .claude/skills/buildidea/"
+                        "manual_check.py --evidence on it)")
+        if manual_check.evidence_result(body) != "passed":
+            return "", board.EVIDENCE_FAILED_REFUSAL
+        if title and " ".join(manual_check.evidence_card(body).split()) \
+                != " ".join(str(title).split()):
+            return "", board.EVIDENCE_CARD_REFUSAL
+        names = manual_check.evidence_files(body)
+        folder = os.path.dirname(resolved)
+        for item in names:
+            if not BoardVerbsMixin._evidence_regular(
+                    os.path.join(folder, item), MAX_EVIDENCE_FILE_BYTES):
+                return "", board.EVIDENCE_FILE_REFUSAL + item
+        if hoisted:
+            detail = BoardVerbsMixin._evidence_hoist(
+                folder, os.path.dirname(hoisted), [name] + names)
+            if detail:
+                return "", detail
+            resolved = hoisted
+        return resolved, ""
+
+    @staticmethod
+    def _evidence_hoist(source: str, target: str, names: list) -> str:
+        """Copy a side folder's evidence and the files it names to the main
+        checkout's dated folder. `""` on success, else the refusal.
+        Blocking — executor only. Each file is a regular non-symlink of at
+        most `MAX_EVIDENCE_FILE_BYTES`, written through a temporary file and
+        `os.replace`; the same bytes already there is success, different
+        bytes are refused rather than overwritten. Nothing is copied until
+        every file has been read and compared."""
+        loaded = []
+        for folder in (os.path.dirname(target), target):
+            try:
+                if stat_mod.S_ISLNK(os.lstat(folder).st_mode):
+                    return board.EVIDENCE_PLACE_REFUSAL
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return board.EVIDENCE_PLACE_REFUSAL
+        for item in names:
+            origin = os.path.join(source, item)
+            if not BoardVerbsMixin._evidence_regular(
+                    origin, MAX_EVIDENCE_FILE_BYTES):
+                return board.EVIDENCE_FILE_REFUSAL + item
+            try:
+                with open(origin, "rb") as handle:
+                    data = handle.read(MAX_EVIDENCE_FILE_BYTES + 1)
+            except OSError:
+                return board.EVIDENCE_FILE_REFUSAL + item
+            if len(data) > MAX_EVIDENCE_FILE_BYTES:
+                return board.EVIDENCE_FILE_REFUSAL + item
+            destination = os.path.join(target, item)
+            try:
+                if not stat_mod.S_ISREG(os.lstat(destination).st_mode):
+                    return board.EVIDENCE_FILE_REFUSAL + item
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return board.EVIDENCE_FILE_REFUSAL + item
+            try:
+                with open(destination, "rb") as handle:
+                    present = handle.read(MAX_EVIDENCE_FILE_BYTES + 1)
+            except FileNotFoundError:
+                present = None
+            except OSError:
+                return board.EVIDENCE_FILE_REFUSAL + item
+            if present is not None and present != data:
+                return ("a different file already sits at " + destination)
+            loaded.append((destination, data, present is None))
+        try:
+            os.makedirs(target, exist_ok=True)
+            for destination, data, fresh in loaded:
+                if not fresh:
+                    continue
+                # A fresh temporary file (never a fixed name a symlink could
+                # be planted at), then one atomic replace.
+                handle, spare = tempfile.mkstemp(
+                    prefix=".evidence-", suffix=".tmp", dir=target)
+                try:
+                    with os.fdopen(handle, "wb") as out:
+                        out.write(data)
+                    os.replace(spare, destination)
+                except OSError:
+                    try:
+                        os.unlink(spare)
+                    except OSError:
+                        pass
+                    raise
+        except OSError:
+            return board.EVIDENCE_PLACE_REFUSAL
+        return ""
+
+    @staticmethod
+    def _card_evidence_sync(card) -> dict:
+        """The evidence a card closed with, for the card read:
+        `{available, path, text, files: [{name, path}], reason}`. **Blocking
+        — executor only.** Re-read and re-checked at each read through
+        `_evidence_path_refusal`'s place rule (never the hoist: a read
+        writes nothing); the text is bounded at `MAX_CHECK_BYTES` and only
+        the names and resolved paths of files that exist and are regular go
+        out, never their bytes."""
+        empty = {"available": False, "path": "", "text": "", "files": []}
+        if not isinstance(card, dict):
+            return dict(empty, reason="no such card")
+        path = str(card.get("evidence_path") or "")
+        if not path:
+            return dict(empty, reason="this card has no evidence")
+        resolved = BoardVerbsMixin._canonical_path(path)
+        home = BoardVerbsMixin._manual_check_home(
+            resolved, manual_check.EVIDENCE_NAME)
+        if not home or not BoardVerbsMixin._evidence_regular(
+                resolved, manual_check.MAX_CHECK_BYTES):
+            return dict(empty, path=path,
+                        reason="that evidence could not be found")
+        text = manual_check.read_text(resolved)
+        if not text:
+            return dict(empty, path=path,
+                        reason="that evidence could not be read")
+        folder = os.path.dirname(resolved)
+        files = []
+        for item in manual_check.evidence_files(text):
+            full = os.path.join(folder, item)
+            if BoardVerbsMixin._evidence_regular(full, MAX_EVIDENCE_FILE_BYTES):
+                files.append({"name": item, "path": full})
+        return {"available": True, "path": resolved, "text": text,
+                "files": files, "reason": ""}
 
     async def _seed_from_plan(self, card: dict, resolved: str) -> dict:
         """Fill the area and objective a just-attached plan names, where
@@ -10188,6 +10405,19 @@ class BoardVerbsMixin:
         presses exactly one writes. An already-recorded file comes back with
         its resolved path beside `MANUAL_OUTCOME_RECORDED_REFUSAL`, so the
         caller can still settle the cards flagged with it."""
+        return self._write_check_status_sync(
+            path, lambda resolved: manual_check.write_outcome(
+                resolved, status, note))
+
+    def _record_unchecked_sync(self, path: str, note: str) -> tuple:
+        """`_record_manual_outcome_sync`'s twin for Review & merge:
+        `manual_check.write_unchecked`, under the same lock and the same
+        place rule, so a press and a merge cannot both write."""
+        return self._write_check_status_sync(
+            path, lambda resolved: manual_check.write_unchecked(
+                resolved, note))
+
+    def _write_check_status_sync(self, path: str, write) -> tuple:
         with _MANUAL_OUTCOME_LOCK:
             resolved, refusal = self._manual_check_place(path)
             if refusal:
@@ -10195,7 +10425,7 @@ class BoardVerbsMixin:
             header = manual_check.read_header(resolved)
             if header.get("status", "") != "open":
                 return resolved, header, board.MANUAL_OUTCOME_RECORDED_REFUSAL
-            refusal = manual_check.write_outcome(resolved, status, note)
+            refusal = write(resolved)
             if refusal == manual_check.RECORDED:
                 return resolved, header, board.MANUAL_OUTCOME_RECORDED_REFUSAL
             if refusal:
@@ -10268,6 +10498,36 @@ class BoardVerbsMixin:
                 title=str(header.get("check") or header.get("card") or ""),
                 detail={"status": wanted, "note": text[:200]})
         return True, "recorded " + wanted
+
+    async def _record_unchecked_for_merge(self, path: str) -> tuple:
+        """Review & merge settling an open check nobody made. `(ok,
+        detail)`. Writes `Status: unchecked` with
+        `merges.REVIEW_MERGE_UNCHECKED_NOTE` — never Passed: only a person
+        attests a check — then clears the flagged cards' steps and logs
+        `card_manual_outcome` with `status="unchecked"`. A place the rule
+        does not admit comes back as `MANUAL_CHECK_PLACE_REFUSAL`."""
+        note = merges.REVIEW_MERGE_UNCHECKED_NOTE
+        loop = asyncio.get_running_loop()
+        resolved, header, refusal = await loop.run_in_executor(
+            None, self._record_unchecked_sync, path, note)
+        if refusal == board.MANUAL_OUTCOME_RECORDED_REFUSAL and resolved:
+            settled = await self._clear_cards_for_check(resolved)
+            for card in settled:
+                self._log_card_event(card, "card_manual_clear")
+            return False, refusal
+        if refusal:
+            return False, refusal
+        cleared = await self._clear_cards_for_check(resolved)
+        for card in cleared:
+            self._log_card_event(card, "card_manual_outcome",
+                                 status="unchecked", note=note)
+        if not cleared:
+            self._log_event(
+                "card_manual_outcome",
+                project=str(header.get("project") or ""),
+                title=str(header.get("check") or header.get("card") or ""),
+                detail={"status": "unchecked", "note": note})
+        return True, "recorded unchecked"
 
     def _scout_report_sources(self, root: str = "") -> tuple:
         """``(roots, cards)`` for the scout-report reads. **Blocking** —
@@ -10467,7 +10727,8 @@ class BoardVerbsMixin:
         if self._board is None:
             return {"ok": False, "detail": "the board is not open"}
         card, detail = await self.close_card_by_session(
-            session_id, str(msg.get("note") or ""))
+            session_id, str(msg.get("note") or ""),
+            evidence=str(msg.get("evidence") or "")[:1024])
         if card is None:
             return {"ok": False, "detail": detail}
         logger.info("session %s closed board card %s", session_id[:12],
@@ -13499,8 +13760,8 @@ class BoardVerbsMixin:
         file whose `Status` is `failed` (recording an outcome clears the
         steps on Passed *and* Failed, so the outcome is only in the file).
         A file the place rule no longer admits counts as settled.
-        `open_ok` (Review & merge) accepts open steps: the press is the
-        person's "checked, passed". A Failed file still refuses."""
+        `open_ok` (Review & merge) accepts open steps and records `unchecked`
+        ("Not checked — merged by Review & merge"). A Failed file refuses."""
         if not open_ok and str(card.get("manual_steps") or "").strip():
             return merges.MANUAL_OPEN_REFUSAL
         path = str(card.get("manual_check_path") or "")
@@ -15239,17 +15500,18 @@ class BoardVerbsMixin:
                         "its terminal (%s)", cid[:8], "ok" if ok else detail)
 
     async def _settle_open_check_for_review_merge(self, card: dict) -> tuple:
-        """The press as the person's "checked, passed". `(ok, refusal)`.
-        The steps alone are cleared (as Mark checked does) only when no check
-        file is named or the place rule does not admit it; any other refusal
-        of the outcome refuses the press in words."""
+        """The press settles an open check as **not checked**. `(ok,
+        refusal)`. Review & merge is nobody's "checked, passed": the file
+        reads `Status: unchecked`, never Passed. The steps alone are cleared
+        (as Mark checked does) only when no check file is named or the place
+        rule does not admit it; any other refusal of the write refuses the
+        press in words."""
         if not str(card.get("manual_steps") or "").strip():
             return True, ""
         cid = str(card.get("id") or "")
         path = str(card.get("manual_check_path") or "")
         if path:
-            ok, detail = await self.record_manual_outcome(
-                path, "passed", merges.REVIEW_MERGE_CHECK_PASSED_NOTE)
+            ok, detail = await self._record_unchecked_for_merge(path)
             if ok:
                 return True, ""
             if detail != board.MANUAL_CHECK_PLACE_REFUSAL:
@@ -15349,9 +15611,9 @@ class BoardVerbsMixin:
                 "round": round_,
                 "plan_door": str(plan_rubric.get("door") or ""),
             }
-            # Only a spawn that went through counts as the person's "checked,
-            # passed": a refused press never records the hand-check Passed.
-            # If the settle itself then fails the helper is already running,
+            # The press is not the person's "passed": a spawn that went
+            # through records an open check as not checked, a refused press
+            # records nothing. If the settle itself then fails the helper is already running,
             # so nothing is closed: the press stays ok, the check stays open
             # and the words ride the returned detail and the card's note.
             settled, why = await self._settle_open_check_for_review_merge(
