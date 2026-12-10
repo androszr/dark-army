@@ -544,6 +544,11 @@ struct MissionChatPane: View {
                         CommMatrixRainMac(paused: !visible)
                     }
                 }
+                // The conversation is laid out under a veil and shown whole:
+                // no bubbles popping in and no scroll jumping on the way to
+                // the newest message. Its own view and state, so lifting it
+                // never re-runs this pane's body.
+                .overlay { CommChatVeil(loaded: log.loaded) }
             CommNewPill(reader: reader)
             if let answers {
                 if !permissions.isEmpty || !questions.isEmpty {
@@ -1334,6 +1339,81 @@ private struct CommChipButton: View {
         .opacity(canAsk ? 1 : 0.45)
         .clickable(canAsk)
         .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
+    }
+}
+
+/// The veil over a chat that is still drawing: the matrix rain, a breathing
+/// caret and a terminal-style decrypt line, on the panel's own background.
+/// It holds while the first read is out, then for `CommChatVeil.settle`
+/// more — long enough for the bubbles to lay out and the scroll to land on
+/// the newest message — and fades away, the whole conversation in place.
+/// A new session is a new pane (`.id`), so it veils again; a re-render of
+/// the same pane never brings it back.
+struct CommChatVeil: View {
+    let loaded: Bool
+    @State private var lifted = false
+    @State private var gone = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How long the veil holds after the read lands, and how long it fades.
+    static let settle: Double = 0.35
+    static let fade: Double = 0.22
+
+    var body: some View {
+        if !gone {
+            ZStack {
+                Theme.bg
+                CommMatrixRainMac(paused: lifted)
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        CommCaret(size: 12)
+                        Text(loaded ? "> conversation decrypted" : "> decrypting the conversation…")
+                            .font(Theme.mono(11, weight: .medium))
+                            .foregroundStyle(CommChatLook.cyber)
+                    }
+                    CommVeilTicker(paused: reduceMotion || lifted)
+                }
+            }
+            .opacity(lifted ? 0 : 1)
+            .allowsHitTesting(!lifted)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading the conversation")
+            .task(id: loaded) {
+                guard loaded, !lifted else { return }
+                try? await Task.sleep(nanoseconds: UInt64(Self.settle * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                if reduceMotion {
+                    lifted = true
+                } else {
+                    withAnimation(.easeOut(duration: Self.fade)) { lifted = true }
+                    try? await Task.sleep(nanoseconds: UInt64(Self.fade * 1_000_000_000))
+                }
+                gone = true
+            }
+        }
+    }
+}
+
+/// A line of hex that scrolls under the veil's words, fsociety-style: a
+/// pure function of the clock, still under Reduce Motion.
+struct CommVeilTicker: View {
+    var paused: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 12, paused: paused)) { context in
+            let step = Int(context.date.timeIntervalSinceReferenceDate * 12)
+            Text(Self.line(step))
+                .font(Theme.mono(10))
+                .foregroundStyle(CommChatLook.cyber.opacity(0.45))
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Eight hex words drawn from the step: the same step, the same line.
+    static func line(_ step: Int) -> String {
+        (0..<8).map { i in
+            String(format: "%04x", CommMatrixRain.mix(step, i) & 0xffff)
+        }.joined(separator: " ")
     }
 }
 
