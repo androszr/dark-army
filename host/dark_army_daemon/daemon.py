@@ -6706,6 +6706,16 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # call may be the first we hear of a session, so it may create one,
         # and it proves somebody prompted it even if that hook was lost.
         asking = is_ask_user_question(step.tool_name)
+        entry = self._session_states.get(session_id)
+        if (step.agent_id and not asking and entry is not None
+                and entry.get("state") == "waiting"):
+            # A background helper's tool call (it carries an `agent_id`; the
+            # parent's own never does) while the parent is parked on a
+            # person: the parent is still waiting. Flipping it to working
+            # dropped `can_type`, and with it the answer buttons, the
+            # moment the helper next touched a tool (10 Dec 2026).
+            entry["last_event"] = step.now
+            return
         self._enter_state(session_id, "waiting" if asking else "working",
                           step.tool_name, step.now, create=True)
         self._session_states[session_id]["prompted"] = True

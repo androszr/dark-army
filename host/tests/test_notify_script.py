@@ -309,6 +309,10 @@ _CROSS_CHECK_HOOKS = [
     _claude("PreToolUse", tool_name="Read",
             transcript_path="/Users/p/.claude/projects/-p/abc.jsonl"),
     _claude("PreToolUse", tool_name="Bash"),
+    # A helper's tool call names the helper; the daemon keeps a parent that
+    # is waiting on a person waiting.
+    _claude("PreToolUse", tool_name="Bash", agent_id="a61a0307",
+            agent_type="general-purpose"),
     _claude("PostToolUse", tool_name="AskUserQuestion"),
     # The dialog's words ride PreToolUse, trimmed by each side: long option
     # descriptions clipped, previews left behind, non-ASCII kept.

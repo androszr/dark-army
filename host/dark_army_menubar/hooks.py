@@ -1136,6 +1136,12 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     def _on_tool_start(hook, seen):
         tool = seen["tool_name"]
         msg = _stamped(seen, {"event": "tool_use", "tool_name": tool})
+        # A tool call made inside a subagent carries its `agent_id` (the main
+        # thread's never does, `--agent` included): the daemon must not let
+        # a helper's work move a parent off the question it is waiting on.
+        helper = _get(hook, "agent_id", "agentId")
+        if helper:
+            msg["agent_id"] = str(helper)
         if tool not in ASK_TOOLS:
             return msg
         asked = _question_payload(hook)

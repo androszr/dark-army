@@ -3199,3 +3199,31 @@ def test_a_codex_batch_head_alone_records_its_trail(tmp_path):
         assert parse_stages(store.get(cid)["agent_trail"]) == ["bc-implementer"]
     finally:
         store.close()
+
+
+def test_a_helpers_tool_call_keeps_a_waiting_parent_waiting(tmp_path):
+    """Mission Control asked a question while its background helper worked:
+    every tool the helper touched flipped the parent from `waiting` to
+    `working`, `can_type` went false, and the Comm card drew the answers as
+    plain captions with "answer it in the terminal" (10 Dec 2026). A tool
+    call carrying an `agent_id` is the helper's and leaves the wait alone;
+    the parent's own tool call still ends it."""
+    daemon = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    daemon._update_session_state("session_start", "SessionStart", "s1")
+    daemon._update_session_state("subagent_start", "SubagentStart", "s1",
+                                 agent_id="a61a0307")
+    daemon._update_session_state("tool_use", "", "s1",
+                                 tool_name="AskUserQuestion")
+    assert daemon._session_states["s1"]["state"] == "waiting"
+    assert daemon._session_waiting_on_question("s1")
+    daemon._update_session_state("tool_use", "", "s1",
+                                 agent_id="a61a0307", tool_name="Bash")
+    assert daemon._session_states["s1"]["state"] == "waiting"
+    assert daemon._session_waiting_on_question("s1")
+    # The parent's own next tool call (no agent_id) is work again.
+    daemon._update_session_state("tool_use", "", "s1", tool_name="Bash")
+    assert daemon._session_states["s1"]["state"] == "working"
+    # And a helper's call on a parent that is not waiting is work, as before.
+    daemon._update_session_state("tool_use", "", "s1",
+                                 agent_id="a61a0307", tool_name="Read")
+    assert daemon._session_states["s1"]["state"] == "working"
