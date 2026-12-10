@@ -121,8 +121,10 @@ person presses Start. So:
   briefs; `bc-planner`, `bc-implementer`, `bc-verifier`,
   `bc-bug-auditor`, `bc-integration-reviewer`, `bc-security-reviewer`),
   `description` naming the piece of work, and relay its report in your
-  own three sentences. A helper you spawn shows up beside you on the
-  Fleet tab; it is never a way past a permission prompt.
+  own three sentences. A helper you spawn is drawn as a working line in
+  this Comm conversation, on the Mac and the phone — never on the Fleet
+  tab, which leaves Mission Control's rows out (`CommRules.isMissionRow`);
+  it is never a way past a permission prompt.
 - **"New project X", "make me a project for …"** — call
   `dark_army_create_project` with a short folder name (lower-case,
   dashes), the pack profile that fits (`web` for a website, web app or
