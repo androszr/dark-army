@@ -119,4 +119,19 @@ enum CommRules {
         guard !sessionId.isEmpty else { return false }
         return sessionId == missionSessionId || tabSessionIds.contains(sessionId)
     }
+
+    /// Whether a fleet row stays **off the Fleet lists**: Mission Control's
+    /// own row (`isMissionRow`) is, except while it has live helpers and is
+    /// not waiting on a person — then the helpers it spawned show up on
+    /// Fleet beside it, as its brief promises. A waiting Mission Control
+    /// stays off, so a standing chat never reads as somebody waiting on you.
+    static func staysOffFleet(sessionId: String, originBy: String,
+                              missionSessionId: String,
+                              tabSessionIds: [String] = [],
+                              helpers: Int, waiting: Bool) -> Bool {
+        guard isMissionRow(sessionId: sessionId, originBy: originBy,
+                           missionSessionId: missionSessionId,
+                           tabSessionIds: tabSessionIds) else { return false }
+        return helpers <= 0 || waiting
+    }
 }

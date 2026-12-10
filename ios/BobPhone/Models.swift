@@ -1416,6 +1416,11 @@ struct Agent: Decodable, Identifiable {
         }
         return "+\(subagents) sub"
     }
+
+    /// The live helpers this row has spawned, never negative: what Fleet's
+    /// `CommRules.staysOffFleet` reads to keep Mission Control's row on the
+    /// list while its helpers run.
+    var liveHelpers: Int { max(0, subagents) }
 }
 
 /// The question a session is stopped on. `{}` on a session that is not
