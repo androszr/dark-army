@@ -2845,6 +2845,18 @@ class ApiServer:
                 except Exception:
                     logger.warning("enrolled %s but could not show it", root,
                                    exc_info=True)
+        if ok and action == "unenroll_project":
+            # The rail lists enrolled projects only (`_board_projects`), but
+            # nothing re-reads it until the board next changes: republish now
+            # so the tile leaves the rail at once, whichever surface
+            # un-enrolled it. A failed republish never fails the un-enrolment.
+            publish = getattr(self._daemon, "_publish_board", None)
+            if publish is not None:
+                try:
+                    await publish()
+                except Exception:
+                    logger.warning("un-enrolled %s but could not republish "
+                                   "the board", root, exc_info=True)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
