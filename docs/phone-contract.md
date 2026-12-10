@@ -1099,11 +1099,15 @@ that button rather than under a second Try again.
 
 **Mission Control is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule the Fleet tab listed it under that
-project. `FleetView.allRows` drops every row `CommRules.isMissionRow`
-names — the snapshot's `mission.session_id`, or the `mission` origin
-stamp — and the needs-you chip reads the same filtered rows; the Comm
-tab still draws it by id. `test_comm_rules.py` runs the rule and pins
-the fleet's use of it.
+project. `FleetView.allRows` drops every row `CommRules.staysOffFleet`
+names — a row `CommRules.isMissionRow` matches (the snapshot's
+`mission.session_id`, or the `mission` origin stamp) **unless it has
+live helpers and is not waiting** (10 Dec 2026): then it is kept, so the
+helpers Mission Control spawns show on Fleet as its brief promises, and
+a waiting Mission Control still never reaches the needs-you chip, which
+reads the same filtered rows. The Mac's `FleetFold.build` applies the
+same rule; the Comm tab still draws it by id. `test_comm_rules.py` runs
+the rule and pins the fleet's use of it.
 
 **Open-on-appear, once per visit** (a visit: the tab coming to the front). Where
 `mission.available && !mission.alive`, the screen posts `mission_open` once per appearance

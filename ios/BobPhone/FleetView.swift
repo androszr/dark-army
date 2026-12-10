@@ -363,10 +363,12 @@ struct FleetView: View {
             + a.finished.map { Row(agent: $0, category: .finished) }
             + a.abandoned.map { Row(agent: $0, category: .abandoned) }
         return rows.filter {
-            !CommRules.isMissionRow(sessionId: $0.agent.sessionId,
-                                    originBy: $0.agent.originBy,
-                                    missionSessionId: mission,
-                                    tabSessionIds: tabs)
+            !CommRules.staysOffFleet(sessionId: $0.agent.sessionId,
+                                     originBy: $0.agent.originBy,
+                                     missionSessionId: mission,
+                                     tabSessionIds: tabs,
+                                     helpers: $0.agent.liveHelpers,
+                                     waiting: $0.category == .waiting)
         }
     }
 

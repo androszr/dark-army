@@ -93,6 +93,8 @@ struct In: Decodable {
     let originBy: String?
     let missionSessionId: String?
     let tabSessionIds: [String]?
+    let helpers: Int?
+    let waiting: Bool?
 }
 let input = try! JSONDecoder().decode(In.self, from: FileHandle.standardInput.readDataToEndOfFile())
 var out: [String: Any] = [:]
@@ -105,6 +107,11 @@ if input.mode == "line" {
         sessionId: input.sessionId!, originBy: input.originBy!,
         missionSessionId: input.missionSessionId!,
         tabSessionIds: input.tabSessionIds ?? [])
+    out["staysOffFleet"] = CommRules.staysOffFleet(
+        sessionId: input.sessionId!, originBy: input.originBy!,
+        missionSessionId: input.missionSessionId!,
+        tabSessionIds: input.tabSessionIds ?? [],
+        helpers: input.helpers ?? 0, waiting: input.waiting ?? false)
 } else {
     let status = CommRules.status(available: input.available!, alive: input.alive!,
                                   exited: input.exited!, sessionId: input.sessionId!,
@@ -252,6 +259,23 @@ def test_an_extra_comm_tab_is_mission_control_too(probe, sid, tabs, expected):
     assert out["isMissionRow"] is expected
 
 
+@pytest.mark.parametrize("sid,by,helpers,waiting,expected", [
+    ("s1", "", 0, False, True),          # Mission Control, no helpers: off Fleet
+    ("s1", "", 1, False, False),         # a live helper: on Fleet, beside it
+    ("s2", "mission", 2, False, False),  # by the stamp too
+    ("s1", "", 1, True, True),           # waiting: a standing chat never reads as waiting
+    ("s3", "", 0, False, False),         # any other session is always on Fleet
+    ("s3", "", 0, True, False),
+])
+def test_mission_control_shows_on_fleet_only_with_live_helpers(
+        probe, sid, by, helpers, waiting, expected):
+    """Its brief promises a helper it spawns shows up on Fleet: the row is
+    kept while it has live helpers and is not waiting on a person."""
+    out = probe({"mode": "mission_row", "sessionId": sid, "originBy": by,
+                 "missionSessionId": "s1", "helpers": helpers, "waiting": waiting})
+    assert out["staysOffFleet"] is expected
+
+
 @pytest.mark.parametrize("path,start,end", [
     (REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift",
      "private var fleet: FleetFold {", "private var liveRows"),
@@ -286,7 +310,9 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     text = FLEET_VIEW.read_text()
     start = text.index("private var allRows: [Row] {")
     body = text[start:text.index("struct Fold", start)]
-    assert "CommRules.isMissionRow(" in body
+    assert "CommRules.staysOffFleet(" in body
+    assert "helpers: $0.agent.liveHelpers" in body
+    assert "waiting: $0.category == .waiting" in body
     assert "missionSessionId: mission" in body
     assert "snapshot.mission.sessionId" in body
     # The chips' waiting counts and working dots drop Mission Control's
@@ -314,7 +340,9 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     assert "fleet.rows(category)" in body
     fold = (REPO / "panel" / "Sources" / "BobPanel" / "FleetFold.swift").read_text()
     build = fold[fold.index("static func build("):fold.index("fold.live =")]
-    assert "CommRules.isMissionRow(" in build
+    assert "CommRules.staysOffFleet(" in build
+    assert "helpers: $0.subagents" in build
+    assert "waiting: category == .waiting" in build
     assert "missionSessionId: missionSessionId" in build
     assert "fleetFolds.fold(agents: snapshot.agents, mission: snapshot.mission)" in text
     # No bucket is read raw: every `.rows(snapshot.agents)` outside the helper
