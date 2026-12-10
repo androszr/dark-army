@@ -229,6 +229,9 @@ struct ProjectRail: View {
         self.onMission = onMission
     }
     @State private var pickerOpen = false
+    /// The tile whose context menu asked to un-enrol, awaiting the confirm.
+    @State private var unenrolAsked: ProjectRailRules.Tile?
+    @State private var unenrolNote = ""
 
     static let width: CGFloat = 58
 
@@ -275,6 +278,20 @@ struct ProjectRail: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.bar)
         .background(numberShortcuts(tiles))
+        .confirmationDialog("Un-enrol \(unenrolAsked?.name ?? "this project")?",
+                            isPresented: unenrolDialogShown, titleVisibility: .visible,
+                            presenting: unenrolAsked) { tile in
+            Button("Un-enrol", role: .destructive) { unenrol(tile) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Dark Army stops watching this project and it leaves the list. Its cards stay on the board; enrol it again from + or Settings.")
+        }
+        .alert("Could not un-enrol", isPresented: Binding(
+            get: { !unenrolNote.isEmpty }, set: { if !$0 { unenrolNote = "" } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(unenrolNote)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Projects")
     }
@@ -338,7 +355,15 @@ struct ProjectRail: View {
             }
             Divider()
             Button("Hide from this list") { hide(tile) }
+            Button("Un-enrol \(tile.name)…", role: .destructive) { unenrolAsked = tile }
+                .disabled(tile.root.isEmpty)
         }
+    }
+
+    /// Un-enrolling stops Dark Army watching the project, so the context
+    /// menu's press asks once more — the same verb Settings arms twice.
+    private var unenrolDialogShown: Binding<Bool> {
+        Binding(get: { unenrolAsked != nil }, set: { if !$0 { unenrolAsked = nil } })
     }
 
     /// Mission Control's door: an icon in a box, lit while its terminals
@@ -466,6 +491,21 @@ struct ProjectRail: View {
             let result = await client.boardSetProjectShown(root: tile.root, show: false)
             if result.ok, board.projectFilter.contains(tile.name) {
                 board.toggleProjectFilter(tile.name)
+            }
+        }
+    }
+
+    private func unenrol(_ tile: ProjectRailRules.Tile) {
+        guard !tile.root.isEmpty else { return }
+        Task { @MainActor in
+            let result = await client.unenrollProject(tile.root)
+            if result.ok {
+                if board.projectFilter.contains(tile.name) {
+                    board.toggleProjectFilter(tile.name)
+                }
+                await client.refresh()
+            } else {
+                unenrolNote = result.detail.isEmpty ? "Dark Army refused the un-enrolment." : result.detail
             }
         }
     }
