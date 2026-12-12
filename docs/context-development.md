@@ -56,7 +56,7 @@ Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
 # Python tests (host daemon)
 cd host && .venv/bin/pytest -v
 # Across workers (~3 min); one file runs plain. -m "not slow":
-# ungated inner loop (tests/slow_tier.py).
+# the fix loop's pytest-fast gate (tests/slow_tier.py).
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
 
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
