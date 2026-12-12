@@ -1500,6 +1500,11 @@ class BoardVerbsMixin:
             out, by_id, cards=worktree_cards)
         if wt_note:
             out["worktree_note"] = wt_note
+        # The step line (`worktrees.prepare_view`): derived, no clock, drawn
+        # verbatim; absent when there is nothing to draw.
+        prep_view = self._worktree_prepare_view(out)
+        if prep_view:
+            out["worktree_prepare"] = prep_view
         # Review and merge (`docs/card-worktrees.md`): the four keys, where
         # non-empty, composed here and drawn verbatim by both clients.
         self._decorate_merge(out)
@@ -4371,6 +4376,7 @@ class BoardVerbsMixin:
             self._refine_missing_since.pop(str(card_id), None)
             self._consults.pop(str(card_id), None)
             self._consult_attempts.pop(str(card_id), None)
+            self._drop_prepare_failed(str(card_id))
             await self._publish_board()
             if current:
                 # The card's own worktree, on the same rules as Done: never
@@ -4406,6 +4412,7 @@ class BoardVerbsMixin:
             for cid in doomed_ids:
                 self._consults.pop(cid, None)
                 self._consult_attempts.pop(cid, None)
+                self._drop_prepare_failed(cid)
             await self._publish_board()
             # Every cleared card's own worktree, on delete's rules: nothing
             # removed under a live session or with unsaved work in it.
@@ -5143,14 +5150,31 @@ class BoardVerbsMixin:
                     getattr(self, "_worktree_preparing", None) or {}):
                 return False, dispatch.WORKTREE_PREPARING_REFUSAL
             else:
-                self._start_worktree_prepare(head, cwd, {
+                # The steps this preparation will take (a project with no
+                # setup script has two), and — only while the card still
+                # carries the reason of a failed attempt — the step to pick
+                # up at. A cleared reason is a fresh press.
+                has_setup = await loop.run_in_executor(
+                    None, os.path.lexists, worktrees.setup_script_path(
+                        dispatch.normalise_root(cwd)))
+                failed = (getattr(self, "_worktree_prepare_failed", None)
+                          or {}).get(str(head.get("id") or "")) or {}
+                resume_step = (str(failed.get("resume")
+                                   or failed.get("step") or "")
+                               if str(head.get("dispatch_error") or "").strip()
+                               else "")
+                replay = {
                     "card_id": str(card_id),
                     "allow_unplanned": bool(allow_unplanned),
                     "queued_replay": bool(queued_replay),
                     "own_terminal": own_terminal,
                     "batch_ids": ([str(c.get("id") or "") for c in batch]
                                   if batch is not None else None),
-                })
+                }
+                self._start_worktree_prepare(
+                    head, cwd, replay,
+                    steps=worktrees.prepare_steps(has_setup),
+                    resume=resume_step)
                 await self._publish_board()
                 return True, worktrees.PREPARING_NOTE
 
@@ -12135,8 +12159,15 @@ class BoardVerbsMixin:
             await self._merge_back_to_branch(path, branch)
 
     def _start_worktree_prepare(self, head: dict, root: str,
-                                replay: dict) -> None:
-        """Mark `head` as preparing and start the task. Loop only."""
+                                replay: dict, *, steps=(),
+                                resume: str = "") -> None:
+        """Mark `head` as preparing and start the task. Loop only.
+
+        `steps` is the preparation's step list (`worktrees.prepare_steps`)
+        and `resume` the step a failed attempt stopped at (`""` for a fresh
+        one); both ride on the entry so the task reads them without a new
+        positional. The card's failure memory goes: a new attempt is under
+        way."""
         cid = str(head.get("id") or "")
         preparing = dict(getattr(self, "_worktree_preparing", None) or {})
         # The token is the entry's own: a task pops only the entry it made,
@@ -12144,8 +12175,11 @@ class BoardVerbsMixin:
         token = secrets.token_hex(8)
         preparing[cid] = {"project": str(head.get("project") or ""),
                           "root": str(root), "since": time.time(),
-                          "token": token}
+                          "token": token, "phase": "create",
+                          "steps": tuple(steps or ()),
+                          "resume": str(resume or "")}
         self._worktree_preparing = preparing
+        self._drop_prepare_failed(cid)
         tasks = getattr(self, "_worktree_tasks", None)
         if tasks is None:
             tasks = set()
@@ -12155,6 +12189,71 @@ class BoardVerbsMixin:
                                                  dict(replay), token=token))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
+
+    def _drop_prepare_failed(self, card_id: str) -> None:
+        """Forget the step a card's preparation stopped at. Replaced, never
+        mutated (the decoration reads the map on the executor)."""
+        current = getattr(self, "_worktree_prepare_failed", None) or {}
+        if card_id in current:
+            self._worktree_prepare_failed = {
+                k: v for k, v in current.items() if k != card_id}
+
+    def _note_prepare_phase(self, card_id: str, token: str,
+                            step: str) -> None:
+        """A preparation reached `step`: replace the entry with the new
+        phase and tell the clients. Loop only — the executor reaches it
+        through `call_soon_threadsafe` and never awaits. A report carrying
+        another preparation's token, or for a card no longer preparing,
+        changes nothing."""
+        current = getattr(self, "_worktree_preparing", None) or {}
+        entry = current.get(card_id)
+        if not entry or not token or entry.get("token") != token:
+            return
+        steps = entry.get("steps") or ()
+        if step == entry.get("phase") or (steps and step not in steps):
+            return  # no change, or a step this preparation does not have
+        self._worktree_preparing = dict(current, **{card_id: dict(
+            entry, phase=step)})
+        tasks = getattr(self, "_worktree_tasks", None)
+        if tasks is None:
+            tasks = set()
+            self._worktree_tasks = tasks
+        task = asyncio.ensure_future(self._publish_board())
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    def _mark_prepare_gated(self, card_id: str, token: str) -> None:
+        """The setup gate refused this preparation before its own steps ran.
+        Replaced, never mutated; another preparation's token changes
+        nothing."""
+        current = getattr(self, "_worktree_preparing", None) or {}
+        entry = current.get(card_id)
+        if not entry or entry.get("token") != token:
+            return
+        self._worktree_preparing = dict(current, **{card_id: dict(
+            entry, gated=True)})
+
+    def _remember_prepare_failure(self, card_id: str, token: str,
+                                  replay: dict) -> None:
+        """Keep the step a preparation stopped at, read off its own entry
+        (the token must match) **before** `finally` pops it. Replaced, never
+        mutated. A batch's failure keeps its step but offers no Retry: a
+        single card's `board_dispatch` would widen what the press does."""
+        entry = (getattr(self, "_worktree_preparing", None) or {}).get(
+            card_id) or {}
+        if token and entry.get("token") != token:
+            return
+        step = str(entry.get("phase") or "create")
+        # Where the next press picks up: the failed step, except after the
+        # setup gate, which refuses before any of this attempt's steps ran.
+        resume = (str(entry.get("resume") or "create")
+                  if entry.get("gated") else step)
+        self._worktree_prepare_failed = dict(
+            getattr(self, "_worktree_prepare_failed", None) or {},
+            **{card_id: {"step": step, "resume": resume,
+                         "steps": tuple(entry.get("steps") or ()),
+                         "retry": not replay.get("batch_ids"),
+                         "own_terminal": bool(replay.get("own_terminal"))}})
 
     def _pop_preparing(self, card_id: str, token: str = "") -> None:
         """Replace, never mutate: the executor may be reading the map. With a
@@ -12238,6 +12337,7 @@ class BoardVerbsMixin:
                     await self._discard_worktree(
                         dispatch.normalise_root(root), path)
                     return
+                self._remember_prepare_failure(cid, token, replay)
                 await self._fail_prepare(cid, error, replay)
                 return
             record_intent = await self._journal_intent(
@@ -12258,6 +12358,7 @@ class BoardVerbsMixin:
                 return
             logger.info("card %s: worktree %s on %s is ready", cid[:8], path,
                         branch)
+            self._drop_prepare_failed(cid)
             self._pop_preparing(cid, token)
             batch_ids = replay.get("batch_ids")
             if batch_ids:
@@ -12290,6 +12391,7 @@ class BoardVerbsMixin:
                 prepare_action
                 or self.__dict__.get("_prepare_journal", {}).get(cid, ""), cid)
             try:
+                self._remember_prepare_failure(cid, token, replay)
                 await self._fail_prepare(cid, worktrees.ADD_FAILED_REFUSAL,
                                          replay)
             except Exception:
@@ -12496,9 +12598,21 @@ class BoardVerbsMixin:
         if await loop.run_in_executor(None, os.path.islink, folder):
             return path, branch, worktrees.WORKTREES_SYMLINK_REFUSAL.format(
                 folder)
+        entry = (getattr(self, "_worktree_preparing", None) or {}).get(cid) \
+            or {}
+        token = str(entry.get("token") or "")
         refusal = await self._setup_script_refusal(
             root, str(head.get("tool") or ""))
         if refusal:
+            # The gate guards the setup step: a failure is filed under it
+            # (`_note_prepare_phase` ignores it where there is no such step).
+            # The gate ran before this attempt's own steps, so a press after
+            # it resumes where this attempt began, never past a copy step
+            # that has not run (`gated`, read by
+            # `_remember_prepare_failure`).
+            if token:
+                self._note_prepare_phase(cid, token, "setup")
+                self._mark_prepare_gated(cid, token)
             return path, branch, refusal
         ok, out, _why = await self._run_git(
             worktrees.argv_worktree_list(root), root)
@@ -12580,16 +12694,45 @@ class BoardVerbsMixin:
         exclude = out.decode("utf-8", "replace").strip() if got else ""
         if exclude and not os.path.isabs(exclude):
             exclude = os.path.join(root, exclude)
+        if not starting:
+            # A merge's preparation reports no steps.
+            error = await loop.run_in_executor(
+                None, functools.partial(self._finish_worktree, root, path,
+                                        cid, branch, exclude))
+            return path, branch, error
+        # Resume at the step a failed attempt stopped at — only onto a folder
+        # that is really there; otherwise from the first step. Every gate
+        # above, and the one inside `_exec_setup_script`, ran regardless.
+        resume = str(entry.get("resume") or "")
+        if not present or resume not in worktrees.PREPARE_STEPS:
+            resume = "create"
+
+        def report(step: str) -> None:
+            # Executor: only hands the step to the loop, never waits on it.
+            loop.call_soon_threadsafe(self._note_prepare_phase, cid, token,
+                                      step)
+
         error = await loop.run_in_executor(
             None, functools.partial(self._finish_worktree, root, path, cid,
-                                    branch, exclude))
+                                    branch, exclude, report=report,
+                                    resume=resume))
         return path, branch, error
 
     def _finish_worktree(self, root: str, path: str, card_id: str,
-                         branch: str, exclude: str) -> str:
+                         branch: str, exclude: str, *, report=None,
+                         resume: str = "create") -> str:
         """The worktree's file work, **executor only**: the exclude line,
         the trust copies, the person's setup script (already judged by
-        `_setup_script_refusal`). `""` when ready, else the words."""
+        `_setup_script_refusal`). `""` when ready, else the words.
+
+        `report(step)` (keyword, optional) is told when the `copy` and the
+        `setup` steps begin (`worktrees.PREPARE_STEPS`); `resume="setup"`
+        skips the copy step, a failed script's retry leaving the files as
+        they are."""
+        if resume == "setup":
+            return self._finish_setup_step(root, path, card_id, branch, report)
+        if report:
+            report("copy")
         if exclude:
             try:
                 existing = ""
@@ -12611,6 +12754,17 @@ class BoardVerbsMixin:
         if note:
             logger.info("card %s: %s", str(card_id)[:8], note)
         trust_marks.mark(root, path)
+        # The heavy-folder copy of `plans/2026-12-05-clone-copy-heavy-folders.md`
+        # goes here, inside the `copy` step, and must be idempotent: a
+        # restart loses the failure memory and this block then runs again.
+        return self._finish_setup_step(root, path, card_id, branch, report)
+
+    def _finish_setup_step(self, root: str, path: str, card_id: str,
+                           branch: str, report) -> str:
+        """The `setup` step: report it, then run the person's script.
+        Executor only."""
+        if report:
+            report("setup")
         return self._run_worktree_setup(root, path, card_id, branch)
 
     #: How the manifest is opened: never through a symbolic link planted at
@@ -13208,6 +13362,32 @@ class BoardVerbsMixin:
             finished.append(other)
         return False, finished
 
+    def _worktree_prepare_view(self, card: dict) -> dict:
+        """What the card draws about its preparation steps, or `{}`. Pure
+        over the card and the two maps, read by single key — executor-safe.
+
+        Running while the card is preparing; failed (with the stopped-at
+        line, and whether Retry is offered) only while the failure is
+        remembered **and** the card still carries its `dispatch_error` in
+        Backlog or Prep, so a cleared reason takes the line and the button
+        with it."""
+        cid = str((card or {}).get("id") or "")
+        if not cid:
+            return {}
+        entry = (getattr(self, "_worktree_preparing", None) or {}).get(cid)
+        if entry:
+            return worktrees.prepare_view(entry.get("phase") or "create",
+                                          entry.get("steps") or ())
+        failed = (getattr(self, "_worktree_prepare_failed", None)
+                  or {}).get(cid)
+        if (failed and str(card.get("dispatch_error") or "").strip()
+                and str(card.get("column_name") or "") in ("backlog", "prep")):
+            return worktrees.prepare_view(
+                failed.get("step") or "", failed.get("steps") or (),
+                failed=True, retry=bool(failed.get("retry")),
+                own_terminal=bool(failed.get("own_terminal")))
+        return {}
+
     def _worktree_note(self, card: dict, by_id: Optional[dict] = None, *,
                        cards=None) -> str:
         """The line a card draws about its folder, or `""`. Executor.
@@ -13356,6 +13536,7 @@ class BoardVerbsMixin:
         never mutated."""
         seen = getattr(self, "_worktree_considered", None) or set()
         self._worktree_considered = {k for k in seen if k[0] != card_id}
+        self._drop_prepare_failed(card_id)
 
     def _defer_worktree_release(self, card: dict, deleting: bool) -> None:
         """Try again on a later pass. A deleted card is remembered whole

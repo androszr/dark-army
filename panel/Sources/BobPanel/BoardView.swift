@@ -1091,7 +1091,7 @@ struct BoardView: View {
         let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
         EpicHeading(
-            epicId: key, title: "No epic", count: mine.count, folded: folded,
+            epicId: key, title: BoardEpics.looseTitle, count: mine.count, folded: folded,
             showsStart: false, startArmed: false, inPrep: 0, renaming: false,
             showsMenu: false, report: "",
             onToggle: { state.toggleEpicFold(key, known: known) },
@@ -1117,40 +1117,54 @@ struct BoardView: View {
                              compact: Bool, known: Set<String>) -> some View {
         let epic = board.epics.first { $0.id == epicId }
         let members = all.filter { $0.epicId == epicId }
-        let planned = column == .backlog
-            && members.contains { !$0.planPath.isEmpty && $0.batchRank.isEmpty }
+        let plannedCount = column == .backlog
+            ? members.filter { !$0.planPath.isEmpty && $0.batchRank.isEmpty }.count : 0
         let others = board.cards.filter {
             $0.epicId == epicId && $0.column == BoardColumn.prep.rawValue
         }.count
+        let stages = BoardEpics.stageCounts(epicId, cards: board.cards.map {
+            (epic: $0.epicId, row: $0.column)
+        })
         let folded = BoardEpics.drawnFolded(epicId, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
-        EpicHeading(
-            epicId: epicId,
-            title: epic?.title ?? "",
-            count: members.count,
-            folded: folded,
-            showsStart: planned && board.dispatchEnabled && board.startEpicSupported,
-            startArmed: state.epicStartArmed == epicId,
-            inPrep: column == .backlog ? others : 0,
-            renaming: state.renamingEpic == epicId,
-            report: state.refusals[epicId] ?? "",
-            onToggle: { state.toggleEpicFold(epicId, known: known) },
-            onStart: { state.pressStartEpic(epicId, client: client) },
-            onRename: { state.renameEpic(epicId, to: $0, client: client) },
-            onBeginRename: { state.renamingEpic = epicId },
-            onDelete: { state.deleteEpic(epicId, client: client) },
-            onDropCards: { ids in
-                for id in ids where all.contains(where: { $0.id == id }) {
-                    state.moveCardToEpic(id, epicId: epicId, client: client)
-                }
-            })
-        if !folded {
-            RowCardStack(compact: compact, items: mine) {
-                ForEach(mine) { item in
-                    tileCell(item, column: column, compact: compact)
+        // The epic's tray: one step lighter than the row, holding its heading,
+        // its stage bar and, unless folded, its tiles reflowing as before.
+        VStack(alignment: .leading, spacing: 8) {
+            EpicHeading(
+                epicId: epicId,
+                title: epic?.title ?? "",
+                count: members.count,
+                folded: folded,
+                showsStart: plannedCount > 0 && board.dispatchEnabled && board.startEpicSupported,
+                startArmed: state.epicStartArmed == epicId,
+                inPrep: column == .backlog ? others : 0,
+                renaming: state.renamingEpic == epicId,
+                stages: stages,
+                planned: plannedCount,
+                report: state.refusals[epicId] ?? "",
+                onToggle: { state.toggleEpicFold(epicId, known: known) },
+                onStart: { state.pressStartEpic(epicId, client: client) },
+                onRename: { state.renameEpic(epicId, to: $0, client: client) },
+                onBeginRename: { state.renamingEpic = epicId },
+                onDelete: { state.deleteEpic(epicId, client: client) },
+                onDropCards: { ids in
+                    for id in ids where all.contains(where: { $0.id == id }) {
+                        state.moveCardToEpic(id, epicId: epicId, client: client)
+                    }
+                })
+            if !folded {
+                RowCardStack(compact: compact, items: mine) {
+                    ForEach(mine) { item in
+                        tileCell(item, column: column, compact: compact)
+                    }
                 }
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hair, lineWidth: 1))
+        .padding(.vertical, 4)
     }
 
     /// One row's cards, as tiles that wrap to the pane: an adaptive grid

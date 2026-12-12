@@ -2,11 +2,11 @@ import SwiftUI
 
 /// The identity bar across the top of every tab — the panel's `BrandBar`.
 ///
-/// The mark, prompt line, and a 2pt rule that turns red **only** when
-/// somebody needs you. Colour is never alone: the count is spelled out in
-/// words beside it ("1 need you"), the way the panel's is. The mark is
-/// identity, not a gauge — it never poses; the subtitle and the rule carry
-/// every bit of news about the fleet.
+/// The mark and the prompt line, whose words turn red **only** when somebody
+/// needs you ("1 need you"), the way the panel's tally does, over a plain
+/// hairline. The usage ring is the bar's one gauge. The mark is identity, not
+/// a gauge — it never poses; the subtitle carries every bit of news about
+/// the fleet.
 ///
 /// The trailing end carries three buttons on every tab: a plus that opens the
 /// card composer; a usage ring with its figure inside — the budget window
@@ -68,9 +68,12 @@ struct PhoneBrandBar<Details: View>: View {
             topRow
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
+            // A hairline, never a coloured bar: a full-width green line read
+            // as a second gauge beside the usage ring (12 Dec 2026). Who
+            // needs you is the prompt line's words, in the alarm colour.
             Rectangle()
-                .fill(needsYou ? Theme.needsYou : Theme.phosphor)
-                .frame(height: 2)
+                .fill(Theme.hair)
+                .frame(height: 1)
             // Drawn whether or not the last check-in landed: a line that
             // came and went with the link moved the whole page each time.
             if let line = awayLine {
