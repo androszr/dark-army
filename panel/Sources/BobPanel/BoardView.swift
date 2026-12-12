@@ -31,6 +31,32 @@ enum CardToken {
         return token
     }
 
+    /// Every hex prefix the query names: the marker followed by **one or
+    /// more** hex words — `#card ab12cd34 ef56ab78` names two cards, the
+    /// phrase a line's WAITS mark writes for the cards it waits on. Nil where
+    /// the query is ordinary text; `parse` is this with exactly one word.
+    static func parseAll(_ query: String) -> [String]? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(whereSeparator: { $0.isWhitespace })
+        guard parts.count >= 2,
+              parts[0].lowercased() == marker else { return nil }
+        let tokens = parts.dropFirst().map { $0.lowercased() }
+        guard tokens.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isHexDigit) })
+        else { return nil }
+        return tokens
+    }
+
+    /// The phrase that names several cards at once, in the order given.
+    /// One id is `query(for:)`'s phrase exactly.
+    static func query(forIds ids: [String]) -> String {
+        ([marker] + ids.map { String($0.prefix(8)) }).joined(separator: " ")
+    }
+
+    /// The chip while a phrase naming several cards is up.
+    static func chipLabel(count: Int) -> String {
+        "⌗ \(count) cards"
+    }
+
     /// Prefix matching: an id is 32 hex characters and the phrase carries the
     /// first eight of them.
     static func matches(token: String, cardId: String) -> Bool {
@@ -172,6 +198,17 @@ struct BoardView: View {
             else { return }
             reveal(card)
         }
+        // A line's WAITS mark: narrow to the cards it waits on. The ones no
+        // longer on the board are left out; none left is the board as it was.
+        .onChange(of: state.filterRequest) { _, request in
+            guard let request else { return }
+            let cards = request.ids.compactMap { id in
+                board.cards.first(where: { $0.id == id })
+            }
+            guard !cards.isEmpty else { return }
+            if cards.count == 1 { reveal(cards[0]); return }
+            narrow(to: cards)
+        }
         // The card screen is **not** a sheet any more: it is its own ordinary
         // window, driven off the same single `state.editing` slot by the
         // controller in the card-window file. Nothing to present here — and
@@ -229,6 +266,16 @@ struct BoardView: View {
     /// scroll view's viewport, so the frame is where the card is *on screen*
     /// and the document position is that plus the clip's current origin.
     static let scrollSpace = "boardScroll"
+
+    /// Narrow the board to several cards at once, `reveal`'s rules without
+    /// the scroll and the glow: widen the project filter for each, write the
+    /// one `#card` phrase naming them all, take the caret out of the field.
+    private func narrow(to cards: [BoardCard]) {
+        for card in cards { state.includeProjectInFilter(card.project) }
+        searchFieldFocused = false
+        state.query = CardToken.query(forIds: cards.map(\.id))
+        revealEpoch &+= 1
+    }
 
     /// Put one card in front of the reader: widen whatever hides it, narrow
     /// the search to it alone, scroll it into view and glow it briefly.
@@ -385,15 +432,19 @@ struct BoardView: View {
             .background(Theme.well)
     }
 
-    /// The title the `#card` phrase currently names, or nil where the query
-    /// is ordinary text. An empty string means the phrase parses but names no
-    /// card on this board — the chip says so in words.
+    /// The chip's words while a `#card` phrase is up, or nil where the query
+    /// is ordinary text: the one card's title (or that it is gone), or how
+    /// many cards a phrase naming several narrows to.
     ///
     /// Computed from the query each frame; no stored state. Resolution is the
     /// **first** match in snapshot order, which is deterministic.
     private var pinnedCardTitle: String? {
-        guard let token = CardToken.parse(state.query) else { return nil }
-        return board.cards.first { CardToken.matches(token: token, cardId: $0.id) }?.title ?? ""
+        guard let tokens = CardToken.parseAll(state.query) else { return nil }
+        if tokens.count > 1 { return CardToken.chipLabel(count: tokens.count) }
+        let title = board.cards.first {
+            CardToken.matches(token: tokens[0], cardId: $0.id)
+        }?.title ?? ""
+        return CardToken.chipLabel(resolvedTitle: title.isEmpty ? nil : title)
     }
 
     /// Always on once there is a card to find. A board you cannot search
@@ -413,7 +464,7 @@ struct BoardView: View {
             if let title = pinnedCardTitle {
                 // Non-interactive: it says *why* the board looks narrow. The
                 // clear affordance is the × beside it, unchanged.
-                Text(CardToken.chipLabel(resolvedTitle: title.isEmpty ? nil : title))
+                Text(title)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.phosphor)
                     .lineLimit(1)
@@ -497,9 +548,11 @@ struct BoardView: View {
             Text("no cards match")
                 .font(Theme.prose(15, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
-            Text(CardToken.parse(state.query) != nil
-                 ? "that card is no longer on the board."
-                 : "“\(state.query)” is not in a title or a summary.")
+            Text(CardToken.parseAll(state.query).map {
+                    $0.count > 1 ? "those cards are no longer on the board."
+                                 : "that card is no longer on the board."
+                 }
+                 ?? "“\(state.query)” is not in a title or a summary.")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
         }

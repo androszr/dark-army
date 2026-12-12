@@ -398,6 +398,20 @@ final class BoardState: ObservableObject {
         revealRequest = CardRevealRequest(id: cardId, seq: revealSeq)
     }
 
+    /// A line's WAITS mark: narrow the board to the cards this one waits
+    /// on. One card is an ordinary reveal (narrow, scroll, glow); several
+    /// ride the same `#card` phrase with every id in it, applied by
+    /// `BoardView` like a reveal so the narrowing has one writer.
+    @Published var filterRequest: CardFilterRequest?
+
+    func requestFilter(_ cardIds: [String]) {
+        let ids = cardIds.filter { !$0.isEmpty }
+        guard !ids.isEmpty else { return }
+        if ids.count == 1 { requestReveal(ids[0]); return }
+        revealSeq += 1
+        filterRequest = CardFilterRequest(ids: ids, seq: revealSeq)
+    }
+
     /// The card a reveal has just scrolled into view, if
     /// one is still glowing. Cleared on a timer by the applier — a highlight
     /// that never fades is a selection, and this board has none: it says
@@ -1066,8 +1080,8 @@ final class BoardState: ObservableObject {
     /// id (`CardToken`). It **skips the text scan entirely**, so a card whose
     /// title happens to carry the literal phrase is not a match.
     func matches(_ card: BoardCard) -> Bool {
-        if let token = CardToken.parse(query) {
-            return CardToken.matches(token: token, cardId: card.id)
+        if let tokens = CardToken.parseAll(query) {
+            return tokens.contains { CardToken.matches(token: $0, cardId: card.id) }
         }
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return true }
@@ -1721,5 +1735,11 @@ struct BoardDraft {
 /// it; the sequence number is what makes a repeat press a change.
 struct CardRevealRequest: Equatable {
     let id: String
+    let seq: Int
+}
+
+/// One ask to narrow the board to several cards (a WAITS mark's press).
+struct CardFilterRequest: Equatable {
+    let ids: [String]
     let seq: Int
 }
