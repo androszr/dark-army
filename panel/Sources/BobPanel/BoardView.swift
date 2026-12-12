@@ -1114,17 +1114,15 @@ struct BoardView: View {
     @ViewBuilder
     private func epicSection(_ epicId: String, column: BoardColumn,
                              all: [BoardCard], mine: [BoardTileItem],
-                             compact: Bool, known: Set<String>) -> some View {
+                             compact: Bool, known: Set<String>,
+                             tally: EpicTally) -> some View {
         let epic = board.epics.first { $0.id == epicId }
-        let members = all.filter { $0.epicId == epicId }
+        let members = tally.members[epicId] ?? []
         let plannedCount = column == .backlog
             ? members.filter { !$0.planPath.isEmpty && $0.batchRank.isEmpty }.count : 0
-        let others = board.cards.filter {
-            $0.epicId == epicId && $0.column == BoardColumn.prep.rawValue
-        }.count
-        let stages = BoardEpics.stageCounts(epicId, cards: board.cards.map {
-            (epic: $0.epicId, row: $0.column)
-        })
+        let stages = tally.stages[epicId] ?? BoardEpics.stageRows.map { _ in 0 }
+        // Cards of this epic in Prep: the first stage.
+        let others = stages.first ?? 0
         let folded = BoardEpics.drawnFolded(epicId, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
         // The epic's tray: one step lighter than the row, holding its heading,
@@ -1219,6 +1217,7 @@ struct BoardView: View {
             : [.loose(cards.map(\.id))]
         let byId = Dictionary(items.map { ($0.card.id, $0) },
                               uniquingKeysWith: { first, _ in first })
+        let tally = grouped ? EpicTally(row: all, board: board.cards) : EpicTally()
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 switch section {
@@ -1237,7 +1236,7 @@ struct BoardView: View {
                 case .epic(let epicId, let ids):
                     let mine = ids.compactMap { byId[$0] }
                     epicSection(epicId, column: column, all: all, mine: mine,
-                                compact: compact, known: known)
+                                compact: compact, known: known, tally: tally)
                 }
             }
             gapView(column, beforeId: tailBefore, axis: .horizontal)
@@ -1905,6 +1904,33 @@ private struct RowCardStack<Content: View>: View {
                                                    maximum: PanelMetrics.boardColumn),
                                          spacing: 12, alignment: .top)],
                       alignment: .leading, spacing: 8) { content() }
+        }
+    }
+}
+
+/// Every epic's members in one row and its cards per stage across the board,
+/// counted in **one pass** per row draw. Each epic heading used to filter the
+/// whole board five times over (`BoardEpics.stageCounts` plus the Prep count)
+/// and the row once more — epics × cards work on every row redraw, which
+/// re-runs on each feed tick and drag-hover step, and made the board lag once
+/// the epic trays landed (12 Dec 2026). `stages[epic]` is exactly
+/// `BoardEpics.stageCounts(epic, …)`; `EpicTallyTests` holds the two equal.
+struct EpicTally {
+    var members: [String: [BoardCard]] = [:]
+    var stages: [String: [Int]] = [:]
+
+    init() {}
+
+    init(row: [BoardCard], board: [BoardCard]) {
+        for card in row where !card.epicId.isEmpty {
+            members[card.epicId, default: []].append(card)
+        }
+        let slot = Dictionary(uniqueKeysWithValues:
+            BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
+        let empty = BoardEpics.stageRows.map { _ in 0 }
+        for card in board where !card.epicId.isEmpty {
+            guard let at = slot[card.column] else { continue }
+            stages[card.epicId, default: empty][at] += 1
         }
     }
 }
