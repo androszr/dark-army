@@ -102,8 +102,13 @@ class FleetLoad:
         self._last_wall: Optional[float] = None
         self.reading: dict = {"cpu_pct": None, "ram_pct": None,
                               "processes": 0}
+        #: The same reading split by owner (`owner_rows`): one row per
+        #: session whose tree holds a live process, plus Dark Army's own.
+        self.owners: list = []
 
-    def read(self, roots: Iterable[int]) -> dict:
+    def read(self, roots) -> dict:
+        """`roots` is the session pids — a plain iterable, or a mapping
+        `{session_id: pid}`, which also fills `owners` per session."""
         if psutil is None:
             return self.reading
         try:
@@ -111,9 +116,23 @@ class FleetLoad:
                          for p in psutil.process_iter(["pid", "ppid"])}
         except Exception:
             return self.reading
-        pids = tree_pids(set(roots) | {os.getpid()}, parent_of)
+        named = dict(roots) if isinstance(roots, Mapping) else {}
+        root_pids = set(named.values()) if named else set(roots)
+        own = os.getpid()
+        pids = tree_pids(root_pids | {own}, parent_of)
+        # Each pid's owner: every session's tree first, in a stable order
+        # with the first claim kept — a hosted session may sit under Dark
+        # Army's own tree, and is still its own row — then whatever is left
+        # of Dark Army's tree.
+        owner_of: dict = {}
+        for sid in sorted(named):
+            for pid in tree_pids({named[sid]}, parent_of):
+                owner_of.setdefault(pid, sid)
+        for pid in tree_pids({own}, parent_of):
+            owner_of.setdefault(pid, OWN_ROW)
         now = time.time()
         sample: dict = {}
+        rss_of: dict = {}
         rss = 0
         for pid in pids:
             try:
@@ -121,34 +140,87 @@ class FleetLoad:
                 with proc.oneshot():
                     times = proc.cpu_times()
                     created = proc.create_time()
-                    rss += int(proc.memory_info().rss)
+                    one = int(proc.memory_info().rss)
+                rss += one
+                rss_of[pid] = one
                 sample[pid] = (created, float(times.user) + float(times.system))
             except Exception:
                 continue  # gone, or not ours to read: it simply drops out
         cpu_pct = None
+        busy_of: dict = {}
+        cores = max(1, int(psutil.cpu_count() or 1))
+        span = None
         if self._last_wall is not None and now > self._last_wall:
+            span = (now - self._last_wall) * cores
             busy = 0.0
             for pid, (created, total) in sample.items():
                 before = self._last.get(pid)
                 if before is not None and before[0] == created:
-                    busy += max(0.0, total - before[1])
+                    used = max(0.0, total - before[1])
                 elif created >= self._last_wall:
-                    busy += total  # born since the last reading: all of it is new
-            cores = max(1, int(psutil.cpu_count() or 1))
-            cpu_pct = int(round(100.0 * busy / ((now - self._last_wall) * cores)))
+                    used = total  # born since the last reading: all of it is new
+                else:
+                    used = 0.0
+                busy += used
+                busy_of[pid] = used
+            cpu_pct = int(round(100.0 * busy / span))
             cpu_pct = max(0, min(100, cpu_pct))
-        ram_pct = None
         try:
             total_mem = int(psutil.virtual_memory().total)
-            if total_mem > 0:
-                ram_pct = max(0, min(100, int(round(100.0 * rss / total_mem))))
         except Exception:
-            pass
+            total_mem = 0
+        self.owners = owner_rows(owner_of, rss_of, busy_of, span) if named else []
+        ram_pct = None
+        if total_mem > 0:
+            ram_pct = max(0, min(100, int(round(100.0 * rss / total_mem))))
         self._last = sample
         self._last_wall = now
         self.reading = {"cpu_pct": cpu_pct, "ram_pct": ram_pct,
                         "processes": len(sample)}
         return self.reading
+
+
+#: The owner key of Dark Army's own process tree in `owners`.
+OWN_ROW = ""
+
+#: Memory is stated to this many megabytes, CPU to a tenth of a percent
+#: of the whole machine, so a still fleet re-sends an equal section.
+RAM_STEP_MB = 10
+
+#: How many owner rows the `vitals` section carries.
+TOP_ROWS = 12
+
+
+def owner_rows(owner_of: Mapping, rss_of: Mapping, busy_of: Mapping,
+               span: Optional[float]) -> list:
+    """Per owner: `{"session_id", "cpu_pct", "ram_mb", "processes"}`,
+    heaviest first. Pure.
+
+    `cpu_pct` is the owner's share of the whole machine (every core), one
+    decimal, `None` before a delta exists (never a false 0); `ram_mb` its
+    summed resident size, rounded to `RAM_STEP_MB`. Dark Army's own tree is
+    the row whose `session_id` is `OWN_ROW`. Only pids actually read count.
+    """
+    acc: dict = {}
+    for pid, rss in rss_of.items():
+        owner = owner_of.get(pid)
+        if owner is None:
+            continue
+        row = acc.setdefault(owner, [0.0, 0, 0])
+        row[0] += float(busy_of.get(pid, 0.0))
+        row[1] += int(rss)
+        row[2] += 1
+    out = []
+    for owner, (busy, rss, count) in acc.items():
+        cpu = None
+        if span:
+            cpu = max(0.0, min(100.0, round(100.0 * busy / span, 1)))
+        mb = int(round(rss / (1024 * 1024) / RAM_STEP_MB)) * RAM_STEP_MB
+        out.append({"session_id": owner, "cpu_pct": cpu, "ram_mb": mb,
+                    "processes": count})
+    out.sort(key=lambda r: (-(r["cpu_pct"] or 0.0), -r["ram_mb"],
+                            r["session_id"]))
+    return out
 
 
 def over_ceiling(reading: Optional[Mapping], ceiling: int) -> bool:

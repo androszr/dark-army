@@ -119,6 +119,40 @@ def test_meter_reads_cpu_share_of_the_whole_machine(monkeypatch):
     assert meter.read({100})["cpu_pct"] == 50
 
 
+def test_meter_splits_the_reading_by_session(monkeypatch):
+    mb = 1024 * 1024
+    # Dark Army (pid 900) hosts session b's tree under its own: b is still
+    # its own row, and Dark Army keeps only what no session claims.
+    fake = _FakePsutil({900: (1, 0.0, 1.0, 50 * mb),
+                        100: (1, 0.0, 10.0, 200 * mb), 101: (100, 0.0, 5.0, 100 * mb),
+                        200: (900, 0.0, 2.0, 400 * mb),
+                        500: (1, 0.0, 99.0, 900 * mb)},
+                       total=8000 * mb)
+    monkeypatch.setattr(fleet_load, "psutil", fake)
+    monkeypatch.setattr(fleet_load.os, "getpid", lambda: 900)
+    clock = [1000.0]
+    monkeypatch.setattr(fleet_load.time, "time", lambda: clock[0])
+    meter = fleet_load.FleetLoad()
+    meter.read({"a": 100, "b": 200})
+    first = {r["session_id"]: r for r in meter.owners}
+    assert first["a"]["cpu_pct"] is None           # no delta yet
+    assert first["a"]["ram_mb"] == 300 and first["a"]["processes"] == 2
+    assert first["b"]["ram_mb"] == 400
+    assert first[fleet_load.OWN_ROW]["ram_mb"] == 50
+    assert "500" not in first and len(first) == 3  # not ours: no row
+    clock[0] += 10.0
+    fake.procs[100] = (1, 0.0, 30.0, 200 * mb)     # +20 s on a 4-core Mac: 50%
+    fake.procs[200] = (900, 0.0, 6.0, 400 * mb)    # +4 s: 10%
+    meter.read({"a": 100, "b": 200})
+    assert [r["session_id"] for r in meter.owners] == ["a", "b", fleet_load.OWN_ROW]
+    assert meter.owners[0]["cpu_pct"] == 50.0
+    assert meter.owners[1]["cpu_pct"] == 10.0
+    assert meter.owners[2]["cpu_pct"] == 0.0
+    # A plain set of pids still reads the total and splits nothing.
+    meter.read({100})
+    assert meter.owners == []
+
+
 # --- the gate ---------------------------------------------------------------
 
 

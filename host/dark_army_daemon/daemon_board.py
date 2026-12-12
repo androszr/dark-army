@@ -18133,16 +18133,15 @@ class BoardVerbsMixin:
             meter = self.__dict__.setdefault("_fleet_load_meter",
                                              fleet_load.FleetLoad())
         try:
-            states = list((getattr(self, "_session_states", None)
-                           or {}).values())
-            roots = set()
-            for state in states:
+            states = dict(getattr(self, "_session_states", None) or {})
+            roots: dict = {}
+            for sid, state in states.items():
                 try:
                     pid = int((state or {}).get("pid") or 0)
                 except (TypeError, ValueError, AttributeError):
                     continue
-                if pid > 0:
-                    roots.add(pid)
+                if pid > 0 and sid:
+                    roots[str(sid)] = pid
             return meter.read(roots)
         except Exception:
             logger.debug("fleet load read failed", exc_info=True)
