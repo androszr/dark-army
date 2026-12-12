@@ -134,7 +134,8 @@ final class SettingsSectionsTests: XCTestCase {
         XCTAssertEqual(board.groups.map(\.id),
                        ["loose:Board", "submenu:pipeline", "submenu:accounts"])
         let advanced = pages.first { $0.id == .advanced }!
-        XCTAssertEqual(advanced.groups.map(\.id), ["submenu:advanced", "submenu:design-system"])
+        XCTAssertEqual(advanced.groups.map(\.id),
+                       ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"])
         let general = pages.first { $0.id == .general }!
         XCTAssertEqual(general.groups.map(\.id),
                        ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:dictation"])

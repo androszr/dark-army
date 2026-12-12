@@ -39,6 +39,20 @@ struct SettingsWindowRoot: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .preferredColorScheme(.dark)
+        // Temporary folders are measured when Advanced is shown or the window
+        // is presented, and on a person's press — never on a timer.
+        .onChange(of: state.section, initial: true) { _, section in
+            if ScratchSpaceRules.shouldMeasure(section: section,
+                                               measuring: state.scratchMeasuring) {
+                actions.measureScratchSpace(fresh: false)
+            }
+        }
+        .onChange(of: state.focusRequest) { _, _ in
+            if ScratchSpaceRules.shouldMeasure(section: state.section,
+                                               measuring: state.scratchMeasuring) {
+                actions.measureScratchSpace(fresh: false)
+            }
+        }
         .sheet(isPresented: $state.designSystemOpen) {
             VStack(spacing: 0) {
                 HStack {
