@@ -12081,13 +12081,15 @@ class BoardVerbsMixin:
             cache = dict(getattr(self, "_readiness_by_root", None) or {})
             seen = getattr(self, "_readiness_stamps", None)
             self._readiness_stamps = stamps
-            if seen is not None and seen != stamps:
-                cache = {k: {"summary": v.get("summary"), "stale": True}
-                         for k, v in cache.items()}
-                self._readiness_by_root = cache
             enrolled = {dispatch.normalise_root(r)
                         for r in enrollment.enrolled_roots()}
             enrolled.discard("")
+            if seen is not None and seen != stamps:
+                # Through the marks, so a measurement already out keeps its
+                # root stale, entry or not (`_measure_readiness_task`).
+                for key in set(cache) | enrolled:
+                    self._mark_readiness_stale(key)
+                cache = dict(getattr(self, "_readiness_by_root", None) or {})
             goal_roots = []
             for card in cards or []:
                 if str(card.get("kind") or "") != goals.KIND_GOAL:
@@ -12128,15 +12130,19 @@ class BoardVerbsMixin:
                 None, functools.partial(
                     cpu_watch.run_as, cpu_watch.caller_here(),
                     functools.partial(self._measure_readiness, root)))
+            enrolled = {dispatch.normalise_root(r)
+                        for r in await loop.run_in_executor(
+                            None, enrollment.enrolled_roots)}
+            # Read and replace with no await between: an executor-side mark
+            # (`_mark_readiness_stale`, `_consider_readiness`) that landed
+            # during either hop is in this copy, not overwritten by an older
+            # one.
             cache = dict(getattr(self, "_readiness_by_root", None) or {})
             old = (cache.get(root) or {}).get("summary")
             marked = (getattr(self, "_readiness_marks", None) or {}).get(
                 root, 0)
             # A mark that landed while this was out keeps the entry stale.
             cache[root] = {"summary": summary, "stale": marked > began}
-            enrolled = {dispatch.normalise_root(r)
-                        for r in await loop.run_in_executor(
-                            None, enrollment.enrolled_roots)}
             self._readiness_by_root = {k: v for k, v in cache.items()
                                        if k in enrolled}
             if not readiness.same(old, summary):

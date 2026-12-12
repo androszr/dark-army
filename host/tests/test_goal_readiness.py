@@ -635,6 +635,38 @@ async def test_a_mark_during_a_measurement_keeps_the_entry_stale(
     assert d._readiness_by_root[key]["stale"] is False
 
 
+@pytest.mark.asyncio
+async def test_a_pack_sync_during_a_measurement_keeps_every_entry_stale(
+        d, project, tmp_path, monkeypatch):
+    """The reconcile marks every entry stale on an executor thread when the
+    agent kit's ledger changes; a measurement out at that moment must not
+    write its older copy of the cache back over those marks."""
+    key = dispatch.normalise_root(str(project))
+    other = dispatch.normalise_root(str(tmp_path / "elsewhere"))
+    old = readiness.compose(_all(), other, time.time())
+    d._readiness_by_root = {other: {"summary": old, "stale": False}}
+    d._readiness_stamps = None
+    d._consider_readiness([])                 # records the file stamps
+    real = d._measure_readiness
+    real_roots = enrollment.enrolled_roots
+
+    def slow(root):
+        out = real(root)
+        paths.AGENT_PACK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        paths.AGENT_PACK_PATH.write_text('{"synced": %d}' % time.time_ns())
+        d._consider_readiness([])             # the pack sync lands mid-measure
+        return out
+
+    monkeypatch.setattr(d, "_measure_readiness", slow)
+    monkeypatch.setattr(enrollment, "enrolled_roots",
+                        lambda: set(real_roots()) | {other})
+    d._readiness_want = key
+    await d._flush_readiness()
+    await d._readiness_task
+    assert d._readiness_by_root[key]["stale"] is True
+    assert d._readiness_by_root[other]["stale"] is True
+
+
 def test_a_paused_goal_sits_in_prep_or_backlog(d, project):
     """Pause is dragging the goal out of In progress (`goals.py`), so a
     paused goal is in Backlog or Prep and already carries `readiness`."""
