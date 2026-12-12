@@ -1294,6 +1294,15 @@ SCRATCH_END_REASONS = frozenset({"ended", "stopped", "closed", "no process",
 #: "untouched for 12 hours" has no event at all.
 SCRATCH_SWEEP_SECONDS = 300
 
+#: How long a measured scratch-space report is served again without walking
+#: the folders (Settings ▸ Advanced ▸ Temporary folders). A person's "Measure
+#: again" asks for a fresh one.
+SCRATCH_REPORT_MAX_AGE_SECONDS = 300
+SCRATCH_UNAVAILABLE_REFUSAL = "Temporary-folder cleanup is not available on this build."
+SCRATCH_BUSY_REFUSAL = "Already freeing space — wait for it to finish."
+SCRATCH_UNCHECKED_REFUSAL = ("Could not check which programs are using these folders, "
+                             "so nothing was removed.")
+
 #: The board's daily copy (`backups.py`, `docs/backups.md`). The first look
 #: waits ten minutes, so it never meets the store's own start-up work and a
 #: crash-looping app does not copy the board on every launch; then hourly,
@@ -2016,6 +2025,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
             scratch_sweep.default_roots(), owner_alive=_still_our_process)
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
+        # The person-asked readout and press (`scratch_space_report`,
+        # `free_scratch_space`); all three live on the loop only.
+        self._scratch_report_cache: Optional[tuple[float, dict]] = None
+        self._scratch_report_flight: Optional[asyncio.Future] = None
+        self._scratch_freeing = False
         # The board's daily copy (`_backup_keeper`), on its own one-worker
         # executor; the event is how a quit stops a copy in progress.
         self._backup_executor = None
@@ -14352,14 +14366,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
                 max_workers=1, thread_name_prefix="scratch")
         return self._scratch_executor
 
-    async def _scratch_sweeper(self) -> None:
-        """Every `SCRATCH_SWEEP_SECONDS`, one pass of the scratch sweep on its
-        worker. The worker re-asks the live ids from the loop before each
-        deletion (blocking itself, never the loop); a timeout or any failure
-        there means "do not delete". A failed pass is logged and the next one
-        still comes, as `_sweep_forever` promises its sweeps."""
-        loop = asyncio.get_running_loop()
-
+    def _scratch_threadsafe_live_ids(self, loop):
+        """A callable for the scratch worker: the live ids, asked of the loop.
+        It blocks the worker, never the loop; a timeout or any failure
+        raises, which every caller reads as "do not delete"."""
         def live_ids() -> frozenset:
             future = asyncio.run_coroutine_threadsafe(
                 self._scratch_live_ids_async(), loop)
@@ -14368,6 +14378,115 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
             except BaseException:
                 future.cancel()
                 raise
+        return live_ids
+
+    def _scratch_recent_owners(self) -> tuple:
+        """``(sid, pid, provider)`` of every tombstone that recorded a pid,
+        copied on the loop; no process call. The worker asks whether each is
+        still its harness: a session forgotten as ``evicted`` may still run."""
+        out = []
+        for sid, tomb in list(self._finished.items()):
+            stub = tomb.get("stub") if isinstance(tomb, dict) else None
+            pid = stub.get("pid") if isinstance(stub, dict) else None
+            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+                out.append((sid, pid, stub.get("provider") or ""))
+        return tuple(out)
+
+    @staticmethod
+    def _scratch_unavailable() -> dict:
+        return scratch_sweep.SpaceReport(available=False).as_dict()
+
+    async def scratch_space_report(self, fresh: bool = False) -> dict:
+        """The scratch folders' size, split into what stays and what a press
+        would free now, for Settings. Served from a cache younger than
+        `SCRATCH_REPORT_MAX_AGE_SECONDS` unless `fresh`; concurrent asks share
+        one walk, on the sweeper's own worker. Never raises."""
+        scratch = getattr(self, "_scratch", None)
+        if scratch is None or scratch.roots is None:
+            return self._scratch_unavailable()
+        cached = self._scratch_report_cache
+        if (not fresh and cached is not None
+                and time.monotonic() - cached[0] < SCRATCH_REPORT_MAX_AGE_SECONDS):
+            return dict(cached[1])
+        flight = self._scratch_report_flight
+        if flight is not None:
+            try:
+                return dict(await asyncio.shield(flight))
+            except Exception:
+                return self._scratch_unavailable()
+        loop = asyncio.get_running_loop()
+        flight = loop.create_future()
+        self._scratch_report_flight = flight
+        result = self._scratch_unavailable()
+        try:
+            report = await loop.run_in_executor(
+                self._scratch_pool(), scratch.report,
+                self._scratch_threadsafe_live_ids(loop),
+                self._scratch_recent_owners())
+            result = report.as_dict()
+            self._scratch_report_cache = (time.monotonic(), result)
+        except Exception:
+            # A shut-down executor, a loop that could not answer: not cached.
+            logger.warning("The scratch-space report failed", exc_info=True)
+        finally:
+            if self._scratch_report_flight is flight:
+                self._scratch_report_flight = None
+            if not flight.done():
+                flight.set_result(result)
+        return dict(result)
+
+    async def free_scratch_space(self) -> tuple:
+        """A person's press: one pass of the scratch sweep with the quiet a
+        leftover needs cut to `SETTLE_SECONDS`, then a fresh report, on the
+        sweeper's one worker. Answers ``(ok, words, extra)``; `extra` holds
+        ``freed_bytes``, ``freed_count`` and ``report``. Every guard is the
+        sweep's own, re-checked at the moment of removal."""
+        scratch = getattr(self, "_scratch", None)
+        if scratch is None or scratch.roots is None:
+            return False, SCRATCH_UNAVAILABLE_REFUSAL, {}
+        if self._scratch_freeing:
+            return False, SCRATCH_BUSY_REFUSAL, {}
+        self._scratch_freeing = True
+        try:
+            loop = asyncio.get_running_loop()
+            live_ids = self._scratch_threadsafe_live_ids(loop)
+            owners = self._scratch_recent_owners()
+
+            def job():
+                removed = scratch.run_pass(
+                    live_ids, idle_seconds=scratch_sweep.SETTLE_SECONDS,
+                    recent_owners=owners)
+                unchecked = scratch.last_unchecked
+                return removed, unchecked, scratch.report(live_ids, owners)
+
+            try:
+                removed, unchecked, report = await loop.run_in_executor(
+                    self._scratch_pool(), job)
+            except Exception:
+                # A shut-down executor or a failed pass: the flag clears in
+                # `finally` and the cache is left as it was.
+                logger.warning("The scratch-space press failed", exc_info=True)
+                return False, SCRATCH_UNAVAILABLE_REFUSAL, {}
+        finally:
+            self._scratch_freeing = False
+        figures = report.as_dict()
+        self._scratch_report_cache = (time.monotonic(), figures)
+        freed = sum(int(b) for _, _, b in removed)
+        extra = {"freed_bytes": freed, "freed_count": len(removed), "report": figures}
+        if unchecked:
+            return False, SCRATCH_UNCHECKED_REFUSAL, extra
+        logger.info("Scratch: a person freed %.1f MB from %d folders",
+                    freed / (1024 * 1024), len(removed))
+        return True, "", extra
+
+    async def _scratch_sweeper(self) -> None:
+        """Every `SCRATCH_SWEEP_SECONDS`, one pass of the scratch sweep on its
+        worker. The worker re-asks the live ids from the loop before each
+        deletion (blocking itself, never the loop); a timeout or any failure
+        there means "do not delete". A failed pass is logged and the next one
+        still comes, as `_sweep_forever` promises its sweeps."""
+        loop = asyncio.get_running_loop()
+        live_ids = self._scratch_threadsafe_live_ids(loop)
 
         while self._running:
             await asyncio.sleep(SCRATCH_SWEEP_SECONDS)

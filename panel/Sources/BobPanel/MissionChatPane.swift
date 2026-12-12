@@ -1083,8 +1083,13 @@ struct CommMeasuredOnce: Layout {
         var sizes: [Proposal: CGSize] = [:]
     }
 
-    /// Enough for the widths SwiftUI probes in a pass plus a resize.
-    static let held = 8
+    /// One layout pass in a real window asks this memo for 12 distinct
+    /// proposals in the chat's shape (widths nil/0/318/778 by heights
+    /// nil/40/43), 29 without the scroll view. The wholesale `removeAll`
+    /// below, at 8, evicted every entry before it was reused: 0 hits in 144
+    /// lookups, so the memo measured more than no memo (8 Dec 2026). 64
+    /// leaves room for a resize's extra widths.
+    static let held = 64
 
     func makeCache(subviews: Subviews) -> Cache { Cache(key: key) }
 

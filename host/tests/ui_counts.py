@@ -91,7 +91,7 @@ HELP_SITES = {
 #: (ScoutReportReaderView, 5 Dec 2026). AgentDetailView's `.sending` left with
 #: the terminal's one-line send box, and Comm's "thinking" row left with the
 #: cyber composer (5 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 9, "phone": 38}
+CHATTER_CALL_SITES = {"panel": 9, "phone": 41}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file

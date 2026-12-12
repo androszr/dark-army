@@ -818,3 +818,8 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
 
 - **`<!-- dark-army-next: rebuild -->` offers a button, never a card**
   (`rebuild_offered`, `docs/session-state-contract.md`).
+
+- **A finished session's scratch folder** is cleared by `scratch_sweep.py`
+  (`docs/session-state-contract.md`, *A finished session's scratch folder*);
+  Settings ▸ Advanced ▸ Temporary folders measures and frees it on a press
+  (`scratch_space_report`, `scratch_free`; desk token only, *On a person's press*).

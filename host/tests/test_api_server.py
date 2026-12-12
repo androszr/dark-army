@@ -2054,12 +2054,14 @@ async def test_the_session_token_reads_a_conversation_and_opens_two_verbs(
                             headers={"X-Bob-Token": session})
     assert status == 200
     # The stream types and the access log names every phone: desk only.
-    for path in ("/api/terminal/stream?session=s", "/api/access-log"):
+    for path in ("/api/terminal/stream?session=s", "/api/access-log",
+                 "/api/scratch-space"):
         status, _ = await fetch(path, headers={"X-Bob-Token": session})
         assert status == 403, path
     assert set(api_mod.SESSION_READS) >= {"/api/conversation"}
     assert "/api/terminal/stream" not in api_mod.SESSION_READS
     assert "/api/access-log" not in api_mod.SESSION_READS
+    assert "/api/scratch-space" not in api_mod.SESSION_READS
 
 
 @pytest.mark.asyncio

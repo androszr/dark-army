@@ -1151,11 +1151,15 @@ struct BoardCardSheet: View {
                 .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
                 .fixedSize(horizontal: false, vertical: true)
             if stage == .running, let (row, bucket) = agent(for: live.sessionId) {
-                Text((row.nickname.isEmpty
-                      ? String(row.sessionId.prefix(8)) : row.nickname)
-                     + " — " + bucketLabel(row, bucket))
-                    .font(.system(size: 12))
-                    .foregroundStyle(bucket == "waiting" ? Theme.needsYou : Theme.muted)
+                HStack(spacing: 5) {
+                    StateMarkView(mark: AgentStateMark(bucket: bucket), size: 12)
+                    Text((row.nickname.isEmpty
+                          ? String(row.sessionId.prefix(8)) : row.nickname)
+                         + " — " + bucketLabel(row, bucket))
+                        .font(.system(size: 12))
+                        .foregroundStyle(AgentStateMark(bucket: bucket)
+                            .map(StateMarkView.colour) ?? Theme.muted)
+                }
             }
             // The tile's refining line, from the one rule on the model: the card
             // stays in Prep for the whole refinement and "Not planned yet" above
@@ -3263,10 +3267,11 @@ struct BoardCardSheet: View {
                     Text(row.nickname.isEmpty
                          ? String(row.sessionId.prefix(8)) : row.nickname)
                         .font(.system(size: 12, weight: .medium))
+                    StateMarkView(mark: AgentStateMark(bucket: bucket), size: 11)
                     Text(bucketLabel(row, bucket))
                         .font(.system(size: 11))
-                        .foregroundStyle(bucket == "waiting"
-                                         ? Theme.needsYou : Theme.muted)
+                        .foregroundStyle(AgentStateMark(bucket: bucket)
+                            .map(StateMarkView.colour) ?? Theme.muted)
                     Spacer()
                     if row.isJumpable {
                         Button("Jump to it") { jump(row) }
@@ -3661,9 +3666,8 @@ struct BoardCardSheet: View {
 
     private func bucketLabel(_ row: Agent, _ bucket: String) -> String {
         switch bucket {
-        case "running": return "working"
-        case "waiting": return "needs you"
-        case "sleeping": return "quiet"
+        case "running", "waiting", "sleeping":
+            return AgentStateMark(bucket: bucket)?.word ?? "idle"
         default: return row.alive == true ? "quiet" : "finished"
         }
     }

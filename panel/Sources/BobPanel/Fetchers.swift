@@ -254,3 +254,44 @@ extension DaemonClient {
     /// How many reports `historyHeld` keeps.
     static let historyHeldLimit = 6
 }
+
+extension DaemonClient {
+    // Settings ▸ Advanced ▸ Temporary folders (`ScratchSpace.swift`).
+    /// The readout. `manualChecks`' shape: the token rides `request(_:)`, a
+    /// 403 is noted and anything but a 200 is `nil` (an older daemon's 404
+    /// included). A large walk takes time; 60 s.
+    func scratchSpaceReport(fresh: Bool) async -> ScratchSpaceReport? {
+        var req = request("/api/scratch-space" + (fresh ? "?fresh=1" : ""))
+        req.timeoutInterval = 60
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return try? JSONDecoder().decode(ScratchSpaceReport.self, from: data)
+    }
+
+    /// The Free press. Decodes the body on a 200 and on a 409; a large delete
+    /// takes time, so 300 s — on a client timeout the next measure tells the
+    /// truth.
+    func freeScratchSpace() async -> ScratchFreeResult {
+        var req = request("/api/action")
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(
+            withJSONObject: ["action": "scratch_free"])
+        req.timeoutInterval = 300
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return ScratchFreeResult(ok: false, detail: "The daemon did not answer.")
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 || code == 409,
+              let result = try? JSONDecoder().decode(ScratchFreeResult.self, from: data)
+        else {
+            return ScratchFreeResult(ok: false, detail: ActionResult.refusalText(detail: ""))
+        }
+        return result
+    }
+}
