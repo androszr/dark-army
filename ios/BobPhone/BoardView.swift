@@ -2715,6 +2715,14 @@ struct PhoneBoardCard: View {
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
             }
+            // Which preparation step the card is on, or where it stopped —
+            // the Mac's line, verbatim; absent from an older Mac.
+            if let prep = card.worktreePrepare, !prep.line.isEmpty {
+                Text(prep.line)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !card.dispatchError.isEmpty {
                 Text(card.dispatchError)
                     .font(Theme.Text.micro.mono())

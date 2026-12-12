@@ -671,6 +671,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// The daemon's one line about the card's folder — being prepared, or
     /// kept because it holds unsaved work. Drawn verbatim; `""` for none.
     var worktreeNote = ""
+    /// Which preparation step the card is on, or where it stopped
+    /// (`docs/card-worktrees.md`, *Prepare, then dispatch*). **nil is nothing
+    /// to draw**: an absent key, an older daemon, a malformed value.
+    var worktreePrepare: WorktreePrepare?
     /// Review and merge on a Done card (`docs/card-worktrees.md`): what the
     /// last MERGE press came to (`""`, `merging`, `blocked`, `conflict`,
     /// `checks_failed`, `merged`), the daemon's one sentence about it, a
@@ -1117,6 +1121,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case isolation
         case worktreeBranch = "worktree_branch"
         case worktreeNote = "worktree_note"
+        case worktreePrepare = "worktree_prepare"
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
         case reviewVerdict = "review_verdict"
@@ -1232,6 +1237,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         isolation = c.value(.isolation, "")
         worktreeBranch = c.value(.worktreeBranch, "")
         worktreeNote = c.value(.worktreeNote, "")
+        worktreePrepare = c.maybe(.worktreePrepare)
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
         reviewVerdict = c.value(.reviewVerdict, "")
@@ -1484,6 +1490,44 @@ struct RunHealth: Decodable, Equatable {
         effort = c.value(.effort, "")
         attention = c.value(.attention, false)
         live = c.value(.live, false)
+    }
+
+    init() {}
+}
+
+/// The daemon's reading of a card's folder preparation — one of its steps
+/// running, or the step it stopped at. **`line` is drawn verbatim** and `retry`
+/// is the only thing that shows Retry: no client derives a step, a count or
+/// the button's visibility, so there is no shared rule to pin. Carries no
+/// clock. Every field is tolerant: one absent key never blanks the card.
+struct WorktreePrepare: Decodable, Equatable {
+    /// `"running"` or `"failed"`; `""` where unknown.
+    var state = ""
+    var step = 0
+    var steps = 0
+    var label = ""
+    var line = ""
+    /// Whether the daemon offers Retry (a failed single-card preparation).
+    var retry = false
+    /// The press's own terminal choice, handed back on Retry.
+    var ownTerminal = false
+
+    var failed: Bool { state == "failed" }
+
+    enum CodingKeys: String, CodingKey {
+        case state, step, steps, label, line, retry
+        case ownTerminal = "own_terminal"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        step = c.value(.step, 0)
+        steps = c.value(.steps, 0)
+        label = c.value(.label, "")
+        line = c.value(.line, "")
+        retry = c.value(.retry, false)
+        ownTerminal = c.value(.ownTerminal, false)
     }
 
     init() {}

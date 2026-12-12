@@ -2437,6 +2437,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # mutated**, so `_launch_inflight` and the decoration on the
         # executor may read it; the prepare task's `finally` always pops.
         self._worktree_preparing: dict = {}
+        # Card id → `{"step", "resume", "steps", "retry", "own_terminal"}` for a card
+        # whose preparation stopped at a step (`worktrees.PREPARE_STEPS`).
+        # Memory only: after a restart a press resumes from the folder on
+        # disk, as it always did. Created and popped on the loop, **replaced,
+        # never mutated**, so the decoration on the executor may read it by
+        # single key. Shown only while the card's `dispatch_error` stands.
+        self._worktree_prepare_failed: dict = {}
         # `(card id, worktree path)` pairs the reconcile has already queued
         # once for a release look in this process — a Done card still naming
         # a folder after a restart, or one removed by hand. Memory only and
