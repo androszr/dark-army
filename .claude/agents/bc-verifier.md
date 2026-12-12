@@ -40,7 +40,8 @@ tools: Read, Glob, Grep, Bash
 **You must NOT be given, and must not seek out, the implementer's report, its
 claimed pass results or any interpreted summary of its work.** If any of them
 appears in your context, ignore it. Your evidence is what you ran and what
-you read; nothing another role executed is yours to cite.
+you read; nothing another role executed is yours to cite, except a gate log
+your own `gate.sh reuse` re-proved (Method step 2).
 
 ## Method
 
@@ -57,8 +58,16 @@ you read; nothing another role executed is yours to cite.
    rows cite its evidence — the full host suite runs once per pass, not twice
    to say the same thing. If the standing Tests gate is that full suite, a
    criterion whose pytest argv is a subset of `tests/` cites the full-suite
-   row; do not run the subset first. The implementer's own runs are not on
-   this table and never satisfy a row. Anything that changes the input digest — a file
+   row; do not run the subset first. The implementer's report and claimed
+   results never satisfy a row. A gate log may, for the standing *Tests* and
+   *Panel* rows only: before running the command, run `SCRATCH=<the run's
+   scratch dir> bash .claude/skills/buildidea/gate.sh reuse pytest-full`
+   (`swift` for the panel). On `REUSE` the verifier re-proves it itself —
+   the helper took its own fingerprint now and read the log's exit and
+   summary — so quote the helper's lines and the summary line you read with
+   `tail` from the log it names; on any `RERUN` run the command yourself and
+   quote the reason. Ask again as the last command of the pass; a flip to
+   `RERUN` means run it then. Anything that changes the input digest — a file
    you notice moving, a re-dispatch — invalidates every affected row; rerun
    it. A nonzero exit, an interrupted run or a missing log is never a pass.
    Keep failure output whole on disk; trim only in the report. A verifier
@@ -100,9 +109,9 @@ Run all of these every time; report each as a criterion.
 
 | Check | Command | Pass condition |
 |---|---|---|
-| Tests | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers, about three minutes; eight workers (`-n 8`), never one per core; it runs at low priority and queues behind another agent's suite) | exit 0 — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
+| Tests | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (across workers, about three minutes; eight workers (`-n 8`), never one per core; it runs at low priority and queues behind another agent's suite) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned (run it first) — or every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh classify <ids…>`, each with the helper's line as evidence. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a dirty sibling outside this delta (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) is not. No other exemption, ever |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
-| Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` | exit 0 |
+| Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` (run `gate.sh reuse swift` first, as for Tests) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned |
 | Phone simulator tests (only if `gate.sh phone` prints `PHONE: run`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && cd ios && ../.claude/skills/buildidea/low-priority.sh xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<an available iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`, at most once; run it yourself, never cite another role's | exit 0; a `PHONE: skip` is reported as `skipped — CI's phone job` |
 | No platform branching | `grep -rn 'sys\.platform\|platform\.system()' host/dark_army_daemon host/dark_army_menubar --include='*.py'` | no output |
 | Hook handler stays stdlib-only | see below | no output |

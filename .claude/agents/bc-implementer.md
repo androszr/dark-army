@@ -121,8 +121,12 @@ An identical command you already ran against an unchanged `delta_digest`,
 exit 0, log on disk, need not run twice inside one dispatch — `pytest-full`
 is once at the end whatever the plan lists; a changed digest, a nonzero exit
 or a missing log means it runs again. Nothing you ran satisfies the
-verifier's table and nothing the verifier ran satisfies yours: the two full
-suites are independent by design.
+verifier's table and nothing the verifier ran satisfies yours. Your last
+green `pytest-full` and `swift` logs can spare the verifier a second run, but
+only if its own `gate.sh reuse` re-proves them: run each through `gate.sh run`
+with the canonical command (for the panel, `gate.sh run swift <d> -- sh -c
+'swift build --build-tests && swift test --skip-build'`) and edit nothing after
+the full suite.
 
 **A red test is not automatically yours.** The tree is habitually dirty, the
 suite is large and another card's run is often building in the same tree.
