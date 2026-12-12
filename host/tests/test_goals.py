@@ -19,6 +19,7 @@ from dark_army_daemon import board_queue
 from dark_army_daemon import channel_server as cs
 from dark_army_daemon import dispatch
 from dark_army_daemon import goals
+from dark_army_daemon import merges
 from dark_army_daemon.board import BoardStore, normalise_kind
 from dark_army_daemon.daemon import BobDaemon
 
@@ -1004,3 +1005,259 @@ async def test_the_flush_reopens_an_ended_pilot_through_dispatch_card(
     assert resets == [("g1", None)], "unlinked in place, column untouched"
     assert pressed == ["g1"]
     assert daemon._goal_pilot_relaunches == []
+
+
+# ── an unreachable pilot is swapped, never typed at ───────────────────────
+
+
+def _swap_rig(daemon, monkeypatch, tmp_path, category):
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    calls = []
+
+    async def call(verb, *args, **kw):
+        if verb == "by_session":
+            return [goal] if args[0] == "pilot" else []
+        if verb == "get":
+            return goal if args[0] == "g1" else None
+        if verb == "cards":
+            return [goal]
+        return None
+
+    async def push(sid, text, meta=None):
+        return False
+
+    async def close(sid, **kw):
+        calls.append(("close", sid, kw))
+        return True, ""
+
+    async def reset_card(card_id, fields=None):
+        calls.append(("reset", card_id, fields))
+        goal.update({"session_id": "", "link_state": ""})
+        return goal, ""
+
+    async def settle(sid):
+        calls.append(("settle", sid))
+
+    async def relaunch(ids):
+        calls.append(("relaunch", list(ids)))
+
+    monkeypatch.setattr(daemon, "_board_call", call)
+    monkeypatch.setattr(daemon, "push_channel_event", push)
+    monkeypatch.setattr(daemon, "close_session_terminal", close)
+    monkeypatch.setattr(daemon, "reset_card", reset_card)
+    monkeypatch.setattr(daemon, "_settle_closed_session", settle)
+    monkeypatch.setattr(daemon, "_relaunch_goal_pilots", relaunch)
+    monkeypatch.setattr(daemon, "_reconciled_categories",
+                        lambda: {"pilot": category})
+    monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {})
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_an_idle_unreachable_pilot_is_swapped_for_a_fresh_one(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == [("close", "pilot", {"check_stopped": True}),
+                     ("reset", "g1", None), ("settle", "pilot"),
+                     ("relaunch", ["g1"])]
+    assert daemon._goal_wakes == []
+
+
+@pytest.mark.asyncio
+async def test_a_working_pilot_is_never_closed_and_its_wake_is_held(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "running")
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_session_that_pilots_no_goal_is_left_alone(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_wakes = [("someone-else", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == [] and daemon._goal_wakes == []
+
+
+# ── a pilot with nothing left to do is nudged once per set of done cards ──
+
+
+def test_a_goal_with_nothing_left_nudges_its_pilot_once(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    merged = _kid("m", "done", worktree_branch="card/m", merge_state="merged")
+    daemon._goal_decision([goal, merged], active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == [("pilot", "g1", frozenset({"m"}))]
+    daemon._goal_nudged = {"g1": frozenset({"m"})}
+    daemon._goal_decision([goal, merged], active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == [], "said once per set of done cards"
+
+
+@pytest.mark.parametrize("kids", [
+    [],                                                   # still planning
+    [_kid("b")],                                          # a card to start
+    [_kid("r", "in_progress", link_state="live")],        # one in flight
+])
+def test_no_nudge_while_there_is_work_or_nothing_filed(daemon, tmp_path, kids):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    daemon._goal_decision([goal] + kids, active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == []
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_idle_pilots_nudge_swaps_it_and_is_recorded(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
+    await daemon._flush_goal_starts()
+    assert ("relaunch", ["g1"]) in calls
+    assert daemon._goal_nudged == {"g1": frozenset({"m"})}
+
+
+@pytest.mark.asyncio
+async def test_a_busy_pilots_nudge_is_not_recorded(daemon, monkeypatch,
+                                                   tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "running")
+    daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert not getattr(daemon, "_goal_nudged", None)
+
+
+# --- a pilot relaunch that never reported a session --------------------------
+
+
+def _goal_dispatching(tmp_path):
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    card, detail = store.create({
+        "title": "Goal: x", "project": "bob", "root": "/tmp", "prompt": "go",
+        "tool": "claude", "column_name": "in_progress", "kind": "goal"})
+    assert card is not None, detail
+    store.update(card["id"], {"link_state": "dispatching",
+                              "dispatched_at": 100.0}, bump=False)
+    return store, card["id"]
+
+
+def _give_up(d, store, cid):
+    late = 100.0 + dispatch.DISPATCH_BIND_WINDOW + 1
+    store.update(cid, {"link_state": "dispatching", "dispatched_at": 100.0},
+                 bump=False)
+    assert d._bind_dispatched_card(store.get(cid), {"running": []},
+                                   now=late) is True
+    return store.get(cid)
+
+
+def test_a_relaunched_pilot_that_never_appears_keeps_the_goal_on(daemon, tmp_path):
+    """The 12 Dec 2026 stall: autopilot swapped an unreachable pilot, the
+    new terminal never reported a session, and the give-up sent the goal to
+    Backlog — switching off the goal's merges, starts and relaunches with
+    it. A relaunch's give-up keeps the goal In progress, unlinked and with
+    the reason, every time in a row (the 13 Dec 2026 stall: the second
+    give-up still paused the goal and its finished card never merged)."""
+    store, cid = _goal_dispatching(tmp_path)
+    daemon._board = store
+    try:
+        for n in (1, 2, 3):
+            daemon._goal_pilot_launches = {cid: 100.0 * n}
+            after = _give_up(daemon, store, cid)
+            assert after["column_name"] == "in_progress"
+            assert after["link_state"] == ""
+            assert after["dispatch_error"].startswith("no session appeared")
+            assert goals.goal_running(after)
+            assert BobDaemon._goal_pilot_absent(after)
+            assert daemon._goal_pilot_give_ups == {cid: n}
+    finally:
+        store.close()
+
+
+def test_pilot_relaunches_that_never_appear_wait_longer_each_time(daemon):
+    base = daemon.GOAL_RETRY_SECONDS
+    assert daemon._goal_pilot_retry_seconds("g") == base
+    daemon._goal_pilot_give_ups = {"g": 1}
+    assert daemon._goal_pilot_retry_seconds("g") == 2 * base
+    daemon._goal_pilot_give_ups = {"g": 2}
+    assert daemon._goal_pilot_retry_seconds("g") == 4 * base
+    daemon._goal_pilot_give_ups = {"g": 40}
+    assert daemon._goal_pilot_retry_seconds("g") == daemon.GOAL_PILOT_RETRY_CAP
+    assert daemon._goal_pilot_retry_seconds("other") == base
+
+
+def test_the_goal_decision_spaces_pilot_relaunches_by_the_misses(
+        daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), session_id="")
+    cards = [goal, _kid("m", "done", worktree_branch="card/m",
+                        merge_state="merged")]
+    daemon._goal_attempts = {"g1": NOW - daemon.GOAL_RETRY_SECONDS - 1}
+    daemon._goal_decision(cards, active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == ["g1"]
+    daemon._goal_pilot_give_ups = {"g1": 2}
+    daemon._goal_decision(cards, active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == []
+    daemon._goal_attempts = {"g1": NOW - 4 * daemon.GOAL_RETRY_SECONDS - 1}
+    daemon._goal_decision(cards, active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == ["g1"]
+
+
+@pytest.mark.asyncio
+async def test_a_still_running_refusal_spends_no_merge_try(daemon, monkeypatch):
+    """13 Dec 2026: the finished card's session was still open, Review &
+    merge refused, and each refusal spent one of the three presses — a
+    person reading that session for six minutes left the goal stalled on
+    its MERGE. A "still going away" refusal keeps the count; only the
+    spacing applies."""
+    _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
+    answer = [(False, merges.CARD_LIVE_REFUSAL)]
+
+    async def review_merge_card(card_id, **kw):
+        return answer[0]
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    for _ in range(daemon.GOAL_MERGE_TRIES + 2):
+        daemon._goal_merge_candidates = ["a"]
+        await daemon._flush_goal_merges()
+    assert daemon._goal_merge_tries["a"][0] == 0
+    assert daemon._goal_merge_tries["a"][1] > 0
+    answer[0] = (False, "Merge refused: conflict")
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert daemon._goal_merge_tries["a"][0] == 1
+
+
+def test_a_persons_goal_start_that_never_appears_goes_back(daemon, tmp_path):
+    # Not autopilot's relaunch (a person's START): the give-up is unchanged.
+    store, cid = _goal_dispatching(tmp_path)
+    daemon._board = store
+    try:
+        assert _give_up(daemon, store, cid)["column_name"] == "prep"
+    finally:
+        store.close()
+
+
+def test_a_pilot_that_binds_starts_its_give_up_count_afresh(daemon, tmp_path):
+    store, cid = _goal_dispatching(tmp_path)
+    daemon._board = store
+    try:
+        daemon._goal_pilot_launches = {cid: 100.0}
+        _give_up(daemon, store, cid)
+        assert daemon._goal_pilot_give_ups == {cid: 1}
+        daemon._goal_pilot_launches[cid] = 200.0
+        store.update(cid, {"link_state": "dispatching",
+                           "dispatched_at": 200.0}, bump=False)
+        daemon._dispatch_baseline[cid] = set()
+        row = {"session_id": "pilot-2", "provider": "claude", "project": "bob",
+               "cwd": "/tmp", "kind": "interactive", "started_at": 201.0}
+        assert daemon._bind_dispatched_card(
+            store.get(cid), {"running": [row]}, now=210.0) is True
+        assert store.get(cid)["session_id"] == "pilot-2"
+        assert daemon._goal_pilot_give_ups == {}
+        assert daemon._goal_pilot_launches == {}
+    finally:
+        store.close()
