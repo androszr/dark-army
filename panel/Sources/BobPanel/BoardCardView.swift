@@ -1011,6 +1011,15 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.accent)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // How ready the project is for unattended work: the daemon's one
+            // line, amber when a check that protects main is missing — and
+            // the words say "missing" too, so colour is never alone.
+            if let readiness = card.readiness, !readiness.line.isEmpty {
+                Text(readiness.line)
+                    .font(.system(size: 10))
+                    .foregroundStyle(readiness.warn ? Theme.amber : Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !card.goalMark.isEmpty {
                 Text(card.goalMark)
                     .font(.system(size: 10, weight: .semibold))

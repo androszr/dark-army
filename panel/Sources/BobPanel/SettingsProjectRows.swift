@@ -42,6 +42,7 @@ extension SettingsMenuModel {
                     id: "custom:manualChecks:\(project.root)",
                     title: "Checks",
                     kind: .custom(.manualChecks(root: project.root))))
+                nested.append(readinessRow(enrollment, root: project.root))
                 if agentModels.available {
                     nested.append(submenu(
                         "Agent models",
@@ -79,6 +80,35 @@ extension SettingsMenuModel {
             title: "Enrol a folder…",
             kind: .custom(.enrolFolder)))
         return rows
+    }
+
+    /// The project's readiness for unattended work: the same rows the goal
+    /// card draws, from `enrollment.readiness`, in the daemon's words. "Not
+    /// measured yet" where the table has no row for the root.
+    static func readinessRow(_ enrollment: Enrollment, root: String) -> SettingsRow {
+        guard let summary = enrollment.readiness?.summary(for: root),
+              !summary.items.isEmpty else {
+            return submenu(
+                "Readiness · not measured yet",
+                id: "submenu:readiness:\(root)",
+                rows: [info("Dark Army has not measured this project yet",
+                            id: "info:readiness:\(root):none")])
+        }
+        var rows: [SettingsRow] = []
+        for item in summary.items {
+            var words = "\(item.passes ? "✓" : "✗") \(item.label) · \(item.stateWord)"
+            if !item.detail.isEmpty { words += " — \(item.detail)" }
+            rows.append(info(words, id: "info:readiness:\(root):\(item.id)"))
+            if !item.passes, !item.fix.isEmpty {
+                rows.append(info("    \(item.fix)",
+                                 id: "info:readiness:\(root):\(item.id):fix"))
+            }
+        }
+        return submenu(
+            "Readiness · \(summary.score) of \(summary.total)",
+            id: "submenu:readiness:\(root)",
+            tooltip: "A warning, never a gate: you can still press Start.",
+            rows: rows)
     }
 
     /// The project's quiet switch: sound and banners, or quiet — no chime,

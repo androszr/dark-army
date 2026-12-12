@@ -67,7 +67,8 @@ ordinary implementation authorization.
 
 ## Execution contract repaired on 23 September 2026
 
-The common ship reference now specifies the native Codex spawn explicitly:
+The Codex adapter (`.agents/skills/buildidea/SKILL.md`, *Codex execution*) specifies
+the native Codex spawn explicitly:
 canonical `agent_type`, unique `task_name`, `fork_turns="none"`, and a neutral
 packet with absolute paths. Repairs use `followup_task` on the existing
 implementer; reviewer contexts stay fresh. A specialist never recursively

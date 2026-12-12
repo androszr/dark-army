@@ -1126,3 +1126,52 @@ final class BoardLauncherRowsTests: XCTestCase {
         XCTAssertEqual(s.effectiveBoardLauncher, "own")
     }
 }
+
+extension SettingsMenuModelTests {
+    // MARK: - Readiness rows
+
+    private func readinessEnrollment() throws -> Enrollment {
+        let json = """
+        {"available": true,
+         "enrolled": [{"root": "/a/one", "label": "one"}, {"root": "/a/two", "label": "two"}],
+         "readiness": {"available": true, "roots": [
+           {"root": "/a/one", "score": 5, "total": 7, "warn": true,
+            "line": "READY 5 of 7 · missing: merge check, knowledge notes",
+            "items": [
+              {"key": "git", "label": "Clean starting point", "state": "pass", "detail": "Nothing unsaved"},
+              {"key": "remote", "label": "A remote", "state": "pass"},
+              {"key": "setup", "label": "Worktree setup script", "state": "pass"},
+              {"key": "tests", "label": "Test command", "state": "pass"},
+              {"key": "merge_check", "label": "Merge check", "state": "missing", "fix": "Add the merge check"},
+              {"key": "knowledge", "label": "Knowledge notes", "state": "missing", "fix": "Save a note"},
+              {"key": "pack", "label": "Agent pack", "state": "pass"}]}]}}
+        """
+        return try JSONDecoder().decode(Enrollment.self, from: Data(json.utf8))
+    }
+
+    func testTheReadinessSubmenuHoldsOneRowPerItem() throws {
+        let enrollment = try readinessEnrollment()
+        let rows = SettingsMenuModel.projectRows(
+            enrollment, unenrolArmed: nil, pack: DaemonClient.AgentPack(),
+            packArmed: nil, stopSyncArmed: nil)
+        let flat = SettingsMenuModel.flattened(rows)
+        let menu = try XCTUnwrap(flat.first { $0.id == "submenu:readiness:/a/one" })
+        XCTAssertEqual(menu.title, "Readiness · 5 of 7")
+        let itemRows = flat.filter {
+            $0.id.hasPrefix("info:readiness:/a/one:") && !$0.id.hasSuffix(":fix")
+        }
+        XCTAssertEqual(itemRows.count, 7)
+        let fixes = flat.filter { $0.id.hasSuffix(":fix") }
+        XCTAssertEqual(fixes.count, 2)
+    }
+
+    func testAnUnmeasuredRootSaysSo() throws {
+        let enrollment = try readinessEnrollment()
+        let rows = SettingsMenuModel.projectRows(
+            enrollment, unenrolArmed: nil, pack: DaemonClient.AgentPack(),
+            packArmed: nil, stopSyncArmed: nil)
+        let flat = SettingsMenuModel.flattened(rows)
+        let menu = try XCTUnwrap(flat.first { $0.id == "submenu:readiness:/a/two" })
+        XCTAssertEqual(menu.title, "Readiness · not measured yet")
+    }
+}

@@ -377,7 +377,10 @@ def survey(path, cutoff: float, stop: Optional[threading.Event] = None,
 def held_paths() -> Optional[frozenset[str]]:
     """The resolved cwd and open files of every process of this user, or None
     when the scan itself failed — and None means nothing is deleted. A process
-    that vanished or will not be inspected is skipped."""
+    that vanished or will not be inspected is skipped — psutil's macOS
+    `open_files` raises a bare `RuntimeError` when `proc_pidinfo` refuses one
+    process, and that process is skipped too (its cwd, already read, is kept)
+    rather than failing the whole scan."""
     uid = os.getuid()
     held: set[str] = set()
     try:
@@ -391,7 +394,8 @@ def held_paths() -> Optional[frozenset[str]]:
                 for f in proc.open_files():
                     if f.path:
                         held.add(os.path.realpath(f.path))
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess,
+                    RuntimeError):
                 continue
     except Exception:
         logger.warning("Scratch: the process scan failed; nothing removed this pass",
