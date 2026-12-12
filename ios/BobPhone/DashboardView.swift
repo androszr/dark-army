@@ -203,7 +203,14 @@ struct DashboardView: View {
                 jumps
             }
             .padding(14)
+            // The column is the screen's width, never its widest row's: a
+            // vertical ScrollView sizes a VStack to its widest child and
+            // centres it, so one row too wide for the phone pushed the whole
+            // page off the left edge and left a gap on the right.
+            .containerRelativeFrame(.horizontal, alignment: .leading)
         }
+        // A wider frame once must not leave a sideways offset behind.
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // The pull every other tab has: one fresh poll of the Mac.
         .refreshable { await client.refreshNow() }
         .tint(Theme.phosphor)
