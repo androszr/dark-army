@@ -129,6 +129,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_card_hold.py", "rule_bin"),
     ("test_phone_card_sheet_swipe.py", "rules_binary"),
     ("test_phone_card_swipe.py", "rule_bin"),
+    ("test_phone_flags_screen.py", "probe"),
     ("test_phone_inbox.py", "binaries"),
     ("test_phone_mac_power.py", "probe"),
     ("test_phone_mission_pages.py", "rules_binary"),

@@ -90,8 +90,9 @@ HELP_SITES = {
 #: reports, Knowledge, Checks); +1 the scout report reader's pull-to-refresh
 #: (ScoutReportReaderView, 5 Dec 2026). AgentDetailView's `.sending` left with
 #: the terminal's one-line send box, and Comm's "thinking" row left with the
-#: cyber composer (5 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 9, "phone": 41}
+#: cyber composer (5 Dec 2026); +1 the Flags screen's 'Checking with the Mac'
+#: (FlagsView, 8 Dec 2026).
+CHATTER_CALL_SITES = {"panel": 9, "phone": 42}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -126,7 +127,7 @@ PHONE_NAVIGATION_TITLES = {
     '"knowledge"', '"access log"', '"usage"', '"project"',
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
-    '"terminals"', '"files"', '"quick decisions"',
+    '"terminals"', '"files"', '"flags"', '"quick decisions"',
     '"needs you"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,

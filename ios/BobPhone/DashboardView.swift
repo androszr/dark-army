@@ -644,7 +644,8 @@ struct DashboardView: View {
                 section: snapshot.rebuild,
                 away: client.via == .relay,
                 awayAllowed: snapshot.board.rebuildAwaySupported),
-            files: snapshot.board.projectGitSupported)
+            files: snapshot.board.projectGitSupported,
+            flags: FlagsScreen.published(snapshot.flags))
     }
 }
 
