@@ -597,10 +597,19 @@ struct AgentDetailHeader: View {
                         Text(ProviderMark.displayName(agent.provider))
                             .foregroundStyle(Theme.dim)
                         Text("·").foregroundStyle(Theme.faint)
-                        Text("● " + category.rawValue)
-                            .font(Theme.mono(11, weight: .medium))
-                            .foregroundStyle(category == .waiting ? Theme.needsYou
-                                             : category == .running ? Theme.phosphor : Theme.dim)
+                        // The shared state mark and word for a live agent; a
+                        // finished or abandoned one is a record and keeps its
+                        // plain word.
+                        if let mark = AgentStateMark(bucket: category.rawValue) {
+                            StateMarkView(mark: mark, size: 11)
+                            Text(mark.word)
+                                .font(Theme.mono(11, weight: .medium))
+                                .foregroundStyle(StateMarkView.colour(mark))
+                        } else {
+                            Text(category.rawValue)
+                                .font(Theme.mono(11, weight: .medium))
+                                .foregroundStyle(Theme.dim)
+                        }
                         Spacer(minLength: 4)
                     }
                     .font(Theme.mono(11))
