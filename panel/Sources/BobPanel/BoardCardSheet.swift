@@ -471,6 +471,18 @@ struct BoardCardSheet: View {
             .padding(.vertical, 8)
             .background(Theme.attention.opacity(0.10))
         }
+        if let prep = live?.worktreePrepare, !prep.line.isEmpty,
+           !prep.failed || refusalNote != nil {
+            // Which preparation step the card is on, or where it stopped —
+            // the daemon's own line, verbatim, dim, above the reason.
+            Text(prep.line)
+                .font(Theme.Text.meta.prose())
+                .foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 4)
+        }
         if let note = refusalNote {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -482,6 +494,18 @@ struct BoardCardSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 Spacer(minLength: 0)
+                if let live, let prep = live.worktreePrepare, prep.failed,
+                   prep.retry {
+                    // Retry is Start: the same verb and the same gates; the
+                    // daemon resumes at the step that failed.
+                    Button("Retry") {
+                        state.startCard(live, client: client,
+                                        ownTerminal: prep.ownTerminal)
+                    }
+                    .buttonStyle(.link)
+                    .clickable()
+                    .reportsKeyboardFocus()
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)

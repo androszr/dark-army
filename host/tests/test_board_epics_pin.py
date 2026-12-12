@@ -40,6 +40,11 @@ STATICS = (
     "static func countLine(title: String, count: Int) -> String",
     "static func hasEpics(_ sections: [Section]) -> Bool",
     "static func looseKey(_ row: String) -> String",
+    "static let stageRows",
+    "static func stageCounts(_ epic: String, cards: [(epic: String, row: String)]) -> [Int]",
+    "static func tallyLine(stages: [Int], here: Int) -> String",
+    "static func startWord(planned: Int, armed: Bool) -> String",
+    "static let looseTitle",
 )
 
 

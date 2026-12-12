@@ -188,6 +188,8 @@ struct BoardView: View {
             // the heading is the press that opens it. PIPELINE, the project
             // strip and the search scroll with the list (UI audit Q10), so
             // the cards get the screen once a person scrolls.
+            ScrollViewReader { proxy in
+            columnStrip(proxy)
             ScrollView {
                 VStack(spacing: 0) {
                     if board.outcomesSupported {
@@ -216,6 +218,7 @@ struct BoardView: View {
                     }
                     ForEach(Self.columns, id: \.id) { item in
                         rowHeading(for: item, visible: visible)
+                            .id(Self.rowAnchor(item.id))
                         if !BoardRowFold.drawnFolded(item.id, flipped: rowFlips,
                                                      searching: searching) {
                             rowBody(for: item.id, visible: visible)
@@ -250,6 +253,7 @@ struct BoardView: View {
                 arm.disarm()
                 revealed = nil
                 startReport = ""
+            }
             }
         }
         // A changed tick list buzzes once, the hold's first tick included.
@@ -465,6 +469,64 @@ struct BoardView: View {
         .padding(.horizontal, 12)
     }
 
+    /// The scroll anchor of a row's heading, for the column strip.
+    private static func rowAnchor(_ id: String) -> String { "row:" + id }
+
+    /// The column strip (12 Dec 2026): the four rows as pills with their
+    /// counts, pinned above the one scroll. A press brings the row's heading
+    /// to the top, so a person jumps to a column instead of scrolling past
+    /// every row above it.
+    private func columnStrip(_ proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Self.columns, id: \.id) { item in
+                let n = count(for: item.id)
+                DecryptButton(action: { jump(to: item.id, proxy) }) {
+                    HStack(spacing: 4) {
+                        Text(item.title)
+                            .font(Theme.Text.micro.prose(.semibold))
+                            .foregroundStyle(Theme.dim)
+                        Text(String(n))
+                            .font(Theme.Text.micro.mono(.semibold))
+                            .foregroundStyle(stripTint(item.id))
+                    }
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(item.title), \(n) cards")
+                .accessibilityHint("Scrolls to the row")
+            }
+        }
+        .background(Theme.bg)
+    }
+
+    /// In progress counts in the accent, Done in amber while a finished card
+    /// waits on a manual check; the rest quiet.
+    private func stripTint(_ id: String) -> Color {
+        switch id {
+        case "in_progress": return Theme.phosphor
+        case "done": return manualChecksDue > 0 ? Theme.amber : Theme.faint
+        default: return Theme.faint
+        }
+    }
+
+    /// Finished cards waiting on a person's manual check.
+    private var manualChecksDue: Int {
+        board.shownCards(in: "done").filter(\.manualCheckDue).count
+    }
+
+    /// The strip's press: scroll the row's heading to the top. A folded row
+    /// stays folded — its heading is the press that opens it, the fold's one
+    /// write (`test_phone_board_search.py`).
+    private func jump(to id: String, _ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            proxy.scrollTo(Self.rowAnchor(id), anchor: .top)
+        }
+    }
+
     /// A row's heading, and the press that folds it. The count is the same
     /// folded or open — a fold hides cards, never the number of them. The
     /// glyph is `RecentlyView`'s; the label is the old per-page heading's.
@@ -508,6 +570,11 @@ struct BoardView: View {
                             .font(Theme.Text.body.prose())
                             .foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
+                    } else if item.id == "done" && manualChecksDue > 0 {
+                        // The header's fact line: what in this row waits on you.
+                        Text("\(manualChecksDue) waiting on a manual check")
+                            .font(Theme.Text.meta.mono())
+                            .foregroundStyle(Theme.amber)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -674,11 +741,19 @@ struct BoardView: View {
                     cardsStack(ids.compactMap { byId[$0] }, all)
                 }
             case .epic(let epicId, let ids):
-                epicHeading(epicId, row: id, members: ids.compactMap { byId[$0] })
-                if !BoardEpics.drawnFolded(epicId, folds: epicFolds,
-                                           searching: !query.isEmpty) {
-                    cardsStack(ids.compactMap { byId[$0] }, all)
+                // The epic's tray: one step lighter than the page, holding
+                // its heading, its stage bar and, unless folded, its cards.
+                VStack(alignment: .leading, spacing: 8) {
+                    epicHeading(epicId, row: id, members: ids.compactMap { byId[$0] })
+                    if !BoardEpics.drawnFolded(epicId, folds: epicFolds,
+                                               searching: !query.isEmpty) {
+                        cardsStack(ids.compactMap { byId[$0] }, all)
+                    }
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.surface))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.hair, lineWidth: 1))
             }
         }
     }
@@ -694,74 +769,109 @@ struct BoardView: View {
             epicFoldsJoined = BoardEpics.encode(
                 joined: BoardEpics.toggled(epicFolds, key))
         }) {
-            HStack(spacing: 6) {
+            // A quiet left-aligned divider, never a tray: loose cards must
+            // not read as a broken epic.
+            HStack(spacing: 8) {
                 Image(systemName: folded ? "chevron.right" : "chevron.down")
-                    .font(Theme.Text.meta.mono(.bold))
-                    .foregroundStyle(Theme.dim)
+                    .font(Theme.Text.micro.mono(.bold))
+                    .foregroundStyle(Theme.faint)
                     .accessibilityHidden(true)
-                Text(BoardEpics.countLine(title: "No epic", count: count))
-                    .font(Theme.Text.meta.mono(.semibold))
+                Text(BoardEpics.looseTitle)
+                    .font(Theme.Text.meta.prose(.semibold))
                     .foregroundStyle(Theme.dim)
+                Text(String(count))
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.faint)
+                Rectangle().fill(Theme.hair).frame(height: 1)
+                    .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(folded ? "Open cards with no epic" : "Fold cards with no epic")
+        .accessibilityLabel(folded ? "Open \(count) cards not in an epic"
+                                   : "Fold \(count) cards not in an epic")
         .accessibilityAddTraits(.isHeader)
     }
 
     private var epicFolds: Set<String> { BoardEpics.decode(joined: epicFoldsJoined) }
 
-    /// An epic's heading: fold chevron, name and count, and in Backlog an
-    /// armed-then-confirmed START EPIC where the Mac says it takes the verb.
+    /// An epic's heading, the top of its tray: fold chevron, the name with
+    /// its fact line (`BoardEpics.tallyLine`), in Backlog an armed-then-
+    /// confirmed START that says how many it starts (`BoardEpics.startWord`)
+    /// where the Mac says it takes the verb, and the epic's stage bar — full
+    /// width when open, short under the name when folded.
     @ViewBuilder
     private func epicHeading(_ epicId: String, row id: String,
                              members: [BoardCard]) -> some View {
         let title = board.epics.first { $0.id == epicId }?.title ?? ""
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let folded = BoardEpics.drawnFolded(epicId, folds: epicFolds,
                                             searching: !query.isEmpty)
-        let canStart = id == "backlog" && board.startEpicSupported
-            && board.dispatchEnabled
-            && members.contains { !$0.planPath.isEmpty && $0.batchRank.isEmpty }
-        VStack(alignment: .leading, spacing: 2) {
+        let planned = id == "backlog"
+            ? members.filter { !$0.planPath.isEmpty && $0.batchRank.isEmpty }.count : 0
+        let canStart = planned > 0 && board.startEpicSupported && board.dispatchEnabled
+        let stages = BoardEpics.stageCounts(epicId, cards: board.cards.map {
+            (epic: $0.epicId, row: $0.column)
+        })
+        let fact = BoardEpics.tallyLine(stages: stages, here: members.count)
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 DecryptButton(action: {
                     epicFoldsJoined = BoardEpics.encode(
                         joined: BoardEpics.toggled(epicFolds, epicId))
                 }) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Image(systemName: folded ? "chevron.right" : "chevron.down")
-                            .font(Theme.Text.meta.mono(.bold))
+                            .font(Theme.Text.micro.mono(.bold))
                             .foregroundStyle(Theme.dim)
                             .accessibilityHidden(true)
-                        Text(BoardEpics.countLine(title: title, count: members.count))
-                            .font(Theme.Text.meta.mono(.semibold))
-                            .foregroundStyle(Theme.phosphorBright)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(name.isEmpty ? "Epic" : name)
+                                .font(Theme.Text.body.prose(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .multilineTextAlignment(.leading)
+                            Text(fact)
+                                .font(Theme.Text.micro.mono())
+                                .foregroundStyle(Theme.dim)
+                            if folded {
+                                PhoneEpicStageBar(stages: stages, height: 4)
+                                    .frame(maxWidth: 160)
+                            }
+                        }
                     }
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(folded ? "Open epic \(title)" : "Fold epic \(title)")
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Epic \(name.isEmpty ? "Epic" : name), \(fact), "
+                                    + (folded ? "folded" : "open"))
+                .accessibilityHint(folded ? "Shows the cards" : "Hides the cards")
                 .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
                 if canStart {
                     let armed = arm.startEpic == epicId
                     DecryptButton(action: { pressStartEpic(epicId) }) {
                         Text(epicSending == epicId ? "Starting…"
-                             : armed ? "CONFIRM START EPIC" : "START EPIC")
-                            .font(Theme.Text.meta.mono(.semibold))
-                            .foregroundStyle(armed ? Theme.amber : Theme.dim)
+                             : BoardEpics.startWord(planned: planned, armed: armed))
+                            .font(Theme.Text.micro.mono(.semibold))
+                            .foregroundStyle(armed ? Theme.amber : Theme.phosphor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .overlay(RoundedRectangle(cornerRadius: 8)
+                                .stroke(armed ? Theme.amber : Theme.phosphor, lineWidth: 1))
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(epicSending != nil)
                     .accessibilityLabel(armed
-                        ? "Confirm: start every planned card in epic \(title)"
-                        : "Start epic \(title)")
+                        ? "Confirm: start \(planned) planned cards in epic \(title)"
+                        : "Start \(planned) planned cards in epic \(title)")
                 }
+            }
+            if !folded {
+                PhoneEpicStageBar(stages: stages, height: 6)
             }
             if let report = epicReports[epicId], !report.isEmpty {
                 Text(report)
@@ -2605,6 +2715,14 @@ struct PhoneBoardCard: View {
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
             }
+            // Which preparation step the card is on, or where it stopped —
+            // the Mac's line, verbatim; absent from an older Mac.
+            if let prep = card.worktreePrepare, !prep.line.isEmpty {
+                Text(prep.line)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !card.dispatchError.isEmpty {
                 Text(card.dispatchError)
                     .font(Theme.Text.micro.mono())
@@ -3201,6 +3319,36 @@ private struct CardSwipePan: UIGestureRecognizerRepresentable {
     }
 }
 
+
+/// An epic's progress across the board, the panel's `EpicStageBar`: four
+/// segments — Prep, Backlog, In progress, Done — sized by how many of its
+/// cards sit in each, stepping in lightness as well as hue. A stage with no
+/// cards draws nothing.
+struct PhoneEpicStageBar: View {
+    let stages: [Int]
+    let height: CGFloat
+
+    private static let fills: [Color] = [Theme.line, Theme.control, Theme.accent, Theme.text]
+
+    var body: some View {
+        Canvas { context, size in
+            let total = CGFloat(max(1, stages.reduce(0) { $0 + max(0, $1) }))
+            let shown = stages.indices.filter { stages[$0] > 0 && $0 < Self.fills.count }
+            let room = max(0, size.width - CGFloat(max(0, shown.count - 1)) * 2)
+            var x: CGFloat = 0
+            for i in shown {
+                let w = room * CGFloat(stages[i]) / total
+                context.fill(Path(CGRect(x: x, y: 0, width: w, height: size.height)),
+                             with: .color(Self.fills[i]))
+                x += w + 2
+            }
+        }
+        .accessibilityHidden(true)
+        .frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: height / 2))
+    }
+}
+
 /// How Prep and Backlog group their cards under epics — a **byte-equal copy**
 /// of the panel's `panel/Sources/BobPanel/BoardEpics.swift` from the `enum`
 /// line down (`host/tests/test_board_epics_pin.py` pins the two equal; edit
@@ -3308,4 +3456,29 @@ enum BoardEpics {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return "\(name.isEmpty ? "Epic" : name) · \(max(0, count))"
     }
+
+    /// The four stages an epic's bar is cut into, in board order.
+    static let stageRows = ["prep", "backlog", "in_progress", "done"]
+
+    /// How many of an epic's cards sit in each stage, in `stageRows` order,
+    /// counted across the whole board; a card in any other row is left out.
+    static func stageCounts(_ epic: String, cards: [(epic: String, row: String)]) -> [Int] {
+        stageRows.map { row in cards.filter { $0.epic == epic && $0.row == row }.count }
+    }
+
+    /// The fact line under an epic's name: `3 of 7 done · 2 here`.
+    static func tallyLine(stages: [Int], here: Int) -> String {
+        let total = stages.reduce(0) { $0 + max(0, $1) }
+        let done = stages.count == stageRows.count ? max(0, stages[3]) : 0
+        return "\(done) of \(total) done · \(max(0, here)) here"
+    }
+
+    /// START's words on an epic, before and after the first press.
+    static func startWord(planned: Int, armed: Bool) -> String {
+        let n = max(0, planned)
+        return armed ? "CONFIRM START \(n)" : "START \(n) PLANNED"
+    }
+
+    /// The heading over a row's cards that belong to no epic.
+    static let looseTitle = "Not in an epic"
 }

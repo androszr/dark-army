@@ -98,6 +98,29 @@ final class BoardEpicsTests: XCTestCase {
         XCTAssertEqual(BoardEpics.countLine(title: "X", count: -1), "X · 0")
     }
 
+    func testTheStageBarCountsTheWholeBoardInBoardOrder() {
+        XCTAssertEqual(BoardEpics.stageRows, ["prep", "backlog", "in_progress", "done"])
+        let cards: [(epic: String, row: String)] = [
+            ("e", "prep"), ("e", "backlog"), ("e", "backlog"), ("e", "in_progress"),
+            ("e", "done"), ("e", "done"), ("e", "done"), ("f", "done"), ("e", "deploy"),
+        ]
+        XCTAssertEqual(BoardEpics.stageCounts("e", cards: cards), [1, 2, 1, 3])
+        XCTAssertEqual(BoardEpics.stageCounts("x", cards: cards), [0, 0, 0, 0])
+    }
+
+    func testTheTallyLineSaysDoneOfTotalAndHere() {
+        XCTAssertEqual(BoardEpics.tallyLine(stages: [1, 2, 1, 3], here: 2), "3 of 7 done · 2 here")
+        XCTAssertEqual(BoardEpics.tallyLine(stages: [0, 3, 0, 0], here: 3), "0 of 3 done · 3 here")
+        XCTAssertEqual(BoardEpics.tallyLine(stages: [], here: -1), "0 of 0 done · 0 here")
+    }
+
+    func testStartSaysHowManyItWillStart() {
+        XCTAssertEqual(BoardEpics.startWord(planned: 2, armed: false), "START 2 PLANNED")
+        XCTAssertEqual(BoardEpics.startWord(planned: 2, armed: true), "CONFIRM START 2")
+        XCTAssertEqual(BoardEpics.startWord(planned: -3, armed: false), "START 0 PLANNED")
+        XCTAssertEqual(BoardEpics.looseTitle, "Not in an epic")
+    }
+
     func testTheRegroupLineReadsInThreeStates() {
         var s = EpicRegroupStatus()
         XCTAssertEqual(EpicRegroupStatus.line(s), "Not regrouped yet")
