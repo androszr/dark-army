@@ -359,3 +359,54 @@ async def test_switching_off_drops_runs_already_debounced_but_keeps_a_press(
     await d._flush_epic_regroups(now=1000.0 + 10 ** 6)
     await _drain(d)
     assert calls == [] and d._epic_due == {}
+
+
+@pytest.mark.asyncio
+async def test_a_board_longer_than_one_window_is_shown_whole(
+        daemon, root, monkeypatch):
+    """The first sixty in board order once left most of a long Prep unseen:
+    Backlog's grouped cards filled the window. Every eligible card now
+    reaches the helper, the ungrouped ones first."""
+    from dark_army_daemon import card_epics
+    d, store = daemon
+    calls: list = []
+    _helper(monkeypatch, d, _answer(("A", ["C1", "C2"])), calls)
+    backlog = [_card(store, root, f"backlog {i}", column="backlog")
+               for i in range(card_epics.MAX_INPUT_CARDS)]
+    store.create_epic(root, "proj", "Old", "person",
+                      [c["id"] for c in backlog[:2]])
+    prep = [_card(store, root, f"prep {i}") for i in range(30)]
+    await d._regroup_epics_for(root, "proj", force=True)
+    assert len(calls) == 2
+    shown = "".join(calls)
+    for c in prep:
+        assert c["title"] in shown
+    assert "prep 0" in calls[0], "ungrouped cards go in the first window"
+    assert d._epic_regroup_status()["note"].startswith("grouped")
+
+
+@pytest.mark.asyncio
+async def test_an_unreached_helper_keeps_no_fingerprint(daemon, root, monkeypatch):
+    d, store = daemon
+    _helper(monkeypatch, d, None)
+    for i in range(3):
+        _card(store, root, f"c{i}")
+    await d._regroup_epics_for(root, "proj", scheduled=True)
+    assert d._epic_state.get(root)["fingerprint"] == ""
+    assert d._epic_regroup_status()["note"].startswith("could not reach")
+
+
+def test_windows_cover_every_card_loose_first_and_are_bounded():
+    from dark_army_daemon import card_epics
+    n = card_epics.MAX_INPUT_CARDS
+    cards = ([{"id": f"g{i}", "epic_id": "e"} for i in range(n)]
+             + [{"id": f"p{i}", "epic_pinned": "1"} for i in range(3)]
+             + [{"id": f"l{i}"} for i in range(n + 5)])
+    w = card_epics.windows(cards)
+    flat = [i for chunk in w for i in chunk]
+    assert sorted(flat) == sorted(c["id"] for c in cards)
+    assert flat[:n + 5] == [f"l{i}" for i in range(n + 5)]
+    assert all(len(chunk) <= n for chunk in w)
+    huge = [{"id": f"x{i}"} for i in range(n * (card_epics.MAX_REGROUP_WINDOWS + 2))]
+    assert len(card_epics.windows(huge)) == card_epics.MAX_REGROUP_WINDOWS
+    assert card_epics.windows([]) == []
