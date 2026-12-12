@@ -39,9 +39,10 @@ sections below.**
   omits the implementer's report entirely, and repairs pass the changed delta
   and the unresolved findings only (`references/common.md`, *The handoff
   packet*).
-- **A command runs once per verifier pass, and evidence never crosses a
-  role** (`references/implement.md`, Phase 6f; `bc-verifier.md`; the
-  implementer keeps its own table). The two full-suite runs stay: one per role.
+- **A command runs once per verifier pass, and no report crosses a role**
+  (`references/implement.md`, Phase 6f; `bc-verifier.md`; the implementer
+  keeps its own table). The full-suite runs are one per role unless the
+  verifier's own `gate.sh reuse` re-proves the implementer's green log.
 - **Stale statements corrected**, each named here rather than dropped
   silently: the planner's and auditor's warnings that `CLAUDE.md` still
   documented the deleted menu-bar dropdown; the integration reviewer's threat
@@ -913,8 +914,9 @@ What changed, and what it measured:
   them). Two cards building in one
   tree stop sorting each other's red tests. An unbuildable baseline still
   classifies those dirty sources as `IN-FLIGHT`, not `YOURS`.
-- **The full suite runs twice per clean run** — the implementer's once at the
-  end, the verifier's once — and after a fix only the failing ids and the
+- **The full suite runs once per clean run when the tree is unchanged** — the
+  implementer's, which the verifier's own `gate.sh reuse` re-proves — and
+  twice when it answers `RERUN`; after a fix only the failing ids and the
   targeted files, the full suite at most once more when the fix reached a
   module outside them.
 - **The lane.** `gate.sh lane` reads the delta: at or under 150 changed lines,
@@ -937,6 +939,23 @@ is `PRE-EXISTING`, green there is `YOURS` (`— green at baseline` after the
 parenthesis). The test's own file and its module still own at once, with no
 replay. A `docs/` delta had made an inventory failure that predated the card
 `YOURS`.
+
+**7 Dec 2026 — the verifier reuses a re-proved green run.** Measured on an
+18-core Mac: the full host suite 60 s wall (211 s user, 202 s sys) and the
+panel `swift test` 52 s, each run twice per clean card. `gate.sh run` now
+stamps a `pytest-full` or `swift` log with a tree fingerprint before and after
+the run and an `exit:` line, and `gate.sh reuse <gate>` (read-only) answers
+`REUSE <log>` or `RERUN <reason>`: the helper is the reviewed copy, the last
+ledger row is exit 0 and its log agrees, the logged command is the canonical
+one (the suite-lock and low-priority wrappers stripped), the two fingerprints
+match each other and a fresh one taken now, and the summary shows a passing
+count. The fingerprint covers HEAD, every tracked or untracked-not-ignored path
+(name, mode, bytes) and the toolchain, which `delta_digest` does not. The
+verifier takes its own fingerprint and reads the log itself; it never reads the
+implementer's report. A forged log is not prevented, only made deliberate: the
+implementer can write `$SCRATCH`, and the briefs forbid a hand-written row.
+The second run is skipped only on a re-proved, unchanged, green, canonical run.
+The agent pack's generic helper is untouched.
 
 Not changed: the role loads. `CLAUDE.md`'s rule that a selected document is
 read whole stands, and each role's own budget in `inventory --check`
