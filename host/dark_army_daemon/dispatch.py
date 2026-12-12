@@ -593,6 +593,18 @@ _TRANSIENT_REFUSALS = frozenset(
 
 
 
+#: The refusal for a card naming no assistant. Since the Default assistant,
+#: Start fills one in first, so on a card it is a stale word, not a reason
+#: to hold the card back (`stale_no_tool_error`).
+NO_TOOL_REFUSAL = "this card does not say which assistant should take it"
+
+
+def stale_no_tool_error(card) -> bool:
+    """True when the card's only start error is the no-assistant refusal,
+    which the next Start cures by giving it the Default assistant."""
+    return str((card or {}).get("dispatch_error") or "").strip() == NO_TOOL_REFUSAL
+
+
 #: The assistant a card that names none is given until the person picks
 #: another under Settings → Board → Default assistant.
 DEFAULT_TOOL = "claude"
@@ -649,7 +661,7 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
 
     tool = str(card.get("tool") or "")
     if not tool:
-        return False, "this card does not say which assistant should take it"
+        return False, NO_TOOL_REFUSAL
     if tool in _UNSUPPORTED:
         return False, _UNSUPPORTED[tool]
     if tool not in _EXECUTABLES:
@@ -1332,7 +1344,7 @@ def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
 
     tool = str(card.get("tool") or "")
     if not tool:
-        return False, "this card does not say which assistant should take it"
+        return False, NO_TOOL_REFUSAL
     if tool in _UNSUPPORTED:
         return False, _UNSUPPORTED[tool]
     if tool not in _EXECUTABLES:
