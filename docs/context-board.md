@@ -201,6 +201,15 @@ Backlog row heading, drawn only while the project picker names **one**
 project — `BoardView.projectControl`); `start_project_writable` is the
 phone's absent-never-inert marker.
 
+**A card naming no assistant is given the Default assistant** — the
+`default_tool` preference, default **claude** (Settings ▸ Pipeline ▸ *Default
+assistant*; `set_default_tool`, normalised by `dispatch.normalise_default_tool`
+to a launchable tool). `create_card` fills it on every new card, and
+`_with_default_tool` writes it onto an older unnamed card before each
+`dispatch.guard` (Start, Start project, a batch's advance), so "this card does
+not say which assistant should take it" is reached only by a stale client. The
+board snapshot publishes it as `default_tool`, the composer's starting pick.
+
 **A load ceiling holds further starts while Dark Army's agents use too much
 of the Mac** — machine-wide, beside the per-project slot rule below
 (`fleet_load.py`, the `board_load_ceiling` preference, default

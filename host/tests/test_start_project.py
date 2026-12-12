@@ -178,18 +178,36 @@ async def test_an_unplanned_card_is_left_exactly_where_it_was(
 
 
 @pytest.mark.asyncio
-async def test_a_card_with_no_assistant_is_skipped_in_the_guards_own_words(
+async def test_a_card_naming_an_unknown_assistant_is_skipped_in_the_guards_own_words(
         daemon, project, monkeypatch):
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    _make(store, root=str(project), title="nobody's card", tool="",
+    # Every stored assistant is launchable and an unnamed one is given the
+    # default, so a hard refusal is staged by switching one off.
+    monkeypatch.setitem(dispatch._UNSUPPORTED, "grok", "grok is switched off here")
+    _make(store, root=str(project), title="nobody's card", tool="grok",
           plan_path=_plan(project, "p"))
 
     ok, detail = await d.start_project(str(project))
     assert not ok
     assert opened == []
-    assert "this card does not say which assistant should take it" in detail
+    assert "grok is switched off here" in detail
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_a_card_with_no_assistant_starts_on_the_default(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    card = _make(store, root=str(project), title="nobody's card", tool="",
+                 plan_path=_plan(project, "p"))
+
+    ok, detail = await d.start_project(str(project))
+    assert ok, detail
+    assert store.get(card["id"])["tool"] == "claude"
 
 
 @pytest.mark.asyncio

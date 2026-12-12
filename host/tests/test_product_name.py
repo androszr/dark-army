@@ -646,6 +646,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "launch_accounts_enabled",
     "launch_accounts",
     "launch_account_choice",
+    "default_tool",
 }
 
 

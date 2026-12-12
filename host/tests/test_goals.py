@@ -648,14 +648,15 @@ async def test_a_pilots_card_naming_no_assistant_takes_its_goals(board_daemon):
 
 
 @pytest.mark.asyncio
-async def test_an_ordinary_card_naming_no_assistant_stays_unnamed(board_daemon):
+async def test_an_ordinary_card_naming_no_assistant_gets_the_default_not_the_goals(board_daemon):
     d, store, root = board_daemon
     goal, _ = store.create({"title": "Goal: X", "kind": "goal", "tool": "claude",
                             "column_name": "in_progress", "root": str(root),
                             "project": "bob"})
     store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    d.set_default_tool("codex")
     reply = await _file(d, title="A note")  # no channel secret: not the pilot
-    assert store.get(reply["card_id"])["tool"] == ""
+    assert store.get(reply["card_id"])["tool"] == "codex"
 
 
 @pytest.mark.asyncio
@@ -787,3 +788,45 @@ def test_goal_window_reads_the_account_the_launch_would_choose(daemon, tmp_path)
         "transcript_path": str(work.resolve() / "projects" / "p" / "w.jsonl")}
     assert daemon._goal_window_reading(share=50)[0] == 20
     assert daemon._goal_window_reading(share=80)[0] == 70
+
+
+# ── Settings → Pipeline → Default assistant ────────────────────────────
+
+def test_the_default_assistant_normalises_to_claude():
+    from dark_army_daemon import dispatch
+    assert dispatch.DEFAULT_TOOL == "claude"
+    assert dispatch.normalise_default_tool("codex") == "codex"
+    assert dispatch.normalise_default_tool("grok") == "grok"
+    for odd in ("", None, "nonsense", 3):
+        assert dispatch.normalise_default_tool(odd) == "claude"
+
+
+def test_the_default_assistant_preference_defaults_to_claude(tmp_path):
+    from dark_army_menubar import preferences
+    assert preferences.load_preferences(tmp_path / "p.json")["default_tool"] == "claude"
+
+
+@pytest.mark.asyncio
+async def test_a_card_naming_no_assistant_gets_the_default(board_daemon):
+    d, store, root = board_daemon
+    reply = await _file(d, title="A note")
+    assert store.get(reply["card_id"])["tool"] == "claude"
+    d.set_default_tool("codex")
+    reply = await _file(d, title="Another note")
+    assert store.get(reply["card_id"])["tool"] == "codex"
+    named = await _file(d, title="Named", tool="claude")
+    assert store.get(named["card_id"])["tool"] == "claude"
+
+
+@pytest.mark.asyncio
+async def test_start_gives_an_unnamed_older_card_the_default(board_daemon):
+    d, store, root = board_daemon
+    old, _ = store.create({"title": "Filed before the setting", "tool": "",
+                           "root": str(root), "project": "bob"})
+    assert old["tool"] == ""
+    card = await d._with_default_tool(store.get(old["id"]))
+    assert card["tool"] == "claude"
+    assert store.get(old["id"])["tool"] == "claude"
+    named, _ = store.create({"title": "Named", "tool": "codex",
+                             "root": str(root), "project": "bob"})
+    assert (await d._with_default_tool(named))["tool"] == "codex"

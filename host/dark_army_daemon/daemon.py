@@ -2520,6 +2520,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # **replaced, never mutated** — written on the AppKit thread, read on
         # the loop and the executor. Off and empty, every launch is Main.
         self.launch_accounts_enabled: bool = False
+        # The assistant a card that names none is given (Settings → Board →
+        # Default assistant), when it is filed and again at Start. Written
+        # from the AppKit thread by `set_default_tool`, which normalises.
+        self.default_tool: str = "claude"
         self.launch_accounts: list = []
         self.launch_account_choice: str = "auto"
         # The per-account readings ledger (`account-readings.json`), loaded

@@ -592,6 +592,17 @@ _TRANSIENT_REFUSALS = frozenset(
      WORKTREE_PREPARING_REFUSAL})
 
 
+
+#: The assistant a card that names none is given until the person picks
+#: another under Settings → Board → Default assistant.
+DEFAULT_TOOL = "claude"
+
+
+def normalise_default_tool(tool) -> str:
+    """A Default assistant Dark Army can launch, else `DEFAULT_TOOL`."""
+    value = str(tool or "").strip()
+    return value if value in _EXECUTABLES else DEFAULT_TOOL
+
 def is_transient(detail: str) -> bool:
     """Whether a `guard()` refusal will pass on its own.
 
