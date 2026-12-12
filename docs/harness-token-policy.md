@@ -115,7 +115,10 @@ that carries on, so the re-read bar below is deliberately wide.
 
 `BUILD` only when all four pass; `STOP` when a gate after G0 fails.
 Re-running the tool over the recorded window gives the same result, as long as
-Claude Code has not since deleted transcripts from it.
+Claude Code has not since deleted transcripts from it. The figures below are
+those of the run on 2026-12-12; the window ends that day, so a session still
+open then can move a reported-only median on a later run without moving a
+gate or the result.
 
 - **Measured result:** INCONCLUSIVE
 - **Measured window:** --since 2026-11-12 --until 2026-12-12
