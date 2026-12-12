@@ -192,7 +192,7 @@ def test_the_goal_line_names_a_merge_wait():
     ({"merge_state": "merged"}, False),
     ({"merge_state": "conflict"}, False),
     ({"merge_state": "checks_failed"}, False),
-    ({"review_verdict": "stop"}, False),
+    ({"review_verdict": "stop"}, True),
     ({"worktree_branch": ""}, False),
     ({"column_name": "in_progress"}, False),
 ])
@@ -896,6 +896,13 @@ def test_merge_picks_space_and_cap_the_presses(daemon):
     daemon._goal_merge_tries = {"a": (1, NOW - daemon.GOAL_RETRY_SECONDS - 1)}
     assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
     daemon._goal_merge_tries = {"a": (daemon.GOAL_MERGE_TRIES, 0.0)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+
+
+def test_a_stopped_review_gets_one_more_press(daemon):
+    cards = [_goal(), _done_kid(review_verdict="stop")]
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_STOP_TRIES, 0.0)}
     assert daemon._goal_merge_picks(cards, now=NOW) == []
 
 

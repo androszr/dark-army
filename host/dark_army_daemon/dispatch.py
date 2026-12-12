@@ -1772,7 +1772,14 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "other way round). Where it conflicts, keep what both sides meant, "
         "and commit the merge on the card branch. ")
     answer = (
-        "Run the tests the project's CLAUDE.md names for what changed. Commit "
+        "Run the tests the project's CLAUDE.md names for what changed. When "
+        "the project's packages are missing from this folder, restore them "
+        "first, exactly as its lockfile pins them — `pnpm install "
+        "--frozen-lockfile`, `npm ci`, `uv sync --frozen` or the project's "
+        "own equivalent, through `npx --yes <manager>@<version>` when the "
+        "package manager itself is not on PATH. Restoring the locked set is "
+        "expected; adding, removing or upgrading a package is not. A test "
+        "you could not run is a STOP, never a SHIP. Commit "
         "the fixes on the card branch with real messages and leave the folder "
         f"clean. Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
@@ -1801,8 +1808,9 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         f"Standing orders, again: commit on {branch} only. Never switch to "
         f"{trunk}, never `git reset --hard`, never touch the main checkout, "
         f"never merge into {trunk}, never push, tag, install, release or "
-        "delete a branch. File no cards. Use no bob-tldr or bob-actions "
-        "blocks.")
+        "delete a branch (install there means installing the product, not "
+        "restoring the locked packages the tests need). File no cards. Use "
+        "no bob-tldr or bob-actions blocks.")
     return "\n".join(parts)
 
 

@@ -115,6 +115,11 @@ async def test_the_press_records_unchecked_spawns_and_names_the_orders(
     assert dispatch.CONSULT_ANSWER_TOOL in prompt
     assert "never merge into main" in prompt
     assert "never push, tag, install, release or delete a branch" in prompt
+    # A missing package set is restored from the lockfile, never left as a
+    # reason the tests could not run, and never changed.
+    assert "--frozen-lockfile" in prompt
+    assert "adding, removing or upgrading a package is not" in prompt
+    assert "not restoring the locked packages the tests need" in prompt
     assert prompt.rstrip().endswith("bob-tldr or bob-actions blocks.")
     entry = d._consults[card["id"]]
     assert entry["purpose"] == "review_merge" and entry["tip"] == tip

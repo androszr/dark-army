@@ -236,14 +236,15 @@ def awaiting_merge(card: Optional[Mapping]) -> bool:
 
 def auto_merge_ready(card: Optional[Mapping]) -> bool:
     """A goal's finished card Dark Army may Review & merge by itself: it
-    awaits its merge, no merge has been tried on it yet (`merge_state` empty:
-    a conflict, failed checks or a block is the person's), and no review has
-    said STOP. The pilot session itself still never merges; this is the
-    daemon pressing the person's Review & merge verb under the goal's START."""
+    awaits its merge and no merge has been tried on it yet (`merge_state`
+    empty: a conflict, failed checks or a block is the person's). A review
+    that said STOP gets one more press (`_goal_merge_picks`), since a STOP
+    can be the folder's — tests that could not run — rather than the
+    code's. The pilot session itself still never merges; this is the daemon
+    pressing the person's Review & merge verb under the goal's START."""
     card = card or {}
     return (awaiting_merge(card)
-            and not str(card.get("merge_state") or "")
-            and str(card.get("review_verdict") or "") != "stop")
+            and not str(card.get("merge_state") or ""))
 
 
 def goal_running(goal: Optional[Mapping]) -> bool:
