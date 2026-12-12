@@ -128,8 +128,8 @@ with the canonical command (for the panel, `gate.sh run swift <d> -- sh -c
 'swift build --build-tests && swift test --skip-build'`) and edit nothing after
 the full suite.
 
-**A red test is not automatically yours.** The tree is habitually dirty, the
-suite is large and another card's run is often building in the same tree.
+**A red test is not automatically yours.** On `main` other runs build in the same
+tree, and a card's own folder can hold an earlier run's work.
 Every red id outside the files you touched goes through `bash
 .claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
 of three words per id:
@@ -186,8 +186,8 @@ the orchestrator's dispatch rows bound how many of those there are.
 
 ## Hard rules
 
-- **Never run `git commit`, `git push`, `git checkout`, or `git reset`.** The
-  user owns their history. Leave changes in the working tree.
+- **Never run `git commit`, `git push`, `git checkout`, or `git reset`.**
+  The orchestrator commits once, at Phase 7, when the card closes to Done.
 - **Never edit the plan's `## Acceptance criteria`.** Marking your own homework
   is the one thing that breaks the whole pipeline.
 - **Never weaken a gate** to make it pass: no `# noqa` without a comment
@@ -203,8 +203,9 @@ the orchestrator's dispatch rows bound how many of those there are.
   through `rumps.Timer` or `callAfter`; menu-bar code reaching the daemon goes
   through `run_coroutine_threadsafe`. Never block the AppKit thread on the daemon.
 - **Panel writes send `X-Bob-Token`.** Not `Authorization: Bearer`.
-- **Cast art is generated.** Regenerate with `tools/pixelgrid_ingest.py` then
-  `tools/menubar_cast_icons.py`; never hand-edit a PNG under `assets/cast`.
+- **Cast art is generated**: `tools/pixelgrid_ingest.py` then
+  `tools/menubar_cast_icons.py`, portraits by `tools/portrait_ingest.py`; never
+  hand-edit a PNG under `assets/`.
 - **Keep the cast in step** across `identity.NAMES` and `Cast.names`.
 
 ## Report format
@@ -253,8 +254,7 @@ the other. Born before the rename: `bob_*`.
 
 Never commit, never push, never tag, never run `host/build.sh --install` unless
 the plan explicitly calls for it. Releases go through
-`.claude/skills/releasing/SKILL.md` and are the user's decision alone. Leave the
-working tree dirty.
+`.claude/skills/releasing/SKILL.md` and are the user's decision alone.
 
 **Never kill the pty broker.** If a plan does have you relaunch the app, stop
 the app alone (`osascript -e 'quit app "Dark Army"'`, then `open -a`) —
