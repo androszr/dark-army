@@ -55,7 +55,7 @@ Host dependencies (`rumps`, `psutil`, etc.) live in `host/.venv`, Python
 ```bash
 # Python tests (host daemon)
 cd host && .venv/bin/pytest -v
-# Across workers (~3 min); one file runs plain. -m "not slow":
+# Across workers (about a minute idle, longer under load; dated figures in docs/ship-efficiency.md); one file runs plain. -m "not slow":
 # the fix loop's pytest-fast gate (tests/slow_tier.py).
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
 
