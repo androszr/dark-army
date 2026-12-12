@@ -2430,7 +2430,11 @@ struct PhoneBoardCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let mark = marks.first {
                 let ink = Self.markColour(mark)
-                Text(marks.count > 1 ? "\(mark) +\(marks.count - 1)" : mark)
+                // The shared state mark's glyph before the two words that
+                // are an agent's state; the `+n` suffix is kept.
+                let shown = mark == "NEEDS YOU" ? AgentStateMark.waiting.labelled(mark)
+                    : mark == "WORKING" ? AgentStateMark.working.labelled(mark) : mark
+                Text(marks.count > 1 ? "\(shown) +\(marks.count - 1)" : shown)
                     .font(Theme.Text.micro.mono(.medium))
                     .foregroundStyle(ink)
                     .padding(.horizontal, 5).padding(.vertical, 2)
@@ -2461,11 +2465,12 @@ struct PhoneBoardCard: View {
 
     static func markColour(_ mark: String) -> Color {
         switch mark {
-        case "NEEDS YOU": return Theme.needsYou
+        case "NEEDS YOU": return StateMarkView.colour(.waiting)
         case "ATTENTION": return Theme.amber
         case "MANUAL CHECK": return Theme.amber
         case "REFUSED", "NOTICE": return Theme.attention
-        case "REVIEW", "WORKING": return Theme.phosphor
+        case "WORKING": return StateMarkView.colour(.working)
+        case "REVIEW": return Theme.phosphor
         default: return Theme.dim
         }
     }
@@ -2480,6 +2485,7 @@ struct PhoneBoardCard: View {
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.amber)
                     .tracking(0.8)
+                    .padding(.leading, closeInset)
             }
             if card.manualCheckDue {
                 // Above the title, because it is the first thing about this
@@ -2490,6 +2496,7 @@ struct PhoneBoardCard: View {
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.amber)
                     .tracking(0.8)
+                    .padding(.leading, card.decisionDue ? 0 : closeInset)
             }
             // Every line on this tile runs on as far as it needs: these
             // are `VStack` children in a full-width cell, so they wrap
@@ -2635,9 +2642,19 @@ struct PhoneBoardCard: View {
         Text(card.title.isEmpty ? "untitled" : card.title)
             .font(Theme.Text.title.prose(.semibold))
             .foregroundStyle(Theme.text)
-            // Room for the board's close button on the opened face.
-            .padding(.leading, face == .opened && !card.manualCheckDue && tick == nil
-                               ? Self.closeSlot - SignalTokens.Spacing.md : 0)
+            // Room for the board's close button on the opened face — only
+            // when the title is the face's first line; a banner above it
+            // takes the room instead.
+            .padding(.leading, card.decisionDue || card.manualCheckDue ? 0 : closeInset)
+    }
+
+    /// The room the opened face's first line leaves for the board's close
+    /// chevron, which sits over the top-left corner. Whichever line comes
+    /// first — DECISION NEEDED, MANUAL CHECK NEEDED or the title — takes it,
+    /// so the chevron never lands on words. None with a tick box, which
+    /// draws no close button.
+    private var closeInset: CGFloat {
+        face == .opened && tick == nil ? Self.closeSlot - SignalTokens.Spacing.md : 0
     }
 
     static func tickColour(_ tick: PhoneRowSelection.Tick) -> Color {

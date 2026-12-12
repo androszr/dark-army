@@ -71,14 +71,15 @@ struct InboxView: View {
     /// The face of the agent an entry is about, resolved by the caller
     /// against the fleet — the band's own `faceFor` shape, and for its
     /// reason: this view joins nothing, and an entry whose session the fleet
-    /// has forgotten draws an empty slot rather than a stranger.
-    var faceFor: (InboxItem) -> (character: String, state: Cast.State)? = { _ in nil }
+    /// has forgotten draws an empty slot rather than a stranger. `mark` is
+    /// the same row's `AgentStateMark`, nil for a record.
+    var faceFor: (InboxItem) -> (character: String, state: Cast.State, mark: AgentStateMark?)? = { _ in nil }
     /// The empty inbox's **Open board** press; nil draws no action.
     var onOpenBoard: (() -> Void)? = nil
 
     init(client: DaemonClient, board: BoardState, groups: [InboxGroup],
          onOpen: @escaping (InboxItem) -> Void,
-         faceFor: @escaping (InboxItem) -> (character: String, state: Cast.State)? = { _ in nil },
+         faceFor: @escaping (InboxItem) -> (character: String, state: Cast.State, mark: AgentStateMark?)? = { _ in nil },
          onOpenBoard: (() -> Void)? = nil) {
         self.client = client
         self.board = board
@@ -261,6 +262,13 @@ struct InboxView: View {
                 }
                 VStack(alignment: .leading, spacing: InboxLayout.textSpacing) {
                     HStack(spacing: 6) {
+                        // The agent's state mark, beside its face: what it is
+                        // doing right now (a permission ask on a working
+                        // agent reads `▸`). The red edge above stays — it
+                        // marks the list, not one agent's state.
+                        if let mark = faceFor(item)?.mark {
+                            StateMarkView(mark: mark, size: 10)
+                        }
                         Text(item.kind.word)
                             .font(Theme.Text.micro.mono(.semibold))
                             .tracking(0.8)

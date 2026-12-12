@@ -42,7 +42,8 @@ struct ProcessRow: View, Equatable {
     var selected: Bool = false
     /// The row needs a human for a reason its category cannot say — an open
     /// permission prompt or a notification card on a row still categorised
-    /// `running`. It widens the red edge below; the STATE column keeps
+    /// `running`. It draws the red edge below on a row that is not `waiting`
+    /// (a `waiting` row wears the `!` mark instead); the STATE column keeps
     /// telling the truth (`run` stays `run` on a prompt-blocked row).
     var attention: Bool = false
     /// Gate the 1s age clock on panel visibility — `TimelineView` does not
@@ -99,6 +100,16 @@ struct ProcessRow: View, Equatable {
                     .foregroundStyle(Theme.phosphorBright)
                     .lineLimit(1)
                     .frame(width: 56, alignment: .leading)
+                // The shared state mark in a fixed slot, mark or none, so the
+                // STATE and CTX columns line up on every row and the header.
+                Group {
+                    if let mark {
+                        StateMarkView(mark: mark, size: 10)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: Self.markSlot)
                 Text(stateLabel)
                     .font(Theme.mono(10))
                     .foregroundStyle(stateColor)
@@ -126,9 +137,13 @@ struct ProcessRow: View, Equatable {
             .overlay(alignment: .leading) {
                 if selected {
                     Rectangle().fill(Theme.phosphor).frame(width: 2)
-                } else if attention || category == .waiting {
-                    // The in-place attention mark: the row keeps its slot in
-                    // the arrival order and goes red right there.
+                } else if attention && category != .waiting {
+                    // The residual signal. On a `waiting` row the `!` state
+                    // mark already says it, so no edge repeats it; the edge
+                    // stays for an ask the three-state mark cannot say — an
+                    // open prompt or card on a row still `running`, or the
+                    // 5s dwell. The row keeps its slot in the arrival order
+                    // and goes red right there.
                     Rectangle().fill(Theme.needsYou).frame(width: 2)
                 }
             }
@@ -150,7 +165,7 @@ struct ProcessRow: View, Equatable {
     /// needs-you, area, tab-gone and the estimate applies.
     private var spokenLabel: String {
         var text = "\(name), \(ProviderMark.displayName(agent.provider)), \(fullState)"
-        if attention || category == .waiting { text += ", needs you" }
+        if category == .waiting || attention { text += ", needs you" }
         if !agent.areaLine.isEmpty { text += ", " + agent.areaLine }
         if agent.tabGone { text += ", tab gone" }
         if estimate != nil { text += ", " + RunEstimate.spoken(estimate) }
@@ -330,13 +345,17 @@ struct ProcessRow: View, Equatable {
         }
     }
 
+    /// The shared state mark for a live category; nil for a record.
+    private var mark: AgentStateMark? { AgentStateMark(bucket: category.rawValue) }
+
+    /// The mark's own colour for a live category, faint for a record.
     private var stateColor: Color {
-        switch category {
-        case .waiting: return Theme.needsYou
-        case .running: return Theme.phosphor
-        case .sleeping, .finished, .abandoned: return Theme.faint
-        }
+        guard let mark else { return Theme.faint }
+        return StateMarkView.colour(mark)
     }
+
+    /// The width of the mark's slot — the header reserves the same.
+    static let markSlot: CGFloat = 10
 
     private var ctxLabel: String {
         guard let pct = agent.metrics.ctxUsedPct else { return "—" }
@@ -366,6 +385,7 @@ struct ProcessTableHeader: View {
             Color.clear.frame(width: 14, height: 14)
             Color.clear.frame(width: ProcessRow.providerMarkSize, height: 14)
             Text("NAME").frame(width: 56, alignment: .leading)
+            Color.clear.frame(width: ProcessRow.markSlot, height: 14)
             Text("STATE").frame(width: 36, alignment: .leading)
             Text("AGE").frame(width: FleetAge.width, alignment: .trailing)
             Text("CMD").frame(maxWidth: .infinity, alignment: .leading)
@@ -663,8 +683,11 @@ struct StdoutPane: View {
                 .foregroundStyle(Theme.phosphorBright)
             Text("·")
                 .foregroundStyle(Theme.faint)
+            // The shared state mark's colour for a live category; a record
+            // keeps its dim word.
             Text(category.rawValue)
-                .foregroundStyle(category == .waiting ? Theme.needsYou : Theme.dim)
+                .foregroundStyle(AgentStateMark(bucket: category.rawValue)
+                    .map(StateMarkView.colour) ?? Theme.dim)
             Spacer(minLength: 4)
         }
         .font(Theme.mono(10))
