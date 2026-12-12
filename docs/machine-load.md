@@ -419,9 +419,16 @@ green builds, so with `ios/` untouched `test_every_phone_source_parses` took
 0.09 s and `test_phone_card_hold.py` 14 tests in 0.26 s. They are the always-on
 floor the `host` job and the verifier rely on.
 
-**The command.** `cd ios && xcodebuild test -project BobPhone.xcodeproj
--scheme BobPhone -destination 'platform=iOS Simulator,name=<an available
+**The command.** `xcrun simctl bootstatus '<an available iPhone>' -b`, then
+`cd ios && xcodebuild test -project BobPhone.xcodeproj
+-scheme BobPhone -destination 'platform=iOS Simulator,name=<the same
 iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`.
+**Boot the simulator first and leave it booted.** `xcodebuild test` shuts down
+a simulator it booted itself, so every run is a cold boot; the iOS 27.2
+simulator's SpringBoard aborts when a cold boot is cut short in its first
+wallpaper snapshot, and macOS puts "SpringBoard quit unexpectedly" in front of
+the person. A simulator already booted is one `xcodebuild` leaves alone. Never
+`simctl shutdown` it afterwards.
 Before the orchestrator writes `ship-delta-paths.txt`, `gate.sh phone` reads
 the tree against the Phase 0 snapshot; an `ios/` file already dirty before the
 run with an unchanged status line reads as the person's and answers skip, which
