@@ -63,7 +63,7 @@ DetailTab copies remain unchanged by this task.
   unresolved cross-language fields and incomplete process enumeration; absence is
   not proof of no caller. File impacts were CRITICAL (shared declarative/import
   graph). File-qualified symbol impacts with limit 1000: AgentDetailView,
-  PhoneDetailTabBar, AnswerBox, PhoneCardDetailView and PhoneTerminalPane HIGH;
+  PhoneDetailTabBar (since renamed PhoneAgentScreenBar), AnswerBox, PhoneCardDetailView and PhoneTerminalPane HIGH;
   direct callers include Fleet.group, Pipeline.rowDestination, Recently.row,
   Board.cardLink, NeedsYouView and DecisionDetailView. Board page/cardLink and
   recent/pipeline row process families are affected. Warnings reported before

@@ -599,6 +599,7 @@ struct ContentView: View {
         .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
         .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
         .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
+        .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
         .onChange(of: outbox.resumeSignal) { applyResumeTab() }
         .onChange(of: router.signal) { applyPendingTab() }
         // The place moves: kept in memory at once, on disk after a pause,
@@ -643,6 +644,13 @@ struct ContentView: View {
         place.keepDrafts(of: trail)
         pendingTrail = nil
         placeLanding = nil
+    }
+
+    /// Forget remembered agent pages the Mac no longer lists. Never on the
+    /// empty placeholder picture, which lists nobody.
+    private func pruneAgentPages() {
+        guard client.snapshot.generatedAt != 0 else { return }
+        place.prunePages(keeping: Set(client.snapshot.agents.all.map(\.sessionId)))
     }
 
     /// Reopen the saved trail up to the first rung whose subject the picture

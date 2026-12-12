@@ -20,7 +20,9 @@ enum AgentScreen: String, CaseIterable {
     case details = "Details"
     case terminal = "Terminal"
 
-    /// What a fresh open lands on: Main, the first tab.
+    /// Where an agent with no remembered page lands: Main, the first tab. An
+    /// agent opened before lands on its remembered page instead
+    /// (`AgentPageMemory`, `PhonePlace.swift`).
     static let defaultScreen: AgentScreen = .main
 
     /// Main whatever the Mac serves: it needs no read of its own. The
