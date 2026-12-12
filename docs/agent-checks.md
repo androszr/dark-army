@@ -76,3 +76,10 @@ merge gate reads it as settled. The Checks list has a NOT CHECKED filter. A
 check a person passed or failed is untouched. A downgraded daemon reads
 `unchecked` as malformed, and an older client draws `UNCHECKED`: accepted
 degradation, since the alternative is writing a lie.
+
+A goal card on autopilot is merged without a person, so its review helper
+is ordered to make the open check's steps itself before its verdict
+(`dispatch.goal_check_orders`): the project's driver, else an automated test
+that observes the step, committed on the card branch. A failing step is a
+STOP; a step only a person could make is named in the answer under `Left for
+a person:` and does not hold the merge. The file still reads `unchecked`.

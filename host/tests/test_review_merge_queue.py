@@ -407,6 +407,27 @@ def test_the_orders_bring_the_main_line_in_before_the_review():
     assert retry.rstrip().endswith("bob-tldr or bob-actions blocks.")
 
 
+def test_a_goal_cards_open_check_is_made_by_the_reviewer():
+    """Autopilot merges a goal's cards itself, so nobody makes the manual
+    check: the helper is ordered to make each step, by driver or test."""
+    card = {"title": "t", "goal_id": "G", "manual_steps": "1. Drive north.",
+            "manual_check_path": "/p/manual-check/x/check.md"}
+    prompt = dispatch.review_merge_prompt(
+        card, branch="card/x", trunk="main", worktree="/w")
+    assert "goal on autopilot" in prompt
+    assert "1. Drive north." in prompt and "/p/manual-check/x" in prompt
+    assert "Left for a person:" in prompt
+    assert prompt.index("1. Drive north.") < prompt.index("Standing orders")
+    assert prompt.rstrip().endswith("bob-tldr or bob-actions blocks.")
+    # An ordinary card, or a goal card with no open check, gets none.
+    for plain in ({"title": "t", "manual_steps": "1. Drive."},
+                  {"title": "t", "goal_id": "G"}):
+        assert "goal on autopilot" not in dispatch.review_merge_prompt(
+            plain, branch="card/x", trunk="main", worktree="/w")
+    long = dict(card, manual_steps="x" * 9000)
+    assert len(dispatch.goal_check_orders(long)) < 5000
+
+
 def test_trunk_moved_is_read_whatever_the_trunk():
     assert merges.trunk_moved(merges.TRUNK_MOVED_REFUSAL.format("main"))
     assert merges.trunk_moved(merges.TRUNK_MOVED_REFUSAL.format("trunk"))
