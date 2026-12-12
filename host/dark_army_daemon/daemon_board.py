@@ -5374,6 +5374,16 @@ class BoardVerbsMixin:
             if folder and enrollment.root_enrolled(folder):
                 await asyncio.get_running_loop().run_in_executor(
                     None, trust_marks.trust_enrolled, folder, root)
+                # On another account the session reads that account's own
+                # `.claude.json`: the same trust goes there too, or the
+                # launch stops on the screen Main's copy cured.
+                account_file = trust_marks.account_config_path(
+                    dispatch.argv_config_dir(argv))
+                if account_file is not None:
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, functools.partial(
+                            trust_marks.trust_enrolled, folder, root,
+                            config_path=account_file))
         # The intent is written, and committed, before the terminal opens; a
         # restart between here and the update below finds it with no result
         # and never opens a second terminal (`docs/action-journal.md`).
@@ -9595,6 +9605,9 @@ class BoardVerbsMixin:
                 self._record_outcome_binding(
                     bound, sid, "implementation", late=not bool(shell or pty_pid))
                 self._rename_for_role(sid, cid, "start", str(bound.get("area") or ""))
+                # A goal pilot that bound starts its give-up count afresh.
+                self.__dict__.setdefault("_goal_pilot_launches", {}).pop(cid, None)
+                self.__dict__.setdefault("_goal_pilot_give_ups", {}).pop(cid, None)
                 self._dispatch_baseline.pop(cid, None)
                 self._spawn_shell_pids.pop(cid, None)
                 self._spawn_pty_pids.pop(cid, None)
@@ -9642,12 +9655,16 @@ class BoardVerbsMixin:
                 if proof_refused else
                 dispatch.first_run_hint(card.get("tool"))
                 or "no session appeared — check the terminal that opened")
-            # `bump=False`, the dispatch write's own reason: sending a card
-            # back because no session appeared is Dark Army's bookkeeping, not a
-            # person changing a word on it.
+            # Autopilot's own pilot relaunch keeps the goal In progress, so
+            # it is tried again (`_goal_pilot_give_up_in_place`); anything
+            # else goes back. `bump=False`, the dispatch write's own reason:
+            # sending a card back because no session appeared is Dark Army's
+            # bookkeeping, not a person changing a word on it.
+            stays = self._goal_pilot_give_up_in_place(current, error)
             self._board.update(cid, {
-                "column_name": "backlog" if str(card.get("plan_path") or "")
-                else "prep",
+                "column_name": ("in_progress" if stays
+                                else "backlog" if str(card.get("plan_path") or "")
+                                else "prep"),
                 "link_state": "",
                 "dispatched_at": None,
                 "dispatch_error": error,
@@ -11666,7 +11683,7 @@ class BoardVerbsMixin:
                     starts.append(str(ready[0]["id"]))
                 elif (self._goal_pilot_absent(goal)
                       and now - float(attempts.get(gid, 0.0))
-                      > self.GOAL_RETRY_SECONDS):
+                      > self._goal_pilot_retry_seconds(gid)):
                     # Nothing in flight, nothing left to start and no pilot
                     # to plan the next cards (its tab was closed, or it
                     # ended): the goal's standing START opens a fresh one.
@@ -11755,6 +11772,15 @@ class BoardVerbsMixin:
                         and goals.auto_merge_ready(card)):
                     continue
                 ok, detail = await self.review_merge_card(card_id)
+                if not ok and detail in self._FINISHED_GOING_REFUSALS:
+                    # The card's own session is still open or its folder is
+                    # still being tidied: nothing was tried, so no try is
+                    # spent — only the spacing applies. Counted, a person
+                    # still reading the finished session for six minutes
+                    # used up every press and the goal stalled on its MERGE
+                    # (13 Dec 2026).
+                    tries[card_id] = (count, time.time())
+                    self._goal_merge_tries = tries
                 logger.info("autopilot review & merge of card %s: %s (%s)",
                             card_id[:8], "started" if ok else "refused",
                             detail)
@@ -11916,6 +11942,50 @@ class BoardVerbsMixin:
                            session_id[:8], exc_info=True)
             return ""
 
+    #: The longest wait between two autopilot pilot relaunches after the
+    #: last ones never reported a session (`_goal_pilot_retry_seconds`).
+    GOAL_PILOT_RETRY_CAP = 1800.0
+
+    def _goal_pilot_give_up_in_place(self, card: dict, error: str) -> bool:
+        """Whether this give-up (`_bind_dispatched_card`) is an autopilot
+        pilot relaunch that keeps the goal In progress. **Executor.**
+
+        A relaunch is autopilot reopening a pilot on a goal already running
+        (`_relaunch_goal_pilots`), not a person's START. Sent back to Backlog
+        it switched the whole goal off — no merge of a finished card, no
+        next start, no further relaunch — on one terminal that never
+        reported a session (the 12 and 13 Dec 2026 stalls: the second
+        account's launch). The goal card is the person's switch and the
+        pilot only a session, so a relaunch's give-up **always** keeps the
+        goal In progress, unlinked and with the reason on the card: its
+        finished cards still merge and its planned cards still start, and
+        the next relaunch waits longer each time in a row
+        (`_goal_pilot_retry_seconds`). A person's START that never appears
+        goes back as any card does."""
+        cid = str((card or {}).get("id") or "")
+        launches = self.__dict__.setdefault("_goal_pilot_launches", {})
+        give_ups = self.__dict__.setdefault("_goal_pilot_give_ups", {})
+        if not cid or launches.pop(cid, None) is None:
+            return False
+        if str((card or {}).get("kind") or "") != goals.KIND_GOAL:
+            return False
+        give_ups[cid] = int(give_ups.get(cid, 0)) + 1
+        logger.info("autopilot: the new pilot of goal %s never reported a "
+                    "session (%s, %d in a row); the goal stays on and the "
+                    "next pilot is tried in %.0fs", cid[:8], error,
+                    give_ups[cid], self._goal_pilot_retry_seconds(cid))
+        return True
+
+    def _goal_pilot_retry_seconds(self, goal_id: str) -> float:
+        """How long after the last relaunch the next may open: the goal's
+        `GOAL_RETRY_SECONDS`, doubled for every relaunch in a row that never
+        reported a session, at most `GOAL_PILOT_RETRY_CAP`. A pilot that
+        binds clears the count (`_bind_dispatched_card`)."""
+        misses = int((getattr(self, "_goal_pilot_give_ups", None)
+                      or {}).get(str(goal_id or ""), 0))
+        return min(self.GOAL_RETRY_SECONDS * (2 ** min(misses, 16)),
+                   max(self.GOAL_PILOT_RETRY_CAP, self.GOAL_RETRY_SECONDS))
+
     async def _relaunch_goal_pilots(self, goal_ids: list) -> None:
         """Open a fresh pilot on each running goal `_goal_decision` found
         without one. `dispatch_card` and nothing else, every gate included;
@@ -11946,9 +12016,12 @@ class BoardVerbsMixin:
                     moved, _detail = await self.reset_card(gid)
                     if moved is None:
                         continue
+                self.__dict__.setdefault("_goal_pilot_launches", {})[gid] = time.time()
                 ok, detail = await self.dispatch_card(gid, **(
                     {"account_ceiling": share}
                     if self.launch_accounts_enabled else {}))
+                if not ok:
+                    self.__dict__.setdefault("_goal_pilot_launches", {}).pop(gid, None)
                 logger.info("autopilot %s a new pilot for goal %s (%s)",
                             "opened" if ok else "could not open", gid[:8],
                             detail)
@@ -18377,6 +18450,14 @@ class BoardVerbsMixin:
             if not present:
                 account, reason = launch_accounts.main_account(), "folder missing"
                 folder = ""
+        if folder:
+            # Claude Code reads folder trust from the account's own
+            # `.claude.json`: Main's trust for the enrolled projects (and
+            # the card folders Dark Army trusted there) is copied across, or
+            # the session stops on "trust this folder?" where no hook fires
+            # and the launch gives up (`trust_marks.copy_to_account`).
+            await asyncio.get_running_loop().run_in_executor(
+                None, self._copy_trust_to_account, folder)
         label = str(account.get("label") or launch_accounts.MAIN_LABEL)
         remote = bool(folder) and launch_accounts.remote_control_for(
             account, self.launch_accounts)
@@ -18385,6 +18466,20 @@ class BoardVerbsMixin:
         logger.info("launch account: %s (%s)%s", label, reason,
                     ", Remote Control on" if remote else "")
         return dispatch.account_argv(argv, folder), label
+
+    @staticmethod
+    def _copy_trust_to_account(folder: str) -> bool:
+        """`trust_marks.copy_to_account` for every enrolled project. Blocking
+        (reads the enrolment list and two config files); executor only.
+        Never raises."""
+        try:
+            return trust_marks.copy_to_account(
+                trust_marks.account_config_path(folder),
+                enrollment.enrolled_roots())
+        except Exception:
+            logger.info("could not copy trust to account %s", folder,
+                        exc_info=True)
+            return False
 
     def _mission_tab_account(self) -> tuple:
         """`(account, reason)` for a new Mission Control tab: the account

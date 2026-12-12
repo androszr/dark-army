@@ -761,6 +761,17 @@ def account_argv(argv, config_dir: str) -> list:
     return ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={folder}", *out]
 
 
+def argv_config_dir(argv) -> str:
+    """The account folder `account_argv` led `argv` with, `""` for Main —
+    its exact inverse, so the launch's trust write (`trust_marks`) lands in
+    the very `.claude.json` the session will read."""
+    out = [str(a) for a in (argv or [])]
+    prefix = "CLAUDE_CONFIG_DIR="
+    if len(out) >= 2 and out[0] == "/usr/bin/env" and out[1].startswith(prefix):
+        return out[1][len(prefix):]
+    return ""
+
+
 #: Claude Code's Remote Control switch in its one-element form. The option
 #: is `--remote-control [name]`, an **optional** value: bare, it would take
 #: a following prompt (`/buildidea …` included) as the session's name. The
