@@ -12734,6 +12734,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             await self._flush_goal_starts()
         except Exception:
             logger.debug("autopilot flush failed", exc_info=True)
+        # Autopilot's own Review & merge of a goal's finished cards: the
+        # goal's next card waits on that merge (`goals.awaiting_merge`).
+        try:
+            await self._flush_goal_merges()
+        except Exception:
+            logger.debug("autopilot merge flush failed", exc_info=True)
         # The compacts the snapshot decided on, before the alerts it decided on:
         # a push that fails re-arms the banner, and the session should hear
         # about that on the next tick rather than after a banner it was

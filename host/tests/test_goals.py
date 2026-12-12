@@ -173,9 +173,33 @@ def test_the_goal_line_when_off_and_when_finished():
 
 def test_the_goal_line_names_a_merge_wait():
     charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    # Untried on a running goal: Dark Army merges it by itself.
     kids = [_kid("a", "done", worktree_branch="card/a", merge_state="")]
     line = goals.goal_line(_goal(), kids, charter, 10.0, NOW + 60, now=NOW)
+    assert "1 merging" in line and "MERGE" not in line
+    # A conflict, or the goal paused: the person's MERGE.
+    kids = [_kid("a", "done", worktree_branch="card/a", merge_state="conflict")]
+    line = goals.goal_line(_goal(), kids, charter, 10.0, NOW + 60, now=NOW)
     assert "1 waiting for your MERGE" in line
+    kids = [_kid("a", "done", worktree_branch="card/a", merge_state="")]
+    line = goals.goal_line(_goal("backlog"), kids, charter, 10.0, NOW + 60,
+                           now=NOW)
+    assert "1 waiting for your MERGE" in line
+
+
+@pytest.mark.parametrize("kw, ready", [
+    ({}, True),
+    ({"merge_state": "merged"}, False),
+    ({"merge_state": "conflict"}, False),
+    ({"merge_state": "checks_failed"}, False),
+    ({"review_verdict": "stop"}, False),
+    ({"worktree_branch": ""}, False),
+    ({"column_name": "in_progress"}, False),
+])
+def test_auto_merge_ready(kw, ready):
+    card = _kid("a", "done", worktree_branch="card/a", merge_state="")
+    card.update(kw)
+    assert goals.auto_merge_ready(card) is ready
 
 
 def test_the_goal_line_says_the_deadline_passed():
@@ -842,3 +866,68 @@ async def test_start_gives_an_unnamed_older_card_the_default(board_daemon):
     named, _ = store.create({"title": "Named", "tool": "codex",
                              "root": str(root), "project": "bob"})
     assert (await d._with_default_tool(named))["tool"] == "codex"
+
+
+# ── autopilot merges its own finished cards ─────────────────────────────
+
+
+def _done_kid(cid="a", **kw):
+    return _kid(cid, "done", **{"worktree_branch": f"card/{cid}",
+                                "merge_state": "", **kw})
+
+
+def test_merge_picks_name_a_running_goals_finished_cards(daemon):
+    cards = [_goal(), _done_kid("a"), _done_kid("m", merge_state="merged"),
+             _done_kid("c", merge_state="conflict"), _kid("b")]
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+
+
+def test_merge_picks_hold_for_a_paused_goal_or_the_switches(daemon):
+    assert daemon._goal_merge_picks([_goal("backlog"), _done_kid()],
+                                    now=NOW) == []
+    daemon.board_autostart_enabled = False
+    assert daemon._goal_merge_picks([_goal(), _done_kid()], now=NOW) == []
+
+
+def test_merge_picks_space_and_cap_the_presses(daemon):
+    cards = [_goal(), _done_kid()]
+    daemon._goal_merge_tries = {"a": (1, NOW - 10)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+    daemon._goal_merge_tries = {"a": (1, NOW - daemon.GOAL_RETRY_SECONDS - 1)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_MERGE_TRIES, 0.0)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+
+
+@pytest.mark.asyncio
+async def test_the_merge_flush_presses_review_and_merge(daemon, monkeypatch):
+    pressed = []
+    _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
+
+    async def review_merge_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert pressed == ["a"]
+    assert daemon._goal_merge_candidates == []
+    assert daemon._goal_merge_tries["a"][0] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_merge_flush_rechecks_before_pressing(daemon, monkeypatch):
+    pressed = []
+
+    async def review_merge_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    for cards in ([_goal("backlog"), _done_kid()],
+                  [_goal(), _done_kid(merge_state="merged")]):
+        _fake_board(daemon, monkeypatch, cards)
+        daemon._goal_merge_candidates = ["a"]
+        await daemon._flush_goal_merges()
+    assert pressed == []

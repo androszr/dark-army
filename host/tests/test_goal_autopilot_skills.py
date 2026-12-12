@@ -89,7 +89,7 @@ def test_the_never_rules_survive():
         assert "Never answer a permission prompt" in flat
         assert "Never file a plan the preflight BLOCKs" in flat
     for path in GOAL.values():
-        assert "autopilot never merges" in _flat(path)
+        assert "autopilot never pushes" in _flat(path)
 
 
 def _apply(text: str, pairs) -> str:

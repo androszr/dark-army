@@ -48,9 +48,10 @@ the person's decision). Each time:
 5. Stop. Do not poll, do not sleep in a loop: waiting costs nothing, and
    Dark Army wakes you.
 
-A finished card waits for the person's MERGE before the goal's next card
-starts — each card builds on the last. That wait is expected; the goal card
-says so. Never merge it yourself.
+A finished card is reviewed and merged by Dark Army itself (Review &
+merge) before the goal's next card starts — each card builds on the last.
+One the review stops, or whose merge conflicts or fails its checks, waits
+for the person's MERGE; note it in progress.md. Never merge it yourself.
 
 ## Filing a card
 

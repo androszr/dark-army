@@ -11483,6 +11483,7 @@ class BoardVerbsMixin:
         starts, wakes = self._goal_decision(cards, snapshot=snapshot,
                                             active=active)
         self._goal_candidates = starts
+        self._goal_merge_candidates = self._goal_merge_picks(cards)
         self._goal_wakes = list(getattr(self, "_goal_wakes", [])) + wakes
 
     def _goal_decision(self, cards: list,
@@ -11618,6 +11619,73 @@ class BoardVerbsMixin:
             return [], []
         self._goal_seen = seen
         return starts, wakes
+
+    #: How many times Dark Army presses Review & merge on one goal card by
+    #: itself before leaving it to the person.
+    GOAL_MERGE_TRIES = 3
+
+    def _goal_merge_picks(self, cards: list,
+                          now: Optional[float] = None) -> list:
+        """The goal cards to Review & merge now: a running goal's finished
+        cards that `goals.auto_merge_ready` passes, while `board_dispatch`
+        and `board_autostart` are on, at most `GOAL_MERGE_TRIES` presses
+        each, `GOAL_RETRY_SECONDS` apart. A one-way SHIP stays the
+        person's (`merges.one_way_ship`). Names; presses nothing."""
+        now = time.time() if now is None else now
+        if not (self.board_dispatch_enabled and self.board_autostart_enabled):
+            return []
+        tries = getattr(self, "_goal_merge_tries", None) or {}
+        picks: list = []
+        try:
+            for goal in cards:
+                if not goals.goal_running(goal):
+                    continue
+                for kid in goals.goal_children(str(goal.get("id") or ""),
+                                               cards):
+                    kid_id = str(kid.get("id") or "")
+                    count, last = tries.get(kid_id, (0, 0.0))
+                    if (goals.auto_merge_ready(kid)
+                            and not merges.one_way_ship(kid)
+                            and count < self.GOAL_MERGE_TRIES
+                            and now - last > self.GOAL_RETRY_SECONDS):
+                        picks.append(kid_id)
+        except Exception:
+            logger.warning("autopilot merge decision failed", exc_info=True)
+            return []
+        return picks
+
+    async def _flush_goal_merges(self) -> None:
+        """Press Review & merge on what `_goal_merge_picks` named — the same
+        `review_merge_card` a person's press runs, every gate included: a
+        helper reviews the branch, repairs it, and a SHIP merges. A STOP, a
+        conflict or failed checks leave the card for the person, and the
+        goal's next card keeps waiting (`goals.awaiting_merge`)."""
+        picks, self._goal_merge_candidates = (
+            list(getattr(self, "_goal_merge_candidates", []) or []), [])
+        if not picks:
+            return
+        tries = dict(getattr(self, "_goal_merge_tries", None) or {})
+        for card_id in picks:
+            count, _last = tries.get(card_id, (0, 0.0))
+            tries[card_id] = (count + 1, time.time())
+            self._goal_merge_tries = tries
+            try:
+                card = await self._board_call("get", card_id)
+                goal = (await self._board_call(
+                    "get", str(card.get("goal_id") or ""))
+                    if card and card.get("goal_id") else None)
+                # Re-checked now: the person may have merged it, paused the
+                # goal, or a merge may have been tried since the pass.
+                if not (goal and goals.goal_running(goal)
+                        and goals.auto_merge_ready(card)):
+                    continue
+                ok, detail = await self.review_merge_card(card_id)
+                logger.info("autopilot review & merge of card %s: %s (%s)",
+                            card_id[:8], "started" if ok else "refused",
+                            detail)
+            except Exception:
+                logger.info("autopilot could not review & merge a card",
+                            exc_info=True)
 
     async def _flush_goal_starts(self) -> None:
         """Start what `_goal_decision` named and wake the pilots it named.
