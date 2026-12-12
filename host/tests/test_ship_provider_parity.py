@@ -197,9 +197,8 @@ def _check_local_workflow(provider, text):
     assert 'Max 2 verify cycles' in verify and 'at most two repair rounds' in verify
     # Deduplication is inside one verifier pass and never across roles.
     assert 'One execution table per verifier pass' in verify
-    assert 'no evidence crosses a role' in verify
-    assert 'the two executions are independent' in verify
-    assert 'neither may cite the other' in verify
+    assert 'gate.sh reuse' in verify
+    assert 're-proves it itself' in verify
     assert 'no cross-session pass cache' in verify
     bug = _section(text, 'Phase 6.7: bug scan')
     assert '`bc-bug-auditor`' in bug
