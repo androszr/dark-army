@@ -311,6 +311,10 @@ def test_title_rule_matches_loop_dedup():
         ("the flaky timer test fails", "flaky timer test fails"),
         ("Friction: gate 3 red", "Friction: gate 4 red"),
         ("Scout: map the board", "map the board"),
+        # The one prefix the two copies once disagreed on: a bug report's
+        # title against a friction title naming the same defect.
+        ("Bug: the board", "Friction: the board"),
+        ("Bug: gate 3 red", "gate 3 red"),
         ("Button does nothing", "Totally unrelated paint job"),
         ("the cap of 2 reports", "cap of 2 reports"),
         ("ab cd", "ef gh"),
