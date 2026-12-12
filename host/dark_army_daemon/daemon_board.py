@@ -10046,11 +10046,19 @@ class BoardVerbsMixin:
         # that announced that port holds. A request without it still files
         # its card — in Prep, an ordinary card that starts nothing.
         goal_id = ""
+        tool = str(msg.get("tool") or "")
         held = self._channels.get(port) or {}
         if (held.get("secret") and hmac.compare_digest(
                 str(msg.get("secret") or ""), str(held["secret"]))):
-            goal_id = await self._pilot_goal_id(
+            goal = await self._pilot_goal_card(
                 session_id, root if root in known else "")
+            goal_id = str(goal.get("id") or "")
+            # A goal child starts by itself, and a card naming no assistant
+            # cannot start at all ("this card does not say which assistant
+            # should take it"), so the goal would stall on its first card. A
+            # pilot that names none gets its goal card's own assistant.
+            if goal_id and not tool and kind_word != goals.KIND_GOAL:
+                tool = str(goal.get("tool") or "")
 
         card, detail = await self.create_card({
             "title": str(msg.get("title") or ""),
@@ -10061,7 +10069,7 @@ class BoardVerbsMixin:
             "prompt": str(msg.get("notes") or ""),
             "project": project,
             "root": root if root in known else "",
-            "tool": str(msg.get("tool") or ""),
+            "tool": tool,
             # Prep, unconditionally — `dark_army_add_card`'s schema still names no
             # column at all; only the default moved when Prep arrived. A card
             # is a note for a person; where it goes next is the person's
@@ -11369,21 +11377,25 @@ class BoardVerbsMixin:
     #: neither started nor queued it — the refusal is on the card by then.
     GOAL_RETRY_SECONDS = 120.0
 
-    async def _pilot_goal_id(self, session_id: str, root: str = "") -> str:
-        """The goal card this session is the pilot of, `""` when none: a card
+    async def _pilot_goal_card(self, session_id: str, root: str = "") -> dict:
+        """The goal card this session is the pilot of, `{}` when none: a card
         of kind goal, bound to this very session, still In progress, in the
         project `root` the new card is filed in. A pilot cannot reach into
         another project: its card there is an ordinary one."""
         if not session_id or not root:
-            return ""
+            return {}
         cards = await self._board_call("cards") or []
         for card in cards:
             if (str(card.get("kind") or "") == goals.KIND_GOAL
                     and str(card.get("session_id") or "") == session_id
                     and str(card.get("column_name") or "") == "in_progress"
                     and str(card.get("root") or "") == root):
-                return str(card.get("id") or "")
-        return ""
+                return card
+        return {}
+
+    async def _pilot_goal_id(self, session_id: str, root: str = "") -> str:
+        """`_pilot_goal_card`'s id, `""` when none."""
+        return str((await self._pilot_goal_card(session_id, root)).get("id") or "")
 
     def _goal_window_reading(self, snapshot: Optional[dict] = None,
                              share: Optional[float] = None) -> tuple:

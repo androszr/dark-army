@@ -109,3 +109,53 @@ def test_the_rendered_pack_carries_the_port_aware_autopilot():
     assert "${BOB_COMPANION_API_PORT:-19874}" in data
     assert "{{P}}" not in data
     assert "xx-planner" in data
+
+
+# --- the pilot's board read (goal_board.py) -------------------------------
+
+import importlib.util as _ilu
+
+
+def _goal_board(where: str):
+    path = (ROOT / ".claude/skills/autopilot/goal_board.py" if where == "checkout"
+            else PACK / "autopilot/goal_board.py")
+    spec = _ilu.spec_from_file_location(f"goal_board_{where}", path)
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_goal_board_copies_are_identical():
+    assert ((ROOT / ".claude/skills/autopilot/goal_board.py").read_bytes()
+            == (PACK / "autopilot/goal_board.py").read_bytes())
+
+
+def test_autopilot_reads_the_live_board_not_the_done_archive():
+    for path in AUTO.values():
+        flat = _flat(path)
+        assert "goal_board.py" in flat, path
+        assert "bare `/api/board` is the Done archive" in flat, path
+
+
+def test_goal_board_lists_the_goals_cards_and_the_projects_open_ones():
+    gb = _goal_board("checkout")
+    assert gb.goal_id_from_env("card-start|abc123|") == "abc123"
+    assert gb.goal_id_from_env("something-else|abc123|") == ""
+    cards = [
+        {"id": "g", "title": "Goal: X", "project": "p", "column_name": "in_progress", "kind": "goal"},
+        {"id": "c1", "title": "Step one", "project": "p", "column_name": "backlog", "goal_id": "g",
+         "dispatch_error": "this card does not say which assistant should take it"},
+        {"id": "c2", "title": "Step two", "project": "p", "column_name": "backlog", "goal_id": "g",
+         "dependency_line": 'Waits on: "Step one" (not yet)'},
+        {"id": "o1", "title": "Old station card", "project": "p", "column_name": "backlog"},
+        {"id": "o2", "title": "Finished", "project": "p", "column_name": "done"},
+        {"id": "x1", "title": "Elsewhere", "project": "q", "column_name": "backlog"},
+    ]
+    out = gb.render(cards, "g")
+    mine, others = out.split("## Other open cards")
+    assert "Step one" in mine and "Step two" in mine
+    assert "does not say which assistant" in mine
+    assert "Waits on" in mine
+    assert "Old station card" in others
+    assert "Finished" not in out and "Elsewhere" not in out
+    assert "No card" in gb.render(cards, "missing")

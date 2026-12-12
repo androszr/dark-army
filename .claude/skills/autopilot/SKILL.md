@@ -25,8 +25,13 @@ the person's decision). Each time:
 1. Read the charter, then `progress.md` beside it (create it on the first
    run: `## Done`, `## Filed`, `## Next`, `## Notes`).
 2. Read the board for this project:
-   `curl -s "http://127.0.0.1:${BOB_COMPANION_API_PORT:-19874}/api/bearings/text"` and, for a card you
-   filed, `curl -s "http://127.0.0.1:${BOB_COMPANION_API_PORT:-19874}/api/board" -G --data-urlencode card=<id>`.
+   `python3 .claude/skills/autopilot/goal_board.py` lists this goal's cards
+   (column, full id, what each waits on, why one could not start, its close
+   note) and the project's other open cards, which you reuse or supersede
+   rather than duplicate. `curl -s "http://127.0.0.1:${BOB_COMPANION_API_PORT:-19874}/api/bearings/text"`
+   says what landed lately across the fleet. For one card's whole record,
+   `curl -s "http://127.0.0.1:${BOB_COMPANION_API_PORT:-19874}/api/board" -G --data-urlencode card=<full id>`
+   — bare `/api/board` is the Done archive, never the live board.
 3. Update `progress.md`: what finished (with its close note), what is
    filed and waiting, what failed.
 4. Decide, in this order:
