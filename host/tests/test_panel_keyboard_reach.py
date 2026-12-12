@@ -309,8 +309,9 @@ def test_a_flagged_project_tab_says_needs_you_and_draws_a_mark():
     tabs = _code(_read(PROJECT_TABS))
     chip = tabs[tabs.index("private func tabChip("):]
     assert '"\\(tab.title), \\(count), needs you"' in chip
-    assert 'Text("!")' in chip
-    assert chip.index("Circle()") < chip.index('Text("!")')
+    # The shared `!` state mark (AgentStateMark), not a dot beside a literal.
+    assert "StateMarkView(mark: .waiting" in chip
+    assert "Circle()" not in chip
 
 
 def test_dim_verbs_carry_a_focus_affordance():

@@ -631,8 +631,9 @@ the footer's `dispatchError`, once. Pinned by
 the board's place, the rail kept — project tabs on top, one tab per session
 under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
 with the phone's `TerminalsView`, `test_terminal_tabs.py`) beside a mark in
-the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, the bucket's
-own, on Mission Control's tabs too) — the chosen
+the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, which is
+`AgentStateMark`'s, the bucket's own, on Mission Control's tabs too; the
+word and `TerminalsPane.colour` are its too) — the chosen
 session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`
@@ -684,6 +685,59 @@ each caller applies `.equatable()`, so a frame about another agent redraws no
 bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop,
 as `pruneStopping` and `pruneWrapping` already did. `AnswerBarRedrawTests`
 pins the counts.
+
+## One state mark
+
+(`plans/2026-12-06-one-state-mark-everywhere.md`.) Every agent wears one
+small mark wherever it appears, on the Mac and on the phone: **`!`** needs
+you, **`▸`** working, **`◦`** idle. The rule is `AgentStateMark.swift`
+(Foundation only) and the drawing and colour are `StateMarkView.swift`, both
+copied **byte-equal** into `ios/BobPhone/` (`test_agent_state_mark.py`, which
+also runs the table under `swiftc`). `TerminalTabs.State` forwards `glyph`
+and `word` to it and `TerminalsPane.colour` to `StateMarkView.colour`, so no
+other file holds a glyph or word literal or chooses a state colour.
+
+**The mapping.** `AgentStateMark(bucket:)` over the bucket name the snapshot
+filed the row under, which is `categorize()`'s answer as the daemon published
+it: `waiting` is `!` / *needs you*, `running` is `▸` / *working*, `sleeping`
+is `◦` / *idle*. A `finished` or `abandoned` row is a record, not a live
+state: **no mark**, it keeps its word (`done`, the daemon's `finishWord`,
+`dead`). The mark adds no state and decides nothing a second time; the
+BrandBar count of agents that need you is unchanged. The colours are
+`Theme.needsYou`, `Theme.phosphor` and `Theme.faint`, chosen in
+`StateMarkView.colour` alone. The mark is accessibility-hidden everywhere:
+each surface's spoken sentence already names the state, and no glyph is
+spoken.
+
+**Where it is drawn.** Mac: `ProcessRow` (a fixed 10pt slot before the
+STATE word, the header reserving the same), the project tab strip and the
+Terminals project tab (`!` when a tab holds an agent that needs you), the
+Inbox row (beside the kind's word, from `inboxFace(for:)`'s third member),
+the fleet map (beside the name), the agent detail header (mark and the
+shared word), and the board card: the live agent row, the compact line's
+`NEEDS YOU` / `WORKING` (decorated at the `Text` only, so the pinned word
+order and the spoken sentence stay plain), the opened card and the card
+window. Phone: the Fleet row (`PhoneProcessRow`, both layouts), Needs you's
+`InboxRow`, the agent sheet's status line and the board card line.
+
+**What went, because it only repeated the mark.** The 2pt red edge on a
+`waiting` row (Mac and phone), the red dot beside a project tab's `!` and on
+the Terminals project tab, and the amber ring round a waiting agent on the
+fleet map. The detail header's state word takes the shared colour.
+
+**What deliberately stayed.** The red edge on a Mac row that is *not*
+`waiting` yet holds an open ask (`attention && category != .waiting`: a
+permission prompt or card on a `running` row, or the 5s dwell), because the
+three-state mark cannot say it and the row's STATE keeps telling the truth.
+The 3pt red edge on every Inbox entry and the 2pt one on every Needs you row:
+there the red marks membership of the list, not one agent's state. The
+portrait's `StateRule` (a pinned, glyph-less line under a face). The BrandBar
+count. `CrewBand`, whose helpers have no bucket. A failed turn gets its own
+glyph later, in `AgentStateMark`, never in a view.
+
+**The rule for the next change:** no surface spells a glyph, a state word or
+a state colour, and none re-derives a state; it builds an `AgentStateMark`
+from the row's bucket and draws `StateMarkView`.
 
 ## The History tab's layout
 

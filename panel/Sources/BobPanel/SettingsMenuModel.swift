@@ -88,6 +88,10 @@ struct SettingsRow: Equatable, Identifiable {
         /// Copy the loopback door's desk token to the clipboard, armed then
         /// confirmed — for the person's own command-line tools.
         case copyDeskToken
+        /// Settings ▸ Advanced ▸ Temporary folders: measure again.
+        case measureScratch
+        /// … and Free: armed, then confirmed (`ScratchSpaceRules`).
+        case freeScratch
         /// Settings ▸ Board ▸ Accounts: the add dialog, then
         /// `add_launch_account` (`docs/launch-accounts.md`).
         case addAccount
@@ -206,7 +210,12 @@ enum SettingsMenuModel {
         removeAccountArmed: String? = nil,
         agentModels: DaemonClient.AgentModels? = nil,
         security: SecuritySection = SecuritySection(),
-        epicRegroup: EpicRegroupStatus = .none
+        epicRegroup: EpicRegroupStatus = .none,
+        scratchSpace: ScratchSpaceReport? = nil,
+        scratchMeasuring: Bool = false,
+        scratchFreeing: Bool = false,
+        scratchFreeArmed: Bool = false,
+        scratchFreeNote: String = ""
     ) -> [SettingsRow] {
         let s = settings
         // The table rides the settings push; a caller may hand a different
@@ -482,6 +491,11 @@ enum SettingsMenuModel {
                 disabled: s.rebuilding))
         }
         out.append(submenu("Advanced", id: "submenu:advanced", rows: advanced))
+        out.append(submenu(
+            "Temporary folders", id: "submenu:temporary-folders",
+            rows: scratchRows(report: scratchSpace, measuring: scratchMeasuring,
+                              freeing: scratchFreeing, armed: scratchFreeArmed,
+                              note: scratchFreeNote)))
 
         out.append(divider("after-advanced"))
 
@@ -489,6 +503,38 @@ enum SettingsMenuModel {
         out.append(divider("before-quit"))
         out.append(send("Quit", action: "quit_app"))
         return out
+    }
+
+    /// Temporary folders' rows, in order: the total, what running agents
+    /// use, what can be freed now, when it was measured, Measure again, Free
+    /// and — once a press has answered — what it did. Drawn from the daemon's
+    /// figures verbatim (`ScratchSpaceRules`); nothing here derives a number.
+    static func scratchRows(report: ScratchSpaceReport?, measuring: Bool,
+                            freeing: Bool, armed: Bool, note: String) -> [SettingsRow] {
+        var rows: [SettingsRow] = [
+            info(ScratchSpaceRules.totalTitle(report, measuring: measuring),
+                 id: "info:scratch-total"),
+        ]
+        if let r = report, r.available {
+            rows.append(info(ScratchSpaceRules.keptTitle(r), id: "info:scratch-kept"))
+            rows.append(info(ScratchSpaceRules.freeableTitle(r), id: "info:scratch-freeable"))
+            rows.append(info(ScratchSpaceRules.measuredTitle(r), id: "info:scratch-measured"))
+        }
+        rows.append(SettingsRow(
+            id: "custom:measureScratch", title: ScratchSpaceRules.measureTitle,
+            kind: .custom(.measureScratch),
+            disabled: measuring || freeing))
+        rows.append(SettingsRow(
+            id: "custom:freeScratch",
+            title: ScratchSpaceRules.freeTitle(report, armed: armed, freeing: freeing),
+            kind: .custom(.freeScratch),
+            tooltip: ScratchSpaceRules.freeTooltip,
+            disabled: !ScratchSpaceRules.canFree(report, measuring: measuring,
+                                                 freeing: freeing)))
+        if !note.isEmpty {
+            rows.append(info(note, id: "info:scratch-freed"))
+        }
+        return rows
     }
 
     /// The Agent models page's row id, spelled once for the tests.

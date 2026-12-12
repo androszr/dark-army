@@ -40,7 +40,7 @@ before both phone digest sites (`_state_answer`, `relay_ws`).
 and red never palette members. A station counts running calls across agents;
 path width is log-scaled 1 to 4pt; a failed call leaves a red count (from
 `errors_by_station`) until that agent's next prompt; the feed and counts read
-only the selected tab's sessions. A waiting agent has an amber halo and a steady line to
+only the selected tab's sessions. A waiting agent wears the `!` state mark beside its name and a steady line to
 You, no pulse. Helpers are still dots; sessions on one card are joined by a
 line. The feed is the running calls plus the newest sixteen (`●` `·` `✕`),
 finished runs at one station folded with `+n`. A portrait press is

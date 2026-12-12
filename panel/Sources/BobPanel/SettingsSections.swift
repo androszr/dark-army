@@ -80,7 +80,7 @@ enum SettingsSections {
         (.projects, ["submenu:projects"]),
         (.devices, ["submenu:devices"]),
         (.security, ["submenu:security"]),
-        (.advanced, ["submenu:advanced", "submenu:design-system"]),
+        (.advanced, ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"]),
     ]
 
     /// The sidebar foot's groups, in order.
