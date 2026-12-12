@@ -25,6 +25,14 @@ final class SettingsWindowState: ObservableObject {
     @Published var killArmed = false
     /// Copy desk key's arming slot — its own, `killArmed`'s reason.
     @Published var deskTokenArmed = false
+    /// Temporary folders: the last readout, whether a measure or a press is
+    /// in flight, the Free button's own arming slot (`killArmed`'s reason)
+    /// and what the last press did, in words.
+    @Published var scratchSpace: ScratchSpaceReport?
+    @Published var scratchMeasuring = false
+    @Published var scratchFreeing = false
+    @Published var scratchFreeArmed = false
+    @Published var scratchFreeNote = ""
     /// The account whose Remove is armed — its own slot, `killArmed`'s reason.
     @Published var removeAccountArmed: String?
     @Published var designSystemOpen = false
@@ -178,7 +186,45 @@ final class SettingsActions {
             removeAccountArmed: state.removeAccountArmed,
             agentModels: client.context.settings.agentModels,
             security: client.snapshot.security,
-            epicRegroup: client.snapshot.board.epicRegroup)
+            epicRegroup: client.snapshot.board.epicRegroup,
+            scratchSpace: state.scratchSpace,
+            scratchMeasuring: state.scratchMeasuring,
+            scratchFreeing: state.scratchFreeing,
+            scratchFreeArmed: state.scratchFreeArmed,
+            scratchFreeNote: state.scratchFreeNote)
+    }
+
+    // MARK: - Temporary folders
+
+    /// Read the scratch-space report off the daemon. Only on request — the
+    /// Advanced page being shown, or Measure again — never on a timer, and not
+    /// while a measure or a press is already in flight. A new figure that moves
+    /// `freeableBytes` disarms Free, so the armed label never names a stale amount.
+    func measureScratchSpace(fresh: Bool) {
+        guard !state.scratchMeasuring, !state.scratchFreeing else { return }
+        state.scratchMeasuring = true
+        Task { @MainActor in
+            let report = await client.scratchSpaceReport(fresh: fresh)
+            if let report {
+                if ScratchSpaceRules.disarmsOnNewReport(old: state.scratchSpace, new: report) {
+                    state.scratchFreeArmed = false
+                }
+                state.scratchSpace = report
+            }
+            state.scratchFreeNote = ScratchSpaceRules.noteAfterMeasure(
+                state.scratchFreeNote, succeeded: report != nil)
+            state.scratchMeasuring = false
+        }
+    }
+
+    private func freeScratchSpace() {
+        state.scratchFreeing = true
+        Task { @MainActor in
+            let result = await client.freeScratchSpace()
+            state.scratchFreeNote = ScratchSpaceRules.freedLine(result)
+            if let report = result.report { state.scratchSpace = report }
+            state.scratchFreeing = false
+        }
     }
 
     // MARK: - Sending
@@ -208,6 +254,8 @@ final class SettingsActions {
     }
 
     func handleCustom(_ action: SettingsRow.CustomAction) {
+        // One slot per armed verb: any press but Free's own disarms Free.
+        if action != .freeScratch { state.scratchFreeArmed = false }
         switch action {
         case .killSwitch:
             state.deskTokenArmed = false
@@ -423,6 +471,20 @@ final class SettingsActions {
         case .accountLogin(let id):
             state.removeAccountArmed = nil
             Panel.send(action: "open_account_login", value: id)
+        case .measureScratch:
+            measureScratchSpace(fresh: true)
+        case .freeScratch:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            guard !state.scratchFreeing, !state.scratchMeasuring else { return }
+            if state.scratchFreeArmed {
+                state.scratchFreeArmed = false
+                freeScratchSpace()
+            } else {
+                state.scratchFreeArmed = true
+            }
         case .copyDeskToken:
             state.killArmed = false
             state.packArmed = nil
