@@ -136,7 +136,12 @@ be the folder's (tests that could not run) — `GOAL_RETRY_SECONDS` apart, and
 every gate included; a SHIP merges. A STOP, conflict or failed check sets
 the card's state and leaves it for the person's MERGE (`goal_line` says
 `N waiting for your MERGE`; an automatic one says `N merging`). The pilot
-session itself still never merges. Both clients
+session itself still never merges. **Nobody waits on a goal card's manual
+check**: its review prompt carries `dispatch.goal_check_orders` — the open
+steps, made by the helper itself (the project's driver, else an automated
+test committed on the card branch), a failing step a STOP, a person-only step
+named under `Left for a person:` without holding the merge; the check file
+is still settled as not checked (`docs/agent-checks.md`). Both clients
 draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
 absent where empty. Pinned by `host/tests/test_goals.py`. **A one-way choice
 parks, never decides**: the child preamble decides two-way choices and lists
