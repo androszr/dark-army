@@ -930,6 +930,14 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let prep = card.worktreePrepare, !prep.failed, !prep.line.isEmpty {
+                // Which preparation step the card is on — the daemon's own
+                // line, verbatim, never a count of ours.
+                Text(prep.line)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if card.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
                 branch: card.worktreeBranch, mergeState: card.mergeState) {
                 Text(line)
@@ -1002,11 +1010,30 @@ struct BoardCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.dispatchError.isEmpty {
+                if let prep = card.worktreePrepare, prep.failed, !prep.line.isEmpty {
+                    // Where it stopped, dim, above the reason.
+                    Text(prep.line)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 4) {
                     Text(card.dispatchError)
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let prep = card.worktreePrepare, prep.failed, prep.retry {
+                        // Retry is Start: the same verb, the same gates; the
+                        // daemon resumes at the step that failed.
+                        Button("Retry") {
+                            state.startCard(card, client: client,
+                                            ownTerminal: prep.ownTerminal)
+                        }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10))
+                        .clickable()
+                        .reportsKeyboardFocus()
+                    }
                     Button("Clear") { clearError() }
                         .buttonStyle(.link)
                         .font(.system(size: 10))

@@ -36,9 +36,12 @@ unchanged.
 
 ## Prepare, then dispatch
 
-The fetch, `git worktree add` and the setup script can take minutes, and the
-panel's board POST times out in five seconds. So `_dispatch_card_locked`,
-after every gate has passed and the executable is resolved:
+The folder is usually ready in well under a second (measured over 180
+Starts: the `add` 0.23 s on average, the whole preparation 0.45 s, 2.4 s at
+worst), the fetch is bounded at 20 s, and only the setup script runs long —
+up to 15 minutes. The panel's board POST times out in five seconds all the
+same. So `_dispatch_card_locked`, after every gate has passed and the
+executable is resolved:
 
 1. **Reuses** the worktree recorded on the head card when it is still under
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
@@ -62,6 +65,44 @@ keyed on its own id, so another card of the same project waits in
 mutated, on the loop; the task's `finally` always pops it — that is the only
 sweep, and `SETUP_TIMEOUT_SECONDS` (900 s) is the only bound, because the
 120 s bind window has not started yet.
+
+**The steps.** A Start's own preparation has the steps
+`worktrees.PREPARE_STEPS` — `create` (the fetch and the add), `copy` (the
+exclude line, the pack copies, the trust copies) and `setup` (the person's
+script; a project with none has only the first two, `prepare_steps`). The
+`copy` step is the named slot for `plans/2026-12-05-clone-copy-heavy-folders.md`:
+its heavy-folder copy runs inside `copy` and adds no step. The preparing entry
+carries `phase`, `steps` and `resume`; `_note_prepare_phase` replaces it on
+the loop when a step begins and publishes the board — the executor only hands
+the step over with `call_soon_threadsafe` (`_finish_worktree`'s `report`
+keyword), and a report carrying another preparation's token changes nothing.
+A merge's preparation reports no steps. The card draws **`worktree_prepare`**
+(`_worktree_prepare_view`, `worktrees.prepare_view`): `{state, step, steps,
+label, line}` and, once failed, `retry` and `own_terminal` — derived, **no
+clock** (a ticking value would make every frame news to the phone), `line`
+drawn verbatim by the panel's card and card window and the phone's card screen
+and tile, and Retry shown on the daemon's `retry` bit alone. It is a separate
+key, never a link state: a preparing card is still not `dispatching`.
+
+**A failed step is remembered** in `_worktree_prepare_failed` (card id →
+step, steps, `retry`, `own_terminal`): memory only, replaced never mutated,
+shown only while the card's `dispatch_error` stands in Backlog or Prep, so
+clearing the reason takes the stopped-at line and the button with it. A
+batch's failure keeps its step but `retry` is false — the group's own Start
+resumes. It is dropped when a new attempt starts, on success, at a new run
+(`_forget_worktree_state`) and when the card is deleted; a restart loses it,
+after which a press resumes from the folder on disk as before.
+
+**Resume.** A press, **Retry** included, after a failure passes the failed
+step to the new attempt, and only while the card still carries the reason. A
+failure at `setup` skips the `copy` step: the folder and the copied files stay
+as they are and only the script runs again. It is honoured only when the
+folder is still registered and a directory; otherwise the preparation starts
+from `create`. Every gate runs regardless, the setup gate included. **Retry is
+`board_dispatch`** — no new verb, no new action: `dispatch_card` takes
+`_dispatch_lock`, checks the dispatch preference and runs every gate, the plan
+gate's confirmation and the queue rules, so a refused or queued Retry is a
+refused or queued Start.
 
 The task, on the loop:
 
