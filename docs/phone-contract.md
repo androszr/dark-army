@@ -387,7 +387,8 @@ line grows — and the first of the card's marks with a count of the rest
 (DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
 CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW,
 NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
-WORKING, QUEUED, WAITS). NEEDS YOU and WORKING read the bucket
+WORKING, QUEUED, WAITS). NEEDS YOU and WORKING are drawn with the state
+mark's glyph before the word (`! NEEDS YOU`, `▸ WORKING`; `AgentStateMark`). They read the bucket
 `Agents.row(session:)` returns for `card.sessionId` (`waiting` / `running`;
 empty for a Done card or a row the fleet no longer lists), the Mac's
 `BoardCardView.lineMarks` rule, never `needs_you` (the lost-session bit); so
@@ -657,7 +658,17 @@ the detail in full — the ask, the question, the agent's own one-line
 summary or the tool it stopped on, a card's summary or steps — and Dark Army's
 own line only where it has one (a card's `dispatchError`, then
 `queueReason`; the orphan line for a permission with no row). The kind's
-word is spelled next to the red accent, never colour alone.
+word is spelled next to the red accent, never colour alone. A session entry
+also draws the agent's state mark (`AgentStateMark`) beside the kind's word,
+from the same fleet row as its face; the red accent stays, because it marks
+the list and not one agent's state.
+
+**The Fleet row wears the state mark** (`PhoneProcessRow`): `!`, `▸` or `◦` in
+its own slot before the STATE word (and before the value on the stacked
+accessibility layout), and the 2pt red edge on a waiting row is gone, because
+the mark says it. The mark is hidden from VoiceOver; the row's one sentence
+already names the state. The long form is `docs/panel-window-contract.md`,
+*One state mark*.
 
 **The tab routes, and answers one thing: a permission ask** (14 Nov 2026,
 `plans/2026-11-14-phone-permission-from-needs-you-row.md`). A permission row

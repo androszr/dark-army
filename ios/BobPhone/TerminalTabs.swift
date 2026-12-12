@@ -20,26 +20,24 @@ enum TerminalTabs {
             }
         }
 
-        var word: String {
+        /// The shared mark for this state; `glyph` and `word` forward to it,
+        /// so this file holds no glyph or word of its own.
+        var mark: AgentStateMark {
             switch self {
-            case .waiting: return "needs you"
-            case .working: return "working"
-            case .idle: return "idle"
+            case .waiting: return .waiting
+            case .working: return .working
+            case .idle: return .idle
             }
         }
+
+        var word: String { mark.word }
 
         /// The mark a tab draws for its state, so a waiting tab stands out by
         /// shape as well as colour. Drawn beside the word, never instead of
         /// it, and not a second reading of the session: it follows `self`,
         /// which is the fleet's own bucket. `!` is the project tab's
         /// needs-you mark too, so the two read the same.
-        var glyph: String {
-            switch self {
-            case .waiting: return "!"
-            case .working: return "▸"
-            case .idle: return "◦"
-            }
-        }
+        var glyph: String { mark.glyph }
 
         /// The order a project's tabs are counted in: who needs a person first.
         var rank: Int {

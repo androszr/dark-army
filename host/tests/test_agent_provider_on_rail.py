@@ -80,6 +80,9 @@ def test_the_detail_header_spells_the_name_and_draws_no_mark():
     line = _block(header, "HStack(spacing: 6)")
     assert "ProviderMark.displayName" in line
     assert "category.rawValue" in line
+    # The header draws no *provider* mark, but it does wear the shared agent
+    # state mark (AgentStateMark) before the state word.
+    assert "StateMarkView(" in line
 
 
 def test_the_mapping_lives_on_the_mark():
