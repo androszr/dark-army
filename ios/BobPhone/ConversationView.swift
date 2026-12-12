@@ -353,7 +353,32 @@ struct ConversationScreen<Header: View>: View {
         .accessibilityLabel("Show \(min(hidden, Self.windowStep)) earlier turns")
     }
 
+    /// Nothing from the Mac yet: no page held for this agent, no reason it
+    /// has none, and the Mac can serve conversations. Away, the first page
+    /// queues behind the relay's one-at-a-time requests, and until it lands
+    /// `catchingUp` cannot be true (it needs a total), so without this the
+    /// page was simply blank.
+    private var awaitingFirstPage: Bool {
+        turns.isEmpty
+            && client.conversationCache.conversations[agent.sessionId] == nil
+            && client.snapshot.board.conversationSupported
+            && (client.conversationUnavailable[agent.sessionId] ?? "").isEmpty
+    }
+
     @ViewBuilder private var statusLines: some View {
+        if awaitingFirstPage {
+            HStack(spacing: 8) {
+                Text("// fetching the conversation from the Mac")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                AgentChatterView(.caret, wait: .readingHistory, seed: agent.sessionId,
+                                 spoken: "Fetching the conversation from the Mac")
+                    .id(agent.sessionId)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+        }
         if catchingUp {
             HStack(spacing: 8) {
                 Text(catchingLine)
