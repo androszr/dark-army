@@ -9915,6 +9915,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 name = self._mission_row_name(sid, stub, transcript)
             else:
                 name = self._session_name(sid, stub, transcript, reg)
+            # A terminal Dark Army opened for a review, a deploy or a branch
+            # merge says which until the session earns a name of its own —
+            # its prompt is long and generated, so a title comes late or never.
+            if name == UNNAMED_SESSION:
+                stamped_run = origin.parse(origin_raw)
+                if stamped_run.get("by") == "review":
+                    name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
                      if k not in ("_category", "_codex_stats",
                                   "_codex_metrics", "origin")}
