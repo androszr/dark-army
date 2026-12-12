@@ -2906,7 +2906,7 @@ def test_an_unknown_preference_key_is_ignored_with_no_write(monkeypatch):
 
 def test_the_phones_table_is_narrower_than_the_panels():
     """The panel sits at the desk and may set anything; the phone may set the
-    two pipeline dials and nothing else."""
+    two pipeline dials and scheduled maintenance's two switches, nothing else."""
     from dark_army_menubar.app import BobCompanionApp
     from dark_army_daemon.daemon import PHONE_PREFERENCES
     assert set(BobCompanionApp.PREFERENCE_REQUESTS) == set(PHONE_PREFERENCES)
@@ -3165,7 +3165,12 @@ def test_set_agent_model_is_a_panel_verb_and_not_a_phone_one():
     assert "agent_model" not in BobCompanionApp.PREFERENCE_REQUESTS
     assert "agent_models" not in BobCompanionApp.PREFERENCE_REQUESTS
     assert "agent_model" not in PHONE_PREFERENCES
-    assert len(PHONE_PREFERENCES) == 2
+    assert PHONE_PREFERENCES == ("board_autostart", "board_parallel_root",
+                                 "maintenance", "maintenance_chore")
+    # The start hour stays at the desk: a panel verb, never a phone one.
+    assert "set_maintenance_hour" in BobCompanionApp.PANEL_ACTIONS
+    assert "maintenance_hour" not in PHONE_PREFERENCES
+    assert "maintenance_hour" not in BobCompanionApp.PREFERENCE_REQUESTS
 
 
 def test_the_stored_tables_are_what_the_startup_feed_hands_the_daemon(
