@@ -2339,6 +2339,17 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # does not collect the same run twice.
         self._work_record_queue: list = []
         self._work_record_task = None
+        # Readiness scores (`docs/goal-readiness.md`): root -> {"summary",
+        # "stale"}, memory only and replaced, never mutated; the root the
+        # reconcile named for the next measurement; the one detached task.
+        self._readiness_by_root: dict = {}
+        self._readiness_want: str = ""
+        self._readiness_task = None
+        self._readiness_stamps = None
+        # root -> time.monotonic_ns() of the newest `_mark_readiness_stale`,
+        # so a mark that lands while a measurement is out is not overwritten.
+        self._readiness_marks: dict = {}
+        self._readiness_marks_lock = threading.Lock()
         self._work_open_tasks: set = set()
         # The auto-starts a landed plan asks for (`start_when_planned`).
         # `_work_open_tasks`' shape exactly: a set with a discarding
@@ -2809,6 +2820,18 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             "available": True,
             "roots": [dict(fact) for fact in getattr(self, "_checklist_facts", ())
                       if fact.get("root") in enrolled_now],
+        }
+        # The readiness table, read off the cache and never measured here
+        # (`docs/goal-readiness.md`); filtered to enrolled roots like the
+        # checklist. Only a composed summary leaves: no address, no path
+        # beyond the root.
+        cached = getattr(self, "_readiness_by_root", None) or {}
+        keyed = {dispatch.normalise_root(r) for r in enrolled_now}
+        out["readiness"] = {
+            "available": True,
+            "roots": [dict(hit["summary"]) for key, hit in sorted(
+                cached.items())
+                if key in keyed and isinstance(hit.get("summary"), dict)],
         }
         return out
 
@@ -12780,6 +12803,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             await self._flush_work_records()
         except Exception:
             logger.debug("work record collection failed", exc_info=True)
+        # And the readiness score the reconcile named: one root, detached.
+        try:
+            await self._flush_readiness()
+        except Exception:
+            logger.debug("readiness measurement failed to start",
+                         exc_info=True)
         # And the branches the reconcile asked about: a finished card that
         # predates the card remembering its branch. One detached task.
         try:

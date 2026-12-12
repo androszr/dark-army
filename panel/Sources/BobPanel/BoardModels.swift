@@ -944,6 +944,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// from an older daemon and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// A goal card waiting to start carries how ready its project is for
+    /// unattended work (`readiness.py`): a warning that never gates. `nil`
+    /// from an older daemon, in In progress and Done, and on every other
+    /// card.
+    var readiness: ProjectReadiness?
     /// The goal card this card was filed under by its pilot (`goal_id`),
     /// `""` on every other card and from an older daemon. What the agents
     /// list's pilot row reads to say which of its cards is running.
@@ -1179,6 +1184,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case readiness
         case goalId = "goal_id"
         case accountLine = "account_line"
     }
@@ -1343,6 +1349,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        readiness = c.maybe(.readiness)
         goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")
     }
