@@ -64,6 +64,9 @@ struct ProcessRow: View, Equatable {
     /// How far along the bound card's run probably is, judged against
     /// similar finished work (`RunEstimate`). nil leaves the slot empty.
     var estimate: RunEstimate.Estimate? = nil
+    /// A goal pilot's small top line (`Board.pilotLine`): which of the
+    /// goal's cards is running or next. Empty on every other row.
+    var pilotLine: String = ""
 
     @State private var cardHover = false
     @State private var jumpHover = false
@@ -75,6 +78,7 @@ struct ProcessRow: View, Equatable {
         a.agent == b.agent && a.category == b.category && a.selected == b.selected
             && a.attention == b.attention && a.ticking == b.ticking
             && a.cardLine == b.cardLine && a.estimate == b.estimate
+            && a.pilotLine == b.pilotLine
             && (a.onShowCard == nil) == (b.onShowCard == nil)
             && (a.onJump == nil) == (b.onJump == nil)
     }
@@ -168,6 +172,7 @@ struct ProcessRow: View, Equatable {
         if category == .waiting || attention { text += ", needs you" }
         if !agent.areaLine.isEmpty { text += ", " + agent.areaLine }
         if agent.tabGone { text += ", tab gone" }
+        if !pilotLine.isEmpty { text += ", " + pilotLine }
         if estimate != nil { text += ", " + RunEstimate.spoken(estimate) }
         return text
     }
@@ -301,7 +306,8 @@ struct ProcessRow: View, Equatable {
     /// the title on its own line below with room for two lines of words —
     /// one shared line cut every title to its first few words.
     static func commandLines(for agent: Agent, category: Category? = nil,
-                             cardLine: String = "") -> (top: String, title: String) {
+                             cardLine: String = "",
+                             pilotLine: String = "") -> (top: String, title: String) {
         let base = baseTitle(for: agent, cardLine: cardLine)
         var top = ""
         var title = base
@@ -309,12 +315,16 @@ struct ProcessRow: View, Equatable {
             let helper = agent.subagentRows.last?.label ?? "\(agent.subagents) helpers"
             if base == "—" { title = helper } else { top = helper }
         }
+        // A goal pilot names the card its autopilot is on; a working helper
+        // keeps the lead, since that is what the session is doing this second.
+        if !pilotLine.isEmpty { top = top.isEmpty ? pilotLine : "\(top) · \(pilotLine)" }
         if agent.tabGone { top = top.isEmpty ? "tab gone" : "tab gone · \(top)" }
         return (top, title)
     }
 
     private var commandCell: some View {
-        let lines = Self.commandLines(for: agent, category: category, cardLine: cardLine)
+        let lines = Self.commandLines(for: agent, category: category, cardLine: cardLine,
+                                      pilotLine: pilotLine)
         return VStack(alignment: .leading, spacing: 1) {
             if !lines.top.isEmpty {
                 Text(lines.top)
