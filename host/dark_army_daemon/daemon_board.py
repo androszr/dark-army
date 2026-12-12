@@ -11597,7 +11597,10 @@ class BoardVerbsMixin:
                          if str(k.get("column_name") or "") == "backlog"
                          and str(k.get("root") or "") == goal_root
                          and str(k.get("plan_path") or "")
-                         and not str(k.get("dispatch_error") or "")
+                         # The no-assistant refusal is cured at Start
+                         # (the Default assistant), so it holds nothing.
+                         and (not str(k.get("dispatch_error") or "")
+                              or dispatch.stale_no_tool_error(k))
                          and not board_queue.decision_pending(k)
                          and not str(k.get("batch_id") or "")
                          and now - float(attempts.get(str(k["id"]), 0.0))

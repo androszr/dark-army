@@ -410,6 +410,18 @@ def test_a_refused_card_is_not_picked_again(daemon, tmp_path):
     assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["b"]
 
 
+def test_a_card_refused_only_for_naming_no_assistant_is_picked_again(
+        daemon, tmp_path):
+    # Start now gives such a card the Default assistant, so the old refusal
+    # is cured and must not strand the goal on its first card.
+    from dark_army_daemon import dispatch
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    cards = [goal, _kid("a", tool="", dispatch_error=dispatch.NO_TOOL_REFUSAL),
+             _kid("b")]
+    assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["a"]
+
+
 def test_the_switches_remove_the_starts(daemon, tmp_path):
     _reading(daemon, 10)
     goal = _goal(plan_path=_charter_file(tmp_path))
