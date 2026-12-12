@@ -36,10 +36,14 @@ import Foundation
 
 struct Rung: Decodable { var kind: String; var key: String }
 struct CutCase: Decodable { var trail: [Rung]; var agents: [String]; var cards: [String] }
+struct PageOp: Decodable { var op: String; var session: String; var raw: String; var keep: [String] }
+struct Landing: Decodable { var raw: String; var asking: Bool }
 struct Input: Decodable {
     var cut: [CutCase]
     var wins: [[Bool]]
     var screens: [String]
+    var pages: [PageOp]
+    var landings: [Landing]
 }
 
 let input = try! JSONDecoder().decode(Input.self,
@@ -55,6 +59,16 @@ out["wins"] = input.wins.map {
     PhonePlaceRules.wins(pendingTab: $0[0], pendingReceipt: $0[1], composerResume: $0[2])
 }
 out["screens"] = input.screens.map { PhonePlaceRules.restoredScreen($0) }
+var memory = AgentPageMemory()
+out["pages"] = input.pages.map { op -> [String: Any] in
+    let changed = op.op == "note"
+        ? memory.note(op.raw, session: op.session)
+        : memory.prune(keeping: Set(op.keep))
+    return ["pages": memory.pages, "changed": changed]
+}
+out["landings"] = input.landings.map {
+    PhonePlaceRules.rememberedLanding($0.raw, asking: $0.asking)
+}
 out["restorable"] = PhonePlaceRules.restorableKinds.sorted()
 out["depth"] = PhonePlaceRules.maxDepth
 let data = try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
@@ -93,8 +107,9 @@ def place_bin(tmp_path_factory):
                              missing="fail", into=folder)
 
 
-def _run(binary: pathlib.Path, *, cut=(), wins=(), screens=()) -> dict:
-    payload = {"cut": list(cut), "wins": list(wins), "screens": list(screens)}
+def _run(binary: pathlib.Path, *, cut=(), wins=(), screens=(), pages=(), landings=()) -> dict:
+    payload = {"cut": list(cut), "wins": list(wins), "screens": list(screens),
+               "pages": list(pages), "landings": list(landings)}
     proc = subprocess.run([str(binary)], input=json.dumps(payload),
                           capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
@@ -186,6 +201,61 @@ def test_the_raw_terminal_comes_back_as_the_chat(place_bin):
                                    "bogus", ""])
     assert out["screens"] == ["Conversation", "Conversation", "Details", "Main",
                               "Main", "Main"]
+
+
+def _note(session: str, raw: str) -> dict:
+    return {"op": "note", "session": session, "raw": raw, "keep": []}
+
+
+def _prune(*keep: str) -> dict:
+    return {"op": "prune", "session": "", "raw": "", "keep": list(keep)}
+
+
+def test_a_page_is_remembered_per_agent(place_bin):
+    out = _run(place_bin, pages=[_note("s1", "Conversation")])
+    assert out["pages"][0]["pages"] == {"s1": "Conversation"}
+    assert out["pages"][0]["changed"] is True
+    # s2 was never noted: it has no memory at all, so it lands on Main.
+    assert "s2" not in out["pages"][0]["pages"]
+
+
+def test_the_raw_terminal_is_remembered_as_the_chat(place_bin):
+    out = _run(place_bin, pages=[_note("s1", "Terminal")])
+    assert out["pages"][0]["pages"] == {"s1": "Conversation"}
+
+
+def test_main_and_nonsense_forget_the_agent(place_bin):
+    out = _run(place_bin, pages=[
+        _note("s1", "Conversation"), _note("s1", "Main"),
+        _note("s1", "Conversation"), _note("s1", "bogus"), _note("s1", "bogus"),
+    ])
+    states = [(o["pages"], o["changed"]) for o in out["pages"]]
+    assert states == [({"s1": "Conversation"}, True), ({}, True),
+                      ({"s1": "Conversation"}, True), ({}, True), ({}, False)]
+
+
+def test_an_empty_session_stores_nothing(place_bin):
+    out = _run(place_bin, pages=[_note("", "Details")])
+    assert out["pages"][0] == {"pages": {}, "changed": False}
+
+
+def test_prune_drops_only_agents_no_longer_listed(place_bin):
+    out = _run(place_bin, pages=[
+        _note("s1", "Details"), _note("s2", "Conversation"),
+        _prune("s1"), _prune("s1"),
+    ])
+    assert out["pages"][2] == {"pages": {"s1": "Details"}, "changed": True}
+    # A prune that drops nothing reports no change.
+    assert out["pages"][3] == {"pages": {"s1": "Details"}, "changed": False}
+
+
+def test_a_remembered_details_yields_to_main_while_asking(place_bin):
+    table = [("", False, "Main"), ("Main", True, "Main"),
+             ("Conversation", True, "Conversation"), ("Details", False, "Details"),
+             ("Details", True, "Main"), ("Terminal", False, "Conversation"),
+             ("Terminal", True, "Conversation"), ("bogus", False, "Main")]
+    out = _run(place_bin, landings=[{"raw": r, "asking": a} for r, a, _ in table])
+    assert out["landings"] == [want for _, _, want in table]
 
 
 # --- the file -----------------------------------------------------------------------
@@ -306,6 +376,40 @@ def test_the_agent_page_is_remembered_and_terminal_never_is():
     assert "sheetEntry?.agentScreen = next == .terminal ? AgentScreen.afterRaw : next" in detail
     reset = _block(detail, ".onChange(of: client.snapshot.board.conversationSupported)")
     assert "if screen == AgentScreen.defaultScreen {" in reset
+
+
+def test_memory_is_consulted_once_and_only_for_a_fresh_agent_rung():
+    detail = _code(_read(DETAIL))
+    appear = detail[detail.index("        .onAppear {\n            syncWatch()"):]
+    appear = appear[:appear.index("        .onChange(of: client.snapshot.board.conversationSupported)")]
+    note = appear.index("takeNote(client.queueNote(for: agent.sessionId))")
+    consume = appear.index("entry.opensFromMemory = false")
+    land = appear.index("PhonePlaceRules.rememberedLanding(")
+    terminals = appear.index("if sheets.terminalRequest == agent.sessionId")
+    assert note < consume < land < terminals
+    changed = _block(detail, ".onChange(of: screen)")
+    assert "PhonePlaceStore.shared.notePage(next.rawValue, session: agent.sessionId)" in changed
+    host = _code(_read(HOST))
+    fresh = _block(host, "private func freshState(for entry: PhoneSheet)")
+    assert "opensFromMemory" in fresh and ".agent" in fresh
+    for header in ("func restore(", "func route("):
+        assert "opensFromMemory" not in _block(host, header), header
+
+
+def test_the_memory_is_never_saved_and_dies_with_the_pairing():
+    text = _read(PLACE)
+    code = _code(text)
+    saved = _block(code, "struct PhonePlace: Codable, Equatable")
+    assert "agentPages" not in saved and "AgentPageMemory" not in saved
+    assert "case kind, key, agentScreen, cardDraft, replyText" in code
+    assert "agentPages = AgentPageMemory()" in _block(code, "func forget()")
+    assert "agentPages = AgentPageMemory()" in _block(code, "func adopt(identity: String)")
+    app = _read(APP)
+    content = app[app.index("struct ContentView: View {"):app.index("struct PhoneTabRoot")]
+    assert ".onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }" in content
+    prune = _block(content, "private func pruneAgentPages()")
+    assert prune.index("client.snapshot.generatedAt != 0") < prune.index("place.prunePages(")
+    assert "client.snapshot.agents.all" in prune
 
 
 def test_the_widget_and_the_background_run_never_name_the_place():

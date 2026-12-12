@@ -188,13 +188,18 @@ final class PhoneSheetEntryState {
     private var replies: [String: PhoneReplyDraft] = [:]
     private var notification: (route: PendingReceipt, epoch: Int, page: CatchUpPage)?
     /// The agent page this rung shows, so Back and a restore return to it.
-    /// A fresh rung says Main, so every fresh open still lands there.
+    /// A fresh rung says Main until its agent screen applies the agent's
+    /// remembered page (`opensFromMemory`); a restored rung says its own.
     var agentScreen: AgentScreen = AgentScreen.defaultScreen
+    /// Set only by `PhoneSheetRouter.freshState(for:)` on a new agent rung;
+    /// consumed once by that agent's screen, which then opens on the page the
+    /// agent was last left on.
+    var opensFromMemory = false
 
     init() {}
 
     /// A rung rebuilt from the saved place (or a displaced draft): the page
-    /// it was on — Terminal demoted to Details — and the text typed into it.
+    /// it was on — the raw terminal demoted to the chat — and the text typed into it.
     init(restoring saved: PhonePlace.Entry?) {
         guard let saved else { return }
         agentScreen = AgentScreen(rawValue: PhonePlaceRules.restoredScreen(saved.agentScreen))
@@ -335,10 +340,14 @@ final class PhoneSheetRouter: ObservableObject {
     /// A new rung, carrying the text a tap or a draft displaced from the
     /// saved place when this is that subject (`PhonePlaceStore.setAside`).
     private func freshState(for entry: PhoneSheet) -> PhoneSheetEntryState {
-        guard let displaced = PhonePlaceStore.shared.takeOrphanDraft(for: entry.id) else {
-            return PhoneSheetEntryState()
+        let fresh: PhoneSheetEntryState
+        if let displaced = PhonePlaceStore.shared.takeOrphanDraft(for: entry.id) {
+            fresh = PhoneSheetEntryState(restoring: displaced)
+        } else {
+            fresh = PhoneSheetEntryState()
         }
-        return PhoneSheetEntryState(restoring: displaced)
+        fresh.opensFromMemory = entry.kind == .agent
+        return fresh
     }
 
     /// Replace the trail with rungs rebuilt from the saved place, in one

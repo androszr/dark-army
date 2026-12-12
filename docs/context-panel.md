@@ -320,7 +320,7 @@ the same list as **compact rows** (`InboxRow`; a card entry is undated),
 buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
 The phone restores the tab, Menu section, sheet trail and drafts after the
-lock and a cold launch (`docs/phone-contract.md`,
+lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
 *The phone comes back where you left it*). The phone's Comm tab, its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
 to Mission Control*, *One project choice across every tab*.

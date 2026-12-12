@@ -127,8 +127,8 @@ line — `AgentSheetLead.statusLine` over `PhoneAgentFacts.head`, the fleet
 row's age (`FleetAge.text` at the snapshot's own stamp) and its context
 figure: "Working — running Bash · 1h · ctx 20%↑" — wrapping, never capped.
 A waiting agent's question (`AgentSheetLead.questionText`, the words Details
-draws too) sits right above its answer controls on the Conversation screen,
-where every open lands, handed in as `ConversationScreen`'s `ask:`, inside
+draws too) sits right above its answer controls on the chat (the Terminal chip),
+handed in as `ConversationScreen`'s `ask:`, inside
 the answer's bounded share. The conversation draws no tool-result rows — a
 result stays one tap away behind its call — and two or more consecutive tool
 calls fold into one dim line, `⚙ 5 tool calls · Bash ×3, Read, Grep`, a tap
@@ -859,19 +859,34 @@ never minutes of paging from turn 0. Pages persist once per catch-up, in
 order. Absent
 `conversation_supported`, Conversation draws one sentence.
 
-**The terminal is the second of two tabs, and the stream follows the tab.**
-A hosted row draws `PhoneDetailTabBar` under its identity line —
-**Details** and **Terminal**, the phone's copy of the Mac's `DetailTab`,
-written byte-equal and pinned so (`host/tests/test_detail_tabs.py`). A row
-running in an editor draws no tabs and is untouched. **Details is where
-every open lands** — no persistence and no per-session memory — and it is
-the ladder above: the last message, the facts, the answer buttons and the
-card verbs, in `hostedDetails`. The Terminal tab opens the live screen and the
-bounded strip in a full-screen cover. The phone asks for the terminal only while that tab is
-showing (`syncWatch`, called from `.onAppear`, a changed `ownTerminal` and
-a changed tab), so on Details it stops watching, and the Mac may take the
-pty's width back. `AnswerBox`'s free-text reply yields to the emulator
-(`terminalWins`) only on the Terminal tab; its buttons always stay.
+**The agent sheet has three pages, and each agent reopens on the one it was
+left on.** `PhoneAgentScreenBar` draws **Main**, **Terminal** (the chat,
+`AgentScreen.conversation`) and **Details** (`AgentScreen.chips`) on every
+row; on a hosted row the chat offers the raw emulator as a full-screen cover
+(`AgentScreen.offersRaw`). `DetailTab` — the Mac's copy, written byte-equal and
+pinned so (`host/tests/test_detail_tabs.py`) — still decides the stream, and
+only the cover is `.terminal` (`AgentScreen.detailTab`), so the phone asks for
+the terminal only while the cover is up (`syncWatch`, called from
+`.onAppear`, a changed `ownTerminal` and a changed tab); everywhere else it
+stops watching and the Mac may take the pty's width back. `AnswerBox`'s
+free-text reply yields to the emulator (`terminalWins`) only there; its
+buttons always stay. **The page is remembered per agent**: per session id,
+memory only for this app run (`AgentPageMemory` on `PhonePlaceStore.shared`,
+never a field of `place.json`), written whenever the page changes and
+consulted once, by a new agent rung (`PhoneSheetEntryState.opensFromMemory`,
+set by `PhoneSheetRouter.freshState(for:)`). The raw cover is remembered as
+the chat (`PhonePlaceRules.restoredScreen`) because it is a live socket
+claiming the pty's width and must only open when asked; a remembered Details
+yields to Main while a permission ask or notification card is open
+(`PhonePlaceRules.rememberedLanding`), because Details draws no Allow / Deny.
+Terminals' request and a Back or restored rung's own page win over the
+memory; a Catch up decision or a notification's held page never consults it.
+Swiping to another agent in Needs you is a fresh rung and lands on that
+agent's remembered page. Entries are pruned against all five buckets on each
+live picture (`pruneAgentPages`, never on the empty placeholder) and dropped
+on un-pair and on a pairing change; an agent never opened lands on Main. The
+Mac's memory (`docs/panel-window-contract.md`) is separate and shares
+nothing.
 
 **And it is the one named exception to two rules above.** The terminal
 has its own text size — a grid of cells at the terminal's own size, not
@@ -1509,13 +1524,13 @@ nothing is fetched to resolve one. The rungs are rebuilt in one assignment
 (`PhoneSheetRouter.restore`), each with its own entry state. **A tap, a
 widget link or a banked composer draft wins** (`PhonePlaceRules.wins`): the
 place is set aside and only its typed text is kept, memory only, handed to
-the next fresh open of that same agent or card (`takeOrphanDraft`, on Main);
-a tap arriving after a restore still wins. **The Terminal page comes back
-as Details**: the cover is a live socket claiming the pty's width and is
-never re-attached by an unlock. A fresh open still lands on Main; the rung
-remembers its page for Back and for the place. That memory is the phone's
-own and separate from the Mac's per-session tab memory, which it does not
-share. Scroll positions are not kept. The
+the next fresh open of that same agent or card (`takeOrphanDraft`, on that agent's remembered page, else Main);
+a tap arriving after a restore still wins. **The raw terminal comes back
+as the chat**: the cover is a live socket claiming the pty's width and is
+never re-attached by an unlock. A fresh open lands on the agent's remembered
+page, else Main (*The agent sheet has three pages*, above); the rung
+remembers its own page for Back and for the place, and that wins. Neither
+is shared with the Mac's per-session tab memory. Scroll positions are not kept. The
 widget and `BackgroundRefresh` never name the store. Pinned by
 `test_phone_place.py` and `PhonePlaceTests.swift`.
 
