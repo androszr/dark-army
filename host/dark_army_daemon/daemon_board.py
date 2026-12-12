@@ -2856,6 +2856,13 @@ class BoardVerbsMixin:
         """
         if self._board is None:
             return
+        # A running goal's pilot is not the goal: closing its tab leaves the
+        # goal In progress, so autopilot keeps starting and merging its cards,
+        # and Dark Army opens a fresh pilot when the next one has to be
+        # planned (`_goal_decision`). Pausing stays the drag out of In
+        # progress (12 Dec 2026: a Close on the sleeping pilot paused a goal).
+        if await self._keep_goal_running_for_closed_pilot(session_id):
+            return
         # A run that built nothing is not finished: its card goes back to
         # Backlog, unlinked, so it reads as not done and can be started again
         # once whatever held it is ready (the model-trains farm-track and
@@ -2880,6 +2887,41 @@ class BoardVerbsMixin:
         if reviewed is None:
             logger.info("close terminal %s: card %s not reviewed (%s)",
                         session_id[:8], str(card.get("id") or "")[:8], why)
+
+    async def _keep_goal_running_for_closed_pilot(self, session_id: str) -> bool:
+        """When the closed session was the pilot of a goal card standing In
+        progress, unlink the pilot (`reset_card` with no column, so the card
+        stays In progress) and answer True: the goal is neither finished nor
+        paused by a closed tab. Anything else answers False. Never raises."""
+        try:
+            cards = await self._board_call("by_session", session_id) or []
+            goal = next((c for c in cards
+                         if str(c.get("kind") or "") == goals.KIND_GOAL
+                         and str(c.get("column_name") or "") == "in_progress"),
+                        None)
+            if goal is None:
+                return False
+            moved, detail = await self.reset_card(str(goal["id"]))
+            if moved is None:
+                logger.info("close terminal %s: goal %s pilot not unlinked (%s)",
+                            session_id[:8], str(goal["id"])[:8], detail)
+                return False
+            logger.info("close terminal %s: pilot of goal %s closed, the goal "
+                        "keeps running", session_id[:8], str(goal["id"])[:8])
+            return True
+        except Exception:  # noqa: BLE001 — never raises into the close
+            logger.exception("close terminal %s: goal pilot check failed",
+                             session_id[:8])
+            return False
+
+    @staticmethod
+    def _goal_pilot_absent(goal: dict) -> bool:
+        """No pilot session is on this goal card: never linked, unlinked by a
+        closed tab, or its session ended. A pilot starting is not absent."""
+        link = str(goal.get("link_state") or "")
+        if link == "dispatching":
+            return False
+        return not str(goal.get("session_id") or "") or link == "ended"
 
     async def _return_unbuilt_card_for_closed_session(
             self, session_id: str) -> bool:
@@ -11508,6 +11550,7 @@ class BoardVerbsMixin:
         now = time.time() if now is None else now
         starts: list = []
         wakes: list = []
+        relaunches: list = []
         seen = dict(getattr(self, "_goal_seen", None) or {})
         try:
             running_goals = [c for c in cards if goals.goal_running(c)]
@@ -11614,10 +11657,19 @@ class BoardVerbsMixin:
                                       fetch=False))]
                 if ready:
                     starts.append(str(ready[0]["id"]))
+                elif (self._goal_pilot_absent(goal)
+                      and now - float(attempts.get(gid, 0.0))
+                      > self.GOAL_RETRY_SECONDS):
+                    # Nothing in flight, nothing left to start and no pilot
+                    # to plan the next cards (its tab was closed, or it
+                    # ended): the goal's standing START opens a fresh one.
+                    relaunches.append(gid)
         except Exception:
             logger.warning("autopilot decision failed", exc_info=True)
+            self._goal_pilot_relaunches = []
             return [], []
         self._goal_seen = seen
+        self._goal_pilot_relaunches = relaunches
         return starts, wakes
 
     #: How many times Dark Army presses Review & merge on one goal card by
@@ -11717,6 +11769,10 @@ class BoardVerbsMixin:
                                 "woken (session %s)", session_id[:8])
             except Exception:
                 logger.info("could not wake a goal's pilot", exc_info=True)
+        relaunches, self._goal_pilot_relaunches = (
+            list(getattr(self, "_goal_pilot_relaunches", []) or []), [])
+        if relaunches:
+            await self._relaunch_goal_pilots(relaunches)
         if not starts:
             return
         if not (self.board_dispatch_enabled and self.board_autostart_enabled):
@@ -11778,6 +11834,46 @@ class BoardVerbsMixin:
             except Exception:
                 logger.warning("autopilot start failed for card %s",
                                card_id[:8], exc_info=True)
+
+    async def _relaunch_goal_pilots(self, goal_ids: list) -> None:
+        """Open a fresh pilot on each running goal `_goal_decision` found
+        without one. `dispatch_card` and nothing else, every gate included;
+        the goal is re-checked first, since the decision is a pass old."""
+        if not (self.board_dispatch_enabled and self.board_autostart_enabled):
+            return
+        attempts = dict(getattr(self, "_goal_attempts", {}))
+        loop = asyncio.get_running_loop()
+        for gid in goal_ids:
+            attempts[gid] = time.time()
+            self._goal_attempts = attempts
+            try:
+                goal = await self._board_call("get", gid)
+                if not (goal and goals.goal_running(goal)
+                        and self._goal_pilot_absent(goal)):
+                    continue
+                kids = goals.goal_children(
+                    gid, await self._board_call("cards") or [])
+                share = await loop.run_in_executor(None, self._goal_share, goal)
+                pct, resets_at = self._goal_window_reading(share=share)
+                if not await loop.run_in_executor(
+                        None, self._goal_allows, goal, len(kids), pct,
+                        resets_at, time.time()):
+                    continue
+                if str(goal.get("session_id") or ""):
+                    # An ended pilot still named on the card: unlinked in
+                    # place (the column stays), or the guard refuses it.
+                    moved, _detail = await self.reset_card(gid)
+                    if moved is None:
+                        continue
+                ok, detail = await self.dispatch_card(gid, **(
+                    {"account_ceiling": share}
+                    if self.launch_accounts_enabled else {}))
+                logger.info("autopilot %s a new pilot for goal %s (%s)",
+                            "opened" if ok else "could not open", gid[:8],
+                            detail)
+            except Exception:
+                logger.warning("autopilot could not reopen the pilot of %s",
+                               gid[:8], exc_info=True)
 
     def _decorate_goal(self, out: dict, by_id: dict, cards: list,
                        reading: Optional[tuple] = None) -> None:

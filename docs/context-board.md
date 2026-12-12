@@ -124,7 +124,15 @@ goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
 pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
 gains a `dispatch_error` or its run ends short of Done; the first pass
 after a restart only remembers. Pause is
-dragging the goal card out of In progress; START resumes. **Autopilot merges its
+dragging the goal card out of In progress; START resumes. **The pilot is not
+the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
+in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
+column) — never Done, never back to Backlog — and when a running goal has no
+pilot (`_goal_pilot_absent`: unlinked or ended), nothing in flight and no
+planned card left to start, `_goal_decision` names it and
+`_relaunch_goal_pilots` opens a fresh one through `dispatch_card`, every gate
+and the goal's bounds re-checked, `GOAL_RETRY_SECONDS` apart — the goal's
+START is the standing gesture for its pilot as for its cards. **Autopilot merges its
 own cards through Review & merge** (12 Dec 2026, at the person's word): each
 card waits for its merge before the next starts, since the next would
 otherwise start from a main without it. `_goal_merge_picks` names a running
