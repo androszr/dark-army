@@ -633,6 +633,32 @@ async def test_the_pilots_cards_carry_its_goal(board_daemon):
 
 
 @pytest.mark.asyncio
+async def test_a_pilots_card_naming_no_assistant_takes_its_goals(board_daemon):
+    # A goal child starts by itself; one that names no assistant could never
+    # start ("this card does not say which assistant should take it").
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal", "tool": "codex",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    reply = await _file(d, title="Level one", secret="x")
+    assert store.get(reply["card_id"])["tool"] == "codex"
+    named = await _file(d, title="Level two", secret="x", tool="claude")
+    assert store.get(named["card_id"])["tool"] == "claude"
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_card_naming_no_assistant_stays_unnamed(board_daemon):
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal", "tool": "claude",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    reply = await _file(d, title="A note")  # no channel secret: not the pilot
+    assert store.get(reply["card_id"])["tool"] == ""
+
+
+@pytest.mark.asyncio
 async def test_a_request_without_the_channel_secret_carries_no_goal(
         board_daemon):
     # A forged hook message that names the pilot's port files an ordinary
