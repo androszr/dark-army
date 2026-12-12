@@ -41,6 +41,7 @@ struct DashboardView: View {
     /// "show all" pressed on Decide now / the live fleet.
     @State private var inboxExpanded = false
     @State private var fleetExpanded = false
+    @State private var resourcesExpanded = false
     /// The pipeline and the session → card map, worked out once per change
     /// of the cards and the scope rather than on every body evaluation.
     @State private var cardCache = DashboardCardCache()
@@ -95,6 +96,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 14) {
                 headline(f)
                 machine(f)
+                resources(f)
                 tiles(f)
                 // What needs a person and what is running share the left
                 // column; Mission Control and the limits sit on the right.
@@ -199,6 +201,108 @@ struct DashboardView: View {
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
             }
         }
+    }
+
+    // MARK: - resources: who is using the machine
+
+    /// Each session's share of the processor and its memory, heaviest
+    /// first, named by its agent and card (`vitals.top`,
+    /// `fleet_load.owner_rows`). A row's process tree is everything the
+    /// assistant ran — a build or a test run counts against its session.
+    @ViewBuilder
+    private func resources(_ f: Figures) -> some View {
+        let owners = f.snapshot.vitals.top
+        if f.snapshot.vitals.available, !owners.isEmpty {
+            let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 6))
+            let peak = max(1.0, owners.compactMap(\.cpuPct).max() ?? 1.0)
+            let cpu = owners.compactMap(\.cpuPct).reduce(0, +)
+            let ram = owners.map(\.ramMb).reduce(0, +)
+            DashPanel(title: "resources · now", symbol: "cpu", ink: Theme.phosphor,
+                      tag: "agents use \(VitalsOwner.cpuText(owners.allSatisfy { $0.cpuPct == nil } ? nil : cpu)) cpu · \(VitalsOwner.ramText(ram))"
+                        + (f.narrowed ? " · all projects" : ""),
+                      trailing: nil, onTrailing: nil) {
+                VStack(spacing: 0) {
+                    ForEach(shown) { owner in
+                        resourceRow(owner, peak: peak)
+                    }
+                    showAll(total: owners.count,
+                            more: resourcesExpanded ? 0 : max(0, owners.count - 6),
+                            expanded: $resourcesExpanded, canFold: owners.count > 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    /// The live row a resources line opens, from the fleet or Mission
+    /// Control's own sessions.
+    private func liveRow(_ session: String) -> SectionRow? {
+        live.first { $0.agent.sessionId == session }
+            ?? missions.first { $0.agent.sessionId == session }
+    }
+
+    private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
+        let agent = owner.isDarkArmy ? nil
+            : client.snapshot.agents.row(session: owner.sessionId)?.0
+        let row = owner.isDarkArmy ? nil : liveRow(owner.sessionId)
+        let isMission = row.map { r in missions.contains { $0.id == r.id } } ?? false
+        let who = owner.isDarkArmy ? "Dark Army"
+            : agent.map(name) ?? String(owner.sessionId.prefix(6))
+        let project = owner.isDarkArmy ? "itself" : agent?.project ?? ""
+        let card = owner.isDarkArmy ? nil
+            : cardCache.card(forSession: owner.sessionId, board: client.snapshot.board)
+        let what = owner.isDarkArmy ? "daemon, menu bar and panel"
+            : isMission ? "Mission Control"
+            : card?.title ?? agent.map(doing) ?? "session ended"
+        let heavy = (owner.cpuPct ?? 0) >= 25
+        return Button {
+            guard let row else { return }
+            if isMission { onMission() } else { onOpenAgent(row) }
+        } label: {
+            HStack(spacing: 8) {
+                Text(who)
+                    .font(Theme.mono(11, weight: .bold))
+                    .foregroundStyle(Theme.phosphorBright)
+                    .frame(width: 90, alignment: .leading)
+                    .lineLimit(1)
+                Text(project)
+                    .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                    .frame(width: 90, alignment: .leading)
+                    .lineLimit(1)
+                Text(what)
+                    .font(Theme.mono(10)).foregroundStyle(Theme.phosphorBright)
+                    .lineLimit(1)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // The bar is the share against the heaviest row, so the
+                // biggest user always reads as the full bar.
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.rule)
+                        Capsule().fill(heavy ? Theme.amber : Theme.phosphor)
+                            .frame(width: geo.size.width
+                                   * CGFloat(min(1, (owner.cpuPct ?? 0) / peak)))
+                    }
+                }
+                .frame(width: 110, height: 5)
+                Text(VitalsOwner.cpuText(owner.cpuPct))
+                    .font(Theme.mono(10).monospacedDigit())
+                    .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
+                    .frame(width: 48, alignment: .trailing)
+                Text(VitalsOwner.ramText(owner.ramMb))
+                    .font(Theme.mono(10).monospacedDigit())
+                    .foregroundStyle(Theme.dim)
+                    .frame(width: 64, alignment: .trailing)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .disabled(row == nil)
+        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.cpuPct)) of the processor, "
+                            + "\(VitalsOwner.ramText(owner.ramMb)) of memory, "
+                            + "\(owner.processes) process\(owner.processes == 1 ? "" : "es")")
     }
 
     private func pulseWords(_ f: Figures) -> String {

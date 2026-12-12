@@ -36,9 +36,12 @@ struct VitalsSection: Decodable, Equatable {
     var ramPct: Int? = nil
     var pingMs: Int? = nil
     var online = false
+    /// Who is using it (`fleet_load.owner_rows`): each session's process
+    /// tree and Dark Army's own, heaviest first. Empty from an older daemon.
+    var top: [VitalsOwner] = []
 
     enum CodingKeys: String, CodingKey {
-        case available, online
+        case available, online, top
         case cpuPct = "cpu_pct"
         case ramPct = "ram_pct"
         case pingMs = "ping_ms"
@@ -61,6 +64,59 @@ struct VitalsSection: Decodable, Equatable {
         ramPct = c.maybe(.ramPct)
         pingMs = c.maybe(.pingMs)
         online = c.value(.online, false)
+        top = c.value(.top, [VitalsOwner.Lossy]()).compactMap(\.value)
+    }
+}
+
+/// One row of `vitals.top`: a session's process tree (the assistant and
+/// everything it ran — builds, tests, `node`) or, with `sessionId` empty,
+/// Dark Army's own. `cpuPct` is the share of the whole machine, one
+/// decimal, nil before a second reading; `ramMb` the resident size.
+struct VitalsOwner: Decodable, Equatable, Identifiable {
+    var sessionId = ""
+    var cpuPct: Double? = nil
+    var ramMb = 0
+    var processes = 0
+    var id: String { sessionId }
+    var isDarkArmy: Bool { sessionId.isEmpty }
+
+    enum CodingKeys: String, CodingKey {
+        case processes
+        case sessionId = "session_id"
+        case cpuPct = "cpu_pct"
+        case ramMb = "ram_mb"
+    }
+
+    init(sessionId: String, cpuPct: Double?, ramMb: Int, processes: Int = 1) {
+        self.sessionId = sessionId
+        self.cpuPct = cpuPct
+        self.ramMb = ramMb
+        self.processes = processes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionId = c.value(.sessionId, "")
+        cpuPct = c.maybe(.cpuPct)
+        ramMb = c.value(.ramMb, 0)
+        processes = c.value(.processes, 0)
+    }
+
+    /// One ragged row decodes to nil and is dropped, never the section.
+    struct Lossy: Decodable {
+        let value: VitalsOwner?
+        init(from decoder: Decoder) throws { value = try? VitalsOwner(from: decoder) }
+    }
+
+    /// "12.5%" / "0.3%" / "—": the CPU share as the box prints it.
+    static func cpuText(_ pct: Double?) -> String {
+        guard let pct else { return "—" }
+        return pct >= 10 ? "\(Int(pct.rounded()))%" : String(format: "%.1f%%", pct)
+    }
+
+    /// "840 MB" / "2.4 GB": resident memory as the box prints it.
+    static func ramText(_ mb: Int) -> String {
+        mb >= 1000 ? String(format: "%.1f GB", Double(mb) / 1024) : "\(mb) MB"
     }
 }
 
