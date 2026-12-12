@@ -11760,6 +11760,7 @@ class BoardVerbsMixin:
             list(getattr(self, "_goal_candidates", []) or []), [])
         wakes, self._goal_wakes = (
             list(getattr(self, "_goal_wakes", []) or []), [])
+        held: list = []
         for session_id, line in wakes:
             try:
                 delivered = await self.push_channel_event(session_id, line,
@@ -11767,8 +11768,17 @@ class BoardVerbsMixin:
                 if delivered is False:
                     logger.info("autopilot: a goal's pilot could not be "
                                 "woken (session %s)", session_id[:8])
+                    # A started card has no channel (`dispatch.py`), so a
+                    # pilot is never reachable by one: swap it for a fresh
+                    # pilot, which reads progress.md and the board itself.
+                    if await self._swap_unreachable_pilot(session_id) == "busy":
+                        held.append((session_id, line))
             except Exception:
                 logger.info("could not wake a goal's pilot", exc_info=True)
+        if held:
+            # A pilot mid-turn is never closed; its wake waits for the next
+            # pass, when it may have stopped.
+            self._goal_wakes = list(getattr(self, "_goal_wakes", []) or []) + held
         relaunches, self._goal_pilot_relaunches = (
             list(getattr(self, "_goal_pilot_relaunches", []) or []), [])
         if relaunches:
@@ -11834,6 +11844,44 @@ class BoardVerbsMixin:
             except Exception:
                 logger.warning("autopilot start failed for card %s",
                                card_id[:8], exc_info=True)
+
+    async def _swap_unreachable_pilot(self, session_id: str) -> str:
+        """A wake could not reach this pilot. When it is the pilot of a goal
+        card standing In progress and it has stopped (`waiting` / `sleeping`,
+        no permission prompt open), close its tab, unlink it in place and
+        open a fresh pilot (`_relaunch_goal_pilots`): `"swapped"`. A pilot
+        mid-turn is left alone: `"busy"`, and the caller holds the wake.
+        Anything else: `""`. Never raises."""
+        try:
+            cards = await self._board_call("by_session", session_id) or []
+            goal = next((c for c in cards
+                         if str(c.get("kind") or "") == goals.KIND_GOAL
+                         and goals.goal_running(c)), None)
+            if goal is None:
+                return ""
+            if (self._reconciled_categories().get(session_id)
+                    not in ("waiting", "sleeping")
+                    or session_id in self._prompts_by_session()):
+                return "busy"
+            gid = str(goal["id"])
+            ok, detail = await self.close_session_terminal(
+                session_id, check_stopped=True)
+            if not ok:
+                logger.info("autopilot: idle pilot %s of goal %s not closed "
+                            "(%s)", session_id[:8], gid[:8], detail)
+                return ""
+            moved, _detail = await self.reset_card(gid)
+            await self._settle_closed_session(session_id)
+            if moved is None:
+                return ""
+            logger.info("autopilot: swapping the unreachable pilot %s of goal "
+                        "%s for a fresh one", session_id[:8], gid[:8])
+            await self._relaunch_goal_pilots([gid])
+            return "swapped"
+        except Exception:
+            logger.warning("autopilot could not swap the pilot %s",
+                           session_id[:8], exc_info=True)
+            return ""
 
     async def _relaunch_goal_pilots(self, goal_ids: list) -> None:
         """Open a fresh pilot on each running goal `_goal_decision` found

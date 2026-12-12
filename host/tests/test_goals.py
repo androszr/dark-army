@@ -1004,3 +1004,80 @@ async def test_the_flush_reopens_an_ended_pilot_through_dispatch_card(
     assert resets == [("g1", None)], "unlinked in place, column untouched"
     assert pressed == ["g1"]
     assert daemon._goal_pilot_relaunches == []
+
+
+# ── an unreachable pilot is swapped, never typed at ───────────────────────
+
+
+def _swap_rig(daemon, monkeypatch, tmp_path, category):
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    calls = []
+
+    async def call(verb, *args, **kw):
+        if verb == "by_session":
+            return [goal] if args[0] == "pilot" else []
+        if verb == "get":
+            return goal if args[0] == "g1" else None
+        if verb == "cards":
+            return [goal]
+        return None
+
+    async def push(sid, text, meta=None):
+        return False
+
+    async def close(sid, **kw):
+        calls.append(("close", sid, kw))
+        return True, ""
+
+    async def reset_card(card_id, fields=None):
+        calls.append(("reset", card_id, fields))
+        goal.update({"session_id": "", "link_state": ""})
+        return goal, ""
+
+    async def settle(sid):
+        calls.append(("settle", sid))
+
+    async def relaunch(ids):
+        calls.append(("relaunch", list(ids)))
+
+    monkeypatch.setattr(daemon, "_board_call", call)
+    monkeypatch.setattr(daemon, "push_channel_event", push)
+    monkeypatch.setattr(daemon, "close_session_terminal", close)
+    monkeypatch.setattr(daemon, "reset_card", reset_card)
+    monkeypatch.setattr(daemon, "_settle_closed_session", settle)
+    monkeypatch.setattr(daemon, "_relaunch_goal_pilots", relaunch)
+    monkeypatch.setattr(daemon, "_reconciled_categories",
+                        lambda: {"pilot": category})
+    monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {})
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_an_idle_unreachable_pilot_is_swapped_for_a_fresh_one(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == [("close", "pilot", {"check_stopped": True}),
+                     ("reset", "g1", None), ("settle", "pilot"),
+                     ("relaunch", ["g1"])]
+    assert daemon._goal_wakes == []
+
+
+@pytest.mark.asyncio
+async def test_a_working_pilot_is_never_closed_and_its_wake_is_held(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "running")
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_session_that_pilots_no_goal_is_left_alone(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_wakes = [("someone-else", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == [] and daemon._goal_wakes == []

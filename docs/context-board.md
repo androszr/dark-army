@@ -132,7 +132,14 @@ pilot (`_goal_pilot_absent`: unlinked or ended), nothing in flight and no
 planned card left to start, `_goal_decision` names it and
 `_relaunch_goal_pilots` opens a fresh one through `dispatch_card`, every gate
 and the goal's bounds re-checked, `GOAL_RETRY_SECONDS` apart — the goal's
-START is the standing gesture for its pilot as for its cards. **Autopilot merges its
+START is the standing gesture for its pilot as for its cards. **A pilot has
+no channel** (a started card is an ordinary session, `dispatch.py`), so a
+wake `push_channel_event` cannot deliver swaps it instead
+(`_swap_unreachable_pilot`): a stopped pilot (`waiting` / `sleeping`, no
+permission prompt) has its tab closed, is unlinked in place and a fresh
+pilot opens through `_relaunch_goal_pilots`, reading progress.md and the
+board; a pilot mid-turn is never closed and its wake is held for the next
+pass. Nothing is typed into a pilot. **Autopilot merges its
 own cards through Review & merge** (12 Dec 2026, at the person's word): each
 card waits for its merge before the next starts, since the next would
 otherwise start from a main without it. `_goal_merge_picks` names a running
