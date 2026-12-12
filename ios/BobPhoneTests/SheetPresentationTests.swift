@@ -12,6 +12,49 @@ final class SheetPresentationTests: XCTestCase {
         PendingReceipt(receiptId: "receipt", sequence: sequence, generation: "pairing")
     }
 
+    // --- a fresh agent rung opens from the agent's remembered page --------------
+
+    private func agentSheet(_ id: String) -> PhoneSheet {
+        var agent = Agent(); agent.sessionId = id
+        return .agent(agent, .waiting)
+    }
+
+    func testAFreshAgentRungOpensFromMemory() {
+        let router = PhoneSheetRouter()
+        router.show(agentSheet("s1"))
+        XCTAssertEqual(router.topState?.opensFromMemory, true)
+        _ = PhonePlaceStore.shared.takeOrphanDraft(for: "agent/s1")
+    }
+
+    func testACardRungDoesNot() {
+        let router = PhoneSheetRouter()
+        router.show(card("one"))
+        XCTAssertEqual(router.topState?.opensFromMemory, false)
+    }
+
+    func testARestoredRungDoesNot() {
+        let router = PhoneSheetRouter()
+        router.restore([(agentSheet("s1"), PhonePlace.Entry(
+            kind: "agent", key: "s1", agentScreen: "Details"))])
+        XCTAssertEqual(router.topState?.opensFromMemory, false)
+        XCTAssertEqual(router.topState?.agentScreen, .details)
+    }
+
+    func testARoutedNotificationDoesNot() {
+        let router = PhoneSheetRouter()
+        router.route(receipt())
+        XCTAssertEqual(router.topState?.opensFromMemory, false)
+    }
+
+    func testASwipeToAnotherAgentOpensFromMemory() {
+        let router = PhoneSheetRouter()
+        router.show(agentSheet("s1"))
+        router.topState?.opensFromMemory = false
+        router.replaceTop(agentSheet("s2"))
+        XCTAssertEqual(router.topState?.opensFromMemory, true)
+        for id in ["agent/s1", "agent/s2"] { _ = PhonePlaceStore.shared.takeOrphanDraft(for: id) }
+    }
+
     func testTerminalPresentedDoesNotPublish() {
         let router = PhoneSheetRouter()
         var fired = 0
