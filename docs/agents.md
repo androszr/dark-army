@@ -42,6 +42,12 @@ person in five parts — requirement, expansion, smallest compliant alternative,
 consequences, recommendation — with three choices: fix it here, file it, or
 stop. Those three mark; the implementer never answers its own finding.
 
+A defect the app already had, which a run noticed outside its own plan, is
+not a follow-up: the agent reports it with `dark_army_report_issue`, which
+files one "Bug:" card in a fixed format and, on the person's press (or the
+project's switch, for a private repository), opens it as a GitHub issue
+(`docs/agent-issues.md`).
+
 ## The improvement loop
 
 Three paths close what a run used to forget, all in Dark Army's own checkout

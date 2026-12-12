@@ -181,6 +181,11 @@ REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
 # ensure_state_dir() and **not** in _PRIVATE_FILES (that tuple chmods to 0600,
 # which would make a directory unusable); every file inside is written 0600.
 BACKUPS_DIR = STATE_DIR / "backups"
+# The GitHub issue body `daemon_issues` hands `gh issue create --body-file`
+# (`docs/agent-issues.md`): one 0600 file per press, deleted in a `finally`.
+# A directory, narrowed to 0700 in ensure_state_dir() and **not** in
+# _PRIVATE_FILES (that tuple chmods to 0600).
+ISSUE_DRAFTS_DIR = STATE_DIR / "issue-drafts"
 # The statusLine command we displaced, if the user already had one. Our script
 # shells out to it and prints its output verbatim, so installing Dark Army never costs
 # someone the status line they built.
@@ -478,4 +483,6 @@ def ensure_state_dir() -> Path:
             _restrict(REVIEW_RUNS_DIR, 0o700)
         if BACKUPS_DIR.exists():
             _restrict(BACKUPS_DIR, 0o700)
+        if ISSUE_DRAFTS_DIR.exists():
+            _restrict(ISSUE_DRAFTS_DIR, 0o700)
     return STATE_DIR

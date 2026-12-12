@@ -1,0 +1,128 @@
+# Agent bug reports and GitHub issues
+
+When an agent run building or testing something else notices that the working
+app is broken somewhere its own plan does not cover, it reports it with
+`dark_army_report_issue`. Dark Army files **one "Bug:" card in Prep** in a
+fixed format, and from that card one press of the person's opens it as an
+issue on the project's GitHub repository. Plan:
+`plans/2026-12-06-agent-github-issues.md`. This is the contract; the module
+docstrings (`issue_report.py`, `board_issue_store.py`, `daemon_issues.py`)
+carry the detail.
+
+## The trigger
+
+A **defect the app already had** and that this run does not fix: a
+`PRE-EXISTING` red that is a real bug, an auditor `BASELINE:` line, broken
+behaviour any role saw outside the plan. Never work to do (that is
+`dark_army_add_card`, a follow-up) and never friction in the workflow itself
+(the friction card, `docs/agents.md`). Subagents lack the `dark_army_*` tools,
+so the `/buildidea` coordinator calls the tool for its roles' findings
+(`references/implement.md`, Phase 6.7; the pack's generic copy says the same).
+The tool is on both hosts (Claude and Codex): it writes one board row and
+types nothing.
+
+## The template
+
+`issue_report.compose_body` is the template, once, in code, so it reaches every
+enrolled project through the machine-wide tool. Six headings in this order:
+`## What happened`, `## What you wanted`, `## How to reproduce`,
+`## Evidence` (fenced; at most 40 lines), `## Cost`, `## Found by`, then one
+footer line, `Filed by Dark Army from an agent run; N things were removed
+before filing.` At most 7,000 characters. "Found by" (the project, the card,
+the short commit, the role) and "Cost" (the card's own figures through
+`run_figures.compose`, then the agent's words) are **composed by the daemon**;
+the agent supplies neither. The schema names no project, card, label, URL or
+repository.
+
+## Redaction
+
+Defence in depth, never a guarantee: `issue_report.redact`, seven rungs in
+order — known secrets (the desk and session tokens and every channel's
+`secret`), PEM private keys, token shapes (GitHub, Anthropic, OpenAI-style,
+Slack, AWS, Google, JWT, `Bearer`), a whole environment-assignment line
+(before the keyword rung, so one line is one replacement), a keyword followed
+by `:` or `=` and a value, the credentials in a URL, and finally paths. The
+keyword rung takes `password`, `passwd`, `secret`, `token`, `api_key` and the
+compound `private|secret|access|auth|signing|encryption` `_key` (never a bare
+`key`), with a plural or a `_suffix` (`secret_key`, `AWS_SECRET_ACCESS_KEY`,
+`tokens`), a quoted key, and a value that is quoted, unclosed or bare; only an
+exact `[secret removed]` or `<…>` placeholder is left. The path rung turns the
+project root into `<project>`, then every other absolute path under the home
+folder, `/Users/`, `/private/`, `/var/folders/`, `/Volumes/`, `/opt/`,
+`/home/`, `/tmp/` (also as a `file://` address) or `~/` into
+`<path outside the project>`; a relative path is untouched. A secret in a
+shape none of these knows passes. **The real guard is that a public repository
+always waits for a person**, and the card shows the exact body before the
+press. The body is redacted again at the press, because the person may have
+edited the card since.
+
+## The cap and the dedupe
+
+`MAX_ISSUES_PER_RUN = 2`. A run is the calling session's bound card and that
+card's `dispatched_at` (a new dispatch is a new run), or the session id when it
+has no card. The third report is refused in words telling the agent to list it
+under `Follow-ups not filed`. A report whose title is `similar` (the friction
+loop's rule: `loop.py dedup`, pinned by a parity test) to a `Bug:` card in the
+same project adds a "Seen again" note to that card, files nothing and spends
+none of the run's two.
+
+## The gate (what may reach GitHub)
+
+The card is always the first step. GitHub is a second:
+
+* **The person's press** (`board_open_issue`, **loopback only**: on neither
+  `LAN_ACTIONS` nor `REMOTE_ACTIONS`; the phone draws the link and has no
+  press). Armed, then confirmed on the card. It works on any repository whose
+  issues are on.
+* **The agent route**: the project's switch `agent_issues_by_root` ("Agents may
+  open GitHub issues", Settings, Projects; off by default) **and** the request
+  carried the channel's own inbound `secret` **and** the repository's
+  visibility is `PRIVATE` or `INTERNAL`, all re-checked when it fires. Any
+  other case records `held` ("public repository — waiting for you to open
+  it") and sends nothing.
+
+`gh` is run only through `daemon_issues._run_gh`, one issue task at a time
+machine-wide, with `cwd` the card's enrolled root, no `--repo`, `--hostname` or
+token, and the body in a 0600 file under `~/.dark-army/issue-drafts/` (0700)
+deleted in a `finally`. Only fixed words, labels from the table, a title
+starting `Bug: `, `[a-z0-9 ]` search words and a drafts-folder path reach its
+argv (`issue_report`'s builders raise `ValueError` for anything else).
+
+Steps of a press: `auth status`; `repo view` (no repository or issues off is
+`failed`); the agent's visibility rule; a search of open issues with a
+`similar` title (a hit records `duplicate` with its link); `label list` and
+`label create` for missing labels (never `--force`); `issue create`
+`--body-file`; the URL must be `https://<the repository's host>/…/issues/N`.
+
+## Labels
+
+Fixed: `P1: next`, `P2: soon`, `P3: later`, `agent-found`, `agent-ready`
+(added when `reproducible`). A missing label is created on first use with a
+fixed colour and description; an existing one is never edited.
+
+## States
+
+`card_issues` (schema 40; `card_runs`' shape: no `cards` column, not in
+`_WRITABLE` or `ApiServer._BOARD_FIELDS`, dropped with the card, swept for
+orphans) holds `held`, `opening`, `opened`, `duplicate` or `failed`.
+`claim_issue` is `held`/`failed` to `opening`; `record_issue` writes only while
+`opening`; a restart turns `opening` into `failed` ("check GitHub before
+pressing again", and a second press finds the issue through the search). The
+snapshot's `issue` object (`state`, `url`, `number`, `labels`, `line`,
+`from_card`) is **absent where the card has no row**; the Mac and the phone
+draw `line` verbatim and a `Link` only for `https://` on `opened` or
+`duplicate`. The run record (`ship-runs.jsonl`) lists the run's reports under
+`issues`.
+
+## What a forged call gains
+
+Without the channel's `secret`: one Prep card, as with `dark_army_add_card`.
+With it (a forger already holding a session's channel process): a publication
+to that project's **private** repository where the person switched it on. That
+is the accepted cost of the switch.
+
+## Out of scope
+
+Following an issue after it opens (closed by a pull request, comments), a
+phone press, a `.github/ISSUE_TEMPLATE/` form, counting reports in the weekly
+retrospective, hosts other than the one `gh repo view` reports.

@@ -480,6 +480,14 @@ extension DaemonClient {
         await post(["action": "board_promote", "card_id": cardId])
     }
 
+    /// Open an agent-filed bug report as a GitHub issue
+    /// (`docs/agent-issues.md`). A person's verb on the desk token, loopback
+    /// only: the daemon re-checks the report for secrets, looks for an
+    /// existing issue and answers at once; the result lands on the card.
+    func openIssue(cardId: String) async -> ActionResult {
+        await post(["action": "board_open_issue", "card_id": cardId])
+    }
+
     /// Land a Done card's branch on the local main line
     /// (`docs/card-worktrees.md`, *Review and merge*). The daemon answers at
     /// once and merges in the background; every refusal comes back in

@@ -146,6 +146,11 @@ struct BoardCardSheet: View {
     /// number and nothing else; cleared by a successful save or by Leave it.
     @State private var cardChangedAt: Int?
     @State private var deleteArmed = false
+    /// The bug report's Open as GitHub issue, armed and not yet confirmed
+    /// (`docs/agent-issues.md`). Belongs to the card it was armed on.
+    @State private var issueArmed = false
+    /// What the daemon said to the last Open as GitHub issue press, in words.
+    @State private var issueNote = ""
     /// The window's width, read off the layout, for the properties sidebar.
     @State private var windowWidth: CGFloat = 0
     @State private var preparing = false
@@ -284,6 +289,8 @@ struct BoardCardSheet: View {
             // An armed Delete belongs to the card it was armed on; left up,
             // its bar (which names no card) would delete the next one.
             deleteArmed = false
+            issueArmed = false
+            issueNote = ""
         }
         // A card that moves to another column while its window is up starts
         // back at the rule for where it is now.
@@ -727,11 +734,74 @@ struct BoardCardSheet: View {
                     section(s)
                 }
             }
+            if let live, let issue = live.issue {
+                issueBlock(live, issue)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.hair, lineWidth: 1))
+    }
+
+    /// Where an agent-filed bug report stands on GitHub: the daemon's own
+    /// sentence verbatim, a link once it is open, and **Open as GitHub issue**
+    /// (armed, then confirmed) while it still waits or failed. Absent for a
+    /// card with no report; nothing here is derived from the card's state.
+    @ViewBuilder
+    private func issueBlock(_ live: BoardCard, _ issue: CardIssue) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !issue.line.isEmpty {
+                Text(issue.line)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let url = issue.link {
+                Link(issue.number > 0 ? "GitHub issue #\(issue.number)" : "GitHub issue",
+                     destination: url)
+                    .font(Theme.mono(11))
+                    .clickable()
+            }
+            if issue.canOpen {
+                if issueArmed {
+                    Text("Publish this report on GitHub?")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.attention)
+                    HStack(spacing: 10) {
+                        Button("Publish") {
+                            issueArmed = false
+                            Task { @MainActor in
+                                let result = await client.openIssue(cardId: live.id)
+                                issueNote = result.ok ? "" : result.detail
+                                await client.refresh()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.attention)
+                        .clickable()
+                        Button("Cancel") { issueArmed = false }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Theme.faint)
+                            .clickable()
+                    }
+                    .font(Theme.mono(11))
+                } else {
+                    Button("Open as GitHub issue") { issueArmed = true }
+                        .buttonStyle(.plain)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.phosphor)
+                        .clickable()
+                }
+            }
+            if !issueNote.isEmpty {
+                Text(issueNote)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The tab bar, fixed over the scroll under the header.

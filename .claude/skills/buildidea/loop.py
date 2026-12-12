@@ -287,6 +287,29 @@ def replace_row(path, at, card, plan, row):
     return hit
 
 
+def run_issues(card, root, state_file, env):
+    """`[{"title", "state"}]` for the bug-report cards this run filed: the
+    cards whose `issue.from_card` is the run's card (named by id, or by the
+    title `--card` carries). `[]` when the state cannot be read or none match."""
+    state, _reason = read_state(state_file, env)
+    board = state.get("board") if isinstance(state, dict) else None
+    cards = board.get("cards") if isinstance(board, dict) else None
+    if not isinstance(cards, list):
+        return []
+    ids = {card} if card else set()
+    for row in cards:
+        if isinstance(row, dict) and card and str(row.get("title") or "") == card:
+            ids.add(str(row.get("id") or ""))
+    ids.discard("")
+    out = []
+    for row in cards:
+        issue = row.get("issue") if isinstance(row, dict) else None
+        if isinstance(issue, dict) and str(issue.get("from_card") or "") in ids:
+            out.append({"title": str(row.get("title") or ""),
+                        "state": str(issue.get("state") or "")})
+    return out
+
+
 def clamp_title(title):
     title = (title or "").strip()
     if not title.lower().startswith(PREFIX.lower()):
@@ -373,6 +396,7 @@ def close(args, env, out):
         "check_file": check.lower() not in ("", "none"),
         "friction": friction,
         "rules": rules,
+        "issues": run_issues(args.card, args.root, args.state_file, env),
     }
     path = ship_runs_path(env)
     try:

@@ -807,6 +807,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 dict(prefs.get("alerts_quiet_by_root") or {})
                 if isinstance(prefs.get("alerts_quiet_by_root"), dict)
                 else {}),
+            # And the projects whose agents may open GitHub issues
+            # (`docs/agent-issues.md`). Held raw; only `True` counts.
+            "agent_issues_by_root": (
+                dict(prefs.get("agent_issues_by_root") or {})
+                if isinstance(prefs.get("agent_issues_by_root"), dict)
+                else {}),
             # And where each project deploys to (`docs/deploy.md`). Held
             # raw; the daemon's setter cleans every entry.
             "deploy_remote_by_root": (
@@ -1023,6 +1029,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # And the quiet projects, so a quiet switch survives a restart.
         self._daemon.set_alerts_quiet_roots(
             self._settings.get("alerts_quiet_by_root", {}))
+        self._daemon.set_agent_issue_roots(
+            self._settings.get("agent_issues_by_root", {}))
         # And where each project deploys to, through the daemon's cleaning
         # setter so a hand-edited remote that could reach git as an option
         # is dropped here.
@@ -2584,6 +2592,36 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._daemon:
             self._daemon.set_alerts_quiet_root(root, quiet)
 
+    def _set_agent_issues_root(self, value) -> None:
+        """One project's "agents may open GitHub issues" switch, set from
+        Settings ▸ Projects: `{root, on}`. `_set_alerts_quiet_root`'s shape;
+        only `True` is stored. The board is republished because a card's
+        issue line can change with it. Touches no AppKit
+        (`docs/agent-issues.md`)."""
+        if not isinstance(value, dict):
+            logger.info("ignoring an issue switch that is not a root/on pair")
+            return
+        root = str(value.get("root") or "").strip()
+        if not root:
+            logger.info("ignoring an issue switch with no project")
+            return
+        flag = value.get("on")
+        if isinstance(flag, str):
+            flag = flag.strip().lower() == "true"
+        on = flag is True
+        current = dict(self._settings.get("agent_issues_by_root") or {})
+        if on:
+            current[root] = True
+        else:
+            current.pop(root, None)
+        self._settings["agent_issues_by_root"] = current
+        save_preferences(updates={"agent_issues_by_root": current})
+        if self._daemon:
+            self._daemon.set_agent_issue_root(root, on)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
     def _set_board_isolation_root(self, value) -> None:
         """One project's card-isolation switch, set from the board's In
         progress heading: `{root, enabled}`.
@@ -3689,6 +3727,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
         "set_alerts_quiet_root":      lambda app, v: app._set_alerts_quiet_root(v),
+        "set_agent_issues_root":      lambda app, v: app._set_agent_issues_root(v),
         "set_deploy_remote_root":     lambda app, v: app._set_deploy_remote_root(v),
         "set_agent_model":            lambda app, v: app._set_agent_model(v),
         "set_agent_effort":           lambda app, v: app._set_agent_effort(v),

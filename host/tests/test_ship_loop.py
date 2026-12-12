@@ -153,6 +153,32 @@ def test_the_row_is_folded_from_the_scratch_ledger(tmp_path):
     assert row["rules"] == []
 
 
+def test_the_row_lists_the_bug_reports_the_run_filed(tmp_path):
+    """`docs/agent-issues.md`: cards whose `issue.from_card` is this run's card
+    (by id, or by the title `--card` carries); none gives `[]`."""
+    scratch = _scratch(tmp_path)
+    cards = [
+        {"id": "K1", "title": "A card", "root": ROOT},
+        {"id": "B1", "title": "Bug: one", "root": ROOT,
+         "issue": {"from_card": "K1", "state": "opened"}},
+        {"id": "B2", "title": "Bug: two", "root": ROOT,
+         "issue": {"from_card": "K1", "state": "held"}},
+        {"id": "B3", "title": "Bug: elsewhere", "root": ROOT,
+         "issue": {"from_card": "K9", "state": "held"}},
+        {"id": "B4", "title": "Bug: ragged", "root": ROOT, "issue": "junk"},
+    ]
+    _out, home = _close(tmp_path, scratch, state=_state(tmp_path, cards))
+    row = json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
+    assert row["issues"] == [{"title": "Bug: one", "state": "opened"},
+                             {"title": "Bug: two", "state": "held"}]
+    other = tmp_path / "again"
+    other.mkdir()
+    _out, home2 = _close(other, _scratch(other),
+                         state=_state(other, [{"id": "K1", "title": "A card"}]))
+    assert json.loads(
+        (home2 / ".dark-army" / "ship-runs.jsonl").read_text())["issues"] == []
+
+
 def test_file_and_folder_modes(tmp_path):
     _, home = _close(tmp_path, _scratch(tmp_path), "--friction", "none")
     folder, ledger = home / ".dark-army", home / ".dark-army" / "ship-runs.jsonl"

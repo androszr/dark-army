@@ -3774,6 +3774,11 @@ class ApiServer:
                      # card. Loopback-only in v1; chosen for the phone on
                      # 21 Sep 2026 — see `LAN_ACTIONS`.
                      "board_promote",
+                     # Opening an agent-filed bug report as a GitHub issue
+                     # (`docs/agent-issues.md`). **Loopback only**: on neither
+                     # LAN_ACTIONS, REMOTE_ACTIONS nor _LAN_BOARD, because it
+                     # publishes outside the Mac (a phone press is a follow-up).
+                     "board_open_issue",
                      # A person's Passed / Failed on a manual check file.
                      # Keyed on the file, never a card: handled before the
                      # card_id check. On both phone tuples — see
@@ -6564,6 +6569,10 @@ class ApiServer:
             return (200 if ok else 409), "application/json", body
         if not card_id:
             return 400, "application/json", b'{"error":"no card_id"}'
+        if action == "board_open_issue":
+            ok, detail = await self._daemon.open_issue(card_id, by="person")
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
         if action == "board_promote":
             card, detail = await self._daemon.promote_card(card_id)
             body = json.dumps({

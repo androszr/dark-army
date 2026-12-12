@@ -197,6 +197,48 @@ struct WorkRecordHead: Decodable, Equatable {
     }
 }
 
+/// Where an agent-filed bug report stands on GitHub (`docs/agent-issues.md`),
+/// the daemon's `card_issues` ledger. **nil on the card is no row**, decoded
+/// with `maybe`; every inner key goes through the tolerant helpers, so a
+/// partial `issue` still decodes and one absent key never drops the card.
+/// `line` is the daemon's one sentence, drawn verbatim; nothing is derived.
+struct CardIssue: Decodable, Equatable {
+    var state = ""
+    var url = ""
+    var number = 0
+    var line = ""
+    var labels: [String] = []
+    var fromCard = ""
+
+    enum CodingKeys: String, CodingKey {
+        case state, url, number, line, labels
+        case fromCard = "from_card"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        url = c.value(.url, "")
+        number = c.value(.number, 0)
+        line = c.value(.line, "")
+        labels = c.value(.labels, [String]())
+        fromCard = c.value(.fromCard, "")
+    }
+
+    /// The press the card offers: the report is still the person's to open.
+    var canOpen: Bool { state == "held" || state == "failed" }
+
+    /// The link to draw, only for an `https://` address on a report that is
+    /// open on GitHub already.
+    var link: URL? {
+        guard state == "opened" || state == "duplicate",
+              url.hasPrefix("https://") else { return nil }
+        return URL(string: url)
+    }
+}
+
 /// One changed file. `added` / `removed` are **optionals**, not zeros: git
 /// says `-` for a binary file and a zero there would read as a file that
 /// changed by nothing.
@@ -850,6 +892,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// would make "nobody has run this" and "this run changed nothing" the
     /// same thing on screen.
     var workRecord: WorkRecordHead?
+    /// Where this card's bug report stands on GitHub (`CardIssue`); nil where
+    /// the card has no row.
+    var issue: CardIssue?
     /// The whole record, present only on the per-card fetch (`boardCard`).
     /// The closing words and the file list never ride an SSE frame.
     var workRecordFull: WorkRecord?
@@ -1154,6 +1199,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case threadCount = "thread_count"
         case messages
         case workRecord = "work_record"
+        case issue
         case workRecordFull = "work_record_full"
         case runFigures = "run_figures"
         case runEstimate = "run_estimate"
@@ -1310,6 +1356,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // both mean "there is no record", and a zero-filled value would draw
         // as a run that changed nothing.
         workRecord = c.maybe(.workRecord)
+        issue = c.maybe(.issue)
         workRecordFull = c.maybe(.workRecordFull)
         runFigures = c.maybe(.runFigures)
         runEstimate = c.maybe(.runEstimate)

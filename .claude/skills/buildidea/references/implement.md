@@ -219,12 +219,16 @@ scope` follow-up; a second copy sits in Prep until Refine finds the work
 planned or done. A finding or `FOLLOW-UPS` line the plan's `## Out of scope`
 already names is reported by title, not filed.
 
-**When `dark_army_add_card` is not among this session's callable tools** — Grok never
-has it, and a session keeps the tool list it was born with — the rows go under
-a heading **`Follow-ups not filed`** in the Phase 7 handoff, one line each in
-the same `Follow-up from:` form, and the same lines are appended to the plan
-under `## Iteration log` as a dated entry. A follow-up is **never dropped** and
-never becomes a fix round.
+**A defect the app already had** (a real `PRE-EXISTING` bug, an auditor
+`BASELINE:` line, anything a role saw break outside the plan) goes to
+`dark_army_report_issue`, never `dark_army_add_card`; a refusal goes under
+`Follow-ups not filed`.
+
+**When `dark_army_add_card` is not among this session's callable tools** (Grok
+never has it) the rows go under **`Follow-ups not filed`** in the Phase 7
+handoff, one line each in the same `Follow-up from:` form, and are appended to
+the plan under `## Iteration log` as a dated entry. A follow-up is **never
+dropped** and never becomes a fix round.
 
 **An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed
 outside the plan, or a `BLOCK` a Phase 6.8 / 6.9 reviewer marked `In scope:
@@ -236,12 +240,9 @@ options: **fix here** — one implementer dispatch with that finding as `gaps`,
 counted against Phase 6.5's six and recorded in the plan's `## Iteration log`,
 then rerun affected verification and the checker that raised it (delta mode),
 ledger `reason: audit`; **file it** — the Prep card above, and the run continues; **stop** — hand off
-with `STATUS: partial`, the card left open. A second `ESCALATE` on the same
-theme in a later round is a repeat and goes to **file it** by default, so the
-ceiling is not laundered. This is the second question of the run's own, beside
-the spent-budget question — Phase 6f's stop after two failed verify cycles is
-the third way a run ends on the person — and the same rule applies: never
-decide it yourself.
+with `STATUS: partial`, the card left open. A repeat `ESCALATE` on the same
+theme goes to **file it** by default. Like the spent-budget question and Phase 6f's stop after
+two failed verify cycles, it is the person's: never decide it yourself.
 
 Both conditional review stages below run independently, each reviewer reading
 its authoritative `.claude/agents/<role>.md` brief and remaining read-only.
