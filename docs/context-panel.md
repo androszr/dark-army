@@ -86,7 +86,7 @@ lands the reveal; opening the detail drops the board search field's caret
 shutdown is the panel's problem (`Lifecycle.swift`).
 
 **Inside the rail, projects are tabs and the fleet is an htop table.**
-`ProjectTabStrip` is the first grouping (`resolvedTab`, counts and a red dot
+`ProjectTabStrip` is the first grouping (`resolvedTab`, counts and the `!` state mark
 per tab from `tabFlags`, `Other` last); under it `ProcessTableHeader` + one
 `ProcessRow` per session. Columns: face / NAME / STATE / AGE / CMD / `⌗` `↗` /
 CTX. AGE is compact (`12s` / `5m` / `1h`) from `started_at`, never
@@ -193,11 +193,13 @@ row mid-line. Pinned by `ProcessBandHeightTests.swift`.
 fixed for the life of a row, so the table only reorders when a session starts
 or ends; an undated row sorts last, and the session id breaks ties.
 
+**One state mark** (`AgentStateMark`, `StateMarkView`, byte-equal with the phone, `test_agent_state_mark.py`): `docs/panel-window-contract.md`, *One state mark*.
+
 **"Needs you" is a property carried on the row, not a place above it.**
 `attentionRows` — the `waiting` bucket plus any row carrying a notification
 card or an open permission prompt — is ranked prompts → cards → plain waiting
-→ held-by-dwell, and drives the BrandBar count, the red tab dot, the widened
-red edge on `ProcessRow` (STATE keeps telling the truth — `run` stays `run`
+→ held-by-dwell, and drives the BrandBar count, the tab's `!` mark and, on a row that is not `waiting` but holds an open ask,
+the red edge on `ProcessRow` (STATE keeps telling the truth — `run` stays `run`
 on a prompt-blocked row), and `selectTopAttentionIfNeeded` on open. It does
 not *move* the row: a waiter is listed where it lives, once (`visibleRows`
 walks one id per row). `attentionHold` delays *leaving* by `attentionDwell`
