@@ -247,9 +247,11 @@ def test_no_manual_poll_button_appeared():
     # while the Mac has gone quiet, the picture is held or the link is
     # down — never while polls are landing — so it is the banner's way out
     # of a broken state, not a standing Sync button.
+    # Twenty-one since 12 Dec 2026: the dashboard pulls to refresh, like
+    # every other tab; still no button.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 20, f"refreshNow appears {count} times; the frozen count is 20"
+    assert count == 21, f"refreshNow appears {count} times; the frozen count is 21"
