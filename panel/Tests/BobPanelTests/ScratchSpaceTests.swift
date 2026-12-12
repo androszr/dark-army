@@ -6,11 +6,11 @@ import XCTest
 final class ScratchSpaceTests: XCTestCase {
     private func report(total: Int64 = 17_200_000_000, kept: Int64 = 2_100_000_000,
                         freeable: Int64 = 15_100_000_000,
-                        checked: Bool = true) -> ScratchSpaceReport {
+                        checked: Bool = true, complete: Bool = true) -> ScratchSpaceReport {
         let json = """
         {"available": true, "measured_at": 1780000000, "total_bytes": \(total),
          "kept_bytes": \(kept), "kept_count": 4, "freeable_bytes": \(freeable),
-         "freeable_count": 23, "processes_checked": \(checked), "complete": true}
+         "freeable_count": 23, "processes_checked": \(checked), "complete": \(complete)}
         """
         return try! JSONDecoder().decode(ScratchSpaceReport.self, from: Data(json.utf8))
     }
@@ -131,5 +131,21 @@ final class ScratchSpaceTests: XCTestCase {
         XCTAssertTrue(state.scratchFreeArmed)
         actions.handleCustom(.copyDeskToken)
         XCTAssertFalse(state.scratchFreeArmed)
+    }
+
+    func testAPartialMeasureSaysSo() {
+        let whole = rows(report()).first { $0.id == "info:scratch-measured" }!
+        XCTAssertFalse(whole.title.hasSuffix(ScratchSpaceRules.partialSuffix), whole.title)
+        let partial = rows(report(complete: false)).first { $0.id == "info:scratch-measured" }!
+        XCTAssertTrue(partial.title.hasPrefix("Measured at "), partial.title)
+        XCTAssertTrue(partial.title.hasSuffix(ScratchSpaceRules.partialSuffix), partial.title)
+    }
+
+    func testASuccessfulMeasureClearsAnEarlierFailureButNotAPressLine() {
+        let failed = ScratchSpaceRules.noteAfterMeasure("", succeeded: false)
+        XCTAssertEqual(failed, ScratchSpaceRules.couldNotMeasure)
+        XCTAssertEqual(ScratchSpaceRules.noteAfterMeasure(failed, succeeded: true), "")
+        let pressed = "Freed 14.9 GB from 22 folders at 14:07"
+        XCTAssertEqual(ScratchSpaceRules.noteAfterMeasure(pressed, succeeded: true), pressed)
     }
 }
