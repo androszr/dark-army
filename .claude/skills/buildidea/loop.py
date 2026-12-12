@@ -78,10 +78,11 @@ def ship_runs_path(env):
 
 def normalise(title):
     """Lower-cased tokens: words of three or more letters, and any token
-    holding a digit ("3" in "gate 3"), without a leading `friction:` or
-    `scout:`."""
+    holding a digit ("3" in "gate 3"), without a leading `bug:`,
+    `friction:` or `scout:` (`issue_report.normalise_title`, pinned by
+    `test_title_rule_matches_loop_dedup`)."""
     text = (title or "").strip().lower()
-    text = re.sub(r"^(friction|scout):\s*", "", text)
+    text = re.sub(r"^(bug|friction|scout):\s*", "", text)
     return [w for w in re.findall(r"[a-z0-9]+", text)
             if len(w) >= 3 or any(c.isdigit() for c in w)]
 
