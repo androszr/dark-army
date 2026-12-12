@@ -2790,6 +2790,42 @@ struct CardChangeDiff: Decodable, Equatable {
     }
 }
 
+/// The Mac's reading of a card's folder preparation — one of its steps
+/// running, or the step it stopped at (`worktree_prepare`,
+/// `docs/card-worktrees.md`). **`line` is drawn verbatim** and `retry` alone
+/// shows Retry: the phone derives no step, count or button of its own, so
+/// there is no shared rule to pin. No clock rides it. Tolerant: an absent key
+/// (an older Mac) or a damaged one is nil and draws nothing.
+struct WorktreePrepare: Decodable, Equatable {
+    var state = ""
+    var step = 0
+    var steps = 0
+    var label = ""
+    var line = ""
+    var retry = false
+    var ownTerminal = false
+
+    var failed: Bool { state == "failed" }
+
+    enum CodingKeys: String, CodingKey {
+        case state, step, steps, label, line, retry
+        case ownTerminal = "own_terminal"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        step = c.value(.step, 0)
+        steps = c.value(.steps, 0)
+        label = c.value(.label, "")
+        line = c.value(.line, "")
+        retry = c.value(.retry, false)
+        ownTerminal = c.value(.ownTerminal, false)
+    }
+
+    init() {}
+}
+
 struct BoardCard: Decodable, Identifiable, Equatable {
     var outcomeRevision = 0
     var outcomeStatus = "unaccepted"
@@ -2868,6 +2904,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// verdict and whether one is running. Absent keys — an older Mac —
     /// decode empty or false and draw nothing.
     var worktreeBranch = ""
+    /// Which preparation step the card is on, or where it stopped. nil is
+    /// nothing to draw (`WorktreePrepare`).
+    var worktreePrepare: WorktreePrepare?
     var mergeState = ""
     var mergeLine = ""
     var reviewVerdict = ""
@@ -3117,6 +3156,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
         case worktreeBranch = "worktree_branch"
+        case worktreePrepare = "worktree_prepare"
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
         case reviewVerdict = "review_verdict"
@@ -3188,6 +3228,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         queueReason = c.value(.queueReason, "")
         manualCheckDue = c.value(.manualCheckDue, false)
         worktreeBranch = c.value(.worktreeBranch, "")
+        worktreePrepare = c.maybe(.worktreePrepare)
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
         reviewVerdict = c.value(.reviewVerdict, "")
