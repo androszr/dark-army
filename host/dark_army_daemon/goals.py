@@ -368,5 +368,27 @@ def child_preamble(goal_title: str) -> str:
     return CHILD_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
 
 
+#: The lines a goal card's *planning* run carries, below the `/buildidea`
+#: line. `CHILD_PREAMBLE`'s sibling for Refine: without it a pilot-filed
+#: card's planning run interviewed nobody through AskUserQuestion and sat on
+#: Needs you, though the goal's START had already delegated the choice.
+PLAN_PREAMBLE = (
+    "AUTOPILOT — this card belongs to the goal \"{goal}\" and nobody is "
+    "watching its planning run. Ask no interview questions and never call "
+    "AskUserQuestion: settle each open question yourself with the option you "
+    "would recommend, record it as an assumption and list it in the plan "
+    "under a \"## Decisions made without you\" heading. Fix a preflight BLOCK "
+    "by iterating the plan; never stop to offer iterate or stop. A one-way "
+    "choice (expensive to undo: a stored data shape, a public contract, "
+    "deleting user data) that the card does not settle is never yours: call "
+    "dark_army_needs_decision with the question and the options, then stop. "
+    "Otherwise attach the plan and close out as plan mode always does."
+)
+
+
+def plan_preamble(goal_title: str) -> str:
+    return PLAN_PREAMBLE.format(goal=str(goal_title or "this goal").strip())
+
+
 def charter_problems_sentence(problems: list) -> str:
     return CHARTER_MALFORMED + "; ".join(problems)
