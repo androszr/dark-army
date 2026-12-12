@@ -113,6 +113,7 @@ from . import worktrees
 from .session_store import save_sessions, load_sessions, load_pending_questions
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
+from .daemon_issues import IssueVerbsMixin
 from .daemon_recovery import RecoveryMixin
 from .daemon_flags import FlagsMixin
 from .daemon_steering import SteeringMixin
@@ -1444,8 +1445,8 @@ CHILD_WORK_EVENTS = frozenset({
 # today takes the same tail an unrecognised event always took.
 CHANNEL_MESSAGE_TYPES = (
     "channel_attach", "channel_permission_request",
-    "board_card_request", "board_close_request", "board_attach_request",
-    "board_attach_report_request",
+    "board_card_request", "board_issue_request", "board_close_request",
+    "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     # The two knowledge verbs. Answered, like the board verbs and for the same
     # reason: they ride a `tools/call` and an unanswered id is a session
@@ -1806,7 +1807,7 @@ class _HookStep(NamedTuple):
     now_mono: float
 
 
-class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
+class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 RecoveryMixin,
                 SteeringMixin, FlagsMixin):
     def __init__(
@@ -2417,6 +2418,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # (`set_alerts_quiet_root`), read once per decision by the alert block
         # on the executor and the chime on the loop.
         self.alerts_quiet_roots: frozenset = frozenset()
+        # The projects whose agents may open a GitHub issue themselves
+        # (`docs/agent-issues.md`); replaced, never mutated.
+        self.agent_issue_roots: frozenset = frozenset()
         # Head card id → `{"project", "root", "since"}` while Dark Army is
         # preparing that card's worktree (the fetch, the add, the setup
         # script). Created and popped on the loop, **replaced, never
@@ -3304,7 +3308,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 if cwd and not enrollment.root_enrolled(cwd):
                     self._forget_session(sid, "unenrolled")
             kind = msg.get("type")
-            if kind in ("board_card_request", "board_close_request",
+            if kind in ("board_card_request", "board_issue_request",
+                        "board_close_request",
                         "board_attach_request", "board_attach_report_request",
                         "board_manual_request", "board_decision_request",
                         "board_answer_request",
@@ -3348,6 +3353,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # tests. Both board verbs sit here for that one reason.
         if msg.get("type") == "board_card_request":
             return await self._handle_board_card_request(msg)
+        if msg.get("type") == "board_issue_request":
+            return await self._handle_board_issue_request(msg)
         if msg.get("type") == "board_close_request":
             return await self._handle_board_close_request(msg)
         if msg.get("type") == "board_attach_request":
@@ -13900,6 +13907,32 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if built:
             logger.info("%d project(s) are quiet", len(built))
 
+    # --- Projects whose agents may open GitHub issues (docs/agent-issues.md) ---
+
+    def set_agent_issue_root(self, root: str, on) -> None:
+        """One project's switch, `set_alerts_quiet_root`'s shape: only `True`
+        adds the root; anything else removes it. A replaced `frozenset`."""
+        key = dispatch.normalise_root(str(root or ""))
+        if not key:
+            logger.info("ignoring an issue switch with no project")
+            return
+        current = set(getattr(self, "agent_issue_roots", None) or ())
+        if on is True:
+            current.add(key)
+        else:
+            current.discard(key)
+        self.agent_issue_roots = frozenset(current)
+
+    def set_agent_issue_roots(self, mapping) -> None:
+        """The whole stored map at once, the startup feed. One assignment."""
+        built = set()
+        if isinstance(mapping, dict):
+            for root, value in mapping.items():
+                key = dispatch.normalise_root(str(root or ""))
+                if key and value is True:
+                    built.add(key)
+        self.agent_issue_roots = frozenset(built)
+
     def _quiet_session_ids(self, sessions) -> set:
         """The sessions, of those given, working in a quiet project.
 
@@ -15074,6 +15107,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # closed ledger or read `_active_notifications` mid-teardown. A
         # cancelled leg writes nothing.
         await self._cancel_phone_legs()
+        await self._cancel_issue_tasks()
         # The steering lanes, before any store closes: the entry typing now
         # gets a moment to finish, a queued one stays on disk.
         await self._stop_steering()
@@ -15256,6 +15290,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # will not open is logged and left as None, and every board verb answers
         # "the board is not open" rather than raising — the rest of Dark Army has
         # nothing to do with cards and must not fail to start over one.
+        self._sweep_issue_drafts()
         try:
             self._board = board.BoardStore()
             # Both of these block: `connect` opens SQLite, and the refresh reads

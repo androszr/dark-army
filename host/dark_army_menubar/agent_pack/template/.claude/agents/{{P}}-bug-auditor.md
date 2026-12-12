@@ -86,11 +86,13 @@ Ranked by how often they actually bite here.
 SCORE: <n>   FUNC BLOCKERS: <n>
 VERDICT: SHIP | ITERATE
 OUT OF SCOPE: <#k — one-line reason [ESCALATE]> … | none
+BASELINE: <file:line — what is broken> | none
 ```
 
 `OUT OF SCOPE:` lists every `In scope: no` row by `#` with a one-line reason
 each, `none` when there are none, and `ESCALATE` appended to any row that
-would have been a FUNC blocker.
+would have been a FUNC blocker. `BASELINE:` names one defect in **committed**
+code the delta never touched, never the person's uncommitted work.
 
 Report only what you can point at with a file and line. A suspicion you cannot
 locate is not a finding — say so separately under `Unverified concerns`.

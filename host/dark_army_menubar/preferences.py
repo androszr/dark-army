@@ -184,6 +184,12 @@ DEFAULTS = {
     # downgrade-safe: an older build never reads the key and
     # `save_preferences`' read-modify-write keeps it. **Never renamed.**
     "alerts_quiet_by_root": {},
+    # Which projects let their agents open a GitHub issue without the
+    # person's press (`docs/agent-issues.md`): `{canonical project root:
+    # True}`. Absent means off, and a public repository waits for the person
+    # even when it is on. Only `True` is stored; switching off removes the
+    # row. Additive and downgrade-safe. **Never renamed.**
+    "agent_issues_by_root": {},
     # Where each project deploys to, and whether that remote is public
     # (`docs/deploy.md`): `{canonical project root: {"remote": <git remote
     # name or URL>, "public": bool}}`. Either key may be absent — no remote

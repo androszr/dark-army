@@ -885,6 +885,7 @@ class BoardVerbsMixin:
             # cent and the whole percent bound what can change between
             # frames; the frame itself is bought by `_run_figures_drifted`.
             figure_parts = self._board.run_figures()
+            issue_heads = self._board.issue_heads()
             ctx_by_session = self._live_ctx_by_session(
                 self._agents_snapshot_cache or {})
             # The finished cards a running card's progress ring is judged
@@ -920,7 +921,7 @@ class BoardVerbsMixin:
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
                 batch_sizes=batch_sizes, dep_running_ids=dep_running,
-                estimate_pool=estimate_pool)
+                estimate_pool=estimate_pool, issue_heads=issue_heads)
                 for c in cards]
             for card in cards:
                 card["thread_count"] = int(
@@ -1413,7 +1414,8 @@ class BoardVerbsMixin:
                                     batch_sizes: Optional[dict] = None,
                                     dep_running_ids=_RUNNING_FROM_FRAME,
                                     worktree_cards=None,
-                                    estimate_pool=None
+                                    estimate_pool=None,
+                                    issue_heads: Optional[dict] = None
                                     ) -> dict:
         """Derived fields the board draws: nickname, closer, queue words.
 
@@ -1568,6 +1570,12 @@ class BoardVerbsMixin:
         head = (run_heads or {}).get(str(out.get("id") or ""))
         if isinstance(head, dict):
             out["work_record"] = dict(head)
+        # Where this card's bug report stands on GitHub (`card_issues`, the
+        # daemon's own ledger): **absent where the card has no row**, the
+        # `work_record` rule. Both clients draw `line` verbatim.
+        issue = (issue_heads or {}).get(str(out.get("id") or ""))
+        if isinstance(issue, dict):
+            out["issue"] = dict(issue)
         # What this card has cost so far and how long its assistant has
         # actually worked — `work_record`'s own rule one line up: **absent
         # where the card has no run row and no execution span**, so a card
@@ -1995,6 +2003,7 @@ class BoardVerbsMixin:
         # The finished totals, the same read the frame takes. The context
         # map is empty on purpose: a Done card is never live.
         figure_parts = self._board.run_figures()
+        issue_heads = self._board.issue_heads()
         thread_counts = self._board.message_counts()
         run_counts = self._board.run_health_counts(
             [c.get("id") for c in rows])
@@ -2015,7 +2024,8 @@ class BoardVerbsMixin:
                 run_figures=figure_parts, ctx_by_session={},
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
-                dep_running_ids=dep_running, worktree_cards=share_cards)
+                dep_running_ids=dep_running, worktree_cards=share_cards,
+                issue_heads=issue_heads)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
             cards.append(card)

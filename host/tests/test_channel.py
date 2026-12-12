@@ -774,12 +774,13 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_twelve_verbs():
-    """Twelve — seven board verbs, the two knowledge ones, Mission Control's ask
+def test_tools_list_names_exactly_the_thirteen_verbs():
+    """Thirteen — eight board verbs (the bug report is the eighth), the two
+    knowledge ones, Mission Control's ask
     to start a card, a batch session's move to its next card and Mission
     Control's new project — and the
     list is exhaustive on purpose: every name here is something an agent can
-    do to Dark Army, and a thirteenth arriving unnoticed is the thing this
+    do to Dark Army, and a fourteenth arriving unnoticed is the thing this
     assertion exists to prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
                               "method": "tools/list"}])[0]
@@ -790,7 +791,7 @@ def test_tools_list_names_exactly_the_twelve_verbs():
         "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
-        "dark_army_create_project"]
+        "dark_army_create_project", "dark_army_report_issue"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():
@@ -800,7 +801,7 @@ def test_host_argument_defaults_to_claude_and_accepts_codex():
 
 
 def test_codex_lists_only_the_board_verbs():
-    """Add, close, attach-plan, attach-report, manual-check and next-card —
+    """Add, close, attach-plan, attach-report, manual-check, next-card and report-issue —
     the verbs that write a board row and type nothing. Reply, answer and the
     knowledge notes stay off the list, and `call_tool` enforces the same
     one."""
@@ -811,11 +812,13 @@ def test_codex_lists_only_the_board_verbs():
     assert [tool["name"] for tool in reply["result"]["tools"]] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_attach_report", "dark_army_needs_manual_check",
-        "dark_army_needs_decision", "dark_army_next_card"]
+        "dark_army_needs_decision", "dark_army_next_card",
+        "dark_army_report_issue"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
         "dark_army_attach_report", "dark_army_needs_manual_check",
-        "dark_army_needs_decision", "dark_army_next_card"]
+        "dark_army_needs_decision", "dark_army_next_card",
+        "dark_army_report_issue"]
 
 
 def test_codex_may_flag_a_manual_check_on_its_card(monkeypatch):
@@ -831,6 +834,44 @@ def test_codex_may_flag_a_manual_check_on_its_card(monkeypatch):
                                "arguments": {"steps": "1. look"}})
     assert result.get("isError") is not True, result
     assert len(sent) == 1 and "card_id" not in sent[0]
+
+
+def test_report_issue_clamps_every_field_and_sends_the_channels_secret(monkeypatch):
+    """`dark_army_report_issue` names no project, card, label, url or repo;
+    each text field is clamped here as well as at the daemon, and the call
+    carries `port`, `secret` and `pid` like the add-card door."""
+    server = cs.ChannelServer(host=cs.HOST_CLAUDE)
+    sent = []
+    monkeypatch.setattr(server, "call_daemon", lambda msg: sent.append(msg) or {
+        "ok": True, "detail": "filed", "card_id": "c1"})
+    props = cs.ISSUE_TOOL["inputSchema"]["properties"]
+    for banned in ("project", "card_id", "labels", "url", "repo", "root"):
+        assert banned not in props
+    result = server.call_tool({"name": "dark_army_report_issue", "arguments": {
+        "title": "t" * 500, "what_happened": "w" * 9000,
+        "what_you_wanted": "x" * 9000, "how_to_reproduce": "h" * 9000,
+        "evidence": "e" * 9000, "cost": "c" * 9000, "severity": "p1",
+        "found_by": "stranger", "reproducible": "yes", "labels": ["x"],
+        "project": "elsewhere"}})
+    assert result.get("isError") is not True, result
+    msg = sent[0]
+    assert msg["type"] == "board_issue_request"
+    assert msg["secret"] == server.secret and msg["port"] == server.port
+    assert len(msg["title"]) == 100 and len(msg["what_happened"]) == 1500
+    assert len(msg["evidence"]) == 2000 and len(msg["cost"]) == 300
+    assert msg["severity"] == "P1" and msg["found_by"] == ""
+    assert msg["reproducible"] is False
+    assert "labels" not in msg and "project" not in msg
+
+
+def test_report_issue_refusal_is_the_daemons_own_sentence(monkeypatch):
+    server = cs.ChannelServer(host=cs.HOST_CLAUDE)
+    monkeypatch.setattr(server, "call_daemon", lambda msg: {
+        "ok": False, "detail": "this run has already filed two bug reports"})
+    result = server.call_tool({"name": "dark_army_report_issue",
+                               "arguments": {"title": "x"}})
+    assert result["isError"] is True
+    assert "already filed two" in result["content"][0]["text"]
 
 
 def test_codex_cannot_call_the_hidden_answer_tool(monkeypatch):
@@ -1025,7 +1066,8 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
     codex = [t["name"] for t in cs.tools_for_host(cs.HOST_CODEX, name)]
     assert codex == [prefix + verb for verb in
                      ("add_card", "close_card", "attach_plan", "attach_report",
-                      "needs_manual_check", "needs_decision", "next_card")]
+                      "needs_manual_check", "needs_decision", "next_card",
+                      "report_issue")]
     # The descriptions name siblings in the same spelling, never the other.
     other = "bob_" if prefix == "dark_army_" else "dark_army_"
     for tool in cs.tools_for_host(cs.HOST_CLAUDE, name):

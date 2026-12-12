@@ -51,6 +51,7 @@ from .board_journal_store import JournalStoreMixin
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
 from .board_outcome_store import OutcomeStoreMixin
+from .board_issue_store import IssueStoreMixin
 from .board_queue import queue_key
 from .knowledge_store import KnowledgeStoreMixin
 # A constant, never a capability. `dispatch` imports only `agents_poll`
@@ -146,7 +147,11 @@ logger = logging.getLogger("dark-army.board")
 #: (`docs/agent-checks.md`), `''` on every other card. Written by
 #: `declare_done` alone and cleared with `closed_by` when a card leaves Done;
 #: a v38 build INSERTs without it and never reads it.
-SCHEMA_VERSION = 39
+#: v40 adds one table, `card_issues` (`board_issue_store.py`,
+#: `docs/agent-issues.md`): where an agent-filed bug report stands on GitHub.
+#: Additive, `card_runs`' shape: no `cards` column, nothing in `_WRITABLE`, rows
+#: dropped with their card; a v39 build never reads it.
+SCHEMA_VERSION = 40
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -1131,7 +1136,8 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
-                JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin):
+                JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin,
+                IssueStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1531,6 +1537,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_journal()
         self._connect_steering()
         self._connect_epics()
+        self._connect_issues()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
@@ -4113,6 +4120,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                                    (str(card_id),))
                 self._conn.execute("DELETE FROM card_runs WHERE card_id = ?",
                                    (str(card_id),))
+                self._conn.execute("DELETE FROM card_issues WHERE card_id = ?",
+                                   (str(card_id),))
                 cur = self._conn.execute("DELETE FROM cards WHERE id = ?",
                                          (str(card_id),))
         return (cur.rowcount > 0), ("deleted" if cur.rowcount else "no such card")
@@ -4152,6 +4161,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_runs WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_issues WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'")
@@ -4299,6 +4311,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_runs WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_issues WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'"
