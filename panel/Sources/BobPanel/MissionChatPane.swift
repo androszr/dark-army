@@ -1390,7 +1390,7 @@ struct CommChatVeil: View {
                 if reduceMotion {
                     lifted = true
                 } else {
-                    withAnimation(.easeOut(duration: Self.fade)) { lifted = true }
+                    Motion.animate(.easeOut(duration: Self.fade), reduced: reduceMotion) { lifted = true }
                     try? await Task.sleep(nanoseconds: UInt64(Self.fade * 1_000_000_000))
                 }
                 gone = true
