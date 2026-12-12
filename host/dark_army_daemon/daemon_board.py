@@ -65,6 +65,7 @@ from . import new_project
 from . import origin
 from . import paths
 from . import plan_index
+from . import readiness
 from . import run_estimate
 from . import run_figures as run_figures_mod
 from . import run_health
@@ -8819,6 +8820,10 @@ class BoardVerbsMixin:
         # `_flush_goal_starts`, which presses Start on it through
         # `dispatch_card` like any press (`goals.py`).
         self._decide_goal_starts(cards, snapshot=snapshot, active=active)
+        # The readiness score a goal card shows, named one root at a time for
+        # `_flush_readiness` (`docs/goal-readiness.md`); nothing is measured
+        # here.
+        self._consider_readiness(cards)
         self._consider_pending_merges(cards, active=active, snapshot=snapshot)
         self._bind_merge_helpers(cards)
         self._consider_settled_fixes(cards)
@@ -12029,6 +12034,270 @@ class BoardVerbsMixin:
                 logger.warning("autopilot could not reopen the pilot of %s",
                                gid[:8], exc_info=True)
 
+    # --- How ready a project is for unattended work -----------------------
+    #
+    # `docs/goal-readiness.md`. The score warns and never gates: nothing in
+    # `dispatch.py` reads it. Only `_flush_readiness` measures; the goal
+    # card's decoration and `enrollment_snapshot()` read the cache. The cache
+    # dict is **replaced, never mutated** — `_mark_readiness_stale` runs on an
+    # executor thread from `api_server` while the flush writes on the loop.
+
+    def _mark_readiness_stale(self, root) -> None:
+        """Have the next `_consider_readiness` re-measure `root`. Any thread
+        may call it, no I/O. The mark's time is kept even where no entry
+        exists or one is already stale, so a measurement that began before it
+        cannot overwrite it (`_measure_readiness_task`)."""
+        key = dispatch.normalise_root(str(root or ""))
+        if not key:
+            return
+        lock = getattr(self, "_readiness_marks_lock", None)
+        if lock is not None:
+            with lock:
+                marks = dict(getattr(self, "_readiness_marks", None) or {})
+                marks[key] = time.monotonic_ns()
+                self._readiness_marks = marks
+        cache = getattr(self, "_readiness_by_root", None) or {}
+        hit = cache.get(key)
+        if hit is None or hit.get("stale"):
+            return
+        fresh = dict(cache)
+        fresh[key] = {"summary": hit.get("summary"), "stale": True}
+        self._readiness_by_root = fresh
+
+    def _consider_readiness(self, cards: list) -> None:
+        """Name at most one root for `_flush_readiness` to measure: goal
+        cards' roots first, then every enrolled root, whose entry is missing,
+        stale or older than `readiness.TTL_SECONDS`. Two `stat` calls watch
+        the enrolment and the agent pack's ledger; a change in either marks
+        every entry stale. Executor; measures nothing."""
+        try:
+            stamps = []
+            for path in (paths.ENROLLMENT_PATH, paths.AGENT_PACK_PATH):
+                try:
+                    stamps.append(os.stat(path).st_mtime_ns)
+                except OSError:
+                    stamps.append(0)
+            stamps = tuple(stamps)
+            cache = dict(getattr(self, "_readiness_by_root", None) or {})
+            seen = getattr(self, "_readiness_stamps", None)
+            self._readiness_stamps = stamps
+            enrolled = {dispatch.normalise_root(r)
+                        for r in enrollment.enrolled_roots()}
+            enrolled.discard("")
+            if seen is not None and seen != stamps:
+                # Through the marks, so a measurement already out keeps its
+                # root stale, entry or not (`_measure_readiness_task`).
+                for key in set(cache) | enrolled:
+                    self._mark_readiness_stale(key)
+                cache = dict(getattr(self, "_readiness_by_root", None) or {})
+            goal_roots = []
+            for card in cards or []:
+                if str(card.get("kind") or "") != goals.KIND_GOAL:
+                    continue
+                key = dispatch.normalise_root(str(card.get("root") or ""))
+                if key and key in enrolled and key not in goal_roots:
+                    goal_roots.append(key)
+            now = time.time()
+            for key in goal_roots + sorted(enrolled - set(goal_roots)):
+                hit = cache.get(key)
+                summary = (hit or {}).get("summary") or {}
+                age = now - float(summary.get("checked_at") or 0.0)
+                if hit is None or hit.get("stale") or age > \
+                        readiness.TTL_SECONDS:
+                    self._readiness_want = key
+                    return
+            self._readiness_want = ""
+        except Exception:
+            logger.debug("readiness consideration failed", exc_info=True)
+
+    async def _flush_readiness(self) -> None:
+        """Measure the one root `_consider_readiness` named, detached, one at
+        a time (`_flush_work_records`' shape). Publishes the board only when
+        the summary changed, `checked_at` aside."""
+        want = str(getattr(self, "_readiness_want", "") or "")
+        task = getattr(self, "_readiness_task", None)
+        if not want or (task is not None and not task.done()):
+            return
+        self._readiness_want = ""
+        self._readiness_task = asyncio.ensure_future(
+            self._measure_readiness_task(want))
+
+    async def _measure_readiness_task(self, root: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+            began = time.monotonic_ns()
+            summary = await loop.run_in_executor(
+                None, functools.partial(
+                    cpu_watch.run_as, cpu_watch.caller_here(),
+                    functools.partial(self._measure_readiness, root)))
+            enrolled = {dispatch.normalise_root(r)
+                        for r in await loop.run_in_executor(
+                            None, enrollment.enrolled_roots)}
+            # Read and replace with no await between: an executor-side mark
+            # (`_mark_readiness_stale`, `_consider_readiness`) that landed
+            # during either hop is in this copy, not overwritten by an older
+            # one.
+            cache = dict(getattr(self, "_readiness_by_root", None) or {})
+            old = (cache.get(root) or {}).get("summary")
+            marked = (getattr(self, "_readiness_marks", None) or {}).get(
+                root, 0)
+            # A mark that landed while this was out keeps the entry stale.
+            cache[root] = {"summary": summary, "stale": marked > began}
+            self._readiness_by_root = {k: v for k, v in cache.items()
+                                       if k in enrolled}
+            if not readiness.same(old, summary):
+                await self._publish_board()
+        except Exception:
+            logger.debug("readiness measurement failed", exc_info=True)
+
+    def _measure_readiness(self, root: str) -> dict:
+        """The seven checks for one enrolled root. **Blocking; executor
+        only; never raises.** File presence, bounded reads, git reads and one
+        count — **nothing from the project is executed**, and the remote's
+        address is discarded here: only whether `origin` exists goes on."""
+        root = dispatch.normalise_root(str(root or ""))
+        items: dict = {}
+
+        def safe(key, fn):
+            try:
+                items[key] = fn()
+            except Exception:
+                logger.debug("readiness item %s failed", key, exc_info=True)
+                items[key] = (readiness.UNKNOWN, "")
+
+        checkout = self._git_checkout(root)
+
+        def git():
+            if not checkout:
+                return readiness.git_item(False, None, None, None)
+            ok, out, _w = self._git_blocking(
+                worktrees.argv_any_commit(root), root)
+            commit = bool(out.strip()) if ok else None
+            busy = None
+            ok, out, _w = self._git_blocking(
+                merges.argv_git_path(root, *merges.ROOT_BUSY_MARKERS), root)
+            if ok:
+                busy = []
+                lines = out.decode("utf-8", "replace").splitlines()
+                for name, found in zip(merges.ROOT_BUSY_MARKERS, lines):
+                    where = found if os.path.isabs(found) \
+                        else os.path.join(root, found)
+                    if os.path.lexists(where):
+                        busy.append(name)
+            dirty = None
+            ok, out, _w = self._git_blocking(
+                merges.argv_status_tracked(root), root)
+            if ok:
+                dirty = merges.count_status_entries(out)
+            return readiness.git_item(True, commit, busy, dirty)
+
+        def remote():
+            if not checkout:
+                return readiness.MISSING, "Not a git project"
+            ok, out, _w = self._git_blocking(
+                worktrees.argv_remote_url(root), root)
+            # The address is dropped on this line; it can carry a credential.
+            has = bool(ok and out.strip())
+            return ((readiness.PASS, "origin is set") if has
+                    else (readiness.MISSING, "No origin remote"))
+
+        def script(rel):
+            verdict = self._setup_script_file_check(root, rel)
+            if verdict is None:
+                return None, ""
+            if verdict:
+                return readiness.FAIL, verdict
+            if checkout:
+                refusal = self._setup_script_git_refusal(root, rel)
+                if refusal:
+                    return readiness.FAIL, refusal
+            return readiness.PASS, ""
+
+        def setup():
+            if not checkout or not self._isolation_for(root):
+                return readiness.NOT_APPLICABLE, ""
+            state, detail = script(worktrees.SETUP_SCRIPT)
+            if state is None:
+                return readiness.MISSING, "No setup script"
+            return state, detail or "Present"
+
+        def merge_check():
+            state, detail = script(merges.MERGE_CHECK_SCRIPT)
+            if state is None:
+                return readiness.MISSING, "No merge check"
+            if state == readiness.PASS:
+                # Trust is asked at MERGE, not here: it needs an assistant.
+                return state, "Present; MERGE asks whether you trust it"
+            return state, detail
+
+        def tests():
+            command, readable = "", True
+            path = os.path.join(root, "docs", "context.md")
+            # Like `goals.read_charter`: the real location must be inside the
+            # real root (a linked docs/ or context.md pointing out reads as
+            # not declared), then opened without following a link, without a
+            # controlling terminal and without blocking.
+            try:
+                real = os.path.realpath(path)
+                base = os.path.realpath(root)
+            except (OSError, ValueError):
+                real, base = "", ""
+            inside = bool(real) and real.startswith(
+                base.rstrip(os.sep) + os.sep)
+            fd = -1
+            if inside:
+                try:
+                    fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK
+                                 | os.O_NOFOLLOW | os.O_NOCTTY)
+                except FileNotFoundError:
+                    fd = -1
+                except OSError:
+                    fd, readable = -1, False
+            if fd >= 0:
+                try:
+                    if stat_mod.S_ISREG(os.fstat(fd).st_mode):
+                        with os.fdopen(fd, "rb") as handle:
+                            fd = -1
+                            command = readiness.parse_test_gate(
+                                handle.read(64 * 1024).decode(
+                                    "utf-8", errors="replace"))
+                    else:
+                        readable = False
+                except OSError:
+                    readable = False
+                finally:
+                    if fd >= 0:
+                        os.close(fd)
+            # Only a merge check MERGE would run counts as a test command.
+            present = items.get("merge_check", ("", ""))[0] \
+                == readiness.PASS
+            mine = [c for c in self._board.cards()
+                    if dispatch.normalise_root(str(c.get("root") or "")) == root]
+            return readiness.tests_item(
+                command, present, readiness.last_check_outcome(mine),
+                readable)
+
+        def knowledge():
+            count = int(self._board.knowledge_count(root))
+            return ((readiness.PASS, "%d note%s" % (
+                count, "" if count == 1 else "s")) if count
+                    else (readiness.MISSING, "No notes yet"))
+
+        def pack():
+            if root == enrollment.self_root():
+                return readiness.NOT_APPLICABLE, ""
+            from dark_army_menubar import pack_ledger
+            return readiness.pack_item(pack_ledger.entry(root))
+
+        safe("start", git)
+        safe("remote", remote)
+        safe("setup", setup)
+        safe("merge_check", merge_check)
+        safe("tests", tests)
+        safe("knowledge", knowledge)
+        safe("pack", pack)
+        return readiness.compose(items, root, time.time())
+
     def _decorate_goal(self, out: dict, by_id: dict, cards: list,
                        reading: Optional[tuple] = None) -> None:
         """The goal line on a goal card and the AUTO mark on its cards,
@@ -12047,6 +12316,15 @@ class BoardVerbsMixin:
             pct, resets_at = reading if reading is not None else (None, None)
             out["goal_line"] = goals.goal_line(out, kids, charter, pct,
                                                resets_at)
+            # A goal waiting to start carries the cached readiness summary:
+            # read, never measured here (this runs per frame). Absent where
+            # empty, and absent once the goal is running or done.
+            if str(out.get("column_name") or "") in ("prep", "backlog"):
+                hit = (getattr(self, "_readiness_by_root", None) or {}).get(
+                    dispatch.normalise_root(str(out.get("root") or "")))
+                summary = (hit or {}).get("summary")
+                if isinstance(summary, dict) and summary:
+                    out["readiness"] = summary
             return
         gid = str(out.get("goal_id") or "")
         if gid:
