@@ -106,8 +106,8 @@ SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh run <ledge
 Exit 3 or 4 means stop and report `STATUS: partial` with the ids the helper
 printed. Never write a ledger row by hand.
 
-**A red test is not automatically yours.** The tree is habitually dirty, and
-often another card's run is editing it beside you. Every red id in a file the
+**A red test is not automatically yours.** On the default branch the tree is
+often dirty and another run is editing it beside you. Every red id in a file the
 delta did not touch is classed **once**, by the helper, into one of three:
 
 ```bash
@@ -184,8 +184,8 @@ the orchestrator's dispatch rows bound how many of those there are.
 
 ## Hard rules
 
-- **Never run `git commit`, `git push`, `git checkout`, or `git reset`.** The
-  user owns their history. Leave changes in the working tree.
+- **Never run `git commit`, `git push`, `git checkout`, or `git reset`.**
+  The orchestrator commits once, at Phase 7, when the card closes to Done.
 - **Never edit the plan's `## Acceptance criteria`.** Marking your own homework
   is the one thing that breaks the whole pipeline.
 - **Never weaken a gate** to make it pass: no lint suppression without a
@@ -246,8 +246,7 @@ the other. A session started before the rename carries the same verbs as
 ## Releasing is not your job
 
 Never commit, never push, never tag, never deploy. Deploying is the user's
-push, and the runbook for it is the profile's deploy skill. Leave the working
-tree dirty.
+push, and the runbook for it is the profile's deploy skill.
 
 ## What unit tests here cannot see
 
