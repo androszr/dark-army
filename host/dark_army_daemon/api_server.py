@@ -64,7 +64,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, conversation, daemon_board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
-               image_preview,
+               goals, image_preview,
                lan_hosts, limits, live_activity, manual_check, merges,
                mission, relay, scout_index, srp, steering, terminal_stream,
                vtgrid,
@@ -6927,6 +6927,13 @@ class ApiServer:
                 # and count nothing themselves.
                 full["shunt_words"] = work_record.shunt_words(full)
                 card["work_record_full"] = full
+        # Opening a goal card asks for a fresh readiness reading: a dict
+        # replace, no I/O, measured on the daemon's next pass.
+        if with_timeline and isinstance(card, dict) \
+                and str(card.get("kind") or "") == goals.KIND_GOAL:
+            mark = getattr(self._daemon, "_mark_readiness_stale", None)
+            if callable(mark):
+                mark(str(card.get("root") or ""))
         report = {"available": True, "range": range_key,
                   "generated_at": time.time(),
                   "cards": [card] if card else []}
