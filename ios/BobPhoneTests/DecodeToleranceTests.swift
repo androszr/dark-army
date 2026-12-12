@@ -454,3 +454,51 @@ extension DecodeToleranceTests {
         XCTAssertTrue(newer.decisionAnswerWritable)
     }
 }
+
+// MARK: - worktree_prepare (the preparation step line and Retry)
+
+extension DecodeToleranceTests {
+    func testAbsentPrepareKeyDecodesToNothingToDraw() throws {
+        XCTAssertNil(try decode(BoardCard.self, #"{"id":"a","title":"kept"}"#).worktreePrepare)
+    }
+
+    func testRunningPrepareDecodesVerbatim() throws {
+        let card = try decode(BoardCard.self, #"""
+            {"id":"a","title":"kept","worktree_prepare":{"state":"running",
+             "step":2,"steps":3,"label":"copying files in",
+             "line":"Preparing workspace \u2014 step 2 of 3: copying files in"}}
+            """#)
+        let prep = try XCTUnwrap(card.worktreePrepare)
+        XCTAssertFalse(prep.failed)
+        XCTAssertEqual(prep.step, 2)
+        XCTAssertEqual(prep.line, "Preparing workspace \u{2014} step 2 of 3: copying files in")
+        XCTAssertFalse(prep.retry)
+    }
+
+    func testFailedPrepareCarriesRetryAndTheTerminalChoice() throws {
+        let card = try decode(BoardCard.self, #"""
+            {"id":"a","title":"kept","dispatch_error":"the script failed",
+             "worktree_prepare":{"state":"failed","step":3,"steps":3,
+             "line":"Stopped at step 3 of 3: running the project's setup script",
+             "retry":true,"own_terminal":true}}
+            """#)
+        let prep = try XCTUnwrap(card.worktreePrepare)
+        XCTAssertTrue(prep.failed)
+        XCTAssertTrue(prep.retry)
+        XCTAssertTrue(prep.ownTerminal)
+        XCTAssertEqual(card.dispatchError, "the script failed")
+    }
+
+    func testMalformedPrepareNeverBlanksTheCard() throws {
+        for bad in ["[]", "3", "null", #"{"state":7,"step":"x","line":{},"retry":"yes"}"#] {
+            let card = try decode(
+                BoardCard.self,
+                #"{"id":"a","title":"kept","worktree_prepare":"# + bad + "}")
+            XCTAssertEqual(card.title, "kept")
+            if let prep = card.worktreePrepare {
+                XCTAssertEqual(prep.line, "")
+                XCTAssertFalse(prep.retry)
+            }
+        }
+    }
+}
