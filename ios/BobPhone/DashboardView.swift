@@ -167,6 +167,8 @@ struct DashboardView: View {
 
     /// The full Needs you list, pushed on this tab.
     @State private var showingInbox = false
+    /// "show all" pressed on the resources box.
+    @State private var resourcesExpanded = false
 
     private var snapshot: Snapshot { client.snapshot }
     private var connected: Bool { client.status == .live }
@@ -194,6 +196,7 @@ struct DashboardView: View {
                 PromptLine(path: narrowed ? "~/dashboard/\(chosen)" : "~/dashboard")
                 headline(working: workingCount(live))
                 machine
+                resources
                 tiles(inbox: inbox, shownInbox: shownInbox, shownLive: shownLive)
                 decisions(inbox: inbox, shown: shownInbox)
                 fleet(all: live, shown: shownLive)
@@ -309,6 +312,86 @@ struct DashboardView: View {
                 if let power { CommentLine(text: power).accessibilityLabel(power) }
             }
         }
+    }
+
+    // MARK: - resources: who is using the Mac
+
+    /// Each session's share of the Mac's processor and its memory, heaviest
+    /// first, named by its agent and card (`vitals.top`,
+    /// `fleet_load.owner_rows`) — the Mac dashboard's resources box.
+    @ViewBuilder
+    private var resources: some View {
+        let owners = snapshot.vitals.top
+        if snapshot.vitals.available, !owners.isEmpty {
+            let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 5))
+            let peak = max(1.0, owners.compactMap(\.cpuPct).max() ?? 1.0)
+            let cpu = owners.allSatisfy { $0.cpuPct == nil } ? nil
+                : owners.compactMap(\.cpuPct).reduce(0, +)
+            let ram = owners.map(\.ramMb).reduce(0, +)
+            DashBox(title: "resources", symbol: "cpu", warn: false,
+                    tag: "\(VitalsOwner.cpuText(cpu)) · \(VitalsOwner.ramText(ram))") {
+                ForEach(shown) { owner in
+                    resourceRow(owner, peak: peak)
+                }
+                if owners.count > 5 {
+                    DashFoot(text: resourcesExpanded ? "show fewer" : "show all \(owners.count)",
+                             action: { resourcesExpanded.toggle() })
+                }
+            }
+        }
+    }
+
+    private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
+        let found = owner.isDarkArmy ? nil : snapshot.agents.row(session: owner.sessionId)
+        let agent = found?.0
+        let isMission = missionRows.contains { $0.agent.sessionId == owner.sessionId }
+        let who = owner.isDarkArmy ? "Dark Army"
+            : agent.map(name) ?? String(owner.sessionId.prefix(6))
+        let card = owner.isDarkArmy ? nil : snapshot.board.card(forSession: owner.sessionId)
+        let what = owner.isDarkArmy ? "itself · daemon, menu bar, panel"
+            : isMission ? "Mission Control"
+            : [agent?.project ?? "", card?.title ?? agent.map(doing) ?? "session ended"]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        let heavy = (owner.cpuPct ?? 0) >= 25
+        let category = (liveRows + missionRows)
+            .first { $0.agent.sessionId == owner.sessionId }?.category
+        return DecryptButton(action: {
+            if let agent, let category { sheets.show(.agent(agent, category)) }
+        }) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(who)
+                        .font(Theme.mono(12, weight: .bold))
+                        .foregroundStyle(Theme.phosphorBright)
+                    Spacer(minLength: 4)
+                    Text(VitalsOwner.cpuText(owner.cpuPct))
+                        .font(Theme.mono(12).monospacedDigit())
+                        .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
+                    Text(VitalsOwner.ramText(owner.ramMb))
+                        .font(Theme.mono(11).monospacedDigit())
+                        .foregroundStyle(Theme.dim)
+                        .frame(minWidth: 58, alignment: .trailing)
+                }
+                Text(what)
+                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                // Against the heaviest row: the biggest user is the full bar.
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.rule)
+                        Capsule().fill(heavy ? Theme.amber : Theme.phosphor)
+                            .frame(width: geo.size.width
+                                   * CGFloat(min(1, (owner.cpuPct ?? 0) / peak)))
+                    }
+                }
+                .frame(height: 4)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.cpuPct)) of the processor, "
+                            + "\(VitalsOwner.ramText(owner.ramMb)) of memory")
     }
 
     // MARK: - tiles
