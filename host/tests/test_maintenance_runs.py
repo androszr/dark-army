@@ -652,3 +652,23 @@ def test_a_lasting_refusal_naming_the_home_folder_is_redacted_in_the_line():
     assert home not in said and "~" in said
     section = maintenance.snapshot(maintenance.prefs(True, 3, {}), ledger, {})
     assert home not in json.dumps(section) and "/" not in json.dumps(section)
+
+
+@pytest.mark.asyncio
+async def test_an_unenrolled_checkout_says_so_instead_of_ready(
+        daemon, env, monkeypatch):
+    """A lasting refusal before the spawn keeps the night's mark and its
+    words: the line names why nothing ran, never "Ready" while every tick is
+    refused, and the next tick does not try again."""
+    monkeypatch.setattr(enrollment, "enrolled_roots", lambda: set())
+    assert await daemon._maintenance_tick() == ""
+    docs = maintenance.last_run(daemon._maintenance_runs, "docs")
+    assert docs["state"] == "failed"
+    from dark_army_daemon import daemon_maintenance
+    assert docs["line"] == daemon_maintenance.MAINTENANCE_NOT_ENROLLED_REFUSAL
+    section = daemon.maintenance_snapshot()
+    line = next(c["line"] for c in section["chores"] if c["id"] == "docs")
+    assert "not enrolled" in line and "Ready" not in line
+    assert env["opened"] == []
+    ok, detail = await daemon.start_maintenance("docs")
+    assert not ok and detail.startswith("Done for tonight")

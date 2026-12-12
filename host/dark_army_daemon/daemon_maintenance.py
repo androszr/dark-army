@@ -204,9 +204,12 @@ class MaintenanceVerbsMixin:
                 await self._maintenance_save()
                 return False, detail
 
+            # Both refusals below are lasting: they keep the night's mark and
+            # their words, so the line says why nothing ran instead of
+            # "Ready" while every tick is refused (the module docstring).
             root = await loop.run_in_executor(None, _find_own_checkout)
             if not root:
-                return False, MAINTENANCE_NO_CHECKOUT_REFUSAL
+                return await settle(MAINTENANCE_NO_CHECKOUT_REFUSAL)
             canonical = await loop.run_in_executor(
                 None, dispatch.normalise_root, str(root))
             enrolled = await loop.run_in_executor(
@@ -214,7 +217,7 @@ class MaintenanceVerbsMixin:
             roots = {dispatch.normalise_root(r) for r in enrolled if r}
             roots.discard("")
             if canonical not in roots:
-                return False, MAINTENANCE_NOT_ENROLLED_REFUSAL
+                return await settle(MAINTENANCE_NOT_ENROLLED_REFUSAL)
             label = await loop.run_in_executor(
                 None, enrollment.enrolled_label, canonical)
 
