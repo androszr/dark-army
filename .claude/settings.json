@@ -34,7 +34,8 @@
       "Bash(python3 tools/security_audit_upstream.py fetch:*)",
       "Bash(python3 tools/security_audit_upstream.py diff:*)",
       "Bash(python3 tools/sync_security_audit_skill.py:*)",
-      "Bash(node --test host/dark_army_menubar/agent_pack/template/.claude/skills/security-audit/upstream/validate-findings.test.cjs host/dark_army_menubar/agent_pack/template/.claude/skills/security-audit/upstream/validate-coverage-ledger.test.cjs)"
+      "Bash(node --test host/dark_army_menubar/agent_pack/template/.claude/skills/security-audit/upstream/validate-findings.test.cjs host/dark_army_menubar/agent_pack/template/.claude/skills/security-audit/upstream/validate-coverage-ledger.test.cjs)",
+      "Bash(git commit -m *)"
     ],
     "deny": [
       "Read(~/.dark-army/api-token)",
