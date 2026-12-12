@@ -9734,8 +9734,21 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         """The `vitals` section of `/api/state`: `cpu_pct`, `ram_pct`,
         `ping_ms`, `online`. On the loop; a copy of the executor's memo,
         `{"available": False}` before the first read."""
-        return dict(self.__dict__.get("_vitals")
-                    or machine_vitals.unavailable())
+        section = dict(self.__dict__.get("_vitals")
+                       or machine_vitals.unavailable())
+        if section.get("available"):
+            # Who is using it: each session's process tree and Dark Army's
+            # own, heaviest first, the dashboard's resources box on the
+            # Mac and the phone (`fleet_load.owner_rows`). Session ids
+            # only — each client names the row from its own agents and
+            # board. No process name, path or pid rides here.
+            meter = self.__dict__.get("_fleet_load_meter")
+            section["top"] = [
+                {k: r.get(k) for k in ("session_id", "cpu_pct", "ram_mb",
+                                       "processes")}
+                for r in (getattr(meter, "owners", None) or [])
+                [:fleet_load.TOP_ROWS]]
+        return section
 
     def vitals_history_snapshot(self) -> dict:
         """The loopback-only `GET /api/vitals-history` body: the last hour

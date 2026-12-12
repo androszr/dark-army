@@ -270,6 +270,18 @@ def test_account_argv():
     assert argv == ["/bin/claude", "--model", "opus", "go"]   # not mutated
 
 
+def test_argv_config_dir_reads_back_the_account_lead():
+    # Its exact inverse: the launch's trust write must land in the very
+    # `.claude.json` the session reads.
+    argv = ["/bin/claude", "go"]
+    assert dispatch.argv_config_dir(argv) == ""
+    assert dispatch.argv_config_dir(dispatch.account_argv(argv, "")) == ""
+    assert dispatch.argv_config_dir(
+        dispatch.account_argv(argv, "/x/acct")) == "/x/acct"
+    assert dispatch.argv_config_dir([]) == ""
+    assert dispatch.argv_config_dir(None) == ""
+
+
 # --- the ledger --------------------------------------------------------------
 
 

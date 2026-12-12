@@ -219,7 +219,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 225. 2026-12-06 "every clickable element on desktop shows the
     # pointer": the native pickers, toggles and titled system buttons in
     # sheets, row bars and settings took a tree at 225 to 256: 270.
-    assert 80 <= count <= 270, (
+    # 2026-12-13 the dashboard's resources box (who uses the CPU and the
+    # memory): one press per row, opening that agent, took 270 to 271.
+    assert 80 <= count <= 271, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
