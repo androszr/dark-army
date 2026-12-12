@@ -50,8 +50,12 @@ flags on `haiku`, `parse` fails closed (anything malformed, empty, or
 dropping to fewer than two members is `None`), `order_members` is a stable
 topological order so a card follows every member it waits on, and
 `RegroupLedger` is the JSON file. The bias toward few, coarse groups is in
-code: two to eight members, at most eight epics per run, "prefer fewer" in
-the prompt.
+code: two to eight members, at most eight epics per call, "prefer fewer" in
+the prompt. A call sees at most sixty cards, so a regroup walks the project
+in **windows** (`windows`): every eligible card, those in no epic and not
+placed by a person first, cut into runs of sixty, at most four calls; each
+window re-reads the cards and the epics the earlier windows made. (The first
+sixty in board order alone once left a long Prep never shown to the model.)
 
 The daemon half is in `daemon_board.py`. `_consider_epic_arrival` runs on the
 executor inside `_reconcile_board` and only appends a root (the first
@@ -60,7 +64,8 @@ the loop after `_flush_card_priorities`: arrivals become per-project
 deadlines (120 s after the last, capped at 600 s after the first), the
 12-hour pass marks every project with two or more eligible cards, and at most
 one detached task runs. A scheduled run whose card fingerprint equals the
-ledger's last is skipped with no model call. `request_epic_regroup` (Settings'
+ledger's last (taken over every eligible card) is skipped with no model
+call; a run in which no window got a usable answer records no fingerprint. `request_epic_regroup` (Settings'
 Regroup now) marks every project due now, ignoring the fingerprint and the
 switch. Every failure writes nothing and records a sentence ("could not reach
 the helper model - nothing changed"); a regroup calls no `dispatch_*` and no

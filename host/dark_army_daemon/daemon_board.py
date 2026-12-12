@@ -11164,6 +11164,39 @@ class BoardVerbsMixin:
             return None
         return out.decode("utf-8", "replace")
 
+    async def _epic_pool(self, root: str) -> list:
+        """Every card of one root a regroup may consider, in board order."""
+        cards = await self._board_call("cards", ["prep", "backlog"]) or []
+        return [c for c in cards if self._epic_eligible(c)
+                and dispatch.normalise_root(c.get("root") or "") == root]
+
+    async def _regroup_epic_window(self, root: str, project: str, window: list):
+        """One helper call over one window of cards and its write: the
+        board's reply, `None` when the helper was not reached, `False` when
+        its answer was unusable."""
+        epics = await self._board_call("epics", root) or []
+        prompt = card_epics.prompt_for(project, window, epics, areas.slugs())
+        raw = await self._run_epic_helper(prompt)
+        if raw is None:
+            return None
+        groups = card_epics.parse(raw, card_epics.tokens_for(window, epics))
+        if groups is None:
+            return False
+        by_id = {str(c["id"]): c for c in window}
+        plan, mentioned = [], set()
+        for g in groups:
+            waits = {i: board.parse_ids(by_id[i].get("blocked_by"))
+                     for i in g["cards"]}
+            plan.append({"epic": g["epic"], "title": g["title"],
+                         "cards": card_epics.order_members(g["cards"], waits)})
+            if g["epic"]:
+                mentioned.add(g["epic"])
+        considered = [i for i, c in by_id.items()
+                      if str(c.get("epic_id") or "") in mentioned
+                      and not str(c.get("epic_pinned") or "")]
+        return await self._board_call(
+            "apply_epic_regroup", root, project, plan, considered) or {}
+
     async def _regroup_epics_for(self, root: str, project: str,
                                  scheduled: bool = False,
                                  force: bool = False) -> None:
@@ -11173,10 +11206,7 @@ class BoardVerbsMixin:
         note, fingerprint = "", ""
         skipped = False
         try:
-            cards = await self._board_call("cards", ["prep", "backlog"]) or []
-            eligible = [c for c in cards if self._epic_eligible(c)
-                        and dispatch.normalise_root(c.get("root") or "") == root]
-            eligible = eligible[:card_epics.MAX_INPUT_CARDS]
+            eligible = await self._epic_pool(root)
             if len(eligible) < card_epics.MIN_MEMBERS:
                 note = "nothing to regroup"
                 fingerprint = card_epics.fingerprint(eligible)
@@ -11187,47 +11217,42 @@ class BoardVerbsMixin:
                     # Nothing changed: keep the stored fingerprint and note.
                     skipped = True
                     return
-                epics = await self._board_call("epics", root) or []
-                prompt = card_epics.prompt_for(project, eligible, epics,
-                                               areas.slugs())
-                raw = await self._run_epic_helper(prompt)
-                if raw is None:
+                # One helper call per window (`card_epics.windows`), so a
+                # project longer than one window is covered whole, its
+                # ungrouped cards first; each window re-reads the cards and
+                # the epics the windows before it made.
+                moved, changed, left = 0, False, 0
+                answered, usable = 0, 0
+                for ids in card_epics.windows(eligible):
+                    fresh = {str(c["id"]): c for c in await self._epic_pool(root)}
+                    window = [fresh[i] for i in ids if i in fresh]
+                    if len(window) < card_epics.MIN_MEMBERS:
+                        continue
+                    res = await self._regroup_epic_window(root, project, window)
+                    if res is None:
+                        continue
+                    answered += 1
+                    if res is False:
+                        continue
+                    usable += 1
+                    moved += int(res.get("moved") or 0)
+                    left = int(res.get("epics") or 0)
+                    changed = changed or bool(
+                        res.get("moved") or res.get("made") or res.get("freed"))
+                if not answered:
                     note = "could not reach the helper model — nothing changed"
+                elif not usable:
+                    note = ("the helper's answer was not usable — "
+                            "nothing changed")
+                elif changed:
+                    note = f"grouped {moved} cards into {left} epics"
                 else:
-                    tokens = card_epics.tokens_for(eligible, epics)
-                    groups = card_epics.parse(raw, tokens)
-                    if groups is None:
-                        note = ("the helper's answer was not usable — "
-                                "nothing changed")
-                    else:
-                        by_id = {str(c["id"]): c for c in eligible}
-                        plan, mentioned = [], set()
-                        for g in groups:
-                            waits = {i: board.parse_ids(by_id[i].get("blocked_by"))
-                                     for i in g["cards"]}
-                            plan.append({"epic": g["epic"], "title": g["title"],
-                                         "cards": card_epics.order_members(
-                                             g["cards"], waits)})
-                            if g["epic"]:
-                                mentioned.add(g["epic"])
-                        considered = [i for i, c in by_id.items()
-                                      if str(c.get("epic_id") or "") in mentioned
-                                      and not str(c.get("epic_pinned") or "")]
-                        res = await self._board_call(
-                            "apply_epic_regroup", root, project, plan,
-                            considered) or {}
-                        if res.get("moved") or res.get("made") or res.get("freed"):
-                            note = (f"grouped {res.get('moved', 0)} cards into "
-                                    f"{res.get('epics', 0)} epics")
-                        else:
-                            note = "nothing changed — the groups already fit"
-                        after = await self._board_call(
-                            "cards", ["prep", "backlog"]) or []
-                        fingerprint = card_epics.fingerprint(
-                            [c for c in after if self._epic_eligible(c)
-                             and dispatch.normalise_root(
-                                 c.get("root") or "") == root]
-                            [:card_epics.MAX_INPUT_CARDS])
+                    note = "nothing changed — the groups already fit"
+                if usable:
+                    # A failed run keeps no fingerprint, so the next
+                    # scheduled pass tries again.
+                    fingerprint = card_epics.fingerprint(
+                        await self._epic_pool(root))
         except Exception:
             logger.warning("epic regroup failed", exc_info=True)
             note = "the regroup failed — nothing changed"
