@@ -74,6 +74,50 @@ FOLDER_PREFIX = "card-"
 #: and drawn verbatim on the card face and as the press's reply.
 PREPARING_NOTE = ("Dark Army is preparing this card's own branch and folder — "
                   "the terminal opens when it is ready.")
+
+#: The steps of a Start's own preparation, in order, and the plain words each
+#: goes by on the card (`docs/card-worktrees.md`, *Prepare, then dispatch*).
+#: `copy` is the named slot for `plans/2026-12-05-clone-copy-heavy-folders.md`:
+#: its heavy-folder copy runs inside `copy` and adds no step of its own. A
+#: project with no setup script has only the first two (`prepare_steps`).
+PREPARE_STEPS = ("create", "copy", "setup")
+PREPARE_STEP_LABELS = {
+    "create": "creating the card's folder",
+    "copy": "copying files in",
+    "setup": "running the project's setup script",
+}
+#: `.format(n=, total=, label=)`. Composed in the daemon, drawn verbatim by
+#: both clients.
+PREPARE_RUNNING_LINE = "Preparing workspace — step {n} of {total}: {label}"
+PREPARE_STOPPED_LINE = "Stopped at step {n} of {total}: {label}"
+
+
+def prepare_steps(has_setup: bool) -> tuple:
+    """The steps this preparation will take: all three, or the first two when
+    the project has no setup script."""
+    return PREPARE_STEPS if has_setup else PREPARE_STEPS[:2]
+
+
+def prepare_view(step: str, steps, *, failed: bool = False,
+                 retry: bool = False, own_terminal: bool = False) -> dict:
+    """What a card draws about its preparation: `{}` for a step not in
+    `steps`, else `{"state": "running"|"failed", "step": n, "steps": total,
+    "label": ..., "line": ...}` and, when failed, `retry` and
+    `own_terminal`. Pure, and carries no clock: a ticking value would make
+    every frame news to the phone."""
+    steps = tuple(steps or ())
+    if step not in steps:
+        return {}
+    n = steps.index(step) + 1
+    label = PREPARE_STEP_LABELS.get(step, step)
+    template = PREPARE_STOPPED_LINE if failed else PREPARE_RUNNING_LINE
+    view = {"state": "failed" if failed else "running", "step": n,
+            "steps": len(steps), "label": label,
+            "line": template.format(n=n, total=len(steps), label=label)}
+    if failed:
+        view["retry"] = bool(retry)
+        view["own_terminal"] = bool(own_terminal)
+    return view
 #: A setup script that failed or ran out of time. `.format(code, log)`: the
 #: exit code (or the words "timed out") and the log's path.
 SETUP_FAILED_REFUSAL = ("the project's worktree setup script failed ({0}) — "
