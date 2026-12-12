@@ -185,7 +185,7 @@ rules already written on those phases. An auditor `ITERATE` or a door
 verification, the checker that raised it and every door reviewer whose
 `gate.sh lane` floor still matches, all in delta mode: a door verdict is
 tied to the delta digest it saw. Do not wait for the auditor to finish
-before starting a door review.
+before starting a door review. A blocker's repair adds its guarding test or line: `RULE: <#> => <test id | path:line>`.
 
 ### Phase 6.7: bug scan
 
@@ -411,10 +411,6 @@ or do (mirror the plan's `## What this does` register), then report:
 - follow-ups filed as Prep cards, by title; those that could not be filed
   under **`Follow-ups not filed`**, each line in the `Follow-up from:` form
 
-Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_write`)
-or the subject document; follow-ups are Prep cards. Installation and
-release remain separate explicit decisions.
-
 **A card that closes to Done commits its work, manual check or not.** After
 `dark_army_close_card` succeeds (Phase 7b), and after the GitNexus change check
 below, commit with a real message — what changed and why. On a `card/` or
@@ -424,6 +420,8 @@ Anywhere else, `main` included, stage **by path** only this run's delta —
 other sessions edit the same checkout at once. In a batch, one commit per
 card, after that card's close. A run left open commits nothing. Never push,
 merge or tag; the person merges the branch.
+
+Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
 
 Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
 baseline worktree; the terminal stays open.
@@ -552,9 +550,6 @@ There is **no CI runner for macOS**; everything is built locally.
   change that is not loaded.
 - **Cutting a version is a different skill.** Tagging and the GitHub release go
   through `.claude/skills/releasing/SKILL.md`. Do not improvise a release here.
-
-Prefer several small conventional commits with real reasoning in the message over
-one blob — the history is bisectable and the *why* is what a future reader needs.
 
 ## Batch: several cards in one session
 

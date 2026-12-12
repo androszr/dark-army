@@ -1,0 +1,257 @@
+"""The improvement loop's helper (`.claude/skills/buildidea/loop.py`): friction
+dedup, the one-friction-per-run marker, rule checks, the run record."""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import json
+import os
+import stat
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+LOOP = REPO / ".claude/skills/buildidea/loop.py"
+IMPLEMENT = REPO / ".claude/skills/buildidea/references/implement.md"
+_spec = importlib.util.spec_from_file_location("ship_loop", LOOP)
+loop = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(loop)
+
+ROOT = "/work/proj"
+
+
+def _state(tmp_path, cards):
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"board": {"cards": cards}}))
+    return str(path)
+
+
+def _run(argv, env=None):
+    lines = []
+    assert loop.main(argv, env=env or {}, out=lines.append) == 0
+    return lines
+
+
+def test_dedup_new_when_the_board_has_nothing_like_it(tmp_path):
+    state = _state(tmp_path, [{"title": "Unrelated paint job", "root": ROOT}])
+    assert _run(["dedup", "--title", "Friction: flaky timer test", "--root", ROOT,
+                 "--state-file", state]) == ["NEW"]
+
+
+def test_dedup_duplicate_on_equal_text(tmp_path):
+    state = _state(tmp_path, [{"title": "Friction: flaky timer test", "root": ROOT}])
+    out = _run(["dedup", "--title", "Friction: flaky timer test", "--root", ROOT,
+                "--state-file", state])
+    assert out == ["DUPLICATE: Friction: flaky timer test"]
+
+
+def test_dedup_duplicate_on_a_reworded_title(tmp_path):
+    state = _state(tmp_path, [{"title": "Friction: the flaky timer test fails", "root": ROOT}])
+    out = _run(["dedup", "--title", "Friction: flaky timer test fails", "--root", ROOT,
+                "--state-file", state])
+    assert out[0].startswith("DUPLICATE: ")
+
+
+def test_dedup_new_when_the_same_title_lives_under_another_root(tmp_path):
+    state = _state(tmp_path, [{"title": "Friction: flaky timer test", "root": "/work/other"}])
+    assert _run(["dedup", "--title", "Friction: flaky timer test", "--root", ROOT,
+                 "--state-file", state]) == ["NEW"]
+
+
+def test_dedup_unknown_on_an_unreadable_state_file():
+    out = _run(["dedup", "--title", "Friction: x", "--state-file", "/nonexistent"])
+    assert out[0].startswith("UNKNOWN: ")
+
+
+def _scratch(tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    rows = [
+        {"gate": "dispatch", "attempt": None, "dispatch": 1, "reason": "initial"},
+        {"gate": "dispatch", "attempt": None, "dispatch": 2, "reason": "verify"},
+        {"gate": "dispatch", "attempt": None, "dispatch": 3, "reason": "verify"},
+        {"gate": "pytest-targeted", "attempt": 0, "dispatch": 1, "exit": 0},
+        {"gate": "pytest-targeted", "attempt": 1, "dispatch": 2, "exit": 0},
+    ]
+    (scratch / "ship-attempts.json").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n")
+    (scratch / "pre-existing.txt").write_text("a::b\nc::d\n")
+    return scratch
+
+
+def _close(tmp_path, scratch, *extra, state=None):
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    state = state or _state(tmp_path, [])
+    argv = ["close", "--scratch", str(scratch), "--card", "A card",
+            "--plan", "/p/plan.md", "--verify", "PASS", "--audit", "SHIP",
+            "--integration", "none", "--security", "none", "--closed", "yes",
+            "--check-file", "none", "--state-file", state, "--root", ROOT, *extra]
+    return _run(argv, env={"HOME": str(home)}), home
+
+
+def test_a_second_friction_call_says_already_and_changes_nothing(tmp_path):
+    scratch = _scratch(tmp_path)
+    first, home = _close(tmp_path, scratch, "--friction", "Friction: slow lane")
+    assert "FRICTION NEW: Friction: slow lane" in first
+    second, _ = _close(tmp_path, scratch, "--friction", "Friction: another thing")
+    assert second[0] == "FRICTION already: Friction: slow lane"
+    ledger = home / ".dark-army" / "ship-runs.jsonl"
+    assert len(ledger.read_text().splitlines()) == 1
+
+
+def test_the_prefix_is_added_and_the_title_clamped(tmp_path):
+    scratch = _scratch(tmp_path)
+    out, _ = _close(tmp_path, scratch, "--friction", "x" * 300)
+    new = [ln for ln in out if ln.startswith("FRICTION NEW: ")][0]
+    title = new[len("FRICTION NEW: "):]
+    assert title.startswith("Friction: ") and len(title) <= 120
+
+
+def test_a_duplicate_friction_is_named_and_recorded(tmp_path):
+    scratch = _scratch(tmp_path)
+    state = _state(tmp_path, [{"title": "Friction: slow lane", "root": ROOT}])
+    out, home = _close(tmp_path, scratch, "--friction", "slow lane", state=state)
+    assert "FRICTION DUPLICATE: Friction: slow lane" in out
+    row = json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
+    assert row["friction"]["status"] == "duplicate"
+
+
+def test_rules_ok_and_missing(tmp_path, monkeypatch):
+    monkeypatch.chdir(REPO)
+    ok, *_ = loop.check_rule("f => host/tests/test_ship_loop.py::test_rules_ok_and_missing")
+    assert ok
+    assert not loop.check_rule("f => host/tests/test_ship_loop.py::test_no_such_case")[0]
+    assert not loop.check_rule("f => host/tests/nope.py::test_x")[0]
+    assert loop.check_rule("f => host/tests/test_ship_loop.py:1")[0]
+    assert not loop.check_rule("f => host/tests/test_ship_loop.py:99999")[0]
+    assert not loop.check_rule("no arrow here")[0]
+
+
+def test_close_prints_rule_lines(tmp_path, monkeypatch):
+    monkeypatch.chdir(REPO)
+    out, _ = _close(tmp_path, _scratch(tmp_path),
+                    "--rule", "1 => host/tests/test_ship_loop.py:1",
+                    "--rule", "2 => host/tests/nope.py::test_x",
+                    "--friction", "none")
+    assert any(ln.startswith("RULE ok: ") for ln in out)
+    assert any(ln.startswith("RULE missing: ") for ln in out)
+    assert "FRICTION none" in out
+
+
+def test_the_row_is_folded_from_the_scratch_ledger(tmp_path):
+    scratch = _scratch(tmp_path)
+    out, home = _close(tmp_path, scratch, "--friction", "none")
+    assert out[-1].startswith("RECORDED ")
+    row = json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
+    assert row["v"] == 1
+    assert row["dispatches"] == {"initial": 1, "verify": 2}
+    assert sum(row["dispatches"].values()) - 1 == 2
+    assert row["gate_attempts"] == {"pytest-targeted": 2}
+    assert row["pre_existing"] == 2 and row["in_flight"] == 0
+    assert row["closed"] is True and row["check_file"] is False
+    assert row["rules"] == []
+
+
+def test_file_and_folder_modes(tmp_path):
+    _, home = _close(tmp_path, _scratch(tmp_path), "--friction", "none")
+    folder, ledger = home / ".dark-army", home / ".dark-army" / "ship-runs.jsonl"
+    assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
+    assert stat.S_IMODE(os.stat(ledger).st_mode) == 0o600
+
+
+def test_the_ledger_trims_from_2000_to_1500(tmp_path):
+    path = tmp_path / "ship-runs.jsonl"
+    path.write_text("".join(json.dumps({"n": i}) + "\n" for i in range(2000)))
+    loop.append_row(str(path), {"n": 2000})
+    lines = path.read_text().splitlines()
+    assert len(lines) == 1500
+    assert json.loads(lines[-1]) == {"n": 2000}
+
+
+def test_the_legacy_state_folder_is_used_when_only_it_exists(tmp_path):
+    (tmp_path / ".bob-companion").mkdir()
+    assert loop.ship_runs_path({"HOME": str(tmp_path)}).startswith(
+        str(tmp_path / ".bob-companion"))
+
+
+def test_loop_parses_as_python_39():
+    ast.parse(LOOP.read_text(), feature_version=(3, 9))
+
+
+def test_implement_mode_runs_the_loop_at_handoff():
+    text = IMPLEMENT.read_text()
+    phase7 = text.split("## Phase 7: handoff", 1)[1]
+    assert phase7.index("loop.py close") < phase7.index("close-out.sh")
+    panel = text.split("### Phases 6.7–6.9", 1)[1].split("### Phase 6.7:", 1)[0]
+    assert "RULE:" in panel
+    assert "FRICTION NEW" in phase7 and "Friction from:" in phase7
+
+
+def test_dedup_columns_filter_ignores_running_and_done_cards(tmp_path):
+    title = "Scout: Weekly retrospective"
+    cols = ["--columns", "prep,backlog"]
+    state = _state(tmp_path, [{"title": title, "root": ROOT, "column_name": "In progress"},
+                              {"title": title, "root": ROOT, "column_name": "Done"}])
+    assert _run(["dedup", "--title", title, "--root", ROOT, "--state-file", state,
+                 *cols]) == ["NEW"]
+    state = _state(tmp_path, [{"title": title, "root": ROOT, "column_name": "Prep"}])
+    assert _run(["dedup", "--title", title, "--root", ROOT, "--state-file", state,
+                 *cols])[0].startswith("DUPLICATE: ")
+    assert _run(["dedup", "--title", title, "--root", ROOT, "--state-file", state])[0] \
+        .startswith("DUPLICATE: ")
+
+
+def test_rerunning_close_keeps_one_row_with_the_latest_rules(tmp_path, monkeypatch):
+    monkeypatch.chdir(REPO)
+    scratch = _scratch(tmp_path)
+    _, home = _close(tmp_path, scratch, "--friction", "none",
+                     "--rule", "1 => host/tests/nope.py::test_x")
+    out, _ = _close(tmp_path, scratch, "--friction", "none",
+                    "--rule", "1 => host/tests/test_ship_loop.py:1")
+    lines = (home / ".dark-army" / "ship-runs.jsonl").read_text().splitlines()
+    assert len(lines) == 1 and json.loads(lines[0])["rules"][0]["ok"] is True
+    # A re-run that asks for a friction after one was recorded: still one line.
+    _close(tmp_path, scratch, "--friction", "Friction: slow lane")
+    out, _ = _close(tmp_path, scratch, "--friction", "Friction: other",
+                    "--rule", "1 => host/tests/nope.py::test_x")
+    assert "FRICTION already: Friction: slow lane" in out
+    lines = (home / ".dark-army" / "ship-runs.jsonl").read_text().splitlines()
+    row = json.loads(lines[0])
+    assert len(lines) == 1 and row["rules"][0]["ok"] is False
+    assert row["friction"]["title"] == "Friction: slow lane"
+
+
+def test_digits_keep_titles_apart():
+    assert loop.normalise("Friction: gate 3 flaky") != loop.normalise("gate 4 flaky")
+    assert not loop.similar("gate 3 flaky", "gate 4 flaky")
+    assert loop.similar("gate 3 flaky", "Friction: Gate 3 flaky")
+
+
+def test_the_loopback_read_has_no_proxy_and_a_checked_port():
+    assert "ProxyHandler({})" in LOOP.read_text()
+    assert "urlopen(" not in LOOP.read_text()
+    assert loop.api_port({"BOB_COMPANION_API_PORT": "20001"}) == "20001"
+    for bad in ("", "x/../y", "80 80", "1.2"):
+        assert loop.api_port({"BOB_COMPANION_API_PORT": bad}) == "19874"
+
+
+def test_an_unknown_friction_is_retried_on_the_next_close(tmp_path):
+    scratch = _scratch(tmp_path)
+    first, home = _close(tmp_path, scratch, "--friction", "Friction: slow lane",
+                         state="/nonexistent")
+    assert any(ln.startswith("FRICTION unknown: ") for ln in first)
+    second, _ = _close(tmp_path, scratch, "--friction", "Friction: slow lane")
+    assert "FRICTION NEW: Friction: slow lane" in second
+    lines = (home / ".dark-army" / "ship-runs.jsonl").read_text().splitlines()
+    assert len(lines) == 1 and json.loads(lines[0])["friction"]["status"] == "new"
+
+
+def test_a_deleted_ledger_is_recreated_on_re_close(tmp_path):
+    scratch = _scratch(tmp_path)
+    _, home = _close(tmp_path, scratch, "--friction", "none")
+    ledger = home / ".dark-army" / "ship-runs.jsonl"
+    ledger.unlink()
+    out, _ = _close(tmp_path, scratch, "--friction", "none")
+    assert out[-1].startswith("RECORDED ") and "failed" not in out[-1]
+    assert len(ledger.read_text().splitlines()) == 1
