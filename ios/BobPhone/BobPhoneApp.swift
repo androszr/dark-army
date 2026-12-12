@@ -826,22 +826,24 @@ struct PhoneTabRoot<Content: View>: View {
         .sheet(isPresented: $showingUsage) {
             UsageSheet(client: client)
         }
+        // The bar alone, a fixed height: the link's trouble is the chip's
+        // colour and a press on it drops the details down over the page.
+        // A banner here grew and shrank the inset with every missed
+        // check-in, and pushed the page out from under the reader.
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
+            ClockReader(clock: client.clock) {
                 PhoneBrandBar(
                     path: path,
                     connected: client.status == .live,
+                    status: client.status,
+                    lastHeard: client.lastHeard,
+                    details: { away in linkDetails(away: away) },
                     needsYouCount: client.needsYouCount,
                     onCompose: { composing = true },
                     onProfile: { showingProfile = true },
                     onUsage: { showingUsage = true },
                     usage: client.usage
                 )
-                // The two clocks a quiet check-in moves live on `client.clock`;
-                // only this small view watches them, so the tab root does not
-                // re-evaluate on a timestamp.
-                LinkBanners(client: client, clock: client.clock,
-                            onRetry: retryNow)
             }
         }
         .safeAreaInset(edge: .bottom) { statusBar }
@@ -889,19 +891,34 @@ struct PhoneTabRoot<Content: View>: View {
             UnpairedBanner(
                 message: client.lastError.isEmpty ? "no longer paired" : client.lastError,
                 onPairAgain: onForget)
-        } else if client.status == .unreachable {
-            // The sentence is the Mac's or the relay's own, verbatim; the
-            // bar adds the standing of the retry beside it and invents
-            // nothing — every figure is stamped by the poll loop.
-            ClockReader(clock: client.clock) {
-                ReconnectBar(
-                    sentence: client.lastError.isEmpty
-                        ? "Could not reach the Mac." : client.lastError,
-                    link: client.link,
-                    phase: client.phase,
-                    onRetry: retryNow)
+        }
+    }
+
+    /// What the bar's link chip drops down over the page: the quiet line,
+    /// the held picture's age and, while the Mac cannot be reached, the
+    /// reconnection bar — each with `Retry now`.
+    @ViewBuilder
+    private func linkDetails(away: Bool) -> some View {
+        VStack(spacing: 0) {
+            // The two clocks a quiet check-in moves live on `client.clock`;
+            // only this small view watches them.
+            LinkBanners(client: client, clock: client.clock, away: away,
+                        onRetry: retryNow)
+            if client.status == .unreachable {
+                // The sentence is the Mac's or the relay's own, verbatim; the
+                // bar adds the standing of the retry beside it and invents
+                // nothing — every figure is stamped by the poll loop.
+                ClockReader(clock: client.clock) {
+                    ReconnectBar(
+                        sentence: client.lastError.isEmpty
+                            ? "Could not reach the Mac." : client.lastError,
+                        link: client.link,
+                        phase: client.phase,
+                        onRetry: retryNow)
+                }
             }
         }
+        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
     }
 }
 
@@ -911,15 +928,22 @@ struct PhoneTabRoot<Content: View>: View {
 struct LinkBanners: View {
     @ObservedObject var client: PhoneClient
     @ObservedObject var clock: LinkClock
+    /// Whether this phone is away, handed down by the bar — the threshold
+    /// for "quiet" is the chip's own (`LinkStanding.quietAfter`).
+    var away: Bool = false
     /// `Retry now`, handed down from the tab root.
     var onRetry: (() -> Void)? = nil
-
-    /// Three missed polls. Below that a single slow response would cry wolf.
-    private static var staleAfter: TimeInterval { 12 }
 
     var body: some View {
         if let heard = staleSince {
             StaleBanner(lastHeard: heard, onRetry: onRetry)
+        } else if client.status == .live, let heard = client.lastHeard {
+            // Opened while all is well: say so, with the same retry.
+            ConnectivityBanner(icon: "checkmark.circle", action: onRetry) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text("// the Mac is answering · last heard \(Int(context.date.timeIntervalSince(heard)))s ago")
+                }
+            }
         }
         // A picture drawn while the Mac is out of reach says how old
         // it is; `StaleBanner` and `ReconnectBar` are untouched and
@@ -935,7 +959,7 @@ struct LinkBanners: View {
     /// between two machines must never fake staleness.
     private var staleSince: Date? {
         guard client.status == .live, let heard = client.lastHeard else { return nil }
-        return Date().timeIntervalSince(heard) > Self.staleAfter ? heard : nil
+        return Date().timeIntervalSince(heard) > LinkStanding.quietAfter(away: away) ? heard : nil
     }
 
     /// The picture on screen is a held one: the Mac is not answering and
