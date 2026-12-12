@@ -96,7 +96,10 @@ after which a press resumes from the folder on disk as before.
 **Resume.** A press, **Retry** included, after a failure passes the failed
 step to the new attempt, and only while the card still carries the reason. A
 failure at `setup` skips the `copy` step: the folder and the copied files stay
-as they are and only the script runs again. It is honoured only when the
+as they are and only the script runs again. A refusal by the setup gate,
+which runs before any of the attempt's own steps, is drawn under `setup` but
+resumes where that attempt began (`resume` beside `step` in the memory), so a
+copy step that never finished is never skipped. It is honoured only when the
 folder is still registered and a directory; otherwise the preparation starts
 from `create`. Every gate runs regardless, the setup gate included. **Retry is
 `board_dispatch`** — no new verb, no new action: `dispatch_card` takes

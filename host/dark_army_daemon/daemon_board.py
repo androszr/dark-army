@@ -5159,7 +5159,8 @@ class BoardVerbsMixin:
                         dispatch.normalise_root(cwd)))
                 failed = (getattr(self, "_worktree_prepare_failed", None)
                           or {}).get(str(head.get("id") or "")) or {}
-                resume_step = (str(failed.get("step") or "")
+                resume_step = (str(failed.get("resume")
+                                   or failed.get("step") or "")
                                if str(head.get("dispatch_error") or "").strip()
                                else "")
                 replay = {
@@ -12221,6 +12222,17 @@ class BoardVerbsMixin:
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
+    def _mark_prepare_gated(self, card_id: str, token: str) -> None:
+        """The setup gate refused this preparation before its own steps ran.
+        Replaced, never mutated; another preparation's token changes
+        nothing."""
+        current = getattr(self, "_worktree_preparing", None) or {}
+        entry = current.get(card_id)
+        if not entry or entry.get("token") != token:
+            return
+        self._worktree_preparing = dict(current, **{card_id: dict(
+            entry, gated=True)})
+
     def _remember_prepare_failure(self, card_id: str, token: str,
                                   replay: dict) -> None:
         """Keep the step a preparation stopped at, read off its own entry
@@ -12232,9 +12244,13 @@ class BoardVerbsMixin:
         if token and entry.get("token") != token:
             return
         step = str(entry.get("phase") or "create")
+        # Where the next press picks up: the failed step, except after the
+        # setup gate, which refuses before any of this attempt's steps ran.
+        resume = (str(entry.get("resume") or "create")
+                  if entry.get("gated") else step)
         self._worktree_prepare_failed = dict(
             getattr(self, "_worktree_prepare_failed", None) or {},
-            **{card_id: {"step": step,
+            **{card_id: {"step": step, "resume": resume,
                          "steps": tuple(entry.get("steps") or ()),
                          "retry": not replay.get("batch_ids"),
                          "own_terminal": bool(replay.get("own_terminal"))}})
@@ -12590,8 +12606,13 @@ class BoardVerbsMixin:
         if refusal:
             # The gate guards the setup step: a failure is filed under it
             # (`_note_prepare_phase` ignores it where there is no such step).
+            # The gate ran before this attempt's own steps, so a press after
+            # it resumes where this attempt began, never past a copy step
+            # that has not run (`gated`, read by
+            # `_remember_prepare_failure`).
             if token:
                 self._note_prepare_phase(cid, token, "setup")
+                self._mark_prepare_gated(cid, token)
             return path, branch, refusal
         ok, out, _why = await self._run_git(
             worktrees.argv_worktree_list(root), root)

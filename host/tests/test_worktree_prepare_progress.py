@@ -303,6 +303,49 @@ async def test_a_setup_gate_refusal_is_filed_under_the_setup_step(
     assert (view["state"], view["step"], view["steps"]) == ("failed", 3, 3)
 
 
+@pytest.mark.asyncio
+async def test_a_gate_refusal_never_lets_a_retry_skip_an_unfinished_copy(
+        daemon, repo, monkeypatch, tmp_path):
+    """The copy step raised (the folder is there, its copies are not); the
+    next press is refused by the setup gate, which is drawn under `setup`.
+    The press after that must run the copy step, not skip to the script."""
+    d, store = daemon
+    opened: list = []
+    _stub(d, monkeypatch, repo, opened)
+    _trust(monkeypatch, tmp_path, repo)
+    runs = tmp_path / "runs.txt"
+    _script(repo, f'echo run >> "{runs}"\nexit 0\n')
+    finish = _finish_calls(d, monkeypatch)
+    real_mark = trust_marks.mark
+    marks: list = []
+
+    def mark_failing_once(*a, **k):
+        marks.append(a)
+        if len(marks) == 1:
+            raise OSError("the copy broke")
+        return real_mark(*a, **k)
+
+    monkeypatch.setattr(trust_marks, "mark", mark_failing_once)
+    card = _make(store, repo)
+    await d.dispatch_card(card["id"], allow_unplanned=True)
+    await _settle(d)
+    assert _view(d, store, card["id"])["step"] == 2
+
+    _trust(monkeypatch, tmp_path, repo, claude=False)
+    await d.dispatch_card(card["id"], allow_unplanned=True)
+    await _settle(d)
+    assert store.get(card["id"])["dispatch_error"] == \
+        worktrees.SETUP_UNTRUSTED_REFUSAL
+    assert _view(d, store, card["id"])["step"] == 3
+
+    _trust(monkeypatch, tmp_path, repo)
+    await d.dispatch_card(card["id"], allow_unplanned=True)
+    await _settle(d)
+    assert [k.get("resume") for k in finish] == ["create", "copy"]
+    assert len(marks) == 2, "the copy step ran again"
+    assert len(opened) == 1
+
+
 # --- Retry is Start --------------------------------------------------------------------------
 
 @pytest.mark.asyncio
