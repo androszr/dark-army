@@ -139,7 +139,11 @@ wake `push_channel_event` cannot deliver swaps it instead
 permission prompt) has its tab closed, is unlinked in place and a fresh
 pilot opens through `_relaunch_goal_pilots`, reading progress.md and the
 board; a pilot mid-turn is never closed and its wake is held for the next
-pass. Nothing is typed into a pilot. **Autopilot merges its
+pass. Nothing is typed into a pilot. And because a wake can be lost (the
+first pass after a restart only remembers), a running goal with filed
+cards, nothing in flight and nothing left to start **nudges** its pilot
+(`GOAL_IDLE_NUDGE`) once per set of done cards, recorded in `_goal_nudged`
+only once it was delivered or swapped. **Autopilot merges its
 own cards through Review & merge** (12 Dec 2026, at the person's word): each
 card waits for its merge before the next starts, since the next would
 otherwise start from a main without it. `_goal_merge_picks` names a running
