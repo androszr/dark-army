@@ -184,6 +184,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // only for a window that is actually on screen.
         actions.cancelShortcutRecording()
         actions.state.designSystemOpen = false
+        actions.state.scratchFreeArmed = false
         // A flash left set would not flash again on the next jump to it.
         actions.state.highlightedRowId = nil
         guard let window else { return }
@@ -210,6 +211,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // The workshop sheet belongs to this opening: the next one starts
         // on the settings themselves (review, 25 Sep 2026).
         actions.state.designSystemOpen = false
+        actions.state.scratchFreeArmed = false
         actions.state.highlightedRowId = nil
         onOcclusionChange?()
     }

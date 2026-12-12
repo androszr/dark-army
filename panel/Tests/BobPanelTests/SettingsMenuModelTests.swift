@@ -143,6 +143,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Design system",
             "—",
             "Advanced",
+            "Temporary folders",
             "—",
             "Restart",
             "—",
@@ -155,6 +156,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(submenus, [
             "Notifications", "Pipeline", "Accounts", "Agent models", "Panel size", "Hosted terminal", "Dictation",
             "Projects", "Devices", "Security", "Design system", "Advanced",
+            "Temporary folders",
         ])
         let removed = [
             "Agent name on tab",
