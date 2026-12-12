@@ -938,3 +938,69 @@ async def test_the_merge_flush_rechecks_before_pressing(daemon, monkeypatch):
         daemon._goal_merge_candidates = ["a"]
         await daemon._flush_goal_merges()
     assert pressed == []
+
+
+# ── a goal without a pilot gets a fresh one when the next must be planned ──
+
+
+def test_a_pilotless_goal_with_nothing_to_start_reopens_its_pilot(
+        daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), session_id="")
+    merged = _kid("m", "done", worktree_branch="card/m", merge_state="merged")
+    assert daemon._goal_decision([goal, merged], active=set(), now=NOW)[0] == []
+    assert daemon._goal_pilot_relaunches == ["g1"]
+
+
+@pytest.mark.parametrize("goal_kw,kids", [
+    # A live pilot plans for itself.
+    ({}, []),
+    # A pilot starting is not absent.
+    ({"session_id": "", "link_state": "dispatching"}, []),
+    # A card still to start, or one in flight: nothing to plan yet.
+    ({"session_id": ""}, [_kid("b")]),
+    ({"session_id": ""}, [_kid("r", "in_progress", link_state="live")]),
+])
+def test_a_pilot_is_reopened_only_when_one_is_needed(daemon, tmp_path,
+                                                      goal_kw, kids):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), **goal_kw)
+    daemon._goal_decision([goal] + kids, active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == []
+
+
+def test_a_paused_or_over_budget_goal_reopens_no_pilot(daemon, tmp_path):
+    _reading(daemon, 90)
+    goal = _goal(plan_path=_charter_file(tmp_path), session_id="")
+    daemon._goal_decision([goal], active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == []
+    _reading(daemon, 10)
+    daemon._goal_decision([_goal("backlog", plan_path=_charter_file(tmp_path),
+                                 session_id="")], active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == []
+
+
+@pytest.mark.asyncio
+async def test_the_flush_reopens_an_ended_pilot_through_dispatch_card(
+        daemon, monkeypatch, tmp_path):
+    pressed, resets = [], []
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), link_state="ended")
+    _fake_board(daemon, monkeypatch, [goal])
+
+    async def reset_card(card_id, fields=None):
+        resets.append((card_id, fields))
+        goal.update({"session_id": "", "link_state": ""})
+        return goal, ""
+
+    async def dispatch_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "started"
+
+    monkeypatch.setattr(daemon, "reset_card", reset_card)
+    monkeypatch.setattr(daemon, "dispatch_card", dispatch_card)
+    daemon._goal_pilot_relaunches = ["g1"]
+    await daemon._flush_goal_starts()
+    assert resets == [("g1", None)], "unlinked in place, column untouched"
+    assert pressed == ["g1"]
+    assert daemon._goal_pilot_relaunches == []
