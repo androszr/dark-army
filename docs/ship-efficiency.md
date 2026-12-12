@@ -932,6 +932,15 @@ full` spawns 6.7–6.9 together. New API prose goes in the long-form
 contract; inventory is a standing convention; a load-set REQ-minor does
 not `ITERATE` when the floor is already over.
 
+**7 Dec 2026 — measured again.** On an idle 18-core Apple M5 Max: 14,937
+host tests collect in about 2 s; the full host suite (`-n auto`) takes 60 s
+wall; the panel's warm `swift build --build-tests` 4 s and `swift test` 52 s.
+On CI's `macos-15` runners the host job takes about 8 minutes and the panel
+job about 3. The briefs and `docs/context-development.md` say "about a minute
+on an idle Mac, several under load" rather than a figure so they do not go
+stale; this paragraph is the dated figure, and the next measurement adds a
+paragraph rather than editing this one.
+
 **7 Dec 2026 — a tree-owned id replays at baseline first.** A test the delta
 owns only through a broad candidate (`docs/`, `ios/BobPhone/`, the agent
 trees, `CLAUDE.md` / `AGENTS.md`) is replayed once at the baseline: red there
