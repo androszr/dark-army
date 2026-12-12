@@ -124,9 +124,18 @@ goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
 pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
 gains a `dispatch_error` or its run ends short of Done; the first pass
 after a restart only remembers. Pause is
-dragging the goal card out of In progress; START resumes. **Autopilot never
-merges**: each card waits for the person's MERGE before the next starts,
-since the next would otherwise start from a main without it. Both clients
+dragging the goal card out of In progress; START resumes. **Autopilot merges its
+own cards through Review & merge** (12 Dec 2026, at the person's word): each
+card waits for its merge before the next starts, since the next would
+otherwise start from a main without it. `_goal_merge_picks` names a running
+goal's Done cards that `goals.auto_merge_ready` passes (branch unmerged,
+`merge_state` empty, no STOP verdict, not a one-way SHIP), at most
+`GOAL_MERGE_TRIES` presses each `GOAL_RETRY_SECONDS` apart, and
+`_flush_goal_merges` presses `review_merge_card` — the person's own verb,
+every gate included; a SHIP merges. A STOP, conflict or failed check sets
+the card's state and leaves it for the person's MERGE (`goal_line` says
+`N waiting for your MERGE`; an automatic one says `N merging`). The pilot
+session itself still never merges. Both clients
 draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
 absent where empty. Pinned by `host/tests/test_goals.py`. **A one-way choice
 parks, never decides**: the child preamble decides two-way choices and lists

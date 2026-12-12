@@ -110,5 +110,6 @@ parse and says why; fix the file and file again.
 
 Then one line to the person: the goal card is on the board; **START on it
 turns autopilot on, moving it back to Backlog pauses it.** Finished cards
-wait on the Worktrees screen for the person's MERGE — autopilot never merges
-or pushes. Stop there.
+wait on the Worktrees screen while Dark Army reviews and merges them by itself (Review &
+merge); one the review stops or a merge cannot land waits for the person's
+MERGE — autopilot never pushes. Stop there.
