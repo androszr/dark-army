@@ -294,7 +294,10 @@ struct BoardCardView: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(lineMarks, id: \.text) { mark in
-                        Text(mark.text)
+                        // The shared state mark before the two words that
+                        // are an agent's state; decorated here only, so the
+                        // pinned words and the spoken sentence stay plain.
+                        Text(Self.decorated(mark.text))
                             .font(Theme.Text.micro.mono(.medium))
                             .foregroundStyle(mark.color)
                             .padding(.horizontal, 5)
@@ -563,11 +566,23 @@ struct BoardCardView: View {
                 return (word, Theme.amber)
             case "MERGED", "FIXING…", "MERGING…": return (word, Theme.phosphor)
             case "REFUSED", "ENDED": return (word, Theme.attention)
-            case "NEEDS YOU": return (word, Theme.needsYou)
+            case "NEEDS YOU": return (word, StateMarkView.colour(.waiting))
             case "ATTENTION": return (word, Theme.amber)
-            case "REVIEW", "WORKING": return (word, Theme.phosphor)
+            case "WORKING": return (word, StateMarkView.colour(.working))
+            case "REVIEW": return (word, Theme.phosphor)
             default: return (word, Theme.dim)
             }
+        }
+    }
+
+    /// A line mark as drawn: `NEEDS YOU` and `WORKING` wear the shared state
+    /// mark's glyph, every other word is itself. Never used for the spoken
+    /// sentence or the chip's identity.
+    static func decorated(_ word: String) -> String {
+        switch word {
+        case "NEEDS YOU": return AgentStateMark.waiting.labelled(word)
+        case "WORKING": return AgentStateMark.working.labelled(word)
+        default: return word
         }
     }
 
@@ -1415,9 +1430,11 @@ struct BoardCardView: View {
                 PixelMark(character: Cast.character(for: row),
                           state: liveMarkState(bucket),
                           size: 16)
+                StateMarkView(mark: AgentStateMark(bucket: bucket), size: 10)
                 Text(liveLabel(row, bucket))
                     .font(Theme.mono(10))
-                    .foregroundStyle(bucket == "waiting" ? Theme.needsYou : Theme.faint)
+                    .foregroundStyle(AgentStateMark(bucket: bucket).map(StateMarkView.colour)
+                                     ?? Theme.faint)
                 if row.isJumpable {
                     Spacer(minLength: 4)
                     jumpChip(to: row,
@@ -1437,9 +1454,8 @@ struct BoardCardView: View {
     private func liveLabel(_ row: Agent, _ bucket: String) -> String {
         let who = row.nickname.isEmpty ? String(row.sessionId.prefix(8)) : row.nickname
         switch bucket {
-        case "running": return "\(who) — working"
-        case "waiting": return "\(who) — needs you"
-        case "sleeping": return "\(who) — quiet"
+        case "running", "waiting", "sleeping":
+            return "\(who) — \(AgentStateMark(bucket: bucket)?.word ?? "idle")"
         default: return row.alive == true ? "\(who) — quiet" : "\(who) — finished"
         }
     }

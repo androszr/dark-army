@@ -80,14 +80,9 @@ struct PhoneProcessRow: View {
         .padding(.vertical, 8)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-        .overlay(alignment: .leading) {
-            if category == .waiting {
-                // In place: the row keeps its slot in the arrival order and
-                // goes red right there. A waiter is never lifted to the top —
-                // order is by start time, and status is not a term in it.
-                Rectangle().fill(Theme.needsYou).frame(width: 2)
-            }
-        }
+        // No edge on a waiting row: the `!` state mark beside the word says
+        // it. A waiter is still never lifted to the top — order is by start
+        // time, and status is not a term in it.
         // One element, one sentence. The fields are read out in the order a
         // person would say them rather than as five separate fragments.
         .accessibilityElement(children: .ignore)
@@ -112,6 +107,17 @@ struct PhoneProcessRow: View {
                         .foregroundStyle(Theme.phosphorBright)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                    // The shared state mark in its own slot, mark or none, so
+                    // STATE stays under its heading; hidden from VoiceOver
+                    // because `spoken` names the state.
+                    Group {
+                        if let mark {
+                            StateMarkView(mark: mark, size: 11)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .frame(width: Self.markSlot)
                     Text(stateLabel)
                         .font(Theme.Text.micro.mono())
                         .foregroundStyle(stateColor)
@@ -148,7 +154,7 @@ struct PhoneProcessRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            labelled("STATE", stateLabel, stateColor)
+            labelled("STATE", stateLabel, stateColor, mark: mark)
             labelledAge
             labelled("CTX", ctxLabel, ctxColor)
             helperLine
@@ -162,13 +168,16 @@ struct PhoneProcessRow: View {
     /// One heading-over-value pair. No `.frame(width:)` and no line cap:
     /// the whole point of the stacked branch is that nothing is clipped.
     private func labelled(_ heading: String, _ value: String,
-                          _ tint: Color) -> some View {
+                          _ tint: Color, mark: AgentStateMark? = nil) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             self.heading(heading)
-            Text(value)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(tint)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                StateMarkView(mark: mark, size: 11)
+                Text(value)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(tint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -391,14 +400,17 @@ struct PhoneProcessRow: View {
         }
     }
 
-    /// The STATE column keeps telling the truth. The red edge widens; the
-    /// word does not lie.
+    /// The shared state mark for a live category; nil for a record.
+    private var mark: AgentStateMark? { AgentStateMark(bucket: category.rawValue) }
+
+    /// The width of the mark's slot — the header reserves the same.
+    static let markSlot: CGFloat = 14
+
+    /// The STATE column keeps telling the truth: the mark's own colour for a
+    /// live category, faint for a record.
     private var stateColor: Color {
-        switch category {
-        case .waiting: return Theme.needsYou
-        case .running: return Theme.phosphor
-        case .sleeping, .finished, .abandoned: return Theme.faint
-        }
+        guard let mark else { return Theme.faint }
+        return StateMarkView.colour(mark)
     }
 
     private var ctxLabel: String {
@@ -445,6 +457,7 @@ struct PhoneProcessHeader: View {
                 // direction it is not pinned in.
                 Color.clear.frame(width: 20, height: 12)
                 Text("NAME").frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: PhoneProcessRow.markSlot, height: 12)
                 Text("STATE").frame(width: 42, alignment: .leading)
                 Text("AGE").frame(width: FleetAge.width, alignment: .trailing)
                 Text("CTX").frame(width: 44, alignment: .trailing)

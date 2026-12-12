@@ -133,14 +133,9 @@ struct ProjectTabStrip: View {
         } label: {
             HStack(spacing: 5) {
                 if flag {
-                    // Form before colour: the red dot alone is invisible to
-                    // a colour-blind reader, so a mark stands beside it.
-                    Circle()
-                        .fill(Theme.needsYou)
-                        .frame(width: 5, height: 5)
-                    Text("!")
-                        .font(Theme.Text.micro.mono(.semibold))
-                        .foregroundStyle(Theme.needsYou)
+                    // Form before colour: the shared `!` state mark, so a
+                    // colour-blind reader still sees a flagged tab.
+                    StateMarkView(mark: .waiting, size: 9)
                 }
                 Text(tab.title)
                     .font(.system(size: 11.5, weight: isOn ? .semibold : .regular))
