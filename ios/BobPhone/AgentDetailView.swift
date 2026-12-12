@@ -484,19 +484,24 @@ struct AgentDetailView: View {
             // read as fresh.
             let head = PhoneAgentFacts.head(agent: agent, category: liveCategory)
             let now = client.snapshot.generatedAt
-            Text(AgentSheetLead.statusLine(
-                head: head,
-                age: FleetAge.text(startedAt: agent.startedAt, now: now),
-                ctx: AgentSheetLead.ctxText(pct: agent.metrics.ctxUsedPct,
-                                            marker: agent.trend.pace?.marker ?? "")))
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(AgentSheetLead.spokenStatus(
+            // The shared state mark before the status line; the line's own
+            // label already speaks the state, so the mark is hidden.
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                StateMarkView(mark: AgentStateMark(bucket: liveCategory.rawValue), size: 11)
+                Text(AgentSheetLead.statusLine(
                     head: head,
-                    age: FleetAge.spoken(startedAt: agent.startedAt, now: now),
-                    ctx: AgentSheetLead.spokenCtx(pct: agent.metrics.ctxUsedPct,
-                                                  pace: agent.trend.pace?.spoken ?? "")))
+                    age: FleetAge.text(startedAt: agent.startedAt, now: now),
+                    ctx: AgentSheetLead.ctxText(pct: agent.metrics.ctxUsedPct,
+                                                marker: agent.trend.pace?.marker ?? "")))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(AgentSheetLead.spokenStatus(
+                        head: head,
+                        age: FleetAge.spoken(startedAt: agent.startedAt, now: now),
+                        ctx: AgentSheetLead.spokenCtx(pct: agent.metrics.ctxUsedPct,
+                                                      pace: agent.trend.pace?.spoken ?? "")))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

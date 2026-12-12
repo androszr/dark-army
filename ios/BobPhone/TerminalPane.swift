@@ -34,6 +34,10 @@ struct PhoneTerminalPane: View {
     @State private var note = ""
     @State private var exited = false
     @State private var spoken = "Terminal, empty."
+    /// Whether any bytes have reached the grid. Until then the black grid
+    /// carries a loading line in its middle — away, the first paint waits
+    /// for a check-in, and a blank rectangle read as a broken pane.
+    @State private var painted = false
     /// The pty's size as the emulator last stated it. Two `@State` ints and
     /// not a reference held in one: a class in `@State` is mutated in place,
     /// SwiftUI observes nothing, and the header froze on the first width it
@@ -86,10 +90,23 @@ struct PhoneTerminalPane: View {
                     onNote: { note = $0 },
                     onExit: { exited = true },
                     onLink: { linked = $0 },
-                    onSpoken: { spoken = $0 },
+                    // The spoken screen is recomposed only after bytes
+                    // landed, so its first call is the first paint.
+                    onSpoken: { spoken = $0; painted = true },
                     onPending: { pending = $0 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(PhoneTerminalLook.background)
+                .overlay {
+                    // Centred over an empty grid only, so it never covers
+                    // a row that holds text.
+                    if !painted, !exited {
+                        AgentChatterView(.line, wait: .connecting, seed: agent.sessionId,
+                                         spoken: "Loading the terminal from the Mac")
+                            .id(agent.sessionId)
+                            .padding(.horizontal, 24)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
                 // The away hint and the Mac's note sit **under** the
@@ -142,6 +159,7 @@ struct PhoneTerminalPane: View {
             pending = ""
             exited = false
             linked = false
+            painted = false
             cols = 0
             rows = 0
         }

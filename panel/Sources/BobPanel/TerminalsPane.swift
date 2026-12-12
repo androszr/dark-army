@@ -185,8 +185,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         } label: {
             HStack(spacing: 5) {
                 if item.waiting > 0 {
-                    Circle().fill(Theme.needsYou).frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
+                    StateMarkView(mark: .waiting, size: 10)
                 }
                 Text(TerminalTabs.label(item.name))
                     .font(Theme.mono(11, weight: on ? .semibold : .regular))
@@ -280,10 +279,6 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     }
 
     static func colour(_ state: TerminalTabs.State) -> Color {
-        switch state {
-        case .waiting: return Theme.needsYou
-        case .working: return Theme.phosphor
-        case .idle: return Theme.faint
-        }
+        StateMarkView.colour(state.mark)
     }
 }
