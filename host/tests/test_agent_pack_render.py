@@ -652,8 +652,13 @@ def test_the_pipeline_allow_rows_are_owned_and_never_blanket():
                 "Bash(ruff check:*)", "mcp__dark-army", "mcp__bob",
                 "Bash(git add:*)", "Bash(git commit:*)"}
     git_writes = {"Bash(git add:*)", "Bash(git commit:*)"}
-    for raw in (_mapping("web")[pack_render.SETTINGS_KEY],
-                (_REPO / ".claude/settings.json").read_bytes()):
+    # This project's own settings also pre-approve a plain `git commit -m`
+    # (the person's decision of 12 Dec 2026, commit cc8023c); still a commit,
+    # never a push. The pack copy other projects receive keeps exactly two.
+    project_git_writes = git_writes | {"Bash(git commit -m *)"}
+    for raw, expected in ((_mapping("web")[pack_render.SETTINGS_KEY], git_writes),
+                          ((_REPO / ".claude/settings.json").read_bytes(),
+                           project_git_writes)):
         settings = json.loads(raw)
         allow = set(settings["permissions"]["allow"])
         assert required <= allow
@@ -661,7 +666,7 @@ def test_the_pipeline_allow_rows_are_owned_and_never_blanket():
                                        "Bash(git reset", "Bash(git checkout",
                                        "Bash(rm")) for row in allow)
         assert {row for row in allow if row.startswith(
-            ("Bash(git add", "Bash(git commit"))} == git_writes
+            ("Bash(git add", "Bash(git commit"))} == expected
         assert "defaultMode" not in settings["permissions"]
 
 
