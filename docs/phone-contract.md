@@ -945,7 +945,7 @@ bars name their account, never its email*).
 Five tabs (1 Dec 2026; Dashboard first since 6 Dec): Dashboard, Fleet, Board, **Comm** (`CommView.swift`,
 below), **Menu** (`MenuView.swift`), a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
-restart, Terminals, Files — with no Comm, Usage or Design system tile (the
+restart, Terminals, Files, Flags — with no Comm, Usage or Design system tile (the
 bundled Design system opens from Profile's ABOUT row), each pushed on the
 Menu's own stack with a back button. **A tile the Mac does not light is
 hidden, never dimmed** (`MenuView.visible`, 6 Dec 2026); a link naming one
@@ -956,6 +956,20 @@ saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
 the section being gone. Five is the tab bar's ceiling; a sixth would fold into
 More (`PhoneTab.allCases.count == 5` is pinned). Pinned by
 `host/tests/test_phone_menu.py`.
+
+**Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
+last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
+section says `available` or carries a reason, so Dark Army starting and a
+damaged store still show the tile and an older Mac with no section hides it,
+here and in the Dashboard's jump grid (`bobphone://flags` lands on a page
+saying what the Mac lacks). `FlagsView` reads `client.snapshot.flags`, which
+the check-in already carries at the 4 s home and 8 s mailbox cadence, and
+pulling asks `client.refreshNow()`. It draws each switch's `summary`, notes and
+one row per project with the daemon's own `on` and `why`, verbatim
+(`FlagsScreen.places`; the phone computes no flag state), and an unavailable
+store's reason in place of the list. It is read-only: no verb, no
+`NavigationLink`, no timer, no `client.clock`. Pinned by
+`host/tests/test_phone_flags_screen.py`; the rule is `docs/feature-flags.md`.
 
 **Rebuild & restart opens from the Menu's Rebuild tile.** `MenuSection.rebuild`
 is lit once the Mac's `rebuild` section says `available` and the phone is home
@@ -2401,7 +2415,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   `Haptics` is a no-op where UIKit is absent, because the host suite compiles
   `Arm.swift` and `Receipts.swift` alone with `swiftc`.
 - **Pull to refresh and RETRY.** Comm, Terminals,
-  Checks, Plans, Scout reports, Knowledge, Rebuild, the card screen, both
+  Checks, Plans, Scout reports, Knowledge, Rebuild, Flags, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
   state asks the client to poll now; Plans, Scouting and Knowledge re-ask
   their read; the project screen reloads the poll *and* its worktrees; the card

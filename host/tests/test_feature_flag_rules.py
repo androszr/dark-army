@@ -5,7 +5,8 @@
 `enum FlagRules {` marker down (`test_comm_rules.py`'s idiom) and run under
 `swiftc` against `feature_flags.enabled` on one table. The wiring is pinned by
 source: the phone's section and `carry`, the window's `seenNow`, hide paths,
-scale, key-monitor guard and observer, and the top bar's button.
+scale, key-monitor guard and observer, and the top bar's button. The phone
+draws the section read-only on Menu -> Flags (`test_phone_flags_screen.py`).
 """
 
 import json
@@ -69,7 +70,7 @@ def test_the_phone_decodes_flags_and_carries_them():
     assert "FlagsSection" in PHONE_FILE.read_text()
 
 
-def test_the_phone_has_no_flag_screen_and_no_flag_write():
+def test_the_phone_never_writes_a_flag():
     for path in (REPO / "ios" / "BobPhone").glob("*.swift"):
         text = path.read_text()
         assert "flag_save" not in text and "flag_delete" not in text, path
