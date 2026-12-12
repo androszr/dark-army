@@ -1043,6 +1043,13 @@ def refine_prompt(card: dict) -> str:
             "If the skill or required custom agent is missing, report that "
             "specific limitation."
         )
+    # A card a goal's pilot filed is planned with nobody watching: the
+    # planning run decides its own two-way questions (`goals.PLAN_PREAMBLE`),
+    # Start's `child_preamble` sibling. Below the slash line, which must stay
+    # first for the skill to load.
+    if str(card.get("goal_id") or ""):
+        parts.append("")
+        parts.append(goals.plan_preamble(str(card.get("goal_title") or "")))
     if title and title != idea:
         parts.append("")
         parts.append("Title: " + title)

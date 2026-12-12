@@ -677,6 +677,23 @@ def test_the_child_preamble_splits_two_way_from_one_way():
     assert '"G"' in text
 
 
+def test_a_goal_cards_planning_run_decides_for_itself():
+    # A pilot-filed card's Refine used to open a bare `/buildidea` and the
+    # planning run asked the person through AskUserQuestion; it carries the
+    # planning preamble now, below the slash line the skill loads from.
+    from dark_army_daemon import dispatch
+    card = {"id": "c1", "title": "T", "summary": "do the thing",
+            "goal_id": "g1", "goal_title": "G", "tool": "claude"}
+    text = dispatch.refine_prompt(card)
+    assert text.splitlines()[0] == "/buildidea do the thing"
+    assert goals.plan_preamble("G") in text
+    assert "AskUserQuestion" in text and "dark_army_needs_decision" in text
+    assert "Decisions made without you" in text
+    assert "AUTOPILOT" not in dispatch.refine_prompt(
+        dict(card, goal_id="", goal_title=""))
+    assert "this goal" in dispatch.refine_prompt(dict(card, goal_title=""))
+
+
 _NOW = 1_900_000_000.0
 
 
