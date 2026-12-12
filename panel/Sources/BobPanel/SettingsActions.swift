@@ -210,9 +210,9 @@ final class SettingsActions {
                     state.scratchFreeArmed = false
                 }
                 state.scratchSpace = report
-            } else {
-                state.scratchFreeNote = ScratchSpaceRules.couldNotMeasure
             }
+            state.scratchFreeNote = ScratchSpaceRules.noteAfterMeasure(
+                state.scratchFreeNote, succeeded: report != nil)
             state.scratchMeasuring = false
         }
     }

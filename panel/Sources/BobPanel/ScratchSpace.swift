@@ -87,6 +87,7 @@ enum ScratchSpaceRules {
     static let unavailableTitle = "Unavailable on this build"
     static let unscannedTitle = "Could not check which programs are using these folders"
     static let couldNotMeasure = "Could not measure"
+    static let partialSuffix = " (some folders could not be read)"
     static let freeTooltip =
         "Only folders no running agent owns, no program is using, untouched for "
         + "five minutes, and holding no card worktrees."
@@ -128,7 +129,16 @@ enum ScratchSpaceRules {
 
     static func measuredTitle(_ r: ScratchSpaceReport) -> String {
         if !r.processesChecked { return unscannedTitle }
-        return "Measured at \(clock(r.measuredAt))"
+        // A walk that could not read every entry undercounts: say so, rather
+        // than present a partial figure as the whole.
+        return "Measured at \(clock(r.measuredAt))" + (r.complete ? "" : partialSuffix)
+    }
+
+    /// The note after a measure: a failure says so; a later success clears
+    /// that failure, and leaves a press's own line alone.
+    static func noteAfterMeasure(_ note: String, succeeded: Bool) -> String {
+        if !succeeded { return couldNotMeasure }
+        return note == couldNotMeasure ? "" : note
     }
 
     static func freeTitle(_ r: ScratchSpaceReport?, armed: Bool, freeing: Bool) -> String {
