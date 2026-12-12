@@ -186,6 +186,11 @@ struct DashboardView: View {
         let shownLive = live.filter { DashboardRules.inScope($0.agent.project, chosen: chosen) }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
                 PromptLine(path: narrowed ? "~/dashboard/\(chosen)" : "~/dashboard")
                 headline(working: workingCount(live))
                 machine
@@ -199,6 +204,9 @@ struct DashboardView: View {
             }
             .padding(14)
         }
+        // The pull every other tab has: one fresh poll of the Mac.
+        .refreshable { await client.refreshNow() }
+        .tint(Theme.phosphor)
         .background(Theme.bg)
         .navigationDestination(isPresented: $showingInbox) {
             NeedsYouView(client: client)
