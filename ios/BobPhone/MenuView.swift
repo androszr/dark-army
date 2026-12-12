@@ -12,7 +12,7 @@ import WebKit
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
-    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files
+    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags
 
     var id: String { rawValue }
 
@@ -36,6 +36,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .designSystem: return "Design system"
         case .terminals: return "Terminals"
         case .files: return "Files"
+        case .flags: return "Flags"
         }
     }
 
@@ -50,6 +51,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .designSystem: return "square.grid.2x2"
         case .terminals: return "terminal"
         case .files: return "doc.text.below.ecg"
+        case .flags: return "flag"
         }
     }
 
@@ -63,6 +65,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .usage, .designSystem, .terminals: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
+        case .flags: return false
         }
     }
 
@@ -73,12 +76,15 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// its projects' plans (`Board.plansSupported`), History once it serves
     /// the week (`Board.historyWeekSupported`), Rebuild & restart once the
     /// Mac says it can rebuild and the phone is home or the Mac offers it
-    /// away (`RebuildRules.offered`), every other section as `built`.
+    /// away (`RebuildRules.offered`), Flags once the Mac publishes its flags
+    /// section (`FlagsScreen.published`), every other section as `built`.
     func lit(scoutReports: Bool, manualChecks: Bool = false,
              plans: Bool = false, historyWeek: Bool = false,
-             rebuild: Bool = false, files: Bool = false) -> Bool {
+             rebuild: Bool = false, files: Bool = false,
+             flags: Bool = false) -> Bool {
         switch self {
         case .files: return files
+        case .flags: return flags
         case .scouting: return scoutReports
         case .checks: return manualChecks
         case .plans: return plans
@@ -132,7 +138,8 @@ struct MenuView: View {
                 section: client.snapshot.rebuild,
                 away: client.via == .relay,
                 awayAllowed: client.snapshot.board.rebuildAwaySupported),
-            files: client.snapshot.board.projectGitSupported)
+            files: client.snapshot.board.projectGitSupported,
+            flags: FlagsScreen.published(client.snapshot.flags))
     }
 
     var body: some View {
@@ -279,6 +286,15 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/files",
                            sentence: "Files open here once the Mac's Dark Army serves a project's git.")
                     .navigationTitle("files")
+            }
+        case .flags:
+            if FlagsScreen.published(client.snapshot.flags) {
+                FlagsView(client: client)
+                    .navigationTitle("flags")
+            } else {
+                MenuNotYet(path: "~/flags",
+                           sentence: "Flags open here once the Mac's Dark Army publishes its feature flags.")
+                    .navigationTitle("flags")
             }
         }
     }

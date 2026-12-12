@@ -105,6 +105,9 @@ refused with `detail` in words and `current` (the flag as stored).
   answers) or `GET /api/flags?root=<root>` (that project's file body; 400 for a
   root that is not enrolled). Both serve the held composition: no git and no
   file read on the request path.
+- **The phone's Flags screen** (Menu -> Flags): reads the section the check-in
+  already carries and draws each flag's `summary` and each project's `why`
+  verbatim; it writes nothing and computes nothing.
 - A card runs in `<root>/.worktrees/card-<id8>/`, which has no flags file: the
   project's code walks up as the key walk does, or asks `GET /api/flags?root=`.
 
@@ -153,6 +156,6 @@ revision or a project's `head` moves while it is visible. It decides nothing.
 ## Not built
 
 Percentage rollout; scheduled switches; writes from the phone, the relay bot or
-an agent; a phone screen; language SDKs for managed projects; evaluating
+an agent; marking which projects are on for *this* phone; language SDKs for managed projects; evaluating
 `person:` audiences in Dark Army; logging changes to the event log; evaluating
 Dark Army against its running build's stamped commit.

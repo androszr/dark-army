@@ -249,9 +249,11 @@ def test_no_manual_poll_button_appeared():
     # of a broken state, not a standing Sync button.
     # Twenty-one since 12 Dec 2026: the dashboard pulls to refresh, like
     # every other tab; still no button.
+    # Twenty-two since 8 Dec 2026: the Flags screen pulls to refresh; still no
+    # button.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 21, f"refreshNow appears {count} times; the frozen count is 21"
+    assert count == 22, f"refreshNow appears {count} times; the frozen count is 22"
