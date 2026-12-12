@@ -88,8 +88,8 @@ API_TOKEN_PATH = STATE_DIR / "api-token"
 # (`docs/context-board.md`), and an agent's finishing script never sends it.
 SESSION_ACTIONS = ("close_terminal", "close_refinement_terminal")
 # The token-gated GETs the session token may read. `/api/terminal/stream`
-# (it types) and `/api/access-log` (every paired phone's name) stay desk-only,
-# as does the resizing `/api/terminal`.
+# (it types), `/api/access-log` (every paired phone's name) and
+# `/api/scratch-space` stay desk-only, as does the resizing `/api/terminal`.
 SESSION_READS = ("/api/conversation", "/api/knowledge", "/api/scout-reports",
                  "/api/scout-report", "/api/plans", "/api/plan",
                  "/api/manual-checks", "/api/card-changes")
@@ -1661,6 +1661,18 @@ class ApiServer:
                 status, ctype, body = self._access_log_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/scratch-space" and request.method == "GET":
+                # Token-gated although a read, as `/api/access-log`: how much
+                # room the agents' temporary folders take is this Mac's own
+                # panel's business, not an agent's. Desk token only
+                # (`_authorised`); not on `SESSION_READS`.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._scratch_space_for(request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/lifecycle" and request.method == "GET":
                 status, ctype, body = await self._lifecycle_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
@@ -1823,6 +1835,13 @@ class ApiServer:
             app_action = self._app_request(request)
             if app_action is not None:
                 status, ctype, body = await self._app_action(app_action)
+                await self._respond(writer, status, ctype, body)
+                return
+            # Free temporary-folder space is awaited because the amount freed
+            # is the news the presser needs.
+            scratch_action = self._scratch_request(request)
+            if scratch_action is not None:
+                status, ctype, body = await self._scratch_action(scratch_action)
                 await self._respond(writer, status, ctype, body)
                 return
             # The Review section's three verbs are awaited for the same
@@ -2647,6 +2666,47 @@ class ApiServer:
         ok, detail = self._daemon.request_rebuild()
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
         return (200 if ok else 409), "application/json", body
+
+    #: The one temporary-folder verb: Settings' Free. Desk token only; on
+    #: neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`, so no phone and no agent.
+    SCRATCH_ACTIONS = ("scratch_free",)
+
+    def _scratch_request(self, request: _Request):
+        """The action name if this is an authorised `scratch_free` POST, else
+        None. `_app_request`'s shape: behind `_authorised` (desk token **and**
+        Origin); no payload field is read, because the guards decide at the
+        moment of removal, not by the panel's last figure."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.SCRATCH_ACTIONS:
+            return None
+        return str(action)
+
+    async def _scratch_action(self, action: str):
+        """Free what the sweep's own guards allow. 200 carries the figures
+        freed; 409 carries a refusal in its own words (and figures, if any)."""
+        if action not in self.SCRATCH_ACTIONS \
+                or not hasattr(self._daemon, "free_scratch_space"):
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, detail, extra = await self._daemon.free_scratch_space()
+        body = {"ok": bool(ok), "detail": detail or ""}
+        body.update(extra or {})
+        return (200 if ok else 409), "application/json", json.dumps(body).encode()
+
+    async def _scratch_space_for(self, query):
+        """`GET /api/scratch-space[?fresh=1]`: the readout, figures only."""
+        if not hasattr(self._daemon, "scratch_space_report"):
+            return 404, "application/json", b'{"error":"not found"}'
+        params = dict(
+            pair.split("=", 1) for pair in (query or "").split("&") if "=" in pair
+        )
+        report = await self._daemon.scratch_space_report(
+            fresh=params.get("fresh") == "1")
+        return 200, "application/json", json.dumps(report).encode()
 
     #: The Review section's three verbs, one name each (docs/review-runs.md).
     REVIEW_ACTIONS = ("review_start", "review_continue", "review_end")
