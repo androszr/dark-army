@@ -92,11 +92,21 @@ byte-equal copy (`test_board_epics_pin.py`). The panel draws `EpicHeading`
 and a right-click menu (move to epic, new epic from this card, take out,
 earlier / later); folds persist in `panel-position.json` as
 `board_epic_folds`, and a fold set joins the row stack's identity. Epics come first in a row, ordered by their best-placed member; every card with
-no epic is gathered after them under one foldable "No epic" heading (fold key
-`none:<row>`, no START, no menu), and a row with no epic card draws flat. In
-progress and Done stay flat. The phone draws the same headings, folds in
-`@AppStorage("board.epicFolds")`, and START EPIC behind
-`start_epic_supported`; it does not rename, move or regroup.
+no epic is gathered after them under one foldable "Not in an epic" divider
+(`BoardEpics.looseTitle`, fold key `none:<row>`, no START, no menu, never a
+tray), and a row with no epic card draws flat. In progress and Done stay flat.
+Each epic is drawn as a **tray** one step lighter than its row: the name with
+a fact line under it (`BoardEpics.tallyLine`, `3 of 7 done · 2 here`), a
+**stage bar** of the epic's cards across the whole board
+(`BoardEpics.stageCounts` over `stageRows`; four segments stepping in
+lightness — line, control, accent, text — full width open, short folded),
+and START worded by `BoardEpics.startWord` (`START 2 PLANNED`, then
+`CONFIRM START 2`). The Mac keeps its stacked rows and adaptive tile grid
+inside the tray. The phone draws the same trays, folds in
+`@AppStorage("board.epicFolds")`, and START behind `start_epic_supported`; it
+does not rename, move or regroup. The phone's Board tab also pins a column
+strip above its scroll — the four rows as pills with their counts; a press
+scrolls that row's heading to the top and never folds or opens it.
 
 `board_start_epic` is on both phone tuples and in `_LAN_BOARD`; the other
 four verbs (`board_epic_create`, `_rename`, `_delete`, `_move`) are loopback
