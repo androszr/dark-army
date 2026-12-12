@@ -230,9 +230,13 @@ struct Enrollment: Decodable {
     /// proof that nothing is enrolled. A present-but-ragged block decodes to
     /// its defaults rather than throwing the frame away.
     var checklist: EnrollmentChecklist?
+    /// How ready each enrolled project is for unattended work
+    /// (`readiness.py`, `docs/goal-readiness.md`). `nil` means the daemon did
+    /// not say — an older one publishes no `readiness` key.
+    var readiness: ReadinessTable?
 
     enum CodingKeys: String, CodingKey {
-        case available, enrolled, pending, other, checklist
+        case available, enrolled, pending, other, checklist, readiness
     }
 
     init(from decoder: Decoder) throws {
@@ -242,6 +246,7 @@ struct Enrollment: Decodable {
         pending = c.value(.pending, [])
         other = c.value(.other, 0)
         checklist = c.maybe(.checklist)
+        readiness = c.maybe(.readiness)
     }
 
     init() {}
@@ -249,6 +254,113 @@ struct Enrollment: Decodable {
     /// Nothing enrolled, on a daemon that actually said so — the one state that
     /// may replace the fleet with an explanation.
     var isEmpty: Bool { available && enrolled.isEmpty }
+}
+
+/// The readiness score of every enrolled project (`enrollment.readiness`).
+/// Every sentence is the daemon's, drawn verbatim; the clients count nothing.
+struct ReadinessTable: Decodable, Hashable {
+    var available = false
+    var roots: [ProjectReadiness] = []
+
+    enum CodingKeys: String, CodingKey { case available, roots }
+
+    init() {}
+
+    init(available: Bool, roots: [ProjectReadiness]) {
+        self.available = available
+        self.roots = roots
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        roots = c.value(.roots, [])
+    }
+
+    /// The summary for one enrolled root, ignoring a trailing slash.
+    func summary(for root: String) -> ProjectReadiness? {
+        func bare(_ text: String) -> String {
+            text.count > 1 && text.hasSuffix("/") ? String(text.dropLast()) : text
+        }
+        return roots.first { bare($0.root) == bare(root) }
+    }
+}
+
+/// One project's seven checks, composed by the daemon: `line` is the one
+/// sentence (`READY 5 of 7 · missing: …`), `warn` is true when one of the
+/// three checks that protect the main line is not passing. Every field is
+/// defaulted, so an older or newer daemon never blanks the card.
+struct ProjectReadiness: Decodable, Hashable {
+    var root = ""
+    var score = 0
+    var total = 0
+    var warn = false
+    var line = ""
+    var checkedAt: Double = 0
+    var items: [ReadinessItem] = []
+
+    enum CodingKeys: String, CodingKey {
+        case root, score, total, warn, line, items
+        case checkedAt = "checked_at"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        score = c.value(.score, 0)
+        total = c.value(.total, 0)
+        warn = c.value(.warn, false)
+        line = c.value(.line, "")
+        checkedAt = c.value(.checkedAt, 0)
+        items = c.value(.items, [])
+    }
+}
+
+/// One of the checks. Drawn by `label`, never by a switch on `key`, so an
+/// item a newer daemon adds still shows.
+struct ReadinessItem: Decodable, Hashable, Identifiable {
+    var key = ""
+    var label = ""
+    var state = ""
+    var detail = ""
+    var fix = ""
+
+    var id: String { key.isEmpty ? label : key }
+    var passes: Bool { state == "pass" }
+
+    enum CodingKeys: String, CodingKey { case key, label, state, detail, fix }
+
+    init() {}
+
+    init(key: String, label: String, state: String,
+         detail: String = "", fix: String = "") {
+        self.key = key
+        self.label = label
+        self.state = state
+        self.detail = detail
+        self.fix = fix
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = c.value(.key, "")
+        label = c.value(.label, "")
+        state = c.value(.state, "")
+        detail = c.value(.detail, "")
+        fix = c.value(.fix, "")
+    }
+
+    /// The word beside the mark, so colour is never the only signal.
+    var stateWord: String {
+        switch state {
+        case "pass": return "ready"
+        case "fail": return "failing"
+        case "unknown": return "unknown"
+        default: return "missing"
+        }
+    }
 }
 
 /// What the daemon has *observed* about each enrolled folder, for the

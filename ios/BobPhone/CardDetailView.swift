@@ -2345,6 +2345,9 @@ struct PhoneCardDetailView: View {
         if barShown {
             VStack(alignment: .leading, spacing: 8) {
                 armedElsewhere
+                if nextAction == .start, let readiness = card.readiness {
+                    readinessList(readiness)
+                }
                 HStack(spacing: 12) {
                     barVerb
                         .frame(maxWidth: .infinity)
@@ -2361,6 +2364,34 @@ struct PhoneCardDetailView: View {
                 Rectangle().fill(Theme.hair).frame(height: 1)
             }
         }
+    }
+
+    /// The goal card's readiness checks, just above START: the Mac's line,
+    /// then each check as a mark, its label, its state in words and its fix.
+    /// A warning that never gates. Nothing wraps under a `lineLimit`.
+    private func readinessList(_ readiness: ProjectReadiness) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(readiness.line)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(readiness.warn ? Theme.amber : Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(readiness.items) { item in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(item.passes ? "✓" : "✗") \(item.label) · \(item.stateWord)")
+                        .foregroundStyle(Theme.text)
+                    if !item.detail.isEmpty {
+                        Text(item.detail).foregroundStyle(Theme.faint)
+                    }
+                    if !item.passes, !item.fix.isEmpty {
+                        Text(item.fix).foregroundStyle(Theme.faint)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(Theme.Text.micro.mono())
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder

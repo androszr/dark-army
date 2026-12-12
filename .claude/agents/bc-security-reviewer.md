@@ -30,8 +30,7 @@ tools: Read, Glob, Grep, Bash
 A single-user macOS menu-bar app with **two doors that are not loopback**: the
 LAN door (`0.0.0.0:19875`, preference `lan_access`, default off) and the relay,
 both carrying **sealed** frames under a per-device home key. Everything else
-binds loopback. `docs/transport-contract.md` is the written contract and is the
-thing you are checking the diff against.
+binds loopback.
 
 The realistic adversaries, in order: **another device on the same LAN**;
 **whoever holds a paired device**; **another local process**; and — as often as
@@ -67,16 +66,16 @@ reviewer reads by itself, never through a summary.
   passing the envelope? `BLOCK`.
 - The sealed `state` read's `unchanged: true` is a **present key** — the
   opposite of `?sections=changed`'s absence-means-carried rule. A change that
-  conflates the two is `BLOCK`: a phone would draw stale data as fresh.
+  conflates the two is `BLOCK`.
 
 ### The two tuples
 - `LAN_ACTIONS` and `REMOTE_ACTIONS` are two named tuples and **`REMOTE_ACTIONS`
   may never exceed `LAN_ACTIONS`**. A new name in either is a new capability
   reachable from off this machine: `BLOCK` until argued in the diff's own words.
-- The reads — `state`, `usage`, `log`, `card`, `work_record`, `card_sync`,
-  `outcomes`, `catch_up`, `terminal`, `done` — are on **neither** tuple and check
-  **no lease**. A read that started checking a lease, or an action that arrived
-  as a read, is `BLOCK`.
+- The sealed reads — every kind `_sealed_run` answers above its `action`
+  branch (`docs/sealed-reads-contract.md`) — are on **neither** tuple and check
+  **no lease**. A read checking a lease, or an action arriving as a
+  read, is `BLOCK`.
 - `PHONE_PREFERENCES` is the same rule one rung on: a preference a phone may ask
   for is a capability. `board_dispatch` and the machine-wide parallel dial stay
   at the desk.
@@ -101,51 +100,52 @@ reviewer reads by itself, never through a summary.
   `msg["cwd"]` for admission is `BLOCK`.
 - There is **no "missing key means allowed" grace**. A branch that admits an
   unkeyed message is `BLOCK`.
-- **The walk-up must skip `Path.home()`** — `NOTIFY_SCRIPT`, `STATUSLINE_SCRIPT`
-  and `channel_server.project_key` all walk up looking for `.bob-companion/key`,
-  and Dark Army's own state directory has that name. A walk that does not skip home
-  enrols the whole of `$HOME`: `BLOCK`, and it is the single most damaging bug
-  available in this file set.
+- **Every key walk-up skips `Path.home()`** (`NOTIFY_SCRIPT`,
+  `STATUSLINE_SCRIPT`, `channel_server.project_key`): home holds Dark Army's own
+  key folder, so a walk that does not skip it enrols all of `$HOME` — `BLOCK`,
+  the most damaging bug in this file set.
 - Containment is component-aware (`/a/proj` must not admit `/a/project2`),
   reusing `workspace._contains`. A `startswith` is `BLOCK`.
 
 ### Files on disk
-- `paths.ensure_state_dir` is the seam: the one-time rename of `~/.bob-companion`
-  (left as a link) to `~/.dark-army`, then `~/.dark-army` to 0700 and
-  `_PRIVATE_FILES` to 0600, **re-checked on an interval rather than latched
-  once**. A new file holding anything private that is not in `_PRIVATE_FILES` is
-  `BLOCK`.
+- `paths.ensure_state_dir` holds `~/.dark-army` at 0700 and `_PRIVATE_FILES`
+  at 0600, **re-checked on an interval, not latched once**. A new private file
+  missing from `_PRIVATE_FILES` is `BLOCK`.
 - `load_or_create_token` uses `os.open(..., O_CREAT|O_EXCL, 0o600)` — **never**
-  write-then-chmod, which leaves a window at 0644. `BLOCK`.
+  write-then-chmod. `BLOCK`.
 - `_restrict` never raises: a permission that could not be set is a log line,
   not a daemon that will not start.
 
 ### The loopback gate
 - `_loopback_host` is checked once in `_handle_client`, **above** the routing
   table. Below it is `BLOCK`: the defence against DNS rebinding is the `Host`
-  header, not CORS. An *absent* Host is allowed on purpose (HTTP/1.0 and
-  hand-rolled sockets omit it; a browser never does).
-- `_authorised` compares with `hmac.compare_digest` and refuses a `""` token
+  header, not CORS. An *absent* Host is allowed on purpose.
+- `_authorised` / `_session_authorised` compare with `hmac.compare_digest` and refuse a `""` token
   outright. A `==` or a truthiness check is `BLOCK`.
-- Writes need the **`X-Bob-Token`** header, not `Authorization: Bearer`. Reads
-  are ungated, so a wrong header looks like it works and every action silently
-  403s.
+- Two tokens, both in `X-Bob-Token` (`docs/transport-contract.md`, *The
+  loopback door has two tokens*): the memory-only **desk token** opens every
+  write and token-gated read (`_authorised`); the file's **session token** opens `SESSION_ACTIONS` /
+  `SESSION_READS` alone (`_session_authorised`). The desk token reaching a
+  file, env, argv, snapshot or log, or a verb joining the session tier
+  unargued, is `BLOCK`.
 
 ### Secrets that must never ride a snapshot
-- `channel_server`'s per-`listen` token: never written to a file, absent from
-  `detailed_snapshot()` and `_permission_snapshot()`, compared with
-  `hmac.compare_digest`, failing **closed** for a server that never called
-  `listen()`. Any of those weakened is `BLOCK`.
-- The permission broker's `claim` is stripped in `_permission_snapshot` and never
-  published.
-- No key, digest, claim, channel id or enrolment secret in `enrollment_snapshot()`,
-  `/api/state`, the event log (`event_log.FORBIDDEN_KEYS`, at any depth) or a log
-  line. `BLOCK`.
+- `channel_server`'s per-`listen` token: in no file or snapshot,
+  `hmac.compare_digest`, closed before `listen()`. Weakened: `BLOCK`.
+- No key, digest, `claim`, channel id, enrolment secret, push or Live
+  Activity token (`register_push_token` / `register_activity_token`, on both
+  tuples; `devices_snapshot` carries `live_activity` as a bool) in a snapshot,
+  `/api/state`, the event log (`event_log.FORBIDDEN_KEYS`, at any depth) or a
+  log line. `BLOCK`.
 
 ### The standing question: did this diff create a new capability?
 Ask it of every hunk, and answer it in the report even when the answer is no.
 
 - A surface may **clear** a dead link and never **set** one.
+- Only Mission Control may call `dark_army_request_start` (starts nothing) and
+  `dark_army_create_project` (a name, never a path); `goal_id` is written by
+  `create` alone (`docs/channel-tools.md`; `docs/context-board.md`, *Goals and
+  autopilot*). A wider caller or writer is `BLOCK`.
 - Agents write **no** outcome decisions, and no channel tool names an objective
   field.
 - A widened `board._WRITABLE`, `SINGLE_WRITER`, `ApiServer._BOARD_FIELDS`,

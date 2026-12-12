@@ -196,6 +196,9 @@ struct BoardCardSheet: View {
             // header, outside the scroll, so neither is ever scrolled away
             // (UI audit B1, B2).
             headerBanners
+            if let live, let readiness = live.readiness, !isComposer {
+                readinessBlock(readiness)
+            }
             Divider()
             // A saved card's tab bar is fixed here, over the scroll, so it
             // never moves while the tab under it scrolls.
@@ -439,6 +442,45 @@ struct BoardCardSheet: View {
         .clickable()
         .accessibilityHint("Start in a new tab, Promote, Delete")
         .accessibilityLabel("More card actions")
+    }
+
+    /// The seven readiness checks of a goal card waiting to start, right
+    /// under the header where START is: the daemon's line, then each check
+    /// as a mark, its label, its state in words, its detail and its fix. A
+    /// warning that never gates; not a `CardSections` section.
+    private func readinessBlock(_ readiness: ProjectReadiness) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(readiness.line)
+                .font(Theme.Text.meta.prose(.semibold))
+                .foregroundStyle(readiness.warn ? Theme.amber : Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(readiness.items) { item in
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(item.passes ? "✓" : "✗")
+                            .foregroundStyle(item.passes ? Theme.phosphor : Theme.amber)
+                        Text("\(item.label) · \(item.stateWord)")
+                            .foregroundStyle(Theme.text)
+                    }
+                    if !item.detail.isEmpty {
+                        Text(item.detail)
+                            .foregroundStyle(Theme.muted)
+                            .padding(.leading, 18)
+                    }
+                    if !item.passes, !item.fix.isEmpty {
+                        Text(item.fix)
+                            .foregroundStyle(Theme.muted)
+                            .padding(.leading, 18)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(Theme.Text.meta.prose())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 6)
     }
 
     /// The window's banners, under the header: an armed irreversible verb's

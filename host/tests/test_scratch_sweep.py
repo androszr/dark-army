@@ -501,6 +501,35 @@ def test_the_process_scan_answers_a_frozenset_holding_our_cwd():
     assert os.path.realpath(os.getcwd()) in held
 
 
+
+def test_one_process_psutil_cannot_list_is_skipped_not_the_whole_scan(monkeypatch):
+    """macOS psutil raises a bare RuntimeError (`proc_pidinfo(PROC_PIDLISTFDS)
+    ... syscall failed`) for some processes; that one is skipped, its cwd kept,
+    and the scan still answers."""
+    uid = os.getuid()
+
+    class _Proc:
+        def __init__(self, cwd, files, boom=False):
+            self._cwd, self._files, self._boom = cwd, files, boom
+
+        def uids(self):
+            return type("U", (), {"real": uid})()
+
+        def cwd(self):
+            return self._cwd
+
+        def open_files(self):
+            if self._boom:
+                raise RuntimeError("proc_pidinfo(PROC_PIDLISTFDS) 2/2 syscall failed")
+            return [type("F", (), {"path": p})() for p in self._files]
+
+    procs = [_Proc("/odd", [], boom=True), _Proc("/fine", ["/fine/open.txt"])]
+    monkeypatch.setattr(sw.psutil, "process_iter", lambda: iter(procs))
+    held = sw.held_paths()
+    assert held is not None
+    assert os.path.realpath("/odd") in held
+    assert os.path.realpath("/fine/open.txt") in held
+
 # ── the daemon wiring ───────────────────────────────────────────────────────
 
 
