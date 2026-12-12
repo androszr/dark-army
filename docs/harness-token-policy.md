@@ -75,6 +75,71 @@ form is `docs/session-state-contract.md`, *Auto-compact*.
 | Title namer (`host/dark_army_daemon/session_title.py`) | Not needed: about 600 characters of data. | Not needed. | Not ours: fixed head then data, `claude -p` on Haiku, no cache directive. |
 | Shunt worker (`host/dark_army_menubar/agent_pack/template/.claude/skills/shunt/bulk_read.py`, `code_write.py`) | It *is* the truncation: it returns the answer alone, and `host/dark_army_daemon/work_record.py` counts the lines it kept out. | Not needed: one-shot. | Not ours: `-p` on the worker model, no cache directive. |
 
+## Compacting at a finished step
+
+The idea, as the person stated it, comes from arXiv 2612.02442, "Freehand: The
+Bitter Lesson Comes to Agent Harnesses" (section 5.2, Appendix F): compacting
+at a fixed fill added cost with no accuracy gain, and models left alone pruned
+right after a sub-task closed. The paper's figures are the paper's; Dark Army
+has not reproduced them and quotes none. This section revisits the 85% line
+adopted above (*The three defaults*, item 2), and asks Dark Army's own records
+first whether the problem exists here.
+
+**The measurement** is `tools/compaction_boundary_audit.py`, read-only, run
+from the repository root with the host venv. It reads the `compact_boundary`
+records in `~/.claude/projects/*/*.jsonl`, the `autocompact` intents and
+`outcome_runs` in `~/.dark-army/board.db` and the `metric_samples` in
+`~/.dark-army/history.db` (both opened `mode=ro`). Each compaction is sorted by
+source (`client`, `dark-army`, `person`) and by position: *mid-task* when no
+turn end separates it from the last assistant record (`mid_turn`) or when the
+work carried on with no person in between (`resumed_unprompted`, for example a
+background task coming back), *boundary* when a turn had ended and the session
+waited. Over the first 30 tool calls after the work resumes (an hour at most)
+it reports the re-read ratio (a `Read` of a file the session had read, edited
+or written in the hour before) and the error rate (`is_error` tool results).
+A task that starts afresh after a boundary compaction is not the same as one
+that carries on, so the re-read bar below is deliberately wide.
+
+**The gates are fixed** and were not tuned after the figures were seen:
+
+- G0 sample: at least 30 compactions, at least 10 mid-task and at least 10
+  boundary; otherwise `INCONCLUSIVE`.
+- G1 prevalence: mid-task is at least 20% of all compactions.
+- G2 harm: the mid-task re-read ratio is at least 1.5 times the boundary's and
+  at least 10 points above it, or the mid-task error rate is at least 5 points
+  above the boundary's.
+- G3 reach: at least 5 mid-task compactions were pre-emptable (the session was
+  one Dark Army can reach and an earlier turn end in the same fill read 60% or
+  more on the statusline's own context sample) and at least half of the
+  reachable mid-task compactions were.
+
+`BUILD` only when all four pass; `STOP` when a gate after G0 fails.
+Re-running the tool over the recorded window gives the same result, as long as
+Claude Code has not since deleted transcripts from it.
+
+- **Measured result:** INCONCLUSIVE
+- **Measured window:** --since 2026-11-12 --until 2026-12-12
+
+| Figure | Mid-task | Boundary |
+|---|---|---|
+| Compactions (6 in all: 0 client, 4 dark-army, 2 person) | 3 (0 mid_turn, 3 resumed_unprompted) | 3 |
+| Re-read ratio | 25.0% (1 of 4 reads) | 12.5% (1 of 8 reads) |
+| Error rate | 0.0% (0 of 71 results) | 4.2% (3 of 71 results) |
+| Median tokens per assistant message (reported only) | 1,387 | 1,638 |
+| Median `preTokens` (reported only) | 204,149 | 203,515 |
+| Median compaction duration, ms (reported only) | 50,350 | 41,331 |
+| Median minutes to resume (reported only) | 0.3 | 2.1 |
+| Reach | 3 reachable, 0 pre-emptable, 0 with no sample | not applicable |
+
+G0 decided it: six compactions in the window, where the gate needs thirty. The
+planner's earlier survey of one project folder found 40, but Claude Code has
+since deleted those transcripts, so this Mac's records now hold too few to
+say whether compactions land mid-task. Nothing about how Dark Army treats a
+session changes: the 85% line stays the only compact line, and no boundary
+rung is built. The figures are too few to read as a trend in either direction.
+Re-measure once a month of new transcripts has built up
+(`tools/compaction_boundary_audit.py` with the default window).
+
 ## What Dark Army will not adopt from Strands
 
 - The Strands runtime itself as Dark Army's orchestrator, and its Python and
