@@ -216,9 +216,69 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertNil(store.take())
         let orphan = store.takeOrphanDraft(for: "agent/s1")
         XCTAssertEqual(orphan?.replyText, "half a reply")
-        // A later open is a fresh open: Main, not the saved page.
+        // The displaced rung's page is not carried: a later open is a fresh
+        // open, which takes the agent's remembered page, else Main.
         XCTAssertEqual(orphan?.agentScreen, "")
         XCTAssertNil(store.takeOrphanDraft(for: "agent/s1"))
+    }
+
+    // --- the page each agent was left on ---------------------------------------
+
+    func testAgentPagesAreRememberedPerSession() {
+        let store = PhonePlaceStore(directory: folder())
+        store.notePage("Conversation", session: "s1")
+        store.notePage("Details", session: "s2")
+        XCTAssertEqual(store.rememberedPage(session: "s1"), "Conversation")
+        XCTAssertEqual(store.rememberedPage(session: "s2"), "Details")
+        XCTAssertEqual(store.rememberedPage(session: "s3"), "")
+        // The raw terminal is kept as the chat; Main forgets the agent.
+        store.notePage("Terminal", session: "s2")
+        XCTAssertEqual(store.rememberedPage(session: "s2"), "Conversation")
+        store.notePage("Main", session: "s1")
+        XCTAssertEqual(store.rememberedPage(session: "s1"), "")
+    }
+
+    func testAgentPagesAreNeverWrittenToTheFile() throws {
+        let dir = folder()
+        let store = PhonePlaceStore(directory: dir)
+        store.adopt(identity: identity)
+        store.notePage("Details", session: "only-in-memory")
+        store.compose = { PhonePlace(tab: "fleet", menuSection: "", push: "", trail: []) }
+        store.flushNow()
+        let text = try String(contentsOf: file(dir), encoding: .utf8)
+        XCTAssertFalse(text.contains("only-in-memory"))
+        XCTAssertFalse(text.contains("Details"))
+        let again = PhonePlaceStore(directory: dir)
+        again.load()
+        again.adopt(identity: identity)
+        XCTAssertEqual(again.rememberedPage(session: "only-in-memory"), "")
+    }
+
+    func testForgetDropsAgentPages() {
+        let store = PhonePlaceStore(directory: folder())
+        store.adopt(identity: identity)
+        store.notePage("Conversation", session: "s1")
+        store.forget()
+        XCTAssertEqual(store.rememberedPage(session: "s1"), "")
+    }
+
+    func testAPairingChangeDropsAgentPagesAndTheSamePairingKeepsThem() {
+        let store = PhonePlaceStore(directory: folder())
+        store.adopt(identity: identity)
+        store.notePage("Conversation", session: "s1")
+        store.adopt(identity: identity)
+        XCTAssertEqual(store.rememberedPage(session: "s1"), "Conversation")
+        store.adopt(identity: String(repeating: "cd", count: 32))
+        XCTAssertEqual(store.rememberedPage(session: "s1"), "")
+    }
+
+    func testPruneKeepsOnlyListedSessions() {
+        let store = PhonePlaceStore(directory: folder())
+        store.notePage("Conversation", session: "s1")
+        store.notePage("Details", session: "s2")
+        store.prunePages(keeping: ["s1"])
+        XCTAssertEqual(store.rememberedPage(session: "s1"), "Conversation")
+        XCTAssertEqual(store.rememberedPage(session: "s2"), "")
     }
 
     func testAProfilePushIsHandedToItsOwnTabOnce() {

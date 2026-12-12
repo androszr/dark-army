@@ -31,6 +31,32 @@ enum CardToken {
         return token
     }
 
+    /// Every hex prefix the query names: the marker followed by **one or
+    /// more** hex words — `#card ab12cd34 ef56ab78` names two cards, the
+    /// phrase a line's WAITS mark writes for the cards it waits on. Nil where
+    /// the query is ordinary text; `parse` is this with exactly one word.
+    static func parseAll(_ query: String) -> [String]? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(whereSeparator: { $0.isWhitespace })
+        guard parts.count >= 2,
+              parts[0].lowercased() == marker else { return nil }
+        let tokens = parts.dropFirst().map { $0.lowercased() }
+        guard tokens.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isHexDigit) })
+        else { return nil }
+        return tokens
+    }
+
+    /// The phrase that names several cards at once, in the order given.
+    /// One id is `query(for:)`'s phrase exactly.
+    static func query(forIds ids: [String]) -> String {
+        ([marker] + ids.map { String($0.prefix(8)) }).joined(separator: " ")
+    }
+
+    /// The chip while a phrase naming several cards is up.
+    static func chipLabel(count: Int) -> String {
+        "⌗ \(count) cards"
+    }
+
     /// Prefix matching: an id is 32 hex characters and the phrase carries the
     /// first eight of them.
     static func matches(token: String, cardId: String) -> Bool {
@@ -172,6 +198,17 @@ struct BoardView: View {
             else { return }
             reveal(card)
         }
+        // A line's WAITS mark: narrow to the cards it waits on. The ones no
+        // longer on the board are left out; none left is the board as it was.
+        .onChange(of: state.filterRequest) { _, request in
+            guard let request else { return }
+            let cards = request.ids.compactMap { id in
+                board.cards.first(where: { $0.id == id })
+            }
+            guard !cards.isEmpty else { return }
+            if cards.count == 1 { reveal(cards[0]); return }
+            narrow(to: cards)
+        }
         // The card screen is **not** a sheet any more: it is its own ordinary
         // window, driven off the same single `state.editing` slot by the
         // controller in the card-window file. Nothing to present here — and
@@ -229,6 +266,16 @@ struct BoardView: View {
     /// scroll view's viewport, so the frame is where the card is *on screen*
     /// and the document position is that plus the clip's current origin.
     static let scrollSpace = "boardScroll"
+
+    /// Narrow the board to several cards at once, `reveal`'s rules without
+    /// the scroll and the glow: widen the project filter for each, write the
+    /// one `#card` phrase naming them all, take the caret out of the field.
+    private func narrow(to cards: [BoardCard]) {
+        for card in cards { state.includeProjectInFilter(card.project) }
+        searchFieldFocused = false
+        state.query = CardToken.query(forIds: cards.map(\.id))
+        revealEpoch &+= 1
+    }
 
     /// Put one card in front of the reader: widen whatever hides it, narrow
     /// the search to it alone, scroll it into view and glow it briefly.
@@ -379,20 +426,25 @@ struct BoardView: View {
                    action: BlankslateAction(title: BlankslateCopy.boardEmptyAction) {
                        state.openComposer(defaultProject: defaultProject,
                                           defaultRoot: defaultRoot,
-                                          offeredTools: board.tools)
+                                          offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
                    })
             .background(Theme.well)
     }
 
-    /// The title the `#card` phrase currently names, or nil where the query
-    /// is ordinary text. An empty string means the phrase parses but names no
-    /// card on this board — the chip says so in words.
+    /// The chip's words while a `#card` phrase is up, or nil where the query
+    /// is ordinary text: the one card's title (or that it is gone), or how
+    /// many cards a phrase naming several narrows to.
     ///
     /// Computed from the query each frame; no stored state. Resolution is the
     /// **first** match in snapshot order, which is deterministic.
     private var pinnedCardTitle: String? {
-        guard let token = CardToken.parse(state.query) else { return nil }
-        return board.cards.first { CardToken.matches(token: token, cardId: $0.id) }?.title ?? ""
+        guard let tokens = CardToken.parseAll(state.query) else { return nil }
+        if tokens.count > 1 { return CardToken.chipLabel(count: tokens.count) }
+        let title = board.cards.first {
+            CardToken.matches(token: tokens[0], cardId: $0.id)
+        }?.title ?? ""
+        return CardToken.chipLabel(resolvedTitle: title.isEmpty ? nil : title)
     }
 
     /// Always on once there is a card to find. A board you cannot search
@@ -412,7 +464,7 @@ struct BoardView: View {
             if let title = pinnedCardTitle {
                 // Non-interactive: it says *why* the board looks narrow. The
                 // clear affordance is the × beside it, unchanged.
-                Text(CardToken.chipLabel(resolvedTitle: title.isEmpty ? nil : title))
+                Text(title)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.phosphor)
                     .lineLimit(1)
@@ -454,7 +506,8 @@ struct BoardView: View {
             Button {
                 state.openComposer(defaultProject: defaultProject,
                                    defaultRoot: defaultRoot,
-                                   offeredTools: board.tools)
+                                   offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
             } label: {
                 Text("+ New card")
             }
@@ -495,9 +548,11 @@ struct BoardView: View {
             Text("no cards match")
                 .font(Theme.prose(15, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)
-            Text(CardToken.parse(state.query) != nil
-                 ? "that card is no longer on the board."
-                 : "“\(state.query)” is not in a title or a summary.")
+            Text(CardToken.parseAll(state.query).map {
+                    $0.count > 1 ? "those cards are no longer on the board."
+                                 : "that card is no longer on the board."
+                 }
+                 ?? "“\(state.query)” is not in a title or a summary.")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
         }
@@ -786,7 +841,8 @@ struct BoardView: View {
         Button {
             state.openComposer(defaultProject: defaultProject,
                                defaultRoot: defaultRoot,
-                               offeredTools: board.tools)
+                               offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .semibold))
@@ -1086,12 +1142,13 @@ struct BoardView: View {
     @ViewBuilder
     private func looseSection(_ column: BoardColumn, all: [BoardCard],
                               mine: [BoardTileItem], compact: Bool,
-                              known: Set<String>) -> some View {
+                              known: Set<String>,
+                              title: String = BoardEpics.looseTitle) -> some View {
         let key = BoardEpics.looseKey(column.rawValue)
         let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
         EpicHeading(
-            epicId: key, title: "No epic", count: mine.count, folded: folded,
+            epicId: key, title: title, count: mine.count, folded: folded,
             showsStart: false, startArmed: false, inPrep: 0, renaming: false,
             showsMenu: false, report: "",
             onToggle: { state.toggleEpicFold(key, known: known) },
@@ -1110,47 +1167,104 @@ struct BoardView: View {
         }
     }
 
+    /// One goal's autopilot band in a row: a tray headed
+    /// `Autopilot · <goal>`, with the goal's stage bar across the whole
+    /// board, folding per goal and per row (`BoardAutopilot.foldKey`). No
+    /// START, no menu and no drop: the pilot decides what belongs to a goal.
+    @ViewBuilder
+    private func autopilotSection(_ goalId: String, column: BoardColumn,
+                                  mine: [BoardTileItem], compact: Bool,
+                                  known: Set<String>) -> some View {
+        let key = BoardAutopilot.foldKey(goal: goalId, row: column.rawValue)
+        let goal = board.cards.first { $0.id == goalId }
+        let slot = Dictionary(uniqueKeysWithValues:
+            BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
+        let stages = board.cards
+            .filter { $0.goalId == goalId && $0.id != goalId }
+            .reduce(into: BoardEpics.stageRows.map { _ in 0 }) { acc, card in
+                if let at = slot[card.column] { acc[at] += 1 }
+            }
+        let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
+                                            searching: !state.query.isEmpty)
+        VStack(alignment: .leading, spacing: 8) {
+            EpicHeading(
+                epicId: key,
+                title: BoardAutopilot.title(goalTitle: goal?.title ?? ""),
+                count: mine.count, folded: folded,
+                showsStart: false, startArmed: false, inPrep: 0, renaming: false,
+                showsMenu: false, stages: stages, report: "",
+                onToggle: { state.toggleEpicFold(key, known: known) },
+                onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
+                onDropCards: { _ in })
+            if !folded {
+                RowCardStack(compact: compact, items: mine) {
+                    ForEach(mine) { item in
+                        tileCell(item, column: column, compact: compact)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.phosphor.opacity(0.35),
+                                                         lineWidth: 1))
+        .padding(.vertical, 4)
+    }
+
     /// One epic's heading and, unless folded, its tiles.
     @ViewBuilder
     private func epicSection(_ epicId: String, column: BoardColumn,
                              all: [BoardCard], mine: [BoardTileItem],
-                             compact: Bool, known: Set<String>) -> some View {
+                             compact: Bool, known: Set<String>,
+                             tally: EpicTally) -> some View {
         let epic = board.epics.first { $0.id == epicId }
-        let members = all.filter { $0.epicId == epicId }
-        let planned = column == .backlog
-            && members.contains { !$0.planPath.isEmpty && $0.batchRank.isEmpty }
-        let others = board.cards.filter {
-            $0.epicId == epicId && $0.column == BoardColumn.prep.rawValue
-        }.count
+        let members = tally.members[epicId] ?? []
+        let plannedCount = column == .backlog
+            ? members.filter { !$0.planPath.isEmpty && $0.batchRank.isEmpty }.count : 0
+        let stages = tally.stages[epicId] ?? BoardEpics.stageRows.map { _ in 0 }
+        // Cards of this epic in Prep: the first stage.
+        let others = stages.first ?? 0
         let folded = BoardEpics.drawnFolded(epicId, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
-        EpicHeading(
-            epicId: epicId,
-            title: epic?.title ?? "",
-            count: members.count,
-            folded: folded,
-            showsStart: planned && board.dispatchEnabled && board.startEpicSupported,
-            startArmed: state.epicStartArmed == epicId,
-            inPrep: column == .backlog ? others : 0,
-            renaming: state.renamingEpic == epicId,
-            report: state.refusals[epicId] ?? "",
-            onToggle: { state.toggleEpicFold(epicId, known: known) },
-            onStart: { state.pressStartEpic(epicId, client: client) },
-            onRename: { state.renameEpic(epicId, to: $0, client: client) },
-            onBeginRename: { state.renamingEpic = epicId },
-            onDelete: { state.deleteEpic(epicId, client: client) },
-            onDropCards: { ids in
-                for id in ids where all.contains(where: { $0.id == id }) {
-                    state.moveCardToEpic(id, epicId: epicId, client: client)
-                }
-            })
-        if !folded {
-            RowCardStack(compact: compact, items: mine) {
-                ForEach(mine) { item in
-                    tileCell(item, column: column, compact: compact)
+        // The epic's tray: one step lighter than the row, holding its heading,
+        // its stage bar and, unless folded, its tiles reflowing as before.
+        VStack(alignment: .leading, spacing: 8) {
+            EpicHeading(
+                epicId: epicId,
+                title: epic?.title ?? "",
+                count: members.count,
+                folded: folded,
+                showsStart: plannedCount > 0 && board.dispatchEnabled && board.startEpicSupported,
+                startArmed: state.epicStartArmed == epicId,
+                inPrep: column == .backlog ? others : 0,
+                renaming: state.renamingEpic == epicId,
+                stages: stages,
+                planned: plannedCount,
+                report: state.refusals[epicId] ?? "",
+                onToggle: { state.toggleEpicFold(epicId, known: known) },
+                onStart: { state.pressStartEpic(epicId, client: client) },
+                onRename: { state.renameEpic(epicId, to: $0, client: client) },
+                onBeginRename: { state.renamingEpic = epicId },
+                onDelete: { state.deleteEpic(epicId, client: client) },
+                onDropCards: { ids in
+                    for id in ids where all.contains(where: { $0.id == id }) {
+                        state.moveCardToEpic(id, epicId: epicId, client: client)
+                    }
+                })
+            if !folded {
+                RowCardStack(compact: compact, items: mine) {
+                    ForEach(mine) { item in
+                        tileCell(item, column: column, compact: compact)
+                    }
                 }
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hair, lineWidth: 1))
+        .padding(.vertical, 4)
     }
 
     /// One row's cards, as tiles that wrap to the pane: an adaptive grid
@@ -1195,22 +1309,49 @@ struct BoardView: View {
                               opened: state.openedLine,
                               revealed: state.revealedCard))
         }
-        let known = Set(board.epics.map(\.id))
-        let grouped = BoardEpics.groups(column.rawValue) && !known.isEmpty
+        // Autopilot cards first, one band per goal (`BoardAutopilot`); the
+        // person's own cards keep the row's usual layout below them.
+        let auto = BoardAutopilot.split(cards.map {
+            BoardAutopilot.Member(id: $0.id, kind: $0.kind, goalId: $0.goalId)
+        })
+        let autoIds = Set(auto.bands.flatMap(\.ids))
+        let ownCards = cards.filter { !autoIds.contains($0.id) }
+        let epicIds = Set(board.epics.map(\.id))
+        // The fold store is shared with the epics and pruned to what is
+        // known, so every autopilot band on the board counts as known.
+        let goalsOnBoard = Set(board.cards.map {
+            BoardAutopilot.goal(of: BoardAutopilot.Member(id: $0.id, kind: $0.kind,
+                                                          goalId: $0.goalId))
+        }.filter { !$0.isEmpty })
+        let known = epicIds.union(goalsOnBoard.flatMap { goal in
+            BoardColumn.allCases.map { BoardAutopilot.foldKey(goal: goal, row: $0.rawValue) }
+        })
+        let grouped = BoardEpics.groups(column.rawValue) && !epicIds.isEmpty
         let sections: [BoardEpics.Section] = grouped
-            ? BoardEpics.sections(cards.map {
+            ? BoardEpics.sections(ownCards.map {
                 BoardEpics.Member(id: $0.id, epic: $0.epicId,
                                   rank: BoardEpics.rank($0.epicRank))
-            }, known: known)
-            : [.loose(cards.map(\.id))]
+            }, known: epicIds)
+            : [.loose(ownCards.map(\.id))]
         let byId = Dictionary(items.map { ($0.card.id, $0) },
                               uniquingKeysWith: { first, _ in first })
+        let tally = grouped ? EpicTally(row: all, board: board.cards) : EpicTally()
         return VStack(alignment: .leading, spacing: 0) {
+            ForEach(auto.bands, id: \.goal) { band in
+                autopilotSection(band.goal, column: column,
+                                 mine: band.ids.compactMap { byId[$0] },
+                                 compact: compact, known: known)
+            }
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 switch section {
                 case .loose(let ids):
                     let mine = ids.compactMap { byId[$0] }
-                    if BoardEpics.hasEpics(sections) {
+                    if !auto.bands.isEmpty && !BoardEpics.hasEpics(sections) {
+                        if !mine.isEmpty {
+                            looseSection(column, all: all, mine: mine, compact: compact,
+                                         known: known, title: BoardAutopilot.ownTitle)
+                        }
+                    } else if BoardEpics.hasEpics(sections) {
                         looseSection(column, all: all, mine: mine, compact: compact,
                                      known: known)
                     } else {
@@ -1223,7 +1364,7 @@ struct BoardView: View {
                 case .epic(let epicId, let ids):
                     let mine = ids.compactMap { byId[$0] }
                     epicSection(epicId, column: column, all: all, mine: mine,
-                                compact: compact, known: known)
+                                compact: compact, known: known, tally: tally)
                 }
             }
             gapView(column, beforeId: tailBefore, axis: .horizontal)
@@ -1891,6 +2032,33 @@ private struct RowCardStack<Content: View>: View {
                                                    maximum: PanelMetrics.boardColumn),
                                          spacing: 12, alignment: .top)],
                       alignment: .leading, spacing: 8) { content() }
+        }
+    }
+}
+
+/// Every epic's members in one row and its cards per stage across the board,
+/// counted in **one pass** per row draw. Each epic heading used to filter the
+/// whole board five times over (`BoardEpics.stageCounts` plus the Prep count)
+/// and the row once more — epics × cards work on every row redraw, which
+/// re-runs on each feed tick and drag-hover step, and made the board lag once
+/// the epic trays landed (12 Dec 2026). `stages[epic]` is exactly
+/// `BoardEpics.stageCounts(epic, …)`; `EpicTallyTests` holds the two equal.
+struct EpicTally {
+    var members: [String: [BoardCard]] = [:]
+    var stages: [String: [Int]] = [:]
+
+    init() {}
+
+    init(row: [BoardCard], board: [BoardCard]) {
+        for card in row where !card.epicId.isEmpty {
+            members[card.epicId, default: []].append(card)
+        }
+        let slot = Dictionary(uniqueKeysWithValues:
+            BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
+        let empty = BoardEpics.stageRows.map { _ in 0 }
+        for card in board where !card.epicId.isEmpty {
+            guard let at = slot[card.column] else { continue }
+            stages[card.epicId, default: empty][at] += 1
         }
     }
 }

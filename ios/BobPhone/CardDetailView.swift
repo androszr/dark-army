@@ -1114,10 +1114,37 @@ struct PhoneCardDetailView: View {
                     .font(Theme.Text.meta.mono())
             }
         }
+        // Which preparation step the card is on, or where it stopped — the
+        // Mac's line, verbatim, dim, above the reason; absent from an older Mac.
+        if let prep = card.worktreePrepare, !prep.line.isEmpty {
+            Text(prep.line)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(prep.line)
+        }
         if !card.dispatchError.isEmpty {
             Text(card.dispatchError)
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.attention)
+                .fixedSize(horizontal: false, vertical: true)
+            if let prep = card.worktreePrepare, prep.failed, prep.retry {
+                // Retry is Start: the same verb and gates on the Mac, which
+                // resumes at the step that failed. The plan gate's
+                // confirmation arrives on the receipt, as for Start.
+                DecryptButton {
+                    Task {
+                        await dispatchStart(skipPlanGate: false,
+                                            ownTerminal: prep.ownTerminal)
+                    }
+                } label: {
+                    Text("Retry")
+                        .font(Theme.Text.meta.mono(.medium))
+                        .foregroundStyle(Theme.phosphor)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .accessibilityLabel("Retry")
+            }
         }
     }
 

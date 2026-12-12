@@ -7,8 +7,9 @@ import UIKit
 /// A session on a terminal Dark Army hosts has two things worth reading — the
 /// live screen and everything the pane showed before hosted terminals arrived
 /// — and one pane to draw them in. These are the tabs. **Details is the
-/// default on every open**: there is no persistence here and no per-session
-/// memory, only `defaultTab`.
+/// default for a session with no memory**: the phone remembers a page per
+/// agent (`AgentScreen`, `AgentPageMemory` in `PhonePlace.swift`), never the
+/// stream tab, so this enum keeps only `defaultTab`.
 ///
 /// `terminalAttached` is the whole of the stream's lifetime, because not
 /// drawing `TerminalPane` *is* the disconnect: its `.onDisappear` hands the
@@ -167,12 +168,13 @@ struct AgentDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Reduce Motion, handed to every `Motion` call on this screen.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Which tab a hosted row is showing. Not persisted and not remembered
-    /// per session: `DetailTab.defaultTab` is where every open lands.
+    /// Which tab a hosted row is showing. Not persisted and never remembered:
+    /// it follows the page (`screen`), and the phone's per-session memory is
+    /// the page (`AgentScreen`, `PhonePlace.swift`), never the stream tab.
     @State private var hostedTab: DetailTab = DetailTab.defaultTab
-    /// Which screen the phone's own container is showing. A fresh open is
-    /// Main; the sheet rung remembers the page for Back and for the saved
-    /// place (`docs/phone-contract.md`, *The phone comes back where you left
+    /// Which screen the phone's own container is showing. A fresh open is the
+    /// agent's remembered page (this app run only), else Main; the sheet rung
+    /// remembers the page for Back and for the saved place (`docs/phone-contract.md`, *The phone comes back where you left
     /// it*).
     @State private var screen: AgentScreen = AgentScreen.defaultScreen
     /// Whether the strip above the live terminal is unfolded. Starts folded
@@ -406,6 +408,16 @@ struct AgentDetailView: View {
             // A refusal that landed while this screen was not up is still
             // the Mac's last word about this agent: read it on arrival.
             takeNote(client.queueNote(for: agent.sessionId))
+            // A new open of this agent's own rung lands on the page it was last
+            // left on (memory only, this app run), else Main; the raw screen
+            // comes back as the chat, and Details yields to Main while an ask
+            // is open.
+            if let entry = sheetEntry, entry.opensFromMemory {
+                entry.opensFromMemory = false
+                screen = AgentScreen(rawValue: PhonePlaceRules.rememberedLanding(
+                    PhonePlaceStore.shared.rememberedPage(session: agent.sessionId),
+                    asking: needsYouHere)) ?? AgentScreen.defaultScreen
+            }
             // Opened from Terminals: onto the chat, the raw screen one press
             // away; from the raw screen's own switcher, straight onto raw.
             if sheets.terminalRequest == agent.sessionId {
@@ -427,6 +439,7 @@ struct AgentDetailView: View {
             // Terminal is remembered as Details: coming back must not
             // re-attach the live socket by itself.
             sheetEntry?.agentScreen = next == .terminal ? AgentScreen.afterRaw : next
+            PhonePlaceStore.shared.notePage(next.rawValue, session: agent.sessionId)
         }
         .onChange(of: agent.ownTerminal) { _, _ in
             syncWatch()

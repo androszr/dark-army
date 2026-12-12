@@ -129,7 +129,7 @@ the person accepts the outcome.
 Independent `bc-verifier` is required even when every criterion is an executable
 command. The implementer's test execution is not independent verification.
 
-**One execution table per verifier pass, and no evidence crosses a role.** The
+**One execution table per verifier pass, and no report crosses a role.** The
 verifier builds its table before it checks the first criterion: owner, exact
 argv and cwd, the toolchain and environment identity, the digest of the
 tracked, staged and untracked inputs the command reads, exit status and the
@@ -140,9 +140,15 @@ suite runs **once** per unchanged verifier pass, never twice to say the same
 thing. If the standing Tests gate is that full suite, a criterion whose
 pytest argv is a subset of `tests/` (the plan's related-files list included)
 cites the full-suite row; do not run the subset first. The implementer still
-runs every gate its brief names, and the verifier still runs its own full
-suite: the two executions are independent and neither
-may cite the other. Any
+runs every gate its brief names. The verifier never cites the implementer's
+report or claimed results; for the full host suite and the panel tests only,
+it first runs `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse
+pytest-full` (or `swift`), and on `REUSE` the verifier re-proves it itself:
+the helper recomputes the tree fingerprint, reads the builder's `gate.sh run`
+log and checks the canonical command, an exit 0 and a passing summary, and the
+verifier quotes those lines and the summary it read from the log. On any
+`RERUN` it runs the suite itself, and it asks once more at the end of its
+pass. Any
 change to code, tests, dependencies, configuration or the environment
 invalidates every applicable row; a fingerprint that cannot be proved forces
 a rerun; there is no cross-session pass cache; a nonzero exit or an incomplete
@@ -336,10 +342,12 @@ Run gates reached by the final delta:
 - Always: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
   across workers, eight (never one per core), about three minutes; nine to ten single-process under
   fleet load, which is where the two-hour runs went
+- Fix loop only, after a red full run: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load`
+  (`pytest-fast`; the wrapper and worker argument follow the full suite's)
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
-- Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta), once, at the end: `cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<an available iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`; otherwise CI's phone job
+- Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta), once, at the end: `xcrun simctl bootstatus '<an available iPhone>' -b` first (boot it and leave it booted: `xcodebuild` shuts down a simulator it booted itself, and a cut-short cold boot crashes SpringBoard on the person's screen — `docs/machine-load.md`), then `cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<the same iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`; otherwise CI's phone job
 
 `gate.sh run` runs every gate at low priority through
 `.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
@@ -351,15 +359,16 @@ panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
 
 Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
-which `gate.sh run` applies to `pytest-full` and `swift`; a lock timeout
+which `gate.sh run` applies to `pytest-full`, `pytest-fast` and `swift`; a lock timeout
 (exit 75) is not an attempt.
 
 The implementer runs these in order, every one through `gate.sh run`: the
 plan's test files and the touched modules' test files first
 (`pytest-targeted`), then the other gates the delta reaches, and the full
-suite once at the end (`pytest-full`) — after a fix the failing ids and the
-targeted files again, the full suite at most once more and only when the fix
-reached a module the targeted files do not cover, never a third time. Three
+suite once at the end (`pytest-full`) — after a red final run, the
+failing ids and the targeted files again, then the fast tier
+(`pytest-fast`), and the full suite at most once more and only after a red
+final run was fixed, never a third time. Three
 counted attempts per gate per dispatch, read from and appended to
 `$SCRATCH/ship-attempts.json` by the helper; the same test red on two
 consecutive attempts stops at once. A red id in a file the delta did not
@@ -370,9 +379,10 @@ including a phone grep test whose `ios/BobPhone/` sources are dirty outside
 this delta, or a sibling under `docs/` or the agent trees `.claude/agents/`,
 `.codex/agents/`, `.grok/agents/` — reported, never
 fixed, never counted; the last run to finish is the one that must be green
-on the whole tree) or `YOURS`. The full suite runs twice per
-clean run — the implementer's and the verifier's, independent by design —
-and not more. A Swift build is waited on, never edited under.
+on the whole tree) or `YOURS`. The full suite runs once per clean run
+when the verifier's own `gate.sh reuse` re-proves the implementer's green log
+for an unchanged tree, and twice (the implementer's and the verifier's) when
+it answers `RERUN` — and not more. A Swift build is waited on, never edited under.
 
 Before any explicitly authorized commit, run GitNexus
 `detect_changes({scope: "all"})`, or the CLI fallback

@@ -514,7 +514,52 @@ struct ContentView: View {
         var section: MenuSection?
     }
 
+    // `body` is split in two on purpose: the tab list and the chain of
+    // watchers below, type-checked as one expression, took over a second on
+    // a fast Mac and failed the release archive on CI with "unable to
+    // type-check this expression in reasonable time" (12 Dec 2026). Add a
+    // watcher to `body`, a tab to `tabs`, and keep them apart.
     var body: some View {
+        tabs
+        // One arrival, in order: the saved place first (it steps aside when
+        // anything below is waiting), then the draft's own tab — whose root
+        // answers the same signal by pushing the composer — then the tab a
+        // notification tap or widget link asked for. All post-unlock, never
+        // by the tap itself.
+        .onAppear {
+            place.compose = { currentPlace() }
+            projectChoice.sync(board: client.snapshot.board)
+            applyPlace()
+            applyResumeTab()
+            applyPendingTab()
+        }
+        .onDisappear { place.compose = nil }
+        .onChange(of: place.armSignal) { applyPlace() }
+        // The one write-back of the shared project choice: a project the Mac
+        // no longer lists is forgotten, and a pressed show or hide the board
+        // now reports is no longer pending.
+        .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
+        .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
+        .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
+        .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
+        .onChange(of: outbox.resumeSignal) { applyResumeTab() }
+        .onChange(of: router.signal) { applyPendingTab() }
+        // The place moves: kept in memory at once, on disk after a pause,
+        // and flushed whole at the lock.
+        .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
+        // A tab change retires the Mac's last refusal of a project show or hide.
+        .onChange(of: selectedTab) { projectChoice.clearRefusal() }
+        .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
+        .onChange(of: sheets.stack) { stashPlace() }
+        .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
+            PhoneSheetFrame(client: client, outbox: outbox)
+                .environmentObject(sheets)
+                .environmentObject(projectChoice)
+        }
+        .environmentObject(sheets)
+    }
+
+    private var tabs: some View {
         TabView(selection: $selectedTab) {
             // First, and badged: the centre of the app and its gateway —
             // Decide now at its top, the full Needs you list one press in
@@ -579,41 +624,6 @@ struct ContentView: View {
         .tint(Theme.phosphor)
         .toolbarBackground(Theme.bar, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        // One arrival, in order: the saved place first (it steps aside when
-        // anything below is waiting), then the draft's own tab — whose root
-        // answers the same signal by pushing the composer — then the tab a
-        // notification tap or widget link asked for. All post-unlock, never
-        // by the tap itself.
-        .onAppear {
-            place.compose = { currentPlace() }
-            projectChoice.sync(board: client.snapshot.board)
-            applyPlace()
-            applyResumeTab()
-            applyPendingTab()
-        }
-        .onDisappear { place.compose = nil }
-        .onChange(of: place.armSignal) { applyPlace() }
-        // The one write-back of the shared project choice: a project the Mac
-        // no longer lists is forgotten, and a pressed show or hide the board
-        // now reports is no longer pending.
-        .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
-        .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
-        .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
-        .onChange(of: outbox.resumeSignal) { applyResumeTab() }
-        .onChange(of: router.signal) { applyPendingTab() }
-        // The place moves: kept in memory at once, on disk after a pause,
-        // and flushed whole at the lock.
-        .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
-        // A tab change retires the Mac's last refusal of a project show or hide.
-        .onChange(of: selectedTab) { projectChoice.clearRefusal() }
-        .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
-        .onChange(of: sheets.stack) { stashPlace() }
-        .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
-            PhoneSheetFrame(client: client, outbox: outbox)
-                .environmentObject(sheets)
-                .environmentObject(projectChoice)
-        }
-        .environmentObject(sheets)
     }
 
     /// The saved place, taken once: the tab and the Menu section at once,
@@ -643,6 +653,13 @@ struct ContentView: View {
         place.keepDrafts(of: trail)
         pendingTrail = nil
         placeLanding = nil
+    }
+
+    /// Forget remembered agent pages the Mac no longer lists. Never on the
+    /// empty placeholder picture, which lists nobody.
+    private func pruneAgentPages() {
+        guard client.snapshot.generatedAt != 0 else { return }
+        place.prunePages(keeping: Set(client.snapshot.agents.all.map(\.sessionId)))
     }
 
     /// Reopen the saved trail up to the first rung whose subject the picture
@@ -826,22 +843,24 @@ struct PhoneTabRoot<Content: View>: View {
         .sheet(isPresented: $showingUsage) {
             UsageSheet(client: client)
         }
+        // The bar alone, a fixed height: the link's trouble is the chip's
+        // colour and a press on it drops the details down over the page.
+        // A banner here grew and shrank the inset with every missed
+        // check-in, and pushed the page out from under the reader.
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
+            ClockReader(clock: client.clock) {
                 PhoneBrandBar(
                     path: path,
                     connected: client.status == .live,
+                    status: client.status,
+                    lastHeard: client.lastHeard,
+                    details: { away in linkDetails(away: away) },
                     needsYouCount: client.needsYouCount,
                     onCompose: { composing = true },
                     onProfile: { showingProfile = true },
                     onUsage: { showingUsage = true },
                     usage: client.usage
                 )
-                // The two clocks a quiet check-in moves live on `client.clock`;
-                // only this small view watches them, so the tab root does not
-                // re-evaluate on a timestamp.
-                LinkBanners(client: client, clock: client.clock,
-                            onRetry: retryNow)
             }
         }
         .safeAreaInset(edge: .bottom) { statusBar }
@@ -889,19 +908,34 @@ struct PhoneTabRoot<Content: View>: View {
             UnpairedBanner(
                 message: client.lastError.isEmpty ? "no longer paired" : client.lastError,
                 onPairAgain: onForget)
-        } else if client.status == .unreachable {
-            // The sentence is the Mac's or the relay's own, verbatim; the
-            // bar adds the standing of the retry beside it and invents
-            // nothing — every figure is stamped by the poll loop.
-            ClockReader(clock: client.clock) {
-                ReconnectBar(
-                    sentence: client.lastError.isEmpty
-                        ? "Could not reach the Mac." : client.lastError,
-                    link: client.link,
-                    phase: client.phase,
-                    onRetry: retryNow)
+        }
+    }
+
+    /// What the bar's link chip drops down over the page: the quiet line,
+    /// the held picture's age and, while the Mac cannot be reached, the
+    /// reconnection bar — each with `Retry now`.
+    @ViewBuilder
+    private func linkDetails(away: Bool) -> some View {
+        VStack(spacing: 0) {
+            // The two clocks a quiet check-in moves live on `client.clock`;
+            // only this small view watches them.
+            LinkBanners(client: client, clock: client.clock, away: away,
+                        onRetry: retryNow)
+            if client.status == .unreachable {
+                // The sentence is the Mac's or the relay's own, verbatim; the
+                // bar adds the standing of the retry beside it and invents
+                // nothing — every figure is stamped by the poll loop.
+                ClockReader(clock: client.clock) {
+                    ReconnectBar(
+                        sentence: client.lastError.isEmpty
+                            ? "Could not reach the Mac." : client.lastError,
+                        link: client.link,
+                        phase: client.phase,
+                        onRetry: retryNow)
+                }
             }
         }
+        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
     }
 }
 
@@ -911,15 +945,22 @@ struct PhoneTabRoot<Content: View>: View {
 struct LinkBanners: View {
     @ObservedObject var client: PhoneClient
     @ObservedObject var clock: LinkClock
+    /// Whether this phone is away, handed down by the bar — the threshold
+    /// for "quiet" is the chip's own (`LinkStanding.quietAfter`).
+    var away: Bool = false
     /// `Retry now`, handed down from the tab root.
     var onRetry: (() -> Void)? = nil
-
-    /// Three missed polls. Below that a single slow response would cry wolf.
-    private static var staleAfter: TimeInterval { 12 }
 
     var body: some View {
         if let heard = staleSince {
             StaleBanner(lastHeard: heard, onRetry: onRetry)
+        } else if client.status == .live, let heard = client.lastHeard {
+            // Opened while all is well: say so, with the same retry.
+            ConnectivityBanner(icon: "checkmark.circle", action: onRetry) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text("// the Mac is answering · last heard \(Int(context.date.timeIntervalSince(heard)))s ago")
+                }
+            }
         }
         // A picture drawn while the Mac is out of reach says how old
         // it is; `StaleBanner` and `ReconnectBar` are untouched and
@@ -935,7 +976,7 @@ struct LinkBanners: View {
     /// between two machines must never fake staleness.
     private var staleSince: Date? {
         guard client.status == .live, let heard = client.lastHeard else { return nil }
-        return Date().timeIntervalSince(heard) > Self.staleAfter ? heard : nil
+        return Date().timeIntervalSince(heard) > LinkStanding.quietAfter(away: away) ? heard : nil
     }
 
     /// The picture on screen is a held one: the Mac is not answering and

@@ -4,7 +4,7 @@
   "src_dir": "ios/",
   "gates": [
     ["ios_build_gate", "xcodebuild build -project ios/{{APP}}.xcodeproj -scheme {{APP}} -destination 'generic/platform=iOS Simulator' -quiet"],
-    ["ios_test_gate", "xcodebuild test -project ios/{{APP}}.xcodeproj -scheme {{APP}} -destination 'platform=iOS Simulator,name=iPhone 16' -quiet"],
+    ["ios_test_gate", "xcrun simctl bootstatus 'iPhone 16' -b && xcodebuild test-project ios/{{APP}}.xcodeproj -scheme {{APP}} -destination 'platform=iOS Simulator,name=iPhone 16' -quiet"],
     ["entitlements_gate", "python3 scripts/check-entitlements.py"],
     ["privacy_gate", "python3 scripts/check-privacy-strings.py"],
     ["guards_test_gate", "python3 -m unittest discover -s scripts/tests -p 'test_*.py'"]
@@ -37,6 +37,7 @@
     "Bash(codesign -d:*)",
     "Bash(xcrun simctl list:*)",
     "Bash(xcrun simctl boot:*)",
+    "Bash(xcrun simctl bootstatus:*)",
     "Bash(xcrun simctl install:*)",
     "Bash(xcrun simctl launch:*)",
     "Bash(xcrun simctl io:*)"

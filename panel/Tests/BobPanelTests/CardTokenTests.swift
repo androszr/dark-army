@@ -170,4 +170,47 @@ final class CardTokenTests: XCTestCase {
         XCTAssertEqual(CardToken.chipLabel(resolvedTitle: "   "),
                        "⌗ card not on the board")
     }
+
+    // MARK: - Several cards (a line's WAITS mark)
+
+    func testParseAllNamesEveryHexWord() {
+        XCTAssertEqual(CardToken.parseAll("#card ab12 CD34"), ["ab12", "cd34"])
+        XCTAssertEqual(CardToken.parseAll("#card ab12"), ["ab12"])
+        XCTAssertNil(CardToken.parseAll("#card ab12 foo"))
+        XCTAssertNil(CardToken.parseAll("#card"))
+        XCTAssertNil(CardToken.parseAll("find #card ab12"))
+        // `parse` still names one card only.
+        XCTAssertNil(CardToken.parse("#card ab12 cd34"))
+    }
+
+    func testQueryForIdsRoundTrips() {
+        let phrase = CardToken.query(forIds: ["aaaa1111bbbb2222", "cccc3333dddd4444"])
+        XCTAssertEqual(phrase, "#card aaaa1111 cccc3333")
+        XCTAssertEqual(CardToken.parseAll(phrase), ["aaaa1111", "cccc3333"])
+        XCTAssertEqual(CardToken.chipLabel(count: 2), "⌗ 2 cards")
+    }
+
+    @MainActor
+    func testStateMatchesEveryNamedCardAndNoOther() {
+        let a = card(id: "aaaa1111bbbb2222")
+        let b = card(id: "cccc3333dddd4444")
+        let c = card(id: "eeee5555ffff6666", title: "#card aaaa1111 cccc3333")
+        let state = BoardState()
+        state.query = CardToken.query(forIds: [a.id, b.id])
+        XCTAssertTrue(state.matches(a))
+        XCTAssertTrue(state.matches(b))
+        XCTAssertFalse(state.matches(c))
+    }
+
+    @MainActor
+    func testRequestFilterRoutesOneCardToARevealAndSeveralToAFilter() {
+        let state = BoardState()
+        state.requestFilter(["", "aaaa"])
+        XCTAssertEqual(state.revealRequest?.id, "aaaa")
+        XCTAssertNil(state.filterRequest)
+        state.requestFilter(["aaaa", "bbbb"])
+        XCTAssertEqual(state.filterRequest?.ids, ["aaaa", "bbbb"])
+        state.requestFilter([])
+        XCTAssertEqual(state.filterRequest?.ids, ["aaaa", "bbbb"])
+    }
 }

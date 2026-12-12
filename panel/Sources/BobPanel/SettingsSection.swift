@@ -213,8 +213,6 @@ struct BrandBar: View {
             / PanelScale.factor(client.context.settings.panelScale)
     }
 
-    private var ruleColor: Color { needsYou ? Theme.needsYou : Theme.phosphor }
-
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -326,11 +324,14 @@ struct BrandBar: View {
             }
             .padding(.leading, leadingInset)
             .padding(.trailing, 14)
-            .frame(height: PanelMetrics.brandBar - 2)
+            .frame(height: PanelMetrics.brandBar - 1)
             .background(WindowDragArea())
+            // A hairline, never a coloured bar: a full-width green line read
+            // as a second gauge beside the usage figures (12 Dec 2026). Who
+            // needs you is told by the tally in words, in the alarm colour.
             Rectangle()
-                .fill(ruleColor)
-                .frame(height: 2)
+                .fill(Theme.hair)
+                .frame(height: 1)
         }
         .frame(height: PanelMetrics.brandBar)
     }

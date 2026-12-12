@@ -297,13 +297,23 @@ struct BoardCardView: View {
                         // The shared state mark before the two words that
                         // are an agent's state; decorated here only, so the
                         // pinned words and the spoken sentence stay plain.
-                        Text(Self.decorated(mark.text))
+                        let chip = Text(Self.decorated(mark.text))
                             .font(Theme.Text.micro.mono(.medium))
                             .foregroundStyle(mark.color)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .overlay(Rectangle().strokeBorder(mark.color, lineWidth: 1))
                             .fixedSize()
+                        if mark.text == "WAITS" {
+                            // WAITS is a way there: the press narrows the
+                            // board to the cards this one waits on.
+                            chip
+                                .contentShape(Rectangle())
+                                .onTapGesture { showWaitedOn() }
+                                .clickable()
+                        } else {
+                            chip
+                        }
                     }
                     Text(card.area.isEmpty ? "" : Areas.name(card.area))
                         .font(Theme.Text.micro.mono(.medium))
@@ -332,6 +342,7 @@ struct BoardCardView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { pressLine() }
             .accessibilityAction(named: "Open card") { openDetail() }
+            .accessibilityAction(named: "Show the cards it waits on") { showWaitedOn() }
             // One slot whether or not there is a session to jump to, so
             // the columns before it line up down the row.
             Group {
@@ -624,6 +635,15 @@ struct BoardCardView: View {
             parts.append(facts.ticked ? "selected" : "not selected")
         }
         return parts.joined(separator: ", ")
+    }
+
+    /// The WAITS mark's press: narrow the board to the cards this one waits
+    /// on (`BoardState.requestFilter`). Nothing in select mode, where a
+    /// press on the line is the tick.
+    private func showWaitedOn() {
+        guard facts.selectingRow == nil else { return }
+        state.disarm()
+        state.requestFilter(card.dependencies.map(\.id))
     }
 
     /// A press on the line. In select mode the line is the tick, the rule
@@ -930,6 +950,14 @@ struct BoardCardView: View {
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let prep = card.worktreePrepare, !prep.failed, !prep.line.isEmpty {
+                // Which preparation step the card is on — the daemon's own
+                // line, verbatim, never a count of ours.
+                Text(prep.line)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if card.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
                 branch: card.worktreeBranch, mergeState: card.mergeState) {
                 Text(line)
@@ -994,6 +1022,22 @@ struct BoardCardView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
+                // Each card it waits on, with a way to it: Jump to card
+                // narrows the board to that one card (`requestReveal`).
+                ForEach(card.dependencies) { dep in
+                    HStack(spacing: 6) {
+                        Text("· " + (dep.title.isEmpty ? String(dep.id.prefix(8)) : dep.title))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Button("Jump to card") { state.requestReveal(dep.id) }
+                            .buttonStyle(.link)
+                            .font(.system(size: 10))
+                            .clickable()
+                            .reportsKeyboardFocus()
+                    }
+                }
             }
             if !card.dependentsLine.isEmpty {
                 Text(card.dependentsLine)
@@ -1002,11 +1046,30 @@ struct BoardCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.dispatchError.isEmpty {
+                if let prep = card.worktreePrepare, prep.failed, !prep.line.isEmpty {
+                    // Where it stopped, dim, above the reason.
+                    Text(prep.line)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 4) {
                     Text(card.dispatchError)
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.attention)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let prep = card.worktreePrepare, prep.failed, prep.retry {
+                        // Retry is Start: the same verb, the same gates; the
+                        // daemon resumes at the step that failed.
+                        Button("Retry") {
+                            state.startCard(card, client: client,
+                                            ownTerminal: prep.ownTerminal)
+                        }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10))
+                        .clickable()
+                        .reportsKeyboardFocus()
+                    }
                     Button("Clear") { clearError() }
                         .buttonStyle(.link)
                         .font(.system(size: 10))

@@ -714,6 +714,29 @@ def test_no_secret_rides_the_origin_fields():
         assert word not in blob
 
 
+@pytest.mark.parametrize("mode,expected", [
+    ("deploy", "Deployment session"),
+    ("merge", "Merge session"),
+    ("", "Review session"),
+])
+def test_an_unnamed_run_terminal_says_what_the_run_is(mode, expected):
+    """A deploy, merge or review run's session reads as that run until it
+    earns a name of its own, never as `New session`."""
+    d = BobDaemon()
+    _seed(d, "s1", origin.stamp("review", "r1"))
+    d._review_runs = [{"id": "r1", "mode": mode, "state": "running"}]
+    row = _row_for(d, "s1")
+    assert row["name"] == expected
+    assert "unnamed" not in row
+
+
+def test_a_review_stamp_for_a_forgotten_run_stays_unnamed():
+    d = BobDaemon()
+    _seed(d, "s1", origin.stamp("review", "gone"))
+    d._review_runs = []
+    assert _row_for(d, "s1")["name"] == "New session"
+
+
 # --- subagents name the work -------------------------------------------------
 
 

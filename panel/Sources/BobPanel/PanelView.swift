@@ -2697,7 +2697,8 @@ struct PanelView: View {
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,
                                                  sessionId: row.agent.sessionId),
-            estimate: bound?.runEstimate)
+            estimate: bound?.runEstimate,
+            pilotLine: bound.map { client.snapshot.board.pilotLine(goal: $0) } ?? "")
         // The data decides a redraw, not the closures (`ProcessRow ==`).
         .equatable()
         .id(row.id)
