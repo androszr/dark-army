@@ -341,6 +341,8 @@ Run gates reached by the final delta:
 - Always: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` —
   across workers, eight (never one per core), about three minutes; nine to ten single-process under
   fleet load, which is where the two-hour runs went
+- Fix loop only, after a red full run: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load`
+  (`pytest-fast`; the wrapper and worker argument follow the full suite's)
 - Python: `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
@@ -356,15 +358,16 @@ panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
 
 Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
-which `gate.sh run` applies to `pytest-full` and `swift`; a lock timeout
+which `gate.sh run` applies to `pytest-full`, `pytest-fast` and `swift`; a lock timeout
 (exit 75) is not an attempt.
 
 The implementer runs these in order, every one through `gate.sh run`: the
 plan's test files and the touched modules' test files first
 (`pytest-targeted`), then the other gates the delta reaches, and the full
-suite once at the end (`pytest-full`) — after a fix the failing ids and the
-targeted files again, the full suite at most once more and only when the fix
-reached a module the targeted files do not cover, never a third time. Three
+suite once at the end (`pytest-full`) — after a red final run, the
+failing ids and the targeted files again, then the fast tier
+(`pytest-fast`), and the full suite at most once more and only after a red
+final run was fixed, never a third time. Three
 counted attempts per gate per dispatch, read from and appended to
 `$SCRATCH/ship-attempts.json` by the helper; the same test red on two
 consecutive attempts stops at once. A red id in a file the delta did not

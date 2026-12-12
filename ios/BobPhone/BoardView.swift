@@ -2485,6 +2485,7 @@ struct PhoneBoardCard: View {
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.amber)
                     .tracking(0.8)
+                    .padding(.leading, closeInset)
             }
             if card.manualCheckDue {
                 // Above the title, because it is the first thing about this
@@ -2495,6 +2496,7 @@ struct PhoneBoardCard: View {
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.amber)
                     .tracking(0.8)
+                    .padding(.leading, card.decisionDue ? 0 : closeInset)
             }
             // Every line on this tile runs on as far as it needs: these
             // are `VStack` children in a full-width cell, so they wrap
@@ -2640,9 +2642,19 @@ struct PhoneBoardCard: View {
         Text(card.title.isEmpty ? "untitled" : card.title)
             .font(Theme.Text.title.prose(.semibold))
             .foregroundStyle(Theme.text)
-            // Room for the board's close button on the opened face.
-            .padding(.leading, face == .opened && !card.manualCheckDue && tick == nil
-                               ? Self.closeSlot - SignalTokens.Spacing.md : 0)
+            // Room for the board's close button on the opened face — only
+            // when the title is the face's first line; a banner above it
+            // takes the room instead.
+            .padding(.leading, card.decisionDue || card.manualCheckDue ? 0 : closeInset)
+    }
+
+    /// The room the opened face's first line leaves for the board's close
+    /// chevron, which sits over the top-left corner. Whichever line comes
+    /// first — DECISION NEEDED, MANUAL CHECK NEEDED or the title — takes it,
+    /// so the chevron never lands on words. None with a tick box, which
+    /// draws no close button.
+    private var closeInset: CGFloat {
+        face == .opened && tick == nil ? Self.closeSlot - SignalTokens.Spacing.md : 0
     }
 
     static func tickColour(_ tick: PhoneRowSelection.Tick) -> Color {

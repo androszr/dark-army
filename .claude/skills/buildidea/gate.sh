@@ -26,8 +26,8 @@
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
-# both mean stop and report `STATUS: partial`, never a fourth try. `pytest-full`
-# and `swift` queue on the machine-wide suite lock (tools/suite_lock.py); exit
+# both mean stop and report `STATUS: partial`, never a fourth try. `pytest-full`,
+# `pytest-fast` and `swift` queue on the machine-wide suite lock (tools/suite_lock.py); exit
 # 75 is that wait running out — nothing ran, and it is not an attempt.
 set -u
 
@@ -353,7 +353,7 @@ cmd_run() {
     # in the tests has no tools/), and skipped when it is not there or the
     # argv already goes through it.
     case "$gate" in
-        pytest-full|swift)
+        pytest-full|pytest-fast|swift)
             local suite_lock w named=""
             suite_lock="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)/tools/suite_lock.py"
             for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done

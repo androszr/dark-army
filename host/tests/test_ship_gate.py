@@ -216,6 +216,19 @@ def test_the_full_suite_has_a_budget_of_two(run):
     assert _gate(repo, scratch, "run", "pytest-full", "3", "--", *green).returncode == 0, "a new dispatch starts at attempt 0"
 
 
+def test_the_fast_tier_gate_has_three_attempts(run):
+    repo, scratch = run
+    green = ["sh", "-c", "echo ok"]
+    for _ in range(3):
+        assert _gate(repo, scratch, "run", "pytest-fast", "1", "--", *green).returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-fast", "1", "--", *green).returncode == 3
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 3
+    assert "tools/suite_lock.py --label pytest-fast --" in (
+        scratch / "gate-pytest-fast-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
+
+
 def test_whole_suite_gates_queue_on_the_suite_lock_and_targeted_ones_do_not(run):
     repo, scratch = run
     green = ["sh", "-c", "echo ok"]
@@ -861,7 +874,16 @@ def test_the_implement_reference_has_the_lane_and_one_copy_of_the_floors():
     gate = GATE.read_text(encoding="utf-8")
     assert "ios/BobPhone/|" not in gate, "the blanket phone match is retired"
     assert "ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth" in gate
-    assert "the full suite at most once more and only when the fix reached a module" in text
+    assert "the full suite at most once more and only after a red final run was fixed" in text
+
+
+def test_the_fix_loop_names_the_fast_tier():
+    for path in (IMPLEMENTER, IMPLEMENT):
+        text = _flat(path)
+        assert "pytest-fast" in text, path
+        assert '-m "not slow" --dist load' in text, path
+        assert "only when the fix reached a module" not in text, path
+    assert "ungated inner loop" not in _flat(IMPLEMENTER)
 
 
 # --- dead worktree registrations ---------------------------------------------------
