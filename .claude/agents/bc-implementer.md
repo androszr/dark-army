@@ -85,13 +85,15 @@ delegation costs 10–30 s, so never for a file under the threshold.
 
 Run the ones your diff reaches, and say which you skipped and why. **In this
 order**: the targeted tests first, then byte-compile, panel and
-bundle as the diff reaches them, and the full suite **once at the end**. The
+bundle as the diff reaches them, and the full suite **once at the end**; the
+fast tier (`pytest-fast`) only inside the fix loop after a red full run. The
 name in brackets is the row's `gate` value in the ledger.
 
 | Gate | Command | Run when |
 |---|---|---|
 | Tests, targeted (`pytest-targeted`) | `cd host && .venv/bin/pytest -q -p no:cacheprovider <files>` — the plan's `## Test plan` files plus `host/tests/test_<module>.py` for every module the delta touched **when that file exists**. A touched module with no such file is named in `NOTES` and is never passed as a pytest path | always, first |
-| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about three minutes; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. After a fix, re-run the failing ids and the targeted files; the full suite runs **at most once more**, and only when the fix reached a module the targeted files do not cover — its budget is two, attempts 0 and 1, never a third run; `-m "not slow"`: ungated inner loop |
+| Tests, fast tier (`pytest-fast`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow" --dist load` — every test outside the slow tier (`tests/slow_tier.py`), spread per test because the tier builds no Swift fixture; the wrapper and worker argument are always the `pytest-full` row's | only in the fix loop after a red `pytest-full`, after the failing ids and targeted files are green; never before the first full run, never instead of the final one |
+| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — across workers, about three minutes; eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | always, once at the end after every other gate is green. If it is red with a `YOURS` id, the fix loop is the failing ids plus the targeted files (`pytest-targeted`), then `pytest-fast` — never the full suite; once both are green the full suite runs **at most once more** — attempt 1, and only after a red final run you fixed. Its budget is two, attempts 0 and 1, never a third run |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** (the "input file was modified during the build" retries were exactly that) | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
@@ -107,7 +109,7 @@ command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4) — both mean
 report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
-the suite lock itself for `pytest-full` and `swift`; give those calls the tool's
+the suite lock itself for `pytest-full`, `pytest-fast` and `swift`; give those calls the tool's
 longest timeout, since a wait counts against it. It runs every gate at low
 priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
 switch, never set by an agent.
@@ -164,7 +166,7 @@ run — attempt 0 is the first run of that gate in this
 dispatch, before any fix, and is not a retry; every run after a fix is the
 next attempt. A row carries exactly:
 
-- `gate` — one of `pytest-targeted`, `pytest-full`, `compileall`, `swift`,
+- `gate` — one of `pytest-targeted`, `pytest-fast`, `pytest-full`, `compileall`, `swift`,
   `bundle`, `phone`
 - `attempt` — integer; `0`, `1`, `2`
 - `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
@@ -206,7 +208,7 @@ the orchestrator's dispatch rows bound how many of those there are.
 ```
 STATUS: complete | partial | blocked
 FILES: <paths touched, one per line>
-GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-full ✓ (N passed, 0 failed) | compileall ✓ | swift ✓ | bundle — skipped (untouched)
+GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-fast — skipped (final run green) | pytest-full ✓ (N passed, 0 failed) | compileall ✓ | swift ✓ | bundle — skipped (untouched)
 LEDGER: <path> (<n> rows; <gate>: <attempts> …)
 PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">
