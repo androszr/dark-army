@@ -129,7 +129,7 @@ the person accepts the outcome.
 Independent `bc-verifier` is required even when every criterion is an executable
 command. The implementer's test execution is not independent verification.
 
-**One execution table per verifier pass, and no evidence crosses a role.** The
+**One execution table per verifier pass, and no report crosses a role.** The
 verifier builds its table before it checks the first criterion: owner, exact
 argv and cwd, the toolchain and environment identity, the digest of the
 tracked, staged and untracked inputs the command reads, exit status and the
@@ -140,9 +140,15 @@ suite runs **once** per unchanged verifier pass, never twice to say the same
 thing. If the standing Tests gate is that full suite, a criterion whose
 pytest argv is a subset of `tests/` (the plan's related-files list included)
 cites the full-suite row; do not run the subset first. The implementer still
-runs every gate its brief names, and the verifier still runs its own full
-suite: the two executions are independent and neither
-may cite the other. Any
+runs every gate its brief names. The verifier never cites the implementer's
+report or claimed results; for the full host suite and the panel tests only,
+it first runs `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse
+pytest-full` (or `swift`), and on `REUSE` the verifier re-proves it itself:
+the helper recomputes the tree fingerprint, reads the builder's `gate.sh run`
+log and checks the canonical command, an exit 0 and a passing summary, and the
+verifier quotes those lines and the summary it read from the log. On any
+`RERUN` it runs the suite itself, and it asks once more at the end of its
+pass. Any
 change to code, tests, dependencies, configuration or the environment
 invalidates every applicable row; a fingerprint that cannot be proved forces
 a rerun; there is no cross-session pass cache; a nonzero exit or an incomplete
@@ -369,9 +375,10 @@ including a phone grep test whose `ios/BobPhone/` sources are dirty outside
 this delta, or a sibling under `docs/` or the agent trees `.claude/agents/`,
 `.codex/agents/`, `.grok/agents/` — reported, never
 fixed, never counted; the last run to finish is the one that must be green
-on the whole tree) or `YOURS`. The full suite runs twice per
-clean run — the implementer's and the verifier's, independent by design —
-and not more. A Swift build is waited on, never edited under.
+on the whole tree) or `YOURS`. The full suite runs once per clean run
+when the verifier's own `gate.sh reuse` re-proves the implementer's green log
+for an unchanged tree, and twice (the implementer's and the verifier's) when
+it answers `RERUN` — and not more. A Swift build is waited on, never edited under.
 
 Before any explicitly authorized commit, run GitNexus
 `detect_changes({scope: "all"})`, or the CLI fallback

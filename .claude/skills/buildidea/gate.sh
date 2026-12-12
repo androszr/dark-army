@@ -20,6 +20,8 @@
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
 #   gate.sh lane                           fast or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
+#   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift); writes nothing
+#   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may this run's last green full run stand?
 #   gate.sh phone                          run or skip the phone's simulator tests, from the delta
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
@@ -70,9 +72,68 @@ SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_pro
 # cannot do, so they are CI's alone. Everything the phone shares lives in ios/.
 PHONE_PATHS='^ios/'
 
+# The canonical inner commands of the two reusable gates, exactly the `argv:`
+# text `cmd_run` records once the suite-lock wrapper is stripped (`$*` drops the
+# quotes around `sh -c`'s script). The briefs name the same commands; the pin
+# test in host/tests/test_ship_gate.py fails the moment they drift apart.
+CANON_PYTEST_FULL='.venv/bin/pytest -q -n 8 -p no:cacheprovider'
+CANON_SWIFT="sh -c swift build --build-tests && swift test --skip-build"
+
 delta_digest() {
     (cd "$REPO" && { git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {} 2>/dev/null; } \
         | shasum -a 256 | cut -c1-16)
+}
+
+# fingerprint <gate>: 16 hex over HEAD, every tracked-or-untracked-not-ignored
+# path with its mode and content bytes (or its absence, or its link target), and
+# the gate's toolchain. Stronger than delta_digest, which omits HEAD, untracked
+# names, modes and the toolchain. It writes nothing (no git add, no
+# write-tree), so a read-only sandbox can run it. A SCRATCH inside the repo that
+# is not git-ignored changes the fingerprint on every log write: always RERUN,
+# which is safe.
+fingerprint() {
+    python3 - "$REPO" "${1:-}" <<'PY'
+import glob, hashlib, os, subprocess, sys
+repo, gate = sys.argv[1:3]
+env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+
+def out(argv, cwd=repo):
+    try:
+        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+        return (done.stdout + done.stderr).strip() if done.returncode == 0 else "absent"
+    except (OSError, subprocess.SubprocessError):
+        return "absent"
+
+h = hashlib.sha256()
+def put(*parts):
+    for part in parts:
+        h.update(part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogateescape"))
+        h.update(b"\0")
+
+put("head", out(["git", "rev-parse", "HEAD"]))
+listing = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "-co", "--exclude-standard"],
+                         cwd=repo, env=env, capture_output=True).stdout
+for raw in sorted(set(p for p in listing.split(b"\0") if p)):
+    path = os.path.join(repo.encode(), raw)
+    if os.path.islink(path):
+        put("path", raw, "L", os.readlink(path))
+    elif os.path.isfile(path):
+        try:
+            with open(path, "rb") as fh:
+                digest = hashlib.sha256(fh.read()).hexdigest()
+        except OSError:
+            digest = "unreadable"
+        put("path", raw, "X" if os.access(path, os.X_OK) else "-", digest)
+    else:
+        put("path", raw, "D")
+if gate == "pytest-full":
+    put("python", out([os.path.join(repo, "host/.venv/bin/python"), "-VV"]))
+    dists = sorted(os.path.basename(d) for d in glob.glob(os.path.join(repo, "host/.venv/lib/python*/site-packages/*.dist-info")))
+    put("dists", "\n".join(dists), "addopts", os.environ.get("PYTEST_ADDOPTS", ""))
+elif gate == "swift":
+    put("swift", out(["swift", "--version"]), "xcode", out(["xcode-select", "-p"]))
+print(h.hexdigest()[:16])
+PY
 }
 
 # ledger_field <gate> <dispatch> <what>: `attempts` (rows so far) or `last`
@@ -116,6 +177,9 @@ row = {"gate": gate,
        "dispatch": int(dispatch)}
 if len(sys.argv) > 8:
     row["reason"] = sys.argv[8]
+import os
+if os.environ.get("ROW_FINGERPRINT"):
+    row["fingerprint"] = os.environ["ROW_FINGERPRINT"]
 with open(path, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(row) + "\n")
 PY
@@ -281,6 +345,9 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
+    if [ "$gate" = swift ] && [ -d "$REPO/panel" ]; then
+        cd "$REPO/panel" || exit 2
+    fi
     # Whole-suite gates take their turn on the machine-wide suite lock. The
     # wrapper is found from this script's own path, not $REPO (a throwaway repo
     # in the tests has no tools/), and skipped when it is not there or the
@@ -295,11 +362,21 @@ cmd_run() {
             fi
             ;;
     esac
+    # The reusable gates carry a fingerprint taken before and after the run,
+    # and an exit line, so `reuse` can re-prove the log later (see `reuse`).
+    local fp0="" fp1=""
+    case "$gate" in pytest-full|swift) fp0="$(fingerprint "$gate")" ;; esac
     echo "argv: $*" > "$log"
     echo "cwd: $(pwd)" >> "$log"
+    [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
     "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
     echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
+    if [ -n "$fp0" ]; then
+        fp1="$(fingerprint "$gate")"
+        echo "fingerprint-end: $fp1" >> "$log"
+        echo "exit: $code" >> "$log"
+    fi
     local ids="" id
     case "$gate" in
         pytest*)
@@ -311,8 +388,9 @@ cmd_run() {
             ;;
         *)
             if [ "$code" != "0" ]; then
-                # Past the two header lines (argv, cwd), which name the command.
-                ids="$(tail -n +3 "$log" | grep -m1 -iE 'error' || true)"
+                # Past the header lines (argv, cwd, fingerprint-start), which
+                # name the command and never an error.
+                ids="$(tail -n +3 "$log" | grep -v '^fingerprint-start: ' | grep -m1 -iE 'error' || true)"
             fi
             ;;
     esac
@@ -331,7 +409,7 @@ cmd_run() {
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last)"
-    append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
     # Empty id lists never count as "the same ids twice" (a 127 or a
     # missing file is not a test failure).
@@ -340,6 +418,123 @@ cmd_run() {
         exit 4
     fi
     exit "$code"
+}
+
+# cmd_reuse <gate>: may the last green full run of this gate stand in for a
+# second one? Prints `REUSE <log>` (exit 0) or `RERUN <reason>` (exit 1) on its
+# first line and writes nothing: no ledger row, nothing under $SCRATCH. The
+# verifier calls it itself and re-proves the run; it never takes a report's word.
+cmd_reuse() {
+    local gate="${1:-}" helper=".claude/skills/buildidea/gate.sh"
+    case "$gate" in
+        pytest-full|swift) ;;
+        *) echo "RERUN not a reusable gate"; return 1 ;;
+    esac
+    # The judge must be the reviewed copy: a helper that is untracked or
+    # differs from HEAD cannot vouch for anything. A tree with no copy at all
+    # (a throwaway repository) has nothing to compare.
+    if [ -e "$REPO/$helper" ] || git -C "$REPO" ls-files --error-unmatch -- "$helper" > /dev/null 2>&1; then
+        if ! git -C "$REPO" ls-files --error-unmatch -- "$helper" > /dev/null 2>&1 \
+            || ! git -C "$REPO" diff --quiet HEAD -- "$helper" 2> /dev/null; then
+            echo "RERUN the gate helper itself changed"
+            return 1
+        fi
+    fi
+    local now
+    now="$(fingerprint "$gate")"
+    python3 - "$LEDGER" "$SCRATCH" "$REPO" "$gate" "$now" "$CANON_PYTEST_FULL" "$CANON_SWIFT" <<'PY'
+import json, os, re, sys
+ledger, scratch, repo, gate, now, canon_pytest, canon_swift = sys.argv[1:8]
+
+def rerun(reason):
+    print("RERUN " + reason)
+    sys.exit(1)
+
+last = None
+try:
+    with open(ledger, encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("gate") == gate and row.get("attempt") is not None:
+                last = row
+except OSError:
+    pass
+if last is None:
+    rerun("no run recorded")
+if last.get("exit") != 0:
+    rerun("last run was red")
+log = os.path.join(scratch, "gate-%s-d%s-a%s.log" % (gate, last.get("dispatch"), last.get("attempt")))
+try:
+    with open(log, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+except OSError:
+    rerun("log missing")
+
+def first(prefix):
+    for line in lines:
+        if line.startswith(prefix):
+            return line[len(prefix):].strip()
+    return None
+
+def final(prefix):
+    for line in reversed(lines):
+        if line.startswith(prefix):
+            return line[len(prefix):].strip()
+    return None
+
+argv, cwd = first("argv: "), first("cwd: ")
+start, end, code = first("fingerprint-start: "), final("fingerprint-end: "), final("exit: ")
+if None in (argv, cwd, start, end, code):
+    rerun("log incomplete")
+if code != "0" or str(last.get("exit")) != code:
+    rerun("log and ledger disagree")
+if last.get("fingerprint") not in (None, end):
+    rerun("log and ledger disagree")
+# The suite-lock and low-priority wrappers are not part of the command.
+inner = argv
+while True:
+    stripped = re.sub(r"^python3 \S*suite_lock\.py(?: --label \S+)? -- ", "", inner)
+    stripped = re.sub(r"^\S*low-priority\.sh ", "", stripped)
+    if stripped == inner:
+        break
+    inner = stripped
+want_cwd = os.path.join(repo, "host" if gate == "pytest-full" else "panel")
+if inner != (canon_pytest if gate == "pytest-full" else canon_swift) \
+        or os.path.realpath(cwd) != os.path.realpath(want_cwd):
+    rerun("not the canonical command")
+if start != end:
+    rerun("files moved during the run")
+if now != end:
+    rerun("files changed since the run")
+passed = 0
+if gate == "pytest-full":
+    summary = None
+    for line in lines:
+        m = re.match(r"^=*\s*(.*?) in [0-9.]+s", line)
+        if m:
+            summary = m.group(1)
+    if summary is not None:
+        m = re.search(r"(\d+) passed", summary)
+        if m and int(m.group(1)) > 0 and not re.search(r"failed|error", summary):
+            passed = int(m.group(1))
+else:
+    total = None
+    for line in lines:
+        m = re.search(r"Executed (\d+) tests?, with (\d+) failures?", line)
+        if m:
+            total = (int(m.group(1)), int(m.group(2)))
+    if total and total[0] > 0 and total[1] == 0:
+        passed = total[0]
+if not passed:
+    rerun("no passing summary")
+print("REUSE " + log)
+print("fingerprint: %s (recomputed now, matches the log)" % now)
+print("exit: 0")
+print("passed: %d" % passed)
+PY
 }
 
 # baseline_prepare: the pre-ship tree as a second worktree beside this one —
@@ -693,6 +888,8 @@ case "${1:-}" in
     classify) shift; cmd_classify "$@" ;;
     lane) cmd_lane ;;
     digest) delta_digest ;;
+    fingerprint) shift; fingerprint "${1:-}" ;;
+    reuse) shift; cmd_reuse "$@" ;;
     phone) cmd_phone ;;
-    *) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
