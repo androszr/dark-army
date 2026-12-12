@@ -1436,16 +1436,7 @@ struct PanelView: View {
                 // A row picked in the rail while the view is up is a request
                 // for that row's terminal, when Dark Army hosts it; a row it
                 // does not host closes the view so the row's detail shows.
-                .onChange(of: selected) { _, now in
-                    if let now, terminalsOpen,
-                       !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
-                        toggleTerminals()
-                    } else {
-                        // A hosted row picked leaves the Mission Control group.
-                        if now != nil { terminalsMission = false }
-                        aimTerminals(at: now)
-                    }
-                }
+                .onChange(of: selected) { _, now in routeTerminals(to: now) }
             }
             if let row = detailRow {
                 agentDetail(row, terminal: false)
@@ -1552,6 +1543,23 @@ struct PanelView: View {
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
             history.run = ""
+        }
+    }
+
+    /// What the open Terminals view does with a row asked for: show its
+    /// terminal when Dark Army hosts it in scope — leaving the Mission
+    /// Control group — or close so the row's detail shows. Run on a change
+    /// of `selected`, and by a Jump directly: a Jump to the row that is
+    /// already selected changes nothing, and on `onChange` alone it left
+    /// Mission Control (or another session's terminal) on screen.
+    private func routeTerminals(to now: String?) {
+        guard terminalsOpen else { return }
+        if let now, !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
+            toggleTerminals()
+        } else {
+            // A hosted row picked leaves the Mission Control group.
+            if now != nil { terminalsMission = false }
+            aimTerminals(at: now)
         }
     }
 
@@ -2420,6 +2428,9 @@ struct PanelView: View {
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {
                     terminalRequest = TerminalRequest(
                         agentId: row.agent.id, seq: (terminalRequest?.seq ?? 0) + 1)
+                    // Steer the open Terminals view now: `selected` may not
+                    // have changed, so its `onChange` may never fire.
+                    routeTerminals(to: row.agent.id)
                 }
             }
         }
