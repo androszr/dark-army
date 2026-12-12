@@ -33,6 +33,7 @@ import os
 import tempfile
 import tomllib
 from pathlib import Path
+from typing import Optional
 
 from . import paths
 
@@ -186,8 +187,8 @@ def _codex_unmark(worktree: str) -> bool:
 
 # --- Claude Code -----------------------------------------------------------------
 
-def _claude_load():
-    ok, text = _read(CLAUDE_CONFIG_PATH)
+def _claude_load(path: Optional[Path] = None):
+    ok, text = _read(path if path is not None else CLAUDE_CONFIG_PATH)
     if not ok or not text.strip():
         return None, ""
     try:
@@ -324,7 +325,16 @@ def _grants_add(keys) -> bool:
                          json.dumps({"keys": sorted(new)}, indent=2) + "\n")
 
 
-def trust_enrolled(folder: str, root: str = "") -> bool:
+def account_config_path(config_dir: str) -> Optional[Path]:
+    """The `.claude.json` of a launch account's folder (Claude Code keeps
+    its global config at `$CLAUDE_CONFIG_DIR/.claude.json`), None for Main
+    (`""`)."""
+    folder = str(config_dir or "")
+    return Path(folder) / ".claude.json" if folder else None
+
+
+def trust_enrolled(folder: str, root: str = "",
+                   config_path: Optional[Path] = None) -> bool:
     """Record Claude Code's trust for `folder`, the place a card's Claude
     session is about to open, and for `root`, the enrolled project it sits
     in, because the person **enrolled** that project — enrolment is their
@@ -340,12 +350,22 @@ def trust_enrolled(folder: str, root: str = "") -> bool:
     `root_trusted` — the setup script's gate — still reads only the
     person's own answer. The caller proves the enrolment; this only writes.
     An entry already trusted is left as it is (and not listed); other keys
-    are kept. `True` when a write landed. Never raises."""
+    are kept. `True` when a write landed. Never raises.
+
+    `config_path` names another account's `.claude.json`
+    (`account_config_path`) for a session launched on that account
+    (`docs/launch-accounts.md`): Claude Code reads trust from the account's
+    own file, so trust written only to Main's left every launch on the
+    second account on the trust screen (the 12 Dec 2026 autopilot stall).
+    That file is never listed in `CLAUDE_GRANTS_PATH`: the setup gate reads
+    Main's file alone, and listing a key there would hide the person's own
+    Main answer for it."""
     targets = [p for p in (folder, root) if p]
     if not targets:
         return False
+    target_path = config_path if config_path is not None else CLAUDE_CONFIG_PATH
     try:
-        data, text = _claude_load()
+        data, text = _claude_load(target_path)
         if data is None:
             return False
         projects = data["projects"]
@@ -365,11 +385,63 @@ def trust_enrolled(folder: str, root: str = "") -> bool:
             return False
         # The list first: a trust entry Dark Army wrote must never be read
         # as the person's by the setup gate, even after a crash in between.
-        if not _grants_add(written):
+        if config_path is None and not _grants_add(written):
             return False
-        return _write_atomic(CLAUDE_CONFIG_PATH, _claude_dump(data, text))
+        return _write_atomic(target_path, _claude_dump(data, text))
     except Exception:
         logger.info("could not record Claude trust for %s", folder,
+                    exc_info=True)
+        return False
+
+
+def copy_to_account(config_path: Optional[Path], roots) -> bool:
+    """Copy Main's Claude trust for every enrolled project in `roots`, and
+    every folder under one (its card worktrees), into another account's
+    `.claude.json` before a launch on that account. A review, a consult or
+    a refinement opens in a folder Main already trusts for the card; on
+    the second account that file holds none of it and the session stops on
+    the trust screen. Only entries Main marks trusted are copied — enrolment
+    is the decision `trust_enrolled` already acts on — other keys are kept,
+    nothing is listed in `CLAUDE_GRANTS_PATH`, and the file is never
+    created. `True` when a write landed. Never raises."""
+    if config_path is None:
+        return False
+    try:
+        bases = []
+        for root in roots or ():
+            for key in _keys(str(root or "")):
+                if key and key != os.sep and key not in bases:
+                    bases.append(key)
+        if not bases:
+            return False
+        main, _text = _claude_load()
+        if main is None:
+            return False
+        trusted = [k for k, v in main["projects"].items()
+                   if isinstance(v, dict) and v.get(CLAUDE_TRUST_KEY) is True
+                   and any(k == b or k.startswith(b + os.sep) for b in bases)]
+        if not trusted:
+            return False
+        data, text = _claude_load(config_path)
+        if data is None:
+            return False
+        projects = data["projects"]
+        written = False
+        for key in trusted:
+            entry = projects.get(key)
+            if entry is not None and not isinstance(entry, dict):
+                continue
+            if isinstance(entry, dict) and entry.get(CLAUDE_TRUST_KEY) is True:
+                continue
+            entry = dict(entry or {})
+            entry[CLAUDE_TRUST_KEY] = True
+            projects[key] = entry
+            written = True
+        if not written:
+            return False
+        return _write_atomic(config_path, _claude_dump(data, text))
+    except Exception:
+        logger.info("could not copy Claude trust to %s", config_path,
                     exc_info=True)
         return False
 

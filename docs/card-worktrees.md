@@ -278,6 +278,13 @@ skips the add and runs the script again.
   `~/.dark-army/claude-trust-grants.json` (0600), and `root_trusted` skips
   a listed key, so the setup-script gate below still reads only the
   person's own answer.
+- **Claude Code, another launch account**: a session on another account
+  reads `<account folder>/.claude.json`, so the same trust is written there
+  too — Main's trust for enrolled projects copied before every launch on
+  that account, and the card's folder and root at its Start — never listed
+  as a grant and never creating the file (`docs/launch-accounts.md`,
+  *Folder trust follows the account*). `unmark` does not reach that file:
+  a stale entry for a removed folder is inert.
 
 `unmark` at release removes the Codex table carrying the marker and a Claude
 entry whose only key is ours. `_set_codex_title_writer`'s rules apply: a
