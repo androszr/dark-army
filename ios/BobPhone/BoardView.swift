@@ -2430,7 +2430,11 @@ struct PhoneBoardCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let mark = marks.first {
                 let ink = Self.markColour(mark)
-                Text(marks.count > 1 ? "\(mark) +\(marks.count - 1)" : mark)
+                // The shared state mark's glyph before the two words that
+                // are an agent's state; the `+n` suffix is kept.
+                let shown = mark == "NEEDS YOU" ? AgentStateMark.waiting.labelled(mark)
+                    : mark == "WORKING" ? AgentStateMark.working.labelled(mark) : mark
+                Text(marks.count > 1 ? "\(shown) +\(marks.count - 1)" : shown)
                     .font(Theme.Text.micro.mono(.medium))
                     .foregroundStyle(ink)
                     .padding(.horizontal, 5).padding(.vertical, 2)
@@ -2461,11 +2465,12 @@ struct PhoneBoardCard: View {
 
     static func markColour(_ mark: String) -> Color {
         switch mark {
-        case "NEEDS YOU": return Theme.needsYou
+        case "NEEDS YOU": return StateMarkView.colour(.waiting)
         case "ATTENTION": return Theme.amber
         case "MANUAL CHECK": return Theme.amber
         case "REFUSED", "NOTICE": return Theme.attention
-        case "REVIEW", "WORKING": return Theme.phosphor
+        case "WORKING": return StateMarkView.colour(.working)
+        case "REVIEW": return Theme.phosphor
         default: return Theme.dim
         }
     }

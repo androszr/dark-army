@@ -413,11 +413,12 @@ struct PanelView: View {
     /// one session cannot wear two faces on two surfaces. A session the
     /// fleet has forgotten has no face — never a hashed stranger.
     private func inboxFace(for item: InboxItem)
-        -> (character: String, state: Cast.State)? {
+        -> (character: String, state: Cast.State, mark: AgentStateMark?)? {
         guard !item.sessionId.isEmpty,
               let (agent, bucket) = snapshot.agents.row(session: item.sessionId)
         else { return nil }
-        return (Cast.character(for: agent), Cast.state(forBucket: bucket))
+        return (Cast.character(for: agent), Cast.state(forBucket: bucket),
+                AgentStateMark(bucket: bucket))
     }
 
     /// Land the reader on the surface that can answer the entry.
