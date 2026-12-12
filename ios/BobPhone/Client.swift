@@ -489,6 +489,9 @@ final class PhoneClient: ObservableObject {
     /// The two settling-key shapes, named once so the screen and the prune
     /// cannot spell them differently.
     static let autostartSettlingKey = "board_autostart"
+    /// Scheduled maintenance's two settling-key shapes live on
+    /// `MaintenanceSection` (`Models.swift`), so the receipts and the screen
+    /// spell them one way.
     static func parallelSettlingKey(_ root: String) -> String {
         "parallel:\(root)"
     }
@@ -1884,6 +1887,9 @@ final class PhoneClient: ObservableObject {
                 let root = String(key.dropFirst("parallel:".count))
                 let now = board.parallelOverrides[root] ?? 0
                 landed = String(now) == want
+            } else if let held = MaintenanceSection.landed(
+                key: key, want: want, section: snapshot.maintenance) {
+                landed = held
             } else {
                 landed = false
             }

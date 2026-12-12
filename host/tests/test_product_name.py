@@ -647,6 +647,10 @@ EXPECTED_PREFERENCE_KEYS = {
     "launch_accounts",
     "launch_account_choice",
     "default_tool",
+    "maintenance_enabled",
+    "maintenance_hour",
+    "maintenance_docs",
+    "maintenance_sweep",
 }
 
 

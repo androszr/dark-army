@@ -74,6 +74,14 @@ enum PhoneActions {
     /// *accepted*, not applied: the Mac stores and republishes on its own
     /// thread, and the board snapshot carrying the new value is the proof.
     static let setBoardAutostart = "set_board_autostart"
+    /// Route: `BobDaemon.request_preference` → the menu-bar app's
+    /// `_set_maintenance`: scheduled maintenance's master switch. `enabled`
+    /// is `"on"` / `"off"`; the 200 means *accepted*, as autostart's does.
+    static let setMaintenance = "set_maintenance"
+    /// The same for one chore: `chore` (an id from the `maintenance`
+    /// section) and `enabled` `"on"` / `"off"`. The start hour is not a
+    /// phone verb; it stays at the desk.
+    static let setMaintenanceChore = "set_maintenance_chore"
     /// The sibling dial: how many assistants may work at once in one
     /// project. `root` verbatim from the snapshot (the stored map is keyed
     /// by the string it is sent) and `limit` `"0"`…`"4"`, where `0` is

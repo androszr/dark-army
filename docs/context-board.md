@@ -94,6 +94,10 @@ refinement's own is still closing. `start_when_planned_supported` on
 **absent** rather than 400ing inside `_board_named_fields`). Not spelled
 `auto_start`: `board_autostart` is the queue drain's own switch.
 
+**Maintenance runs** (`docs/maintenance-runs.md`) are the second standing
+gesture: a schedule the person switched on opens card-less read-only chores at
+night, once a day each, under the Light share, one Prep card a day per chore.
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**

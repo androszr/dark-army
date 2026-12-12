@@ -67,6 +67,14 @@ extension DaemonClient {
         /// Whether Dark Army types `continue` at a session stopped by its
         /// usage limit once the window has reset. Same reach as the compact.
         var limitResume = true
+        /// Scheduled maintenance (docs/maintenance-runs.md): the master switch
+        /// is off until the person turns it on, one switch per chore, and the
+        /// night window's start hour (00 to 06). Defaults match
+        /// `preferences.DEFAULTS`.
+        var maintenanceEnabled = false
+        var maintenanceHour = 3
+        var maintenanceDocs = true
+        var maintenanceSweep = true
         /// Whether Dark Army may start a session from a board card at all. The one
         /// switch here that removes a capability rather than changing what an
         /// existing one does — with it off, Start is absent from every card.
@@ -208,6 +216,10 @@ extension DaemonClient {
             if let v = raw["typed_reply"] as? Bool { typedReply = v }
             if let v = raw["auto_compact"] as? Bool { autoCompact = v }
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
+            if let v = raw["maintenance_enabled"] as? Bool { maintenanceEnabled = v }
+            if let v = raw["maintenance_hour"] as? Int { maintenanceHour = v }
+            if let v = raw["maintenance_docs"] as? Bool { maintenanceDocs = v }
+            if let v = raw["maintenance_sweep"] as? Bool { maintenanceSweep = v }
             if let v = raw["board_dispatch"] as? Bool { boardDispatch = v }
             if let v = raw["board_autostart"] as? Bool { boardAutostart = v }
             if let v = raw["board_epics"] as? Bool { boardEpics = v }

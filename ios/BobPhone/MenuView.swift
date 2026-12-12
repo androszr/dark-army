@@ -13,6 +13,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
     case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags
+    // Appended after `files`/`flags`, so the pinned order of the earlier
+    // tiles holds.
+    case maintenance
 
     var id: String { rawValue }
 
@@ -37,6 +40,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .terminals: return "Terminals"
         case .files: return "Files"
         case .flags: return "Flags"
+        case .maintenance: return "Maintenance"
         }
     }
 
@@ -52,6 +56,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .terminals: return "terminal"
         case .files: return "doc.text.below.ecg"
         case .flags: return "flag"
+        case .maintenance: return "moon.stars"
         }
     }
 
@@ -66,6 +71,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
         case .flags: return false
+        case .maintenance: return false
         }
     }
 
@@ -81,8 +87,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     func lit(scoutReports: Bool, manualChecks: Bool = false,
              plans: Bool = false, historyWeek: Bool = false,
              rebuild: Bool = false, files: Bool = false,
-             flags: Bool = false) -> Bool {
+             flags: Bool = false, maintenance: Bool = false) -> Bool {
         switch self {
+        case .maintenance: return maintenance
         case .files: return files
         case .flags: return flags
         case .scouting: return scoutReports
@@ -139,7 +146,10 @@ struct MenuView: View {
                 away: client.via == .relay,
                 awayAllowed: client.snapshot.board.rebuildAwaySupported),
             files: client.snapshot.board.projectGitSupported,
-            flags: FlagsScreen.published(client.snapshot.flags))
+            flags: FlagsScreen.published(client.snapshot.flags),
+            maintenance: MaintenanceRules.lit(
+                supported: client.snapshot.board.maintenanceSupported,
+                section: client.snapshot.maintenance))
     }
 
     var body: some View {
@@ -295,6 +305,18 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/flags",
                            sentence: "Flags open here once the Mac's Dark Army publishes its feature flags.")
                     .navigationTitle("flags")
+            }
+        case .maintenance:
+            // Only against a Mac that publishes the section; an older Mac
+            // keeps the page that says so.
+            if MaintenanceRules.lit(
+                supported: client.snapshot.board.maintenanceSupported,
+                section: client.snapshot.maintenance) {
+                MaintenanceView(client: client)
+            } else {
+                MenuNotYet(path: "~/maintenance",
+                           sentence: MaintenanceRules.unsupportedLine)
+                    .navigationTitle("maintenance")
             }
         }
     }

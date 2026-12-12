@@ -47,6 +47,19 @@ def test_the_mission_kind_is_a_whole_sentence():
         "Dark Army opened this terminal as Mission Control"
 
 
+def test_the_maintenance_kind_is_a_whole_sentence():
+    """A scheduled chore names no card: its row says what opened it, and the
+    stamp carries the run id and the chore id (docs/maintenance-runs.md)."""
+    assert "maintenance" in origin.KINDS
+    assert origin.sentence("maintenance") == \
+        "Dark Army opened this terminal for scheduled maintenance"
+    assert origin.sentence("maintenance", "ignored title", "docs") == \
+        origin.sentence("maintenance")
+    raw = origin.stamp("maintenance", "ab12cd34", "docs")
+    assert origin.parse(raw) == {"by": "maintenance", "card_id": "ab12cd34",
+                                 "stage": "docs"}
+
+
 def test_a_stamp_of_an_unknown_kind_is_no_stamp():
     """`""` is what every call site reads as "add nothing", so an unknown kind
     cannot produce a spawn that differs from today's by a single byte."""

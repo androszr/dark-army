@@ -183,6 +183,9 @@ enum SettingsMenuModel {
         "set_board_dispatch",
         "set_board_autostart",
         "set_launch_accounts_enabled",
+        "set_maintenance",
+        "set_maintenance_docs",
+        "set_maintenance_sweep",
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_epics",
@@ -218,6 +221,7 @@ enum SettingsMenuModel {
         removeAccountArmed: String? = nil,
         agentModels: DaemonClient.AgentModels? = nil,
         security: SecuritySection = SecuritySection(),
+        maintenance: MaintenanceSection = MaintenanceSection(),
         epicRegroup: EpicRegroupStatus = .none,
         scratchSpace: ScratchSpaceReport? = nil,
         scratchMeasuring: Bool = false,
@@ -374,6 +378,15 @@ enum SettingsMenuModel {
             tooltip: "Which Claude subscription the sessions Dark Army opens "
                 + "sign in as.",
             rows: accountRows(s, removeArmed: removeAccountArmed)))
+
+        // Scheduled maintenance (`docs/maintenance-runs.md`); drawn on Board
+        // after Accounts. The switches come from the settings push (the
+        // menu-bar app owns `preferences.json`), the lines from the daemon's
+        // `maintenance` section, drawn verbatim.
+        out.append(submenu(
+            "Maintenance", id: "submenu:maintenance",
+            tooltip: maintenanceTooltip,
+            rows: maintenanceRows(s, maintenance)))
 
         // Absent, not empty, against a menu bar that sends no table.
         if models.available {
@@ -819,6 +832,52 @@ enum SettingsMenuModel {
                         tooltip: "Every refused attempt to reach Dark Army over "
                             + "the phone doors, with when, where from and why."),
         ]
+    }
+
+    static let maintenanceTooltip =
+        "Small chores Dark Army runs by itself at night: a docs check and a "
+        + "survey of leftover work folders. Each opens a read-only session, "
+        + "writes a report you can read in Reports, and may suggest one card "
+        + "in Prep. It never starts work, merges or pushes. Nothing runs "
+        + "while \"Dark Army may start sessions\" is off or the five-hour "
+        + "window is busier than a light share."
+
+    /// The start hours the night window offers (00 to 06).
+    static let maintenanceHours: [Int] = Array(0...6)
+
+    /// The Maintenance group: the master switch (off until you turn it on),
+    /// one switch per chore with the daemon's one line under it, and the
+    /// start hour. A chore the daemon does not list (an older Mac) still
+    /// gets its switch; its line says so.
+    static func maintenanceRows(_ s: DaemonClient.Settings,
+                                _ section: MaintenanceSection) -> [SettingsRow] {
+        var rows: [SettingsRow] = [
+            toggle("Run maintenance at night",
+                   action: "set_maintenance", isOn: s.maintenanceEnabled,
+                   tooltip: "Off until you turn it on. On, each switched-on "
+                       + "chore below opens one session inside the night "
+                       + "window, at most once a day."),
+        ]
+        let chores: [(id: String, title: String, action: String, isOn: Bool)] = [
+            ("docs", "Docs check", "set_maintenance_docs", s.maintenanceDocs),
+            ("sweep", "Leftover folders", "set_maintenance_sweep", s.maintenanceSweep),
+        ]
+        for chore in chores {
+            rows.append(toggle(chore.title, action: chore.action, isOn: chore.isOn))
+            let line = section.chore(id: chore.id)?.line ?? ""
+            rows.append(info(line.isEmpty ? "No report from this Mac yet" : line,
+                             id: "info:maintenance-\(chore.id)"))
+        }
+        rows.append(submenu(
+            "Start hour", id: "submenu:maintenance-hour",
+            tooltip: "The night window opens at this hour, local time, and "
+                + "stays open for four hours. There is no catch-up later in "
+                + "the day. Set at the desk; the phone cannot change it.",
+            rows: maintenanceHours.map { hour in
+                pick(String(format: "%02d:00", hour), action: "set_maintenance_hour",
+                     value: .int(hour), selected: s.maintenanceHour == hour)
+            }))
+        return rows
     }
 
     static func info(_ title: String, id: String,
