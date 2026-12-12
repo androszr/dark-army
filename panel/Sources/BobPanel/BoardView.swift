@@ -1142,12 +1142,13 @@ struct BoardView: View {
     @ViewBuilder
     private func looseSection(_ column: BoardColumn, all: [BoardCard],
                               mine: [BoardTileItem], compact: Bool,
-                              known: Set<String>) -> some View {
+                              known: Set<String>,
+                              title: String = BoardEpics.looseTitle) -> some View {
         let key = BoardEpics.looseKey(column.rawValue)
         let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
         EpicHeading(
-            epicId: key, title: BoardEpics.looseTitle, count: mine.count, folded: folded,
+            epicId: key, title: title, count: mine.count, folded: folded,
             showsStart: false, startArmed: false, inPrep: 0, renaming: false,
             showsMenu: false, report: "",
             onToggle: { state.toggleEpicFold(key, known: known) },
@@ -1164,6 +1165,51 @@ struct BoardView: View {
                 }
             }
         }
+    }
+
+    /// One goal's autopilot band in a row: a tray headed
+    /// `Autopilot · <goal>`, with the goal's stage bar across the whole
+    /// board, folding per goal and per row (`BoardAutopilot.foldKey`). No
+    /// START, no menu and no drop: the pilot decides what belongs to a goal.
+    @ViewBuilder
+    private func autopilotSection(_ goalId: String, column: BoardColumn,
+                                  mine: [BoardTileItem], compact: Bool,
+                                  known: Set<String>) -> some View {
+        let key = BoardAutopilot.foldKey(goal: goalId, row: column.rawValue)
+        let goal = board.cards.first { $0.id == goalId }
+        let slot = Dictionary(uniqueKeysWithValues:
+            BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
+        let stages = board.cards
+            .filter { $0.goalId == goalId && $0.id != goalId }
+            .reduce(into: BoardEpics.stageRows.map { _ in 0 }) { acc, card in
+                if let at = slot[card.column] { acc[at] += 1 }
+            }
+        let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
+                                            searching: !state.query.isEmpty)
+        VStack(alignment: .leading, spacing: 8) {
+            EpicHeading(
+                epicId: key,
+                title: BoardAutopilot.title(goalTitle: goal?.title ?? ""),
+                count: mine.count, folded: folded,
+                showsStart: false, startArmed: false, inPrep: 0, renaming: false,
+                showsMenu: false, stages: stages, report: "",
+                onToggle: { state.toggleEpicFold(key, known: known) },
+                onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
+                onDropCards: { _ in })
+            if !folded {
+                RowCardStack(compact: compact, items: mine) {
+                    ForEach(mine) { item in
+                        tileCell(item, column: column, compact: compact)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.phosphor.opacity(0.35),
+                                                         lineWidth: 1))
+        .padding(.vertical, 4)
     }
 
     /// One epic's heading and, unless folded, its tiles.
@@ -1263,23 +1309,49 @@ struct BoardView: View {
                               opened: state.openedLine,
                               revealed: state.revealedCard))
         }
-        let known = Set(board.epics.map(\.id))
-        let grouped = BoardEpics.groups(column.rawValue) && !known.isEmpty
+        // Autopilot cards first, one band per goal (`BoardAutopilot`); the
+        // person's own cards keep the row's usual layout below them.
+        let auto = BoardAutopilot.split(cards.map {
+            BoardAutopilot.Member(id: $0.id, kind: $0.kind, goalId: $0.goalId)
+        })
+        let autoIds = Set(auto.bands.flatMap(\.ids))
+        let ownCards = cards.filter { !autoIds.contains($0.id) }
+        let epicIds = Set(board.epics.map(\.id))
+        // The fold store is shared with the epics and pruned to what is
+        // known, so every autopilot band on the board counts as known.
+        let goalsOnBoard = Set(board.cards.map {
+            BoardAutopilot.goal(of: BoardAutopilot.Member(id: $0.id, kind: $0.kind,
+                                                          goalId: $0.goalId))
+        }.filter { !$0.isEmpty })
+        let known = epicIds.union(goalsOnBoard.flatMap { goal in
+            BoardColumn.allCases.map { BoardAutopilot.foldKey(goal: goal, row: $0.rawValue) }
+        })
+        let grouped = BoardEpics.groups(column.rawValue) && !epicIds.isEmpty
         let sections: [BoardEpics.Section] = grouped
-            ? BoardEpics.sections(cards.map {
+            ? BoardEpics.sections(ownCards.map {
                 BoardEpics.Member(id: $0.id, epic: $0.epicId,
                                   rank: BoardEpics.rank($0.epicRank))
-            }, known: known)
-            : [.loose(cards.map(\.id))]
+            }, known: epicIds)
+            : [.loose(ownCards.map(\.id))]
         let byId = Dictionary(items.map { ($0.card.id, $0) },
                               uniquingKeysWith: { first, _ in first })
         let tally = grouped ? EpicTally(row: all, board: board.cards) : EpicTally()
         return VStack(alignment: .leading, spacing: 0) {
+            ForEach(auto.bands, id: \.goal) { band in
+                autopilotSection(band.goal, column: column,
+                                 mine: band.ids.compactMap { byId[$0] },
+                                 compact: compact, known: known)
+            }
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 switch section {
                 case .loose(let ids):
                     let mine = ids.compactMap { byId[$0] }
-                    if BoardEpics.hasEpics(sections) {
+                    if !auto.bands.isEmpty && !BoardEpics.hasEpics(sections) {
+                        if !mine.isEmpty {
+                            looseSection(column, all: all, mine: mine, compact: compact,
+                                         known: known, title: BoardAutopilot.ownTitle)
+                        }
+                    } else if BoardEpics.hasEpics(sections) {
                         looseSection(column, all: all, mine: mine, compact: compact,
                                      known: known)
                     } else {
