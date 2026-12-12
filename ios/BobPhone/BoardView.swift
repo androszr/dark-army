@@ -2698,6 +2698,15 @@ struct PhoneBoardCard: View {
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.accent)
             }
+            // How ready the project is for unattended work: the Mac's line,
+            // amber when a check that protects main is missing, with the
+            // word "missing" in it so colour is never alone.
+            if let readiness = card.readiness, !readiness.line.isEmpty {
+                Text(readiness.line)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(readiness.warn ? Theme.amber : Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !card.goalMark.isEmpty {
                 Text(card.goalMark)
                     .font(Theme.Text.micro.mono())
@@ -2824,6 +2833,9 @@ struct PhoneBoardCard: View {
         }
         if !card.batchLine.isEmpty { parts.append(card.batchLine) }
         if !card.goalLine.isEmpty { parts.append(card.goalLine) }
+        if let readiness = card.readiness, !readiness.line.isEmpty {
+            parts.append(readiness.line)
+        }
         if !card.goalMark.isEmpty { parts.append(card.goalMark) }
         if !card.dependencyLine.isEmpty { parts.append(card.dependencyLine) }
         if !card.dependentsLine.isEmpty { parts.append(card.dependentsLine) }

@@ -431,6 +431,15 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     receive = _block(view, "private func receiveNavigation(")
     assert 'note.userInfo?["terminal"] as? Bool == true' in receive
     assert receive.index("show(row)") < receive.index("terminalRequest = TerminalRequest(")
+    # A Jump steers the open Terminals view itself: a Jump to the row that
+    # is already selected changes nothing, so `onChange(of: selected)` alone
+    # left Mission Control on screen.
+    assert receive.index("terminalRequest = TerminalRequest(") \
+        < receive.index("routeTerminals(to: row.agent.id)")
+    route = _block(view, "private func routeTerminals(to now: String?)")
+    assert "guard terminalsOpen else { return }" in route
+    assert "terminalsMission = false" in route
+    assert ".onChange(of: selected) { _, now in routeTerminals(to: now) }" in view
     assert "if now != terminalRequest?.agentId { terminalRequest = nil }" in view
     pane = _read(DETAIL)
     assert ".onChange(of: terminalRequest)" in pane

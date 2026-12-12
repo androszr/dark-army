@@ -65,6 +65,7 @@ from . import new_project
 from . import origin
 from . import paths
 from . import plan_index
+from . import readiness
 from . import run_estimate
 from . import run_figures as run_figures_mod
 from . import run_health
@@ -5374,6 +5375,16 @@ class BoardVerbsMixin:
             if folder and enrollment.root_enrolled(folder):
                 await asyncio.get_running_loop().run_in_executor(
                     None, trust_marks.trust_enrolled, folder, root)
+                # On another account the session reads that account's own
+                # `.claude.json`: the same trust goes there too, or the
+                # launch stops on the screen Main's copy cured.
+                account_file = trust_marks.account_config_path(
+                    dispatch.argv_config_dir(argv))
+                if account_file is not None:
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, functools.partial(
+                            trust_marks.trust_enrolled, folder, root,
+                            config_path=account_file))
         # The intent is written, and committed, before the terminal opens; a
         # restart between here and the update below finds it with no result
         # and never opens a second terminal (`docs/action-journal.md`).
@@ -8809,6 +8820,10 @@ class BoardVerbsMixin:
         # `_flush_goal_starts`, which presses Start on it through
         # `dispatch_card` like any press (`goals.py`).
         self._decide_goal_starts(cards, snapshot=snapshot, active=active)
+        # The readiness score a goal card shows, named one root at a time for
+        # `_flush_readiness` (`docs/goal-readiness.md`); nothing is measured
+        # here.
+        self._consider_readiness(cards)
         self._consider_pending_merges(cards, active=active, snapshot=snapshot)
         self._bind_merge_helpers(cards)
         self._consider_settled_fixes(cards)
@@ -9595,6 +9610,9 @@ class BoardVerbsMixin:
                 self._record_outcome_binding(
                     bound, sid, "implementation", late=not bool(shell or pty_pid))
                 self._rename_for_role(sid, cid, "start", str(bound.get("area") or ""))
+                # A goal pilot that bound starts its give-up count afresh.
+                self.__dict__.setdefault("_goal_pilot_launches", {}).pop(cid, None)
+                self.__dict__.setdefault("_goal_pilot_give_ups", {}).pop(cid, None)
                 self._dispatch_baseline.pop(cid, None)
                 self._spawn_shell_pids.pop(cid, None)
                 self._spawn_pty_pids.pop(cid, None)
@@ -9642,12 +9660,16 @@ class BoardVerbsMixin:
                 if proof_refused else
                 dispatch.first_run_hint(card.get("tool"))
                 or "no session appeared — check the terminal that opened")
-            # `bump=False`, the dispatch write's own reason: sending a card
-            # back because no session appeared is Dark Army's bookkeeping, not a
-            # person changing a word on it.
+            # Autopilot's own pilot relaunch keeps the goal In progress, so
+            # it is tried again (`_goal_pilot_give_up_in_place`); anything
+            # else goes back. `bump=False`, the dispatch write's own reason:
+            # sending a card back because no session appeared is Dark Army's
+            # bookkeeping, not a person changing a word on it.
+            stays = self._goal_pilot_give_up_in_place(current, error)
             self._board.update(cid, {
-                "column_name": "backlog" if str(card.get("plan_path") or "")
-                else "prep",
+                "column_name": ("in_progress" if stays
+                                else "backlog" if str(card.get("plan_path") or "")
+                                else "prep"),
                 "link_state": "",
                 "dispatched_at": None,
                 "dispatch_error": error,
@@ -11666,7 +11688,7 @@ class BoardVerbsMixin:
                     starts.append(str(ready[0]["id"]))
                 elif (self._goal_pilot_absent(goal)
                       and now - float(attempts.get(gid, 0.0))
-                      > self.GOAL_RETRY_SECONDS):
+                      > self._goal_pilot_retry_seconds(gid)):
                     # Nothing in flight, nothing left to start and no pilot
                     # to plan the next cards (its tab was closed, or it
                     # ended): the goal's standing START opens a fresh one.
@@ -11755,6 +11777,15 @@ class BoardVerbsMixin:
                         and goals.auto_merge_ready(card)):
                     continue
                 ok, detail = await self.review_merge_card(card_id)
+                if not ok and detail in self._FINISHED_GOING_REFUSALS:
+                    # The card's own session is still open or its folder is
+                    # still being tidied: nothing was tried, so no try is
+                    # spent — only the spacing applies. Counted, a person
+                    # still reading the finished session for six minutes
+                    # used up every press and the goal stalled on its MERGE
+                    # (13 Dec 2026).
+                    tries[card_id] = (count, time.time())
+                    self._goal_merge_tries = tries
                 logger.info("autopilot review & merge of card %s: %s (%s)",
                             card_id[:8], "started" if ok else "refused",
                             detail)
@@ -11916,6 +11947,50 @@ class BoardVerbsMixin:
                            session_id[:8], exc_info=True)
             return ""
 
+    #: The longest wait between two autopilot pilot relaunches after the
+    #: last ones never reported a session (`_goal_pilot_retry_seconds`).
+    GOAL_PILOT_RETRY_CAP = 1800.0
+
+    def _goal_pilot_give_up_in_place(self, card: dict, error: str) -> bool:
+        """Whether this give-up (`_bind_dispatched_card`) is an autopilot
+        pilot relaunch that keeps the goal In progress. **Executor.**
+
+        A relaunch is autopilot reopening a pilot on a goal already running
+        (`_relaunch_goal_pilots`), not a person's START. Sent back to Backlog
+        it switched the whole goal off — no merge of a finished card, no
+        next start, no further relaunch — on one terminal that never
+        reported a session (the 12 and 13 Dec 2026 stalls: the second
+        account's launch). The goal card is the person's switch and the
+        pilot only a session, so a relaunch's give-up **always** keeps the
+        goal In progress, unlinked and with the reason on the card: its
+        finished cards still merge and its planned cards still start, and
+        the next relaunch waits longer each time in a row
+        (`_goal_pilot_retry_seconds`). A person's START that never appears
+        goes back as any card does."""
+        cid = str((card or {}).get("id") or "")
+        launches = self.__dict__.setdefault("_goal_pilot_launches", {})
+        give_ups = self.__dict__.setdefault("_goal_pilot_give_ups", {})
+        if not cid or launches.pop(cid, None) is None:
+            return False
+        if str((card or {}).get("kind") or "") != goals.KIND_GOAL:
+            return False
+        give_ups[cid] = int(give_ups.get(cid, 0)) + 1
+        logger.info("autopilot: the new pilot of goal %s never reported a "
+                    "session (%s, %d in a row); the goal stays on and the "
+                    "next pilot is tried in %.0fs", cid[:8], error,
+                    give_ups[cid], self._goal_pilot_retry_seconds(cid))
+        return True
+
+    def _goal_pilot_retry_seconds(self, goal_id: str) -> float:
+        """How long after the last relaunch the next may open: the goal's
+        `GOAL_RETRY_SECONDS`, doubled for every relaunch in a row that never
+        reported a session, at most `GOAL_PILOT_RETRY_CAP`. A pilot that
+        binds clears the count (`_bind_dispatched_card`)."""
+        misses = int((getattr(self, "_goal_pilot_give_ups", None)
+                      or {}).get(str(goal_id or ""), 0))
+        return min(self.GOAL_RETRY_SECONDS * (2 ** min(misses, 16)),
+                   max(self.GOAL_PILOT_RETRY_CAP, self.GOAL_RETRY_SECONDS))
+
     async def _relaunch_goal_pilots(self, goal_ids: list) -> None:
         """Open a fresh pilot on each running goal `_goal_decision` found
         without one. `dispatch_card` and nothing else, every gate included;
@@ -11946,15 +12021,282 @@ class BoardVerbsMixin:
                     moved, _detail = await self.reset_card(gid)
                     if moved is None:
                         continue
+                self.__dict__.setdefault("_goal_pilot_launches", {})[gid] = time.time()
                 ok, detail = await self.dispatch_card(gid, **(
                     {"account_ceiling": share}
                     if self.launch_accounts_enabled else {}))
+                if not ok:
+                    self.__dict__.setdefault("_goal_pilot_launches", {}).pop(gid, None)
                 logger.info("autopilot %s a new pilot for goal %s (%s)",
                             "opened" if ok else "could not open", gid[:8],
                             detail)
             except Exception:
                 logger.warning("autopilot could not reopen the pilot of %s",
                                gid[:8], exc_info=True)
+
+    # --- How ready a project is for unattended work -----------------------
+    #
+    # `docs/goal-readiness.md`. The score warns and never gates: nothing in
+    # `dispatch.py` reads it. Only `_flush_readiness` measures; the goal
+    # card's decoration and `enrollment_snapshot()` read the cache. The cache
+    # dict is **replaced, never mutated** — `_mark_readiness_stale` runs on an
+    # executor thread from `api_server` while the flush writes on the loop.
+
+    def _mark_readiness_stale(self, root) -> None:
+        """Have the next `_consider_readiness` re-measure `root`. Any thread
+        may call it, no I/O. The mark's time is kept even where no entry
+        exists or one is already stale, so a measurement that began before it
+        cannot overwrite it (`_measure_readiness_task`)."""
+        key = dispatch.normalise_root(str(root or ""))
+        if not key:
+            return
+        lock = getattr(self, "_readiness_marks_lock", None)
+        if lock is not None:
+            with lock:
+                marks = dict(getattr(self, "_readiness_marks", None) or {})
+                marks[key] = time.monotonic_ns()
+                self._readiness_marks = marks
+        cache = getattr(self, "_readiness_by_root", None) or {}
+        hit = cache.get(key)
+        if hit is None or hit.get("stale"):
+            return
+        fresh = dict(cache)
+        fresh[key] = {"summary": hit.get("summary"), "stale": True}
+        self._readiness_by_root = fresh
+
+    def _consider_readiness(self, cards: list) -> None:
+        """Name at most one root for `_flush_readiness` to measure: goal
+        cards' roots first, then every enrolled root, whose entry is missing,
+        stale or older than `readiness.TTL_SECONDS`. Two `stat` calls watch
+        the enrolment and the agent pack's ledger; a change in either marks
+        every entry stale. Executor; measures nothing."""
+        try:
+            stamps = []
+            for path in (paths.ENROLLMENT_PATH, paths.AGENT_PACK_PATH):
+                try:
+                    stamps.append(os.stat(path).st_mtime_ns)
+                except OSError:
+                    stamps.append(0)
+            stamps = tuple(stamps)
+            cache = dict(getattr(self, "_readiness_by_root", None) or {})
+            seen = getattr(self, "_readiness_stamps", None)
+            self._readiness_stamps = stamps
+            enrolled = {dispatch.normalise_root(r)
+                        for r in enrollment.enrolled_roots()}
+            enrolled.discard("")
+            if seen is not None and seen != stamps:
+                # Through the marks, so a measurement already out keeps its
+                # root stale, entry or not (`_measure_readiness_task`).
+                for key in set(cache) | enrolled:
+                    self._mark_readiness_stale(key)
+                cache = dict(getattr(self, "_readiness_by_root", None) or {})
+            goal_roots = []
+            for card in cards or []:
+                if str(card.get("kind") or "") != goals.KIND_GOAL:
+                    continue
+                key = dispatch.normalise_root(str(card.get("root") or ""))
+                if key and key in enrolled and key not in goal_roots:
+                    goal_roots.append(key)
+            now = time.time()
+            for key in goal_roots + sorted(enrolled - set(goal_roots)):
+                hit = cache.get(key)
+                summary = (hit or {}).get("summary") or {}
+                age = now - float(summary.get("checked_at") or 0.0)
+                if hit is None or hit.get("stale") or age > \
+                        readiness.TTL_SECONDS:
+                    self._readiness_want = key
+                    return
+            self._readiness_want = ""
+        except Exception:
+            logger.debug("readiness consideration failed", exc_info=True)
+
+    async def _flush_readiness(self) -> None:
+        """Measure the one root `_consider_readiness` named, detached, one at
+        a time (`_flush_work_records`' shape). Publishes the board only when
+        the summary changed, `checked_at` aside."""
+        want = str(getattr(self, "_readiness_want", "") or "")
+        task = getattr(self, "_readiness_task", None)
+        if not want or (task is not None and not task.done()):
+            return
+        self._readiness_want = ""
+        self._readiness_task = asyncio.ensure_future(
+            self._measure_readiness_task(want))
+
+    async def _measure_readiness_task(self, root: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+            began = time.monotonic_ns()
+            summary = await loop.run_in_executor(
+                None, functools.partial(
+                    cpu_watch.run_as, cpu_watch.caller_here(),
+                    functools.partial(self._measure_readiness, root)))
+            enrolled = {dispatch.normalise_root(r)
+                        for r in await loop.run_in_executor(
+                            None, enrollment.enrolled_roots)}
+            # Read and replace with no await between: an executor-side mark
+            # (`_mark_readiness_stale`, `_consider_readiness`) that landed
+            # during either hop is in this copy, not overwritten by an older
+            # one.
+            cache = dict(getattr(self, "_readiness_by_root", None) or {})
+            old = (cache.get(root) or {}).get("summary")
+            marked = (getattr(self, "_readiness_marks", None) or {}).get(
+                root, 0)
+            # A mark that landed while this was out keeps the entry stale.
+            cache[root] = {"summary": summary, "stale": marked > began}
+            self._readiness_by_root = {k: v for k, v in cache.items()
+                                       if k in enrolled}
+            if not readiness.same(old, summary):
+                await self._publish_board()
+        except Exception:
+            logger.debug("readiness measurement failed", exc_info=True)
+
+    def _measure_readiness(self, root: str) -> dict:
+        """The seven checks for one enrolled root. **Blocking; executor
+        only; never raises.** File presence, bounded reads, git reads and one
+        count — **nothing from the project is executed**, and the remote's
+        address is discarded here: only whether `origin` exists goes on."""
+        root = dispatch.normalise_root(str(root or ""))
+        items: dict = {}
+
+        def safe(key, fn):
+            try:
+                items[key] = fn()
+            except Exception:
+                logger.debug("readiness item %s failed", key, exc_info=True)
+                items[key] = (readiness.UNKNOWN, "")
+
+        checkout = self._git_checkout(root)
+
+        def git():
+            if not checkout:
+                return readiness.git_item(False, None, None, None)
+            ok, out, _w = self._git_blocking(
+                worktrees.argv_any_commit(root), root)
+            commit = bool(out.strip()) if ok else None
+            busy = None
+            ok, out, _w = self._git_blocking(
+                merges.argv_git_path(root, *merges.ROOT_BUSY_MARKERS), root)
+            if ok:
+                busy = []
+                lines = out.decode("utf-8", "replace").splitlines()
+                for name, found in zip(merges.ROOT_BUSY_MARKERS, lines):
+                    where = found if os.path.isabs(found) \
+                        else os.path.join(root, found)
+                    if os.path.lexists(where):
+                        busy.append(name)
+            dirty = None
+            ok, out, _w = self._git_blocking(
+                merges.argv_status_tracked(root), root)
+            if ok:
+                dirty = merges.count_status_entries(out)
+            return readiness.git_item(True, commit, busy, dirty)
+
+        def remote():
+            if not checkout:
+                return readiness.MISSING, "Not a git project"
+            ok, out, _w = self._git_blocking(
+                worktrees.argv_remote_url(root), root)
+            # The address is dropped on this line; it can carry a credential.
+            has = bool(ok and out.strip())
+            return ((readiness.PASS, "origin is set") if has
+                    else (readiness.MISSING, "No origin remote"))
+
+        def script(rel):
+            verdict = self._setup_script_file_check(root, rel)
+            if verdict is None:
+                return None, ""
+            if verdict:
+                return readiness.FAIL, verdict
+            if checkout:
+                refusal = self._setup_script_git_refusal(root, rel)
+                if refusal:
+                    return readiness.FAIL, refusal
+            return readiness.PASS, ""
+
+        def setup():
+            if not checkout or not self._isolation_for(root):
+                return readiness.NOT_APPLICABLE, ""
+            state, detail = script(worktrees.SETUP_SCRIPT)
+            if state is None:
+                return readiness.MISSING, "No setup script"
+            return state, detail or "Present"
+
+        def merge_check():
+            state, detail = script(merges.MERGE_CHECK_SCRIPT)
+            if state is None:
+                return readiness.MISSING, "No merge check"
+            if state == readiness.PASS:
+                # Trust is asked at MERGE, not here: it needs an assistant.
+                return state, "Present; MERGE asks whether you trust it"
+            return state, detail
+
+        def tests():
+            command, readable = "", True
+            path = os.path.join(root, "docs", "context.md")
+            # Like `goals.read_charter`: the real location must be inside the
+            # real root (a linked docs/ or context.md pointing out reads as
+            # not declared), then opened without following a link, without a
+            # controlling terminal and without blocking.
+            try:
+                real = os.path.realpath(path)
+                base = os.path.realpath(root)
+            except (OSError, ValueError):
+                real, base = "", ""
+            inside = bool(real) and real.startswith(
+                base.rstrip(os.sep) + os.sep)
+            fd = -1
+            if inside:
+                try:
+                    fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK
+                                 | os.O_NOFOLLOW | os.O_NOCTTY)
+                except FileNotFoundError:
+                    fd = -1
+                except OSError:
+                    fd, readable = -1, False
+            if fd >= 0:
+                try:
+                    if stat_mod.S_ISREG(os.fstat(fd).st_mode):
+                        with os.fdopen(fd, "rb") as handle:
+                            fd = -1
+                            command = readiness.parse_test_gate(
+                                handle.read(64 * 1024).decode(
+                                    "utf-8", errors="replace"))
+                    else:
+                        readable = False
+                except OSError:
+                    readable = False
+                finally:
+                    if fd >= 0:
+                        os.close(fd)
+            # Only a merge check MERGE would run counts as a test command.
+            present = items.get("merge_check", ("", ""))[0] \
+                == readiness.PASS
+            mine = [c for c in self._board.cards()
+                    if dispatch.normalise_root(str(c.get("root") or "")) == root]
+            return readiness.tests_item(
+                command, present, readiness.last_check_outcome(mine),
+                readable)
+
+        def knowledge():
+            count = int(self._board.knowledge_count(root))
+            return ((readiness.PASS, "%d note%s" % (
+                count, "" if count == 1 else "s")) if count
+                    else (readiness.MISSING, "No notes yet"))
+
+        def pack():
+            if root == enrollment.self_root():
+                return readiness.NOT_APPLICABLE, ""
+            from dark_army_menubar import pack_ledger
+            return readiness.pack_item(pack_ledger.entry(root))
+
+        safe("start", git)
+        safe("remote", remote)
+        safe("setup", setup)
+        safe("merge_check", merge_check)
+        safe("tests", tests)
+        safe("knowledge", knowledge)
+        safe("pack", pack)
+        return readiness.compose(items, root, time.time())
 
     def _decorate_goal(self, out: dict, by_id: dict, cards: list,
                        reading: Optional[tuple] = None) -> None:
@@ -11974,6 +12316,15 @@ class BoardVerbsMixin:
             pct, resets_at = reading if reading is not None else (None, None)
             out["goal_line"] = goals.goal_line(out, kids, charter, pct,
                                                resets_at)
+            # A goal waiting to start carries the cached readiness summary:
+            # read, never measured here (this runs per frame). Absent where
+            # empty, and absent once the goal is running or done.
+            if str(out.get("column_name") or "") in ("prep", "backlog"):
+                hit = (getattr(self, "_readiness_by_root", None) or {}).get(
+                    dispatch.normalise_root(str(out.get("root") or "")))
+                summary = (hit or {}).get("summary")
+                if isinstance(summary, dict) and summary:
+                    out["readiness"] = summary
             return
         gid = str(out.get("goal_id") or "")
         if gid:
@@ -18133,16 +18484,15 @@ class BoardVerbsMixin:
             meter = self.__dict__.setdefault("_fleet_load_meter",
                                              fleet_load.FleetLoad())
         try:
-            states = list((getattr(self, "_session_states", None)
-                           or {}).values())
-            roots = set()
-            for state in states:
+            states = dict(getattr(self, "_session_states", None) or {})
+            roots: dict = {}
+            for sid, state in states.items():
                 try:
                     pid = int((state or {}).get("pid") or 0)
                 except (TypeError, ValueError, AttributeError):
                     continue
-                if pid > 0:
-                    roots.add(pid)
+                if pid > 0 and sid:
+                    roots[str(sid)] = pid
             return meter.read(roots)
         except Exception:
             logger.debug("fleet load read failed", exc_info=True)
@@ -18378,6 +18728,14 @@ class BoardVerbsMixin:
             if not present:
                 account, reason = launch_accounts.main_account(), "folder missing"
                 folder = ""
+        if folder:
+            # Claude Code reads folder trust from the account's own
+            # `.claude.json`: Main's trust for the enrolled projects (and
+            # the card folders Dark Army trusted there) is copied across, or
+            # the session stops on "trust this folder?" where no hook fires
+            # and the launch gives up (`trust_marks.copy_to_account`).
+            await asyncio.get_running_loop().run_in_executor(
+                None, self._copy_trust_to_account, folder)
         label = str(account.get("label") or launch_accounts.MAIN_LABEL)
         remote = bool(folder) and launch_accounts.remote_control_for(
             account, self.launch_accounts)
@@ -18386,6 +18744,20 @@ class BoardVerbsMixin:
         logger.info("launch account: %s (%s)%s", label, reason,
                     ", Remote Control on" if remote else "")
         return dispatch.account_argv(argv, folder), label
+
+    @staticmethod
+    def _copy_trust_to_account(folder: str) -> bool:
+        """`trust_marks.copy_to_account` for every enrolled project. Blocking
+        (reads the enrolment list and two config files); executor only.
+        Never raises."""
+        try:
+            return trust_marks.copy_to_account(
+                trust_marks.account_config_path(folder),
+                enrollment.enrolled_roots())
+        except Exception:
+            logger.info("could not copy trust to account %s", folder,
+                        exc_info=True)
+            return False
 
     def _mission_tab_account(self) -> tuple:
         """`(account, reason)` for a new Mission Control tab: the account

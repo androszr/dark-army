@@ -139,7 +139,19 @@ wake `push_channel_event` cannot deliver swaps it instead
 permission prompt) has its tab closed, is unlinked in place and a fresh
 pilot opens through `_relaunch_goal_pilots`, reading progress.md and the
 board; a pilot mid-turn is never closed and its wake is held for the next
-pass. Nothing is typed into a pilot. And because a wake can be lost (the
+pass. Nothing is typed into a pilot. **A relaunch that never reports a
+session keeps the goal on** (13 Dec 2026): `_relaunch_goal_pilots` marks the
+launch (`_goal_pilot_launches`), and its give-up in `_bind_dispatched_card`
+leaves the goal In progress, unlinked, with the reason as `dispatch_error`
+(`_goal_pilot_give_up_in_place`), so the next pass relaunches it — sending
+it to Backlog switched off the goal's merges, starts and relaunches on one
+silent terminal. It always stays on: each give-up in a row doubles the
+wait before the next relaunch (`_goal_pilot_retry_seconds`, from
+`GOAL_RETRY_SECONDS` up to `GOAL_PILOT_RETRY_CAP`, 30 minutes); a bind
+resets the count; a person's START that never appears goes back as before.
+A merge press refused only because the finished card's session is still
+open (`_FINISHED_GOING_REFUSALS`) spends no try of `GOAL_MERGE_TRIES`.
+And because a wake can be lost (the
 first pass after a restart only remembers), a running goal with filed
 cards, nothing in flight and nothing left to start **nudges** its pilot
 (`GOAL_IDLE_NUDGE`) once per set of done cards, recorded in `_goal_nudged`
@@ -166,7 +178,7 @@ absent where empty. Pinned by `host/tests/test_goals.py`. **A one-way choice
 parks, never decides**: the child preamble decides two-way choices and lists
 them, but a stored shape, public contract or deletion goes through
 `dark_army_needs_decision`; the goal holds while a child waits and the pilot
-is woken once (`docs/channel-tools.md`).
+is woken once (`docs/channel-tools.md`). A goal card waiting to start carries `readiness` (`readiness.py`), a warning that never gates: `docs/goal-readiness.md`.
 
 **Several Prep cards may be refined by one press** (25 Sep 2026):
 `board_refine_batch` (on both phone tuples behind `refine_batch_supported`;
