@@ -11623,6 +11623,9 @@ class BoardVerbsMixin:
     #: How many times Dark Army presses Review & merge on one goal card by
     #: itself before leaving it to the person.
     GOAL_MERGE_TRIES = 3
+    #: Presses on a card whose last review said STOP, per daemon run: one
+    #: more look, then it is the person's.
+    GOAL_STOP_TRIES = 1
 
     def _goal_merge_picks(self, cards: list,
                           now: Optional[float] = None) -> list:
@@ -11644,9 +11647,12 @@ class BoardVerbsMixin:
                                                cards):
                     kid_id = str(kid.get("id") or "")
                     count, last = tries.get(kid_id, (0, 0.0))
+                    stopped = str(kid.get("review_verdict") or "") == "stop"
+                    cap = (self.GOAL_STOP_TRIES if stopped
+                           else self.GOAL_MERGE_TRIES)
                     if (goals.auto_merge_ready(kid)
                             and not merges.one_way_ship(kid)
-                            and count < self.GOAL_MERGE_TRIES
+                            and count < cap
                             and now - last > self.GOAL_RETRY_SECONDS):
                         picks.append(kid_id)
         except Exception:

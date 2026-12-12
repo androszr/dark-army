@@ -129,8 +129,9 @@ own cards through Review & merge** (12 Dec 2026, at the person's word): each
 card waits for its merge before the next starts, since the next would
 otherwise start from a main without it. `_goal_merge_picks` names a running
 goal's Done cards that `goals.auto_merge_ready` passes (branch unmerged,
-`merge_state` empty, no STOP verdict, not a one-way SHIP), at most
-`GOAL_MERGE_TRIES` presses each `GOAL_RETRY_SECONDS` apart, and
+`merge_state` empty, not a one-way SHIP), at most `GOAL_MERGE_TRIES`
+presses each — `GOAL_STOP_TRIES` once its review said STOP, since a STOP can
+be the folder's (tests that could not run) — `GOAL_RETRY_SECONDS` apart, and
 `_flush_goal_merges` presses `review_merge_card` — the person's own verb,
 every gate included; a SHIP merges. A STOP, conflict or failed check sets
 the card's state and leaves it for the person's MERGE (`goal_line` says
