@@ -129,37 +129,42 @@ async def test_query_returns_none_when_binary_missing(monkeypatch):
     assert await query_agents() is None
 
 
-def _fake_cli(tmp_path, body: str, name: str = "claude"):
-    script = tmp_path / name
-    script.write_text("#!/bin/sh\n" + body)
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    return str(script)
+@pytest.fixture
+def fake_cli(tmp_path):
+    """A factory for a `#!/bin/sh` stand-in CLI; a test that runs it spawns a
+    shell, so the fixture is registered in tests/slow_tier.py."""
+    def make(body: str, name: str = "claude"):
+        script = tmp_path / name
+        script.write_text("#!/bin/sh\n" + body)
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
+        return str(script)
+    return make
 
 
 @pytest.mark.asyncio
-async def test_query_parses_real_cli_output(tmp_path, monkeypatch):
-    cli = _fake_cli(tmp_path, "cat <<'EOF'\n%s\nEOF\n" % REAL_PAYLOAD)
+async def test_query_parses_real_cli_output(tmp_path, monkeypatch, fake_cli):
+    cli = fake_cli("cat <<'EOF'\n%s\nEOF\n" % REAL_PAYLOAD)
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
     records = await query_agents()
     assert [r.short_id for r in records] == ["b3bbde6d", "fceab7fa"]
 
 
 @pytest.mark.asyncio
-async def test_query_returns_none_on_nonzero_exit(tmp_path, monkeypatch):
-    cli = _fake_cli(tmp_path, "echo 'not logged in' >&2\nexit 1\n")
+async def test_query_returns_none_on_nonzero_exit(tmp_path, monkeypatch, fake_cli):
+    cli = fake_cli("echo 'not logged in' >&2\nexit 1\n")
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
     assert await query_agents() is None
 
 
 @pytest.mark.asyncio
-async def test_query_kills_and_reaps_on_timeout(tmp_path, monkeypatch):
+async def test_query_kills_and_reaps_on_timeout(tmp_path, monkeypatch, fake_cli):
     """A hung CLI must be killed *and waited on*. This runs every 10s for the life
     of the app, so an unreaped child per timeout is an unbounded zombie leak.
 
     The fake CLI `exec`s `sleep`: without it the killed pid is the shell while
     a grandchild holds the stdout pipe, and asyncio's `wait()` blocks for the
     grandchild's whole life. With `exec` the killed pid is the pipe holder."""
-    cli = _fake_cli(tmp_path, "exec sleep 30\n")
+    cli = fake_cli("exec sleep 30\n")
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
 
     spawned = []
@@ -761,8 +766,8 @@ async def test_failure_reason_is_reported_not_swallowed(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_nonzero_exit_reason_includes_stderr(tmp_path, monkeypatch):
-    cli = _fake_cli(tmp_path, "echo 'please run /login' >&2\nexit 1\n")
+async def test_nonzero_exit_reason_includes_stderr(tmp_path, monkeypatch, fake_cli):
+    cli = fake_cli("echo 'please run /login' >&2\nexit 1\n")
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
     seen = []
     assert await query_agents(on_error=seen.append) is None
@@ -770,8 +775,8 @@ async def test_nonzero_exit_reason_includes_stderr(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_unparseable_output_is_reported(tmp_path, monkeypatch):
-    cli = _fake_cli(tmp_path, "echo 'not json'\n")
+async def test_unparseable_output_is_reported(tmp_path, monkeypatch, fake_cli):
+    cli = fake_cli("echo 'not json'\n")
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
     seen = []
     assert await query_agents(on_error=seen.append) is None
@@ -802,7 +807,7 @@ async def test_recovery_clears_the_error(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_poll_survives_a_deleted_working_directory(tmp_path, monkeypatch):
+async def test_poll_survives_a_deleted_working_directory(tmp_path, monkeypatch, fake_cli):
     """The bug this was written for. `build.sh` does `rm -rf build dist` before
     recreating the bundle, so a rebuilt-and-relaunched app runs with a cwd whose
     inode is gone. Children inherit it and die; Claude Code, being a Bun binary,
@@ -813,7 +818,7 @@ async def test_poll_survives_a_deleted_working_directory(tmp_path, monkeypatch):
     # this test passed with the fix removed. getcwd() is what actually fails.
     payload_file = tmp_path / "payload.json"
     payload_file.write_text(REAL_PAYLOAD)
-    cli = _fake_cli(tmp_path, (
+    cli = fake_cli((
         '%s -c "import os,sys; os.getcwd(); '
         'sys.stdout.write(open(sys.argv[1]).read())" %s\n'
         % (sys.executable, payload_file)
