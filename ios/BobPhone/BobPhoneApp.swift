@@ -514,7 +514,52 @@ struct ContentView: View {
         var section: MenuSection?
     }
 
+    // `body` is split in two on purpose: the tab list and the chain of
+    // watchers below, type-checked as one expression, took over a second on
+    // a fast Mac and failed the release archive on CI with "unable to
+    // type-check this expression in reasonable time" (12 Dec 2026). Add a
+    // watcher to `body`, a tab to `tabs`, and keep them apart.
     var body: some View {
+        tabs
+        // One arrival, in order: the saved place first (it steps aside when
+        // anything below is waiting), then the draft's own tab — whose root
+        // answers the same signal by pushing the composer — then the tab a
+        // notification tap or widget link asked for. All post-unlock, never
+        // by the tap itself.
+        .onAppear {
+            place.compose = { currentPlace() }
+            projectChoice.sync(board: client.snapshot.board)
+            applyPlace()
+            applyResumeTab()
+            applyPendingTab()
+        }
+        .onDisappear { place.compose = nil }
+        .onChange(of: place.armSignal) { applyPlace() }
+        // The one write-back of the shared project choice: a project the Mac
+        // no longer lists is forgotten, and a pressed show or hide the board
+        // now reports is no longer pending.
+        .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
+        .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
+        .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
+        .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
+        .onChange(of: outbox.resumeSignal) { applyResumeTab() }
+        .onChange(of: router.signal) { applyPendingTab() }
+        // The place moves: kept in memory at once, on disk after a pause,
+        // and flushed whole at the lock.
+        .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
+        // A tab change retires the Mac's last refusal of a project show or hide.
+        .onChange(of: selectedTab) { projectChoice.clearRefusal() }
+        .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
+        .onChange(of: sheets.stack) { stashPlace() }
+        .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
+            PhoneSheetFrame(client: client, outbox: outbox)
+                .environmentObject(sheets)
+                .environmentObject(projectChoice)
+        }
+        .environmentObject(sheets)
+    }
+
+    private var tabs: some View {
         TabView(selection: $selectedTab) {
             // First, and badged: the centre of the app and its gateway —
             // Decide now at its top, the full Needs you list one press in
@@ -579,42 +624,6 @@ struct ContentView: View {
         .tint(Theme.phosphor)
         .toolbarBackground(Theme.bar, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        // One arrival, in order: the saved place first (it steps aside when
-        // anything below is waiting), then the draft's own tab — whose root
-        // answers the same signal by pushing the composer — then the tab a
-        // notification tap or widget link asked for. All post-unlock, never
-        // by the tap itself.
-        .onAppear {
-            place.compose = { currentPlace() }
-            projectChoice.sync(board: client.snapshot.board)
-            applyPlace()
-            applyResumeTab()
-            applyPendingTab()
-        }
-        .onDisappear { place.compose = nil }
-        .onChange(of: place.armSignal) { applyPlace() }
-        // The one write-back of the shared project choice: a project the Mac
-        // no longer lists is forgotten, and a pressed show or hide the board
-        // now reports is no longer pending.
-        .onChange(of: client.snapshot.board.projects) { projectChoice.sync(board: client.snapshot.board) }
-        .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
-        .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
-        .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
-        .onChange(of: outbox.resumeSignal) { applyResumeTab() }
-        .onChange(of: router.signal) { applyPendingTab() }
-        // The place moves: kept in memory at once, on disk after a pause,
-        // and flushed whole at the lock.
-        .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
-        // A tab change retires the Mac's last refusal of a project show or hide.
-        .onChange(of: selectedTab) { projectChoice.clearRefusal() }
-        .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
-        .onChange(of: sheets.stack) { stashPlace() }
-        .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
-            PhoneSheetFrame(client: client, outbox: outbox)
-                .environmentObject(sheets)
-                .environmentObject(projectChoice)
-        }
-        .environmentObject(sheets)
     }
 
     /// The saved place, taken once: the tab and the Menu section at once,
