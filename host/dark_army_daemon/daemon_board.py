@@ -11443,6 +11443,12 @@ class BoardVerbsMixin:
     #: neither started nor queued it — the refusal is on the card by then.
     GOAL_RETRY_SECONDS = 120.0
 
+    #: What a running goal's pilot hears when every card it filed is done
+    #: and merged and nothing is left to start.
+    GOAL_IDLE_NUDGE = ("AUTOPILOT: every card filed so far is done and "
+                       "nothing is left to start. Update progress.md, then "
+                       "file the next cards or finish the goal.")
+
     async def _pilot_goal_card(self, session_id: str, root: str = "") -> dict:
         """The goal card this session is the pilot of, `{}` when none: a card
         of kind goal, bound to this very session, still In progress, in the
@@ -11551,6 +11557,7 @@ class BoardVerbsMixin:
         starts: list = []
         wakes: list = []
         relaunches: list = []
+        nudges: list = []
         seen = dict(getattr(self, "_goal_seen", None) or {})
         try:
             running_goals = [c for c in cards if goals.goal_running(c)]
@@ -11664,12 +11671,22 @@ class BoardVerbsMixin:
                     # to plan the next cards (its tab was closed, or it
                     # ended): the goal's standing START opens a fresh one.
                     relaunches.append(gid)
+                elif (pilot and kids
+                      and dict(getattr(self, "_goal_nudged", None)
+                                     or {}).get(gid) != frozenset(done_now)):
+                    # Nothing in flight, nothing left to start, and a pilot
+                    # on the card that has not heard of these finished cards
+                    # (a wake lost to a restart or never deliverable): nudge
+                    # it once per set of finished cards.
+                    nudges.append((pilot, gid, frozenset(done_now)))
         except Exception:
             logger.warning("autopilot decision failed", exc_info=True)
             self._goal_pilot_relaunches = []
+            self._goal_pilot_nudges = []
             return [], []
         self._goal_seen = seen
         self._goal_pilot_relaunches = relaunches
+        self._goal_pilot_nudges = nudges
         return starts, wakes
 
     #: How many times Dark Army presses Review & merge on one goal card by
@@ -11779,6 +11796,22 @@ class BoardVerbsMixin:
             # A pilot mid-turn is never closed; its wake waits for the next
             # pass, when it may have stopped.
             self._goal_wakes = list(getattr(self, "_goal_wakes", []) or []) + held
+        nudges, self._goal_pilot_nudges = (
+            list(getattr(self, "_goal_pilot_nudges", []) or []), [])
+        for session_id, gid, done in nudges:
+            try:
+                delivered = await self.push_channel_event(
+                    session_id, self.GOAL_IDLE_NUDGE, {"kind": "fleet"})
+                outcome = ("delivered" if delivered is not False
+                           else await self._swap_unreachable_pilot(session_id))
+                if outcome in ("delivered", "swapped"):
+                    # Recorded only once it landed: a pilot mid-turn may
+                    # still file cards, and is judged again next pass.
+                    nudged = dict(getattr(self, "_goal_nudged", None) or {})
+                    nudged[gid] = done
+                    self._goal_nudged = nudged
+            except Exception:
+                logger.info("could not nudge a goal's pilot", exc_info=True)
         relaunches, self._goal_pilot_relaunches = (
             list(getattr(self, "_goal_pilot_relaunches", []) or []), [])
         if relaunches:

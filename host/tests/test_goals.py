@@ -1081,3 +1081,49 @@ async def test_an_unreachable_session_that_pilots_no_goal_is_left_alone(
     daemon._goal_wakes = [("someone-else", "AUTOPILOT: card done")]
     await daemon._flush_goal_starts()
     assert calls == [] and daemon._goal_wakes == []
+
+
+# ── a pilot with nothing left to do is nudged once per set of done cards ──
+
+
+def test_a_goal_with_nothing_left_nudges_its_pilot_once(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    merged = _kid("m", "done", worktree_branch="card/m", merge_state="merged")
+    daemon._goal_decision([goal, merged], active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == [("pilot", "g1", frozenset({"m"}))]
+    daemon._goal_nudged = {"g1": frozenset({"m"})}
+    daemon._goal_decision([goal, merged], active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == [], "said once per set of done cards"
+
+
+@pytest.mark.parametrize("kids", [
+    [],                                                   # still planning
+    [_kid("b")],                                          # a card to start
+    [_kid("r", "in_progress", link_state="live")],        # one in flight
+])
+def test_no_nudge_while_there_is_work_or_nothing_filed(daemon, tmp_path, kids):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    daemon._goal_decision([goal] + kids, active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == []
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_idle_pilots_nudge_swaps_it_and_is_recorded(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
+    await daemon._flush_goal_starts()
+    assert ("relaunch", ["g1"]) in calls
+    assert daemon._goal_nudged == {"g1": frozenset({"m"})}
+
+
+@pytest.mark.asyncio
+async def test_a_busy_pilots_nudge_is_not_recorded(daemon, monkeypatch,
+                                                   tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "running")
+    daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert not getattr(daemon, "_goal_nudged", None)
