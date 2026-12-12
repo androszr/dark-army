@@ -2441,6 +2441,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
         # mutated**, so `_launch_inflight` and the decoration on the
         # executor may read it; the prepare task's `finally` always pops.
         self._worktree_preparing: dict = {}
+        # Card id → `{"step", "resume", "steps", "retry", "own_terminal"}` for a card
+        # whose preparation stopped at a step (`worktrees.PREPARE_STEPS`).
+        # Memory only: after a restart a press resumes from the folder on
+        # disk, as it always did. Created and popped on the loop, **replaced,
+        # never mutated**, so the decoration on the executor may read it by
+        # single key. Shown only while the card's `dispatch_error` stands.
+        self._worktree_prepare_failed: dict = {}
         # `(card id, worktree path)` pairs the reconcile has already queued
         # once for a release look in this process — a Done card still naming
         # a folder after a restart, or one removed by hand. Memory only and
@@ -2517,6 +2524,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
         # **replaced, never mutated** — written on the AppKit thread, read on
         # the loop and the executor. Off and empty, every launch is Main.
         self.launch_accounts_enabled: bool = False
+        # The assistant a card that names none is given (Settings → Board →
+        # Default assistant), when it is filed and again at Start. Written
+        # from the AppKit thread by `set_default_tool`, which normalises.
+        self.default_tool: str = "claude"
         self.launch_accounts: list = []
         self.launch_account_choice: str = "auto"
         # The per-account readings ledger (`account-readings.json`), loaded
@@ -9915,6 +9926,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
                 name = self._mission_row_name(sid, stub, transcript)
             else:
                 name = self._session_name(sid, stub, transcript, reg)
+            # A terminal Dark Army opened for a review, a deploy or a branch
+            # merge says which until the session earns a name of its own —
+            # its prompt is long and generated, so a title comes late or never.
+            if name == UNNAMED_SESSION:
+                stamped_run = origin.parse(origin_raw)
+                if stamped_run.get("by") == "review":
+                    name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
                      if k not in ("_category", "_codex_stats",
                                   "_codex_metrics", "origin")}
@@ -12723,6 +12741,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
             await self._flush_goal_starts()
         except Exception:
             logger.debug("autopilot flush failed", exc_info=True)
+        # Autopilot's own Review & merge of a goal's finished cards: the
+        # goal's next card waits on that merge (`goals.awaiting_merge`).
+        try:
+            await self._flush_goal_merges()
+        except Exception:
+            logger.debug("autopilot merge flush failed", exc_info=True)
         # The compacts the snapshot decided on, before the alerts it decided on:
         # a push that fails re-arms the banner, and the session should hear
         # about that on the next tick rather than after a banner it was

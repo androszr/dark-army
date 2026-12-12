@@ -713,6 +713,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// The daemon's one line about the card's folder — being prepared, or
     /// kept because it holds unsaved work. Drawn verbatim; `""` for none.
     var worktreeNote = ""
+    /// Which preparation step the card is on, or where it stopped
+    /// (`docs/card-worktrees.md`, *Prepare, then dispatch*). **nil is nothing
+    /// to draw**: an absent key, an older daemon, a malformed value.
+    var worktreePrepare: WorktreePrepare?
     /// Review and merge on a Done card (`docs/card-worktrees.md`): what the
     /// last MERGE press came to (`""`, `merging`, `blocked`, `conflict`,
     /// `checks_failed`, `merged`), the daemon's one sentence about it, a
@@ -985,6 +989,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// from an older daemon and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// The goal card this card was filed under by its pilot (`goal_id`),
+    /// `""` on every other card and from an older daemon. What the agents
+    /// list's pilot row reads to say which of its cards is running.
+    var goalId = ""
     /// "Ran on account <label>" on a card whose run Dark Army opened on
     /// another Claude account (`docs/launch-accounts.md`) — the daemon's
     /// words, drawn verbatim; `""` on a Main run and from an older daemon.
@@ -1162,6 +1170,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case isolation
         case worktreeBranch = "worktree_branch"
         case worktreeNote = "worktree_note"
+        case worktreePrepare = "worktree_prepare"
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
         case reviewVerdict = "review_verdict"
@@ -1216,6 +1225,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalId = "goal_id"
         case accountLine = "account_line"
     }
 
@@ -1278,6 +1288,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         isolation = c.value(.isolation, "")
         worktreeBranch = c.value(.worktreeBranch, "")
         worktreeNote = c.value(.worktreeNote, "")
+        worktreePrepare = c.maybe(.worktreePrepare)
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
         reviewVerdict = c.value(.reviewVerdict, "")
@@ -1379,6 +1390,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")
     }
 
@@ -1536,6 +1548,44 @@ struct RunHealth: Decodable, Equatable {
     init() {}
 }
 
+/// The daemon's reading of a card's folder preparation — one of its steps
+/// running, or the step it stopped at. **`line` is drawn verbatim** and `retry`
+/// is the only thing that shows Retry: no client derives a step, a count or
+/// the button's visibility, so there is no shared rule to pin. Carries no
+/// clock. Every field is tolerant: one absent key never blanks the card.
+struct WorktreePrepare: Decodable, Equatable {
+    /// `"running"` or `"failed"`; `""` where unknown.
+    var state = ""
+    var step = 0
+    var steps = 0
+    var label = ""
+    var line = ""
+    /// Whether the daemon offers Retry (a failed single-card preparation).
+    var retry = false
+    /// The press's own terminal choice, handed back on Retry.
+    var ownTerminal = false
+
+    var failed: Bool { state == "failed" }
+
+    enum CodingKeys: String, CodingKey {
+        case state, step, steps, label, line, retry
+        case ownTerminal = "own_terminal"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        step = c.value(.step, 0)
+        steps = c.value(.steps, 0)
+        label = c.value(.label, "")
+        line = c.value(.line, "")
+        retry = c.value(.retry, false)
+        ownTerminal = c.value(.ownTerminal, false)
+    }
+
+    init() {}
+}
+
 
 /// The board as one payload: the cards, the per-column counts, and whether Dark Army
 /// is allowed to start anything.
@@ -1675,6 +1725,9 @@ struct Board: Decodable, Equatable {
     var tools: [String] = []
     var installed: [String: Bool] = [:]
     func isInstalled(_ tool: String) -> Bool { installed[tool] ?? true }
+    /// Settings → Pipeline → Default assistant: the composer's starting
+    /// pick. An older daemon omits it and the composer opens on Claude.
+    var defaultTool = "claude"
     /// And which models each of them may be run on — the daemon's own
     /// `dispatch.MODELS`, published rather than duplicated here so the panel
     /// re-derives nothing. Empty from an older daemon, which is exactly the
@@ -1829,6 +1882,32 @@ struct Board: Decodable, Equatable {
     /// working, for ever. Every other reader here already gates on
     /// `refineState` (`Board.refiningAgent`, `BoardCardSheet`,
     /// `PipelineBand`); this one is the outlier, not the precedent.
+    /// The small line over a goal pilot's row in the agents list: which of
+    /// the goal's own cards (`goalId`) is running now, else which comes
+    /// next, and how many are done — so a person sees what the autopilot is
+    /// working on without opening the board. `""` for a card that is not a
+    /// goal. The board's own order (`CARD_ORDER_SQL`) picks "next".
+    func pilotLine(goal: BoardCard) -> String {
+        guard goal.isGoal, !goal.id.isEmpty else { return "" }
+        let children = cards.filter { $0.goalId == goal.id && $0.id != goal.id }
+        func short(_ title: String) -> String {
+            title.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let running = children.filter { $0.column == "in_progress" }
+        let done = children.filter { $0.column == "done" }.count
+        var parts = ["autopilot"]
+        if let first = running.first {
+            let more = running.count > 1 ? " +\(running.count - 1)" : ""
+            parts.append("running: " + short(first.title) + more)
+        } else if let next = children.first(where: { $0.column == "backlog" || $0.column == "prep" }) {
+            parts.append("next: " + short(next.title))
+        } else if children.isEmpty {
+            parts.append("planning")
+        }
+        if !children.isEmpty { parts.append("\(done) of \(children.count) done") }
+        return parts.joined(separator: " · ")
+    }
+
     func card(forSession id: String) -> BoardCard? {
         guard !id.isEmpty else { return nil }
         return cards.first { $0.sessionId == id }
@@ -1937,6 +2016,7 @@ struct Board: Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case cards, counts, available, tools, installed, models, efforts, projects
+        case defaultTool = "default_tool"
         case openCounts = "open_counts"
         case addableProjects = "addable_projects"
         case doneClearToken = "done_clear_token"
@@ -1987,6 +2067,7 @@ struct Board: Decodable, Equatable {
         available = c.value(.available, false)
         tools = c.value(.tools, [])
         installed = c.value(.installed, [:])
+        defaultTool = c.value(.defaultTool, "claude")
         models = c.value(.models, [:])
         efforts = c.value(.efforts, [:])
         projects = c.value(.projects, [])

@@ -298,7 +298,8 @@ final class SettingsSectionsTests: XCTestCase {
         XCTAssertLessThanOrEqual(run.count, SettingsControls.segmentedLimit)
         XCTAssertEqual(lines.dropFirst().map(\.id),
                        ["toggle:set_board_autostart", "submenu:board-launcher",
-                        "submenu:load-ceiling", "submenu:deploy-ci-reruns"])
+                        "submenu:load-ceiling", "submenu:deploy-ci-reruns",
+                        "submenu:default-assistant"])
     }
 
     func testAPhonesAwayLengthsAreOneSegmentedLineTickedFromTheGrant() throws {

@@ -127,8 +127,8 @@ line — `AgentSheetLead.statusLine` over `PhoneAgentFacts.head`, the fleet
 row's age (`FleetAge.text` at the snapshot's own stamp) and its context
 figure: "Working — running Bash · 1h · ctx 20%↑" — wrapping, never capped.
 A waiting agent's question (`AgentSheetLead.questionText`, the words Details
-draws too) sits right above its answer controls on the Conversation screen,
-where every open lands, handed in as `ConversationScreen`'s `ask:`, inside
+draws too) sits right above its answer controls on the chat (the Terminal chip),
+handed in as `ConversationScreen`'s `ask:`, inside
 the answer's bounded share. The conversation draws no tool-result rows — a
 result stays one tap away behind its call — and two or more consecutive tool
 calls fold into one dim line, `⚙ 5 tool calls · Bash ×3, Read, Grep`, a tap
@@ -509,10 +509,10 @@ and `ios/BobPhoneTests/RowSelectionTests.swift`.
 
 ## Prep and Backlog draw epics, and Backlog starts one
 
-`docs/epics.md`. Epic headings (fold, name, count) group Prep and Backlog by
+`docs/epics.md`. Epic trays (fold, name, fact line, stage bar) group Prep and Backlog by
 `BoardEpics`, byte-pinned with the Mac (`test_board_epics_pin.py`); folds are
 `@AppStorage("board.epicFolds")`. Backlog's heading carries an armed-then-
-confirmed **START EPIC** behind `start_epic_supported` and `dispatch_enabled`,
+confirmed **START** worded `START n PLANNED` behind `start_epic_supported` and `dispatch_enabled`,
 sent synchronously through `PhoneActions.boardStartEpic`, never banked. The
 phone does not rename, move or regroup epics.
 
@@ -859,19 +859,34 @@ never minutes of paging from turn 0. Pages persist once per catch-up, in
 order. Absent
 `conversation_supported`, Conversation draws one sentence.
 
-**The terminal is the second of two tabs, and the stream follows the tab.**
-A hosted row draws `PhoneDetailTabBar` under its identity line —
-**Details** and **Terminal**, the phone's copy of the Mac's `DetailTab`,
-written byte-equal and pinned so (`host/tests/test_detail_tabs.py`). A row
-running in an editor draws no tabs and is untouched. **Details is where
-every open lands** — no persistence and no per-session memory — and it is
-the ladder above: the last message, the facts, the answer buttons and the
-card verbs, in `hostedDetails`. The Terminal tab opens the live screen and the
-bounded strip in a full-screen cover. The phone asks for the terminal only while that tab is
-showing (`syncWatch`, called from `.onAppear`, a changed `ownTerminal` and
-a changed tab), so on Details it stops watching, and the Mac may take the
-pty's width back. `AnswerBox`'s free-text reply yields to the emulator
-(`terminalWins`) only on the Terminal tab; its buttons always stay.
+**The agent sheet has three pages, and each agent reopens on the one it was
+left on.** `PhoneAgentScreenBar` draws **Main**, **Terminal** (the chat,
+`AgentScreen.conversation`) and **Details** (`AgentScreen.chips`) on every
+row; on a hosted row the chat offers the raw emulator as a full-screen cover
+(`AgentScreen.offersRaw`). `DetailTab` — the Mac's copy, written byte-equal and
+pinned so (`host/tests/test_detail_tabs.py`) — still decides the stream, and
+only the cover is `.terminal` (`AgentScreen.detailTab`), so the phone asks for
+the terminal only while the cover is up (`syncWatch`, called from
+`.onAppear`, a changed `ownTerminal` and a changed tab); everywhere else it
+stops watching and the Mac may take the pty's width back. `AnswerBox`'s
+free-text reply yields to the emulator (`terminalWins`) only there; its
+buttons always stay. **The page is remembered per agent**: per session id,
+memory only for this app run (`AgentPageMemory` on `PhonePlaceStore.shared`,
+never a field of `place.json`), written whenever the page changes and
+consulted once, by a new agent rung (`PhoneSheetEntryState.opensFromMemory`,
+set by `PhoneSheetRouter.freshState(for:)`). The raw cover is remembered as
+the chat (`PhonePlaceRules.restoredScreen`) because it is a live socket
+claiming the pty's width and must only open when asked; a remembered Details
+yields to Main while a permission ask or notification card is open
+(`PhonePlaceRules.rememberedLanding`), because Details draws no Allow / Deny.
+Terminals' request and a Back or restored rung's own page win over the
+memory; a Catch up decision or a notification's held page never consults it.
+Swiping to another agent in Needs you is a fresh rung and lands on that
+agent's remembered page. Entries are pruned against all five buckets on each
+live picture (`pruneAgentPages`, never on the empty placeholder) and dropped
+on un-pair and on a pairing change; an agent never opened lands on Main. The
+Mac's memory (`docs/panel-window-contract.md`) is separate and shares
+nothing.
 
 **And it is the one named exception to two rules above.** The terminal
 has its own text size — a grid of cells at the terminal's own size, not
@@ -930,7 +945,7 @@ bars name their account, never its email*).
 Five tabs (1 Dec 2026; Dashboard first since 6 Dec): Dashboard, Fleet, Board, **Comm** (`CommView.swift`,
 below), **Menu** (`MenuView.swift`), a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
-restart, Terminals, Files — with no Comm, Usage or Design system tile (the
+restart, Terminals, Files, Flags — with no Comm, Usage or Design system tile (the
 bundled Design system opens from Profile's ABOUT row), each pushed on the
 Menu's own stack with a back button. **A tile the Mac does not light is
 hidden, never dimmed** (`MenuView.visible`, 6 Dec 2026); a link naming one
@@ -941,6 +956,20 @@ saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
 the section being gone. Five is the tab bar's ceiling; a sixth would fold into
 More (`PhoneTab.allCases.count == 5` is pinned). Pinned by
 `host/tests/test_phone_menu.py`.
+
+**Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
+last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
+section says `available` or carries a reason, so Dark Army starting and a
+damaged store still show the tile and an older Mac with no section hides it,
+here and in the Dashboard's jump grid (`bobphone://flags` lands on a page
+saying what the Mac lacks). `FlagsView` reads `client.snapshot.flags`, which
+the check-in already carries at the 4 s home and 8 s mailbox cadence, and
+pulling asks `client.refreshNow()`. It draws each switch's `summary`, notes and
+one row per project with the daemon's own `on` and `why`, verbatim
+(`FlagsScreen.places`; the phone computes no flag state), and an unavailable
+store's reason in place of the list. It is read-only: no verb, no
+`NavigationLink`, no timer, no `client.clock`. Pinned by
+`host/tests/test_phone_flags_screen.py`; the rule is `docs/feature-flags.md`.
 
 **Rebuild & restart opens from the Menu's Rebuild tile.** `MenuSection.rebuild`
 is lit once the Mac's `rebuild` section says `available` and the phone is home
@@ -1509,13 +1538,13 @@ nothing is fetched to resolve one. The rungs are rebuilt in one assignment
 (`PhoneSheetRouter.restore`), each with its own entry state. **A tap, a
 widget link or a banked composer draft wins** (`PhonePlaceRules.wins`): the
 place is set aside and only its typed text is kept, memory only, handed to
-the next fresh open of that same agent or card (`takeOrphanDraft`, on Main);
-a tap arriving after a restore still wins. **The Terminal page comes back
-as Details**: the cover is a live socket claiming the pty's width and is
-never re-attached by an unlock. A fresh open still lands on Main; the rung
-remembers its page for Back and for the place. That memory is the phone's
-own and separate from the Mac's per-session tab memory, which it does not
-share. Scroll positions are not kept. The
+the next fresh open of that same agent or card (`takeOrphanDraft`, on that agent's remembered page, else Main);
+a tap arriving after a restore still wins. **The raw terminal comes back
+as the chat**: the cover is a live socket claiming the pty's width and is
+never re-attached by an unlock. A fresh open lands on the agent's remembered
+page, else Main (*The agent sheet has three pages*, above); the rung
+remembers its own page for Back and for the place, and that wins. Neither
+is shared with the Mac's per-session tab memory. Scroll positions are not kept. The
 widget and `BackgroundRefresh` never name the store. Pinned by
 `test_phone_place.py` and `PhonePlaceTests.swift`.
 
@@ -2386,7 +2415,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   `Haptics` is a no-op where UIKit is absent, because the host suite compiles
   `Arm.swift` and `Receipts.swift` alone with `swiftc`.
 - **Pull to refresh and RETRY.** Comm, Terminals,
-  Checks, Plans, Scout reports, Knowledge, Rebuild, the card screen, both
+  Checks, Plans, Scout reports, Knowledge, Rebuild, Flags, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
   state asks the client to poll now; Plans, Scouting and Knowledge re-ask
   their read; the project screen reloads the poll *and* its worktrees; the card

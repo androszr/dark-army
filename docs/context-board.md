@@ -124,9 +124,43 @@ goal bounds) to be retried after `GOAL_RETRY_SECONDS`. It also wakes the
 pilot (`push_channel_event`, `kind` fleet) when a goal card reaches Done,
 gains a `dispatch_error` or its run ends short of Done; the first pass
 after a restart only remembers. Pause is
-dragging the goal card out of In progress; START resumes. **Autopilot never
-merges**: each card waits for the person's MERGE before the next starts,
-since the next would otherwise start from a main without it. Both clients
+dragging the goal card out of In progress; START resumes. **The pilot is not
+the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
+in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
+column) — never Done, never back to Backlog — and when a running goal has no
+pilot (`_goal_pilot_absent`: unlinked or ended), nothing in flight and no
+planned card left to start, `_goal_decision` names it and
+`_relaunch_goal_pilots` opens a fresh one through `dispatch_card`, every gate
+and the goal's bounds re-checked, `GOAL_RETRY_SECONDS` apart — the goal's
+START is the standing gesture for its pilot as for its cards. **A pilot has
+no channel** (a started card is an ordinary session, `dispatch.py`), so a
+wake `push_channel_event` cannot deliver swaps it instead
+(`_swap_unreachable_pilot`): a stopped pilot (`waiting` / `sleeping`, no
+permission prompt) has its tab closed, is unlinked in place and a fresh
+pilot opens through `_relaunch_goal_pilots`, reading progress.md and the
+board; a pilot mid-turn is never closed and its wake is held for the next
+pass. Nothing is typed into a pilot. And because a wake can be lost (the
+first pass after a restart only remembers), a running goal with filed
+cards, nothing in flight and nothing left to start **nudges** its pilot
+(`GOAL_IDLE_NUDGE`) once per set of done cards, recorded in `_goal_nudged`
+only once it was delivered or swapped. **Autopilot merges its
+own cards through Review & merge** (12 Dec 2026, at the person's word): each
+card waits for its merge before the next starts, since the next would
+otherwise start from a main without it. `_goal_merge_picks` names a running
+goal's Done cards that `goals.auto_merge_ready` passes (branch unmerged,
+`merge_state` empty, not a one-way SHIP), at most `GOAL_MERGE_TRIES`
+presses each — `GOAL_STOP_TRIES` once its review said STOP, since a STOP can
+be the folder's (tests that could not run) — `GOAL_RETRY_SECONDS` apart, and
+`_flush_goal_merges` presses `review_merge_card` — the person's own verb,
+every gate included; a SHIP merges. A STOP, conflict or failed check sets
+the card's state and leaves it for the person's MERGE (`goal_line` says
+`N waiting for your MERGE`; an automatic one says `N merging`). The pilot
+session itself still never merges. **Nobody waits on a goal card's manual
+check**: its review prompt carries `dispatch.goal_check_orders` — the open
+steps, made by the helper itself (the project's driver, else an automated
+test committed on the card branch), a failing step a STOP, a person-only step
+named under `Left for a person:` without holding the merge; the check file
+is still settled as not checked (`docs/agent-checks.md`). Both clients
 draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
 absent where empty. Pinned by `host/tests/test_goals.py`. **A one-way choice
 parks, never decides**: the child preamble decides two-way choices and lists
@@ -200,6 +234,15 @@ clients under the project's Backlog heading (on the Mac, the board's own
 Backlog row heading, drawn only while the project picker names **one**
 project — `BoardView.projectControl`); `start_project_writable` is the
 phone's absent-never-inert marker.
+
+**A card naming no assistant is given the Default assistant** — the
+`default_tool` preference, default **claude** (Settings ▸ Pipeline ▸ *Default
+assistant*; `set_default_tool`, normalised by `dispatch.normalise_default_tool`
+to a launchable tool). `create_card` fills it on every new card, and
+`_with_default_tool` writes it onto an older unnamed card before each
+`dispatch.guard` (Start, Start project, a batch's advance), so "this card does
+not say which assistant should take it" is reached only by a stale client. The
+board snapshot publishes it as `default_tool`, the composer's starting pick.
 
 **A load ceiling holds further starts while Dark Army's agents use too much
 of the Mac** — machine-wide, beside the per-project slot rule below

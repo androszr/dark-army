@@ -60,6 +60,41 @@ def test_the_slow_programs_cover_the_audit():
     assert slow_tier._slow_program("/usr/bin/true") is None
 
 
+def test_a_shebang_script_counts_as_its_interpreter(guarded):
+    result = _outcome(guarded, """
+import os, subprocess
+
+def test_runs_a_script(tmp_path):
+    script = tmp_path / "stand-in"
+    script.write_text("#!/bin/sh\\nexit 0\\n")
+    script.chmod(0o755)
+    subprocess.run([str(script)], capture_output=True)
+""")
+    result.assert_outcomes(passed=1, errors=1)
+    result.stdout.fnmatch_lines(["*sh (call)*"])
+
+
+def test_an_env_shebang_counts_as_the_program_it_names(tmp_path):
+    bash = tmp_path / "a"
+    bash.write_text("#!/usr/bin/env bash\necho\n")
+    py = tmp_path / "b"
+    py.write_text("#!/usr/bin/env -S python3 -u\nprint()\n")
+    assert slow_tier._slow_program(str(bash)) == "bash"
+    assert slow_tier._slow_program(str(py)) == "python3"
+
+
+def test_a_shebang_naming_a_fast_program_stays_fast(tmp_path):
+    script = tmp_path / "fast"
+    script.write_text("#!/usr/bin/true\n")
+    assert slow_tier._slow_program(str(script)) is None
+
+
+def test_a_bare_program_name_is_never_read_as_a_file(tmp_path, monkeypatch):
+    (tmp_path / "sh-lookalike").write_text("#!/bin/sh\n")
+    monkeypatch.chdir(tmp_path)
+    assert slow_tier._slow_program("sh-lookalike") is None
+
+
 @pytest.fixture
 def guarded(pytester):
     pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n"

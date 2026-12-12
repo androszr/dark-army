@@ -17,6 +17,14 @@ person to restate a settled objective. If they say "use recommendations" or
 proceed. Record answers and assumptions as a key/value map and pass that map to
 the planner with the `Objective:` block verbatim.
 
+**An `AUTOPILOT —` paragraph in the prompt overrides this phase and
+Phase 4's question.** The card belongs to a running goal and nobody is
+watching: ask nothing, settle every two-way question with your
+recommendation, pass those as assumptions and have the plan list them under
+`## Decisions made without you`; iterate a preflight BLOCK yourself instead of
+offering `iterate` or `stop`. Only a one-way choice the card does not settle
+goes to `dark_army_needs_decision`, and the run stops there.
+
 Choose the question route from the tools actually callable in this session:
 Claude uses `AskUserQuestion`; Grok uses `ask_user_question`. Codex uses
 `request_user_input` only when its current collaboration mode permits it, or

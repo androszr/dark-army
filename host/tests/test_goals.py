@@ -173,9 +173,33 @@ def test_the_goal_line_when_off_and_when_finished():
 
 def test_the_goal_line_names_a_merge_wait():
     charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    # Untried on a running goal: Dark Army merges it by itself.
     kids = [_kid("a", "done", worktree_branch="card/a", merge_state="")]
     line = goals.goal_line(_goal(), kids, charter, 10.0, NOW + 60, now=NOW)
+    assert "1 merging" in line and "MERGE" not in line
+    # A conflict, or the goal paused: the person's MERGE.
+    kids = [_kid("a", "done", worktree_branch="card/a", merge_state="conflict")]
+    line = goals.goal_line(_goal(), kids, charter, 10.0, NOW + 60, now=NOW)
     assert "1 waiting for your MERGE" in line
+    kids = [_kid("a", "done", worktree_branch="card/a", merge_state="")]
+    line = goals.goal_line(_goal("backlog"), kids, charter, 10.0, NOW + 60,
+                           now=NOW)
+    assert "1 waiting for your MERGE" in line
+
+
+@pytest.mark.parametrize("kw, ready", [
+    ({}, True),
+    ({"merge_state": "merged"}, False),
+    ({"merge_state": "conflict"}, False),
+    ({"merge_state": "checks_failed"}, False),
+    ({"review_verdict": "stop"}, True),
+    ({"worktree_branch": ""}, False),
+    ({"column_name": "in_progress"}, False),
+])
+def test_auto_merge_ready(kw, ready):
+    card = _kid("a", "done", worktree_branch="card/a", merge_state="")
+    card.update(kw)
+    assert goals.auto_merge_ready(card) is ready
 
 
 def test_the_goal_line_says_the_deadline_passed():
@@ -410,6 +434,18 @@ def test_a_refused_card_is_not_picked_again(daemon, tmp_path):
     assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["b"]
 
 
+def test_a_card_refused_only_for_naming_no_assistant_is_picked_again(
+        daemon, tmp_path):
+    # Start now gives such a card the Default assistant, so the old refusal
+    # is cured and must not strand the goal on its first card.
+    from dark_army_daemon import dispatch
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    cards = [goal, _kid("a", tool="", dispatch_error=dispatch.NO_TOOL_REFUSAL),
+             _kid("b")]
+    assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["a"]
+
+
 def test_the_switches_remove_the_starts(daemon, tmp_path):
     _reading(daemon, 10)
     goal = _goal(plan_path=_charter_file(tmp_path))
@@ -633,6 +669,33 @@ async def test_the_pilots_cards_carry_its_goal(board_daemon):
 
 
 @pytest.mark.asyncio
+async def test_a_pilots_card_naming_no_assistant_takes_its_goals(board_daemon):
+    # A goal child starts by itself; one that names no assistant could never
+    # start ("this card does not say which assistant should take it").
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal", "tool": "codex",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    reply = await _file(d, title="Level one", secret="x")
+    assert store.get(reply["card_id"])["tool"] == "codex"
+    named = await _file(d, title="Level two", secret="x", tool="claude")
+    assert store.get(named["card_id"])["tool"] == "claude"
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_card_naming_no_assistant_gets_the_default_not_the_goals(board_daemon):
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal", "tool": "claude",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    d.set_default_tool("codex")
+    reply = await _file(d, title="A note")  # no channel secret: not the pilot
+    assert store.get(reply["card_id"])["tool"] == "codex"
+
+
+@pytest.mark.asyncio
 async def test_a_request_without_the_channel_secret_carries_no_goal(
         board_daemon):
     # A forged hook message that names the pilot's port files an ordinary
@@ -761,3 +824,306 @@ def test_goal_window_reads_the_account_the_launch_would_choose(daemon, tmp_path)
         "transcript_path": str(work.resolve() / "projects" / "p" / "w.jsonl")}
     assert daemon._goal_window_reading(share=50)[0] == 20
     assert daemon._goal_window_reading(share=80)[0] == 70
+
+
+# ── Settings → Pipeline → Default assistant ────────────────────────────
+
+def test_the_default_assistant_normalises_to_claude():
+    from dark_army_daemon import dispatch
+    assert dispatch.DEFAULT_TOOL == "claude"
+    assert dispatch.normalise_default_tool("codex") == "codex"
+    assert dispatch.normalise_default_tool("grok") == "grok"
+    for odd in ("", None, "nonsense", 3):
+        assert dispatch.normalise_default_tool(odd) == "claude"
+
+
+def test_the_default_assistant_preference_defaults_to_claude(tmp_path):
+    from dark_army_menubar import preferences
+    assert preferences.load_preferences(tmp_path / "p.json")["default_tool"] == "claude"
+
+
+@pytest.mark.asyncio
+async def test_a_card_naming_no_assistant_gets_the_default(board_daemon):
+    d, store, root = board_daemon
+    reply = await _file(d, title="A note")
+    assert store.get(reply["card_id"])["tool"] == "claude"
+    d.set_default_tool("codex")
+    reply = await _file(d, title="Another note")
+    assert store.get(reply["card_id"])["tool"] == "codex"
+    named = await _file(d, title="Named", tool="claude")
+    assert store.get(named["card_id"])["tool"] == "claude"
+
+
+@pytest.mark.asyncio
+async def test_start_gives_an_unnamed_older_card_the_default(board_daemon):
+    d, store, root = board_daemon
+    old, _ = store.create({"title": "Filed before the setting", "tool": "",
+                           "root": str(root), "project": "bob"})
+    assert old["tool"] == ""
+    card = await d._with_default_tool(store.get(old["id"]))
+    assert card["tool"] == "claude"
+    assert store.get(old["id"])["tool"] == "claude"
+    named, _ = store.create({"title": "Named", "tool": "codex",
+                             "root": str(root), "project": "bob"})
+    assert (await d._with_default_tool(named))["tool"] == "codex"
+
+
+# ── autopilot merges its own finished cards ─────────────────────────────
+
+
+def _done_kid(cid="a", **kw):
+    return _kid(cid, "done", **{"worktree_branch": f"card/{cid}",
+                                "merge_state": "", **kw})
+
+
+def test_merge_picks_name_a_running_goals_finished_cards(daemon):
+    cards = [_goal(), _done_kid("a"), _done_kid("m", merge_state="merged"),
+             _done_kid("c", merge_state="conflict"), _kid("b")]
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+
+
+def test_merge_picks_hold_for_a_paused_goal_or_the_switches(daemon):
+    assert daemon._goal_merge_picks([_goal("backlog"), _done_kid()],
+                                    now=NOW) == []
+    daemon.board_autostart_enabled = False
+    assert daemon._goal_merge_picks([_goal(), _done_kid()], now=NOW) == []
+
+
+def test_merge_picks_space_and_cap_the_presses(daemon):
+    cards = [_goal(), _done_kid()]
+    daemon._goal_merge_tries = {"a": (1, NOW - 10)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+    daemon._goal_merge_tries = {"a": (1, NOW - daemon.GOAL_RETRY_SECONDS - 1)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_MERGE_TRIES, 0.0)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+
+
+def test_a_stopped_review_gets_one_more_press(daemon):
+    cards = [_goal(), _done_kid(review_verdict="stop")]
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_STOP_TRIES, 0.0)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+
+
+@pytest.mark.asyncio
+async def test_the_merge_flush_presses_review_and_merge(daemon, monkeypatch):
+    pressed = []
+    _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
+
+    async def review_merge_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert pressed == ["a"]
+    assert daemon._goal_merge_candidates == []
+    assert daemon._goal_merge_tries["a"][0] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_merge_flush_rechecks_before_pressing(daemon, monkeypatch):
+    pressed = []
+
+    async def review_merge_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    for cards in ([_goal("backlog"), _done_kid()],
+                  [_goal(), _done_kid(merge_state="merged")]):
+        _fake_board(daemon, monkeypatch, cards)
+        daemon._goal_merge_candidates = ["a"]
+        await daemon._flush_goal_merges()
+    assert pressed == []
+
+
+# ── a goal without a pilot gets a fresh one when the next must be planned ──
+
+
+def test_a_pilotless_goal_with_nothing_to_start_reopens_its_pilot(
+        daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), session_id="")
+    merged = _kid("m", "done", worktree_branch="card/m", merge_state="merged")
+    assert daemon._goal_decision([goal, merged], active=set(), now=NOW)[0] == []
+    assert daemon._goal_pilot_relaunches == ["g1"]
+
+
+@pytest.mark.parametrize("goal_kw,kids", [
+    # A live pilot plans for itself.
+    ({}, []),
+    # A pilot starting is not absent.
+    ({"session_id": "", "link_state": "dispatching"}, []),
+    # A card still to start, or one in flight: nothing to plan yet.
+    ({"session_id": ""}, [_kid("b")]),
+    ({"session_id": ""}, [_kid("r", "in_progress", link_state="live")]),
+])
+def test_a_pilot_is_reopened_only_when_one_is_needed(daemon, tmp_path,
+                                                      goal_kw, kids):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), **goal_kw)
+    daemon._goal_decision([goal] + kids, active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == []
+
+
+def test_a_paused_or_over_budget_goal_reopens_no_pilot(daemon, tmp_path):
+    _reading(daemon, 90)
+    goal = _goal(plan_path=_charter_file(tmp_path), session_id="")
+    daemon._goal_decision([goal], active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == []
+    _reading(daemon, 10)
+    daemon._goal_decision([_goal("backlog", plan_path=_charter_file(tmp_path),
+                                 session_id="")], active=set(), now=NOW)
+    assert daemon._goal_pilot_relaunches == []
+
+
+@pytest.mark.asyncio
+async def test_the_flush_reopens_an_ended_pilot_through_dispatch_card(
+        daemon, monkeypatch, tmp_path):
+    pressed, resets = [], []
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), link_state="ended")
+    _fake_board(daemon, monkeypatch, [goal])
+
+    async def reset_card(card_id, fields=None):
+        resets.append((card_id, fields))
+        goal.update({"session_id": "", "link_state": ""})
+        return goal, ""
+
+    async def dispatch_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "started"
+
+    monkeypatch.setattr(daemon, "reset_card", reset_card)
+    monkeypatch.setattr(daemon, "dispatch_card", dispatch_card)
+    daemon._goal_pilot_relaunches = ["g1"]
+    await daemon._flush_goal_starts()
+    assert resets == [("g1", None)], "unlinked in place, column untouched"
+    assert pressed == ["g1"]
+    assert daemon._goal_pilot_relaunches == []
+
+
+# ── an unreachable pilot is swapped, never typed at ───────────────────────
+
+
+def _swap_rig(daemon, monkeypatch, tmp_path, category):
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    calls = []
+
+    async def call(verb, *args, **kw):
+        if verb == "by_session":
+            return [goal] if args[0] == "pilot" else []
+        if verb == "get":
+            return goal if args[0] == "g1" else None
+        if verb == "cards":
+            return [goal]
+        return None
+
+    async def push(sid, text, meta=None):
+        return False
+
+    async def close(sid, **kw):
+        calls.append(("close", sid, kw))
+        return True, ""
+
+    async def reset_card(card_id, fields=None):
+        calls.append(("reset", card_id, fields))
+        goal.update({"session_id": "", "link_state": ""})
+        return goal, ""
+
+    async def settle(sid):
+        calls.append(("settle", sid))
+
+    async def relaunch(ids):
+        calls.append(("relaunch", list(ids)))
+
+    monkeypatch.setattr(daemon, "_board_call", call)
+    monkeypatch.setattr(daemon, "push_channel_event", push)
+    monkeypatch.setattr(daemon, "close_session_terminal", close)
+    monkeypatch.setattr(daemon, "reset_card", reset_card)
+    monkeypatch.setattr(daemon, "_settle_closed_session", settle)
+    monkeypatch.setattr(daemon, "_relaunch_goal_pilots", relaunch)
+    monkeypatch.setattr(daemon, "_reconciled_categories",
+                        lambda: {"pilot": category})
+    monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {})
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_an_idle_unreachable_pilot_is_swapped_for_a_fresh_one(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == [("close", "pilot", {"check_stopped": True}),
+                     ("reset", "g1", None), ("settle", "pilot"),
+                     ("relaunch", ["g1"])]
+    assert daemon._goal_wakes == []
+
+
+@pytest.mark.asyncio
+async def test_a_working_pilot_is_never_closed_and_its_wake_is_held(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "running")
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_session_that_pilots_no_goal_is_left_alone(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_wakes = [("someone-else", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == [] and daemon._goal_wakes == []
+
+
+# ── a pilot with nothing left to do is nudged once per set of done cards ──
+
+
+def test_a_goal_with_nothing_left_nudges_its_pilot_once(daemon, tmp_path):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    merged = _kid("m", "done", worktree_branch="card/m", merge_state="merged")
+    daemon._goal_decision([goal, merged], active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == [("pilot", "g1", frozenset({"m"}))]
+    daemon._goal_nudged = {"g1": frozenset({"m"})}
+    daemon._goal_decision([goal, merged], active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == [], "said once per set of done cards"
+
+
+@pytest.mark.parametrize("kids", [
+    [],                                                   # still planning
+    [_kid("b")],                                          # a card to start
+    [_kid("r", "in_progress", link_state="live")],        # one in flight
+])
+def test_no_nudge_while_there_is_work_or_nothing_filed(daemon, tmp_path, kids):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    daemon._goal_decision([goal] + kids, active=set(), now=NOW)
+    assert daemon._goal_pilot_nudges == []
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_idle_pilots_nudge_swaps_it_and_is_recorded(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
+    daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
+    await daemon._flush_goal_starts()
+    assert ("relaunch", ["g1"]) in calls
+    assert daemon._goal_nudged == {"g1": frozenset({"m"})}
+
+
+@pytest.mark.asyncio
+async def test_a_busy_pilots_nudge_is_not_recorded(daemon, monkeypatch,
+                                                   tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "running")
+    daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert not getattr(daemon, "_goal_nudged", None)

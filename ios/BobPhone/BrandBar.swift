@@ -2,11 +2,11 @@ import SwiftUI
 
 /// The identity bar across the top of every tab — the panel's `BrandBar`.
 ///
-/// The mark, prompt line, and a 2pt rule that turns red **only** when
-/// somebody needs you. Colour is never alone: the count is spelled out in
-/// words beside it ("1 need you"), the way the panel's is. The mark is
-/// identity, not a gauge — it never poses; the subtitle and the rule carry
-/// every bit of news about the fleet.
+/// The mark and the prompt line, whose words turn red **only** when somebody
+/// needs you ("1 need you"), the way the panel's tally does, over a plain
+/// hairline. The usage ring is the bar's one gauge. The mark is identity, not
+/// a gauge — it never poses; the subtitle carries every bit of news about
+/// the fleet.
 ///
 /// The trailing end carries three buttons on every tab: a plus that opens the
 /// card composer; a usage ring with its figure inside — the budget window
@@ -16,10 +16,19 @@ import SwiftUI
 /// each tab root owns the booleans and hands closures in, because a
 /// navigation link inside bar chrome is exactly where SwiftUI link
 /// resolution has a history of failing silently.
-struct PhoneBrandBar: View {
+struct PhoneBrandBar<Details: View>: View {
     /// `~/needs`, `~/fleet`, `~/board`, or `~/usage`.
     let path: String
     let connected: Bool
+    /// The link's standing for the chip: `PhoneClient.status` and the last
+    /// answer's time on this phone's own clock. The chip, never a banner,
+    /// says the link is in trouble, so the page under the bar never moves.
+    var status: PhoneClient.Status = .live
+    var lastHeard: Date? = nil
+    /// What a press on the chip drops down **over** the page — the
+    /// sentence, the countdown and `Retry now`. Handed whether this phone
+    /// is away, which only the bar reads.
+    @ViewBuilder var details: (Bool) -> Details
     /// Every decision subject — `Snapshot.needsYouCount` over the live
     /// projection.
     let needsYouCount: Int
@@ -35,8 +44,13 @@ struct PhoneBrandBar: View {
     @ObservedObject var away: AwayState = .shared
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The link details, dropped down over the page by a press on the chip.
+    @State private var showingLink = false
 
     private var needsYou: Bool { connected && needsYouCount > 0 }
+
+    /// The one read of the route in the view layer.
+    private var isAway: Bool { away.via == .relay }
 
     private var subtitle: String {
         if !connected { return "offline" }
@@ -54,10 +68,15 @@ struct PhoneBrandBar: View {
             topRow
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
+            // A hairline, never a coloured bar: a full-width green line read
+            // as a second gauge beside the usage ring (12 Dec 2026). Who
+            // needs you is the prompt line's words, in the alarm colour.
             Rectangle()
-                .fill(needsYou ? Theme.needsYou : Theme.phosphor)
-                .frame(height: 2)
-            if connected, let line = awayLine {
+                .fill(Theme.hair)
+                .frame(height: 1)
+            // Drawn whether or not the last check-in landed: a line that
+            // came and went with the link moved the whole page each time.
+            if let line = awayLine {
                 Text(line.text)
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(line.urgent ? Theme.alarm : Theme.faint)
@@ -68,6 +87,59 @@ struct PhoneBrandBar: View {
             }
         }
         .background(Theme.bar)
+        // Hung from the bar's foot, over the page and never in the inset,
+        // so opening it moves nothing underneath. A tap anywhere on it
+        // folds it again; its own `Retry now` still answers first.
+        .overlay(alignment: .bottom) {
+            if showingLink {
+                details(isAway)
+                    .contentShape(Rectangle())
+                    .onTapGesture { showingLink = false }
+                    .alignmentGuide(.bottom) { $0[.top] }
+                    .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+
+    /// The link chip beside the prompt: AWAY in amber while the mailbox
+    /// answers, dim with a clock once the Mac has gone quiet, red with a
+    /// struck aerial while it cannot be reached. At home it shows only
+    /// when something is wrong. Its own clock, two-second ticks, so the
+    /// rest of the bar does not redraw on time passing.
+    private var linkChip: some View {
+        TimelineView(.periodic(from: .now, by: 2)) { context in
+            let standing = LinkStanding.at(context.date, status: status,
+                                           lastHeard: lastHeard, away: isAway)
+            if isAway || standing != .fine {
+                DecryptButton(action: { showingLink.toggle() }) {
+                    chipFace(standing)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(LinkStanding.spoken(standing, away: isAway))
+                .accessibilityHint(showingLink ? "Hides the link's details"
+                                               : "Shows the link's details")
+            }
+        }
+    }
+
+    private func chipFace(_ standing: LinkStanding) -> some View {
+        let ink = LinkStanding.colour(standing)
+        return HStack(spacing: 3) {
+            if let icon = LinkStanding.icon(standing, away: isAway) {
+                Image(systemName: icon)
+                    .font(Theme.Text.micro.prose(.semibold))
+                    .accessibilityHidden(true)
+            }
+            Text(LinkStanding.word(standing, away: isAway))
+                .font(Theme.Text.micro.mono(.semibold))
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .overlay(Rectangle().strokeBorder(ink, lineWidth: 1))
+        .layoutPriority(1)
     }
 
     @ViewBuilder
@@ -96,17 +168,9 @@ struct PhoneBrandBar: View {
         PromptLine(path: path, command: subtitle,
                    commandColor: needsYou ? Theme.needsYou : Theme.phosphor,
                    size: 12)
-        if connected && away.via == .relay {
-            // Never colour or absence alone: the word AWAY says the
-            // screen is live through the mailbox, not home Wi-Fi.
-            Text("AWAY")
-                .font(Theme.Text.micro.mono(.semibold))
-                .foregroundStyle(Theme.amber)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 2)
-                .overlay(Rectangle()
-                    .strokeBorder(Theme.amber, lineWidth: 1))
-        }
+        // Never colour or absence alone: the chip's word and icon say the
+        // route and the trouble; the colour repeats them.
+        linkChip
     }
 
     @ViewBuilder
@@ -177,6 +241,68 @@ struct PhoneBrandBar: View {
     private var awayLine: (text: String, urgent: Bool)? {
         AwaySpan.line(leaseExpiresAt: away.leaseExpiresAt, via: away.via,
                       now: Date().timeIntervalSince1970)
+    }
+}
+
+/// The link chip's three standings, decided off the client's status and the
+/// last answer's age — no state of its own.
+enum LinkStanding: Equatable {
+    /// Answers are landing.
+    case fine
+    /// Paired and not failing, but nothing has landed for a while — or a
+    /// held picture is on screen while the first check-in runs.
+    case quiet
+    /// The last check-in failed, or the pairing is gone.
+    case lost
+
+    /// How long without an answer before the chip says quiet. At home a
+    /// check-in lands every ~4 s, so 12 s is three missed. Away it is an 8 s
+    /// pause **plus** a check-in of several mailbox trips one after another
+    /// (state, usage, log, terminal, chat), each waiting for the Mac's
+    /// mailbox pickup (5–30 s idle) — 12 s there flagged an ordinary cycle
+    /// as a lost Mac, which is why the warning came and went so often away.
+    static func quietAfter(away: Bool) -> TimeInterval { away ? 60 : 12 }
+
+    static func at(_ now: Date, status: PhoneClient.Status, lastHeard: Date?,
+                   away: Bool) -> LinkStanding {
+        switch status {
+        case .unreachable, .unpaired: return .lost
+        case .connecting, .idle: return .quiet
+        case .live:
+            guard let lastHeard else { return .fine }
+            return now.timeIntervalSince(lastHeard) > quietAfter(away: away) ? .quiet : .fine
+        }
+    }
+
+    static func word(_ standing: LinkStanding, away: Bool) -> String {
+        if away { return "AWAY" }
+        return standing == .lost ? "OFFLINE" : "QUIET"
+    }
+
+    static func icon(_ standing: LinkStanding, away: Bool) -> String? {
+        switch standing {
+        case .fine: return nil
+        case .quiet: return "clock"
+        case .lost: return away ? "antenna.radiowaves.left.and.right.slash"
+                                : "wifi.exclamationmark"
+        }
+    }
+
+    static func colour(_ standing: LinkStanding) -> Color {
+        switch standing {
+        case .fine: return Theme.amber
+        case .quiet: return Theme.dim
+        case .lost: return Theme.alarm
+        }
+    }
+
+    static func spoken(_ standing: LinkStanding, away: Bool) -> String {
+        let route = away ? "Away" : "Home"
+        switch standing {
+        case .fine: return "\(route), the Mac is answering"
+        case .quiet: return "\(route), the Mac has gone quiet"
+        case .lost: return "\(route), cannot reach the Mac"
+        }
     }
 }
 

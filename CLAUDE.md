@@ -172,8 +172,10 @@ stated in full, with its reasons, in the subject document named.
   never moved to Done by the daemon (`docs/context-board.md`, *dispatch.py*).
   A goal card's START is a standing gesture for the cards its pilot files,
   bounded by its charter's deadline and five-hour budget and by its card cap;
-  autopilot never merges, pushes or answers a permission prompt
-  (`docs/context-board.md`, *Goals and autopilot*).
+  Dark Army presses Review & merge on a running goal's finished cards
+  itself (a STOP, conflict or failed check is the person's); autopilot never
+  pushes or answers a permission prompt (`docs/context-board.md`, *Goals
+  and autopilot*).
 - **Who may write what is the design of `board.py`**: three rings, the
   single-writer verbs guarded in their own `WHERE`, `revision` stepping on a
   person's change only, forward-compatible reads and writes

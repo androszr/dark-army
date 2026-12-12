@@ -178,6 +178,23 @@ class ReviewVerbsMixin:
                 return rec
         return None
 
+    def _review_run_name(self, run_id: str) -> str:
+        """What an unnamed session a run opened is called: `Deployment
+        session`, `Merge session` or `Review session`; "" for no such run."""
+        lock = getattr(self, "_review_lock", None)
+        if lock is None or not run_id:
+            return ""
+        with lock:
+            rec = self._review_find(str(run_id))
+            mode = str(rec.get("mode") or "") if rec is not None else None
+        if mode is None:
+            return ""
+        if mode == deploys.MODE:
+            return "Deployment session"
+        if mode == branch_merges.MODE:
+            return "Merge session"
+        return "Review session"
+
     def _review_save(self) -> None:
         """Write the records. Safe on the loop or the executor; the path is
         read off the module at call time so a test can point it elsewhere."""

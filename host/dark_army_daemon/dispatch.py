@@ -592,6 +592,29 @@ _TRANSIENT_REFUSALS = frozenset(
      WORKTREE_PREPARING_REFUSAL})
 
 
+
+#: The refusal for a card naming no assistant. Since the Default assistant,
+#: Start fills one in first, so on a card it is a stale word, not a reason
+#: to hold the card back (`stale_no_tool_error`).
+NO_TOOL_REFUSAL = "this card does not say which assistant should take it"
+
+
+def stale_no_tool_error(card) -> bool:
+    """True when the card's only start error is the no-assistant refusal,
+    which the next Start cures by giving it the Default assistant."""
+    return str((card or {}).get("dispatch_error") or "").strip() == NO_TOOL_REFUSAL
+
+
+#: The assistant a card that names none is given until the person picks
+#: another under Settings → Board → Default assistant.
+DEFAULT_TOOL = "claude"
+
+
+def normalise_default_tool(tool) -> str:
+    """A Default assistant Dark Army can launch, else `DEFAULT_TOOL`."""
+    value = str(tool or "").strip()
+    return value if value in _EXECUTABLES else DEFAULT_TOOL
+
 def is_transient(detail: str) -> bool:
     """Whether a `guard()` refusal will pass on its own.
 
@@ -638,7 +661,7 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
 
     tool = str(card.get("tool") or "")
     if not tool:
-        return False, "this card does not say which assistant should take it"
+        return False, NO_TOOL_REFUSAL
     if tool in _UNSUPPORTED:
         return False, _UNSUPPORTED[tool]
     if tool not in _EXECUTABLES:
@@ -1020,6 +1043,13 @@ def refine_prompt(card: dict) -> str:
             "If the skill or required custom agent is missing, report that "
             "specific limitation."
         )
+    # A card a goal's pilot filed is planned with nobody watching: the
+    # planning run decides its own two-way questions (`goals.PLAN_PREAMBLE`),
+    # Start's `child_preamble` sibling. Below the slash line, which must stay
+    # first for the skill to load.
+    if str(card.get("goal_id") or ""):
+        parts.append("")
+        parts.append(goals.plan_preamble(str(card.get("goal_title") or "")))
     if title and title != idea:
         parts.append("")
         parts.append("Title: " + title)
@@ -1321,7 +1351,7 @@ def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
 
     tool = str(card.get("tool") or "")
     if not tool:
-        return False, "this card does not say which assistant should take it"
+        return False, NO_TOOL_REFUSAL
     if tool in _UNSUPPORTED:
         return False, _UNSUPPORTED[tool]
     if tool not in _EXECUTABLES:
@@ -1719,6 +1749,46 @@ REVIEW_MERGE_PREAMBLE = (
 )
 
 
+#: The most of a card's manual steps a goal review's orders carry.
+GOAL_CHECK_STEPS_MAX = 4000
+
+
+def goal_check_orders(card: dict) -> str:
+    """The extra orders for a goal card's review, when its run left a
+    manual check open. A running goal's finished cards are reviewed and
+    merged by Dark Army itself, so nobody is coming to make the check: the
+    helper makes each step itself (the project's own driver, else an
+    automated test that observes the same thing, committed on the card
+    branch). A step that fails is a STOP; a step only a person could make
+    is named in the answer and does not hold the merge. Empty for a card
+    that is not a goal's, or has no open steps; the check file itself is
+    still settled as not checked by the press (`docs/agent-checks.md`)."""
+    card = card or {}
+    steps = str(card.get("manual_steps") or "").strip()
+    if not steps or not str(card.get("goal_id") or "").strip():
+        return ""
+    if len(steps) > GOAL_CHECK_STEPS_MAX:
+        steps = steps[:GOAL_CHECK_STEPS_MAX].rstrip() + " …"
+    where = str(card.get("manual_check_path") or "").strip()
+    lines = [
+        "This card belongs to a goal on autopilot, and its run left a manual "
+        "check that nobody is coming to make"
+        + (f" ({where})" if where else "") + ". Make it yourself before your "
+        "verdict, step by step: drive it with the project's own driver where "
+        "it has one (docs/agent-checks.md, Try first); otherwise write an "
+        "automated test in the project's own test suite that observes what "
+        "the step says should happen, run it, and commit it on the card "
+        "branch. A step that fails is a STOP until you have fixed the code "
+        "and it passes. A step only a person could make (a feel, a real "
+        "device, taste) does not hold the merge: name it in your answer "
+        "under `Left for a person:`. Say in your answer which steps you made "
+        "and how.",
+        "The check's steps:",
+        steps,
+    ]
+    return "\n".join(lines)
+
+
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
                         worktree: str, retry_note: str = "",
                         plan_rubric=None) -> str:
@@ -1749,7 +1819,14 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "other way round). Where it conflicts, keep what both sides meant, "
         "and commit the merge on the card branch. ")
     answer = (
-        "Run the tests the project's CLAUDE.md names for what changed. Commit "
+        "Run the tests the project's CLAUDE.md names for what changed. When "
+        "the project's packages are missing from this folder, restore them "
+        "first, exactly as its lockfile pins them — `pnpm install "
+        "--frozen-lockfile`, `npm ci`, `uv sync --frozen` or the project's "
+        "own equivalent, through `npx --yes <manager>@<version>` when the "
+        "package manager itself is not on PATH. Restoring the locked set is "
+        "expected; adding, removing or upgrading a package is not. A test "
+        "you could not run is a STOP, never a SHIP. Commit "
         "the fixes on the card branch with real messages and leave the folder "
         f"clean. Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
@@ -1773,13 +1850,18 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
             f"folder, comparing the branch against {trunk}. Fix every BLOCK "
             f"and FIX finding on the card branch ({branch}) in this folder. "
             + answer)
+    goal_check = goal_check_orders(card)
+    if goal_check:
+        parts.append("")
+        parts.append(goal_check)
     parts.append("")
     parts.append(
         f"Standing orders, again: commit on {branch} only. Never switch to "
         f"{trunk}, never `git reset --hard`, never touch the main checkout, "
         f"never merge into {trunk}, never push, tag, install, release or "
-        "delete a branch. File no cards. Use no bob-tldr or bob-actions "
-        "blocks.")
+        "delete a branch (install there means installing the product, not "
+        "restoring the locked packages the tests need). File no cards. Use "
+        "no bob-tldr or bob-actions blocks.")
     return "\n".join(parts)
 
 

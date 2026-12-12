@@ -228,6 +228,50 @@ enum PhonePlaceRules {
         default: return "Main"
         }
     }
+
+    /// Where a remembered page actually lands on a new open. Goes through
+    /// `restoredScreen`, so it can never be the raw terminal; a remembered
+    /// Details yields to Main while an ask is open, because Details draws
+    /// no Allow / Deny.
+    static func rememberedLanding(_ raw: String, asking: Bool) -> String {
+        let page = restoredScreen(raw)
+        return asking && page == "Details" ? "Main" : page
+    }
+}
+
+/// The page each agent was last left on, per session id. Memory only: it is
+/// never a field of `PhonePlace` or `Entry`, so the saved file keeps its shape.
+struct AgentPageMemory: Equatable {
+    private(set) var pages: [String: String] = [:]
+
+    /// The remembered page, `""` for an agent never noted.
+    func page(session: String) -> String { pages[session] ?? "" }
+
+    /// Note the page an agent was left on. Stored through
+    /// `PhonePlaceRules.restoredScreen`, so the raw terminal is kept as the
+    /// chat; Main is the default and removes the entry. Returns whether
+    /// anything changed.
+    @discardableResult
+    mutating func note(_ raw: String, session: String) -> Bool {
+        guard !session.isEmpty else { return false }
+        let page = PhonePlaceRules.restoredScreen(raw)
+        let before = pages
+        if page == "Main" {
+            pages.removeValue(forKey: session)
+        } else {
+            pages[session] = page
+        }
+        return pages != before
+    }
+
+    /// Drop every agent not in `live`. Returns whether anything was dropped.
+    @discardableResult
+    mutating func prune(keeping live: Set<String>) -> Bool {
+        let kept = pages.filter { live.contains($0.key) }
+        guard kept.count != pages.count else { return false }
+        pages = kept
+        return true
+    }
 }
 
 /// The one place store. `ContentView` hands it a `compose` closure that
@@ -267,6 +311,9 @@ final class PhonePlaceStore: ObservableObject {
     /// Typed text of rungs a tap or a draft displaced, keyed by
     /// `Entry.id`. Memory only.
     private var orphanDrafts: [String: PhonePlace.Entry] = [:]
+    /// The page each agent was last left on. Memory only, never published
+    /// (a note redraws nothing) and never written to the file.
+    private var agentPages = AgentPageMemory()
     private var stashTask: Task<Void, Never>?
     private let directory: URL?
     private let reader: (URL) throws -> Data
@@ -307,6 +354,7 @@ final class PhonePlaceStore: ObservableObject {
     /// file and all.
     func adopt(identity: String) {
         guard !identity.isEmpty else { return }
+        if identity != self.identity { agentPages = AgentPageMemory() }
         if let record, record.pairing != identity {
             self.record = nil
             armed = nil
@@ -351,10 +399,26 @@ final class PhonePlaceStore: ObservableObject {
     func keepDrafts(of trail: [PhonePlace.Entry]) {
         for entry in trail where entry.holdsText {
             var kept = entry
-            // A later open is a fresh open: it lands on Main.
+            // A later open is a fresh open: it lands on the agent's remembered
+            // page, else Main (`opensFromMemory`).
             kept.agentScreen = ""
             orphanDrafts[entry.id] = kept
         }
+    }
+
+    /// An agent was left on this page.
+    func notePage(_ raw: String, session: String) {
+        agentPages.note(raw, session: session)
+    }
+
+    /// The page this agent was last left on, `""` for none.
+    func rememberedPage(session: String) -> String {
+        agentPages.page(session: session)
+    }
+
+    /// Forget agents the Mac no longer lists.
+    func prunePages(keeping live: Set<String>) {
+        agentPages.prune(keeping: live)
     }
 
     /// The displaced text for this subject, handed back exactly once.
@@ -410,6 +474,7 @@ final class PhonePlaceStore: ObservableObject {
         pushSlot = nil
         profileTabs = []
         orphanDrafts = [:]
+        agentPages = AgentPageMemory()
         lastDropped = []
         identity = ""
         loaded = true
