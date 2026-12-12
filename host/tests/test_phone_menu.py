@@ -1,7 +1,7 @@
 """Pins for the phone's Menu tab.
 
 Usage and Comm moved off the tab bar into a Menu grid, four across, beside
-History, Scouting, Manual checks, Plans and the bundled Design system (built
+History, Scouting, Manual checks, Plans, Flags and the bundled Design system (built
 by `plans/2026-09-25-phone-history-screen.md`,
 `plans/2026-09-25-scout-reports-section.md`,
 `plans/2026-09-25-manual-check-folder.md` and
@@ -48,7 +48,8 @@ def test_the_grid_holds_sections_in_order():
         assert f"return {title}" in menu, title
     # Review and Worktrees have no section: their words land on a tab
     # (`PhoneTab.retired`), never on a Menu page.
-    assert "designSystem, terminals, files" in menu
+    assert "designSystem, terminals, files, flags" in menu
+    assert 'return "Flags"' in menu
     assert '"Review"' not in menu and '"Worktrees"' not in menu
 
 
@@ -87,6 +88,8 @@ def test_the_unbuilt_sections_say_so():
     view = _read(MENU)
     assert "case .scouting, .checks, .plans, .history, .rebuild: return false" in view
     assert "MenuNotYet(" in view
+    assert "case .flags: return flags" in view
+    assert 'MenuNotYet(path: "~/flags"' in view
     assert "MenuSection.onGrid.filter(lit)" in view
     assert "ForEach(visible) { section in" in view
     assert '"Not built yet"' not in view
@@ -149,6 +152,8 @@ check(MenuSection(rawValue: "usage") == .usage, "section usage")
 check(MenuSection(rawValue: "plans") == .plans, "section plans")
 check(MenuSection(rawValue: "history") == .history, "section history")
 check(MenuSection(rawValue: "rebuild") == .rebuild, "section rebuild")
+check(MenuSection(rawValue: "flags") == .flags, "section flags")
+check(PhoneTab(stored: "flags") == .menu, "flags")
 check(PhoneTab(stored: "history") == .menu, "history")
 check(PhoneTab(stored: "plans") == .menu, "plans")
 check(MenuSection(rawValue: "worktrees") == nil, "no worktrees section")

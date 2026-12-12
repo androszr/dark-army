@@ -98,6 +98,8 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 # 5 Dec 2026, R5: the reader reads its report again.
                 "ScoutReportReaderView.swift": 1,
                 "KnowledgeView.swift": 1, "RebuildView.swift": 1,
+                # 8 Dec 2026: the Flags screen pulls like every Menu screen.
+                "FlagsView.swift": 1,
                 "CardDetailView.swift": 1, "AgentDetailView.swift": 2,
                 # 12 Dec 2026: the dashboard pulls like every other tab.
                 "DashboardView.swift": 1}

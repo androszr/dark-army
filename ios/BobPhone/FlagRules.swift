@@ -2,7 +2,8 @@ import Foundation
 
 // Feature flags as the Mac publishes them (`feature_flags.section`,
 // `docs/feature-flags.md`), read-only: the phone decodes the section and draws
-// nothing new, and no flag verb is on either phone tuple. The one rule is
+// it on Menu -> Flags (`FlagsView.swift`; `FlagsScreen` below holds its pure
+// rules), and no flag verb is on either phone tuple. The one rule is
 // `FlagRules.enabled`, byte-equal to the panel's `FlagsModels.swift` from
 // `enum FlagRules {` down and table-equal to `feature_flags.enabled`
 // (`test_feature_flag_rules.py`). `value` is this module's own tolerant
@@ -126,6 +127,59 @@ struct FlagsSection: Decodable, Equatable {
     }
 
     func flag(key: String) -> FeatureFlag? { flags.first { $0.key == key } }
+}
+
+/// The pure rules of Menu -> Flags (`FlagsView.swift`). Foundation-only: the
+/// phone draws the daemon's own `summary`, `on` and `why` as sent and computes
+/// no flag state.
+enum FlagsScreen {
+    /// Whether the Mac sends a flags section at all: "starting" and a damaged
+    /// store are published (they carry a reason); an older Mac's absent
+    /// section decodes to `FlagsSection()`, which is neither.
+    static func published(_ section: FlagsSection) -> Bool {
+        section.available || !section.reason.isEmpty
+    }
+
+    /// One project's row under a flag: the daemon's `on` membership and its
+    /// own sentence.
+    struct Place: Equatable, Identifiable {
+        let root: String
+        let project: String
+        let version: String
+        let why: String
+        let on: Bool
+        var id: String { root }
+    }
+
+    static func name(_ project: FlagProject) -> String {
+        project.project.isEmpty
+            ? URL(fileURLWithPath: project.root).lastPathComponent
+            : project.project
+    }
+
+    /// One `Place` per project, in the section's order. A `why` shorter than
+    /// `projects` never indexes out of range.
+    static func places(_ flag: FeatureFlag, in section: FlagsSection) -> [Place] {
+        section.projects.enumerated().map { index, project in
+            let on = flag.on.contains(index)
+            let said = index < flag.why.count ? flag.why[index] : ""
+            return Place(root: project.root, project: name(project),
+                         version: project.version,
+                         why: said.isEmpty ? (on ? "on" : "off") : said,
+                         on: on)
+        }
+    }
+
+    static func countLine(_ flag: FeatureFlag, in section: FlagsSection) -> String {
+        let total = section.projects.count
+        if total == 0 { return "no projects enrolled" }
+        let n = flag.on.filter { $0 >= 0 && $0 < total }.count
+        if n == 0 { return "on in no project" }
+        return "on in \(n) of \(total) projects"
+    }
+
+    static let readOnlyLine = "Read-only here: switches are changed in Dark Army's Flags window on the Mac."
+    static let emptyLine = "No flags yet. Make one in Dark Army's Flags window on the Mac."
 }
 
 // Byte-equal from the next line down in the panel's `FlagsModels.swift`.
