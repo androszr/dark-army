@@ -110,4 +110,29 @@ enum BoardEpics {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return "\(name.isEmpty ? "Epic" : name) · \(max(0, count))"
     }
+
+    /// The four stages an epic's bar is cut into, in board order.
+    static let stageRows = ["prep", "backlog", "in_progress", "done"]
+
+    /// How many of an epic's cards sit in each stage, in `stageRows` order,
+    /// counted across the whole board; a card in any other row is left out.
+    static func stageCounts(_ epic: String, cards: [(epic: String, row: String)]) -> [Int] {
+        stageRows.map { row in cards.filter { $0.epic == epic && $0.row == row }.count }
+    }
+
+    /// The fact line under an epic's name: `3 of 7 done · 2 here`.
+    static func tallyLine(stages: [Int], here: Int) -> String {
+        let total = stages.reduce(0) { $0 + max(0, $1) }
+        let done = stages.count == stageRows.count ? max(0, stages[3]) : 0
+        return "\(done) of \(total) done · \(max(0, here)) here"
+    }
+
+    /// START's words on an epic, before and after the first press.
+    static func startWord(planned: Int, armed: Bool) -> String {
+        let n = max(0, planned)
+        return armed ? "CONFIRM START \(n)" : "START \(n) PLANNED"
+    }
+
+    /// The heading over a row's cards that belong to no epic.
+    static let looseTitle = "Not in an epic"
 }

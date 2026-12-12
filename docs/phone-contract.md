@@ -509,10 +509,10 @@ and `ios/BobPhoneTests/RowSelectionTests.swift`.
 
 ## Prep and Backlog draw epics, and Backlog starts one
 
-`docs/epics.md`. Epic headings (fold, name, count) group Prep and Backlog by
+`docs/epics.md`. Epic trays (fold, name, fact line, stage bar) group Prep and Backlog by
 `BoardEpics`, byte-pinned with the Mac (`test_board_epics_pin.py`); folds are
 `@AppStorage("board.epicFolds")`. Backlog's heading carries an armed-then-
-confirmed **START EPIC** behind `start_epic_supported` and `dispatch_enabled`,
+confirmed **START** worded `START n PLANNED` behind `start_epic_supported` and `dispatch_enabled`,
 sent synchronously through `PhoneActions.boardStartEpic`, never banked. The
 phone does not rename, move or regroup epics.
 
