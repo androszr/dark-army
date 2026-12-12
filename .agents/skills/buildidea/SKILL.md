@@ -105,3 +105,32 @@ A card's leftover idea is not a brief to re-plan. If the prompt names an existin
 - **Bounded reading on a sandbox that cannot write `.agents`:** the references
   above live under `.claude/`, which the sandbox can read; a hand edit to a
   rendered copy elsewhere is overwritten by the pack and is never the source.
+
+## Codex execution
+
+Use the callable tool schema, not Claude tool names or guessed wrappers:
+
+- Spawn with `agent_type="<canonical role>"`, a unique `task_name`,
+  `fork_turns="none"`, and `message` containing only the neutral handoff
+  packet. Include the absolute repository root and scratch paths: a fresh
+  child has no conversation to infer them from. Omit model and reasoning
+  overrides; the role configuration owns those choices. `task_name` is a
+  label, never a substitute for `agent_type`.
+- Call native collaboration tools directly when exposed in that namespace;
+  do not put them inside `functions.exec`. Store the returned agent id.
+  Reuse the implementer with `followup_task` for a repair when available;
+  `send_message` alone does not restart an idle agent. Keep the same ledger
+  and increment the dispatch ordinal even when reusing the agent.
+- Every reviewer starts fresh. Never use the default full-history fork for
+  a reviewer, and never replace a missing reviewer by acting as it yourself.
+  The helper executes its assigned role only; it does not invoke `/buildidea`,
+  restart planning or delegate the entire workflow.
+- A resumed helper reads changed inputs and missing ranges only. Complete
+  root instructions already supplied by the harness count as read. Keep
+  evidence paths and fingerprints; do not reload unchanged files merely
+  because another instruction names them. Reviewers derive their own scope.
+- Batch independent bounded reads and queries, with output sized to avoid
+  truncation. Wait for builds to finish before editing their inputs. Run
+  independent read-only reviews together only against a stable delta; no
+  edits until all those reviews return. After repair, rerun affected checks.
+- Use the question tool actually available in the current mode.
