@@ -1119,7 +1119,7 @@ final class BoardState: ObservableObject {
     /// Open the composer — the same sheet with no card behind it. Needs no
     /// client: there is nothing to fetch, because there is nothing there yet.
     func openComposer(defaultProject: String, defaultRoot: String,
-                      offeredTools: [String]) {
+                      offeredTools: [String], preferredTool: String = BoardDraft.preferredTool) {
         // An in-flight create still names the current folder. Minting a
         // new one would discard copies the daemon is about to record.
         if composerSaving { return }
@@ -1137,7 +1137,7 @@ final class BoardState: ObservableObject {
         // Pre-select Claude only where the daemon says it can start it. The
         // field's own default stays "" so `resumeDraft` and `init(_ card:)`
         // never inherit a choice nobody made. `model` stays "" from `init()`.
-        editor.draft.tool = BoardDraft.defaultTool(offered: offeredTools)
+        editor.draft.tool = BoardDraft.defaultTool(offered: offeredTools, preferred: preferredTool)
         editing = BoardState.newCard
         startDraftAutosave()
     }
@@ -1619,8 +1619,9 @@ struct BoardDraft {
     /// list is empty and pre-selecting a name it lacks would put the word
     /// `Picker`'s selection outside its rows — a form claiming an assistant
     /// Dark Army cannot start. `""` there means "Nobody yet", exactly as before.
-    static func defaultTool(offered: [String]) -> String {
-        offered.contains(preferredTool) ? preferredTool : ""
+    static func defaultTool(offered: [String], preferred: String = preferredTool) -> String {
+        if offered.contains(preferred) { return preferred }
+        return offered.contains(preferredTool) ? preferredTool : ""
     }
 
     var title = ""

@@ -790,6 +790,9 @@ class BoardVerbsMixin:
                         getattr(self, "board_isolation_overrides", None) or {}),
                     "available": False,
                     "tools": list(dispatch._EXECUTABLES),
+                    # Settings → Board → Default assistant: the composer's
+                    # starting pick and what a card naming none is given.
+                    "default_tool": self._default_tool(),
                     "installed": dispatch.installed_tools(), "projects": [],
                     # The model catalogue rides beside `tools` for the same
                     # reason and under `counts`' never-missing-key rule. It is
@@ -1025,6 +1028,9 @@ class BoardVerbsMixin:
             # `dispatch._UNSUPPORTED`, offered on the card and refused in
             # words at Start, rather than silently missing from the chooser.
             "tools": list(dispatch._EXECUTABLES),
+                    # Settings → Board → Default assistant: the composer's
+                    # starting pick and what a card naming none is given.
+                    "default_tool": self._default_tool(),
             "installed": dispatch.installed_tools(),
             # And which models each of them may be run on. Published rather
             # than duplicated in Swift, so the panel re-derives nothing: the
@@ -2330,11 +2336,26 @@ class BoardVerbsMixin:
             return ""
         return _D.OFF_ROSTER_STAGE_REFUSAL % ", ".join(dropped)
 
+    async def _with_default_tool(self, card):
+        """A card filed before the Default assistant existed may name no
+        assistant; at Start it is given the default, written to the card so
+        the board shows who took it. Any other card is returned unchanged."""
+        if card is None or str(card.get("tool") or ""):
+            return card
+        updated, _detail = await self._board_call(
+            "update", card["id"], {"tool": self._default_tool()}) or (None, "")
+        return updated if updated is not None else card
+
     async def create_card(self, fields: dict, *, _author_guard=None) -> tuple:
         """Write a card. `(card_or_None, detail)`."""
         if self._board is None:
             return None, "the board is not open"
         fields = dict(fields or {})
+        # A card that names no assistant could never start ("this card does
+        # not say which assistant should take it"); it is given the person's
+        # Default assistant instead, which they change in Settings.
+        if not str(fields.get("tool") or ""):
+            fields["tool"] = self._default_tool()
         loop = asyncio.get_running_loop()
         root = str(fields.get("root") or "")
         needs_resolution = not board.parse_stages(fields.get("workflow"))
@@ -4987,6 +5008,7 @@ class BoardVerbsMixin:
         # only works while "the first new session in this project" is a
         # single session — whichever verb produced it.
         in_flight = self._launch_inflight(all_cards)
+        card = await self._with_default_tool(card)
 
         ok, detail = dispatch.guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
@@ -6621,6 +6643,7 @@ class BoardVerbsMixin:
             if not refusal:
                 refusal = await self._enrollment_refusal(card)
             if not refusal:
+                card = await self._with_default_tool(card)
                 ok, detail = dispatch.guard(
                     card, roots=roots, in_flight=in_flight, now=now,
                     last_attempt=self._dispatch_attempts.get(str(card["id"])))
@@ -6835,6 +6858,7 @@ class BoardVerbsMixin:
             if not refusal:
                 # `in_flight=[]`: the advance spawns nothing, so the launch
                 # bounds do not apply; every per-card rung still does.
+                member = await self._with_default_tool(member)
                 ok, detail = dispatch.guard(member, roots=roots, in_flight=[],
                                             now=now, last_attempt=None)
                 refusal = "" if ok else detail
@@ -18005,6 +18029,15 @@ class BoardVerbsMixin:
         self.agent_model_overrides = current
 
     # --- Which Claude account a launch runs on (docs/launch-accounts.md) ---
+
+    def set_default_tool(self, tool) -> None:
+        """Settings → Board → Default assistant: the assistant a card that
+        names none is given. Anything Dark Army cannot launch reads Claude."""
+        self.default_tool = dispatch.normalise_default_tool(tool)
+
+    def _default_tool(self) -> str:
+        return dispatch.normalise_default_tool(
+            getattr(self, "default_tool", dispatch.DEFAULT_TOOL))
 
     def set_launch_accounts_enabled(self, enabled) -> None:
         """The "Use more than one Claude account" switch. Off, every launch is

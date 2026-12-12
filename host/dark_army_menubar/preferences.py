@@ -163,6 +163,11 @@ DEFAULTS = {
     # to 10..95 by the daemon's own setter (one bound). Additive and
     # downgrade-safe: an older build never reads the key.
     "board_load_ceiling": 50,
+    # The assistant a card that names none is given, and the one the new-card
+    # composer opens on (Settings → Board → Default assistant). Claude by
+    # default; the daemon's setter reads anything it cannot launch as Claude.
+    # A new key, never renamed: an older build ignores it.
+    "default_tool": "claude",
     # How many times a deploy's watch of the GitHub checks its push started
     # (and Dark Army's own TestFlight step) re-runs a run no runner picked
     # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's

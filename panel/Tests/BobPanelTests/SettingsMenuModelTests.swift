@@ -220,7 +220,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         })
         XCTAssertEqual(pickActions, ["set_board_parallel", "set_board_launcher",
-                                      "set_board_load_ceiling",
+                                      "set_board_load_ceiling", "set_default_tool",
                                       "set_deploy_ci_reruns",
                                       "set_launch_account_choice",
                                       "set_panel_scale", "set_battery_buzz_percent"])

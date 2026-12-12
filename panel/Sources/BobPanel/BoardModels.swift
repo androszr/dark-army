@@ -1678,6 +1678,9 @@ struct Board: Decodable, Equatable {
     var tools: [String] = []
     var installed: [String: Bool] = [:]
     func isInstalled(_ tool: String) -> Bool { installed[tool] ?? true }
+    /// Settings → Pipeline → Default assistant: the composer's starting
+    /// pick. An older daemon omits it and the composer opens on Claude.
+    var defaultTool = "claude"
     /// And which models each of them may be run on — the daemon's own
     /// `dispatch.MODELS`, published rather than duplicated here so the panel
     /// re-derives nothing. Empty from an older daemon, which is exactly the
@@ -1966,6 +1969,7 @@ struct Board: Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case cards, counts, available, tools, installed, models, efforts, projects
+        case defaultTool = "default_tool"
         case openCounts = "open_counts"
         case addableProjects = "addable_projects"
         case doneClearToken = "done_clear_token"
@@ -2016,6 +2020,7 @@ struct Board: Decodable, Equatable {
         available = c.value(.available, false)
         tools = c.value(.tools, [])
         installed = c.value(.installed, [:])
+        defaultTool = c.value(.defaultTool, "claude")
         models = c.value(.models, [:])
         efforts = c.value(.efforts, [:])
         projects = c.value(.projects, [])

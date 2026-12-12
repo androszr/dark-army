@@ -379,7 +379,8 @@ struct BoardView: View {
                    action: BlankslateAction(title: BlankslateCopy.boardEmptyAction) {
                        state.openComposer(defaultProject: defaultProject,
                                           defaultRoot: defaultRoot,
-                                          offeredTools: board.tools)
+                                          offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
                    })
             .background(Theme.well)
     }
@@ -454,7 +455,8 @@ struct BoardView: View {
             Button {
                 state.openComposer(defaultProject: defaultProject,
                                    defaultRoot: defaultRoot,
-                                   offeredTools: board.tools)
+                                   offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
             } label: {
                 Text("+ New card")
             }
@@ -786,7 +788,8 @@ struct BoardView: View {
         Button {
             state.openComposer(defaultProject: defaultProject,
                                defaultRoot: defaultRoot,
-                               offeredTools: board.tools)
+                               offeredTools: board.tools,
+                               preferredTool: board.defaultTool)
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .semibold))

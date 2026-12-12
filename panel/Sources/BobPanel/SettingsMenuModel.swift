@@ -137,6 +137,14 @@ enum SettingsMenuModel {
         ("Off", 0),
     ]
 
+    /// Default assistant's picks (`set_default_tool`): the assistant a card
+    /// naming none is given, and the one the new-card composer opens on.
+    static let defaultToolOptions: [(label: String, value: String)] = [
+        ("Claude", "claude"),
+        ("Codex", "codex"),
+        ("Grok", "grok"),
+    ]
+
     /// The deploy watch's re-run rungs (`set_deploy_ci_reruns`): how many
     /// times a GitHub run no runner picked up is run again; 0 is off.
     static let ciRerunOptions: [(label: String, value: Int)] = [
@@ -344,6 +352,18 @@ enum SettingsMenuModel {
                         pick(option.label, action: "set_deploy_ci_reruns",
                              value: .int(option.value),
                              selected: s.deployCiReruns == option.value)
+                    }),
+                submenu(
+                    "Default assistant",
+                    id: "submenu:default-assistant",
+                    tooltip: "The assistant a new card is given when nobody "
+                        + "names one — the card you add here starts on it, and "
+                        + "so does a card an agent or a goal's autopilot files. "
+                        + "A card that already names an assistant keeps it.",
+                    rows: defaultToolOptions.map { option in
+                        pick(option.label, action: "set_default_tool",
+                             value: .string(option.value),
+                             selected: s.defaultTool == option.value)
                     }),
             ]))
 
