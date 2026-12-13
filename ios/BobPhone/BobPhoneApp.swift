@@ -530,12 +530,32 @@ struct ContentView: View {
         var section: MenuSection?
     }
 
-    // `body` is split in two on purpose: the tab list and the chain of
-    // watchers below, type-checked as one expression, took over a second on
-    // a fast Mac and failed the release archive on CI with "unable to
-    // type-check this expression in reasonable time" (12 Dec 2026). Add a
-    // watcher to `body`, a tab to `tabs`, and keep them apart.
+    // `body` is split into small stages on purpose: one long modifier chain
+    // failed the release archive on CI with "unable to type-check this
+    // expression in reasonable time" twice (12 and 13 Dec 2026) while it
+    // passed on a fast Mac. Each stage below is its own expression; keep
+    // every stage under about eight modifiers, add a new watcher to the
+    // stage it belongs to or to a new one, and never fold them back
+    // together. `host/tests/test_phone_main_screen_stages.py` holds each
+    // stage to its budget, so the host suite fails before an archive does.
     var body: some View {
+        placeWatchers
+            .sheet(item: sheetBinding) { _ in
+                PhoneSheetFrame(client: client, outbox: outbox)
+                    .environmentObject(sheets)
+                    .environmentObject(projectChoice)
+            }
+            .environmentObject(sheets)
+    }
+
+    /// The sheet router's presentation as a binding, named so `body` does
+    /// not type-check two closures inside its chain.
+    private var sheetBinding: Binding<PhoneSheetRouter.Presentation?> {
+        Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })
+    }
+
+    /// Stage one: the arrival.
+    private var arrivalWatchers: some View {
         tabs
         // One arrival, in order: the saved place first (it steps aside when
         // anything below is waiting), then the draft's own tab — whose root
@@ -552,6 +572,11 @@ struct ContentView: View {
         }
         .onDisappear { place.compose = nil }
         .onChange(of: place.armSignal) { applyPlace() }
+    }
+
+    /// Stage one, second half: the snapshot's and the router's watchers.
+    private var snapshotWatchers: some View {
+        arrivalWatchers
         // The one write-back of the shared project choice: a project the Mac
         // no longer lists is forgotten, and a pressed show or hide the board
         // now reports is no longer pending.
@@ -561,6 +586,11 @@ struct ContentView: View {
         .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
         .onChange(of: outbox.resumeSignal) { applyResumeTab() }
         .onChange(of: router.signal) { applyPendingTab() }
+    }
+
+    /// Stage two: the place moves.
+    private var placeWatchers: some View {
+        snapshotWatchers
         // The place moves: kept in memory at once, on disk after a pause,
         // and flushed whole at the lock.
         .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
@@ -570,12 +600,6 @@ struct ContentView: View {
         .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
         .onChange(of: menuOpen) { PhoneAnalytics.shared.setMenu(menuOpen?.rawValue) }
         .onChange(of: sheets.stack) { stashPlace() }
-        .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
-            PhoneSheetFrame(client: client, outbox: outbox)
-                .environmentObject(sheets)
-                .environmentObject(projectChoice)
-        }
-        .environmentObject(sheets)
     }
 
     private var tabs: some View {
