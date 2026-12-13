@@ -79,9 +79,7 @@ struct OutcomeEditor: View {
                           lines: ClosedRange<Int>) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(Theme.Text.meta.prose(.semibold)).foregroundStyle(Theme.dim)
-            TextField(prompt, text: text, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(lines)
+            WrappingField(prompt, text: text, lines: lines)
                 .accessibilityLabel(label)
         }
     }

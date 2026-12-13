@@ -119,8 +119,7 @@ struct ReplyBar: View {
         return HStack(spacing: 6) {
             TextField(Self.placeholder(replyVia: agent.replyVia),
                       text: $replyText, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(1...4)
+                .wrappingBox(lines: 1...4)
                 .font(.system(size: 11.5))
                 .focused($fieldFocused)
                 .onSubmit(send)

@@ -3218,7 +3218,7 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.micro.mono())
                 .foregroundStyle(Theme.faint)
             if messageOpen {
-                TextField("", text: $retained.messageText)
+                TextField("", text: $retained.messageText, axis: .vertical)
                     .font(Theme.Text.meta.mono())
                     .foregroundStyle(Theme.phosphorBright)
                     .textFieldStyle(.plain)
@@ -3292,7 +3292,7 @@ struct PhoneCardDetailView: View {
             if editing {
                 editorGroup("What it is") {
                     editorField("Title", "One line naming the work.") {
-                        TextField("", text: $retained.draftTitle)
+                        TextField("", text: $retained.draftTitle, axis: .vertical)
                             .font(Theme.Text.meta.mono())
                             .foregroundStyle(Theme.phosphorBright)
                             .textFieldStyle(.plain)
