@@ -452,6 +452,12 @@ CODEX_TERMINAL_CLOSE_REFUSAL = ("Dark Army did not start this Codex terminal, so
                                 "it cannot close it. Close it yourself.")
 #: `close_session_terminal`'s own half of the same fact.
 NO_CLOSING_WINDOW_REFUSAL = _NO_WINDOW_PREFIX + "close it."
+#: `_close_session_terminal`'s and `_close_terminal_by_pid`'s internal detail
+#: when neither Dark Army's hosted terminal (`ptyhost`) nor a Terminal.app
+#: tab answered the close as matched. Never shown to a person:
+#: `close_session_terminal` maps it to `NO_CLOSING_WINDOW_REFUSAL`; only
+#: `_wrap_up_for_done` logs it raw.
+NO_CLOSING_WINDOW_DETAIL = "no hosted terminal or Terminal.app tab matched"
 #: `terminal_input`'s refusals — typing a line into a terminal Dark Army itself
 #: owns (`ptyhost`). Each is its own sentence rather than a reuse of the
 #: window refusals above: a Dark Army-run terminal has no window to be missing.
@@ -5071,7 +5077,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return True, ""
         if detail == "no pid":
             return False, "Dark Army has no process on record for this session."
-        if detail == "no 0.1.9+ window matched":
+        if detail == NO_CLOSING_WINDOW_DETAIL:
             return False, NO_CLOSING_WINDOW_REFUSAL
         if detail == "codex identity changed":
             return False, CODEX_IDENTITY_REFUSAL
@@ -5513,7 +5519,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if result and result.get("error") and not result.get("matched"):
             return False, str(result["error"])
         if not (result and result.get("matched")):
-            return False, "no 0.1.9+ window matched"
+            return False, NO_CLOSING_WINDOW_DETAIL
 
         where = result.get("terminalName") or result.get("matchedBy") or "terminal"
         logger.info("Closed the terminal of %s via %s", session_id[:12], where)
@@ -5575,7 +5581,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if result and result.get("error") and not result.get("matched"):
             return False, str(result["error"])
         if not (result and result.get("matched")):
-            return False, "no 0.1.9+ window matched"
+            return False, NO_CLOSING_WINDOW_DETAIL
         where = result.get("terminalName") or result.get("matchedBy") or "terminal"
         logger.info("Closed the terminal of pid %s via %s", pid, where)
         return True, ""
