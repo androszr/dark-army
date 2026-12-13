@@ -532,23 +532,27 @@ struct MarkdownText: View, Equatable {
             MarkdownCodeBlock(text: block.text, lang: block.lang, base: base, mono: mono,
                               onCopy: onCopyCode)
         case .table:
-            // A grid, not a scroll: a cell wraps rather than the row running
+            // A table, not a scroll: a cell wraps rather than the row running
             // off the pane, which is the trade a table can make and a code
-            // line cannot. The header row is the first; the platform sizes
-            // the columns.
+            // line cannot. The header row is the first. `MarkdownTableLayout`
+            // measures each cell at the width its column is given — SwiftUI's
+            // `Grid` measured a wrapping cell at another width than it drew it
+            // at, so a long cell reported too short a row and painted over
+            // whatever came after the table.
             let rows = Markdown.tableRows(block.text)
-            Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 5) {
+            MarkdownTableLayout(columnSpacing: 12, rowSpacing: 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(Markdown.inline(cell))
-                                .font(face(base - 0.5, index == 0 ? .semibold : .regular))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .gridColumnAlignment(.leading)
-                        }
+                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+                        Text(Markdown.inline(cell))
+                            .font(face(base - 0.5, index == 0 ? .semibold : .regular))
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .layoutValue(key: MarkdownTableSlot.self,
+                                         value: MarkdownTableSlot.Value(row: index, column: column))
                     }
                     if index == 0 {
-                        Divider().gridCellUnsizedAxes(.horizontal)
+                        Divider()
+                            .layoutValue(key: MarkdownTableSlot.self,
+                                         value: MarkdownTableSlot.Value(row: index, column: -1))
                     }
                 }
             }
@@ -577,6 +581,120 @@ struct MarkdownText: View, Equatable {
         case 2: return base + 3
         case 3: return base + 1.5
         default: return base + 0.5
+        }
+    }
+}
+
+/// Where a subview sits in a markdown table: its row and column, or column -1
+/// for the rule drawn under that row across the whole table.
+struct MarkdownTableSlot: LayoutValueKey {
+    struct Value: Equatable {
+        let row: Int
+        let column: Int
+    }
+    static let defaultValue = Value(row: 0, column: 0)
+}
+
+/// A markdown table's layout. Columns take their natural widths when they fit;
+/// when they do not, every column keeps a floor and the rest of the width is
+/// shared out in proportion to how much more each one wants. Each cell is then
+/// measured at exactly the width it will be drawn at, so a row's height is the
+/// height its tallest wrapped cell really needs and the table reports the
+/// height it really draws.
+struct MarkdownTableLayout: Layout {
+    var columnSpacing: CGFloat
+    var rowSpacing: CGFloat
+    /// The narrowest a column is squeezed to before the others give way.
+    static let columnFloor: CGFloat = 48
+
+    struct Plan {
+        var widths: [CGFloat] = []
+        /// One entry per line of the table, top to bottom: a row of cells or a
+        /// rule, its y and its height.
+        var lines: [(row: Int, rule: Bool, y: CGFloat, height: CGFloat)] = []
+        var size: CGSize = .zero
+    }
+
+    private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Plan {
+        let slots = subviews.map { $0[MarkdownTableSlot.self] }
+        let columns = (slots.map(\.column).max() ?? -1) + 1
+        guard columns > 0 else { return Plan() }
+        var ideal = [CGFloat](repeating: 0, count: columns)
+        for (view, slot) in zip(subviews, slots) where slot.column >= 0 {
+            ideal[slot.column] = max(ideal[slot.column],
+                                     ceil(view.sizeThatFits(.unspecified).width))
+        }
+        let gaps = columnSpacing * CGFloat(columns - 1)
+        let wanted = ideal.reduce(0, +) + gaps
+        var widths = ideal
+        if let available = proposal.width, available.isFinite, wanted > available {
+            let floors = ideal.map { min($0, Self.columnFloor) }
+            let spare = max(0, available - gaps - floors.reduce(0, +))
+            let extra = zip(ideal, floors).map { $0 - $1 }
+            let extraTotal = extra.reduce(0, +)
+            widths = zip(floors, extra).map { floor, more in
+                extraTotal > 0 ? floor + (spare * more / extraTotal).rounded(.down) : floor
+            }
+        }
+        let tableWidth = widths.reduce(0, +) + gaps
+
+        var heights: [Int: CGFloat] = [:]
+        var ruleHeights: [Int: CGFloat] = [:]
+        for (view, slot) in zip(subviews, slots) {
+            if slot.column < 0 {
+                let h = view.sizeThatFits(ProposedViewSize(width: tableWidth, height: nil)).height
+                ruleHeights[slot.row] = max(ruleHeights[slot.row] ?? 0, h)
+            } else {
+                let h = ceil(view.sizeThatFits(
+                    ProposedViewSize(width: widths[slot.column], height: nil)).height)
+                heights[slot.row] = max(heights[slot.row] ?? 0, h)
+            }
+        }
+        var result = Plan(widths: widths)
+        var y: CGFloat = 0
+        for row in Set(heights.keys).union(ruleHeights.keys).sorted() {
+            if let h = heights[row] {
+                if !result.lines.isEmpty { y += rowSpacing }
+                result.lines.append((row, false, y, h))
+                y += h
+            }
+            if let h = ruleHeights[row] {
+                if !result.lines.isEmpty { y += rowSpacing }
+                result.lines.append((row, true, y, h))
+                y += h
+            }
+        }
+        result.size = CGSize(width: tableWidth, height: y)
+        return result
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        plan(proposal, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        let plan = plan(ProposedViewSize(width: bounds.width, height: nil), subviews)
+        var xs: [CGFloat] = []
+        var x = bounds.minX
+        for width in plan.widths {
+            xs.append(x)
+            x += width + columnSpacing
+        }
+        for view in subviews {
+            let slot = view[MarkdownTableSlot.self]
+            let rule = slot.column < 0
+            guard let line = plan.lines.first(where: { $0.row == slot.row && $0.rule == rule })
+            else { continue }
+            if rule {
+                view.place(at: CGPoint(x: bounds.minX, y: bounds.minY + line.y), anchor: .topLeading,
+                           proposal: ProposedViewSize(width: plan.size.width, height: line.height))
+            } else {
+                view.place(at: CGPoint(x: xs[slot.column], y: bounds.minY + line.y),
+                           anchor: .topLeading,
+                           proposal: ProposedViewSize(width: plan.widths[slot.column],
+                                                      height: line.height))
+            }
         }
     }
 }

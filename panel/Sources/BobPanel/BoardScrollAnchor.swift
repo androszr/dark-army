@@ -1,22 +1,38 @@
 import SwiftUI
 
-/// Keeps the reader where they were when a fold rebuilds the board
-/// (`BoardView.keepInPlace`). Every epic and row heading reports its frame
-/// in the board's viewport (`AnchorProbe`); a press arms the pressed
-/// heading with the viewport height it should come back to, and for a short
-/// while after the rebuild each frame it reports yields the shift that puts
-/// it there. A plain class: frames arrive on every scroll step and must
-/// never redraw anything.
+/// Keeps the reader where they were when a fold changes the board
+/// (`BoardView.keepInPlace`), and says which row heading pins over it
+/// (`pinned`). Every epic and row heading reports its frame in the board's
+/// viewport (`AnchorProbe`); a press arms the pressed heading with the
+/// viewport height it should come back to, and for a short while after the
+/// fold each frame it reports yields the shift that puts it there. A plain
+/// class: frames arrive on every scroll step and must never redraw anything.
 final class BoardScrollAnchor {
-    /// How long a press keeps correcting: the rebuilt lazy stack settles
-    /// its estimated heights over a few layout passes, and a single
-    /// correction left the heading a little off. Short enough that the
-    /// reader's own scroll is never fought.
+    /// How long a press keeps correcting: the folded board settles over a
+    /// few layout passes, and a single correction left the heading a little
+    /// off. Short enough that the reader's own scroll is never fought.
     static let settle: TimeInterval = 0.6
-    /// Room kept under an opened epic's heading so its first card shows.
-    static let firstCardRoom: CGFloat = 160
-
     static func rowKey(_ column: BoardColumn) -> String { "row:\(column.rawValue)" }
+    /// A zero-height probe where the last row ends, under Done.
+    static let rowsEndKey = "row:end"
+    /// A frame that decides the pinned row heading (`pinned`).
+    static func isRowFrame(_ key: String) -> Bool { key.hasPrefix("row:") }
+
+    /// Which row heading pins over the board, from each row heading's
+    /// viewport top in row order and where the rows end: the last heading
+    /// scrolled above the top whose row still reaches into the viewport,
+    /// pushed up by however far the next heading has climbed into it. `nil`
+    /// when the reader is at the top, or past the last row.
+    static func pinned(tops: [CGRect?], end: CGFloat?) -> (index: Int, offset: CGFloat)? {
+        var pick: (index: Int, offset: CGFloat)?
+        for (index, frame) in tops.enumerated() {
+            guard let frame, frame.minY < -0.5 else { continue }
+            let next = tops.dropFirst(index + 1).compactMap { $0?.minY }.first ?? end ?? .infinity
+            guard next > 0 else { continue }
+            pick = (index, min(0, next - frame.height))
+        }
+        return pick
+    }
     /// One epic's heading in one row. An epic draws a heading in every row
     /// holding its cards, all under the same id, and its fold is shared; the
     /// anchor must be the copy that was pressed. Keyed by the bare epic id,
@@ -56,7 +72,7 @@ final class BoardScrollAnchor {
 }
 
 /// A heading's viewport frame, handed to `onFrame` as it appears and as it
-/// moves, plus the id the board scrolls to when the heading is off screen.
+/// moves, plus a stable id per heading.
 /// Headings only — a handful per board, never a tile (the tiles' one
 /// `GeometryReader` is the reveal's, for the reason given there).
 struct AnchorProbe: ViewModifier {

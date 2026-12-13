@@ -464,7 +464,7 @@ a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.ad
 folded; flips from that default persist in `panel-position.json` as
 `board_row_flips`. The rule is `BoardRowFold`, copied byte-equal into the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
-fold, and a folded heading takes a drop. Epics: `BoardEpics`
+fold, and a folded heading takes a drop. **The board never moves under the reader**: eager rows (`TileFlow`), no rebuild on a fold, the pressed heading anchors (`keepInPlace`), headings pin as an overlay. Epics: `BoardEpics`
 (`docs/epics.md`). **Autopilot cards draw apart** (`BoardAutopilot`, Mac only): in every
 row a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
@@ -694,7 +694,7 @@ snapshots it** — its entire involvement is `card-drafts.json` in
 blocks line by line. `http`/`https` links, written or bare, are live and
 open in the default browser; any other scheme becomes its label; only `.md` is rendered; list-item
 hanging indents fold into the item; a single newline is not a line break.
-`Markdown.tableRows` drops table alignment rows and renders a `Grid` of inline
+`Markdown.tableRows` drops table alignment rows and renders a `MarkdownTableLayout` of inline
 cells; code spans are tinted. The phone copy from `enum Markdown {` down is
 byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised.
 
