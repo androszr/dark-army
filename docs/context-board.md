@@ -150,7 +150,10 @@ wait before the next relaunch (`_goal_pilot_retry_seconds`, from
 `GOAL_RETRY_SECONDS` up to `GOAL_PILOT_RETRY_CAP`, 30 minutes); a bind
 resets the count; a person's START that never appears goes back as before.
 A merge press refused only because the finished card's session is still
-open (`_FINISHED_GOING_REFUSALS`) spends no try of `GOAL_MERGE_TRIES`.
+open (`_FINISHED_GOING_REFUSALS`), or because its review, its merge or
+its project's line is already under way (`_GOAL_MERGE_BUSY_REFUSALS`),
+spends no try of `GOAL_MERGE_TRIES`, and `_goal_merge_picks` skips a card
+whose review or merge runs (`_goal_merge_busy`).
 And because a wake can be lost (the
 first pass after a restart only remembers), a running goal with filed
 cards, nothing in flight and nothing left to start **nudges** its pilot

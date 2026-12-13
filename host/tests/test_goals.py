@@ -984,6 +984,35 @@ async def test_the_flush_merges_a_one_way_ship_at_its_reviewed_tip(
     assert daemon._goal_merge_tries["a"][0] == 1
 
 
+def test_merge_picks_wait_out_a_running_review(daemon):
+    cards = [_goal(), _done_kid()]
+    daemon._consults = {"a": {"purpose": "review_merge"}}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+    daemon._consults = {}
+    daemon._review_merge_pending = {"a": {"tip": "t"}}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+    daemon._review_merge_pending = {}
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_a_review_running_refusal_spends_no_merge_try(
+        daemon, monkeypatch):
+    """Three presses refused while the card's own review ran used up every
+    try, and its SHIP never merged (13 Dec 2026)."""
+    from dark_army_daemon import merges
+    _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
+
+    async def review_merge_card(card_id, **kw):
+        return False, merges.REVIEW_RUNNING_REFUSAL
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    for _ in range(daemon.GOAL_MERGE_TRIES + 1):
+        daemon._goal_merge_candidates = ["a"]
+        await daemon._flush_goal_merges()
+    assert daemon._goal_merge_tries["a"][0] == 0
+
+
 # ── a goal without a pilot gets a fresh one when the next must be planned ──
 
 

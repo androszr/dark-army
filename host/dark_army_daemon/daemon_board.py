@@ -11745,6 +11745,7 @@ class BoardVerbsMixin:
                     cap = (self.GOAL_STOP_TRIES if stopped
                            else self.GOAL_MERGE_TRIES)
                     if (goals.auto_merge_ready(kid)
+                            and not self._goal_merge_busy(kid_id)
                             and count < cap
                             and now - last > self.GOAL_RETRY_SECONDS):
                         picks.append(kid_id)
@@ -11752,6 +11753,27 @@ class BoardVerbsMixin:
             logger.warning("autopilot merge decision failed", exc_info=True)
             return []
         return picks
+
+    #: Refusals that mean "already under way, or waiting its turn": nothing
+    #: was tried, so no try of `GOAL_MERGE_TRIES` is spent. Counted, three
+    #: presses made while the card's own review ran used up every try, and
+    #: its SHIP then never merged (13 Dec 2026).
+    _GOAL_MERGE_BUSY_REFUSALS = (merges.REVIEW_RUNNING_REFUSAL,
+                                 merges.MERGE_RUNNING_REFUSAL,
+                                 merges.MERGE_QUEUED_REFUSAL,
+                                 merges.PROJECT_MERGING_REFUSAL)
+
+    def _goal_merge_busy(self, card_id: str) -> bool:
+        """A review, a Review & merge, its pending SHIP or a merge of this
+        card is already under way: the goal's press waits it out rather than
+        spend a try on a refusal."""
+        cid = str(card_id or "")
+        try:
+            return (self._review_running(cid)
+                    or self._review_merge_running(cid)
+                    or cid in (getattr(self, "_merging", None) or {}))
+        except Exception:
+            return False
 
     async def _flush_goal_merges(self) -> None:
         """Press Review & merge on what `_goal_merge_picks` named — the same
@@ -11790,7 +11812,8 @@ class BoardVerbsMixin:
                         expected_tip=str(card.get("review_tip") or ""))
                 else:
                     ok, detail = await self.review_merge_card(card_id)
-                if not ok and detail in self._FINISHED_GOING_REFUSALS:
+                if not ok and (detail in self._FINISHED_GOING_REFUSALS
+                               or detail in self._GOAL_MERGE_BUSY_REFUSALS):
                     # The card's own session is still open or its folder is
                     # still being tidied: nothing was tried, so no try is
                     # spent — only the spacing applies. Counted, a person
