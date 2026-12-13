@@ -527,7 +527,8 @@ real columns and to what the prompt builders send.
   `column_name`). **Forward compatibility is the standing rule**: reads are
   `SELECT *` into a dict that ignores unknown keys, writes never drop a
   column they did not write, every added column is `TEXT NOT NULL DEFAULT
-  ''`, and a migration names the one thing it changes.
+  ''`, and a migration names the one thing it changes. v40's `filed_by` and
+  `finding_key` are create-only and compose a card's `source` (`docs/card-sources.md`).
 
   **Who may write what is the design of this file.** Three rings:
 
@@ -878,7 +879,9 @@ real columns and to what the prompt builders send.
      creates a card and dispatches nothing. An account **hand-off**
      continues a run a person already started, under its own switch,
      re-runs `launch_guard` and `adhoc_guard` under `_dispatch_lock`, and
-     never starts a card or moves a column (`docs/launch-accounts.md`).
+     never starts a card or moves a column (`docs/launch-accounts.md`). The
+     one bounded exception is the daily analytics review, which files only
+     Prep cards (`docs/analytics.md`, *The daily review*).
   2. **A preference removes it entirely** — `board_dispatch`, checked at
      the top of every start verb; `dispatch_enabled` rides the board
      snapshot, so the button is *absent* rather than inert.

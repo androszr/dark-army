@@ -367,6 +367,15 @@ struct BoardCardSheet: View {
                             .truncationMode(.tail)
                     }
                 }
+                // Who added it, in words (`BoardFacets.addedLine`); nothing
+                // from an older Mac that sends no source.
+                if !BoardFacets.addedLine(live.source).isEmpty {
+                    Text(BoardFacets.addedLine(live.source))
+                        .font(Theme.Text.meta.prose())
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             } else {
                 Text("Card")
                     .font(Theme.Text.title.prose(.semibold))
@@ -393,7 +402,7 @@ struct BoardCardSheet: View {
         case .refine:
             Button("Refine") {
                 state.disarm()
-                PanelUsage.shared.cardVerb(.refine, via: .cardWindow, column: live.column)
+                PanelUsage.shared.cardVerb(.refine, via: .cardWindow, column: live.column, source: live.source)
                 state.refineCard(live, client: client)
             }
             .buttonStyle(AlarmOutline(variant: .primary))
@@ -460,7 +469,7 @@ struct BoardCardSheet: View {
         var out: [MenuVerb] = []
         let backlog = { [state, client] in
             state.disarm()
-            PanelUsage.shared.cardVerb(.moveBacklog, via: .menu, column: live.column)
+            PanelUsage.shared.cardVerb(.moveBacklog, via: .menu, column: live.column, source: live.source)
             state.moveCard(live, to: .backlog, client: client)
         }
         if live.column == BoardColumn.inProgress.rawValue {
@@ -478,7 +487,7 @@ struct BoardCardSheet: View {
     /// The tile's Leave batch: `board_reset` clears the batch mark, the one
     /// way a card left mid-batch gets a Start of its own.
     private func leaveBatch(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.leaveBatch, via: .menu, column: live.column)
+        PanelUsage.shared.cardVerb(.leaveBatch, via: .menu, column: live.column, source: live.source)
         state.disarm()
         Task { @MainActor in
             let result = await client.boardReset(live.id)
@@ -584,7 +593,7 @@ struct BoardCardSheet: View {
                     // Retry is Start: the same verb and the same gates; the
                     // daemon resumes at the step that failed.
                     Button("Retry") {
-                        PanelUsage.shared.cardVerb(.start, via: .cardWindow, column: live.column)
+                        PanelUsage.shared.cardVerb(.start, via: .cardWindow, column: live.column, source: live.source)
                         state.startCard(live, client: client,
                                         ownTerminal: prep.ownTerminal)
                     }
@@ -634,7 +643,7 @@ struct BoardCardSheet: View {
         if state.doneArmed == live.id {
             return ConfirmAsk(question: "Done, and clear its session?",
                               verb: "Done & clear", danger: true) {
-                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column)
+                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column, source: live.source)
                 state.moveCard(live, to: .done, client: client)
             }
         }
@@ -643,7 +652,7 @@ struct BoardCardSheet: View {
             return ConfirmAsk(question: here ? "Start in a new tab without a plan?"
                                              : "Start without a plan?",
                               verb: "Start unplanned", danger: false) {
-                PanelUsage.shared.cardVerb(.startUnplanned, via: .cardWindow, column: live.column)
+                PanelUsage.shared.cardVerb(.startUnplanned, via: .cardWindow, column: live.column, source: live.source)
                 state.startCard(live, client: client, skipPlanGate: true,
                                 ownTerminal: here)
             }
@@ -1391,7 +1400,7 @@ struct BoardCardSheet: View {
         state.disarm()
         PanelUsage.shared.cardVerb(ownTerminal ? .startHere : .start,
                                    via: ownTerminal ? .menu : .cardWindow,
-                                   column: live.column)
+                                   column: live.column, source: live.source)
         state.startCard(live, client: client, ownTerminal: ownTerminal)
     }
 
@@ -2448,7 +2457,7 @@ struct BoardCardSheet: View {
     /// card's own refusal line, where the board draws them once the sheet is
     /// dismissed — the same channel every other card verb uses.
     private func review(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.reviewed, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.reviewed, via: .cardWindow, column: live.column, source: live.source)
         // Clear the slot before the press, like the card face does: a refusal
         // left over from an earlier failed press would otherwise outlive a
         // later success, since only a failure writes this slot.
@@ -2526,7 +2535,7 @@ struct BoardCardSheet: View {
                 state.armDone(live.id)
             } else {
                 state.disarm()
-                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column)
+                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column, source: live.source)
                 state.moveCard(live, to: .done, client: client)
                 state.offerUndo(live.id, words: "Moved to Done") { [state, client] in
                     state.moveCard(live, to: .inProgress, client: client)
@@ -2555,7 +2564,7 @@ struct BoardCardSheet: View {
     }
 
     private func promote(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.promote, via: .menu, column: live.column)
+        PanelUsage.shared.cardVerb(.promote, via: .menu, column: live.column, source: live.source)
         state.disarm()
         state.refusals[live.id] = ""
         Task { @MainActor in
@@ -2673,7 +2682,7 @@ struct BoardCardSheet: View {
     }
 
     private func merge(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.merge, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.merge, via: .cardWindow, column: live.column, source: live.source)
         let tip = changes?.branchTip ?? ""
         state.sendVerb(live, client: client, { [client] in
             await client.boardMerge(live.id, expectedTip: tip)
@@ -2681,21 +2690,21 @@ struct BoardCardSheet: View {
     }
 
     private func fixMerge(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.fix, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.fix, via: .cardWindow, column: live.column, source: live.source)
         state.sendVerb(live, client: client) { [client] in
             await client.boardMergeFix(live.id)
         }
     }
 
     private func reviewAndMerge(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.reviewMerge, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.reviewMerge, via: .cardWindow, column: live.column, source: live.source)
         state.sendVerb(live, client: client, { [client] in
             await client.boardReviewMerge(live.id)
         }, after: { await loadChanges() })
     }
 
     private func runReview(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.reviewRun, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.reviewRun, via: .cardWindow, column: live.column, source: live.source)
         state.sendVerb(live, client: client) { [client] in
             await client.boardReviewRun(live.id)
         }
@@ -2904,7 +2913,7 @@ struct BoardCardSheet: View {
     }
 
     private func setStartWhenPlanned(_ live: BoardCard, on: Bool) {
-        PanelUsage.shared.cardVerb(.startWhenPlanned, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.startWhenPlanned, via: .cardWindow, column: live.column, source: live.source)
         state.refusals[live.id] = ""
         Task { @MainActor in
             let result = await client.boardStartWhenPlanned(live.id, on: on)
@@ -3829,7 +3838,7 @@ struct BoardCardSheet: View {
         guard let live, !text.isEmpty else { return }
         sending = true
         sendNote = ""
-        PanelUsage.shared.cardVerb(.ask, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.ask, via: .cardWindow, column: live.column, source: live.source)
         Task { @MainActor in
             let result = await client.boardAsk(cardId: live.id, text: text)
             sending = false
@@ -3854,7 +3863,7 @@ struct BoardCardSheet: View {
         let sentId = live.id
         sending = true
         sendNote = ""
-        PanelUsage.shared.cardVerb(.message, via: .cardWindow, column: live.column)
+        PanelUsage.shared.cardVerb(.message, via: .cardWindow, column: live.column, source: live.source)
         Task { @MainActor in
             let result = await client.boardMessage(cardId: sentId, text: text)
             sending = false
@@ -4016,7 +4025,7 @@ struct BoardCardSheet: View {
     }
 
     private func unqueue(_ id: String) {
-        PanelUsage.shared.cardVerb(.unqueue, via: .cardWindow, column: live?.column)
+        PanelUsage.shared.cardVerb(.unqueue, via: .cardWindow, column: live?.column, source: live?.source ?? "")
         Task { @MainActor in
             let result = await client.boardUnqueue(id)
             if !result.ok { state.refusals[id] = result.detail }
@@ -4226,7 +4235,8 @@ struct BoardCardSheet: View {
         let note = ManualCheckRules.clampedNote(manualNote)
         manualRecording = true
         PanelUsage.shared.cardVerb(status == "passed" ? .manualPassed : .manualFailed,
-                                   via: .cardWindow, column: live.column)
+                                   via: .cardWindow, column: live.column,
+                                   source: live.source)
         Task { @MainActor in
             let result = await client.boardManualOutcome(
                 path: path, status: status, note: note)
@@ -4242,7 +4252,7 @@ struct BoardCardSheet: View {
     }
 
     private func clearManual(_ id: String) {
-        PanelUsage.shared.cardVerb(.manualClear, via: .cardWindow, column: live?.column)
+        PanelUsage.shared.cardVerb(.manualClear, via: .cardWindow, column: live?.column, source: live?.source ?? "")
         Task { @MainActor in
             let result = await client.boardManualClear(id)
             if !result.ok { state.refusals[id] = result.detail }
@@ -4265,7 +4275,7 @@ struct BoardCardSheet: View {
     private func deleteCard() {
         guard let card else { return }
         let id = card.id
-        PanelUsage.shared.cardVerb(.delete, via: .cardWindow, column: card.column)
+        PanelUsage.shared.cardVerb(.delete, via: .cardWindow, column: card.column, source: card.source)
         state.closeEditor()
         // The sheet is gone before the answer arrives, so the card behind it is
         // the only thing left to say the delete is in flight — same fade and

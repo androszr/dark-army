@@ -336,6 +336,50 @@ final class BoardState: ObservableObject {
     @Published var query = "" {
         didSet { if query != oldValue { rowBatchArmed = false } }
     }
+    /// What the board's Filter (beside the search) keeps (`BoardFacets`).
+    /// Memory only: a launch starts unfiltered. Changing it keeps a row's
+    /// select mode and disarms, `query`'s rule.
+    @Published var facets = BoardFacets.Selection() {
+        didSet { if facets != oldValue { rowBatchArmed = false } }
+    }
+
+    /// Whether the Filter keeps this card. A `#card` search names exactly the
+    /// cards it names, so it **bypasses** the Filter: a banner's reveal must
+    /// never land on an emptied board.
+    func keepsFacets(_ card: BoardCard) -> Bool {
+        if facets.isEmpty || CardToken.parseAll(query) != nil { return true }
+        return BoardFacets.keeps(
+            facets, source: card.source, kind: card.kind, area: card.area,
+            tool: card.tool,
+            needsYou: BoardFacets.needsYou(
+                decisionDue: card.decisionDue,
+                manualCheckDue: card.manualCheckDue,
+                awaitsReview: card.awaitsReview,
+                refused: !card.dispatchError.isEmpty,
+                startAsked: !card.startAskId.isEmpty))
+    }
+
+    /// One choice in the Filter's menu or its chip's ×. Counted, by facet
+    /// and closed-list value only (`board_filter_changed`).
+    func toggleFacet(_ facet: BoardFacets.Facet, _ value: String) {
+        let on = facets.toggle(facet: facet, value: value)
+        PanelAnalytics.track("board_filter_changed", [
+            "facet": BoardFacets.eventFacet(facet),
+            "value": BoardFacets.eventValue(facet, value),
+            "on": on,
+            "active": facets.activeCount,
+        ])
+    }
+
+    /// Clear Filters.
+    func clearFacets() {
+        guard !facets.isEmpty else { return }
+        facets.clear()
+        PanelAnalytics.track("board_filter_changed", [
+            "facet": "clear", "value": "none", "on": false, "active": 0,
+        ])
+    }
+
     /// Whether the board search field has the caret. PanelView folds this
     /// into `keys.editing` so letters typed here are not S/D/R on a row.
     @Published var searchFocused = false

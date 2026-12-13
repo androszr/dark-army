@@ -229,7 +229,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # a completion popover row (`CommCompletion.swift`) took 277 to 280.
     # 2026-12-13 the chat's copy row (copy, copy markdown) and a code block's
     # copy glyph (`Markdown.swift`, byte-pinned with the phone): 280 to 283.
-    assert 80 <= count <= 283, (
+    # 2026-12-13 the board's FILTER menu and its chips (`BoardView.swift`,
+    # `docs/card-sources.md`): 282 to 284.
+    assert 80 <= count <= 284, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

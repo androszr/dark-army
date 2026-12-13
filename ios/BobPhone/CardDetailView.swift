@@ -446,6 +446,13 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
         }
+        // Who added it, in words (`BoardFacets.addedLine`); nothing from a
+        // Mac older than the column.
+        if !BoardFacets.addedLine(card.source).isEmpty {
+            Text(BoardFacets.addedLine(card.source))
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.dim)
+        }
         if canRetool {
             assistantPicker
         } else if !card.tool.isEmpty {

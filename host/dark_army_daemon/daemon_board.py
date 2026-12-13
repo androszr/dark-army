@@ -44,6 +44,7 @@ from . import board
 from . import board_queue
 from . import board_workflow
 from . import card_epics
+from . import card_source
 from . import card_priority
 from . import cpu_watch
 from . import git_fingerprint
@@ -1161,6 +1162,7 @@ class BoardVerbsMixin:
             # fields were all dropped.
             "priority_supported": True,
             "areas_supported": True,
+            "card_source_supported": True,
             # And on the same argument: this daemon decides and publishes
             # `run_health` per card. The phone draws the line only where
             # this key is true, so against an older Mac it shows nothing
@@ -1447,6 +1449,9 @@ class BoardVerbsMixin:
         for every dead session that ever filed a card.
         """
         out = dict(card)
+        # Who added it, composed once here (`card_source.py`): both clients
+        # draw it verbatim and neither re-derives it from `author`.
+        out["source"] = card_source.source_of(out)
         author = str(out.get("author") or "")
         if author in ("", "user"):
             out["author_name"] = ""

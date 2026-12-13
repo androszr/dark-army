@@ -45,7 +45,8 @@ import uuid
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import attachments, board_outcomes, merges, scout_report, work_record, worktrees
+from . import (attachments, board_outcomes, card_source, merges,
+               scout_report, work_record, worktrees)
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_steering_store import SteeringStoreMixin
@@ -146,7 +147,12 @@ logger = logging.getLogger("dark-army.board")
 #: (`docs/agent-checks.md`), `''` on every other card. Written by
 #: `declare_done` alone and cleared with `closed_by` when a card leaves Done;
 #: a v38 build INSERTs without it and never reads it.
-SCHEMA_VERSION = 39
+#: v40 adds two `cards` columns through the ADD COLUMN list, `filed_by` and
+#: `finding_key`: who filed a card when it was the daily analytics review
+#: (`''` or `'analytics'`) and the `<kind>:<event>` key it deduplicates on
+#: (`card_source.py`, `docs/card-sources.md`). Written by `create` alone, never
+#: `_WRITABLE`; a v39 build INSERTs without them and never reads them.
+SCHEMA_VERSION = 40
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -438,6 +444,11 @@ CREATE TABLE IF NOT EXISTS cards (
     -- The agent's own proof, at v39: the evidence.md it closed with.
     -- `declare_done` alone writes it; `update` clears it with `closed_by`.
     evidence_path   TEXT NOT NULL DEFAULT '',
+    -- Who filed the card, at v40: `'analytics'` for the daily analytics
+    -- review, else `''`; and the finding it deduplicates on. `create` alone
+    -- writes them; never `_WRITABLE`, never an API field.
+    filed_by        TEXT NOT NULL DEFAULT '',
+    finding_key     TEXT NOT NULL DEFAULT '',
     -- The outstanding hand-check, at v9. Non-empty means *somebody still has
     -- to check this*, and the text **is** the steps — one column rather than a
     -- boolean plus a note, because two columns for one fact is two things that
@@ -1468,6 +1479,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ("decision_session_id", "TEXT NOT NULL DEFAULT ''"),
         # The agent's own proof, at v39. Same spelling as `_SCHEMA` above.
         ("evidence_path", "TEXT NOT NULL DEFAULT ''"),
+        # Who filed the card, at v40. Same spelling as `_SCHEMA` above.
+        ("filed_by", "TEXT NOT NULL DEFAULT ''"),
+        ("finding_key", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_runs` gains columns the same way (v24), keyed on its own
         # table: `_add_missing_columns` is PRAGMA-driven per table, so an
@@ -2694,6 +2708,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             # channel handler names it, from the filing session's binding;
             # the API's field filter never carries it.
             "goal_id": _clamp(fields.get("goal_id"), 64),
+            # Who filed it (v40): only the daemon's propose handler names
+            # these; the API's field filter never carries them.
+            "filed_by": card_source.clean_filed_by(fields.get("filed_by")),
+            "finding_key": card_source.clean_finding_key(
+                fields.get("finding_key")),
             "create_token": token,
             "created_at": now,
             "updated_at": now,

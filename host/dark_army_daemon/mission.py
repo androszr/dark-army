@@ -42,7 +42,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from . import paths
+from . import channel_server, paths
 
 logger = logging.getLogger("dark-army.mission")
 
@@ -118,6 +118,18 @@ STATE_SCRATCH_RESOLVED = "/private/tmp/darkarmy-state.json"
 #: indented form is a path route because this rule can carry no `?`.
 CURL_RULE = f"Bash(curl -s {API_URL}/*)"
 
+#: The one board write Mission Control may make without a prompt:
+#: `dark_army_propose_card`, composed from `channel_server`'s own constants and
+#: never typed by hand (a typo would silently bring the prompt back every
+#: morning, and a broader pattern would pre-approve other verbs). It is safe
+#: because the daemon enforces everything the grant cannot: the caller must be
+#: this session, a daily analytics review must be open, the app must be one it
+#: named, the card lands in Prep, at most three a day per project, and a
+#: finding already on the board or filed in the last thirty days is refused
+#: (`AnalyticsReviewMixin.propose_analytics_card`).
+PROPOSE_RULE = "mcp__%s__%s" % (channel_server.CURRENT_NAME,
+                                channel_server.tool_name("propose_card"))
+
 #: Dark Army's own logs, readable without a prompt so Mission Control can
 #: answer "why did that happen": the menu-bar app's log folder (the daemon
 #: logs to stderr, captured there — `dark_army_menubar/logsetup.py`) and the
@@ -139,7 +151,8 @@ def allowed_tools(root) -> tuple:
     own logs (`LOG_DIR`, `EVENT_LOG` — one file, never the state folder),
     `Read` of the attachments folder (photos sent from the phone's Comm
     tab), and `curl -s` at the
-    loopback API. Never a bare `Read` — that would pre-approve
+    loopback API, and the daily review's one `dark_army_propose_card` rule
+    (`PROPOSE_RULE`, the only pre-approved board write). Never a bare `Read` — that would pre-approve
     `~/.dark-army/api-token` (the loopback door's session token) and every
     other user-readable file — and
     never `Bash(curl:*)`, which is egress to any host. `Grep` and `Glob`
@@ -161,6 +174,7 @@ def allowed_tools(root) -> tuple:
         # the attachments folder, never the state folder around it.
         f"Read(//{str(paths.ATTACHMENTS_DIR).lstrip('/')}/**)",
         CURL_RULE,
+        PROPOSE_RULE,
     )
 
 #: The first user turn. A constant, so `dispatch.prompt_refusal` has nothing

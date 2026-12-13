@@ -24,7 +24,7 @@ USAGE_EVENTS = (
     "panel_shortcut_used", "panel_composer_closed", "settings_section_viewed",
     "setting_changed", "panel_request_failed", "panel_connection_restored",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
-    "comm_completion_used", "comm_copy_pressed",
+    "comm_completion_used", "comm_copy_pressed", "board_filter_changed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -47,7 +47,10 @@ VALID = {
     "panel_window_shown": {"how": "toggle", "cold": True},
     "panel_window_hidden": {"how": "escape", "duration_seconds": 600},
     "card_window_closed": {"column": "done", "duration_seconds": 12, "verbs": 2},
-    "card_verb_pressed": {"verb": "start", "via": "tile", "column": "backlog"},
+    "card_verb_pressed": {"verb": "start", "via": "tile", "column": "backlog",
+                          "card_source": "analytics"},
+    "board_filter_changed": {"facet": "source", "value": "analytics",
+                             "on": True, "active": 2},
     "session_verb_pressed": {"verb": "stop", "via": "button"},
     "panel_shortcut_used": {"shortcut": "open_palette"},
     "panel_composer_closed": {

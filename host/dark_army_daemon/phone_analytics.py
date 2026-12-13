@@ -53,6 +53,15 @@ REQUEST_KINDS = (
     "worktrees", "project_git", "other",
 )
 
+#: The board filter's facets and values: the panel's set, byte for byte
+#: (`panel_analytics.FILTER_FACETS`, `FILTER_VALUES`).
+FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
+FILTER_VALUES = (
+    "owner", "workflow", "analytics", "build", "scout", "goal",
+    "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",
+    "universal", "claude", "codex", "grok", "other", "none",
+)
+
 _DOORS = frozenset({"home", "away"})
 _SCREENS = frozenset(PHONE_SCREENS)
 _VIA = frozenset({"tap", "link", "notification", "restore"})
@@ -83,6 +92,9 @@ PHONE_EVENTS: dict = {
                                   "attempts": (0, 10000)},
     "phone_request_failed": {"kind": frozenset(REQUEST_KINDS), "door": _DOORS,
                              "reason": _REASONS},
+    "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
+                                   "value": frozenset(FILTER_VALUES),
+                                   "on": bool, "active": (0, 20)},
 }
 
 _BATCH_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

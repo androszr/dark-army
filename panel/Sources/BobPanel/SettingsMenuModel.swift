@@ -193,6 +193,7 @@ enum SettingsMenuModel {
         "set_cyber_cursor",
         "set_comm_chat",
         "set_analytics_enabled",
+        "set_analytics_review_enabled",
         "set_lan_access",
         "set_remote_access",
         "set_relay_ws",
@@ -454,6 +455,15 @@ enum SettingsMenuModel {
                        tooltip: "Counts which features are used and what fails, sent to "
                            + "your own PostHog project once you add its key. Never a "
                            + "title, a path, a prompt or anything you typed."),
+                toggle("Review the numbers daily and suggest cards",
+                       action: "set_analytics_review_enabled",
+                       isOn: s.analyticsReviewEnabled,
+                       tooltip: "Once a day, when Mission Control is open and quiet, it "
+                           + "reads your usage numbers and files up to three suggestion "
+                           + "cards per project in Prep. Nothing is started, moved, "
+                           + "merged or pushed. Needs read access to your PostHog "
+                           + "project, and never runs while sharing usage analytics "
+                           + "is off."),
             ]))
 
         out.append(submenu("Dictation", id: "submenu:dictation",

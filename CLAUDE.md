@@ -120,7 +120,7 @@ are the territory, kept current there.
 
 | Subject | Document | Long-form contracts it points at |
 |---|---|---|
-| The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/delivery-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md`, `docs/terminal-launchers.md`, `docs/epics.md`, `docs/launch-accounts.md` |
+| The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/delivery-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md`, `docs/terminal-launchers.md`, `docs/epics.md`, `docs/launch-accounts.md`, `docs/card-sources.md` |
 | The Mac panel: workspace pane and rail, the process table, detail tabs and the hosted terminal, the inbox, the window, the board's drawing, the card window, drafts, markdown, areas, chatter, the API layer's three rules | `docs/context-panel.md` | `docs/panel-window-contract.md`, `docs/phone-contract.md`, `docs/agent-chatter.md`, `docs/fleet-map-contract.md` |
 | The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/analytics.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/action-journal.md`, `docs/steering-queue.md`, `docs/backups.md` |
 | Building, testing, the asset pipelines, `/review` | `docs/context-development.md` | `docs/agents.md`, `docs/ship-efficiency.md`, `docs/codex-ship.md`, `docs/machine-load.md` |
@@ -171,7 +171,10 @@ stated in full, with its reasons, in the subject document named.
   every start verb re-runs `dispatch.guard` under `_dispatch_lock`; a card is
   never moved to Done by the daemon (`docs/context-board.md`, *dispatch.py*).
   An account hand-off continues a session a person started, under its switch,
-  and re-runs its guard under `_dispatch_lock`.
+  and re-runs its guard under `_dispatch_lock`. The one exception:
+  the daily analytics review types one line into an already-open, idle Mission
+  Control once a local day, behind its own Settings switch and analytics consent, and
+  only Prep cards can come of it (`docs/analytics.md`, *The daily review*).
   A goal card's START is a standing gesture for the cards its pilot files,
   bounded by its charter's deadline and five-hour budget and by its card cap;
   Dark Army presses Review & merge on a running goal's finished cards

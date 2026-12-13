@@ -39,6 +39,9 @@ struct BoardView: View {
     @State private var reviewMergeAllSending = false
     @State private var reviewMergeAllRefusals: [String] = []
     @State private var query = ""
+    /// What the Filter beside the search keeps (`BoardFacets`). View state
+    /// only: a launch starts unfiltered.
+    @State private var facets = BoardFacets.Selection()
     @FocusState private var searchFocused: Bool
     /// Which row is in select mode, `nil` for none — one row at a time, the
     /// Mac's `selectingRow` shape: `"prep"` (batch Refine) or `"backlog"`
@@ -202,12 +205,15 @@ struct BoardView: View {
                         projectStrip
                     }
                     searchField
+                    filterChips
                     if searching && !visible.anyVisible {
                         CommentLine(text: BoardSearch.noMatchLine(query: query))
                     } else if !activeProject.isEmpty && !visible.anyVisible {
                         // Said in words: a filter that hides every card is not an
                         // empty board.
                         CommentLine(text: BoardProjects.boardLine(project: activeProject))
+                    } else if !facets.isEmpty && !visible.anyVisible {
+                        CommentLine(text: BoardFacets.noMatchLine(facets))
                     }
                 }
                 LazyVStack(spacing: 8) {
@@ -394,7 +400,40 @@ struct BoardView: View {
             columns: Self.columns.map(\.id),
             cards: { board.shownCards(in: $0) },
             keepProject: { BoardProjects.matches(project: $0.project, active: activeProject) },
-            keepSearch: { BoardSearch.matches(query: query, title: $0.title, summary: $0.summary, project: $0.project, id: $0.id) })
+            keepSearch: { BoardSearch.matches(query: query, title: $0.title, summary: $0.summary, project: $0.project, id: $0.id) && keepsFacets($0) })
+    }
+
+    /// Whether the Filter keeps this card. An id search (`#4c78…`) names
+    /// exactly the cards it names, so it **bypasses** the Filter: a reveal
+    /// must never land on an emptied board.
+    private func keepsFacets(_ card: BoardCard) -> Bool {
+        if facets.isEmpty || BoardSearch.idPrefix(query) != nil { return true }
+        return BoardFacets.keeps(
+            facets, source: card.source, kind: card.kind, area: card.area,
+            tool: card.tool,
+            needsYou: BoardFacets.needsYou(
+                decisionDue: card.decisionDue,
+                manualCheckDue: card.manualCheckDue,
+                awaitsReview: card.awaitsReview,
+                refused: !card.dispatchError.isEmpty,
+                startAsked: !card.startAskId.isEmpty))
+    }
+
+    /// One choice in the Filter's menu or a chip's ×, counted by facet and
+    /// closed-list value only (`phone_board_filter_changed`).
+    private func toggleFacet(_ facet: BoardFacets.Facet, _ value: String) {
+        let on = facets.toggle(facet: facet, value: value)
+        PhoneAnalytics.shared.boardFilterChanged(
+            facet: BoardFacets.eventFacet(facet),
+            value: BoardFacets.eventValue(facet, value),
+            on: on, active: facets.activeCount)
+    }
+
+    private func clearFacets() {
+        guard !facets.isEmpty else { return }
+        facets.clear()
+        PhoneAnalytics.shared.boardFilterChanged(
+            facet: "clear", value: "none", on: false, active: 0)
     }
 
     /// The way through to the per-project pipeline. Drawn only where the Mac
@@ -462,11 +501,94 @@ struct BoardView: View {
                     .accessibilityLabel(query.isEmpty ? "Hide the keyboard"
                                                       : "Clear the search")
             }
+            filterMenu
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, 12)
         .fieldWell(focused: searchFocused, onTap: { searchFocused = true })
         .padding(.horizontal, 12)
+    }
+
+    /// The Filter at the end of the search line (`BoardFacets`): who added a
+    /// card, its kind, area, assistant and "needs you". The Added-by section
+    /// is drawn only where the Mac composes a source.
+    private var filterMenu: some View {
+        Menu {
+            if board.cardSourceSupported {
+                Section("Added by") {
+                    ForEach(BoardFacets.sources, id: \.self) { value in
+                        facetItem(.source, value, BoardFacets.sourceName(value))
+                    }
+                }
+            }
+            Section("Kind") {
+                ForEach(BoardFacets.kinds, id: \.self) { value in
+                    facetItem(.kind, value, BoardFacets.chipLabel(.kind, value))
+                }
+            }
+            Section("Area") {
+                ForEach(BoardFacets.areaSlugs, id: \.self) { slug in
+                    facetItem(.area, slug, Areas.name(slug))
+                }
+            }
+            if !board.tools.isEmpty {
+                Section("Assistant") {
+                    ForEach(board.tools, id: \.self) { tool in
+                        facetItem(.tool, tool, BoardFacets.chipLabel(.tool, tool))
+                    }
+                }
+            }
+            Section("Needs you") {
+                facetItem(.needsYou, "needs_you", "Needs you")
+            }
+            if !facets.isEmpty {
+                DecryptButton("Clear filters") { clearFacets() }
+            }
+        } label: {
+            Text(facets.isEmpty ? "FILTER" : "FILTER \(facets.activeCount)")
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.phosphor)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Filter the board")
+        .accessibilityHint("Narrows the board by who added a card, its kind, area or assistant, or whether it needs you")
+    }
+
+    @ViewBuilder
+    private func facetItem(_ facet: BoardFacets.Facet, _ value: String,
+                           _ title: String) -> some View {
+        DecryptButton(action: { toggleFacet(facet, value) }) {
+            if facets.has(facet: facet, value: value) {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    /// One removable chip per active choice, wrapping under the search line.
+    @ViewBuilder
+    private var filterChips: some View {
+        let chips = BoardFacets.chips(facets, areaName: Areas.name)
+        if !chips.isEmpty {
+            BoardFilterFlow(spacing: 6) {
+                ForEach(chips, id: \.self) { chip in
+                    DecryptButton(action: { toggleFacet(chip.facet, chip.value) }) {
+                        Text("× \(chip.label)")
+                            .font(Theme.Text.micro.mono())
+                            .foregroundStyle(Theme.phosphor)
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove the \(chip.label) filter")
+                }
+            }
+            .padding(.horizontal, 12)
+        }
     }
 
     /// The scroll anchor of a row's heading, for the column strip.
@@ -2631,6 +2753,13 @@ struct PhoneBoardCard: View {
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
             }
+            if !BoardFacets.badge(card.source).isEmpty {
+                // Who added it: a provenance word beside the area and the
+                // project, never a mark (the line draws only its first).
+                Text(BoardFacets.badge(card.source))
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+            }
             if !card.project.isEmpty {
                 Text(card.project)
                     .font(Theme.Text.micro.mono())
@@ -2821,6 +2950,9 @@ struct PhoneBoardCard: View {
         parts.append(card.title.isEmpty ? "untitled" : card.title)
         if let tick { parts.append(Self.tickWord(tick)) }
         if !card.project.isEmpty { parts.append(card.project) }
+        if !BoardFacets.badge(card.source).isEmpty {
+            parts.append(BoardFacets.badge(card.source).lowercased())
+        }
         if !metaLine.isEmpty { parts.append(metaLine) }
         if !card.summary.isEmpty { parts.append(card.summary) }
         if card.queueState == "queued" {
@@ -3486,4 +3618,43 @@ enum BoardEpics {
 
     /// The heading over a row's cards that belong to no epic.
     static let looseTitle = "Not in an epic"
+}
+
+// MARK: - BoardFilterFlow
+
+/// A wrapping row for the Filter's chips: children flow left to right and
+/// onto the next line, so nothing is cut off on a narrow screen.
+private struct BoardFilterFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0; y += rowHeight + spacing; rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX; y += rowHeight + spacing; rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
 }

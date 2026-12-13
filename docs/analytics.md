@@ -90,6 +90,63 @@ mapped.
 - `DARK_ARMY_ANALYTICS=0` turns it off for one process.
 - Both files are in `paths._PRIVATE_FILES` (0600). The host must be https.
 
+## The daily review
+
+The daily analytics review: once a local day Dark Army turns the numbers into
+suggestion cards. It is the
+**one bounded exception** to "only a deliberate human gesture puts work in
+front of the launcher": it starts, moves, merges and pushes nothing, and only
+Prep cards can come of it. It is not a fifth place the daemon acts on a
+session either: it is the autopilot wake's argument (`docs/context-host.md`).
+
+- **When.** `AnalyticsReviewMixin._analytics_review_keeper`
+  (`daemon_analytics_review.py`) passes every ten minutes. A pass does
+  nothing unless: *Review the numbers daily and suggest cards*
+  (`analytics_review_enabled`, default on, desk-only) and *Share anonymous
+  usage analytics* are both on; the read credentials are written
+  (`personal_api_key` and `project_id`, `analytics_pull.py`'s own); the local
+  hour is nine or later; today has no review yet (`analytics-review.json`,
+  `last_day`); Mission Control is open (`mission_snapshot`) and was spawned on
+  the brief on disk (`brief_digest`, else `mission_stale`); and its row is
+  `sleeping` with no prompt or question and no event for ten minutes. It never
+  opens Mission Control, never calls `dispatch`, and a closed one means the
+  day passes: the next morning's first pass notes `analytics_review` `missed`
+  once.
+- **The numbers.** The projects are the enrolled roots the daemon also knows
+  whose `analytics/events.md` names an App id (bounded 256 KB read, a regular
+  file inside the root), one per App id. Two HogQL queries per app run on the
+  review's own one-worker executor through the agent pack's `analytics_pull.py`
+  (`analytics_review.pull_module`): per-event 1, 7 and 30-day counts and
+  people, and seven days of failures by reason. The digest
+  (`analytics_review.digest`) lists, per app, the table, events seen but not
+  in the catalogue, listed events silent for 30 days, failures and planned
+  events. Every name is re-validated and anything else dropped, so counts and
+  event names are all Mission Control sees. **The `phx_` key never leaves
+  `load_config` / `run_query`**: no digest, line, card, diary entry, log line
+  or snapshot holds it.
+- **The line.** One fixed sentence, no numbers or names, typed through the
+  steering lane (`steering.KINDS["analytics_review"]`, memory-only, never
+  replayed) behind `INPUT_LINE_CLEAR` and gated again at its turn. The digest
+  is served at `GET /api/analytics-review` (an ungated loopback read from a
+  string in memory; `404` when no review is open). `last_day` is recorded
+  only once the typing succeeded.
+- **The window.** The review is open for an hour or until local midnight. The
+  verb `dark_army_propose_card` (`docs/channel-tools.md`) works only inside
+  it, for Mission Control, for an app the review named: at most three cards
+  per project per day (counted from the ledger and from the board's own
+  `filed_by = 'analytics'` cards), never a finding (`<kind>:<event>`) that is
+  open on the board or in the ledger for 30 days, even if the card was deleted.
+  A card is Prep, leads with `From analytics: <day> · <kind> · <event>` and
+  wears the ANALYTICS badge (`docs/card-sources.md`).
+- **The memory.** `~/.dark-army/analytics-review.json` (0600,
+  forward-compatible, safe to delete): `last_day`, `first_day`,
+  `missed_logged` and the findings of the last 30 days.
+- **Measured** as `analytics_review_ran` (`status`, `count`, `projects`,
+  `reason`) and `analytics_card_proposed` (`status`, `kind`), mapped from the
+  diary kinds `analytics_review` and `analytics_proposal`. Editing the brief
+  changes its digest, so a Mission Control already running skips with
+  `mission_stale` until the person's next visit to Comm respawns it.
+
 ## The workflow
 
 - Every plan has an `## Analytics` section (question, events, signal,

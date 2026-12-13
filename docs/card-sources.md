@@ -1,0 +1,72 @@
+# Card sources — who added a card, its badge, and the board's Filter
+
+The long-form contract behind *the source badge and the Filter beside the board's
+search* (`docs/context-board.md`, under `board.py`; `docs/context-panel.md`, the
+board paragraph). Plan: `plans/2026-12-13-analytics-review-and-card-sources.md`.
+
+## The three sources
+
+A card's `source` is composed **once, by the daemon**, in
+`card_source.source_of` and published on every card
+(`_decorate_card_for_snapshot`). Neither client re-derives it from `author`.
+
+| Source | When | Badge | Card screen |
+|---|---|---|---|
+| `owner` | `author` is `''` or `'user'`: every API write, a Promote included | none (most cards are yours, so no badge means yours) | "Added by you" |
+| `workflow` | `author` is a session id: every channel `dark_army_add_card` (a review follow-up, an autopilot pilot's card, a planning run's, a card Mission Control filed on the person's word) | FOLLOW-UP | "Added by a Dark Army workflow" |
+| `analytics` | `filed_by = 'analytics'`: a card the daily analytics review filed | ANALYTICS | "Added by the daily analytics review" |
+
+`filed_by` wins over a session `author`. A card an agent filed because the
+person asked it to in chat reads as `workflow`: the daemon cannot tell
+otherwise, and says so rather than guessing. Nothing is backfilled: `author`
+already says whether a card was written at the keyboard.
+
+## Stored state
+
+Schema v40 adds two `cards` columns, `filed_by` (`''` or `'analytics'`) and
+`finding_key` (`<improve|rebuild|add|track>:<snake_case_event>` or `''`), both
+`TEXT NOT NULL DEFAULT ''` through the ADD COLUMN list. They are written by
+`BoardStore.create` alone, from the fields the daemon's propose handler builds
+(`goal_id`'s ring): never in `_WRITABLE`, `SINGLE_WRITER` or `REVISED_COLUMNS`,
+never an API field, and the channel's `add_card` builds its own dict and cannot
+set them. A v39 build INSERTs without them and never reads them. The version
+marker `card_source_supported` rides the board snapshot (`_pipeline_writable`):
+an older Mac sends neither it nor `source`, which draws no badge, no "Added by"
+line and no Added-by section in the Filter.
+
+## The badge
+
+Drawn beside the area and the project on the card's line and tile, **not** as a
+mark (`lineMarks` are status marks and the phone's line draws only its first),
+and read out in the accessibility label. The words come from
+`BoardFacets.badge` / `addedLine`.
+
+## The Filter
+
+A `FILTER` button beside the board's search on the Mac (`BoardView.searchBar`)
+and on the phone (`BoardView.searchField`), with a chip per active choice and a
+× on each. The search box behaves as before, and `× CLEAR` clears the text only.
+
+Facets, each a menu section: **Added by** (only where `card_source_supported`),
+**Kind** (build, scout, goal; `""` and `ship` are build), **Area** (the eight),
+**Assistant** (`board.tools`) and **Needs you** (a decision, a manual check, a
+review, a refused start or a start Mission Control asked for). The rule is
+`BoardFacets.keeps`: OR within a facet, AND across facets, an empty facet keeps
+all, and an unknown `""` source never matches a chosen source.
+
+The Mac applies it in `BoardVisible.compute` after the project filter and before
+the search, and `Slot.Inputs` carries `facets` so the memo cannot serve a stale
+pass. A `#card` token (and the phone's `#id` search) names exactly the cards it
+names and **bypasses the Filter**, so a reveal never lands on an emptied board.
+The choice is memory only; a launch starts unfiltered.
+
+## Pinned
+
+`BoardFacets` is one Foundation-only enum, byte-identical in
+`panel/Sources/BobPanel/BoardFacets.swift` and `ios/BobPhone/BoardFacets.swift`
+from the `enum BoardFacets {` line down. `host/tests/test_board_facets.py`
+compares them, runs `keeps` under `swiftc` against a stated table, checks the
+phone project's membership and pins the wiring; `test_card_source.py` pins the
+derivation and the create-only ring; the XCTests are `BoardFacetsTests` on both.
+Analytics: `board_filter_changed` / `phone_board_filter_changed` (facet, value,
+on, active; closed lists only) and `card_verb_pressed`'s `card_source`.

@@ -451,7 +451,8 @@ struct BoardView: View {
     /// is a pile, and this one is already past that.
     private var searchBar: some View {
         let chrome = BoardSearchBar.chrome(queryEmpty: state.query.isEmpty)
-        return HStack(spacing: 8) {
+        return VStack(spacing: 0) {
+        HStack(spacing: 8) {
             Text(">")
                 .font(Theme.mono(12, weight: .medium))
                 .foregroundStyle(Theme.phosphor)
@@ -486,16 +487,129 @@ struct BoardView: View {
                 .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
                 .clickable()
             }
+            filterMenu
             Spacer(minLength: 16)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+        filterChips
+        }
         .background(Theme.bar)
         .onChange(of: searchFieldFocused) { _, focused in
             state.searchFocused = focused
         }
         .onChange(of: state.searchFocused) { _, focused in
             if !focused { searchFieldFocused = false }
+        }
+    }
+
+    /// The height the chip row takes under the search bar.
+    private static let chipRowHeight: CGFloat = 30
+
+    /// The Filter beside the search (`BoardFacets`): who added a card, its
+    /// kind, area, assistant and "needs you". The Added-by section is drawn
+    /// only where the daemon composes a source.
+    private var filterMenu: some View {
+        Menu {
+            if board.cardSourceSupported {
+                Section("Added by") {
+                    ForEach(BoardFacets.sources, id: \.self) { value in
+                        facetItem(.source, value, BoardFacets.sourceName(value))
+                    }
+                }
+            }
+            Section("Kind") {
+                ForEach(BoardFacets.kinds, id: \.self) { value in
+                    facetItem(.kind, value,
+                              BoardFacets.chipLabel(.kind, value))
+                }
+            }
+            Section("Area") {
+                ForEach(BoardFacets.areaSlugs, id: \.self) { slug in
+                    facetItem(.area, slug, Areas.name(slug))
+                }
+            }
+            if !board.tools.isEmpty {
+                Section("Assistant") {
+                    ForEach(board.tools, id: \.self) { tool in
+                        facetItem(.tool, tool,
+                                  BoardFacets.chipLabel(.tool, tool))
+                    }
+                }
+            }
+            Section("Needs you") {
+                facetItem(.needsYou, "needs_you", "Needs you")
+            }
+            if !state.facets.isEmpty {
+                Divider()
+                Button("Clear filters") { state.clearFacets() }
+            }
+        } label: {
+            Text(state.facets.isEmpty
+                 ? "FILTER" : "FILTER \(state.facets.activeCount)")
+                .font(Theme.mono(10, weight: .medium))
+                .foregroundStyle(Theme.phosphor)
+                .padding(.horizontal, AlarmOutline.hPad)
+                .padding(.vertical, AlarmOutline.vPad / 2)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(Theme.phosphor.opacity(0.5),
+                                lineWidth: AlarmOutline.stroke)
+                }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("Filter the board")
+        .accessibilityHint("Narrow the board by who added a card, its kind, area or assistant, or whether it needs you")
+    }
+
+    @ViewBuilder
+    private func facetItem(_ facet: BoardFacets.Facet, _ value: String,
+                           _ title: String) -> some View {
+        Button {
+            state.toggleFacet(facet, value)
+        } label: {
+            if state.facets.has(facet: facet, value: value) {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    /// One removable chip per active choice. A row that scrolls sideways
+    /// rather than clipping or overlapping the search box.
+    @ViewBuilder
+    private var filterChips: some View {
+        let chips = BoardFacets.chips(state.facets, areaName: Areas.name)
+        if !chips.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips, id: \.self) { chip in
+                        Button {
+                            state.toggleFacet(chip.facet, chip.value)
+                        } label: {
+                            Text("× \(chip.label)")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.phosphor)
+                                .padding(.horizontal, AlarmOutline.hPad)
+                                .padding(.vertical, 3)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .stroke(Theme.phosphor.opacity(0.5),
+                                                lineWidth: AlarmOutline.stroke)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .clickable()
+                        .accessibilityLabel("Remove the \(chip.label) filter")
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+            .frame(height: Self.chipRowHeight)
         }
     }
 
@@ -552,7 +666,10 @@ struct BoardView: View {
                     $0.count > 1 ? "those cards are no longer on the board."
                                  : "that card is no longer on the board."
                  }
-                 ?? "“\(state.query)” is not in a title or a summary.")
+                 ?? (state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                     && !state.facets.isEmpty
+                     ? BoardFacets.noMatchLine(state.facets)
+                     : "“\(state.query)” is not in a title or a summary."))
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.faint)
         }
@@ -1872,9 +1989,9 @@ struct BoardView: View {
 
     private func move(_ card: BoardCard, to column: BoardColumn) {
         switch column {
-        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .drop, column: card.column)
-        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .drop, column: card.column)
-        case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column)
+        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .drop, column: card.column, source: card.source)
+        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .drop, column: card.column, source: card.source)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column, source: card.source)
         case .prep: break
         }
         Task { @MainActor in
@@ -1902,7 +2019,7 @@ struct BoardView: View {
     /// Shared with the card's own Start button so there is one launch path.
     /// Optimistic only about the *spinner*, never about the outcome.
     private func start(_ card: BoardCard) {
-        PanelUsage.shared.cardVerb(.start, via: .drop, column: card.column)
+        PanelUsage.shared.cardVerb(.start, via: .drop, column: card.column, source: card.source)
         Task { @MainActor in
             let result = await state.dispatchStart(card.id, client: client)
             if !result.ok {

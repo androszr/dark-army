@@ -774,12 +774,12 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_twelve_verbs():
-    """Twelve — seven board verbs, the two knowledge ones, Mission Control's ask
-    to start a card, a batch session's move to its next card and Mission
-    Control's new project — and the
+def test_tools_list_names_exactly_the_thirteen_verbs():
+    """Thirteen — seven board verbs, the two knowledge ones, Mission Control's
+    ask to start a card, a batch session's move to its next card, Mission
+    Control's new project and its daily-review card — and the
     list is exhaustive on purpose: every name here is something an agent can
-    do to Dark Army, and a thirteenth arriving unnoticed is the thing this
+    do to Dark Army, and a fourteenth arriving unnoticed is the thing this
     assertion exists to prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
                               "method": "tools/list"}])[0]
@@ -790,7 +790,7 @@ def test_tools_list_names_exactly_the_twelve_verbs():
         "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
-        "dark_army_create_project"]
+        "dark_army_create_project", "dark_army_propose_card"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

@@ -243,12 +243,16 @@ final class PanelUsage {
     // MARK: verbs and keys
 
     /// A card verb was **sent** (never armed or cancelled).
-    func cardVerb(_ verb: CardVerb, via: CardVia, column: String?) {
+    func cardVerb(_ verb: CardVerb, via: CardVia, column: String?,
+                  source: String = "") {
         if via == .cardWindow, cardStart != nil { cardVerbs += 1 }
         track("card_verb_pressed", [
             "verb": verb.rawValue,
             "via": via.rawValue,
             "column": PanelUsageRules.column(column),
+            // Who added the card (`BoardFacets.eventSource`): `card_source`,
+            // because the wrapper's own `source` property is the surface.
+            "card_source": BoardFacets.eventSource(source),
         ])
     }
 

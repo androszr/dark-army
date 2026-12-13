@@ -2109,6 +2109,18 @@ class ApiServer:
             # reached only past `_loopback_host`, on no sealed door and no
             # action list.
             return self._flags_read(request)
+        if request.path == "/api/analytics-review" and request.method == "GET":
+            # The open daily analytics review's digest, for Mission Control's
+            # `curl` (`docs/analytics.md`, *The daily review*). An ungated
+            # loopback read like `/api/flags`: past `_loopback_host`, on no
+            # sealed door and no action list, served from a string held in
+            # memory (no I/O at request time). Counts and validated event
+            # names only; never a key.
+            text = str(self._daemon.analytics_review_text() or "")
+            if not text:
+                return 404, "text/plain; charset=utf-8", \
+                    b"no analytics review is open right now\n"
+            return 200, "text/markdown; charset=utf-8", text.encode("utf-8")
         if request.path == "/api/state/pretty" and request.method == "GET":
             # The same picture, indented — for a reader that works in lines.
             # `/api/state` is one line of ~100 KB, which Mission Control's

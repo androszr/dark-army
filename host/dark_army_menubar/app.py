@@ -879,6 +879,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # path itself stays `remote_access`'s decision.
             "phone_push": bool(prefs.get("phone_push", True)),
             "analytics_enabled": bool(prefs.get("analytics_enabled", True)),
+            "analytics_review_enabled": bool(
+                prefs.get("analytics_review_enabled", True)),
             # The level the phone is buzzed at on a low battery; 0 is off.
             "battery_buzz_percent": _battery_level(prefs.get("battery_buzz_percent", 0)),
             # The other Claude accounts (docs/launch-accounts.md), already
@@ -1102,6 +1104,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             bool(self._settings.get("phone_push", True)))
         self._daemon.set_analytics_enabled(
             bool(self._settings.get("analytics_enabled", True)))
+        self._daemon.set_analytics_review_enabled(
+            bool(self._settings.get("analytics_review_enabled", True)))
         self._daemon.set_battery_buzz_percent(
             self._settings.get("battery_buzz_percent", 0))
 
@@ -2286,6 +2290,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"analytics_enabled": bool(enabled)})
         if self._daemon:
             self._daemon.set_analytics_enabled(bool(enabled))
+
+    def _set_analytics_review_enabled(self, enabled: bool) -> None:
+        """*Review the numbers daily and suggest cards* (docs/analytics.md,
+        *The daily review*). `_set_analytics_enabled`'s shape: save the
+        preference, tell the daemon, whose keeper reads the bool per pass."""
+        self._settings["analytics_review_enabled"] = bool(enabled)
+        save_preferences(updates={"analytics_review_enabled": bool(enabled)})
+        if self._daemon:
+            self._daemon.set_analytics_review_enabled(bool(enabled))
 
     def _set_battery_buzz_percent(self, percent: int) -> None:
         """Buzz the phone once per discharge at this battery level, 0 for off.
@@ -3844,6 +3857,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_relay_ws":               lambda app, v: app._set_relay_ws(bool(v)),
         "set_phone_push":             lambda app, v: app._set_phone_push(bool(v)),
         "set_analytics_enabled":      lambda app, v: app._set_analytics_enabled(bool(v)),
+        "set_analytics_review_enabled": lambda app, v: app._set_analytics_review_enabled(bool(v)),
         "set_battery_buzz_percent":   lambda app, v: app._set_battery_buzz_percent(int(v)),
         "set_dictation_shortcut":     lambda app, v: app._set_dictation_shortcut(v),
         "dictate":                    lambda app, _v: app._on_dictate(),

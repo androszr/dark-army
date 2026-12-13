@@ -647,6 +647,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// unscored, which is the required direction.
     var priority = ""
     var area = ""
+    /// Who added the card: `owner`, `workflow` or `analytics`, composed once
+    /// by the daemon (`card_source.py`, `BoardFacets`). `""` from an older
+    /// daemon, which draws no badge and matches no chosen source.
+    var source = ""
     /// The card's kind. `""` is a build card (never published as the word
     /// `"ship"`); `"scout"` is an investigation ending in a report. An
     /// absent key — a daemon older than the column — decodes `""` and is
@@ -1131,7 +1135,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planApproved = "plan_approved"
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
-        case priority, area, kind
+        case priority, area, kind, source
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -1248,6 +1252,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"
         priority = c.value(.priority, "")
         area = c.value(.area, "")
+        source = c.value(.source, "")
         kind = c.value(.kind, "")
         reportPath = c.value(.reportPath, "")
         // An absent key — a daemon older than the column — decodes "".
@@ -1700,6 +1705,9 @@ struct Board: Decodable, Equatable {
     /// Settings → Pipeline → Default assistant: the composer's starting
     /// pick. An older daemon omits it and the composer opens on Claude.
     var defaultTool = "claude"
+    /// Whether this daemon composes each card's `source` (`card_source_supported`):
+    /// the Added-by section of the board's Filter is drawn only where it does.
+    var cardSourceSupported = false
     /// And which models each of them may be run on — the daemon's own
     /// `dispatch.MODELS`, published rather than duplicated here so the panel
     /// re-derives nothing. Empty from an older daemon, which is exactly the
@@ -1989,6 +1997,7 @@ struct Board: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case cards, counts, available, tools, installed, models, efforts, projects
         case defaultTool = "default_tool"
+        case cardSourceSupported = "card_source_supported"
         case openCounts = "open_counts"
         case addableProjects = "addable_projects"
         case doneClearToken = "done_clear_token"
@@ -2040,6 +2049,7 @@ struct Board: Decodable, Equatable {
         tools = c.value(.tools, [])
         installed = c.value(.installed, [:])
         defaultTool = c.value(.defaultTool, "claude")
+        cardSourceSupported = c.value(.cardSourceSupported, false)
         models = c.value(.models, [:])
         efforts = c.value(.efforts, [:])
         projects = c.value(.projects, [])

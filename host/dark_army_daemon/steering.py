@@ -94,6 +94,7 @@ KINDS: dict = {
     "limit_resume": Kind(False, False, "own"),
     "account_handoff": Kind(False, False, "own"),
     "goal_wake": Kind(False, False, ""),
+    "analytics_review": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
     "raw": Kind(False, False, ""),
 }
@@ -111,6 +112,7 @@ WORDS: dict = {
     "limit_resume": "a continue after the usage limit",
     "account_handoff": "a hand-off brief request",
     "goal_wake": "an autopilot wake",
+    "analytics_review": "the daily analytics review line",
     "permission_key": "a permission key",
     "raw": "keys",
 }
@@ -136,6 +138,7 @@ TYPING_SITES = frozenset({
     "_ask_card_push_now",
     "_decision_push_now",
     "_goal_wake_now",
+    "_analytics_review_now",
 })
 
 #: Bodies the lane runs that reach a typing site without containing the call.
