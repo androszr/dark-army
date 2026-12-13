@@ -2889,6 +2889,67 @@ def test_a_stored_isolation_switch_is_what_the_startup_feed_hands_over(
     assert 'self._settings.get("board_isolation_by_root", {})' in feed
 
 
+class _IssueSwitchDaemon:
+    def __init__(self):
+        self.switches = []
+        self.published = 0
+
+    def set_agent_issue_root(self, root, on):
+        self.switches.append((root, on))
+
+    async def _publish_board(self):
+        self.published += 1
+
+
+def test_the_agent_issues_switch_stores_only_true_and_republishes(monkeypatch):
+    """`docs/agent-issues.md`: `_set_alerts_quiet_root`'s shape, plus a board
+    republish scheduled on the daemon's loop."""
+    from dark_army_menubar import app as A
+    saved, scheduled = [], []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    monkeypatch.setattr(A.asyncio, "run_coroutine_threadsafe",
+                        lambda coro, loop: scheduled.append(coro) or coro.close())
+    daemon = _IssueSwitchDaemon()
+    instance = _action_app(_daemon=daemon, _loop=object())
+
+    _dispatch(instance, "set_agent_issues_root", {"root": "/x", "on": "true"})
+    assert instance._settings["agent_issues_by_root"] == {"/x": True}
+    assert saved == [{"agent_issues_by_root": {"/x": True}}]
+    assert daemon.switches == [("/x", True)] and len(scheduled) == 1
+
+    _dispatch(instance, "set_agent_issues_root", {"root": "/x", "on": False})
+    assert instance._settings["agent_issues_by_root"] == {}
+    assert saved[-1] == {"agent_issues_by_root": {}}
+    assert daemon.switches[-1] == ("/x", False)
+
+    for junk in ("/x", None, {"on": True}, {"root": "  ", "on": True}):
+        instance._set_agent_issues_root(junk)
+    assert len(saved) == 2
+
+
+def test_the_agent_issues_map_is_loaded_and_fed_at_startup():
+    import inspect
+    from dark_army_menubar import app as A
+    feed = inspect.getsource(A.BobCompanionApp._start_daemon_thread)
+    assert "set_agent_issue_roots(" in feed
+    assert 'self._settings.get("agent_issues_by_root", {})' in feed
+    assert '"agent_issues_by_root": (' in inspect.getsource(
+        A.BobCompanionApp.__init__)
+
+
+def test_the_daemons_issue_setters_keep_only_real_true_entries():
+    daemon = BobDaemon()
+    assert daemon.agent_issue_roots == frozenset()
+    daemon.set_agent_issue_roots({"/a/p": True, "/b": "yes", "": True, "/c": 1})
+    assert daemon.agent_issue_roots == frozenset({"/a/p"})
+    daemon.set_agent_issue_root("/d", True)
+    daemon.set_agent_issue_root("/a/p", False)
+    assert daemon.agent_issue_roots == frozenset({"/d"})
+    before = daemon.agent_issue_roots
+    daemon.set_agent_issue_root("", True)
+    assert daemon.agent_issue_roots is before
+
+
 def test_an_unknown_preference_key_is_ignored_with_no_write(monkeypatch):
     from dark_army_menubar import app as A
     saved = []

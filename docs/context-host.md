@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Thirteen tools, the only inbound verbs here**, each scoped so that winning
+  **Fourteen tools, the only inbound verbs here**, each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks

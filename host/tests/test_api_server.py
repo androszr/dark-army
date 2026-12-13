@@ -4526,3 +4526,13 @@ async def test_fleet_activity_is_loopback_only(server):
         answer = json.loads(body)
         assert "fleet_activity" not in answer
         assert "fleet_activity" not in answer["section_digests"]
+
+
+def test_board_open_issue_is_a_loopback_only_board_verb():
+    """`docs/agent-issues.md`: opening a bug report as a GitHub issue publishes
+    outside the Mac, so it is on `BOARD_ACTIONS` and on no phone tuple."""
+    from dark_army_daemon.api_server import ApiServer
+    assert "board_open_issue" in ApiServer.BOARD_ACTIONS
+    assert "board_open_issue" not in ApiServer.LAN_ACTIONS
+    assert "board_open_issue" not in ApiServer.REMOTE_ACTIONS
+    assert "board_open_issue" not in ApiServer._LAN_BOARD

@@ -84,6 +84,9 @@ the note. A session started before the rename carries the same verbs as
 Never `dark_army_attach_plan`. Never `dark_army_add_card` for the same finding —
 Promote is the person's.
 
+A brief that names `references/retro.md` follows that file, which may file its
+own trend cards and the next retrospective card; Promote stays the person's.
+
 ## Phase S4: close out
 
 Run `bash .claude/skills/buildidea/close-out.sh` (it closes nothing), end your last

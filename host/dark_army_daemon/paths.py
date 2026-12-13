@@ -185,6 +185,11 @@ BACKUPS_DIR = STATE_DIR / "backups"
 # one Markdown file per hand-off, written 0600. A directory, so narrowed to
 # 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
 HANDOFFS_DIR = STATE_DIR / "handoffs"
+# The GitHub issue body `daemon_issues` hands `gh issue create --body-file`
+# (`docs/agent-issues.md`): one 0600 file per press, deleted in a `finally`.
+# A directory, narrowed to 0700 in ensure_state_dir() and **not** in
+# _PRIVATE_FILES (that tuple chmods to 0600).
+ISSUE_DRAFTS_DIR = STATE_DIR / "issue-drafts"
 # The statusLine command we displaced, if the user already had one. Our script
 # shells out to it and prints its output verbatim, so installing Dark Army never costs
 # someone the status line they built.
@@ -267,6 +272,10 @@ ANALYTICS_ID_NAME = "analytics-id"
 # LAN door and the relay mailbox, and every burst alert raised over them.
 # Same one-name rule as the diary above.
 ACCESS_LOG_NAME = "access-log.jsonl"
+# The improvement loop's run record (`.claude/skills/buildidea/loop.py`): one
+# line per finished build run, holding project roots and card titles, so it is
+# in `_PRIVATE_FILES`. Same one-name rule as the diary above.
+SHIP_RUNS_NAME = "ship-runs.jsonl"
 # The buzz ledger (buzz_ledger.py): one line per alert the daemon handed to
 # the phone leg — session ids, kinds, counts and clock readings, never a word
 # of a question, a summary or a banner. Same one-name rule as the diary.
@@ -364,6 +373,8 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # knocked, and which paired phone's mailbox a bad envelope
                   # landed in. Never a key, a channel id or a pairing code.
                   ACCESS_LOG_NAME,
+                  # The improvement loop's run record: roots and card titles.
+                  SHIP_RUNS_NAME,
                   # And the buzz ledger: which session was buzzed about, when
                   # and why — session ids, kinds, counts and clocks, no words.
                   BUZZ_LEDGER_NAME,
@@ -379,6 +390,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
 EVENT_LOG_PATH = STATE_DIR / EVENT_LOG_NAME
 ANALYTICS_PATH = STATE_DIR / ANALYTICS_NAME
 ANALYTICS_ID_PATH = STATE_DIR / ANALYTICS_ID_NAME
+#: The improvement loop's run record (`loop.py`): one JSON line per finished
+#: build run, ≤ 2000 lines trimmed to 1500.
+SHIP_RUNS_PATH = STATE_DIR / SHIP_RUNS_NAME
 #: The phone doors' access log (`access_log.py`): one JSON line per refused
 #: knock or burst alert, ≤ 2000 lines, ≤ 30 days.
 ACCESS_LOG_PATH = STATE_DIR / ACCESS_LOG_NAME
@@ -490,4 +504,6 @@ def ensure_state_dir() -> Path:
             _restrict(BACKUPS_DIR, 0o700)
         if HANDOFFS_DIR.exists():
             _restrict(HANDOFFS_DIR, 0o700)
+        if ISSUE_DRAFTS_DIR.exists():
+            _restrict(ISSUE_DRAFTS_DIR, 0o700)
     return STATE_DIR

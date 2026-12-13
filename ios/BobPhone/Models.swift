@@ -2399,6 +2399,45 @@ struct PermissionPrompt: Decodable, Identifiable, Hashable {
     init() {}
 }
 
+/// Where an agent-filed bug report stands on GitHub (`docs/agent-issues.md`),
+/// the Mac's `card_issues` ledger. **nil on the card is no row**, decoded with
+/// `maybe`; every inner key is tolerant, so one absent key never drops the
+/// card. `line` is the Mac's own sentence, drawn verbatim. The phone draws
+/// the link and never presses: opening is loopback-only on the Mac.
+struct CardIssue: Decodable, Equatable {
+    var state = ""
+    var url = ""
+    var number = 0
+    var line = ""
+    var labels: [String] = []
+    var fromCard = ""
+
+    enum CodingKeys: String, CodingKey {
+        case state, url, number, line, labels
+        case fromCard = "from_card"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        url = c.value(.url, "")
+        number = c.value(.number, 0)
+        line = c.value(.line, "")
+        labels = c.value(.labels, [String]())
+        fromCard = c.value(.fromCard, "")
+    }
+
+    /// The link to draw: only an `https://` address on a report that is open
+    /// on GitHub already.
+    var link: URL? {
+        guard state == "opened" || state == "duplicate",
+              url.hasPrefix("https://") else { return nil }
+        return URL(string: url)
+    }
+}
+
 /// What Dark Army observed a card's last finished run do — the headline the board
 /// frame carries. **Absence means no record**, never an empty one: a card
 /// nobody has run and a run that changed nothing are different facts, and the
@@ -3077,6 +3116,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// alone. **nil is no record.** The closing words and the file list are
     /// fetched when the card is opened, never on the poll.
     var workRecord: WorkRecordHead?
+    /// Where this card's bug report stands on GitHub; nil where it has none.
+    var issue: CardIssue?
     /// What this card has cost so far and how long its assistant has
     /// actually worked, composed by the Mac off its two ledgers. **nil is
     /// no run** — `workRecord`'s rule: a card nobody has ever run sends no
@@ -3288,6 +3329,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
         case workRecord = "work_record"
+        case issue
         case runFigures = "run_figures"
         case runEstimate = "run_estimate"
         case reviewMergeEstimate = "review_merge_estimate"
@@ -3389,6 +3431,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // this card (or one too old to keep them), and an empty value here
         // would draw as a run that changed nothing.
         workRecord = c.maybe(.workRecord)
+        issue = c.maybe(.issue)
         runFigures = c.maybe(.runFigures)
         runEstimate = c.maybe(.runEstimate)
         reviewMergeEstimate = c.maybe(.reviewMergeEstimate)

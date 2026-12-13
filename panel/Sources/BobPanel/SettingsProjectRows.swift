@@ -17,7 +17,8 @@ extension SettingsMenuModel {
                                     stopSyncArmed: String?,
                                     agentModels: DaemonClient.AgentModels = DaemonClient.AgentModels(),
                                     deployRemotes: [String: DeployRemoteSetting] = [:],
-                                    quietRoots: Set<String> = []
+                                    quietRoots: Set<String> = [],
+                                    agentIssueRoots: Set<String> = []
     ) -> [SettingsRow] {
         var rows: [SettingsRow] = []
         if !enrollment.available {
@@ -63,6 +64,10 @@ extension SettingsMenuModel {
                 nested.append(divider("quiet:\(project.root)"))
                 nested.append(contentsOf: quietRows(
                     root: project.root, quiet: quietRoots.contains(project.root)))
+                nested.append(divider("issues:\(project.root)"))
+                nested.append(contentsOf: issueRows(
+                    root: project.root,
+                    on: agentIssueRoots.contains(project.root)))
                 nested.append(divider("unenrol:\(project.root)"))
                 nested.append(SettingsRow(
                     id: "custom:unenrol:\(project.root)",
@@ -123,6 +128,24 @@ extension SettingsMenuModel {
             pick("Quiet — no sound, banner or phone buzz", action: action,
                  value: .map(["root": root, "quiet": "true"]),
                  selected: quiet),
+        ]
+    }
+
+    /// The project's GitHub-issue switch (`docs/agent-issues.md`): a bug
+    /// report an agent filed waits for the person to open it on GitHub, or
+    /// the agents may open it themselves. The daemon still holds a public
+    /// repository's report for the person whatever this says.
+    static func issueRows(root: String, on: Bool) -> [SettingsRow] {
+        let action = "set_agent_issues_root"
+        return [
+            pick("Bug reports wait for you to open them on GitHub",
+                 action: action,
+                 value: .map(["root": root, "on": "false"]),
+                 selected: !on),
+            pick("Agents may open GitHub issues — private repositories only",
+                 action: action,
+                 value: .map(["root": root, "on": "true"]),
+                 selected: on),
         ]
     }
 
