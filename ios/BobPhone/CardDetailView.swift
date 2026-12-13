@@ -254,7 +254,7 @@ struct PhoneCardDetailView: View {
 
     /// The acting controls on this screen, one slot each.
     private enum Pressed {
-        case start, startHere, done, refine, delete, move, tool, model, effort
+        case start, startHere, done, refine, delete, move, reorder, tool, model, effort
         case save, approve, message, startWhenPlanned
         case manualClear, manualOutcome, review, promote, dependencies, decisionAnswer
         case merge, mergeFix, reviewRun, reviewMerge, leaveLine
@@ -337,13 +337,18 @@ struct PhoneCardDetailView: View {
     /// — stays on the synchronous `post`, `refreshAfter` passed straight
     /// through. Every other verb is written into the queue and comes back
     /// at once; the Mac's own later words arrive through `queueNote(for:)`.
+    ///
+    /// `synchronous` takes the first route for a press that must never be
+    /// banked: Move up / Move down, which replayed later would land against
+    /// an order that has changed (the Board tab's `moveCard` rule).
     private func send(_ action: String, _ fields: [String: String],
                       as slot: Pressed,
-                      refreshAfter: Bool = true) async -> PhoneActionResult {
+                      refreshAfter: Bool = true,
+                      synchronous: Bool = false) async -> PhoneActionResult {
         arm.disarm()
         pressed = slot
         let scope = card.id
-        if fields["expected_revision"] != nil {
+        if synchronous || fields["expected_revision"] != nil {
             defer { pressed = nil }
             return await client.post(action: action, fields: fields,
                                      scope: scope, refreshAfter: refreshAfter)
@@ -2059,6 +2064,49 @@ struct PhoneCardDetailView: View {
             .disabled(sending)
             .accessibilityLabel("Move this card to another column")
             .accessibilityValue(pressed == .move ? spokenMark : (card.column.isEmpty ? "not set" : card.column.replacingOccurrences(of: "_", with: " ")))
+            reorderVerbs
+        }
+    }
+
+    /// Move up and Move down within the column, among this project's cards
+    /// — the verbs the card opened in place on the Board tab carried until
+    /// a tap went straight to this screen (13 Dec 2026). The same rule
+    /// (`PhoneCardReorder`), the same gate, sent at once and never banked.
+    @ViewBuilder
+    private var reorderVerbs: some View {
+        let column = board.cards(in: card.column)
+            .filter { $0.project == card.project }
+            .map { (id: $0.id, priority: $0.priority) }
+        let up = PhoneCardReorder.slot(moving: card.id, up: true,
+                                       column: card.column, in: column)
+        let down = PhoneCardReorder.slot(moving: card.id, up: false,
+                                         column: card.column, in: column)
+        if board.parityVerbsWritable, up != nil || down != nil {
+            HStack(spacing: 6) {
+                if let up {
+                    DecryptButton(pressed == .reorder ? mark : PhoneCardReorder.upLabel) {
+                        reorder(to: up)
+                    }
+                    .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
+                    .disabled(sending || pressed == .reorder)
+                }
+                if let down {
+                    DecryptButton(pressed == .reorder ? mark : PhoneCardReorder.downLabel) {
+                        reorder(to: down)
+                    }
+                    .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
+                    .disabled(sending || pressed == .reorder)
+                }
+            }
+        }
+    }
+
+    private func reorder(to slot: PhoneCardReorder.Slot) {
+        Task {
+            let result = await send(PhoneActions.boardReorder,
+                                    PhoneCardReorder.fields(cardId: card.id, slot: slot),
+                                    as: .reorder, synchronous: true)
+            apply(result)
         }
     }
 
