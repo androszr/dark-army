@@ -1575,26 +1575,21 @@ struct BoardCardSheet: View {
         field("Who benefits",
               "Who this work is for. Dark Army suggests one on "
               + "Prepare; a box you have filled keeps your words.") {
-            TextField("", text: $editor.draft.outcome.beneficiary)
-                .textFieldStyle(.roundedBorder)
-                .font(Theme.mono(12))
+            WrappingField("", text: $editor.draft.outcome.beneficiary, lines: 1...4)
+                .font(Theme.Text.body.prose())
         }
         field("Intended benefit",
               "What good it should do for them, in a sentence or "
               + "three. Handed to the assistant under the instructions.") {
-            TextField("", text: $editor.draft.outcome.intendedBenefit,
-                      axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .font(Theme.mono(12))
+            WrappingField("", text: $editor.draft.outcome.intendedBenefit, lines: 2...8)
+                .font(Theme.Text.body.prose())
         }
         field("Success criterion",
               "One observable sentence a person could check. The plan "
               + "answers it, the checker reports against it, and only "
               + "you accept the outcome.") {
-            TextField("", text: $editor.draft.outcome.successCriterion,
-                      axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .font(Theme.mono(12))
+            WrappingField("", text: $editor.draft.outcome.successCriterion, lines: 2...8)
+                .font(Theme.Text.body.prose())
         }
         composerSpecialists
         specialistObservation
@@ -1762,8 +1757,8 @@ struct BoardCardSheet: View {
                 DictateButton(focus: { titleFocused = true })
             }
         }) {
-            TextField("", text: $editor.draft.title)
-                .textFieldStyle(.roundedBorder)
+            TextField("", text: $editor.draft.title, axis: .vertical)
+                .wrappingBox(lines: 1...3)
                 .font(.system(size: 13))
                 .focused($titleFocused)
         }
@@ -3585,8 +3580,8 @@ struct BoardCardSheet: View {
                 } else {
                     HStack(spacing: 8) {
                         TextField("Ask a question about this card",
-                                  text: $message)
-                            .textFieldStyle(.roundedBorder)
+                                  text: $message, axis: .vertical)
+                            .wrappingBox(lines: 1...5)
                             .font(.system(size: 12))
                             .focused($messageFocused)
                             .onSubmit { ask() }
@@ -3625,8 +3620,8 @@ struct BoardCardSheet: View {
         if messageOpen {
             HStack(spacing: 8) {
                 TextField("Say something to this assistant",
-                          text: $message)
-                    .textFieldStyle(.roundedBorder)
+                          text: $message, axis: .vertical)
+                    .wrappingBox(lines: 1...5)
                     .font(.system(size: 12))
                     .focused($messageFocused)
                     .onSubmit { sendToTerminal() }
@@ -4125,8 +4120,8 @@ struct BoardCardSheet: View {
                 .textSelection(.enabled)
         }
         HStack(spacing: 10) {
-            TextField("note (optional)", text: $manualNote)
-                .textFieldStyle(.roundedBorder)
+            TextField("note (optional)", text: $manualNote, axis: .vertical)
+                .wrappingBox(lines: 1...4)
                 .controlSize(.small)
                 .font(.system(size: 11))
             ManualCheckButton(action: { recordManual(live, status: "passed") }) {
