@@ -15698,6 +15698,16 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # would sit at zero until somebody edited a card — a strip that is
             # wrong on every launch until the board is touched.
             self._notify_board()
+            # Manual checks are off in every project: clear any a card still
+            # wears (`BoardVerbsMixin.drop_manual_checks`).
+            try:
+                dropped = await self.drop_manual_checks()
+                if dropped:
+                    logger.info("cleared %d manual check(s) off the board",
+                                dropped)
+            except Exception:
+                logger.warning("clearing manual checks failed; continuing",
+                               exc_info=True)
         except Exception:
             logger.warning("board unavailable; cards will not be shown",
                            exc_info=True)

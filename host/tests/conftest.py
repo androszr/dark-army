@@ -359,3 +359,12 @@ def pytest_collection_modifyitems(config, items):
             _SWIFT_READERS[key] = reads
         if reads:
             item.add_marker(marker)
+
+
+@pytest.fixture(autouse=True)
+def _manual_checks_taken(monkeypatch):
+    """Manual checks are off in the product (`BoardVerbsMixin.MANUAL_CHECKS_TAKEN`);
+    the suite keeps testing the flag's machinery with them on.
+    `test_manual_checks_off.py` turns them off again."""
+    from dark_army_daemon.daemon_board import BoardVerbsMixin
+    monkeypatch.setattr(BoardVerbsMixin, "MANUAL_CHECKS_TAKEN", True)
