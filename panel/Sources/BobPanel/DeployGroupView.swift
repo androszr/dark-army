@@ -239,7 +239,14 @@ struct DeployGroupView: View {
                     .foregroundStyle(color(DeployRules.runTone(project.run)))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !project.offered && !project.reason.isEmpty
+            if !project.heldRun.isEmpty && !project.heldNote.isEmpty {
+                // The held run's own line (an older Mac sends none, and the
+                // reason below says it): why, then End beside it.
+                Text(project.heldNote)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !project.offered && !project.reason.isEmpty
                 && !DeployRules.running(project.run) {
                 Text(project.reason)
                     .font(Theme.mono(10))

@@ -229,12 +229,33 @@ struct PhoneDeployGroupView: View {
                     .foregroundStyle(color(DeployRules.runTone(project.run)))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !project.offered && !project.reason.isEmpty
+            if !project.heldRun.isEmpty && !project.heldNote.isEmpty {
+                Text(project.heldNote)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !project.offered && !project.reason.isEmpty
                 && !DeployRules.running(project.run) {
                 Text(project.reason)
                     .font(Theme.mono(12))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if board.deployWritable && !project.heldRun.isEmpty {
+                let endKey = "end:" + project.root
+                let isArmed = armed == endKey
+                DecryptButton {
+                    endHeld(project, key: endKey)
+                } label: {
+                    Text(DeployRules.endHeldLabel(armed: isArmed))
+                        .font(Theme.mono(13, weight: .semibold))
+                        .foregroundStyle(isArmed ? Theme.alarm : Theme.phosphor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(sending)
             }
             if board.deployWritable && project.offered {
                 let isArmed = armed == project.root
@@ -269,6 +290,26 @@ struct PhoneDeployGroupView: View {
         case .good: return Theme.phosphor
         case .bad: return Theme.alarm
         case .quiet: return Theme.faint
+        }
+    }
+
+    /// End that run: armed, then sent as `review_end` (the Mac re-checks the
+    /// terminal's name when it fires). Never banked.
+    private func endHeld(_ project: DeployProject, key: String) {
+        guard armed == key else {
+            armed = key
+            return
+        }
+        armed = nil
+        sending = true
+        refusals[project.root] = ""
+        let runId = project.heldRun
+        Task { @MainActor in
+            let result = await client.post(action: PhoneActions.reviewEnd,
+                                           fields: ["run_id": runId],
+                                           scope: "deploy-end:\(project.root)")
+            if !result.ok { refusals[project.root] = result.detail }
+            sending = false
         }
     }
 

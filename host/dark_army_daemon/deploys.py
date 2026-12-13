@@ -75,6 +75,15 @@ UNSAFE_NAME_REFUSAL = ("the remote or branch name is not one Dark Army will "
                        "put in a git command")
 TERMINAL_OPEN_REFUSAL = ("the last deploy or review of this project still "
                          "has its terminal open — End that run to start again")
+# What the group says beside End that run (`held_note`), by what holds it.
+HELD_NOTES = {
+    "stale": ("The last review/deploy finished but its terminal is still "
+              "open \u2014 End it to deploy again."),
+    "running": ("The last review/deploy finished but its session is still "
+                "working \u2014 End it to deploy again."),
+    "waiting": ("The last review/deploy finished but its session is still "
+                "waiting on you \u2014 End it to deploy again."),
+}
 NO_PUSH_STEP_REFUSAL = ("this project's review steps leave the push out, so "
                         "Dark Army will not push it")
 
