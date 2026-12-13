@@ -171,10 +171,13 @@ enum CardMerge {
     /// where its branch stands: a merge stopped (and on what), one at work,
     /// a review under way or waiting its turn, a STOP verdict, or simply
     /// not merged. Empty outside Done, and for a card whose work is on main.
+    /// `mergeIsYours`: the daemon offers MERGE but not Review & merge (a
+    /// stored one-way SHIP), so the next press is Merge, never Review & merge.
     static func notDoneReasons(column: String, branch: String, mergeState: String,
                                manualDue: Bool, fixRunning: Bool,
                                reviewMergeRunning: Bool, reviewMergePlace: Int,
-                               reviewRunning: Bool, verdict: String) -> [NotDone] {
+                               reviewRunning: Bool, verdict: String,
+                               mergeIsYours: Bool = false) -> [NotDone] {
         guard column == "done" else { return [] }
         var why: [NotDone] = []
         if manualDue {
@@ -245,6 +248,12 @@ enum CardMerge {
                     headline: "The review said STOP",
                     detail: "The review found problems in \(on), so it was not merged into main.",
                     next: "Read the review under Work, fix what it names, then press Review & merge again."))
+            } else if mergeIsYours {
+                why.append(NotDone(
+                    headline: verdict == "ship" ? "Reviewed SHIP — the merge is yours"
+                                                : "Not merged into main yet",
+                    detail: "\(on) is ready, but it is a one-way change, so Dark Army leaves the merge to you.",
+                    next: "Press Merge to merge it into main when you are sure."))
             } else {
                 why.append(NotDone(
                     headline: "Not merged into main yet",

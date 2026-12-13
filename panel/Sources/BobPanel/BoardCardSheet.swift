@@ -436,6 +436,14 @@ struct BoardCardSheet: View {
             .buttonStyle(AlarmOutline(variant: .primary))
             .disabled(state.verbPressed[live.id] != nil)
             .clickable(state.verbPressed[live.id] == nil)
+        case .merge:
+            // Arms; the pair under the header confirms (UI audit B2).
+            Button(CardMerge.mergeLabel(mergeState: live.mergeState, armed: false)) {
+                state.armMerge(live.id)
+            }
+            .buttonStyle(AlarmOutline(variant: .primary))
+            .disabled(state.verbPressed[live.id] != nil)
+            .clickable(state.verbPressed[live.id] == nil)
         case .fix:
             Button(CardMerge.fixLabel(armed: false)) { state.armFix(live.id) }
                 .buttonStyle(AlarmOutline(variant: .primary))
@@ -1409,7 +1417,8 @@ struct BoardCardSheet: View {
             fixRunning: live.mergeFixRunning,
             reviewMergeRunning: live.reviewMergeRunning,
             reviewMergePlace: live.reviewMergePlace,
-            reviewRunning: live.reviewRunning, verdict: live.reviewVerdict)
+            reviewRunning: live.reviewRunning, verdict: live.reviewVerdict,
+            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live))
         if !reasons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("NOT DONE YET — WHY")
@@ -1464,6 +1473,7 @@ struct BoardCardSheet: View {
             canMarkDone: live.column == BoardColumn.inProgress.rawValue,
             canReview: live.awaitsReview,
             canReviewMerge: reviewMergeOffered(live),
+            canMerge: mergeOffered(live),
             canFix: CardMerge.fixOffered(mergeState: live.mergeState,
                                          daemonOffers: live.mergeOffered,
                                          fixRunning: live.mergeFixRunning))
@@ -1504,7 +1514,7 @@ struct BoardCardSheet: View {
                         .font(Theme.Text.meta.prose())
                         .foregroundStyle(Theme.muted)
                 }
-            case .refine, .start, .markChecked, .done, .review, .reviewMerge, .fix, .none:
+            case .refine, .start, .markChecked, .done, .review, .reviewMerge, .merge, .fix, .none:
                 // Pinned in the header (`headerVerb`).
                 EmptyView()
             }
@@ -2716,7 +2726,7 @@ struct BoardCardSheet: View {
     private func mergeControls(_ live: BoardCard) -> Bool {
         (reviewMergeOffered(live) && nextAction != .reviewMerge)
             || live.reviewMergeRunning
-            || mergeOffered(live)
+            || (mergeOffered(live) && nextAction != .merge)
             || (CardMerge.fixOffered(mergeState: live.mergeState,
                                      daemonOffers: live.mergeOffered,
                                      fixRunning: live.mergeFixRunning)
@@ -2772,7 +2782,7 @@ struct BoardCardSheet: View {
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
             }
-            if mergeOffered(live) {
+            if mergeOffered(live), nextAction != .merge {
                 let armed = state.mergeArmed == live.id
                 Button(CardMerge.mergeLabel(mergeState: live.mergeState, armed: false)) {
                     state.armMerge(live.id)
