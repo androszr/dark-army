@@ -195,8 +195,21 @@ struct AgentDetailView: View {
     /// press is the card's, not the session's, so `takeNote` never sees it.
     @State private var reviewMergeSentFor: String?
 
+    /// The terminal the full-screen cover shows when a swipe or a dot moved
+    /// it off the sheet's own agent; nil is the seed. Written only by
+    /// `showTerminal` and the cover's `.onDisappear`.
+    @State private var coverSession: String?
+    /// The row that arrived with `coverSession`, kept as the fallback if it
+    /// ends while shown, so the emulator never jumps back to the seed's
+    /// session by itself.
+    @State private var coverSeed: Agent?
+
+    /// The session every reading on this screen is about: the seed's, or the
+    /// terminal the cover was paged to.
+    private var shownSession: String { coverSession ?? seed.sessionId }
+
     private var agent: Agent {
-        client.agent(session: seed.sessionId) ?? seed
+        client.agent(session: shownSession) ?? coverSeed ?? seed
     }
 
     private var prompts: [PermissionPrompt] {
@@ -238,7 +251,7 @@ struct AgentDetailView: View {
     private var busy: Bool { settlingHere || hideAccepted }
 
     private var rowPresent: Bool {
-        client.agent(session: seed.sessionId) != nil
+        client.agent(session: shownSession) != nil
     }
 
     private func leaveHiddenDetail() {
@@ -366,7 +379,33 @@ struct AgentDetailView: View {
                 .onDisappear {
                     sheets.terminalPresented = false
                     client.watchTerminal(nil)
+                    // Done on a terminal swiped to lands on that agent's own
+                    // page: once the cover is gone, the rung follows.
+                    if let next = TerminalPages.rungAfterCover(seed: seed.sessionId,
+                                                               shown: shownSession),
+                       sheets.topState?.id == sheetEntry?.id {
+                        DispatchQueue.main.async {
+                            if !TerminalSwitcher.open(next, client: client, sheets: sheets,
+                                                      replacing: true) {
+                                coverSession = nil
+                                coverSeed = nil
+                            }
+                        }
+                    } else {
+                        // No swap is scheduled (the rung is no longer the
+                        // top, or nothing was paged): the sheet reads its
+                        // own agent again.
+                        coverSession = nil
+                        coverSeed = nil
+                    }
                 }
+        }
+        .onChange(of: coverSession) { _, _ in
+            // Arrival: the fold follows the agent now shown, and the one
+            // watched stream follows it too.
+            stripOpen = TerminalStrip.needsPress(prompts: prompts.count,
+                                                 questions: agent.questionList.count)
+            syncWatch()
         }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             leaveHiddenDetail()
@@ -419,12 +458,10 @@ struct AgentDetailView: View {
                     asking: needsYouHere)) ?? AgentScreen.defaultScreen
             }
             // Opened from Terminals: onto the chat, the raw screen one press
-            // away; from the raw screen's own switcher, straight onto raw.
+            // away.
             if sheets.terminalRequest == agent.sessionId {
                 sheets.terminalRequest = nil
-                let raw = sheets.terminalRequestRaw
-                sheets.terminalRequestRaw = false
-                screen = raw && hostedTerminal ? .terminal : .conversation
+                screen = .conversation
             }
         }
         .onChange(of: client.snapshot.board.conversationSupported) { _, supported in
@@ -584,6 +621,22 @@ struct AgentDetailView: View {
         if screen != AgentScreen.afterRaw { screen = AgentScreen.afterRaw }
     }
 
+    /// A dot, a swipe on the band or VoiceOver's step: show another agent's
+    /// terminal in place. The cover stays up and the emulator re-attaches to
+    /// the other session; nothing is dismissed or replaced here (the keyboard
+    /// lesson). Refused while a confirmed Stop, Close or Delete settles.
+    private func showTerminal(_ sid: String) {
+        guard sid != shownSession, !busy, !deleteQueued,
+              let (row, _) = client.snapshot.agents.row(session: sid) else { return }
+        decryptFeedback?.cancel()
+        arm.disarm()
+        note = ""
+        sendingBehavior = nil
+        settledAs = nil
+        coverSession = sid == seed.sessionId ? nil : sid
+        coverSeed = sid == seed.sessionId ? nil : row
+    }
+
     /// The chat's raw-terminal press: the live emulator, full screen. A
     /// screen episode would tick the sheet under the cover it presents.
     private func openRaw() {
@@ -599,21 +652,16 @@ struct AgentDetailView: View {
     /// not on it. Opened, it is still bounded, and the pane takes the rest.
     private var terminalScreen: some View {
         VStack(alignment: .leading, spacing: 0) {
-            hostedIdentity
+            // The face and name, then the shown terminal's name with one dot
+            // per terminal; a sideways swipe on the band pages in place
+            // (`TerminalsView`).
+            TerminalPagesHeader(entries: TerminalSwitcher.entries(client.snapshot),
+                                current: shownSession,
+                                fallbackTitle: nickname,
+                                lead: { hostedIdentity },
+                                pick: { showTerminal($0) })
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
-            // Every other hosted terminal, one tap away (`TerminalsView`).
-            TerminalSwitcherStrip(entries: TerminalSwitcher.entries(client.snapshot),
-                                  current: agent.sessionId) { sid in
-                // The cover comes down first (the keyboard crash), then the
-                // rung is swapped for the other agent on its terminal.
-                dismissTerminal()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    TerminalSwitcher.open(sid, client: client, sheets: sheets,
-                                          replacing: true, raw: true)
-                }
-            }
-            .padding(.top, 4)
             HStack(spacing: 8) {
                 DecryptButton(action: { dismissTerminal() }) {
                     Text("Done")
@@ -1655,7 +1703,7 @@ struct AgentDetailView: View {
     /// gate on this screen reads this, never the seed.
     private var liveCategory: Category {
         let a = client.snapshot.agents
-        let id = seed.sessionId
+        let id = shownSession
         let name = AgentSheetLead.liveBucket([
             ("waiting", a.waiting.contains { $0.sessionId == id }),
             ("running", a.running.contains { $0.sessionId == id }),

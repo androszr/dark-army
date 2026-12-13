@@ -522,7 +522,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
         /// are set synchronously because `updateUIView` compares them on
         /// the very next pass.
         func attach(session: String) {
-            if session != self.session { dropHeldKeys() }
+            if session != self.session { sendHeldKeysOnClose() }
             self.session = session
             exited = false
             gaveUp = false
@@ -783,24 +783,37 @@ struct PhoneTerminalHost: UIViewRepresentable {
             }
         }
 
-        /// Done pressed with keys still held: they go now, in one write,
-        /// ahead of the phone's own pace — a refusal there is checked
-        /// before anything runs, so the worst case is the keys the person
-        /// already saw held, and the receipt says so.
+        /// Done pressed, or the pane re-aimed at another agent, with keys
+        /// still held: they go now, in one write, to the session they were
+        /// typed into, ahead of the phone's own pace — a refusal there is
+        /// checked before anything runs, so the worst case is the keys the
+        /// person already saw held, and the receipt says so. The held
+        /// state and the pending line are cleared either way, so the old
+        /// terminal's line never stands over the next one. Keys that
+        /// cannot go (a send already out, no feed, typed for another
+        /// session) are dropped and said so; a send that fails says so too.
+        /// The caller overwrites `self.session` only after this returns.
         private func sendHeldKeysOnClose() {
             awayFlush?.cancel()
             heldTick?.cancel()
-            guard polled, !pendingAway.isEmpty, pendingFor == session,
-                  !session.isEmpty else { return }
+            guard !awaySending, polled, !pendingAway.isEmpty, pendingFor == session,
+                  !session.isEmpty else {
+                dropHeldKeys()
+                return
+            }
+            heldFor = 0
+            heldUntil = nil
             let payload = pendingAway
             pendingAway = Data()
+            DispatchQueue.main.async { [weak self] in self?.onPending("") }
             let session = self.session
             let client = self.client
-            Task { @MainActor in
-                _ = await client.post(
+            Task { @MainActor [weak self] in
+                let result = await client.post(
                     action: PhoneActions.terminalInput,
                     fields: ["session_id": session, "bytes": payload.base64EncodedString()],
                     scope: session, refreshAfter: false)
+                if !result.ok { self?.onNote(Self.heldKeysDroppedNote) }
             }
         }
 

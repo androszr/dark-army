@@ -778,8 +778,8 @@ puts the keys back in front, in order, and retries — no key is dropped for
 the rate, and the pane removes that refusal's receipt, so no REFUSED line or
 agent-screen note stands for keys that land seconds later. Held keys belong
 to the session they were typed into (`pendingFor`): a pane re-aimed at
-another agent drops them with a note rather than type one agent's line into
-another; coming home sends them up the stream only after any batch still on
+another agent first sends them to the session they were typed into, as Done
+does, so one agent's line is never typed into another; coming home sends them up the stream only after any batch still on
 the relay has answered, so nothing overtakes it; Done sends what is held in
 one last write. The unsent text is drawn under the grid as it is typed
 (`showPending`), with what it waits for. The pane fills its full-screen cover under one
@@ -792,6 +792,28 @@ SwiftTerm's own scroll view owns the drag. Folded by default because with
 the emulator's keyboard up an always-open strip left the terminal a
 sliver. An older Mac
 (`terminal_stream_supported` absent) gets one sentence and no emulator.
+
+**The raw terminal swipes between terminals.** Above the full-screen terminal
+the header band (`TerminalPagesHeader`, `TerminalsView.swift`) draws the
+agent's face and name, then the shown terminal's state dot and name, then one
+dot per open terminal with the shown one bright; past `TerminalPages.dotCap`
+(5) the dots give way to "n of m", and with one terminal the band is the name
+alone. The order is `TerminalSwitcher.entries(client.snapshot)`, the Terminals
+screen's. A tap on a dot, a sideways swipe on the band (leftward is next, no
+wrap; `AgentSheetSwipe.direction`'s threshold, a `.simultaneousGesture` on the
+band alone) and VoiceOver's step on the one "terminal <name>, n of m" heading
+all call `AgentDetailView.showTerminal`, which changes the terminal **in
+place**: the cover stays up, the emulator re-attaches to the other session on
+the one watched stream and no neighbour emulator is mounted. The terminal
+screen below is a sibling of the band, so its own scrolling and selection are
+untouched. Everything above the terminal follows the shown agent (`agent`,
+`rowPresent` and `liveCategory` read `shownSession`): the face, the fold, the
+permission buttons and verbs, with a half-pressed button put down and a
+waiting ask opening the fold on arrival. Paging is refused while a confirmed
+Stop, Close or Delete settles. When the cover comes down, Done on a terminal
+swiped to lands on that agent's own rung (`TerminalPages.rungAfterCover`,
+swapped after the cover has gone, never while it is up). The rules are
+`TerminalPages` (`TerminalPagesTests`).
 
 **A picture an agent names opens in a sheet.** `ImageLinks.paths` finds each picture path in an agent's message (a bare name right after a path takes that folder; web addresses and hidden folders never match; at most twelve) and `ConversationImageChips` draws them as chips under the message, outside its combined accessibility element. A tap opens **that one picture** in its own sheet (`PicturePopup`, `.picturePopup` on `ConversationScreen` and `HelperConversationPane`) presented over the conversation, never a rung on the sheet trail — a rung replaced the agent screen, which came back rebuilt on Main at the top — so Close or a drag down returns to the same tab at the same scroll position; and only a tapped picture is ever asked of the Mac, which serves it only from Dark Army's own checkout or an onboarded project, never Documents, Desktop or elsewhere at home (the sealed `image` read, `docs/sealed-reads-contract.md`) — no prefetch, no neighbours, no filmstrip. The sheet draws it with pinch and double-tap zoom (`ZoomablePicture`, a `UIScrollView`, so a GIF still moves), the Mac's facts about the file and what was shrunk, and offers **no way to save it**: no Share, no Photos. The phone's only copy is `ImageMemo` — memory only, never disk, sixteen at most, each dropped a day after it arrived (pruned on every applied state) and all of them with the pairing.
 
@@ -2458,7 +2480,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 
 - **44pt floor.** Every tappable control declares at least 44pt: the project
   chips and the strip's `+`, the Details/Terminal switch, the Pipeline link,
-  the terminal switcher tabs and the search lines. A declared minimum between
+  the raw terminal's page dots and the search lines. A declared minimum between
   30 and 43pt on a control is a test failure; non-interactive frames are not
   counted.
 - **Haptics from the central places** (`Haptics.swift`, never per screen):
