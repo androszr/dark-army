@@ -2921,6 +2921,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// older Mac and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// `goal_on` / `goal_merging` (`goals.py`, the Mac's `BoardCard`): a
+    /// goal whose autopilot runs, and a goal's finished card Dark Army
+    /// will Review & merge by itself. `false` from an older daemon.
+    var goalOn = false
+    var goalMerging = false
     /// How ready the project is for unattended work, on a goal card waiting
     /// to start (`readiness.py` on the Mac): the Mac's words, verbatim. `nil`
     /// from an older Mac, once the goal runs, and on every other card. A
@@ -3265,6 +3270,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalOn = "goal_on"
+        case goalMerging = "goal_merging"
         case readiness
     }
 
@@ -3369,6 +3376,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalOn = c.value(.goalOn, false)
+        goalMerging = c.value(.goalMerging, false)
         readiness = c.maybe(.readiness)
     }
 

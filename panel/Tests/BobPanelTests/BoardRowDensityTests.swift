@@ -90,6 +90,20 @@ final class BoardRowDensityTests: XCTestCase {
                        ["ATTENTION"])
     }
 
+    /// A running goal whose pilot idles between wakes reads AUTOPILOT —
+    /// running, nobody's turn — after WORKING and before what it waits for.
+    func testLineMarksSayARunningGoalIsOnAutopilot() {
+        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
+                                               queued: false, waits: false,
+                                               refused: false, autopilot: true),
+                       ["AUTOPILOT"])
+        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
+                                               queued: false, waits: true,
+                                               refused: false, working: true,
+                                               autopilot: true),
+                       ["WORKING", "AUTOPILOT", "WAITS"])
+    }
+
     /// A line's jump chip reaches the refiner while the card is refining
     /// and the bound session otherwise.
     func testALinesJumpFollowsTheRefinerWhileRefining() {

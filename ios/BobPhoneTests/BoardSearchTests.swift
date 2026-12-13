@@ -77,6 +77,16 @@ final class BoardSearchTests: XCTestCase {
         XCTAssertEqual(PhoneCardLine.marks(done, bucket: ""), ["REVIEW"])
     }
 
+    func testARunningGoalAndItsMergingCardReadAutopilot() {
+        let goal = lineCard(["column_name": "in_progress", "link_state": "live",
+                             "kind": "goal", "goal_on": true])
+        XCTAssertEqual(PhoneCardLine.marks(goal, bucket: "sleeping"), ["AUTOPILOT"])
+        XCTAssertEqual(PhoneCardLine.marks(goal, bucket: "running"), ["WORKING"])
+        let merging = lineCard(["column_name": "done", "closed_by": "s1",
+                                "goal_merging": true])
+        XCTAssertEqual(PhoneCardLine.marks(merging, bucket: ""), ["AUTOPILOT"])
+    }
+
     func testAttentionFollowsTheMacsBit() {
         let card = lineCard(["column_name": "in_progress",
                              "run_health": ["attention": true]])

@@ -202,7 +202,16 @@ test committed on the card branch), a failing step a STOP, a person-only step
 named under `Left for a person:` without holding the merge; the check file
 is still settled as not checked (`docs/agent-checks.md`). Both clients
 draw `goal_line` (goal card) and `goal_mark` (`AUTO · <goal>`) verbatim,
-absent where empty. Pinned by `host/tests/test_goals.py`. **A one-way choice
+absent where empty. **A running goal reads as running** (13 Dec 2026):
+the pilot idles between wakes by design, so a goal card carries `goal_on`
+(`goals.goal_running`) and a pilot's Stop on it raises no "Waiting for
+input" card (`_goal_pilot_idle`, beside `_mission_reply`); a pilot that
+needs the person parks a decision, which turns the goal off. A goal's
+Done card that `auto_merge_ready` passes while the goal runs carries
+`goal_merging`: the clients draw AUTOPILOT and FINISHED · AUTOPILOT
+MERGING instead of REVIEW, and bearings leave it out of Needs your call.
+No `run_estimate` on a goal card. Each absent where false.
+Pinned by `host/tests/test_goals.py`. **A one-way choice
 parks, never decides**: the child preamble decides two-way choices and lists
 them, but a stored shape, public contract or deletion goes through
 `dark_army_needs_decision`; the goal holds while a child waits and the pilot

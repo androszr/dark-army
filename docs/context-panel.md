@@ -474,7 +474,7 @@ epics where the row has any. The column, verbs and drops are unchanged. Prep has
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
 (DECISION, MANUAL CHECK, REVIEW, NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
-WORKING, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
+WORKING, AUTOPILOT, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
 session where one is jumpable, and the column's one
 outlined verb (`CardActionWeight`, behind the tile's own gates and arms).
 A click opens that card in place as the tile (`Face.opened`) across the

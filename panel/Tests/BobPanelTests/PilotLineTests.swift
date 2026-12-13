@@ -74,6 +74,17 @@ final class PilotLineTests: XCTestCase {
         XCTAssertEqual(without.goalId, "")
     }
 
+    func testGoalOnAndGoalMergingDecodeAndAreFalseWhenAbsent() throws {
+        let with = try JSONDecoder().decode(BoardCard.self,
+            from: Data(#"{"id":"a","title":"t","goal_on":true,"goal_merging":true}"#.utf8))
+        XCTAssertTrue(with.goalOn)
+        XCTAssertTrue(with.goalMerging)
+        let without = try JSONDecoder().decode(BoardCard.self,
+            from: Data(#"{"id":"a","title":"t"}"#.utf8))
+        XCTAssertFalse(without.goalOn)
+        XCTAssertFalse(without.goalMerging)
+    }
+
     func testRowPutsThePilotLineOnTopAndKeepsAHelperFirst() throws {
         let a = try JSONDecoder().decode(Agent.self, from: Data(#"{"session_id":"s1","name":"Pilot"}"#.utf8))
         let lines = ProcessRow.commandLines(for: a, cardLine: "Goal: X",

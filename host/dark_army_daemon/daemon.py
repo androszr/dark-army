@@ -3676,6 +3676,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                     "" if msg.get("provider") == "grok"
                     else str(msg.get("origin") or ""))
             if not parked and not quiet and hook in PARKED_CARD_HOOKS:
+                # A running goal's pilot ends every wake by stopping and
+                # waits for Dark Army to wake it: nobody is needed. A pilot
+                # that does need the person parks a decision, which turns the
+                # goal off (`goals.goal_running`) and lets this card through.
+                quiet = self._goal_pilot_idle(session_id)
+            if not parked and not quiet and hook in PARKED_CARD_HOOKS:
                 # Not a fifth parking rung: a turn whose closing words are
                 # a `## Work done` report with no `bob-tldr` is *finished*,
                 # waiting on nobody. No card, no chime, and the state below
@@ -3993,6 +3999,24 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if not raw:
             return False
         return origin.parse(raw).get("by") == "mission"
+
+    def _goal_pilot_idle(self, session_id: str) -> bool:
+        """Whether this session is the pilot of a goal that is running — a
+        goal card (`goals.KIND_GOAL`) on the last published board, bound to
+        this session by an active link, with `goal_on` set
+        (`_decorate_goal`). Pure over `self._board_state`; reads no file.
+        Like `_mission_reply` it only *withholds* a card."""
+        from . import goals
+        if not session_id:
+            return False
+        for card in (getattr(self, "_board_state", None) or {}).get("cards") or []:
+            if (isinstance(card, dict)
+                    and str(card.get("kind") or "") == goals.KIND_GOAL
+                    and str(card.get("session_id") or "") == session_id
+                    and card.get("link_state") in _ACTIVE_CARD_LINKS
+                    and card.get("goal_on")):
+                return True
+        return False
 
     def _finished_quietly(self, session_id: str) -> bool:
         """Whether this session's turn ended on a work report and nothing
