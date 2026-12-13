@@ -209,10 +209,11 @@ goal's Done cards that `goals.auto_merge_ready` passes (branch unmerged,
 presses each — `GOAL_STOP_TRIES` once its review said STOP, since a STOP can
 be the folder's (tests that could not run) — `GOAL_RETRY_SECONDS` apart, and
 `_flush_goal_merges` presses `review_merge_card` — the person's own verb,
-every gate included; a SHIP merges. A one-way SHIP, which Review & merge
-leaves to the person anywhere else, is merged by `merge_card` pinned to the
-reviewed tip (13 Dec 2026, at the person's word: the goal's START covers it,
-and a goal stalled silently on one for hours). A STOP, conflict or failed check sets
+every gate included; a SHIP merges, one-way or two-way — the Review & merge
+press is the go-ahead, whoever pressed it (13 Dec 2026, at the person's word:
+a one-way SHIP used to arm nothing and wait for a second MERGE press). A
+stored one-way SHIP left unmerged is merged at its reviewed tip, without a
+second review, by the next Review & merge press or by `merge_card` here. A STOP, conflict or failed check sets
 the card's state and leaves it for the person's MERGE (`goal_line` says
 `N waiting for your MERGE`; an automatic one says `N merging`). The pilot
 session itself still never merges. **Nobody waits on a goal card's manual
@@ -523,7 +524,7 @@ real columns and to what the prompt builders send.
   `check_same_thread=False` behind a `threading.Lock`, WAL capped at
   `WAL_SIZE_LIMIT_BYTES` (8 MiB, `journal_size_limit`, so the coalesce
   `VACUUM` leaves no 177 MB `-wal` behind), `busy_timeout=5000`, an idempotent `_SCHEMA`, `_ADDED_COLUMNS` and a
-  forward-only `SCHEMA_VERSION` (36, each change a `#: vNN` comment in
+  forward-only `SCHEMA_VERSION` (42; v42 adds the `card_line_notes` table, each change a `#: vNN` comment in
   `board.py`; the retired `initiatives` columns are emptied, never dropped —
   **there is no folder concept on the board**; epics: `docs/epics.md`; v36 also
   adds `run_account`, `docs/launch-accounts.md`). Four columns:
@@ -1008,6 +1009,7 @@ real columns and to what the prompt builders send.
   fast-forwards local main — never a push: `docs/card-worktrees.md`,
   *Review and merge*, whose review rubric (v37) the merge commit carries; several at once from the phone, one after another
   through the same engine, in *Several finished cards merge one after another*.
+  Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
 
   Deliberately **not** passed: `--no-session-persistence`,
   `--setting-sources ""`, `--strict-mcp-config`, and

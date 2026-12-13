@@ -49,6 +49,7 @@ from . import (attachments, board_outcomes, card_source, merges,
                scout_report, work_record, worktrees)
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
+from .board_line_notes_store import LineNotesStoreMixin
 from .board_steering_store import SteeringStoreMixin
 from .board_lifecycle_store import LifecycleStoreMixin
 from .board_outcome_store import OutcomeStoreMixin
@@ -157,7 +158,12 @@ logger = logging.getLogger("dark-army.board")
 #: `docs/agent-issues.md`): where an agent-filed bug report stands on GitHub.
 #: Additive, `card_runs`' shape: no `cards` column, nothing in `_WRITABLE`, rows
 #: dropped with their card; a v39 build never reads it.
-SCHEMA_VERSION = 41
+#: v42 adds one table, `card_line_notes` (`board_line_notes_store.py`,
+#: `docs/card-worktrees.md`, *Notes on changed lines*): review notes a person
+#: left on a card's changed lines, held for its next run. Additive: no `cards`
+#: column, nothing in `_WRITABLE`, rows dropped with their card and after
+#: thirty days; a v41 build never reads it.
+SCHEMA_VERSION = 42
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
 #: reuses a WAL file from its start after a checkpoint but never shrinks
@@ -1148,7 +1154,7 @@ CARD_ORDER_SQL = (" ORDER BY column_name,"
 
 class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 JournalStoreMixin, SteeringStoreMixin, EpicStoreMixin,
-                IssueStoreMixin):
+                IssueStoreMixin, LineNotesStoreMixin):
     """Thread-safe SQLite wrapper for the board. Synchronous — see the docstring."""
 
     #: Columns a caller may set. Anything else in a fields dict is ignored
@@ -1552,6 +1558,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._connect_steering()
         self._connect_epics()
         self._connect_issues()
+        self._connect_line_notes()
         # Last, and not swept: the knowledge notes are keyed on the project
         # root, not on a card, so they have no orphan to sweep.
         self._connect_knowledge()
@@ -4141,6 +4148,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                                    (str(card_id),))
                 self._conn.execute("DELETE FROM card_issues WHERE card_id = ?",
                                    (str(card_id),))
+                self._conn.execute(
+                    "DELETE FROM card_line_notes WHERE card_id = ?",
+                    (str(card_id),))
                 cur = self._conn.execute("DELETE FROM cards WHERE id = ?",
                                          (str(card_id),))
         return (cur.rowcount > 0), ("deleted" if cur.rowcount else "no such card")
@@ -4183,6 +4193,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_issues WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_line_notes WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'")
@@ -4360,6 +4373,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                         [(i,) for i in ids])
                     self._conn.executemany(
                         "DELETE FROM card_issues WHERE card_id = ?",
+                        [(i,) for i in ids])
+                    self._conn.executemany(
+                        "DELETE FROM card_line_notes WHERE card_id = ?",
                         [(i,) for i in ids])
                 cur = self._conn.execute(
                     "DELETE FROM cards WHERE column_name = 'done'"

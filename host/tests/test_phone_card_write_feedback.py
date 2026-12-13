@@ -232,8 +232,8 @@ def test_every_acting_control_dims_and_the_pressed_one_relabels():
     # 28 on 6 Dec 2026 (UI audit B1, B2): the bar's Start menu, and the
     # inline pair's confirm, dim with the rest; Done & clear's own button
     # became that pair.
-    # 29 on 13 Dec 2026: a reviewed one-way SHIP leads the card with MERGE
-    # (`CardSections.nextAction`'s `.merge`), and the lead dims with the rest.
+    # 29 on 13 Dec 2026: a reviewed one-way SHIP leads the action row with
+    # MERGE (`CardSections.nextAction` `.merge`), which dims with the rest.
     assert text.count(".disabled(sending)") == 29
     assert "private var sending: Bool { settlingHere }" in text
     assert text.count(".disabled(settlingHere)") == 1

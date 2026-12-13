@@ -292,9 +292,6 @@ final class PhoneSheetRouter: ObservableObject {
     /// Read once by that agent's screen on arrival and cleared; not
     /// published, `terminalPresented`'s reason.
     var terminalRequest: String?
-    /// Whether that request wants the raw emulator rather than the chat:
-    /// only the switcher inside the raw screen asks for it.
-    var terminalRequestRaw = false
 
     /// UIKit presents one stable item for the whole trail. Changing the
     /// subject must not dismiss the presenter and write nil into its binding.
