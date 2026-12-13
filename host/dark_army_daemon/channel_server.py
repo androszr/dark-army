@@ -2073,6 +2073,11 @@ class ChannelServer:
             return self._tool_result(
                 str(reply.get("detail") or "Dark Army refused to flag the card."),
                 is_error=True)
+        if reply.get("declined"):
+            # Manual checks are off: not an error, just nothing to flag.
+            return self._tool_result(str(reply.get("detail") or (
+                "Dark Army does not take manual checks — close the card as "
+                "usual with dark_army_close_card.")))
         title = str(reply.get("title") or "").strip()
         where = f" ({title})" if title else ""
         return self._tool_result(

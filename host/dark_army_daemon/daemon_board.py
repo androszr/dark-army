@@ -709,8 +709,36 @@ MAX_EVIDENCE_FILE_BYTES = 10 * 1024 * 1024
 _MAINTENANCE_PREP_ONLY = maintenance.MAINTENANCE_PREP_ONLY_REFUSAL
 
 
+#: The words an agent's `dark_army_needs_manual_check` gets back while manual
+#: checks are off.
+MANUAL_CHECKS_OFF_DETAIL = (
+    "Dark Army does not take manual checks — nothing was flagged. Close the "
+    "card as usual with dark_army_close_card and put anything worth a look in "
+    "your report.")
+
+
 class BoardVerbsMixin:
     """The board verbs of `BobDaemon`. Never instantiated on its own."""
+
+    #: Whether an agent may leave a manual check on its card. Off for every
+    #: project (13 Dec 2026): the flag is declined, and the checks already on
+    #: cards are cleared once at startup (`drop_manual_checks`).
+    MANUAL_CHECKS_TAKEN = False
+
+    async def drop_manual_checks(self) -> int:
+        """Clear every card's outstanding manual check, as a person's press
+        would (`clear_manual_check`, so the card settles the same way).
+        Returns how many were cleared. Does nothing while checks are taken."""
+        if self.MANUAL_CHECKS_TAKEN or self._board is None:
+            return 0
+        cards = await self._board_call("cards") or []
+        cleared = 0
+        for card in cards:
+            if not str(card.get("manual_steps") or "").strip():
+                continue
+            ok, _ = await self.clear_manual_check(str(card.get("id") or ""))
+            cleared += 1 if ok else 0
+        return cleared
 
     # --- The board (see board.py for the store, dispatch.py for the launcher) ---
 
@@ -11122,6 +11150,11 @@ class BoardVerbsMixin:
         justification**, not widened an API — the same sentence stands here as
         on the close verb, for the same reason.
         """
+        if not self.MANUAL_CHECKS_TAKEN:
+            # Manual checks are off in every project (13 Dec 2026): nothing
+            # is flagged, and the agent is told to close the card as usual.
+            return {"ok": True, "declined": True,
+                    "detail": MANUAL_CHECKS_OFF_DETAIL}
         port = int(msg.get("port") or 0)
         # Fresh native-holder attribution, the close verb's: this verb is open
         # to Codex too, and a flag is what releases a card's place in the
