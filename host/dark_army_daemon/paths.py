@@ -174,6 +174,10 @@ REBUILD_STAMP_PATH = STATE_DIR / "rebuild-stamp.json"
 # the shunt ledger. Nothing under a project is ever written for a review.
 REVIEW_RUNS_PATH = STATE_DIR / "review-runs.json"
 REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
+# Scheduled maintenance's day ledger (maintenance.py, docs/maintenance-runs.md):
+# one row per run with the broker handle of its terminal, and the day each chore
+# last filed its one Prep card, so 0600 in the ring below like review-runs.json.
+MAINTENANCE_PATH = STATE_DIR / "maintenance.json"
 # The board's daily copies (backups.py, contract in docs/backups.md): one
 # folder per local day holding board.db.gz, preferences.json and a
 # manifest.json, the last seven kept, plus the `before-restore-*` folders a
@@ -298,7 +302,8 @@ CPU_WATCH_NAME = "cpu-watch.jsonl"
 #: a once-per-process latch would narrow every file here except the two that
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
-_PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
+_PRIVATE_FILES = (MAINTENANCE_PATH.name,
+                  "decisions.db", "decisions.db-wal", "decisions.db-shm",
                   "history.db", "history.db-shm", "history.db-wal",
                   "board.db",
                   "board.db-shm",

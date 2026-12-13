@@ -66,7 +66,8 @@ from . import (access_log, agent_report, attachments, bearings, board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview,
                lan_hosts, limits, live_activity, manual_check, merges,
-               mission, phone_analytics, relay, scout_index, srp, steering,
+               maintenance, mission, phone_analytics, relay, scout_index, srp,
+               steering,
                terminal_stream,
                vtgrid,
                work_record, workspace)
@@ -331,12 +332,13 @@ CARD_ORDER_KEY = "card_order"
 # The phone's sealed `state` read partitions its delta answer on this same
 # tuple (`_state_digests`, `_state_answer`), and the phone ignores a name it
 # does not decode.
+_MAINTENANCE_CHORE_IDS = tuple(c.id for c in maintenance.CHORES)
 _OMITTABLE_SECTIONS = (
     "counts", "notifications", "agents", "signals", "mesh",
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
-    "flags", "accounts",
+    "flags", "accounts", "maintenance",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -1078,6 +1080,11 @@ class ApiServer:
             # digest and no run-folder path ride here.
             "review": self._daemon.review_snapshot()
             if hasattr(self._daemon, "review_snapshot") else {},
+            # Scheduled maintenance: the switches, the start hour and one
+            # line per chore (docs/maintenance-runs.md). `available` is
+            # stated, never inferred; no handle, path or run id rides here.
+            "maintenance": self._daemon.maintenance_snapshot()
+            if hasattr(self._daemon, "maintenance_snapshot") else {},
             # The fleet activity map (Mac panel only): tool and station
             # names and a sequence number, no clock. Loopback-only: the
             # phone's two picture sites go through `phone_picture`.
@@ -4097,6 +4104,10 @@ class ApiServer:
         "set_launch_account_choice",
         "set_account_thresholds",
         "set_account_handoff",
+        # Scheduled maintenance's master switch and one chore's, handed to
+        # the menu-bar app like the two dials above. The start hour is not
+        # here: it stays at the desk, see docs/maintenance-runs.md.
+        "set_maintenance", "set_maintenance_chore",
         # Saying "also update the readme" to the assistant already working a
         # card, from the sofa. At home this is the obvious half: the reach is
         # narrower than `reply`, which is on this tuple already.
@@ -4383,6 +4394,10 @@ class ApiServer:
         "set_launch_account_choice",
         "set_account_thresholds",
         "set_account_handoff",
+        # Scheduled maintenance's master switch and one chore's, handed to
+        # the menu-bar app like the two dials above. The start hour is not
+        # here: it stays at the desk, see docs/maintenance-runs.md.
+        "set_maintenance", "set_maintenance_chore",
         # Away as well as at home, and its own decision rather than a copy of
         # the line above. The reach is already licensed — `reply` and
         # `answer_question` both carry free text a person typed into a session
@@ -4762,6 +4777,27 @@ class ApiServer:
                     return bad
                 ok, detail = self._daemon.request_preference(
                     "account_handoff_enabled", enabled == "on")
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail}).encode()
+        if action in ("set_maintenance", "set_maintenance_chore"):
+            # `set_board_autostart`'s shape: every wire value is a string,
+            # a malformed request is a 400, and the daemon only passes the
+            # request on (`request_preference`), so a 200 means accepted.
+            enabled = str(payload.get("enabled") or "")
+            chore = str(payload.get("chore") or "")
+            if enabled not in ("on", "off") or (
+                    action == "set_maintenance_chore"
+                    and chore not in _MAINTENANCE_CHORE_IDS):
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}
+                ).encode()
+            if action == "set_maintenance":
+                ok, detail = self._daemon.request_preference(
+                    "maintenance", enabled == "on")
+            else:
+                ok, detail = self._daemon.request_preference(
+                    "maintenance_chore",
+                    {"chore": chore, "enabled": enabled == "on"})
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail}).encode()
         if action == "close_terminal":

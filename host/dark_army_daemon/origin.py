@@ -69,7 +69,8 @@ KINDS = ("card-start", "card-refine", "card-consult",
          "card-merge-fix",
          "card-review-merge",
          "adhoc", "mission",
-         "review")
+         "review",
+         "maintenance")
 
 #: The stored and transported bound. Small on purpose: this is a label, and
 #: anything longer is either a bug or somebody probing.
@@ -178,6 +179,7 @@ _WHOLE_LINES = {
     "adhoc": "Dark Army opened this terminal for you",
     "mission": "Dark Army opened this terminal as Mission Control",
     "review": "Dark Army opened this terminal to review a project",
+    "maintenance": "Dark Army opened this terminal for scheduled maintenance",
 }
 
 

@@ -13,6 +13,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
     case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags, autopilot, accounts
+    // Appended after `accounts`, so the pinned order of the earlier
+    // tiles holds.
+    case maintenance
 
     var id: String { rawValue }
 
@@ -39,6 +42,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .flags: return "Flags"
         case .autopilot: return "Autopilot"
         case .accounts: return "Accounts"
+        case .maintenance: return "Maintenance"
         }
     }
 
@@ -56,6 +60,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .flags: return "flag"
         case .autopilot: return "airplane"
         case .accounts: return "person.2.circle"
+        case .maintenance: return "moon.stars"
         }
     }
 
@@ -72,6 +77,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .flags: return false
         case .autopilot: return false
         case .accounts: return false
+        case .maintenance: return false
         }
     }
 
@@ -88,8 +94,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
              plans: Bool = false, historyWeek: Bool = false,
              rebuild: Bool = false, files: Bool = false,
              flags: Bool = false, autopilot: Bool = false,
-             accounts: Bool = false) -> Bool {
+             accounts: Bool = false, maintenance: Bool = false) -> Bool {
         switch self {
+        case .maintenance: return maintenance
         case .accounts: return accounts
         case .autopilot: return autopilot
         case .files: return files
@@ -150,7 +157,10 @@ struct MenuView: View {
             files: client.snapshot.board.projectGitSupported,
             flags: FlagsScreen.published(client.snapshot.flags),
             autopilot: client.snapshot.board.autopilotSupported,
-            accounts: AccountsScreen.published(client.snapshot.accounts))
+            accounts: AccountsScreen.published(client.snapshot.accounts),
+            maintenance: MaintenanceRules.lit(
+                supported: client.snapshot.board.maintenanceSupported,
+                section: client.snapshot.maintenance))
     }
 
     var body: some View {
@@ -326,6 +336,18 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/flags",
                            sentence: "Flags open here once the Mac's Dark Army publishes its feature flags.")
                     .navigationTitle("flags")
+            }
+        case .maintenance:
+            // Only against a Mac that publishes the section; an older Mac
+            // keeps the page that says so.
+            if MaintenanceRules.lit(
+                supported: client.snapshot.board.maintenanceSupported,
+                section: client.snapshot.maintenance) {
+                MaintenanceView(client: client)
+            } else {
+                MenuNotYet(path: "~/maintenance",
+                           sentence: MaintenanceRules.unsupportedLine)
+                    .navigationTitle("maintenance")
             }
         }
     }

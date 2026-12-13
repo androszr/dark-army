@@ -71,6 +71,7 @@ from . import link_timing
 from . import bearings
 from . import fleet_figures
 from . import live_activity
+from . import maintenance
 from . import mission
 from . import origin
 from . import power_source
@@ -120,6 +121,7 @@ from .daemon_recovery import RecoveryMixin
 from .daemon_flags import FlagsMixin
 from .daemon_handoff import HandoffMixin
 from .daemon_steering import SteeringMixin
+from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
@@ -837,7 +839,11 @@ KNOWLEDGE_STORE_REFUSAL = "Dark Army's board is not open — nothing was stored"
 # is a capability grant and stays at the desk.
 PHONE_PREFERENCES = ("board_autostart", "board_parallel_root",
                      "launch_account_choice", "account_thresholds",
-                     "account_handoff_enabled")
+                     "account_handoff_enabled",
+                     # Scheduled maintenance's master switch and one chore's
+                     # (docs/maintenance-runs.md). The start hour stays at
+                     # the desk, as `board_dispatch` does.
+                     "maintenance", "maintenance_chore")
 
 # What a phone is told when nobody can act on the request. The daemon does not
 # store preferences — `preferences.json` is the menu-bar app's file, and one
@@ -1826,7 +1832,8 @@ class _HookStep(NamedTuple):
     now_mono: float
 
 
-class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
+class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
+                MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin):
     def __init__(
@@ -2035,6 +2042,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
             scratch_sweep.default_roots(), owner_alive=_still_our_process)
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
+        self._maintenance_task: Optional[asyncio.Task] = None
         # The person-asked readout and press (`scratch_space_report`,
         # `free_scratch_space`); all three live on the loop only.
         self._scratch_report_cache: Optional[tuple[float, dict]] = None
@@ -2266,6 +2274,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
         # (limit_resume.py). The same plain-attribute shape, read by the
         # policy at the moment it decides.
         self.limit_resume_enabled: bool = True
+        # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
+        # the master switch (off until the person turns it on), the night
+        # window's start hour and one switch per chore. The same
+        # plain-attribute shape as the dials above, fed by the menu bar on
+        # the AppKit thread; `maintenance_chores` is **replaced whole, never
+        # mutated**, and the scheduler reads it on the loop at each tick.
+        self.maintenance_enabled: bool = False
+        self.maintenance_hour: int = maintenance.DEFAULT_HOUR
+        self.maintenance_chores: dict = {c.id: True for c in maintenance.CHORES}
         # Reply by typing onto the session's own input line (`_reply_by_typing`)
         # rather than only through the channel. Same plain-attribute shape:
         # read on the loop at the moment of the reply and on the snapshot
@@ -2662,6 +2679,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
         self._review_lock = threading.Lock()
         self._review_busy: set = set()
         self._review_pty_facts: dict = {}
+        # Scheduled maintenance's day ledger (loaded here, written on the
+        # executor, **before** each spawn), the last five-hour reading seen
+        # (a reset that has passed by night reads as 0%), the last accepted
+        # start for DISPATCH_COOLDOWN and the section's drift memo.
+        self._maintenance_runs: dict = maintenance.load_ledger(
+            paths_mod.MAINTENANCE_PATH)
+        self._maintenance_reading: Optional[tuple] = None
+        self._maintenance_attempt: float = 0.0
+        self._maintenance_drift: str = ""
         # The Deploy group (docs/deploy.md, `daemon_deploy`): the per-project
         # remote setting (`deploy_remote_by_root`, fed by the menu bar), the
         # executor's readings `{root: (at, entry)}` and the published group.
@@ -15350,7 +15376,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
-                         "_backup_task", "_analytics_review_task")
+                         "_maintenance_task", "_backup_task",
+                         "_analytics_review_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -15567,6 +15594,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin, DeployVerbsM
         self._liveness_task = asyncio.create_task(self._liveness_checker())
         self._refresh_task = asyncio.create_task(self._snapshot_refresher())
         self._scratch_task = asyncio.create_task(self._scratch_sweeper())
+        # The maintenance clock: only in the run path, never under a test's
+        # bare `BobDaemon()`. It acts only while the person's switch is on.
+        self._maintenance_task = asyncio.create_task(
+            self._maintenance_scheduler())
         self._agents_poller.start()
         self._start_cpu_watch()
         try:

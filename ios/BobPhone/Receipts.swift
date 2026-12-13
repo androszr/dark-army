@@ -245,6 +245,8 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.boardUnqueue: return "Take a card out of the line"
         case PhoneActions.boardQueueMove: return "Move a card up the line"
         case PhoneActions.setBoardAutostart: return "Change the autostart dial"
+        case PhoneActions.setMaintenance: return "Switch scheduled maintenance"
+        case PhoneActions.setMaintenanceChore: return "Switch one maintenance chore"
         case PhoneActions.setBoardParallelRoot: return "Change how many run at once"
         case PhoneActions.setLaunchAccountChoice: return "Choose the Claude account sessions start on"
         case PhoneActions.setAccountThresholds: return "Change when Dark Army switches accounts"
@@ -915,6 +917,10 @@ final class ReceiptLedger: ObservableObject {
                 let root = String(key.dropFirst("parallel:".count))
                 return String(board.parallelOverrides[root] ?? 0) == want
             }
+            if let landed = MaintenanceSection.landed(
+                key: key, want: want, section: snapshot.maintenance) {
+                return landed
+            }
             return false
         case .doneScopeChanged(let count, let token):
             return snapshot.board.doneCount != count
@@ -1052,6 +1058,13 @@ final class ReceiptLedger: ObservableObject {
         case PhoneActions.setBoardAutostart:
             return .preference(key: PhoneClient.autostartSettlingKey,
                                want: fields["enabled"] ?? "")
+        case PhoneActions.setMaintenance:
+            return .preference(key: MaintenanceSection.masterKey,
+                               want: fields["enabled"] ?? "")
+        case PhoneActions.setMaintenanceChore:
+            return .preference(
+                key: MaintenanceSection.choreKey(fields["chore"] ?? ""),
+                want: fields["enabled"] ?? "")
         case PhoneActions.setBoardParallelRoot:
             let root = fields["root"] ?? ""
             return .preference(key: PhoneClient.parallelSettlingKey(root),

@@ -78,6 +78,17 @@ DEFAULTS = {
     # waits for the reset the harness itself named, and it gives up after a
     # few tries — the session then waits for its person as it always did.
     "limit_resume": True,
+    # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md): a
+    # nightly docs check and a read-only survey of leftover work folders.
+    # **Off until the person turns it on** and deliberately not in
+    # FIRST_RUN_PREFERENCES: a schedule they switched on is the standing
+    # gesture that lets these chores start themselves. The per-chore keys
+    # are on, under that master switch; the hour is the night window's
+    # start, local time (00 to 06).
+    "maintenance_enabled": False,
+    "maintenance_hour": 3,
+    "maintenance_docs": True,
+    "maintenance_sweep": True,
     # Whether Dark Army may *start* a session from the Kanban board (dispatch.py).
     # On by default, and the argument for that is the arm-then-confirm: a card
     # only ever launches because somebody pressed Start twice on a card they
