@@ -125,6 +125,7 @@ final class KeyRouter: ObservableObject {
     private var seq = 0
 
     func send(_ intent: TriageIntent) {
+        PanelUsage.shared.key(intent)
         seq += 1
         event = TriageEvent(intent: intent, seq: seq)
     }
@@ -226,6 +227,8 @@ final class RowActions: ObservableObject {
     /// swallowing the press. That matters more from the keyboard than from the
     /// mouse: the ↗ icon is simply absent on such a row, but Enter is not.
     func jump(_ agent: Agent, client: DaemonClient) {
+        if agent.ownTerminal || agent.canJump { PanelUsage.shared.sessionVerb(.jump) }
+        if agent.canJump, !agent.ownTerminal { PanelUsage.shared.stampHidden(.jump) }
         if agent.ownTerminal {
             // A terminal Dark Army itself hosts has no editor window to raise.
             // Selecting the row opens the agent's full pane, which *is*
@@ -248,6 +251,7 @@ final class RowActions: ObservableObject {
     }
 
     func dismiss(_ agent: Agent, client: DaemonClient) {
+        PanelUsage.shared.sessionVerb(.dismiss)
         Task {
             await run(agent.canHide ? "hide_session" : "dismiss", agent, client)
         }
@@ -265,6 +269,7 @@ final class RowActions: ObservableObject {
         if armedStop == agent.id {
             disarm()
             beginStopping(agent.id)
+            PanelUsage.shared.sessionVerb(.stop)
             Task {
                 if await run("stop_session", agent, client) == false {
                     endStopping(agent.id)
@@ -293,6 +298,7 @@ final class RowActions: ObservableObject {
         if armedRetire == agent.id {
             disarm()
             beginStopping(agent.id)
+            PanelUsage.shared.sessionVerb(.delete)
             Task {
                 if await run("delete_agent", agent, client) == false {
                     endStopping(agent.id)
@@ -330,6 +336,7 @@ final class RowActions: ObservableObject {
         if armedWrapUp == agent.id {
             disarm()
             beginWrapping(agent.id)
+            PanelUsage.shared.sessionVerb(.closeTerminal)
             Task {
                 let result = await client.closeTerminal(agent.sessionId)
                 note(agent, result.ok ? "" : result.detail)
@@ -365,6 +372,7 @@ final class RowActions: ObservableObject {
         }
         if armedLowPriority == agent.id {
             disarm()
+            PanelUsage.shared.sessionVerb(.lowPriority)
             Task {
                 let result = await client.lowPriority(agent.sessionId)
                 note(agent, result.ok ? "" : result.detail)
@@ -459,6 +467,7 @@ final class RowActions: ObservableObject {
         guard !text.isEmpty else { return }
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
+        PanelUsage.shared.sessionVerb(.reply)
         Task {
             let result = await client.reply(agent.sessionId, text: text)
             if result.ok {
@@ -486,6 +495,7 @@ final class RowActions: ObservableObject {
     func answerQuestion(_ agent: Agent, index: Int, client: DaemonClient) {
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
+        PanelUsage.shared.sessionVerb(.answer)
         Task {
             let result = await client.answerQuestion(
                 agent.sessionId, questionId: agent.question.id, index: index)
@@ -512,6 +522,7 @@ final class RowActions: ObservableObject {
     func answerQuestions(_ agent: Agent, choices: [[Int]], client: DaemonClient) {
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
+        PanelUsage.shared.sessionVerb(.answer)
         Task {
             let result = await client.answerQuestions(
                 agent.sessionId, questionId: agent.question.id,

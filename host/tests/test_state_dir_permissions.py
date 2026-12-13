@@ -102,3 +102,19 @@ def test_an_unsettable_permission_does_not_stop_startup(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.Path, "chmod", boom)
     _rearm(monkeypatch)
     assert paths.ensure_state_dir() == state
+
+
+def test_the_handoff_briefs_dir_is_narrowed(monkeypatch, tmp_path):
+    """The account hand-off's briefs folder (`account_handoff.py`) is a
+    directory: 0700 on the periodic pass, never in `_PRIVATE_FILES`."""
+    state = _point_paths_at(monkeypatch, tmp_path)
+    briefs = state / "handoffs"
+    monkeypatch.setattr(paths, "HANDOFFS_DIR", briefs)
+    briefs.mkdir(parents=True)
+    briefs.chmod(0o777)
+    _rearm(monkeypatch)
+
+    paths.ensure_state_dir()
+
+    assert (briefs.stat().st_mode & 0o777) == 0o700
+    assert "handoffs" not in paths._PRIVATE_FILES

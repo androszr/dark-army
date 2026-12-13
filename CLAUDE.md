@@ -170,6 +170,8 @@ stated in full, with its reasons, in the subject document named.
 - **Only a deliberate human gesture puts work in front of the launcher**, and
   every start verb re-runs `dispatch.guard` under `_dispatch_lock`; a card is
   never moved to Done by the daemon (`docs/context-board.md`, *dispatch.py*).
+  An account hand-off continues a session a person started, under its switch,
+  and re-runs its guard under `_dispatch_lock`.
   A goal card's START is a standing gesture for the cards its pilot files,
   bounded by its charter's deadline and five-hour budget and by its card cap;
   Dark Army presses Review & merge on a running goal's finished cards
@@ -212,9 +214,9 @@ stated in full, with its reasons, in the subject document named.
   nothing — with one kind-aware exception: a scout in Prep outlines Start,
   because it has no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
-- **The daemon acts on a session in exactly three places** — `autocompact`
-  (and `limit_resume`, by its rules), `alerts`, the question burst — each
-  decided on the executor and performed on
+- **The daemon acts on a session in exactly four places** — `autocompact`
+  (and `limit_resume`, by its rules), `alerts`, the question burst and the
+  account hand-off (`account_handoff`) — each decided on the executor and performed on
   the loop, and every eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).
 - **Never commit, push, tag, install or release from an agent run** unless

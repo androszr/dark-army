@@ -184,6 +184,12 @@ extension DaemonClient {
         /// switch off and no list — never an account that is not there.
         var launchAccountsEnabled = false
         var launchAccountChoice = "auto"
+        /// The two limits Automatic moves on at and a hand-off triggers on,
+        /// and the hand-off switch (`docs/launch-accounts.md`, *Two
+        /// thresholds*). Defaults against an older menu bar that sends none.
+        var launchAccountFiveHourPercent = 90
+        var launchAccountSevenDayPercent = 97
+        var accountHandoffEnabled = false
         var launchAccounts: [LaunchAccount] = []
         /// Main's own reading, for the list's first row.
         var launchAccountMain = LaunchAccount.main
@@ -260,6 +266,15 @@ extension DaemonClient {
             if let v = raw["launch_accounts_enabled"] as? Bool { launchAccountsEnabled = v }
             if let v = raw["launch_account_choice"] as? String, !v.isEmpty {
                 launchAccountChoice = v
+            }
+            if let v = raw["launch_account_five_hour_percent"] as? Int {
+                launchAccountFiveHourPercent = v
+            }
+            if let v = raw["launch_account_seven_day_percent"] as? Int {
+                launchAccountSevenDayPercent = v
+            }
+            if let v = raw["account_handoff_enabled"] as? Bool {
+                accountHandoffEnabled = v
             }
             if let rows = raw["launch_accounts"] as? [[String: Any]] {
                 launchAccounts = rows.compactMap(LaunchAccount.init(row:))

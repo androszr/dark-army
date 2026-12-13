@@ -35,10 +35,38 @@ plan from.
 - **The panel** posts `track_event` to `/api/action` with the desk token
   (`PanelAnalytics.swift`). The verb is in `ApiServer._action`, so the
   session token is refused, and it is on neither `LAN_ACTIONS` nor
-  `REMOTE_ACTIONS` (`test_analytics.py`).
-- **The phone** sends nothing new. Every sealed press is counted where it
-  lands (`_track_phone_action` in `_sealed_run`) as `phone_action_sent` with
-  the verb's name, the door (`phone_home` / `phone_away`) and the status.
+  `REMOTE_ACTIONS` (`test_analytics.py`). The daemon passes on only an event
+  whose **name and every value** are on `panel_analytics.PANEL_EVENTS`
+  (`admit`): an unlisted name answers `queued: false` and is never queued, an
+  unlisted property or a value outside its set is dropped, and
+  `analytics.clean_props` runs after as a second net. A project slug or a
+  branch name would pass `clean_props` alone, so the allow-list is the
+  boundary. **A new panel event adds its row to `PANEL_EVENTS` in the same
+  change**, or it is dropped without a sound (`test_panel_analytics.py` fails
+  on a `track("…")` literal with no row). The usage notes
+  (`PanelUsage.swift`: screens and their dwell, window shown and hidden, card
+  and agent verbs by origin, shortcuts, the composer's end, Settings sections
+  and switches, failures and reconnects) are measured when a view is left,
+  never polled, and carry only enums, integers and bools; durations are whole
+  seconds. **The hold.** The panel sends before the context push brings the
+  desk token, and the daemon may be restarting, so `PanelAnalytics` keeps an
+  event in memory (at most 100, at most an hour old, never persisted) while
+  the token is empty or its post is refused or unanswered, and drains it when
+  the token arrives or any post lands. A held event carries `age_ms`, which
+  the daemon turns into the moment it happened (`panel_analytics.event_time`,
+  `Analytics.track(..., at=)`).
+- **The phone** never talks to PostHog and holds no key. Every sealed press
+  is counted where it lands (`_track_phone_action` in `_sealed_run`) as
+  `phone_action_sent` with the verb's name, the door (`phone_home` /
+  `phone_away`) and the status. Its own use (screens, how the app was opened,
+  failures, abandoned sheets) is kept on the phone as anonymous notes and sent
+  to the Mac in a bundle of the sealed `analytics` kind; `phone_analytics.py`
+  checks each against a closed allow-list (a phone can never pose as the Mac
+  or the desk window), `Analytics.track(..., at=)` stamps its moment, and the
+  platform is `ios`. Consent is the Mac's: off, the Mac answers and drops, and
+  the snapshot's `devices.phone_analytics` bool tells the phone to stop
+  collecting (`docs/transport-contract.md`, *The phone's usage rides a sealed
+  kind*; `docs/phone-contract.md`).
 
 ## What may be sent
 

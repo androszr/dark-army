@@ -181,6 +181,10 @@ REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
 # ensure_state_dir() and **not** in _PRIVATE_FILES (that tuple chmods to 0600,
 # which would make a directory unusable); every file inside is written 0600.
 BACKUPS_DIR = STATE_DIR / "backups"
+# The account hand-off's briefs (account_handoff.py, `docs/launch-accounts.md`):
+# one Markdown file per hand-off, written 0600. A directory, so narrowed to
+# 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
+HANDOFFS_DIR = STATE_DIR / "handoffs"
 # The statusLine command we displaced, if the user already had one. Our script
 # shells out to it and prints its output verbatim, so installing Dark Army never costs
 # someone the status line they built.
@@ -479,4 +483,6 @@ def ensure_state_dir() -> Path:
             _restrict(REVIEW_RUNS_DIR, 0o700)
         if BACKUPS_DIR.exists():
             _restrict(BACKUPS_DIR, 0o700)
+        if HANDOFFS_DIR.exists():
+            _restrict(HANDOFFS_DIR, 0o700)
     return STATE_DIR

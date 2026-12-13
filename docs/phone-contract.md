@@ -917,7 +917,30 @@ next size may be ignored for up to `FRONTMOST_TRUST_SECONDS` (15 s).
 Pinned by `host/tests/test_phone_terminal.py` and
 `test_phone_terminal_stream_drift.py`.
 
+## The Menu tab's Accounts page
+
+Menu ▸ Accounts (`AccountsView.swift`, the last `MenuSection`, symbol
+`person.2.circle`) is lit only when `AccountsScreen.published` holds: the Mac
+publishes the `accounts` section, the master switch is on and more than Main
+is registered; against an older Mac the section's absence decodes
+`available == false` and the tile is absent (a deep link lands on
+`MenuNotYet`). The page is three `Theme.card` rounded blocks — Sessions start
+on (Automatic, Main, each account by name), Switch accounts at (the two
+limits as outlined chips from the section's own `five_hour_choices` /
+`seven_day_choices`, and the hand-off switch) and one tile per account with
+an outlined badge, both readings and the sessions line. Every word is the
+Mac's (`accounts_section`), drawn verbatim; text follows Dynamic Type with
+no ceiling and no prose is clipped. A press posts `set_launch_account_choice`,
+`set_account_thresholds` or `set_account_handoff` and the control holds its
+value until a snapshot carries it (`PhoneClient.beginSettlingPreference`).
+It never shows or sends a folder, an email or a reset clock, and there is no
+"Hand off now" on the phone. A row that a hand-off touched draws the Mac's
+`handoff_line` under its `originLine`. Tests: `AccountsRulesTests`,
+`DecodeToleranceTests`, `test_phone_accounts.py`.
+
 ## The Menu tab gathers Usage, Scouting and Manual checks
+
+Its grid also lights Accounts (*The Menu tab's Accounts page*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
@@ -2582,3 +2605,53 @@ so a late replay against a replaced question is refused, not misapplied.
 **Answer is drawn absent** unless the board says `decision_answer_writable`;
 once answered the section reads "You answered: …". Answering starts nothing;
 the bot paired on the phone link is refused the verb.
+
+## The phone counts its own use, and the Mac decides
+
+(13 Dec 2026, `plans/2026-12-13-phone-app-usage-analytics.md`.) The phone
+holds no analytics key and talks to no outside service. `PhoneAnalytics`
+(`PhoneAnalytics.swift`, rules in `PhoneAnalyticsRules.swift`, Foundation
+only) keeps short anonymous notes and hands them to the Mac, which passes
+each through its one sender (`docs/transport-contract.md`, *The phone's usage
+rides a sealed kind*; `docs/analytics.md`).
+
+- **Ten events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
+  `phone_screen_viewed`, `phone_card_opened`, `phone_sheet_closed`,
+  `phone_composer_closed`, `phone_refreshed`, `phone_retry_pressed`,
+  `phone_connection_lost`, `phone_connection_restored`,
+  `phone_request_failed`. A property is an enum word, a whole number or a bool.
+  **Never sent:** a card id, title, project, session, prompt, typed text, URL,
+  address, the batch id or any phone identifier.
+- **Screens.** `ContentView` reports its tab, menu section and sheets;
+  overlays (`composer`, `needs_you`, `profile`, `usage`) push and pop on
+  appear / disappear. The screen is the top sheet, else the overlay, else the
+  menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
+  values equal `PHONE_SCREENS`). `.inactive` / `.background` close the open
+  screen and write the queue; the unlock reopens it. A lock's teardown is
+  never a sheet close or an overlay pop: notes are made only while the app is
+  in front and unlocked.
+- **How the app was opened.** Every link a producer builds carries a quiet
+  `from=<entry>` (`FleetLinks.tagged`, `Entry`: `direct`, `widget`,
+  `live_activity`, `control`, `notification`, `link`); `.onOpenURL` and
+  `Push.swift` note it, `appOpened()` reads it once per opening from the
+  background or a cold start (a Control Centre glance is not an opening). The
+  widget extension still sends nothing: its only change is its URLs. The label
+  routes nothing; `PhoneRouter.open` ignores it.
+- **The queue** is at most 200 notes, oldest dropped, in
+  `Application Support/analytics-queue.json` (`.completeFileProtection`,
+  stamped with the SHA-256 of the pairing token, deleted on un-pair, dropped
+  on another pairing's adopt). A note is kept only while the last known
+  `collecting` is true; the snapshot's `devices.phone_analytics` and each
+  reply's `collecting` set it, and false empties the queue.
+- **The flush has its own clock** and never touches the poll's (*The poll
+  cadence is 4s at home and 8s through the mailbox*): after a live check-in,
+  when something is queued, nothing is in flight and 120 s have passed since
+  the last attempt (50 queued: 30 s), as its own `Task` on the channel the
+  poll last used, at most 50 notes. Failures double the gap up to 15 minutes;
+  200 removes what was sent, 413 drops it, 404 (an older Mac), 429 or silence
+  keeps it. Not while departed (*A glance is not a reconnect*) and never from
+  `backgroundRefresh` or a Lock Screen write, which record nothing.
+- **Failures** are noted once per kind and reason per ten minutes, never for
+  `state` (the lost / restored pair covers it), 404 or the usage request.
+- The panel is untouched. A TestFlight build carries this; it is not part of
+  the change that added it.

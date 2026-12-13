@@ -1,0 +1,190 @@
+"""The intake rules for the Mac panel's own usage notes.
+
+The panel posts ``track_event`` to the daemon's loopback door with the desk
+token (``docs/analytics.md``). Before this module the only filter was
+``analytics.clean_props``, which keeps any short enum-like string, so a
+project slug or a branch name passed it. Here the **name** and every
+**value** must be on a closed list: an unlisted event is dropped and never
+queued, an unlisted property or value is dropped, and what is left goes
+through ``clean_props`` as a second net.
+
+Pure rules: no I/O and no import of ``daemon`` or ``api_server``. The
+vocabulary is shared with ``phone_analytics`` (`reason`, `outcome`) so one
+query reads both clients. Every set below is mirrored byte for byte by an
+enum in ``panel/Sources/BobPanel/PanelUsageRules.swift``;
+``test_panel_analytics.py`` reads that file and compares.
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Optional
+
+from .analytics import clean_props
+
+#: Where a held event's age is capped: one hour, as the panel's hold is.
+MAX_AGE_MS = 3_600_000
+
+PANEL_SCREENS = (
+    "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
+    "terminals", "terminals_git", "comm", "history", "reports", "autopilot",
+    "other",
+)
+RAILS = ("inbox", "agents", "map", "hidden")
+SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
+              "chip", "back", "return", "launch")
+SCREEN_ENDED = ("screen", "rail", "away")
+WINDOW_SHOWN_HOW = ("toggle", "banner", "dock", "board_request", "launch",
+                    "other")
+WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
+CARD_VERBS = (
+    "start", "start_here", "start_unplanned", "refine", "done", "reviewed",
+    "review_merge", "review_run", "merge", "fix", "promote", "unqueue",
+    "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
+    "message", "manual_passed", "manual_failed", "manual_clear",
+    "start_when_planned", "start_batch", "refine_batch", "start_epic",
+    "review_merge_all", "clear_done", "leave_batch",
+)
+CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row")
+SESSION_VERBS = (
+    "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
+    "reply", "answer", "inbox_dismiss", "inbox_dismiss_all",
+)
+SESSION_VIA = ("key", "button", "palette", "inbox")
+SHORTCUTS = (
+    "open", "jump", "dismiss", "stop", "retire", "wrap_up", "focus_filter",
+    "clear_filter", "end_editing", "deselect", "back", "next_tab", "prev_tab",
+    "toggle_keys", "open_palette", "toggle_fleet_rail", "show_summary",
+    "show_card", "show_terminal", "close_history_run", "close_history_day",
+    "leave_history", "close_report", "leave_reports", "leave_autopilot",
+    "close_terminals", "other",
+)
+SETTINGS_SECTIONS = (
+    "general", "sessions", "board", "models", "projects", "devices",
+    "security", "advanced", "search",
+)
+SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
+CONTROLS = ("toggle", "pick", "action")
+READ_KINDS = ("state", "events", "card", "reports", "autopilot", "history",
+              "project_git")
+#: The phone's set, byte for byte (``phone_analytics._REASONS``).
+REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
+           "other")
+COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
+
+#: An action or setting name is a code identifier, never a word anybody
+#: typed: lowercase, digits and ``_``, at most 48 characters.
+IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
+
+
+def _set(values) -> frozenset:
+    return frozenset(values)
+
+
+_SCREENS = _set(PANEL_SCREENS)
+_COLUMN = _set(COLUMNS)
+
+# A property rule is a frozenset of allowed strings, ``bool``, an inclusive
+# integer range ``(low, high)`` the value is clamped into, or ``IDENTIFIER``.
+PANEL_EVENTS: dict = {
+    # The nine events the panel sent before the allow-list.
+    "panel_opened": {},
+    "board_viewed": {},
+    "composer_opened": {},
+    "settings_opened": {},
+    "card_window_opened": {"column": _COLUMN},
+    "terminals_toggled": {"open": bool},
+    "permission_answer_pressed": {"allow": bool},
+    "account_handoff_switched": {"on": bool},
+    "autopilot_fix_pressed": {"ok": bool},
+    # The twelve usage events.
+    "panel_screen_viewed": {
+        "screen": _SCREENS, "previous": _SCREENS, "rail": _set(RAILS),
+        "via": _set(SCREEN_VIA), "ended": _set(SCREEN_ENDED),
+        "duration_seconds": (0, 3600), "arrow_moves": (0, 10000)},
+    "panel_window_shown": {"how": _set(WINDOW_SHOWN_HOW), "cold": bool},
+    "panel_window_hidden": {"how": _set(WINDOW_HIDDEN_HOW),
+                            "duration_seconds": (0, 86400)},
+    "card_window_closed": {"column": _COLUMN, "duration_seconds": (0, 3600),
+                           "verbs": (0, 100)},
+    "card_verb_pressed": {"verb": _set(CARD_VERBS), "via": _set(CARD_VIA),
+                          "column": _COLUMN},
+    "session_verb_pressed": {"verb": _set(SESSION_VERBS),
+                             "via": _set(SESSION_VIA)},
+    "panel_shortcut_used": {"shortcut": _set(SHORTCUTS)},
+    "panel_composer_closed": {
+        "outcome": _set(("saved", "kept_draft", "left")), "prepared": bool,
+        "resumed": bool, "failed_saves": (0, 20),
+        "duration_seconds": (0, 3600)},
+    "settings_section_viewed": {"section": _set(SETTINGS_SECTIONS),
+                                "via": _set(SETTINGS_VIA),
+                                "duration_seconds": (0, 3600)},
+    "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
+                        "on": bool},
+    "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
+                             "reason": _set(REASONS)},
+    "panel_connection_restored": {"duration_seconds": (0, 86400),
+                                  "failed": (0, 10000)},
+}
+
+
+def _clean_value(rule, value):
+    """The value when it satisfies ``rule``, else ``None`` (dropped)."""
+    if rule is bool:
+        return value if isinstance(value, bool) else None
+    if isinstance(rule, tuple):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        low, high = rule
+        if value >= high:
+            return high
+        if value <= low:
+            return low
+        return max(low, min(high, int(value)))
+    if rule is IDENTIFIER:
+        if isinstance(value, str) and IDENTIFIER.match(value):
+            return value
+        return None
+    if isinstance(value, str) and value in rule:
+        return value
+    return None
+
+
+# ``setting_changed.setting`` and ``panel_request_failed.kind`` name a code
+# identifier; one that fails the pattern reads as ``other`` rather than
+# dropping the whole event.
+_OTHER_WHEN_BAD = {("setting_changed", "setting"),
+                   ("panel_request_failed", "kind")}
+
+
+def admit(event, props) -> Optional[dict]:
+    """The allowed properties of one panel event, or ``None`` when the name
+    is not on the list (the event is never queued)."""
+    rules = PANEL_EVENTS.get(event) if isinstance(event, str) else None
+    if rules is None:
+        return None
+    out: dict = {}
+    if isinstance(props, dict):
+        for key, value in props.items():
+            rule = rules.get(key) if isinstance(key, str) else None
+            if rule is None:
+                continue
+            kept = _clean_value(rule, value)
+            if kept is None and (event, key) in _OTHER_WHEN_BAD \
+                    and isinstance(value, str):
+                kept = "other"
+            if kept is not None:
+                out[key] = kept
+    return clean_props(out)
+
+
+def event_time(age_ms, *, now: float) -> Optional[float]:
+    """The epoch moment a held event happened, or ``None`` when ``age_ms``
+    is absent, not a number or negative. Capped at one hour."""
+    if isinstance(age_ms, bool) or not isinstance(age_ms, (int, float)):
+        return None
+    if not math.isfinite(age_ms) or age_ms < 0:
+        return None
+    return now - min(age_ms, MAX_AGE_MS) / 1000.0

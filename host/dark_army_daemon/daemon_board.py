@@ -1131,6 +1131,13 @@ class BoardVerbsMixin:
             # (`docs/card-worktrees.md`, *Several finished cards merge one
             # after another*).
             "worktrees_supported": True,
+            # And on `queue_writable`'s argument once more: this daemon
+            # carries `set_launch_account_choice`, `set_account_thresholds`
+            # and `set_account_handoff` on both phone tuples and publishes
+            # the `accounts` section. An older Mac sends no key, which
+            # decodes false, so the Accounts page is drawn absent
+            # (`docs/launch-accounts.md`, *The phone's Accounts page*).
+            "accounts_writable": True,
             # The Files view: one project's own git state and a file's diff
             # (`project_git`), on demand, on both doors.
             "project_git_supported": True,
@@ -7832,7 +7839,10 @@ class BoardVerbsMixin:
             logger.info("opened Mission Control in %s", canonical)
             return True, handle
 
-    async def _spawn_mission_terminal(self, *, least_used: bool = False) -> tuple:
+    async def _spawn_mission_terminal(self, *, least_used: bool = False,
+                                      account: Optional[dict] = None,
+                                      reason: str = "",
+                                      prompt: Optional[str] = None) -> tuple:
         """Spawn one Mission Control terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -7842,7 +7852,13 @@ class BoardVerbsMixin:
 
         `least_used` (an extra tab, the Comm tab's **+**) runs the terminal
         on the Claude account that has spent less of its usage
-        (`_mission_tab_account`); the main terminal stays on Main."""
+        (`_mission_tab_account`); the main terminal stays on Main.
+
+        `account`, `reason` and `prompt` are the account hand-off's alone
+        (`account_handoff.py`): an explicit account is wrapped through
+        `_wrap_on_account` (folder re-check, trust copy, Remote Control), and
+        `prompt` replaces `mission.OPENING_PROMPT` — the hand-off's constant
+        head and brief. No surface can set them."""
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -7882,9 +7898,12 @@ class BoardVerbsMixin:
             card_prepare.agents_json(
                 mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
             mission.allowed_tools(canonical), mission.AGENT_NAME,
-            mission.OPENING_PROMPT, display_name=mission.NAME,
-            session_id=session_id)
-        if least_used and self.launch_accounts_enabled:
+            prompt if prompt is not None else mission.OPENING_PROMPT,
+            display_name=mission.NAME, session_id=session_id)
+        if account is not None:
+            argv, _account = await self._wrap_on_account(
+                argv, account, reason or "hand-off")
+        elif least_used and self.launch_accounts_enabled:
             account, reason = self._mission_tab_account()
             argv, _account = await self._wrap_on_account(argv, account, reason)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
@@ -9553,6 +9572,11 @@ class BoardVerbsMixin:
             return "no"
         sid = row.get("session_id") or ""
         if not sid or sid in (baseline or set()):
+            return "no"
+        if sid in (self.__dict__.get("_handoff_launches") or {}):
+            # An account hand-off's successor (`account_handoff.py`): it
+            # carries the session id Dark Army minted and is bound by its own
+            # verb, never adopted by elimination.
             return "no"
         if not self._bindable_candidate(row):
             return "no"
@@ -18989,6 +19013,23 @@ class BoardVerbsMixin:
         self.launch_account_choice = launch_accounts.normalise_choice(
             self.launch_account_choice, cleaned)
 
+    def set_account_thresholds(self, five, seven) -> None:
+        """The two limits Automatic moves on at and a hand-off triggers on,
+        each normalised against its closed list. Swapped whole; AppKit thread
+        or startup."""
+        self.launch_account_five_hour_percent = (
+            launch_accounts.normalise_threshold(
+                five, launch_accounts.FIVE_HOUR_CHOICES,
+                int(launch_accounts.SWAP_AT_PERCENT)))
+        self.launch_account_seven_day_percent = (
+            launch_accounts.normalise_threshold(
+                seven, launch_accounts.SEVEN_DAY_CHOICES,
+                int(launch_accounts.SEVEN_DAY_SWAP_AT_PERCENT)))
+
+    def set_account_handoff_enabled(self, on) -> None:
+        """The hand-off switch (`account_handoff.py`). Off by default."""
+        self.account_handoff_enabled = on is True
+
     def set_launch_account_choice(self, choice) -> None:
         """"Sessions start on": `auto`, `main` or an account id."""
         self.launch_account_choice = launch_accounts.normalise_choice(
@@ -19016,10 +19057,46 @@ class BoardVerbsMixin:
         if not self.launch_accounts_enabled:
             return launch_accounts.main_account(), "off"
         readings = self.launch_account_readings()
+        if ceiling is None:
+            # The person's two limits; a goal's share (below) overrides both.
+            return launch_accounts.choose(
+                self._launch_accounts_ready(readings), readings,
+                enabled=True, choice=self.launch_account_choice,
+                ceiling=float(self.launch_account_five_hour_percent),
+                seven_day_ceiling=float(self.launch_account_seven_day_percent),
+                unknown_holds=unknown_holds)
         return launch_accounts.choose(
             self._launch_accounts_ready(readings), readings,
             enabled=True, choice=self.launch_account_choice,
             ceiling=ceiling, unknown_holds=unknown_holds)
+
+    def accounts_snapshot(self) -> dict:
+        """The `accounts` section of the state frame (`launch_accounts.
+        accounts_section`): in-memory state only, so it is safe on the loop.
+        Names and readings, never a folder. `{}` with the switch off and
+        nobody registered."""
+        if not self.launch_accounts_enabled:
+            return {"available": False, "enabled": False,
+                    "accounts": []}
+        readings = self.launch_account_readings()
+        sessions: dict = {}
+        handing: dict = {}
+        for sid, state in list((self._session_states or {}).items()):
+            if (self._session_provider(sid) or "claude") != "claude":
+                continue
+            acct = self._session_account(sid)
+            sessions[acct] = sessions.get(acct, 0) + 1
+        policy = self.__dict__.get("_account_handoff")
+        if policy is not None:
+            for ep in policy.handing_off():
+                handing[ep.from_id] = handing.get(ep.from_id, 0) + 1
+        return launch_accounts.accounts_section(
+            self._launch_accounts_ready(readings), readings, enabled=True,
+            choice=self.launch_account_choice,
+            five=self.launch_account_five_hour_percent,
+            seven=self.launch_account_seven_day_percent,
+            handoff_enabled=self.account_handoff_enabled,
+            sessions_by_account=sessions, handing_off_by_account=handing)
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False) -> tuple:

@@ -90,7 +90,11 @@ struct BobPhoneApp: App {
             // A widget tap or any `bobphone://<tab>` link parks the tab in
             // the router's slot; `ContentView` applies it post-unlock, so
             // the Face-ID gate stays in front of everything a link can aim.
-            .onOpenURL { url in PhoneRouter.shared.open(url) }
+            .onOpenURL { url in
+                // How the app was opened: the link's quiet `from` label.
+                PhoneAnalytics.shared.noteEntry(FleetLinks.entry(of: url))
+                PhoneRouter.shared.open(url)
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { decryptFeedback.cancel() }
                 switch phase {
@@ -104,6 +108,13 @@ struct BobPhoneApp: App {
                     Task {
                         await lock.unlock()
                         if !lock.unlocked { client.abandonPrewarm() }
+                        if lock.unlocked {
+                            // In front and unlocked: the open screen's clock
+                            // starts, and a return from the background is
+                            // one opening.
+                            PhoneAnalytics.shared.setForeground(true)
+                            PhoneAnalytics.shared.appOpened()
+                        }
                     }
                     // Opening the app supersedes the badge — the screen is
                     // now the truth — and is also the re-registration
@@ -119,6 +130,9 @@ struct BobPhoneApp: App {
                     outbox.flushDraftNow()
                     // And where the person was, for the same reason.
                     place.flushNow()
+                    // The open screen closes and the usage notes are written,
+                    // for the same reason.
+                    PhoneAnalytics.shared.setForeground(false)
                     // The app-switcher snapshot is taken at `.inactive`, so
                     // leaving the fleet on screen there is a Face ID bypass.
                     // Skip only while the app's own unlock sheet is up
@@ -165,6 +179,8 @@ struct BobPhoneApp: App {
                     // it. This ordering is the fix; the debounce is comfort.
                     outbox.flushDraftNow()
                     place.flushNow()
+                    PhoneAnalytics.shared.setForeground(false)
+                    PhoneAnalytics.shared.backgrounded()
                     DictationEngine.shared.stop()
                     lock.lock()
                     // The lock is unconditional, as before. The poller is
@@ -528,6 +544,7 @@ struct ContentView: View {
         // by the tap itself.
         .onAppear {
             place.compose = { currentPlace() }
+            PhoneAnalytics.shared.resetContext(tab: selectedTab.rawValue)
             projectChoice.sync(board: client.snapshot.board)
             applyPlace()
             applyResumeTab()
@@ -547,9 +564,11 @@ struct ContentView: View {
         // The place moves: kept in memory at once, on disk after a pause,
         // and flushed whole at the lock.
         .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
+        .onChange(of: selectedTab) { PhoneAnalytics.shared.setTab(selectedTab.rawValue) }
         // A tab change retires the Mac's last refusal of a project show or hide.
         .onChange(of: selectedTab) { projectChoice.clearRefusal() }
         .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
+        .onChange(of: menuOpen) { PhoneAnalytics.shared.setMenu(menuOpen?.rawValue) }
         .onChange(of: sheets.stack) { stashPlace() }
         .sheet(item: Binding(get: { sheets.presentation }, set: { if $0 == nil { sheets.close() } })) { _ in
             PhoneSheetFrame(client: client, outbox: outbox)
@@ -636,6 +655,7 @@ struct ContentView: View {
             return
         }
         guard let saved = place.take() else { return }
+        PhoneAnalytics.shared.arrive(.restore)
         selectedTab = PhoneTab(stored: saved.tab) ?? .dashboard
         // A place saved on the old Usage screen lands on the grid: Usage
         // is the top bar's sheet now, never a pushed section.
@@ -721,9 +741,17 @@ struct ContentView: View {
             place.keepDrafts(of: pendingTrail ?? [])
             pendingTrail = nil
         }
-        if let tab = router.take() { selectedTab = tab; sheets.close() }
+        if let tab = router.take() {
+            // A link or a notification asked for this tab; an in-app jump
+            // has no label and reads as a tap.
+            PhoneAnalytics.shared.arrive(PhoneAnalytics.shared.takeRouterArrival() ?? .tap)
+            selectedTab = tab; sheets.close()
+        }
         if let section = router.takeSection() { menuOpen = section }
-        if let route = router.pendingReceipt { sheets.route(route) }
+        if let route = router.pendingReceipt {
+            PhoneAnalytics.shared.arrive(.notification)
+            sheets.route(route)
+        }
         // The widget's face: open that agent where the fleet still lists
         // it. A session the fleet has forgotten opens nothing — the tab
         // is already in front, which is the honest fallback.

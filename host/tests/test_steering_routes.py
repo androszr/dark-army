@@ -7,7 +7,7 @@ from dark_army_daemon import steering
 
 DAEMON_DIR = Path(__file__).resolve().parent.parent / "dark_army_daemon"
 FILES = ("daemon.py", "daemon_board.py", "daemon_steering.py",
-         "daemon_review.py")
+         "daemon_review.py", "daemon_handoff.py")
 #: The lane's own runners, which may call a typing site.
 RUNNERS = {"_steer_run", "_steer_body", "_steer_raw", "_steer_inline"}
 

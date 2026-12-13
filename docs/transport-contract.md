@@ -8,8 +8,10 @@ This is the phone-to-Mac wire contract in full: both sealed doors (home over the
 table.** `_handle_lan_client` (bound `0.0.0.0:19875`, preference
 `lan_access`, default off) takes **sealed frames** under a per-device
 **home key**: `POST /api/home` (a `relay.seal_frame` in the `relay.HOME`
-namespace whose `kind` is `state`, `usage` or `action` for a name in
-`LAN_ACTIONS` — a named tuple, not a prefix), `POST /api/upload` (a header
+namespace whose `kind` is one of the read kinds `_lan_home` routes (about
+thirty, from `state` and `usage` to `project_git`), `analytics` (*The phone's
+usage rides a sealed kind*) or `action` for a name in `LAN_ACTIONS` — a
+named tuple, not a prefix), `POST /api/upload` (a header
 frame in `X-Bob-Frame`, kind `upload`, plus `relay.seal_blob`'s raw bytes
 bound to that frame's id as the body), and `POST /api/pair` (sealed under
 the QR's key, or **SRP-6a over the code** from a typed address — *The
@@ -916,6 +918,38 @@ included, are shown verbatim and never reworded there.
 
 How the phone chooses its route once it knows it is away — relay-first for writes, the direct walk's probe length, the cold-launch seed — is the phone's own rule and lives in `docs/phone-contract.md`. While the socket lane is open the phone sends every request down the socket first and falls the same request through to this mailbox; the rule is `docs/phone-contract.md`'s too.
 
+## Account dials are on both phone tuples
+
+Three verbs, each on `LAN_ACTIONS` **and** `REMOTE_ACTIONS` (away stays inside
+home) and in `BOT_NEVER_ACTIONS` (which account bills is a person's call):
+`set_launch_account_choice` (`choice`: `auto`, `main` or
+`^[0-9a-f]{4,32}$`), `set_account_thresholds` (`five_hour` and/or `seven_day`,
+digit strings in `launch_accounts.FIVE_HOUR_CHOICES` /
+`SEVEN_DAY_CHOICES`) and `set_account_handoff` (`enabled`: `on` / `off`).
+Every value on the wire is a string; each is parsed beside the `set_board_*`
+branch, anything else is a 400 (never clamped to a near value), and a good one
+goes to `BobDaemon.request_preference` under the preference names
+`launch_account_choice`, `account_thresholds` and `account_handoff_enabled`
+(`PHONE_PREFERENCES`), which the menu-bar app's `PREFERENCE_REQUESTS` hands to
+the same setters the panel's presses reach. A 200 means accepted, not
+applied. `accounts_writable` rides `_pipeline_writable()` as the version
+marker: an older Mac sends none and the phone draws no Accounts page. The six
+folder verbs and the master switch stay off both tuples.
+
+**Why `set_account_handoff` is on `REMOTE_ACTIONS` too** (its own argument,
+not a copy of the dials above). Of the three it alone licenses an act: with
+it on, Dark Army may replace a running session on a limit-struck account with
+a fresh one on another account the person already signed in and enabled.
+Away stays acceptable because the reach is bounded by things a lease cannot
+change: `board_dispatch` and the master accounts switch are desk-only and must
+both be on, the paired bot is refused (`BOT_NEVER_ACTIONS`), each session gets
+one try, a lineage is not moved again for 30 minutes, nothing moves while a
+permission or question waits or once the person types, and it never starts a
+card, moves a column or pushes, so a stolen lease only shuffles work between
+the person's own accounts in the same folder. Thresholds parse `[0-9]{2}`. The state frame's
+`accounts` section (an omittable section, carried by the phone's picture)
+names accounts by id and label only.
+
 ## Usage bars name their account, never its email
 
 **Usage bars name their account, never its email.** With launch accounts
@@ -931,7 +965,8 @@ accounts' bars are appended **last**, after Codex and Grok, with the label
 in the title (`Current session · Work`), so every first-match reader keeps
 finding Main's and an older client's `provider:kind:title` id never
 collides; `snapshot`, which `_window_start` reads, stays Main's. **No email
-and no folder rides any door**: the email each account signed in with is
+and no folder rides any door** (and the `accounts` section names ids and
+labels only, *Account dials are on both phone tuples*): the email each account signed in with is
 read on the menu bar (`limits.account_email_for`) for the strip's tooltip
 and the panel's stdin `account_emails`, nothing else. Pinned by
 `test_account_rings.py`.
@@ -1121,3 +1156,44 @@ and `BotSession.request`'s stale-counter refire, so both resend the same
 mark and the ledger (and, after a restart, the rebuild stamp) answers the
 second copy. The bot is its own device, so its receipts never meet a phone's; the rebuild stamp is keyed on the mark alone.
 Reads carry none.
+
+## The phone's usage rides a sealed kind
+
+(13 Dec 2026, `plans/2026-12-13-phone-app-usage-analytics.md`.) The phone
+keeps anonymous notes about its own use (`docs/phone-contract.md`, *The phone
+counts its own use, and the Mac decides*) and hands them to the Mac in one
+bundle, sealed kind **`analytics`**, body `{"batch": <uuid>, "events":
+[{"event", "props", "age_ms"}…]}`. It is a read-shaped kind: it sits in
+`_lan_home`'s kind tuple and above the `action` branch in `_sealed_run`, on
+**neither** `LAN_ACTIONS` nor `REMOTE_ACTIONS`, because it changes nothing on
+the Mac. So no lease check (a phone whose away window lapsed can still report
+what it saw; the lease bounds what it may *do*), no `remote_activity`
+record, no receipt slot and no `phone_action_sent` count of itself. The away
+door passes it behind `relay_client`'s per-device frame bucket. `track_event`
+stays desk-token-only and on no phone list.
+
+`phone_analytics.Intake.accept` is the boundary, not `clean_props`: each
+event name must be a key of `PHONE_EVENTS`, so a Mac-only or desk-window name
+(`daemon_started`, `card_merged`, `settings_opened`, `phone_action_sent`) is
+dropped and counted in `dropped`; each property must be listed for that event
+and be an enum word in its set, a real bool or an integer clamped into its
+range, so a valid-looking `rm_rf` is still dropped. `age_ms` becomes the
+row's millisecond timestamp (`Analytics.track(..., at=)`), older than seven
+days or negative reads as dropped / zero. Bounds: 50 events and 16 KB a
+bundle (413), 60 bundles an hour and 3000 events a day per device (429), the
+last 32 batch ids per device remembered so a retry counts once (`duplicate`);
+all in memory, so a Mac restart forgets them, and a crash-replayed frame
+(`_home_open` notes it non-durably, like a read) may be counted twice, an
+accepted gap. The source is `phone_home` (`LAN_ACTIONS` door) or
+`phone_away`, which makes the platform `ios`; the Mac's one `distinct_id`
+applies, so phone and Mac events join. The reply carries counts and the
+Mac's `collecting` bool, never a value the phone sent. A paired bot gets the
+plain 404.
+
+**Consent is the Mac's.** `BobDaemon.phone_analytics_collecting()` is
+`Analytics.active()` (the Settings switch, `DARK_ARMY_ANALYTICS`, the key).
+`devices_snapshot()["phone_analytics"]` publishes it as a bare bool (never the
+key; `devices` is on the ungated loopback `/api/state`) and doubles as the
+version marker: an older Mac sends none, which decodes false, and the phone
+sends nothing. A bundle that arrives while off is answered 200 with
+`collecting: false` and tracked nowhere. Tests: `test_phone_analytics.py`.

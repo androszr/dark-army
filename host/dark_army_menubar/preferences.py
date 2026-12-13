@@ -307,6 +307,14 @@ DEFAULTS = {
     "launch_accounts_enabled": False,
     "launch_accounts": [],
     "launch_account_choice": "auto",
+    # The two limits Automatic moves on at (and a hand-off triggers on), each
+    # from a closed list (`launch_accounts.FIVE_HOUR_CHOICES` /
+    # `SEVEN_DAY_CHOICES`), and the opt-in switch that hands a running
+    # session to another account at its limit (`account_handoff.py`). New
+    # keys; an older build ignores all three.
+    "launch_account_five_hour_percent": 90,
+    "launch_account_seven_day_percent": 97,
+    "account_handoff_enabled": False,
 }
 
 
@@ -322,6 +330,16 @@ def _clean_launch_accounts(result: dict) -> None:
         result.get("launch_account_choice"), accounts)
     result["launch_accounts_enabled"] = (
         result.get("launch_accounts_enabled") is True)
+    result["launch_account_five_hour_percent"] = (
+        launch_accounts.normalise_threshold(
+            result.get("launch_account_five_hour_percent"),
+            launch_accounts.FIVE_HOUR_CHOICES, 90))
+    result["launch_account_seven_day_percent"] = (
+        launch_accounts.normalise_threshold(
+            result.get("launch_account_seven_day_percent"),
+            launch_accounts.SEVEN_DAY_CHOICES, 97))
+    result["account_handoff_enabled"] = (
+        result.get("account_handoff_enabled") is True)
 
 
 def load_preferences(path: Path = PREFS_PATH) -> dict:

@@ -213,6 +213,26 @@ async def _limit_resume(w: World, variant: str):
         await future
 
 
+async def _account_handoff(w: World, variant: str):
+    """The hand-off's three journalled steps on one action: the ask typed
+    into the old session, the successor's spawn, the old terminal's close."""
+    from dark_army_daemon import account_handoff
+    w.d._prompts_by_session = lambda: {}
+    w.d._pending_questions = {}
+    w.d._ensure_session_pid = lambda sid, st: 4242
+    ep = account_handoff.Episode(
+        sid="sess-1", kind="card", mode="five_hour", lineage="card:c1",
+        to_id="ab12", to_label="Work", from_id="main", from_label="Main",
+        pct=91.0, opened_at=time.time())
+    await w.d._handoff_ask_now("sess-1", ep)
+    spawn = await w.d._handoff_journal(ep, "spawn", {"session_id": "sess-1"})
+    w.spawned += 1
+    await w.d._journal_result(spawn, "spawned")
+    close = await w.d._handoff_journal(ep, "close", {"session_id": "sess-1"})
+    w.terminated += 1
+    await w.d._journal_result(close, "closed")
+
+
 async def _answer_burst(w: World, variant: str):
     multi = variant == "multi"
     questions = [{"multi_select": multi}]
@@ -240,6 +260,7 @@ SCENARIOS = {
     "answer_burst": _answer_burst,
     "steer": _steer,
     "limit_resume": _limit_resume,
+    "account_handoff": _account_handoff,
 }
 
 #: (kind, variant) -> how many commits the scenario makes. A step added to an
@@ -257,6 +278,7 @@ POINTS = {
     ("answer_burst", "multi"): 2,
     ("steer", "reply"): 4,
     ("limit_resume", "once"): 2,
+    ("account_handoff", "once"): 6,
 }
 
 CASES = [(kind, variant, point)
@@ -425,6 +447,12 @@ def _kind_invariants(fresh, w, kind, variant, point, phase, step, cid):
         assert len(_diary(fresh, "action_interrupted")) == (
             1 if phase == "intent" else 0)
         assert fresh.d._limit_resume_queue == []
+    elif kind == "account_handoff":
+        # Never asked, spawned or closed again by recovery; an open intent is
+        # logged as interrupted, a settled one is not.
+        assert len(_diary(fresh, "action_interrupted")) == (
+            1 if phase == "intent" else 0)
+        assert fresh.d.__dict__.get("_handoff_queue", []) == []
 
 
 def test_every_declared_action_has_a_crash_scenario():

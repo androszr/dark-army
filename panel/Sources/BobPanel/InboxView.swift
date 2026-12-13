@@ -188,6 +188,7 @@ struct InboxView: View {
                                        : "Dismiss all") {
                     if dismissAllArmed {
                         dismissAllArmed = false
+                        PanelUsage.shared.sessionVerb(.inboxDismissAll, via: .inbox)
                         for item in dismissable { dismiss(item) }
                     } else {
                         dismissAllArmed = true
@@ -408,6 +409,7 @@ struct InboxView: View {
             try? await Task.sleep(nanoseconds: UInt64(BoardUndoOffer.seconds * 1_000_000_000))
             if dismissUndo?.seq == seq { dismissUndo = nil }
             if cancelledDismisses.remove(seq) != nil { return }
+            PanelUsage.shared.sessionVerb(.inboxDismiss, via: .inbox)
             ack(item, kind: kind, fingerprint: fp)
             // Hidden until the refreshed list drops it; a refused entry
             // comes back with the daemon's words under it.

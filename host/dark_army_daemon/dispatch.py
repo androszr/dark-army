@@ -735,6 +735,20 @@ def adhoc_argv(tool: str, executable: str) -> list:
     return [str(executable)]
 
 
+def handoff_argv(argv, session_id: str) -> list:
+    """`argv` with `--session-id <uuid>` straight after the executable, for
+    the successor an account hand-off starts (`account_handoff.py`): the id
+    Dark Army minted, so the new session is recognised by identity rather
+    than by elimination. Two constant-shaped elements; the prompt stays one
+    element and stays last (property 5). An argv that already pins a session
+    id comes back unchanged."""
+    out = [str(a) for a in argv]
+    if not out or any(a == "--session-id" or a.startswith("--session-id=")
+                      for a in out[1:]):
+        return out
+    return [out[0], "--session-id", str(session_id), *out[1:]]
+
+
 def account_argv(argv, config_dir: str) -> list:
     """`argv` led by `/usr/bin/env CLAUDE_CONFIG_DIR=<config_dir>`, so the
     session runs on another Claude account's folder; the same list for `""`
@@ -827,7 +841,9 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     `--permission-prompts none` (`mission.CURL_RULE` records what matched
     and what did not). The prompt is `mission.OPENING_PROMPT`, a constant,
     so `prompt_refusal` has nothing to judge: no card, no person-typed text
-    and no store field reaches the command line. `agents_json`,
+    and no store field reaches the command line. (An account hand-off passes
+    its own prompt instead — a constant head and a fenced brief — and runs it
+    through `prompt_refusal` first.) `agents_json`,
     `allowed_tools` (`mission.allowed_tools(root)`, a sequence of rules)
     and `agent_name` are the caller's (`card_prepare.agents_json` and the
     `mission` constants); this module imports neither `card_prepare` nor

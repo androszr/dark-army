@@ -225,6 +225,7 @@ final class SettingsMenuModelTests: XCTestCase {
                                       "set_board_load_ceiling", "set_default_tool",
                                       "set_deploy_ci_reruns",
                                       "set_launch_account_choice",
+                                      "set_account_thresholds",
                                       "set_panel_scale", "set_battery_buzz_percent"])
     }
 
@@ -1045,6 +1046,86 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(sent, ["auto", "main", "a1b2c3d4"])
         XCTAssertEqual(selected, ["a1b2c3d4"])
         XCTAssertEqual(choices.map(\.title).last, "Work")
+    }
+
+    func testTheLimitsReadTheirDefaultsAndFollowTheStoredValues() {
+        let s = DaemonClient.Settings()
+        XCTAssertEqual(s.launchAccountFiveHourPercent, 90)
+        XCTAssertEqual(s.launchAccountSevenDayPercent, 97)
+        XCTAssertFalse(s.accountHandoffEnabled)
+        let custom = DaemonClient.Settings([
+            "launch_account_five_hour_percent": 85,
+            "launch_account_seven_day_percent": 99,
+            "account_handoff_enabled": true,
+        ], base: DaemonClient.Settings())
+        XCTAssertEqual(custom.launchAccountFiveHourPercent, 85)
+        XCTAssertEqual(custom.launchAccountSevenDayPercent, 99)
+        XCTAssertTrue(custom.accountHandoffEnabled)
+    }
+
+    func testTheAutomaticLabelFollowsTheLimits() {
+        let custom = DaemonClient.Settings([
+            "launch_accounts_enabled": true,
+            "launch_account_five_hour_percent": 80,
+            "launch_account_seven_day_percent": 93,
+        ], base: DaemonClient.Settings())
+        let choices = submenuRows(rows(settings: custom),
+                                  id: "submenu:new-sessions-use") ?? []
+        XCTAssertEqual(choices.first?.title,
+                       "Automatic: Main, then an account with room (5h 80% · 7d 93%)")
+    }
+
+    func testTheLimitPicksSendTheirOwnWindowAndMarkTheCurrentOnes() {
+        let five = submenuRows(rows(settings: accountSettings()),
+                               id: "submenu:account-five-hour") ?? []
+        XCTAssertEqual(five.count, 4)
+        var selected: [String] = []
+        for row in five {
+            guard case .pick(let action, let value, let isSelected) = row.kind,
+                  case .map(let record) = value else { return XCTFail("not a pick") }
+            XCTAssertEqual(action, "set_account_thresholds")
+            XCTAssertNil(record["seven_day"])
+            if isSelected { selected.append(record["five_hour"] ?? "") }
+        }
+        XCTAssertEqual(selected, ["90"])
+        let seven = submenuRows(rows(settings: accountSettings()),
+                                id: "submenu:account-seven-day") ?? []
+        XCTAssertEqual(seven.count, 5)
+    }
+
+    func testTheHandoffSwitchAndTheHandOffNowRowAreInTheAccountsGroup() {
+        XCTAssertTrue(SettingsMenuModel.toggleActions.contains("set_account_handoff_enabled"))
+        let group = submenuRows(rows(settings: accountSettings()), id: "submenu:accounts") ?? []
+        let toggle = group.first { $0.id == "toggle:set_account_handoff_enabled" }
+        XCTAssertEqual(toggle?.title,
+                       "Hand off running sessions when their account reaches its limit")
+        XCTAssertEqual(toggle.flatMap(toggleIsOn), false)
+        let now = group.first { $0.id == "custom:accountHandoffNow" }
+        XCTAssertEqual(now?.title, "Hand off running sessions now")
+        XCTAssertEqual(now?.disabled, true)
+        let armed = SettingsMenuModel.accountRows(
+            DaemonClient.Settings(["account_handoff_enabled": true],
+                                  base: DaemonClient.Settings()),
+            handoffNowArmed: true)
+        let armedRow = armed.first { $0.id == "custom:accountHandoffNow" }
+        XCTAssertEqual(armedRow?.title, "Press again: hand off running sessions now")
+        XCTAssertEqual(armedRow?.disabled, false)
+    }
+
+    func testTheNewRowsDimWithTheMasterSwitch() {
+        // They sit between the choice and the list, which the master governs:
+        // `accountDependentLines` runs from the first dependent heading to
+        // Add an account, so everything between is indented and dimmed.
+        let group = SettingsSearch.groups(rows(settings: accountSettings()))
+            .first { $0.id == "submenu:accounts" }!
+        let governed = SettingsPageView.accountDependentLines(
+            SettingsControls.lines(group.entries))
+        XCTAssertTrue(governed.contains("submenu:account-limits")
+                      || governed.contains("heading:submenu:account-limits"))
+        for id in ["toggle:set_account_handoff_enabled", "custom:accountHandoffNow"] {
+            XCTAssertTrue(governed.contains(id), id)
+        }
+        XCTAssertFalse(governed.contains("toggle:set_launch_accounts_enabled"))
     }
 
     func testAStaleAccountOffersRepairAndACurrentOneDoesNot() {

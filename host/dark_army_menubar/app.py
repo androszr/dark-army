@@ -557,6 +557,17 @@ class _StatusClickHandler(NSObject):
             self._app._on_open_panel(None)
 
 
+def _account_threshold(value, which: str) -> int:
+    """A stored limit read through its closed list; an unknown value reads
+    its default (90 for the five-hour window, 97 for the seven-day one)."""
+    from dark_army_daemon import launch_accounts
+    if which == "five":
+        return launch_accounts.normalise_threshold(
+            value, launch_accounts.FIVE_HOUR_CHOICES, 90)
+    return launch_accounts.normalise_threshold(
+        value, launch_accounts.SEVEN_DAY_CHOICES, 97)
+
+
 def _battery_level(value) -> int:
     """A stored or chosen low-battery level as an int in 0..100; anything
     unparseable (a hand-written "twenty", a list) is 0, which is off."""
@@ -876,6 +887,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "launch_accounts_enabled": prefs.get("launch_accounts_enabled") is True,
             "launch_accounts": list(prefs.get("launch_accounts") or []),
             "launch_account_choice": str(prefs.get("launch_account_choice") or "auto"),
+            # The two limits and the hand-off switch, read through the same
+            # closed lists the setters use: an unknown value reads its default.
+            "launch_account_five_hour_percent": _account_threshold(
+                prefs.get("launch_account_five_hour_percent"), "five"),
+            "launch_account_seven_day_percent": _account_threshold(
+                prefs.get("launch_account_seven_day_percent"), "seven"),
+            "account_handoff_enabled": prefs.get("account_handoff_enabled") is True,
             # Empty dict means no shortcut recorded. A recorded triple is
             # {key_code, modifiers, label}; anything else is treated as none.
             "dictation_shortcut": (
@@ -1054,6 +1072,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("launch_accounts", []))
         self._daemon.set_launch_account_choice(
             self._settings.get("launch_account_choice", "auto"))
+        self._daemon.set_account_thresholds(
+            self._settings.get("launch_account_five_hour_percent", 90),
+            self._settings.get("launch_account_seven_day_percent", 97))
+        self._daemon.set_account_handoff_enabled(
+            self._settings.get("account_handoff_enabled", False))
         self._daemon.board_close_terminal_enabled = bool(
             self._settings.get("board_close_terminal", True))
         # The stored timeout is the one value the daemon reads, handed over
@@ -3458,6 +3481,91 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._daemon.set_launch_account_choice(choice)
         logger.info("Sessions start on: %s", choice)
 
+    def _set_account_thresholds(self, value) -> None:
+        """The two limits: `{five_hour, seven_day}`, each from its closed list
+        (a phone may send one). Anything else is refused with no write — never
+        clamped to a near value the person did not pick."""
+        from dark_army_daemon import launch_accounts
+        raw = value if isinstance(value, dict) else {}
+
+        def whole(item):
+            # A phone sends ints, the panel's pick sends digit strings; a
+            # bool, a float or any other string is not a limit.
+            if isinstance(item, bool):
+                return None
+            if isinstance(item, int):
+                return item
+            if isinstance(item, str) and item.isdigit():
+                return int(item)
+            return None
+
+        five = self._settings.get("launch_account_five_hour_percent", 90)
+        seven = self._settings.get("launch_account_seven_day_percent", 97)
+        if "five_hour" in raw:
+            five = whole(raw["five_hour"])
+        if "seven_day" in raw:
+            seven = whole(raw["seven_day"])
+        if (not ("five_hour" in raw or "seven_day" in raw)
+                or launch_accounts.normalise_threshold(
+                    five, launch_accounts.FIVE_HOUR_CHOICES, None) is None
+                or launch_accounts.normalise_threshold(
+                    seven, launch_accounts.SEVEN_DAY_CHOICES, None) is None):
+            self._account_refuse("that is not a limit Dark Army offers")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        self._settings["launch_account_five_hour_percent"] = five
+        self._settings["launch_account_seven_day_percent"] = seven
+        save_preferences(updates={"launch_account_five_hour_percent": five,
+                                  "launch_account_seven_day_percent": seven})
+        if self._daemon:
+            self._daemon.set_account_thresholds(five, seven)
+        logger.info("Switch accounts at: 5h %s%%, 7d %s%%", five, seven)
+
+    def _set_account_handoff_enabled(self, on) -> None:
+        """The hand-off switch. Off by default; a non-bool is refused."""
+        if not isinstance(on, bool):
+            self._account_refuse("that is not on or off")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        self._settings["account_handoff_enabled"] = on
+        save_preferences(updates={"account_handoff_enabled": on})
+        if self._daemon:
+            self._daemon.set_account_handoff_enabled(on)
+        logger.info("Hand off running sessions: %s", "on" if on else "off")
+
+    def _account_handoff_now(self) -> None:
+        """"Hand off running sessions now". Crosses to the daemon's loop with
+        `run_coroutine_threadsafe` and a done-callback that hops back with
+        `callAfter`: nothing here waits on the daemon, so the AppKit thread
+        never blocks."""
+        if not self._daemon or not getattr(self, "_loop", None):
+            self._account_refuse("Dark Army is not ready yet")
+            return
+        self._account_error = ""
+        self._account_note = ""
+        future = asyncio.run_coroutine_threadsafe(
+            self._daemon.account_handoff_now(), self._loop)
+
+        def done(fut):
+            try:
+                ok, words = fut.result()
+            except Exception:
+                logger.warning("hand off now failed", exc_info=True)
+                ok, words = False, "Dark Army could not hand off"
+
+            def note():
+                if ok:
+                    self._account_error = ""
+                    self._account_note = str(words or "")
+                else:
+                    self._account_refuse(words)
+                self._push_panel_context(respawn=False)
+            callAfter(note)
+
+        future.add_done_callback(done)
+
     def _start_account_worker(self, busy_id: str, work) -> None:
         """Mark `busy_id`, run `work()` on an `account-setup` thread and hand
         its result to `_account_setup_finished` on the main thread."""
@@ -3758,6 +3866,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "remove_launch_account":      lambda app, v: app._remove_launch_account(v),
         "repair_launch_account":      lambda app, v: app._repair_launch_account(v),
         "open_account_login":         lambda app, v: app._open_account_login(v),
+        "set_account_thresholds":     lambda app, v: app._set_account_thresholds(v),
+        "set_account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
+        "account_handoff_now":        lambda app, _v: app._account_handoff_now(),
     }
 
     def _on_panel_action(self, name: str, value=None) -> None:
@@ -4102,6 +4213,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     PREFERENCE_REQUESTS = {
         "board_autostart":     lambda app, v: app._set_board_autostart(bool(v)),
         "board_parallel_root": lambda app, v: app._set_board_parallel_root(v),
+        # The account dials (`docs/transport-contract.md`): the same setters
+        # the panel's presses reach, validated again there.
+        "launch_account_choice": lambda app, v: app._set_launch_account_choice(v),
+        "account_thresholds":  lambda app, v: app._set_account_thresholds(v),
+        "account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
     }
 
     def on_preference_request(self, key, value) -> None:

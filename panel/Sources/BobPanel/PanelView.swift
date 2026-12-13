@@ -677,7 +677,10 @@ struct PanelView: View {
                      onRail: { setRailHidden(!railHidden) },
                      onFlags: { NotificationCenter.default.post(name: .panelOpenFlags, object: nil) },
                      terminalsShown: terminalsOpen,
-                     onTerminals: { toggleTerminals() },
+                     onTerminals: {
+                        PanelUsage.shared.stamp(.chip)
+                        toggleTerminals()
+                     },
                      terminalCount: terminalEntries.count,
                      pages: Tab.tucked,
                      shownPage: page,
@@ -688,7 +691,10 @@ struct PanelView: View {
                      onDashboard: { toggleDashboard() },
                      onBackToDashboard: BrandBarRules.showsBackToDashboard(
                         cameFromDashboard: backToDashboard, dashboardShown: dashboardOpen)
-                        ? { _ = returnToDashboard() } : nil)
+                        ? {
+                            PanelUsage.shared.stamp(.back)
+                            _ = returnToDashboard()
+                        } : nil)
             .onChange(of: boardMirror.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
             }
@@ -876,8 +882,10 @@ struct PanelView: View {
         .environment(\.agentChatterRunning, client.visible)
         .onChange(of: client.visible) { _, visible in
             if visible {
+                PanelUsage.shared.back()
                 syncFocus()
             } else {
+                PanelUsage.shared.away()
                 // Off screen: a pending open aim and a card hold are both
                 // about a panel somebody is looking at.
                 aimPendingSinceShown = false
@@ -920,6 +928,11 @@ struct PanelView: View {
         .onChange(of: focus.request) { _, _ in syncFocus() }
         .onChange(of: drilled) { _, _ in syncKeyFlags() }
         .onChange(of: tab) { _, _ in syncKeyFlags() }
+        // Product analytics: the view on show, derived from what is drawn
+        // (`PanelUsage`, `docs/analytics.md`). Reported on a change, never
+        // polled.
+        .onAppear { reportUsage() }
+        .onChange(of: usageKey) { _, _ in reportUsage() }
         // Only the filter's emptiness is a key flag; the text itself redraws
         // the rail's shell alone, and the window follows a pause later.
         .onReceive(agentFilter.$text.map(\.isEmpty).removeDuplicates()
@@ -1652,6 +1665,7 @@ struct PanelView: View {
                         return { board.onOpenManualCheck?(path) }
                     },
                     onBack: {
+                        PanelUsage.shared.stamp(.back)
                         if returnToDashboard() { return }
                         if terminal { toggleTerminals() } else { deselect() }
                     },
@@ -1669,6 +1683,18 @@ struct PanelView: View {
                         : (terminalRequest?.agentId == row.agent.id
                            ? terminalRequest?.seq : nil))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Everything `PanelUsage` derives the screen from, as one value to watch.
+    private var usageKey: String {
+        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(railHidden)"
+    }
+
+    private func reportUsage() {
+        PanelUsage.shared.navigation(
+            dashboardOpen: dashboardOpen, pane: workspacePane,
+            terminalsMission: terminalsMission, terminalsGit: terminalsShowGit,
+            railTab: tab.rawValue, railHidden: railHidden)
     }
 
     /// The one place the wide pane is decided. History covers the board
@@ -1926,6 +1952,8 @@ struct PanelView: View {
         guard let row = focusableRow(request.sessionId) else { return }
         appliedFocus = request.seq
         show(row)
+        // After `show`, which stamps an Inbox press: this one is a banner's.
+        PanelUsage.shared.stamp(.banner)
     }
 
     /// Every row a focus request could name — live, finished or abandoned.
@@ -1975,6 +2003,7 @@ struct PanelView: View {
         actions.disarm()
         // A request for a row outranks a card hold.
         revealedForCard = false
+        if tab == .inbox { PanelUsage.shared.stamp(.inbox) }
         tab = .agents
         // A filter is a view of the fleet, and the row asked for may not be in
         // it. Clearing it is the same call the disclosure makes when it folds.
@@ -2962,6 +2991,7 @@ struct PanelView: View {
     /// leads to the dashboard, whatever the press led to — the board and
     /// Inbox too — so the bar's ‹ arrow is always in the one place.
     private func markCameFromDashboard() {
+        PanelUsage.shared.stamp(.dashboard)
         backToDashboard = true
         dashboardLanding = workspacePane
     }
@@ -3043,6 +3073,7 @@ struct PanelView: View {
     private func runPalettePending() {
         guard let action = palettePending else { return }
         palettePending = nil
+        PanelUsage.shared.stamp(.palette)
         Trace.log("palette \(action)")
         switch action {
         case .intent(let intent):
@@ -3074,6 +3105,7 @@ struct PanelView: View {
         case .moreProjects:
             ProjectRailRules.requestPicker()
         case .settings(let section):
+            PanelUsage.shared.stampSettings(.palette)
             NotificationCenter.default.post(name: .panelOpenSettings,
                                             object: section.isEmpty ? nil : section)
         }

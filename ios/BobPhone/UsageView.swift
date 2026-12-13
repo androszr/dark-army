@@ -174,7 +174,9 @@ struct UsageView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
         .tint(Theme.phosphor)
-        .refreshable { await onRefresh() }
+        .onAppear { PhoneAnalytics.shared.pushOverlay("usage") }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("usage") }
+        .refreshable { PhoneAnalytics.shared.pulled(); await onRefresh() }
     }
 
     /// A spender and its share. Two cells on one line at ordinary sizes; at an

@@ -120,6 +120,7 @@ struct KnowledgeView: View {
             Task { await load() }
         }
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             pulling = true
             await load()
             pulling = false

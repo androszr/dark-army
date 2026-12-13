@@ -84,7 +84,7 @@ struct SettingsWindowRoot: View {
         .background(
             ZStack {
                 ForEach(SettingsSectionID.allCases) { section in
-                    Button("") { state.select(section: section) }
+                    Button("") { state.select(section: section, via: .key) }
                         .keyboardShortcut(
                             KeyEquivalent(Character(String(section.keyDigit))),
                             modifiers: .command)

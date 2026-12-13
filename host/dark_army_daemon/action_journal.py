@@ -28,6 +28,7 @@ ACTIONS = {
     "answer_burst": {"type": NEVER},
     "steer": {"type": NEVER},
     "limit_resume": {"type": NEVER},
+    "account_handoff": {"ask": NEVER, "spawn": NEVER, "close": NEVER},
 }
 
 #: An action that is not finished when a step resolved with one of these
@@ -68,6 +69,7 @@ INTERRUPTED_WORDS = {
     "answer_burst": "typing an answer",
     "steer": "typing into it",
     "limit_resume": "carrying a session on after its usage limit",
+    "account_handoff": "handing a session to another account",
 }
 
 

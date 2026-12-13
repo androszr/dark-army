@@ -1,0 +1,527 @@
+import Foundation
+import CryptoKit
+
+/// The queue file: what the phone has noted and not yet handed to the Mac.
+/// New and disposable — a torn, missing or foreign file reads as empty, and
+/// unknown keys are ignored. Stamped with the SHA-256 of the pairing token
+/// (`PhonePlace`'s rule, never the token) so another Mac's notes are never
+/// sent to this one.
+struct PhoneAnalyticsQueueFile: Codable, Equatable {
+    var identity = ""
+    var collecting = false
+    var events: [PhoneAnalyticsEvent] = []
+
+    enum CodingKeys: String, CodingKey { case identity, collecting, events }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        identity = (try? c.decodeIfPresent(String.self, forKey: .identity)) ?? ""
+        collecting = (try? c.decodeIfPresent(Bool.self, forKey: .collecting)) ?? false
+        events = (try? c.decodeIfPresent([PhoneAnalyticsEvent].self, forKey: .events)) ?? []
+    }
+}
+
+/// The persisted queue. Main-actor use only; the file is written atomically
+/// with complete protection (a locked phone cannot write it, and the next
+/// write retries).
+final class PhoneAnalyticsStore {
+    static let fileName = "analytics-queue.json"
+
+    private(set) var file = PhoneAnalyticsQueueFile()
+    private let url: URL?
+    private var loaded = false
+    private var identity = ""
+
+    init(url: URL? = nil) {
+        self.url = url ?? (try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask,
+            appropriateFor: nil, create: true))?.appendingPathComponent(Self.fileName)
+    }
+
+    static func identity(of token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Read the file once. A missing file is an empty queue; a protected
+    /// read that fails (the phone is locked) is retried at the next call.
+    func load() {
+        guard !loaded else { return }
+        guard let url else { loaded = true; return }
+        do {
+            let data = try Data(contentsOf: url)
+            loaded = true
+            guard let decoded = try? JSONDecoder().decode(PhoneAnalyticsQueueFile.self, from: data) else { return }
+            if !identity.isEmpty, decoded.identity != identity { removeFile(); return }
+            if identity.isEmpty { identity = decoded.identity }
+            file = decoded
+            file.events = PhoneAnalyticsRules.trim(file.events)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            loaded = true
+        } catch {
+            // Protected data may be unavailable until the next unlock.
+        }
+    }
+
+    /// A pairing became the current one: a queue stamped with another
+    /// Mac's identity goes, file and all, before its first note is kept.
+    func adopt(token: String) {
+        guard !token.isEmpty else { return }
+        let mine = Self.identity(of: token)
+        load()
+        if !identity.isEmpty, identity != mine { clear(keepingConsent: false) }
+        if !file.identity.isEmpty, file.identity != mine { clear(keepingConsent: false) }
+        identity = mine
+        file.identity = mine
+    }
+
+    /// The pairing is gone: the notes go with it, file and all.
+    func forget() {
+        identity = ""
+        clear(keepingConsent: false)
+    }
+
+    private func clear(keepingConsent: Bool) {
+        file.events = []
+        if !keepingConsent { file.collecting = false; file.identity = "" }
+        loaded = true
+        removeFile()
+    }
+
+    private func removeFile() {
+        if let url { try? FileManager.default.removeItem(at: url) }
+    }
+
+    func setCollecting(_ on: Bool) {
+        load()
+        guard file.collecting != on else { return }
+        file.collecting = on
+        if !on { file.events = [] }
+    }
+
+    @discardableResult
+    func append(_ event: PhoneAnalyticsEvent) -> Bool {
+        load()
+        guard file.collecting else { return false }
+        file.events.append(event)
+        file.events = PhoneAnalyticsRules.trim(file.events)
+        return true
+    }
+
+    func remove(ids: Set<String>) {
+        file.events.removeAll { ids.contains($0.id) }
+    }
+
+    func clearEvents() { file.events = [] }
+
+    /// Write the file now. A failure (a locked phone) is retried by the
+    /// next write.
+    func save() {
+        guard let url, loaded, !identity.isEmpty || !file.events.isEmpty || file.collecting,
+              let data = try? JSONEncoder().encode(file) else { return }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+        } catch { /* A locked protected file is retried after unlock. */ }
+    }
+}
+
+/// One send: at most `PhoneAnalyticsRules.maxBatch` notes and the request
+/// body that carries them.
+struct PhoneAnalyticsBatch {
+    let id: String
+    let ids: Set<String>
+    let body: [String: Any]
+}
+
+/// The phone's own usage notes (`docs/phone-contract.md`, *The phone counts
+/// its own use, and the Mac decides*). The phone never talks to an outside
+/// service and holds no key: it keeps short anonymous notes — a screen, how
+/// long, how the app was opened, where a request failed — and hands them to
+/// the Mac in a bundle over the paired door, and the Mac decides whether to
+/// pass them on. Nothing is kept while the Mac says it is not collecting.
+/// No title, project, session, address or typed word is ever a property.
+@MainActor
+final class PhoneAnalytics {
+    static let shared = PhoneAnalytics()
+
+    let store: PhoneAnalyticsStore
+    private let now: () -> Date
+    private var writeTask: Task<Void, Never>?
+
+    // Sending.
+    private var inFlight = false
+    private var lastAttempt: Date?
+    private var failures = 0
+    /// The bundle sent and not settled: its id and its notes' ids in order,
+    /// so a retry after no answer carries the same id (the Mac's dedupe).
+    private var unsettled: (id: String, ids: [String])?
+
+    // How the app was opened.
+    private var notedEntry: FleetLinks.Entry?
+    private var routerArrival: PhoneArrival?
+    private var wantsOpenNote = true
+    private var openedBefore = false
+
+    // Where the person is.
+    private(set) var foreground = false
+    private var tab = PhoneScreen.dashboard.rawValue
+    private var menu: String?
+    private var sheet: String?
+    private var overlays: [String] = []
+    private(set) var current: PhoneScreen = .dashboard
+    private var previous: PhoneScreen = .other
+    private var segmentStart: Date?
+    private var segmentArrival: PhoneArrival = .tap
+    private var nextArrival: (PhoneArrival, Date)?
+
+    // Sheets and the composer.
+    private var pressCount = 0
+    private var sheetOpenedAt: Date?
+    private var sheetPressMark = 0
+    private var sheetKind: String?
+    private var composerOpenedAt: Date?
+
+    // Failures.
+    private var throttle = PhoneAnalyticsRules.FailureThrottle()
+    private var lostAt: Date?
+
+    init(url: URL? = nil, now: @escaping () -> Date = Date.init) {
+        store = PhoneAnalyticsStore(url: url)
+        self.now = now
+    }
+
+    // MARK: Consent and the queue
+
+    /// Whether notes are being kept: the Mac's last answer.
+    var collecting: Bool { store.file.collecting }
+    var queued: Int { store.file.events.count }
+
+    /// The Mac's word, from the snapshot or a reply. Off empties the queue.
+    func noteCollecting(_ on: Bool) {
+        let before = store.file.collecting
+        store.setCollecting(on)
+        if before != on { scheduleWrite() }
+    }
+
+    /// A pairing became the current one.
+    func adopt(_ token: String) {
+        store.adopt(token: token)
+        unsettled = nil
+        inFlight = false
+        failures = 0
+    }
+
+    /// Un-pair: the queue and its file go.
+    func forget() {
+        writeTask?.cancel()
+        writeTask = nil
+        store.forget()
+        unsettled = nil
+        inFlight = false
+        lastAttempt = nil
+        failures = 0
+        lostAt = nil
+    }
+
+    private func track(_ name: String, _ props: [String: PhoneAnalyticsValue]) {
+        guard store.append(PhoneAnalyticsEvent(name: name, props: props,
+                                               at: now().timeIntervalSince1970)) else { return }
+        scheduleWrite()
+    }
+
+    private func scheduleWrite() {
+        guard writeTask == nil else { return }
+        writeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.writeTask = nil
+            self.store.save()
+        }
+    }
+
+    /// Write now (`.inactive` / `.background`, before the lock).
+    func flushNow() {
+        writeTask?.cancel()
+        writeTask = nil
+        store.save()
+    }
+
+    // MARK: Sending
+
+    /// The next bundle, when one is due: the oldest notes first, at most
+    /// 50, with ages rather than clock readings. Marks the attempt.
+    func nextBatch() -> PhoneAnalyticsBatch? {
+        guard collecting else { return nil }
+        let at = now()
+        guard PhoneAnalyticsRules.flushDue(queued: queued, inFlight: inFlight,
+                                           lastAttempt: lastAttempt, failures: failures,
+                                           now: at) else { return nil }
+        var events = Array(store.file.events.prefix(PhoneAnalyticsRules.maxBatch))
+        guard !events.isEmpty else { return nil }
+        var id = UUID().uuidString.lowercased()
+        if let pending = unsettled {
+            // Resend exactly what the Mac may already have seen, under the
+            // same id, while those notes still lead the queue.
+            let lead = Array(events.prefix(pending.ids.count)).map(\.id)
+            if lead == pending.ids { events = Array(events.prefix(pending.ids.count)); id = pending.id }
+        }
+        unsettled = (id, events.map(\.id))
+        let rows: [[String: Any]] = events.map { event in
+            [
+                "event": event.name,
+                "props": event.props.mapValues(\.json),
+                "age_ms": max(0, Int((at.timeIntervalSince1970 - event.at) * 1000)),
+            ]
+        }
+        inFlight = true
+        lastAttempt = at
+        return PhoneAnalyticsBatch(id: id, ids: Set(events.map(\.id)),
+                                   body: ["batch": id, "events": rows])
+    }
+
+    /// The Mac's answer to a bundle (status 0: no answer). 200 removes what
+    /// was sent and adopts the reply's `collecting`; 413 drops the bundle;
+    /// 404 (an older Mac), 429 and silence keep it and slow the next try.
+    func settle(_ batch: PhoneAnalyticsBatch, status: Int, body: Data?) {
+        inFlight = false
+        if status == 200 || status == 413, unsettled?.id == batch.id { unsettled = nil }
+        switch status {
+        case 200:
+            failures = 0
+            store.remove(ids: batch.ids)
+            if let body,
+               let reply = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+               let collecting = reply["collecting"] as? Bool {
+                noteCollecting(collecting)
+            }
+            scheduleWrite()
+        case 413:
+            failures = 0
+            store.remove(ids: batch.ids)
+            scheduleWrite()
+        default:
+            failures += 1
+        }
+    }
+
+    /// A send that never got an answer because the pairing changed.
+    func abandon() { inFlight = false }
+
+    // MARK: How the app was opened
+
+    /// A link carried a label (`FleetLinks.entry(of:)`), or a notification
+    /// was tapped. Read by the next `appOpened()` and by the arrival of the
+    /// screen it asked for.
+    func noteEntry(_ entry: FleetLinks.Entry) {
+        notedEntry = entry
+        routerArrival = entry == .notification ? .notification : .link
+    }
+
+    /// The app is in front and unlocked. One note per opening from the
+    /// background (or a cold start), never per glance.
+    func appOpened() {
+        guard wantsOpenNote else { return }
+        wantsOpenNote = false
+        track("phone_app_opened", [
+            "entry": .word((notedEntry ?? .direct).rawValue),
+            "cold": .flag(!openedBefore),
+        ])
+        openedBefore = true
+        notedEntry = nil
+    }
+
+    // MARK: Screens
+
+    /// In front and unlocked, or not. Leaving closes the open screen; the
+    /// unlock reopens it.
+    func setForeground(_ on: Bool) {
+        if on {
+            guard !foreground else { return }
+            foreground = true
+            segmentStart = now()
+        } else {
+            closeSegment()
+            foreground = false
+            flushNow()
+        }
+    }
+
+    /// The app went to the background: the next unlock is a new opening, and
+    /// a label noted before it is stale.
+    func backgrounded() {
+        wantsOpenNote = true
+        notedEntry = nil
+        routerArrival = nil
+    }
+
+    /// `ContentView` mounted afresh (an unlock rebuilds it): its own tab,
+    /// menu and sheets start over, silently. Overlays keep their own
+    /// appear / disappear bookkeeping.
+    func resetContext(tab: String) {
+        self.tab = tab
+        menu = nil
+        sheet = nil
+        sheetOpenedAt = nil
+        sheetKind = nil
+        refresh()
+    }
+
+    /// How the next screen change was reached, for a change that lands
+    /// within a moment: a restore, a link, a notification.
+    func arrive(_ how: PhoneArrival) { nextArrival = (how, now()) }
+
+    /// The arrival a link or notification asked for, once.
+    func takeRouterArrival() -> PhoneArrival? {
+        defer { routerArrival = nil }
+        return routerArrival
+    }
+
+    func setTab(_ raw: String) { tab = raw; refresh() }
+    func setMenu(_ raw: String?) { menu = raw; refresh() }
+
+    func pushOverlay(_ word: String) {
+        if word == "composer" { composerOpenedAt = now() }
+        overlays.append(word)
+        refresh()
+    }
+
+    func popOverlay(_ word: String) {
+        if let index = overlays.lastIndex(of: word) { overlays.remove(at: index) }
+        if word == "composer" { composerOpenedAt = nil }
+        refresh()
+    }
+
+    private func refresh() {
+        let next = PhoneAnalyticsRules.derive(sheet: sheet, overlay: overlays.last,
+                                              menu: menu, tab: tab)
+        guard next != current else { return }
+        closeSegment()
+        previous = current
+        current = next
+        var how = PhoneArrival.tap
+        if let (arrival, at) = nextArrival, now().timeIntervalSince(at) < 2 { how = arrival }
+        nextArrival = nil
+        segmentArrival = how
+        if foreground { segmentStart = now() }
+    }
+
+    private func closeSegment() {
+        guard foreground, let start = segmentStart else { return }
+        segmentStart = nil
+        let via: String
+        switch segmentArrival {
+        case .link: via = "link"
+        case .notification: via = "notification"
+        case .restore: via = "restore"
+        case .tap, .swipe: via = "tap"
+        }
+        track("phone_screen_viewed", [
+            "screen": .word(current.rawValue),
+            "previous": .word(previous.rawValue),
+            "via": .word(via),
+            "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(
+                now().timeIntervalSince(start))),
+        ])
+    }
+
+    // MARK: Sheets and cards
+
+    /// A card sheet opened.
+    func cardOpened(column: String?, how: PhoneArrival) {
+        guard foreground || how == .restore else { return }
+        let known: Set<String> = ["prep", "backlog", "in_progress", "done"]
+        let word = column.flatMap { known.contains($0) ? $0 : nil } ?? "other"
+        let via: String
+        switch how {
+        case .swipe: via = "swipe"
+        case .restore: via = "restore"
+        case .notification: via = "notification"
+        case .tap, .link: via = "tap"
+        }
+        track("phone_card_opened", ["column": .word(word), "via": .word(via)])
+    }
+
+    /// The sheet stack's top changed (nil: the stack is empty). An empty
+    /// stack while the app is in front and unlocked is a close; a lock's
+    /// teardown is not.
+    func sheetTop(_ kind: PhoneSheetKind?) {
+        sheet = kind?.rawValue
+        if let kind {
+            if sheetOpenedAt == nil {
+                sheetOpenedAt = now()
+                sheetPressMark = pressCount
+            }
+            sheetKind = PhoneAnalyticsRules.snake(kind.rawValue)
+        } else if let opened = sheetOpenedAt {
+            if foreground, let kind = sheetKind {
+                track("phone_sheet_closed", [
+                    "kind": .word(kind),
+                    "acted": .flag(pressCount > sheetPressMark),
+                    "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(
+                        now().timeIntervalSince(opened))),
+                ])
+            }
+            sheetOpenedAt = nil
+            sheetKind = nil
+        }
+        refresh()
+    }
+
+    /// A press that reaches the Mac (`post` / `enqueue`): the sheet it was
+    /// made in was acted on.
+    func notePress() { pressCount += 1 }
+
+    // MARK: The composer
+
+    /// How the new-card composer ended.
+    func composerClosed(_ outcome: String, prepared: Bool) {
+        guard foreground else { return }
+        let seconds = composerOpenedAt.map { now().timeIntervalSince($0) } ?? 0
+        track("phone_composer_closed", [
+            "outcome": .word(outcome),
+            "prepared": .flag(prepared),
+            "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(seconds)),
+        ])
+    }
+
+    // MARK: Pulls, retries and failures
+
+    func pulled() {
+        guard foreground else { return }
+        track("phone_refreshed", ["screen": .word(current.rawValue)])
+    }
+
+    func retryPressed() {
+        guard foreground else { return }
+        track("phone_retry_pressed", ["screen": .word(current.rawValue)])
+    }
+
+    func connectionLost(door: String) {
+        lostAt = now()
+        track("phone_connection_lost", ["door": .word(door)])
+    }
+
+    func connectionRestored(door: String, attempts: Int) {
+        let seconds = lostAt.map { now().timeIntervalSince($0) } ?? 0
+        lostAt = nil
+        track("phone_connection_restored", [
+            "door": .word(door),
+            "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(seconds, upTo: 86400)),
+            "attempts": .number(max(0, min(10000, attempts))),
+        ])
+    }
+
+    /// A request the Mac turned down or that came back empty; throttled.
+    func requestFailed(kind: String, door: String, status: Int) {
+        guard PhoneAnalyticsRules.noteworthy(kind: kind, status: status) else { return }
+        let reason = PhoneAnalyticsRules.reason(forStatus: status)
+        let word = PhoneAnalyticsRules.requestKind(kind)
+        guard throttle.allows(kind: word, reason: reason, now: now()) else { return }
+        track("phone_request_failed", [
+            "kind": .word(word), "door": .word(door), "reason": .word(reason),
+        ])
+    }
+}

@@ -1260,3 +1260,98 @@ async def test_a_sign_in_holds_its_project_against_a_card_start(
         root=roots[0], project="proj", roots=set(roots), in_flight=in_flight,
         tool="claude", now=time.time())
     assert not ok and detail == dispatch.PROJECT_BUSY_REFUSAL
+
+
+# --- two thresholds and the phone-safe section (account hand-off) ------------
+
+
+def test_the_seven_day_default_is_its_own_number():
+    assert la.SEVEN_DAY_SWAP_AT_PERCENT == 97.0
+    assert la.FIVE_HOUR_CHOICES == (80, 85, 90, 95)
+    assert la.SEVEN_DAY_CHOICES == (90, 93, 95, 97, 99)
+
+
+def test_near_limit_with_a_seven_day_ceiling_judges_each_window_alone():
+    now = 1000.0
+    read = {"five_hour_pct": 10, "seven_day_pct": 97}
+    assert la.near_limit(read, 90, now, seven_day_ceiling=97) is True
+    assert la.near_limit({"five_hour_pct": 10, "seven_day_pct": 96}, 90, now,
+                         seven_day_ceiling=97) is False
+    assert la.near_limit({"five_hour_pct": 91, "seven_day_pct": 1}, 90, now,
+                         seven_day_ceiling=97) is True
+    # Without it, one ceiling judges both windows exactly as before.
+    assert la.near_limit({"five_hour_pct": 10, "seven_day_pct": 91}, 90, now) is True
+
+
+def test_choose_moves_off_main_at_the_seven_day_limit_with_a_low_five_hour():
+    accounts = [_ready()]
+    readings = {"main": {"five_hour_pct": 10, "seven_day_pct": 97},
+                ACC_ID: {"five_hour_pct": 5, "seven_day_pct": 5}}
+    chosen, reason = la.choose(accounts, readings, enabled=True, choice="auto",
+                               ceiling=90, seven_day_ceiling=97, now=1000.0)
+    assert chosen["id"] == ACC_ID and "Main near its limit" in reason
+    chosen, _ = la.choose(accounts, {"main": {"five_hour_pct": 10,
+                                              "seven_day_pct": 96}},
+                          enabled=True, choice="auto", ceiling=90,
+                          seven_day_ceiling=97, now=1000.0)
+    assert chosen["id"] == "main"
+
+
+@pytest.mark.parametrize("value", [91, "90", True, None, 90.0, 0])
+def test_normalise_threshold_rejects_what_is_not_a_listed_int(value):
+    assert la.normalise_threshold(value, la.FIVE_HOUR_CHOICES, 90) == 90
+
+
+def test_normalise_threshold_keeps_a_listed_value():
+    assert la.normalise_threshold(85, la.FIVE_HOUR_CHOICES, 90) == 85
+    assert la.normalise_threshold(99, la.SEVEN_DAY_CHOICES, 97) == 99
+
+
+def _section(accounts=None, readings=None, **over):
+    accounts = [dict(_ready(), managed=True, status="current",
+                     remote_control=True)] if accounts is None else accounts
+    readings = readings if readings is not None else {
+        "main": {"five_hour_pct": 82, "seven_day_pct": 41},
+        ACC_ID: {"five_hour_pct": 91, "seven_day_pct": 70}}
+    args = dict(enabled=True, choice="auto", five=90, seven=97,
+                handoff_enabled=True, sessions_by_account={"main": 3},
+                handing_off_by_account={ACC_ID: 1}, now=1000.0)
+    args.update(over)
+    return la.accounts_section(accounts, readings, **args)
+
+
+def test_the_section_never_carries_a_folder_or_an_account_internal():
+    text = json.dumps(_section())
+    for banned in ("config_dir", "managed", "status", "remote_control", "/x/"):
+        assert banned not in text
+
+
+def test_the_section_leads_with_main_and_marks_the_next_account():
+    section = _section()
+    assert [a["id"] for a in section["accounts"]] == ["main", ACC_ID]
+    assert section["accounts"][0]["next"] is True
+    assert section["accounts"][1]["next"] is False
+    assert section["five_hour_percent"] == 90
+    assert section["seven_day_percent"] == 97
+    assert section["five_hour_choices"] == [80, 85, 90, 95]
+    assert section["handoff_enabled"] is True
+    assert section["accounts"][0]["sessions_line"] == "3 sessions · starts next"
+
+
+def test_the_section_badges_and_sentences():
+    main, work = _section()["accounts"]
+    assert main["badge"] == "ready" and main["reading_line"] == "5h 82% · 7d 41%"
+    assert work["badge"] == "handing_off"
+    assert work["sessions_line"] == "no sessions · handing off 1"
+    near = _section(handing_off_by_account={})["accounts"][1]
+    assert near["badge"] == "near" and near["near_limit"] is True
+    waiting = _section(accounts=[_ready(ready=False)], readings={})["accounts"][1]
+    assert waiting["badge"] == "waiting" and waiting["five_hour_pct"] is None
+    assert waiting["reading_line"] == "5h — · 7d —"
+
+
+def test_the_next_mark_follows_choose():
+    readings = {"main": {"five_hour_pct": 95, "seven_day_pct": 1},
+                ACC_ID: {"five_hour_pct": 5, "seven_day_pct": 5}}
+    section = _section(readings=readings, handing_off_by_account={})
+    assert [a["next"] for a in section["accounts"]] == [False, True]

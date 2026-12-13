@@ -89,6 +89,7 @@ struct PhoneLifecycleReport: View {
         .decryptSurface("PhoneLifecycleReport")
         .tint(Theme.phosphor)
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             refreshing = true
             await load(refresh: true)
             refreshing = false

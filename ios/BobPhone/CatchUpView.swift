@@ -147,6 +147,7 @@ struct CatchUpView: View {
         }
         .tint(Theme.phosphor)
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             if notificationItems == nil {
                 refreshing = true
                 defer { refreshing = false }

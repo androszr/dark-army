@@ -89,7 +89,7 @@ struct FleetWidgetView: View {
                     WidgetPromptLine(path: "~", command: "open Dark Army",
                                      commandColor: WidgetTheme.muted, size: 11)
                 }
-                .widgetURL(URL(string: "bobphone://needs"))
+                .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
             }
         }
     }
@@ -226,7 +226,7 @@ struct SmallFleetView: View {
             AgeLine(summary: summary, stale: stale)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .widgetURL(URL(string: "bobphone://needs"))
+        .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
     }
 }
 
@@ -286,7 +286,7 @@ struct MediumFleetView: View {
             if !summary.bars.isEmpty || !summary.stages.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     if !summary.bars.isEmpty {
-                        Link(destination: URL(string: "bobphone://usage")!) {
+                        Link(destination: FleetLinks.tagged(URL(string: "bobphone://usage")!, from: .widget)) {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(summary.bars, id: \.provider) { bar in
                                     ProviderMeter(bar: bar)
@@ -309,7 +309,7 @@ struct MediumFleetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL(URL(string: "bobphone://needs"))
+        .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
     }
 
     /// The top waiter, else the rotating face; nothing from an older note.
@@ -371,7 +371,7 @@ struct LargeFleetView: View {
                 WidgetPipeline(stages: summary.stages, columns: summary.stages.count)
             }
             if !summary.bars.isEmpty {
-                Link(destination: URL(string: "bobphone://usage")!) {
+                Link(destination: FleetLinks.tagged(URL(string: "bobphone://usage")!, from: .widget)) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(summary.bars, id: \.provider) { bar in
                             ProviderMeter(bar: bar)
@@ -381,7 +381,7 @@ struct LargeFleetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL(URL(string: "bobphone://needs"))
+        .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
     }
 }
 

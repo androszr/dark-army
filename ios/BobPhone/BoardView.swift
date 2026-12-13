@@ -144,7 +144,7 @@ struct BoardView: View {
             .padding(.vertical, 12)
         }
         .tint(Theme.phosphor)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
     }
 
     /// Cards written on this phone that the Mac has not taken yet. Absent at
@@ -239,7 +239,7 @@ struct BoardView: View {
                 .padding(.vertical, 8)
             }
             .tint(Theme.phosphor)
-            .refreshable { await client.refreshNow() }
+            .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
             // While a row selects, its count, verb and assistant row sit in
             // a bar above the tab bar; the inset keeps the last card clear.
             .safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }

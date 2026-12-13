@@ -7,7 +7,9 @@ import SwiftUI
 /// shared slot would let arming one row silently re-aim another's confirmation.
 @MainActor
 final class SettingsWindowState: ObservableObject {
-    @Published var query = ""
+    @Published var query = "" {
+        didSet { reportSection() }
+    }
     /// What a switch *wants*, drawn ahead of the model's `isOn` until the
     /// menu-bar app echoes a new context. Cleared on every `$context` publish
     /// and on nothing else — an agents snapshot arriving between the press and
@@ -35,6 +37,8 @@ final class SettingsWindowState: ObservableObject {
     @Published var scratchFreeNote = ""
     /// The account whose Remove is armed — its own slot, `killArmed`'s reason.
     @Published var removeAccountArmed: String?
+    /// "Hand off running sessions now", armed then confirmed.
+    @Published var handoffNowArmed = false
     @Published var designSystemOpen = false
     /// Foldable headings (`SettingsSearch.foldable`) a person has opened.
     /// Closed by default and not persisted: the window is reused for the
@@ -45,7 +49,9 @@ final class SettingsWindowState: ObservableObject {
     @Published var openBlocks: Set<String> = []
     /// The sidebar's selected section. Scratch like the query: remembered for
     /// the life of the process (the window is reused), never persisted.
-    @Published var section: SettingsSectionID = .general
+    @Published var section: SettingsSectionID = .general {
+        didSet { reportSection() }
+    }
     /// The project the Projects page shows; nil means the first enrolled one.
     @Published var selectedProjectRoot: String?
     /// The row a search jump landed on. Set by `jump(to:)`, cleared by the
@@ -71,15 +77,25 @@ final class SettingsWindowState: ObservableObject {
 
     /// Switch sections — the sidebar, ⌘1…⌘8, the arrows. Clears the query, so
     /// the page shown is the section asked for rather than the results.
-    func select(section: SettingsSectionID) {
-        query = ""
+    func select(section: SettingsSectionID, via: SettingsVia = .sidebar) {
+        PanelUsage.shared.stampSettings(via)
+        // The section first: with the query still set the page reads as
+        // search, so the section being left is the search, once.
         self.section = section
+        query = ""
+    }
+
+    /// Product analytics: the page the window shows — a section, or the
+    /// search results while a query stands (`PanelUsage`).
+    private func reportSection() {
+        PanelUsage.shared.settingsSection(isSearching ? "search" : section.rawValue)
     }
 
     /// Open the section a search hit lives in, on its project where it names
     /// one, and mark the row so the page scrolls to it and flashes it. A hit
     /// in the sidebar's foot keeps the current section.
     func jump(to hit: SettingsSearch.Hit) {
+        PanelUsage.shared.stampSettings(.search)
         if let target = hit.section { section = target }
         if let root = hit.projectRoot { selectedProjectRoot = root }
         query = ""
@@ -184,6 +200,7 @@ final class SettingsActions {
             killArmed: state.killArmed,
             deskTokenArmed: state.deskTokenArmed,
             removeAccountArmed: state.removeAccountArmed,
+            handoffNowArmed: state.handoffNowArmed,
             agentModels: client.context.settings.agentModels,
             security: client.snapshot.security,
             epicRegroup: client.snapshot.board.epicRegroup,
@@ -230,16 +247,22 @@ final class SettingsActions {
     // MARK: - Sending
 
     func sendToggle(action: String, wanted: Bool) {
+        PanelUsage.shared.settingChanged(action, control: .toggle, on: wanted)
         let payload = SettingsMenuModel.togglePayload(action: action, wanted: wanted)
         Panel.send(action: action, value: payload.boxed)
         state.pendingToggles[action] = wanted
+        if action == SettingsMenuModel.handoffToggleAction {
+            PanelAnalytics.track("account_handoff_switched", ["on": wanted])
+        }
     }
 
     func sendPick(action: String, value: SettingsRow.SendValue) {
+        PanelUsage.shared.settingChanged(action, control: .pick)
         Panel.send(action: action, value: value.boxed)
     }
 
     func sendAction(action: String, value: SettingsRow.SendValue?) {
+        PanelUsage.shared.settingChanged(action, control: .action)
         if let value {
             Panel.send(action: action, value: value.boxed)
         } else {
@@ -471,6 +494,16 @@ final class SettingsActions {
         case .accountLogin(let id):
             state.removeAccountArmed = nil
             Panel.send(action: "open_account_login", value: id)
+        case .accountHandoffNow:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.removeAccountArmed = nil
+            if state.handoffNowArmed {
+                state.handoffNowArmed = false
+                Panel.send(action: "account_handoff_now")
+            } else {
+                state.handoffNowArmed = true
+            }
         case .measureScratch:
             measureScratchSpace(fresh: true)
         case .freeScratch:

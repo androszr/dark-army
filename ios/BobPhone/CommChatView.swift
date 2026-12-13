@@ -135,6 +135,7 @@ struct CommChatView: View {
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .refreshable {
+                PhoneAnalytics.shared.pulled()
                 await client.refreshNow()
                 await client.catchUpConversation(session)
             }

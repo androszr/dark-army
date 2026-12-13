@@ -533,4 +533,29 @@ extension DecodeToleranceTests {
         XCTAssertEqual(card.readiness?.items.first?.label, "")
         XCTAssertEqual(card.readiness?.total, 0)
     }
+    // MARK: - the accounts section
+
+    func testASnapshotWithNoAccountsSectionDecodesAndLightsNothing() throws {
+        let snapshot = try decode(Snapshot.self, #"{"counts": {}}"#)
+        XCTAssertFalse(snapshot.accounts.available)
+        XCTAssertTrue(snapshot.accounts.accounts.isEmpty)
+        XCTAssertFalse(AccountsScreen.published(snapshot.accounts))
+    }
+
+    func testARaggedAccountsSectionDecodesWithoutBlankingTheSnapshot() throws {
+        let body = #"""
+        {"agents": {"running": []},
+         "accounts": {"available": true, "enabled": true,
+                      "five_hour_percent": "ninety",
+                      "accounts": [{"id": "main", "label": "Main"},
+                                   {"id": 7},
+                                   {"id": "ab12", "label": "Work"}]}}
+        """#
+        let snapshot = try decode(Snapshot.self, body)
+        XCTAssertTrue(snapshot.accounts.available)
+        XCTAssertEqual(snapshot.accounts.fiveHourPercent, 90)
+        XCTAssertEqual(snapshot.accounts.sevenDayPercent, 97)
+        XCTAssertEqual(snapshot.accounts.accounts.first?.badge, "")
+        XCTAssertTrue(snapshot.accounts.accounts.contains { $0.id == "ab12" })
+    }
 }

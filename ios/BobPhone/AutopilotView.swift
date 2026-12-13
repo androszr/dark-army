@@ -73,6 +73,7 @@ struct AutopilotView: View {
         .task { await load() }
         .rereadWhileShowing { await load() }
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             pulling = true
             await load()
             pulling = false
@@ -258,6 +259,7 @@ struct AutopilotGoalView: View {
         .task { await load() }
         .rereadWhileShowing { await load() }
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             pulling = true
             await load()
             pulling = false

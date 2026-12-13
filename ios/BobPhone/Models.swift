@@ -63,6 +63,10 @@ struct Snapshot: Decodable {
     /// Feature flags, read-only (`FlagRules.swift`). Older Macs send none,
     /// which decodes `available == false`; the phone draws nothing from it.
     var flags = FlagsSection()
+    /// The Claude accounts, by name only, with the choice, the two limits
+    /// and the hand-off switch (`AccountsModels.swift`). Older Macs send
+    /// none, which decodes `available == false` and the Menu tile is absent.
+    var accounts = AccountsSection()
 
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
@@ -75,7 +79,7 @@ struct Snapshot: Decodable {
         case generatedAt = "generated_at"
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
-        case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags
+        case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case stateDigest = "state_digest"
     }
 
@@ -100,6 +104,7 @@ struct Snapshot: Decodable {
         rebuild = c.value(.rebuild, RebuildSection())
         review = c.value(.review, ReviewSection())
         flags = c.value(.flags, FlagsSection())
+        accounts = c.value(.accounts, AccountsSection())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -113,7 +118,7 @@ struct Snapshot: Decodable {
     /// sections and are never carried.
     enum Section: String, CaseIterable {
         case counts, notifications, agents, collaboration, permissions, board
-        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags
+        case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -141,6 +146,7 @@ struct Snapshot: Decodable {
         case .rebuild: rebuild = held.rebuild
         case .review: review = held.review
         case .flags: flags = held.flags
+        case .accounts: accounts = held.accounts
         }
         return true
     }
@@ -846,13 +852,22 @@ struct PhoneDevices: Decodable {
     /// lived on the relay — AWAY on its own sofa. Empty against an older Mac,
     /// which is why nothing here is ever *removed* from the stored list.
     var hosts: [String] = []
+    /// Whether the Mac wants this phone's own notes about how the app is
+    /// opened and moved through: its analytics consent, a bare bool. An older
+    /// Mac sends no key, which reads false, and the phone then keeps and
+    /// sends nothing (`PhoneAnalytics`).
+    var phoneAnalytics = false
 
-    enum CodingKeys: String, CodingKey { case devices, hosts }
+    enum CodingKeys: String, CodingKey {
+        case devices, hosts
+        case phoneAnalytics = "phone_analytics"
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         devices = c.value(.devices, [])
         hosts = c.value(.hosts, [])
+        phoneAnalytics = c.value(.phoneAnalytics, false)
     }
 
     init() {}
@@ -1250,6 +1265,11 @@ struct Agent: Decodable, Identifiable {
     var originBy = ""
     var originCard = ""
     var originLine = ""
+    /// The one sentence about an account hand-off — "Handing off to Work:
+    /// asking for a brief", "Took over from Main at 90% of five hours" —
+    /// composed by the daemon and drawn verbatim under `originLine`. Absent
+    /// on a row no hand-off touched and from an older Mac.
+    var handoffLine = ""
     var area = ""
     var areaLine = ""
     var project = ""
@@ -1355,6 +1375,7 @@ struct Agent: Decodable, Identifiable {
         case originBy = "origin_by"
         case originCard = "origin_card"
         case originLine = "origin_line"
+        case handoffLine = "handoff_line"
         case area
         case areaLine = "area_line"
         case lastText = "last_text"
@@ -1393,6 +1414,7 @@ struct Agent: Decodable, Identifiable {
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
         originLine = c.value(.originLine, "")
+        handoffLine = c.value(.handoffLine, "")
         area = c.value(.area, "")
         areaLine = c.value(.areaLine, "")
         project = c.value(.project, "")

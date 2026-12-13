@@ -289,6 +289,7 @@ extension AppDelegate {
                 case .back:
                     self.keys.send(.back)
                 case .hide:
+                    PanelUsage.shared.stampHidden(.escape)
                     self.hide()
                 }
                 return nil

@@ -394,6 +394,7 @@ class RecoveryMixin:
     # typed again. `recover_steering` then settles the queue's own row.
     _recover_steer = _recover_keystroke_or_signal
     _recover_limit_resume = _recover_keystroke_or_signal
+    _recover_account_handoff = _recover_keystroke_or_signal
 
     async def _seed_autocompact(self) -> None:
         """A session asked to compact just before a restart is not asked

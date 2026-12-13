@@ -282,7 +282,7 @@ struct FleetView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
         .tint(Theme.phosphor)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         // The one write-back that forgets a project that has gone lives on
         // `PhoneProjectChoice.sync(board:)`, run once from `ContentView`.
         // The diary is asked for the moment the tab is on screen, not on the

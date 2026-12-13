@@ -101,6 +101,9 @@ struct SettingsRow: Equatable, Identifiable {
         case repairAccount(id: String)
         /// Open a Terminal window on the account for the person to sign in.
         case accountLogin(id: String)
+        /// Hand every running session that has an account with room over
+        /// now, armed then confirmed (`account_handoff_now`).
+        case accountHandoffNow
     }
 
     enum Kind: Equatable {
@@ -183,6 +186,7 @@ enum SettingsMenuModel {
         "set_board_dispatch",
         "set_board_autostart",
         "set_launch_accounts_enabled",
+        "set_account_handoff_enabled",
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_epics",
@@ -217,6 +221,7 @@ enum SettingsMenuModel {
         killArmed: Bool = false,
         deskTokenArmed: Bool = false,
         removeAccountArmed: String? = nil,
+        handoffNowArmed: Bool = false,
         agentModels: DaemonClient.AgentModels? = nil,
         security: SecuritySection = SecuritySection(),
         epicRegroup: EpicRegroupStatus = .none,
@@ -374,7 +379,8 @@ enum SettingsMenuModel {
             "Accounts", id: accountsGroupId,
             tooltip: "Which Claude subscription the sessions Dark Army opens "
                 + "sign in as.",
-            rows: accountRows(s, removeArmed: removeAccountArmed)))
+            rows: accountRows(s, removeArmed: removeAccountArmed,
+                             handoffNowArmed: handoffNowArmed)))
 
         // Absent, not empty, against a menu bar that sends no table.
         if models.available {

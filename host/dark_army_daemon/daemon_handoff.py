@@ -1,0 +1,778 @@
+"""The daemon half of the account hand-off (`account_handoff.py`).
+
+`BobDaemon` inherits `HandoffMixin` beside `FlagsMixin`. The policy is pure
+and lives in `account_handoff.py`; this module is where it meets the daemon:
+
+* **Decides** on the snapshot executor (`_decide_account_handoffs`), beside
+  `_decide_limit_resumes`: it reads the rows the buckets already sorted and
+  queues verdicts, nothing else.
+* **Performs** on the loop (`_flush_account_handoffs`): the ask is typed
+  through the steering lane; the launch, the bind and the close run as one
+  detached task per episode, the spawn under `_dispatch_lock`.
+
+This is the daemon's **fourth** place that acts on a session
+(`docs/session-state-contract.md`, *Account handoff*). It starts no card and
+moves no column: it continues a session a person already started, under its
+own switch, and re-runs `account_handoff.launch_guard` plus
+`dispatch.adhoc_guard` under `_dispatch_lock`.
+
+Nothing here reaches `daemon` at import time.
+"""
+from __future__ import annotations
+
+import asyncio
+import functools
+import json
+import logging
+import os
+import secrets
+import time
+import uuid
+from pathlib import Path
+from typing import Optional
+
+from . import account_handoff, dispatch, enrollment, launch_accounts, origin
+from . import paths, session_io, trust_marks
+from . import session_stats as ss
+
+logger = logging.getLogger("dark-army.handoff")
+
+#: Ctrl-U, the kill-line both harnesses honour (`daemon.INPUT_LINE_CLEAR`).
+_KILL_LINE = "\x15"
+#: Briefs kept, and how long.
+KEEP_BRIEFS = 20
+KEEP_BRIEF_SECONDS = 7 * 24 * 3600.0
+_ACTIVE_LINKS = ("dispatching", "live")
+
+
+def _recent_assistant_texts(path: str, count: int) -> list:
+    """The last `count` assistant text messages of a transcript, oldest
+    first. A bounded tail, never raises."""
+    if not path:
+        return []
+    try:
+        tail = ss._read_tail_bytes(path, ss.CLOSING_TAIL_BYTES)
+    except Exception:
+        return []
+    if not tail:
+        return []
+    out: list = []
+    for line in reversed(tail.decode("utf-8", errors="replace").splitlines()):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("type") != "assistant":
+            continue
+        msg = obj.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, list):
+            continue
+        text = "\n".join(str(i.get("text") or "") for i in content
+                         if isinstance(i, dict) and i.get("type") == "text")
+        if text.strip():
+            out.append(text)
+            if len(out) >= count:
+                break
+    return list(reversed(out))
+
+
+class HandoffMixin:
+    # --- state -------------------------------------------------------------
+
+    def _handoff_policy(self) -> account_handoff.HandoffPolicy:
+        return self.__dict__.setdefault(
+            "_account_handoff", account_handoff.HandoffPolicy())
+
+    def _handoff_queue_list(self) -> list:
+        return self.__dict__.setdefault("_handoff_queue", [])
+
+    def _handoff_manual_set(self) -> set:
+        return self.__dict__.setdefault("_handoff_manual", set())
+
+    def _handoff_took(self) -> dict:
+        return self.__dict__.setdefault("_handoff_took_lines", {})
+
+    def _handoff_launch_map(self) -> dict:
+        return self.__dict__.setdefault("_handoff_launches", {})
+
+    def _handoff_reply(self, sid: str, msg: Optional[dict] = None) -> bool:
+        """Whether a Stop on this session answers an open hand-off ask — and
+        only when the reply carries the marker, so an unrelated Stop while the
+        episode waits still raises its card. Like `_mission_reply` it only
+        *withholds* a card; it raises nothing and types nothing."""
+        policy = self.__dict__.get("_account_handoff")
+        if policy is None or not policy.asked(sid):
+            return False
+        text = str((msg or {}).get("last_assistant_message") or "")
+        if not text:
+            path = str((self._session_states.get(sid) or {}).get(
+                "transcript_path") or "")
+            text = ss.closing_words(path) if path else ""
+        return account_handoff.MARKER in text
+
+    def _handoff_consent(self, ep) -> str:
+        """`""` while the person's consent still holds, else a `FAIL_REASONS`
+        word: the switches on, this episode still the policy's, no permission
+        prompt or question open on the old session, and nobody typed to it
+        since the ask. Checked before the spawn, the bind and the close."""
+        policy = self._handoff_policy()
+        if not (self.account_handoff_enabled and self.launch_accounts_enabled):
+            return "switched_off"
+        if policy.episode(ep.sid) is not ep:
+            return "switched_off"
+        if (ep.sid in self._prompts_by_session()
+                or (self._pending_questions or {}).get(ep.sid)):
+            return "prompt_open"
+        allowed = ep.asked_submits + (1 if ep.asked_at is not None else 0)
+        if int(self._prompt_submits.get(ep.sid, 0)) > allowed:
+            return "person_typed"
+        return ""
+
+    def _handoff_old_terminal(self, ep):
+        """The old session's terminal when it is still the one recorded
+        (handle, pid, not exited), else None."""
+        handle = self._pty.for_session(ep.sid) or ""
+        term = self._pty.get(handle) if handle else None
+        if (not handle or handle != ep.handle or term is None
+                or term.exited or int(term.pid or 0) != ep.pid):
+            return None
+        return term
+
+    async def _handoff_journal(self, ep, step: str, payload=None) -> str:
+        """One step's intent on the episode's single journal action (`ask`,
+        `spawn`, `close`), written before the effect so a restart in between
+        is logged as interrupted and never repeated
+        (`docs/action-journal.md`)."""
+        if not ep.journal:
+            ep.journal = await self._journal_begin("account_handoff", ep.sid)
+        return await self._journal_intent(
+            ep.journal, "account_handoff", ep.sid, step, payload or {})
+
+    # --- what kind of run a session is -------------------------------------
+
+    def _handoff_kind_of(self, sid: str) -> tuple:
+        """`(kind, lineage, card)` for a session this change may move, else
+        `("", "", None)`. Pure over in-memory state."""
+        record = self._mission or {}
+        if str(record.get("session_id") or "") == sid:
+            return "mission", "mission", None
+        for entry in self._mission_extras():
+            if str(entry.get("session_id") or "") == sid:
+                return "mission_tab", f"tab:{entry.get('id')}", None
+        for card in (getattr(self, "_board_state", None) or {}).get("cards") or []:
+            if (isinstance(card, dict)
+                    and str(card.get("session_id") or "") == sid
+                    and card.get("link_state") in _ACTIVE_LINKS
+                    and str(card.get("column") or card.get("column_name")
+                            or "") != "done"
+                    and str(card.get("kind") or "") not in ("goal",)):
+                return "card", f"card:{card.get('id')}", card
+        if self._session_origin_by(sid) == "adhoc":
+            return "adhoc", f"adhoc:{sid}", None
+        return "", "", None
+
+    # --- decide (snapshot executor) ----------------------------------------
+
+    def _decide_account_handoffs(self, snapshot: dict) -> None:
+        """Which running sessions are handed to another account this tick.
+
+        Runs on the snapshot executor beside `_decide_limit_resumes` and only
+        decides and queues; the typing and the launch are the loop's
+        (`_flush_account_handoffs`). Every live row of a session in play is
+        stamped `handoff_line`. With the switch off it opens nothing."""
+        policy = self._handoff_policy()
+        policy.enabled = bool(self.account_handoff_enabled
+                              and self.launch_accounts_enabled)
+        took = self._handoff_took()
+        if not policy.enabled and not took and not policy._episodes:
+            return
+        now = time.time()
+        five = float(self.launch_account_five_hour_percent)
+        seven = float(self.launch_account_seven_day_percent)
+        readings = None
+        queue = self._handoff_queue_list()
+        live: set = set()
+        for category, entries in snapshot.items():
+            if category in ("finished", "abandoned"):
+                continue
+            for entry in entries:
+                sid = entry.get("session_id") or ""
+                if (not sid or (entry.get("provider") or "claude") != "claude"
+                        or entry.get("kind") == "background"
+                        or self._session_provider(sid) not in (None, "", "claude")):
+                    continue
+                live.add(sid)
+                card = self._active_notifications.get(sid)
+                ep = policy.episode(sid)
+                if (ep is None and policy.enabled and not policy.seen(sid)):
+                    if readings is None:
+                        readings = self.launch_account_readings(now)
+                    ep = self._handoff_open(
+                        sid, entry, category, card, readings, five, seven,
+                        now, policy)
+                if ep is not None:
+                    facts = self._handoff_facts(sid, ep, entry, category, card)
+                    verdict = policy.consider(sid, facts, now)
+                    if verdict in (account_handoff.ASK, account_handoff.COMPOSE,
+                                   account_handoff.LAUNCH):
+                        queue.append((verdict, sid, ep))
+                    entry["handoff_line"] = self._handoff_row_line(ep)
+                elif took.get(sid):
+                    entry["handoff_line"] = took[sid]
+        policy.forget(live)
+        for sid in list(took):
+            if sid not in live and len(took) > 64:
+                took.pop(sid, None)
+
+    def _handoff_row_line(self, ep) -> str:
+        S = account_handoff
+        if ep.state == S.GAVE_UP:
+            return S.line("failed", to_label=ep.to_label, reason=ep.fail_reason)
+        if ep.state in (S.DONE, S.BOUND):
+            return ""
+        if ep.state == S.ARMED:
+            return S.line("waiting", to_label=ep.to_label)
+        if ep.state == S.ASKED:
+            return S.line("asking", to_label=ep.to_label)
+        phase = ep.phase or ("starting" if ep.own_brief else "composing")
+        return S.line(phase, to_label=ep.to_label)
+
+    def _handoff_facts(self, sid, ep, entry, category, card):
+        S = account_handoff
+        limit_card = bool(card) and S.limit_resume.is_limit_card(card)
+        question = bool((self._pending_questions or {}).get(sid))
+        closing = ""
+        if ep.state == S.ASKED:
+            path = str((self._session_states.get(sid) or {}).get(
+                "transcript_path") or "")
+            closing = ss.closing_words(path) if path else ""
+        return S.Facts(
+            prompt_open=sid in self._prompts_by_session(),
+            question_open=question,
+            other_card=bool(card) and not limit_card,
+            limit_card=limit_card,
+            idle=(category == "sleeping" and not card and not question),
+            submits=int(self._prompt_submits.get(sid, 0)),
+            closing_words=closing)
+
+    def _handoff_open(self, sid, entry, category, card, readings, five, seven,
+                      now, policy):
+        """A new episode when this session is on an account at its limit (or
+        a person asked for it by hand) and another account has room."""
+        S = account_handoff
+        acct = self._session_account(sid)
+        if acct == launch_accounts.OTHER_ID:
+            return None
+        manual = sid in self._handoff_manual_set()
+        trig = S.trigger(readings.get(acct), card, five, seven, now)
+        if trig and trig != "rate_limit" and category != "running":
+            # A threshold is for work in progress; an idle row waits.
+            trig = ""
+        if not trig and not manual:
+            return None
+        mode = trig or "manual"
+        ready = self._launch_accounts_ready(readings)
+        account, _why = S.target(
+            acct, ready, readings, choice=self.launch_account_choice,
+            five=five, seven=seven, trigger=mode, now=now)
+        if account is None:
+            return None
+        kind, lineage, _card = self._handoff_kind_of(sid)
+        handle = self._pty.for_session(sid) or ""
+        term = self._pty.get(handle) if handle else None
+        ok, _reason = S.launch_guard(
+            dispatch_enabled=bool(self.board_dispatch_enabled),
+            hosted=bool(term is not None and not term.exited),
+            provider="claude", kind=kind,
+            in_flight_handoffs=policy.in_flight(),
+            lineage_last=policy.lineage_last(lineage), now=now)
+        if not ok:
+            return None
+        self._handoff_manual_set().discard(sid)
+        window = 0.0
+        read = readings.get(acct) or {}
+        for key in ("five_hour_pct", "seven_day_pct"):
+            if mode == ("five_hour" if key == "five_hour_pct" else "seven_day"):
+                window = read.get(key)
+        ep = S.Episode(
+            sid=sid, kind=kind, mode=mode, lineage=lineage,
+            to_id=str(account.get("id") or ""),
+            to_label=str(account.get("label") or launch_accounts.MAIN_LABEL),
+            from_id=acct,
+            from_label=(self._account_label(acct) or launch_accounts.MAIN_LABEL),
+            pct=window if isinstance(window, (int, float)) else None,
+            opened_at=now, handle=handle, pid=int(term.pid or 0),
+            episode_id=secrets.token_hex(6), started_at=now)
+        return policy.open(ep, int(self._prompt_submits.get(sid, 0)))
+
+    # --- perform (loop) ----------------------------------------------------
+
+    async def _flush_account_handoffs(self) -> None:
+        """Act on what the snapshot decided. The ask goes into the session's
+        steering lane (kill-line first, journalled); a launch is one detached
+        task per episode, tracked so a second flush never doubles it."""
+        queue = self._handoff_queue_list()
+        if not queue:
+            return
+        pending, self.__dict__["_handoff_queue"] = list(queue), []
+        policy = self._handoff_policy()
+        tasks = self.__dict__.setdefault("_handoff_tasks", {})
+        for verdict, sid, ep in pending:
+            if verdict == account_handoff.ASK:
+                future = self._steer_nowait(
+                    "account_handoff", sid,
+                    lambda sid=sid, ep=ep: self._handoff_ask_now(sid, ep))
+                if future is None:
+                    policy.fail(sid, "timed_out")
+                continue
+            if sid in tasks and not tasks[sid].done():
+                continue
+            tasks[sid] = asyncio.ensure_future(self._handoff_run(ep))
+
+    async def _handoff_ask_now(self, sid: str, ep) -> tuple:
+        """The one line asking the old session for its brief, typed in its
+        steering lane at its turn. Re-checks that no permission prompt or
+        question owns the input line (`sendText` ends in a newline a dialog
+        would read as confirm), journals before the keys."""
+        if sid in self._prompts_by_session() or self._pending_questions.get(sid):
+            return False, "the session is waiting on a person"
+        st = self._session_states.get(sid) or {}
+        pid = self._ensure_session_pid(sid, st) or self._roster_pid(sid)
+        if not pid:
+            return False, "no terminal to type into"
+        intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
+        result = await session_io.send_text(
+            pid, "", _KILL_LINE + account_handoff.ask_text())
+        ok = bool(result and result.get("sent"))
+        await self._journal_result(intent, "sent" if ok else "not_landed")
+        if ok:
+            logger.info("Hand-off: asked %s for a brief", sid[:12])
+            return True, ""
+        logger.info("Hand-off: the ask to %s did not land", sid[:12])
+        return False, "did not land"
+
+    async def _handoff_run(self, ep) -> None:
+        """One episode's launch, bind and close, to its end."""
+        policy = self._handoff_policy()
+        S = account_handoff
+        try:
+            ok, reason = await self._handoff_execute(ep)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("Hand-off of %s failed", ep.sid[:12], exc_info=True)
+            ok, reason = False, "launch_refused"
+        finally:
+            self._handoff_launch_map().pop(ep.new_sid, None)
+        duration = max(0.0, time.time() - (ep.started_at or ep.opened_at))
+        if ok:
+            policy.note_done(ep.sid)
+            self._handoff_took()[ep.new_sid] = S.line(
+                "took_over", from_label=ep.from_label, trigger=ep.mode,
+                pct=ep.pct)
+            self._log_event(
+                "session_handed_off", session_id=ep.sid,
+                detail={"kind": ep.kind, "mode": ep.mode,
+                        "status": "own_brief" if ep.own_brief else "composed_brief",
+                        "duration_seconds": int(duration)})
+        else:
+            policy.fail(ep.sid, reason)
+            self._log_event(
+                "session_handoff_failed", session_id=ep.sid,
+                detail={"kind": ep.kind, "mode": ep.mode, "reason": reason})
+        try:
+            self._notify_activity()
+            self._schedule_agents_push()
+        except Exception:
+            logger.debug("hand-off push failed", exc_info=True)
+
+    async def _handoff_execute(self, ep) -> tuple:
+        """`(ok, reason)`. Rebind first, close second: closed first, the
+        card's liveness would end it and the new session would bind to
+        nothing; closed as a person, the card would be finished."""
+        S = account_handoff
+        loop = asyncio.get_running_loop()
+        policy = self._handoff_policy()
+        card = None
+        if ep.kind == "card":
+            cid = ep.lineage.split(":", 1)[1]
+            card = await self._board_call("get", cid)
+            if not card:
+                return False, "bind_refused"
+        brief, brief_path = await loop.run_in_executor(
+            None, self._handoff_write_brief, ep, card)
+        ep.phase = "starting"
+        new_sid = str(uuid.uuid4())
+        async with self._dispatch_lock:
+            ok, reason, spawned = await self._handoff_launch(
+                ep, new_sid, card, brief, brief_path)
+            if not ok:
+                return False, reason
+        new_sid = str(spawned.get("sid") or new_sid)
+        ep.new_sid = new_sid
+        new_handle = spawned.get("handle", "")
+        # c. wait for the new session to report in.
+        deadline = time.time() + S.NEW_SESSION_TIMEOUT_SECONDS
+        while new_sid not in self._session_states:
+            if time.time() >= deadline:
+                await self._handoff_close_new(new_handle, new_sid)
+                return False, "new_session_silent"
+            await asyncio.sleep(0.5)
+        refused = self._handoff_consent(ep)
+        if refused:
+            await self._handoff_close_new(new_handle, new_sid)
+            return False, refused
+        policy.note_bound(ep.sid, time.time())
+        # d. bind.
+        ok, reason = await self._handoff_bind(ep, card, spawned)
+        if not ok:
+            await self._handoff_close_new(new_handle, new_sid)
+            return False, reason
+        # e. close the old terminal, by identity — unless the person has
+        # since stepped in; then both stay and the person closes one.
+        refused = self._handoff_consent(ep)
+        if refused:
+            return False, refused
+        return await self._handoff_close(ep)
+
+    def _handoff_write_brief(self, ep, card) -> tuple:
+        """`(brief, path)`: the old session's own brief when it wrote one,
+        else one composed from the card, its plan and the end of the
+        conversation. Written 0600 under `HANDOFFS_DIR` (executor)."""
+        S = account_handoff
+        brief = ep.own_brief
+        if not brief:
+            st = self._session_states.get(ep.sid) or {}
+            path = str(st.get("transcript_path") or "")
+            closing = ss.closing_words(path) if path else ""
+            brief = S.compose_brief(
+                card=card, plan_path=str((card or {}).get("plan_path") or ""),
+                closing_words=closing,
+                recent_texts=_recent_assistant_texts(path, S.RECENT_TEXTS),
+                branch=str((card or {}).get("worktree_branch") or ""),
+                from_label=ep.from_label, trigger=ep.mode)
+        directory = Path(paths.HANDOFFS_DIR)
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+        target = directory / f"{ep.episode_id or secrets.token_hex(6)}.md"
+        # Never through a link and never over a file that is there.
+        fd = os.open(str(target),
+                     os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(brief)
+        self._prune_handoff_briefs(directory)
+        return brief, str(target)
+
+    @staticmethod
+    def _prune_handoff_briefs(directory: Path) -> None:
+        """Keep the newest `KEEP_BRIEFS`, none older than a week."""
+        try:
+            files = sorted(
+                (p for p in directory.glob("*.md") if p.is_file()),
+                key=lambda p: p.stat().st_mtime, reverse=True)
+            cutoff = time.time() - KEEP_BRIEF_SECONDS
+            for index, file in enumerate(files):
+                if index >= KEEP_BRIEFS or file.stat().st_mtime < cutoff:
+                    file.unlink()
+        except OSError:
+            logger.debug("could not prune hand-off briefs", exc_info=True)
+
+    async def _handoff_launch(self, ep, new_sid, card, brief, brief_path):
+        """Under `_dispatch_lock`: re-run the guards, build the argv the way
+        the original launch was built, and spawn. `(ok, reason, spawned)`."""
+        S = account_handoff
+        now = time.time()
+        policy = self._handoff_policy()
+        ok, reason = S.launch_guard(
+            dispatch_enabled=bool(self.board_dispatch_enabled),
+            hosted=bool(self._pty.get(ep.handle) is not None),
+            provider="claude", kind=ep.kind,
+            in_flight_handoffs=max(0, policy.in_flight() - 1),
+            lineage_last=policy.lineage_last(ep.lineage), now=now)
+        if not ok:
+            return False, reason, None
+        refused = self._handoff_consent(ep)
+        if refused:
+            return False, refused, None
+        readings = self.launch_account_readings(now)
+        ready = self._launch_accounts_ready(readings)
+        account, _why = S.target(
+            ep.from_id, ready, readings, choice=self.launch_account_choice,
+            five=float(self.launch_account_five_hour_percent),
+            seven=float(self.launch_account_seven_day_percent),
+            trigger=ep.mode, now=now)
+        if account is None:
+            return False, "no_room", None
+        ep.to_id = str(account.get("id") or "")
+        ep.to_label = str(account.get("label") or launch_accounts.MAIN_LABEL)
+        prompt = S.handoff_prompt(
+            brief, from_label=ep.from_label, to_label=ep.to_label,
+            brief_path=brief_path)
+        old_term = self._pty.get(ep.handle)
+        intent = await self._handoff_journal(
+            ep, "spawn",
+            {"session_id": ep.sid, "kind": ep.kind, "to": ep.to_id})
+        launches = self._handoff_launch_map()
+        launches[new_sid] = ep
+        try:
+            if ep.kind in ("mission", "mission_tab"):
+                spawned = await self._handoff_spawn_mission(
+                    ep, new_sid, account, prompt)
+            else:
+                spawned = await self._handoff_spawn_run(
+                    ep, new_sid, card, account, prompt,
+                    str(getattr(old_term, "name", "") or "agent"))
+        except Exception:
+            launches.pop(new_sid, None)
+            await self._journal_result(intent, "refused", "raised")
+            raise
+        if isinstance(spawned, str):
+            launches.pop(new_sid, None)
+            await self._journal_result(intent, "refused", spawned[:80])
+            return False, "launch_refused", None
+        await self._journal_result(intent, "spawned")
+        ep.phase = "starting"
+        return True, "", spawned
+
+    async def _handoff_spawn_mission(self, ep, new_sid, account, prompt):
+        """Mission Control (main or a tab): `_spawn_mission_terminal` with an
+        explicit account and the hand-off prompt. Returns the spawned dict or
+        a refusal string."""
+        refusal = dispatch.prompt_refusal("claude", prompt)
+        if refusal:
+            return refusal
+        ok, detail, spawned = await self._spawn_mission_terminal(
+            account=account, reason="hand-off", prompt=prompt)
+        if not ok:
+            return str(detail or "refused")
+        handle, canonical, _label, _digest, minted = spawned
+        # The mission id was minted inside; the episode tracks that one.
+        self._handoff_launch_map().pop(new_sid, None)
+        ep.new_sid = minted
+        self._handoff_launch_map()[minted] = ep
+        return {"handle": handle, "root": canonical, "sid": minted}
+
+    async def _handoff_spawn_run(self, ep, new_sid, card, account, prompt,
+                                 pane_name):
+        """A card run or an ad-hoc terminal in the old session's own folder."""
+        loop = asyncio.get_running_loop()
+        refusal = dispatch.prompt_refusal("claude", prompt)
+        if refusal:
+            return refusal
+        state = self._session_states.get(ep.sid) or {}
+        cwd = str(state.get("cwd") or "")
+        if ep.kind == "card":
+            root = str((card or {}).get("root") or "")
+            expected = str((card or {}).get("worktree_path") or "") or root
+            project = str((card or {}).get("project") or "")
+        else:
+            root = cwd
+            expected = cwd
+            project = ""
+        if not root or not cwd:
+            return "the folder is not known"
+        norm_cwd = await loop.run_in_executor(None, dispatch.normalise_root, cwd)
+        norm_expected = await loop.run_in_executor(
+            None, dispatch.normalise_root, expected)
+        if norm_cwd != norm_expected:
+            return "the session is not in the card's folder"
+        enrolled = await loop.run_in_executor(None, enrollment.enrolled_roots)
+        roots = {dispatch.normalise_root(r) for r in enrolled if r}
+        roots.discard("")
+        canonical_root = await loop.run_in_executor(
+            None, dispatch.normalise_root, root)
+        if not project:
+            project = await loop.run_in_executor(
+                None, enrollment.enrolled_label, canonical_root)
+        all_cards = await self._board_call("cards") or []
+        ok, detail = dispatch.adhoc_guard(
+            root=canonical_root, project=project, roots=roots,
+            in_flight=self._launch_inflight(all_cards), tool="claude",
+            now=time.time())
+        if not ok:
+            return str(detail)
+        executable = await loop.run_in_executor(
+            None, dispatch.resolve_executable, "claude")
+        if not executable:
+            return dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
+        if card is not None:
+            model = (str(card.get("model") or "")
+                     or self._agent_model_for(card.get("root"), "claude", "main"))
+            if model not in dispatch.MODELS.get("claude", ()):
+                model = ""
+            effort = (str(card.get("effort") or "")
+                      or self._agent_effort_for(card.get("root"), "claude",
+                                                "main", model=model))
+            argv = dispatch.argv_for("claude", executable, prompt,
+                                     model=model, effort=effort)
+        else:
+            argv = dispatch.adhoc_argv("claude", executable) + [prompt]
+        argv = dispatch.handoff_argv(argv, new_sid)
+        argv, _label = await self._wrap_on_account(
+            argv, account, "hand-off")
+        account_file = trust_marks.account_config_path(
+            dispatch.argv_config_dir(argv))
+        folder = norm_cwd
+        if enrollment.root_enrolled(folder):
+            if account_file is None:
+                await loop.run_in_executor(
+                    None, trust_marks.trust_enrolled, folder, canonical_root)
+            else:
+                await loop.run_in_executor(
+                    None, functools.partial(
+                        trust_marks.trust_enrolled, folder, canonical_root,
+                        config_path=account_file))
+        stamp = (origin.stamp("card-start", str(card.get("id") or ""), "")
+                 if ep.kind == "card" else origin.stamp("adhoc"))
+        where = {"cwd": cwd} if cwd and cwd != root else {}
+        spawned, detail, pid = await dispatch.spawn_local(
+            root, argv, pane_name, stamp=stamp, **where)
+        if not spawned:
+            return str(detail or "refused")
+        handle = self._pty.owns(pid) or ""
+        self._adhoc_launches[secrets.token_hex(4)] = {
+            "project": project, "root": canonical_root, "handle": handle,
+            "at": time.time()}
+        return {"handle": handle, "root": canonical_root, "sid": new_sid}
+
+    async def _handoff_close_new(self, handle: str, sid: str) -> None:
+        """Close the pane this episode opened, by its own recorded handle and
+        only while it still wears the minted session (or none yet)."""
+        term = self._pty.get(handle) if handle else None
+        if term is None or term.exited:
+            return
+        if str(term.session_id or "") not in ("", sid):
+            return
+        try:
+            await self._pty.close(handle)
+        except Exception:
+            logger.warning("could not close the unused hand-off pane",
+                           exc_info=True)
+
+    async def _handoff_bind(self, ep, card, spawned) -> tuple:
+        """Move the run to the new session: the card's link, or Mission
+        Control's record. `(ok, reason)`."""
+        loop = asyncio.get_running_loop()
+        new_sid = ep.new_sid
+        if ep.kind == "card":
+            result = await self._board_call(
+                "hand_over_run", str(card.get("id") or ""), ep.sid, new_sid,
+                ep.to_label)
+            if not result or result[0] is None:
+                return False, "bind_refused"
+            # The run ledger counts cost and attempts by session: the
+            # successor is recorded as an implementation run beside the old
+            # session's rows, so the card's figures keep both halves.
+            try:
+                await loop.run_in_executor(
+                    None, functools.partial(
+                        self._record_outcome_binding, result[0], new_sid,
+                        "implementation", late=False))
+            except Exception:
+                logger.debug("hand-off outcome binding failed", exc_info=True)
+            try:
+                await self._publish_board()
+            except Exception:
+                logger.debug("hand-off board publish failed", exc_info=True)
+            return True, ""
+        if ep.kind == "mission":
+            self._mission = {**dict(self._mission or {}),
+                             "handle": spawned.get("handle", ""),
+                             "session_id": new_sid}
+        elif ep.kind == "mission_tab":
+            tab_id = ep.lineage.split(":", 1)[1]
+            self._set_mission_extras([
+                {**e, "handle": spawned.get("handle", ""),
+                 "session_id": new_sid} if e.get("id") == tab_id else e
+                for e in self._mission_extras()])
+        if ep.kind in ("mission", "mission_tab"):
+            await loop.run_in_executor(None, self._save_mission)
+        return True, ""
+
+    async def _handoff_close(self, ep) -> tuple:
+        """Close the old terminal, but only if it is still the one this
+        episode recorded: same handle, not exited, same pid — checked again
+        before every attempt."""
+        term = self._handoff_old_terminal(ep)
+        if term is None:
+            logger.info("Hand-off of %s: the old terminal is no longer the "
+                        "one recorded; left open", ep.sid[:12])
+            return False, "identity_changed"
+        handle = term.handle
+        intent = await self._handoff_journal(
+            ep, "close", {"session_id": ep.sid})
+        if ep.kind in ("mission", "mission_tab"):
+            if not self._is_mission_terminal(term):
+                await self._journal_result(intent, "refused", "identity")
+                return False, "identity_changed"
+            closed = await self._pty.close(handle)
+            if closed:
+                if ep.sid in self._session_states:
+                    self._forget_session(ep.sid, reason="closed")
+            await self._journal_result(intent, "closed" if closed else "failed")
+            return (True, "") if closed else (False, "identity_changed")
+        # By identity again, never as a person: no card is finished.
+        ok, _detail = await self.close_session_terminal(
+            ep.sid, check_stopped=False)
+        if not ok:
+            # A permission prompt owns it: once more shortly, then leave it,
+            # never forcing — and only if nothing changed meanwhile.
+            await asyncio.sleep(2.0)
+            if (self._handoff_old_terminal(ep) is None
+                    or self._handoff_consent(ep)):
+                await self._journal_result(intent, "refused")
+                return False, "identity_changed"
+            ok, _detail = await self.close_session_terminal(
+                ep.sid, check_stopped=False)
+        await self._journal_result(intent, "closed" if ok else "refused")
+        return (True, "") if ok else (False, "identity_changed")
+
+    # --- by hand -----------------------------------------------------------
+
+    async def account_handoff_now(self) -> tuple:
+        """"Hand off running sessions now": mark every live, Dark-Army-hosted
+        Claude session that has another account with room for a hand-off the
+        next tick. `(ok, words)`. Loop."""
+        S = account_handoff
+        if not (self.account_handoff_enabled and self.launch_accounts_enabled):
+            return False, "Turn on hand-off first"
+        now = time.time()
+        readings = self.launch_account_readings(now)
+        ready = self._launch_accounts_ready(readings)
+        policy = self._handoff_policy()
+        marked = 0
+        label = ""
+        hosted = 0
+        for sid in list(self._session_states):
+            if (self._session_provider(sid) or "claude") != "claude":
+                continue
+            handle = self._pty.for_session(sid)
+            term = self._pty.get(handle) if handle else None
+            if term is None or term.exited:
+                continue
+            kind, _lineage, _card = self._handoff_kind_of(sid)
+            if not kind or policy.seen(sid):
+                continue
+            hosted += 1
+            acct = self._session_account(sid)
+            if acct == launch_accounts.OTHER_ID:
+                continue
+            account, _why = S.target(
+                acct, ready, readings, choice=self.launch_account_choice,
+                five=float(self.launch_account_five_hour_percent),
+                seven=float(self.launch_account_seven_day_percent),
+                trigger="manual", now=now)
+            if account is None:
+                continue
+            self._handoff_manual_set().add(sid)
+            marked += 1
+            label = label or str(account.get("label") or "Main")
+        if not marked:
+            return False, ("No account has room" if hosted
+                           else "No running session to hand off")
+        return True, (f"Handing off {marked} session"
+                      f"{'s' if marked != 1 else ''} to {label}")

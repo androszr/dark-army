@@ -109,10 +109,16 @@ extension DaemonClient {
                 withAllowedCharacters: .alphanumerics) else { return nil }
         var req = request("/api/board?card=\(encoded)")
         req.timeoutInterval = 5
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
-              (response as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.card, code: 0)
+            return nil
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
               let report = try? JSONDecoder().decode(BoardReport.self, from: data)
-        else { return nil }
+        else {
+            PanelUsage.shared.readFailed(.card, code: (response as? HTTPURLResponse)?.statusCode ?? 0)
+            return nil
+        }
         return report
     }
 
@@ -540,11 +546,15 @@ extension DaemonClient {
         var req = request("/api/project-git?root=\(encoded)\(tail)")
         req.timeoutInterval = 20
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.projectGit, code: 0)
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.projectGit, code: code)
+            return nil
+        }
         return data
     }
 
@@ -732,11 +742,15 @@ extension DaemonClient {
         var req = request(path)
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.reports, code: 0)
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.reports, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(ScoutReportIndex.self, from: data)
     }
 
@@ -751,11 +765,15 @@ extension DaemonClient {
         var req = request("/api/scout-report?path=\(encoded)")
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.reports, code: 0)
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.reports, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(ScoutReportBody.self, from: data)
     }
 
@@ -781,10 +799,12 @@ extension DaemonClient {
         var req = request(path)
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.autopilot, code: 0)
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
+        if code != 200 { PanelUsage.shared.readFailed(.autopilot, code: code) }
         return code == 200 ? data : nil
     }
 

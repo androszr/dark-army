@@ -203,7 +203,10 @@ def test_the_preservation_map_resolves_and_every_old_paragraph_has_a_home():
     # Twenty-three on 29 Nov 2026: the VS Code extension went, taking the
     # checklist's "three steps" opening (91bca2b35cb8) and the extension
     # dependency paragraph (d87f40572036) with it.
-    assert len(pmap["exceptions"]) <= 23, "every exception is a verified stale statement, named"
+    # Twenty-four on 13 Dec 2026: the account hand-off made the daemon act on
+    # a session in four places, and the count is inside the recorded opening
+    # of the "exactly three places" paragraph (624fde40351a).
+    assert len(pmap["exceptions"]) <= 24, "every exception is a verified stale statement, named"
     for entry in pmap["exceptions"].values():
         assert entry["why"] and entry["replacement"]
     problems, edited = se.preservation_report(ROOT, pmap, baseline)

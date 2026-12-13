@@ -3,9 +3,10 @@
 The contract is ``docs/analytics.md``; the event catalogue is
 ``analytics/events.md``. The daemon is the one sender. The panel posts its
 events to the loopback ``track_event`` action, the phone's presses are
-counted where they land (``_sealed_run``), and the diary's moments are
-mapped here by :func:`event_from_diary`, so no other surface talks to
-PostHog.
+counted where they land (``_sealed_run``), the phone's own events arrive
+through ``phone_analytics`` (the sealed ``analytics`` kind) and the diary's
+moments are mapped here by :func:`event_from_diary`, so no other surface
+talks to PostHog.
 
 Safe by construction:
 
@@ -81,6 +82,8 @@ DIARY_EVENTS = {
     "autopilot_pilot_swapped": "autopilot_pilot_swapped",
     "autopilot_merge_refused": "autopilot_merge_refused",
     "autopilot_merge_started": "autopilot_merge_started",
+    "session_handed_off": "session_handed_off",
+    "session_handoff_failed": "session_handoff_failed",
 }
 
 #: The only diary detail keys that may become properties, each still
@@ -90,7 +93,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "provider", "tool", "via", "outcome", "closed_by", "verdict", "door",
     "status", "phase", "state", "session_kind", "step", "mode", "end_reason",
     "kind", "count", "files", "added", "removed", "delegations",
-    "duration_seconds", "window_seconds", "batch",
+    "duration_seconds", "window_seconds", "batch", "reason",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -149,6 +152,15 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
     props = {k: v for k, v in detail.items() if k in DIARY_DETAIL_KEYS}
     if kind == "card_dispatch_failed":
         props["reason"] = refusal_reason(detail.get("error") or fields.get("error"))
+    if kind == "session_handoff_failed":
+        from . import account_handoff
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in account_handoff.FAIL_REASONS
+                           else "other")
+    elif kind != "card_dispatch_failed":
+        # `reason` is a refusal's or a hand-off's alone; another kind's
+        # `reason` may be a sentence, never sent.
+        props.pop("reason", None)
     if "duration_seconds" in props and isinstance(props["duration_seconds"], (int, float)):
         props["duration_seconds"] = int(props["duration_seconds"])
     return event, clean_props(props)
@@ -251,8 +263,12 @@ class Analytics:
     # --- the public verbs ---------------------------------------------------
 
     def track(self, event: str, props: Optional[dict] = None, *,
-              source: str = "daemon") -> bool:
-        """Queue one event. False when it was not queued (off, or unsafe)."""
+              source: str = "daemon", at: Optional[float] = None) -> bool:
+        """Queue one event. False when it was not queued (off, or unsafe).
+
+        ``at`` (epoch seconds) stamps the row with that moment at
+        millisecond precision, for a phone event that happened before its
+        batch arrived; without it the row carries the moment of the call."""
         try:
             if not isinstance(event, str) or not EVENT_NAME.match(event):
                 return False
@@ -267,8 +283,14 @@ class Analytics:
                 "build": "release" if getattr(sys, "frozen", False) else "debug",
                 "$process_person_profile": False,
             })
-            row = {"event": event, "properties": clean,
-                   "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._clock()))}
+            if at is not None and isinstance(at, (int, float)) and at == at:
+                millis = int(round(float(at) * 1000))
+                stamp = "%s.%03dZ" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(millis // 1000)),
+                    millis % 1000)
+            else:
+                stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._clock()))
+            row = {"event": event, "properties": clean, "timestamp": stamp}
             with self._lock:
                 self._queue.append(row)
                 if len(self._queue) > MAX_QUEUE:
