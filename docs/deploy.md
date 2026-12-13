@@ -56,9 +56,12 @@ reason, run`. It lists at most `MAX_COMMITS` (40) commits, and `more` counts
 the rest. A project is listed while it has something unpushed or uncommitted,
 while its deploy run is live, or for `SHOW_FINISHED_SECONDS` (15 min) after
 that run finished. A live run makes the entry `offered: false` with
-`BUSY_REFUSAL`; a finished run whose terminal is still open (which
-`start_review` refuses as busy) gives `TERMINAL_OPEN_REFUSAL`, read on the
-loop by `_deploy_note_terminals` because the pty table is the loop's. A
+`BUSY_REFUSAL`; a finished run whose terminal is still open **and whose
+session is still working or waiting on a person** (which `start_review`
+refuses as busy) gives `TERMINAL_OPEN_REFUSAL`, read on the loop by
+`_deploy_note_terminals` because the pty table is the loop's. A finished run
+whose session is idle, sleeping or gone (or never bound) is *stale*: it holds
+nothing — see the held run below. A
 checkout on a branch other than the trunk is refused in words
 (`NOT_TRUNK_REFUSAL`), and the check **fails closed**: when Dark Army cannot
 name the trunk, only `main` or `master` is offered (`TRUNK_UNKNOWN_REFUSAL`).
@@ -267,9 +270,19 @@ needs rows and the main checkout on the trunk (`NOT_ON_TRUNK_REFUSAL`); a live
 deploy or merge run turns both offers off (`BUSY_REFUSAL`), a finished one
 with its terminal open turns REVIEW & MERGE off as it does DEPLOY.
 That refusal (`TERMINAL_OPEN_REFUSAL`) is never a dead end: the entry's
-`held_run` names the run holding the terminal (`""` otherwise), and the Mac
-group draws **End that run** beside the refusal — armed, then confirmed — which
-sends `review_end {run_id}`. `end_review` re-checks the terminal's name before
+`held_run` names the run whose terminal is open (`""` otherwise), `held_note`
+is one plain line saying why (`deploys.HELD_NOTES`: stale, still working,
+still waiting on you) and `held_stale` is true when that run's session is idle
+or gone. Both clients draw `held_note` and **End that run** beside it — armed,
+then confirmed — which sends `review_end {run_id}` (the Mac, and the phone
+through the sealed door; `review_end` is on both `LAN_ACTIONS` and
+`REMOTE_ACTIONS`). A stale holder keeps DEPLOY and REVIEW & MERGE offered:
+`start_review` (under `_dispatch_lock`) closes each stale run's terminal first
+(`_review_close_run`, `end_review`'s body: the terminal must wear
+`pty_name(run_id)`, else `REVIEW_IDENTITY_REFUSAL`) and refuses with the
+close's own words if it cannot; an active holder still refuses as busy.
+The session's state is `_reconciled_categories`, never re-derived. Both keys
+default on read (`""`, `false`) in the tolerant decoders. `end_review` re-checks the terminal's name before
 closing it; once it is ended, the next pass offers DEPLOY and REVIEW & MERGE
 again, so a run stopped halfway (a `/clear`, a skipped step) is restarted with
 the same press that started it.

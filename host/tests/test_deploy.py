@@ -422,14 +422,33 @@ async def test_a_finished_run_with_its_terminal_open_is_not_offered(
     _observe(daemon)
     assert daemon._review_find(run_id)["state"] == "done"
     monkeypatch.setattr(daemon, "_review_terminal_open", lambda rec: True)
+    # Active holder: its session is working or waiting on a person.
+    for kind in ("running", "waiting"):
+        monkeypatch.setattr(daemon, "_review_hold_state", lambda rec, k=kind: k)
+        daemon._deploy_note_terminals()
+        daemon._deploy_forget()
+        daemon._reconcile_deploy()
+        entry = daemon.deploy_snapshot()["projects"][0]
+        assert not entry["offered"]
+        assert entry["reason"] == deploys.TERMINAL_OPEN_REFUSAL
+        # The refusal is never a dead end: the row names the run to End.
+        assert entry["held_run"] == run_id
+        assert entry["held_stale"] is False
+        assert entry["held_note"] == deploys.HELD_NOTES[kind]
+    # Stale holder: idle or gone. Still named (End closes it), but it holds
+    # nothing: DEPLOY stays offered and the note says what the press does.
+    monkeypatch.setattr(daemon, "_review_hold_state", lambda rec: "")
     daemon._deploy_note_terminals()
     daemon._deploy_forget()
     daemon._reconcile_deploy()
     entry = daemon.deploy_snapshot()["projects"][0]
-    assert not entry["offered"]
-    assert entry["reason"] == deploys.TERMINAL_OPEN_REFUSAL
-    # The refusal is never a dead end: the row names the run to End.
+    assert entry["offered"]
+    assert entry["reason"] != deploys.TERMINAL_OPEN_REFUSAL
     assert entry["held_run"] == run_id
+    assert entry["held_stale"] is True
+    assert entry["held_note"] == deploys.HELD_NOTES["stale"]
+    monkeypatch.setattr(daemon, "_review_hold_state", lambda rec: "running")
+    daemon._deploy_note_terminals()
     # Once that terminal is gone, the next pass offers DEPLOY again and
     # names no held run.
     monkeypatch.setattr(daemon, "_review_terminal_open", lambda rec: False)
@@ -438,6 +457,7 @@ async def test_a_finished_run_with_its_terminal_open_is_not_offered(
     daemon._reconcile_deploy()
     entry = daemon.deploy_snapshot()["projects"][0]
     assert entry["held_run"] == ""
+    assert entry["held_note"] == "" and entry["held_stale"] is False
     assert entry["reason"] != deploys.TERMINAL_OPEN_REFUSAL
 
 
