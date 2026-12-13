@@ -99,6 +99,18 @@ enum DashboardRules {
         return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
     }
 
+    /// The working tile's line with Mission Control in it: "incl. 1 MC ·
+    /// 3 helpers · 1 idle". `missions` is Mission Control's working sessions,
+    /// `helpers` every counted row's live subagents (the fleet's and
+    /// Mission Control's); a zero half is left out.
+    static func workingLine(missions: Int, helpers: Int, idle: Int) -> String {
+        var parts: [String] = []
+        if missions > 0 { parts.append("\(missions) MC") }
+        if helpers > 0 { parts.append(helpers == 1 ? "1 helper" : "\(helpers) helpers") }
+        let lead = parts.isEmpty ? "" : "incl. " + parts.joined(separator: " · ") + " · "
+        return lead + "\(max(0, idle)) idle"
+    }
+
     /// The spend tile: the live fleet's cost, its burn rate when said.
     static func spend(_ figures: FleetFigures) -> (value: String, line: String) {
         let value = figures.costUsd.map { String(format: "$%.2f", $0) } ?? "—"
@@ -194,7 +206,7 @@ struct DashboardView: View {
                         .id("refresh")
                 }
                 PromptLine(path: narrowed ? "~/dashboard/\(chosen)" : "~/dashboard")
-                headline(working: workingCount(live))
+                headline(working: workingCount(withMission(live)))
                 machine
                 resources
                 tiles(inbox: inbox, shownInbox: shownInbox, shownLive: shownLive)
@@ -260,6 +272,14 @@ struct DashboardView: View {
     private func workingCount(_ rows: [FleetView.Row]) -> Int {
         rows.filter { $0.category == .running }.count
             + rows.reduce(0) { $0 + max(0, $1.agent.subagents) }
+    }
+
+    /// The fleet rows plus Mission Control's own, each session once: a
+    /// Mission Control with live helpers is on both lists. The working
+    /// count reads this, so Mission Control and its helpers are working too.
+    private func withMission(_ rows: [FleetView.Row]) -> [FleetView.Row] {
+        let seen = Set(rows.map(\.agent.sessionId))
+        return rows + missionRows.filter { !seen.contains($0.agent.sessionId) }
     }
 
     // MARK: - headline
@@ -399,8 +419,15 @@ struct DashboardView: View {
     private func tiles(inbox: [PhoneInboxItem], shownInbox: [PhoneInboxItem],
                        shownLive: [FleetView.Row]) -> some View {
         let waiting = shownInbox.count
-        let working = workingCount(shownLive)
+        // Mission Control is nobody's project: it counts under All only.
+        let counted = narrowed ? shownLive : withMission(shownLive)
+        let working = workingCount(counted)
         let idle = shownLive.filter { $0.category == .sleeping }.count
+        let missionIds = Set(missionRows.map(\.agent.sessionId))
+        let missionsWorking = counted.filter {
+            $0.category == .running && missionIds.contains($0.agent.sessionId)
+        }.count
+        let helpers = counted.reduce(0) { $0 + max(0, $1.agent.subagents) }
         let done = stages(shownLive: shownLive).first { $0.column == "done" }?.count ?? 0
         let spend = DashboardRules.spend(snapshot.fleetFigures)
         return LazyVGrid(columns: columns, spacing: 10) {
@@ -411,7 +438,7 @@ struct DashboardView: View {
                      action: { showingInbox = true })
             DashTile(label: "working", value: "\(working)",
                      line: DashboardRules.workingLine(
-                        helpers: narrowed ? nil : snapshot.counts.subagents, idle: idle),
+                        missions: missionsWorking, helpers: helpers, idle: idle),
                      symbol: "sparkles", warn: false,
                      action: { PhoneRouter.shared.go(.fleet) })
             DashTile(label: "to review", value: "\(done)", line: "finished cards in Done",

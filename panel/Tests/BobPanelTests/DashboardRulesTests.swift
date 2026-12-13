@@ -225,6 +225,16 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.workingLine(helpers: 2, idle: 0), "incl. 2 helpers · 0 idle")
     }
 
+    func testWorkingLineNamesMissionControlAndHelpers() {
+        XCTAssertEqual(DashboardRules.workingLine(missions: 1, helpers: 3, idle: 1),
+                       "incl. 1 MC · 3 helpers · 1 idle")
+        XCTAssertEqual(DashboardRules.workingLine(missions: 0, helpers: 1, idle: 2),
+                       "incl. 1 helper · 2 idle")
+        XCTAssertEqual(DashboardRules.workingLine(missions: 2, helpers: 0, idle: 0),
+                       "incl. 2 MC · 0 idle")
+        XCTAssertEqual(DashboardRules.workingLine(missions: 0, helpers: 0, idle: 1), "1 idle")
+    }
+
     func testHelpersArePlural() {
         XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "incl. 1 helper · 2 idle")
         XCTAssertEqual(DashboardRules.workingLine(helpers: 0, idle: 0), "0 idle")
