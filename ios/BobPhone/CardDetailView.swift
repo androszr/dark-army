@@ -997,6 +997,45 @@ struct PhoneCardDetailView: View {
         return parts.joined(separator: ", ")
     }
 
+    /// Why a Done card is not done (`CardMerge.notDoneReasons`, byte-equal
+    /// with the Mac's): an amber box, one block per cause.
+    @ViewBuilder
+    private var notDoneCallout: some View {
+        let reasons = CardMerge.notDoneReasons(
+            column: card.column, branch: card.worktreeBranch,
+            mergeState: card.mergeState, manualDue: card.manualCheckDue,
+            fixRunning: card.mergeFixRunning,
+            reviewMergeRunning: card.reviewMergeRunning,
+            reviewMergePlace: card.reviewMergePlace,
+            reviewRunning: card.reviewRunning, verdict: card.reviewVerdict)
+        if !reasons.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("NOT DONE YET — WHY")
+                    .font(Theme.Text.meta.mono(.semibold))
+                    .foregroundStyle(Theme.amber)
+                ForEach(reasons, id: \.headline) { reason in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(reason.headline)
+                            .font(Theme.Text.body.prose(.semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(reason.detail)
+                            .font(Theme.Text.meta.prose())
+                            .foregroundStyle(Theme.dim)
+                        Text("→ " + reason.next)
+                            .font(Theme.Text.meta.prose(.medium))
+                            .foregroundStyle(Theme.phosphor)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.amber.opacity(0.08))
+            .overlay(Rectangle().stroke(Theme.amber.opacity(0.6), lineWidth: 1))
+        }
+    }
+
     /// Where the card stands, in a line or two: the shared sentence for a
     /// card waiting on a check, the starting / refining caret, the way
     /// through to a hosted terminal, and a dispatch refusal. Absent where
@@ -1009,6 +1048,8 @@ struct PhoneCardDetailView: View {
             .font(Theme.Text.meta.mono(.medium))
             .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
             .fixedSize(horizontal: false, vertical: true)
+        // In Done but not done: the root cause, the Mac's own box.
+        notDoneCallout
         // Its place in a batch — the Mac's line, the tile's words.
         if !card.batchLine.isEmpty {
             Text(card.batchLine)
@@ -1621,7 +1662,8 @@ struct PhoneCardDetailView: View {
     }
 
     private var mergeControlsShown: Bool {
-        showsMerge || showsMergeFix || showsReviewRun || showsReviewMerge
+        showsMerge || (showsMergeFix && nextAction != .fix) || showsReviewRun
+            || (showsReviewMerge && nextAction != .reviewMerge)
             || (board.mergeWritable && card.column == "done" && card.reviewMergeRunning)
             || (board.mergeWritable && card.mergeState == "merging")
     }
@@ -1644,24 +1686,12 @@ struct PhoneCardDetailView: View {
                 .font(Theme.Text.meta.mono())
                 .foregroundStyle(Theme.dim)
         }
-        if showsMergeFix {
-            DecryptButton(fixLabel) { pressMergeFix() }
-                .buttonStyle(weighted(.fix))
-                .disabled(sending)
-                .accessibilityLabel(pressed == .mergeFix
-                    ? spokenMark
-                    : (arm.mergeFix != nil ? "Fix the merge, press again to confirm"
-                                           : "Fix the merge"))
+        // The bottom bar's lead (`barVerb`) is drawn there alone.
+        if showsMergeFix, nextAction != .fix {
+            fixButton
         }
         if showsReviewMerge {
-            DecryptButton(reviewMergeLabel) { pressReviewMerge() }
-                .buttonStyle(weighted(.reviewMerge))
-                .disabled(sending)
-                .accessibilityLabel(pressed == .reviewMerge
-                    ? spokenMark
-                    : (arm.reviewMerge != nil
-                        ? "Review and merge, press again to confirm"
-                        : PhoneCardSwipe.reviewMergeSpoken))
+            if nextAction != .reviewMerge { reviewMergeButton }
         } else if board.mergeWritable && card.column == "done" && card.reviewMergeRunning {
             PhoneReviewMergeRunning(card: card)
                 .font(Theme.Text.meta.mono())
@@ -1673,6 +1703,27 @@ struct PhoneCardDetailView: View {
                 .disabled(sending)
                 .accessibilityLabel(pressed == .reviewRun ? spokenMark : "Run a review")
         }
+    }
+
+    private var fixButton: some View {
+        DecryptButton(fixLabel) { pressMergeFix() }
+            .buttonStyle(weighted(.fix))
+            .disabled(sending)
+            .accessibilityLabel(pressed == .mergeFix
+                ? spokenMark
+                : (arm.mergeFix != nil ? "Fix the merge, press again to confirm"
+                                       : "Fix the merge"))
+    }
+
+    private var reviewMergeButton: some View {
+        DecryptButton(reviewMergeLabel) { pressReviewMerge() }
+            .buttonStyle(weighted(.reviewMerge))
+            .disabled(sending)
+            .accessibilityLabel(pressed == .reviewMerge
+                ? spokenMark
+                : (arm.reviewMerge != nil
+                    ? "Review and merge, press again to confirm"
+                    : PhoneCardSwipe.reviewMergeSpoken))
     }
 
     private var mergeLabel: String {
@@ -2378,7 +2429,9 @@ struct PhoneCardDetailView: View {
                 && offersManualClear
                 && card.manualCheckDue,
             canMarkDone: card.column == "in_progress" && !isBusy,
-            canReview: cardIsLive && PhoneCardAck.showsReview(card: card, board: board))
+            canReview: cardIsLive && PhoneCardAck.showsReview(card: card, board: board),
+            canReviewMerge: showsReviewMerge,
+            canFix: showsMergeFix)
     }
 
     /// The one call into the rule; every guard below reads this.
@@ -2395,7 +2448,7 @@ struct PhoneCardDetailView: View {
         switch nextAction {
         case .reply:
             messageBox
-        case .refine, .start, .markChecked, .done, .review, .none:
+        case .refine, .start, .markChecked, .done, .review, .reviewMerge, .fix, .none:
             EmptyView()
         }
     }
@@ -2483,6 +2536,10 @@ struct PhoneCardDetailView: View {
             }
         case .review:
             reviewButton
+        case .reviewMerge:
+            reviewMergeButton
+        case .fix:
+            fixButton
         case .reply, .none:
             EmptyView()
         }
@@ -3841,6 +3898,12 @@ enum CardSections {
         var canMarkChecked = false
         var canMarkDone = false
         var canReview = false
+        /// A Done card's Review & merge, where the screen offers it
+        /// (`CardMerge.reviewMergeOffered` and the screen's own gates).
+        var canReviewMerge = false
+        /// A Done card whose merge stopped, with no Fix helper at work
+        /// (`CardMerge.fixOffered`): Fix is the next step.
+        var canFix = false
     }
 
     /// The one verb a card leads with. The raw value is the button's label
@@ -3852,6 +3915,8 @@ enum CardSections {
         case markChecked = "Mark checked"
         case done = "Done"
         case review = "Reviewed"
+        case reviewMerge = "Review & merge"
+        case fix = "Fix"
         case none = ""
     }
 
@@ -3860,7 +3925,10 @@ enum CardSections {
     /// planned card with Start, a card being worked with the message box, a
     /// card waiting on a check with Mark checked (the message box where that
     /// verb is not honoured), an ended run with Done, a finished card with
-    /// Reviewed. Every other verb sits under OTHER ACTIONS.
+    /// Fix where its merge stopped, else Review & merge where offered, else
+    /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
+    /// never leads with Reviewed on a branch still waiting to be merged.
+    /// Every other verb sits under OTHER ACTIONS.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
@@ -3876,6 +3944,8 @@ enum CardSections {
         case .ended:
             return reach.canMarkDone ? .done : .none
         case .done:
+            if reach.canFix { return .fix }
+            if reach.canReviewMerge { return .reviewMerge }
             return reach.canReview ? .review : .none
         }
     }

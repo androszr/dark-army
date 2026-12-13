@@ -428,6 +428,19 @@ struct BoardCardSheet: View {
             Button("Reviewed") { review(live) }
                 .buttonStyle(AlarmOutline(variant: .primary))
                 .clickable()
+        case .reviewMerge:
+            // Arms; the pair under the header confirms (UI audit B2).
+            Button(CardMerge.reviewMergeLabel(running: false, armed: false)) {
+                state.armReviewMerge(live.id)
+            }
+            .buttonStyle(AlarmOutline(variant: .primary))
+            .disabled(state.verbPressed[live.id] != nil)
+            .clickable(state.verbPressed[live.id] == nil)
+        case .fix:
+            Button(CardMerge.fixLabel(armed: false)) { state.armFix(live.id) }
+                .buttonStyle(AlarmOutline(variant: .primary))
+                .disabled(state.verbPressed[live.id] != nil)
+                .clickable(state.verbPressed[live.id] == nil)
         case .reply, .none:
             EmptyView()
         }
@@ -1271,6 +1284,9 @@ struct BoardCardSheet: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
                 .fixedSize(horizontal: false, vertical: true)
+            // In Done but not done: the root cause, first thing under the
+            // state, so the journey's NOT DONE stop is never the only word.
+            notDoneCallout(live)
             if stage == .running, let (row, bucket) = agent(for: live.sessionId) {
                 HStack(spacing: 5) {
                     StateMarkView(mark: AgentStateMark(bucket: bucket), size: 12)
@@ -1383,6 +1399,48 @@ struct BoardCardSheet: View {
         }
     }
 
+    /// Why a Done card is not done (`CardMerge.notDoneReasons`): an amber
+    /// box, one block per cause — what is wrong, why, and what to press.
+    @ViewBuilder
+    private func notDoneCallout(_ live: BoardCard) -> some View {
+        let reasons = CardMerge.notDoneReasons(
+            column: live.column, branch: live.worktreeBranch,
+            mergeState: live.mergeState, manualDue: live.manualCheckDue,
+            fixRunning: live.mergeFixRunning,
+            reviewMergeRunning: live.reviewMergeRunning,
+            reviewMergePlace: live.reviewMergePlace,
+            reviewRunning: live.reviewRunning, verdict: live.reviewVerdict)
+        if !reasons.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("NOT DONE YET — WHY")
+                    .font(Theme.mono(11, weight: .semibold))
+                    .foregroundStyle(Theme.amber)
+                ForEach(reasons, id: \.headline) { reason in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(reason.headline)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(reason.detail)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.muted)
+                        Text("→ " + reason.next)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.phosphor)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.amber.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Theme.amber.opacity(0.6), lineWidth: 1))
+            .padding(.vertical, 4)
+        }
+    }
+
     // MARK: - The one next action
 
     /// What this window can reach from where it is, filled from the gates
@@ -1404,7 +1462,11 @@ struct BoardCardSheet: View {
             canMarkChecked: live.needsManualCheck
                 && (live.manualCheckPath.isEmpty || manualCheckMissing),
             canMarkDone: live.column == BoardColumn.inProgress.rawValue,
-            canReview: live.awaitsReview)
+            canReview: live.awaitsReview,
+            canReviewMerge: reviewMergeOffered(live),
+            canFix: CardMerge.fixOffered(mergeState: live.mergeState,
+                                         daemonOffers: live.mergeOffered,
+                                         fixRunning: live.mergeFixRunning))
     }
 
     /// The one call into the rule; every guard below reads this.
@@ -1442,7 +1504,7 @@ struct BoardCardSheet: View {
                         .font(Theme.Text.meta.prose())
                         .foregroundStyle(Theme.muted)
                 }
-            case .refine, .start, .markChecked, .done, .review, .none:
+            case .refine, .start, .markChecked, .done, .review, .reviewMerge, .fix, .none:
                 // Pinned in the header (`headerVerb`).
                 EmptyView()
             }
@@ -2649,12 +2711,16 @@ struct BoardCardSheet: View {
     /// Whether this window draws any of the three merge controls on the
     /// card (`CardMerge`, the rule the tile and the phone read too). The
     /// daemon decides the rest at the press.
+    /// The verb the header leads with (`nextAction`) is not counted: it is
+    /// drawn there and nowhere else.
     private func mergeControls(_ live: BoardCard) -> Bool {
-        reviewMergeOffered(live) || live.reviewMergeRunning
+        (reviewMergeOffered(live) && nextAction != .reviewMerge)
+            || live.reviewMergeRunning
             || mergeOffered(live)
-            || CardMerge.fixOffered(mergeState: live.mergeState,
-                                    daemonOffers: live.mergeOffered,
-                                    fixRunning: live.mergeFixRunning)
+            || (CardMerge.fixOffered(mergeState: live.mergeState,
+                                     daemonOffers: live.mergeOffered,
+                                     fixRunning: live.mergeFixRunning)
+                && nextAction != .fix)
             || CardMerge.reviewOffered(column: live.column, branch: live.worktreeBranch,
                                        reviewRunning: live.reviewRunning,
                                        manualDue: live.needsManualCheck,
@@ -2685,7 +2751,8 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private func mergeVerbs(_ live: BoardCard) -> some View {
         HStack(spacing: 10) {
-            if reviewMergeOffered(live) {
+            // The header's lead (`headerVerb`) is drawn there alone.
+            if reviewMergeOffered(live), nextAction != .reviewMerge {
                 let armed = state.reviewMergeArmed == live.id
                 // Arms; the pair under the header confirms (UI audit B2).
                 Button(CardMerge.reviewMergeLabel(running: false, armed: false)) {
@@ -2721,7 +2788,8 @@ struct BoardCardSheet: View {
             }
             if CardMerge.fixOffered(mergeState: live.mergeState,
                                     daemonOffers: live.mergeOffered,
-                                    fixRunning: live.mergeFixRunning) {
+                                    fixRunning: live.mergeFixRunning),
+               nextAction != .fix {
                 let armed = state.fixArmed == live.id
                 Button(CardMerge.fixLabel(armed: false)) {
                     state.armFix(live.id)
