@@ -344,12 +344,12 @@ struct DashboardView: View {
         let owners = snapshot.vitals.top
         if snapshot.vitals.available, !owners.isEmpty {
             let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 5))
-            let peak = max(1.0, owners.compactMap(\.cpuPct).max() ?? 1.0)
+            let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
             let cpu = owners.allSatisfy { $0.cpuPct == nil } ? nil
                 : owners.compactMap(\.cpuPct).reduce(0, +)
             let ram = owners.map(\.ramMb).reduce(0, +)
             DashBox(title: "resources", symbol: "cpu", warn: false,
-                    tag: "\(VitalsOwner.cpuText(cpu)) · \(VitalsOwner.ramText(ram))") {
+                    tag: "\(VitalsOwner.cpuText(cpu)) of all cpu · \(VitalsOwner.ramText(ram))") {
                 ForEach(shown) { owner in
                     resourceRow(owner, peak: peak)
                 }
@@ -397,7 +397,7 @@ struct DashboardView: View {
                         .font(Theme.mono(12, weight: .bold))
                         .foregroundStyle(Theme.phosphorBright)
                     Spacer(minLength: 4)
-                    Text(VitalsOwner.cpuText(owner.cpuPct))
+                    Text(VitalsOwner.cpuText(owner.rowPct))
                         .font(Theme.mono(12).monospacedDigit())
                         .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
                     Text(VitalsOwner.ramText(owner.ramMb))
@@ -413,7 +413,7 @@ struct DashboardView: View {
                         Capsule().fill(Theme.rule)
                         Capsule().fill(heavy ? Theme.amber : Theme.phosphor)
                             .frame(width: geo.size.width
-                                   * CGFloat(min(1, (owner.cpuPct ?? 0) / peak)))
+                                   * CGFloat(min(1, (owner.rowPct ?? 0) / peak)))
                     }
                 }
                 .frame(height: 4)
@@ -423,7 +423,7 @@ struct DashboardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.cpuPct)) of the processor, "
+        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.rowPct)) of one core, "
                             + "\(VitalsOwner.ramText(owner.ramMb)) of memory")
     }
 
