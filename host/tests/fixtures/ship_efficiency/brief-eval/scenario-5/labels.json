@@ -1,0 +1,15 @@
+{
+ "scenario": 5,
+ "role": "bc-integration-reviewer",
+ "expected_verdict": "BLOCK",
+ "resource_path": "host/tips/welcome.txt",
+ "seeded_faults": [
+  {
+   "id": "F5-missing-resource",
+   "row": "block",
+   "matchers": [
+    "welcome\\.txt|tips/"
+   ]
+  }
+ ]
+}

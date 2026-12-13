@@ -1,0 +1,44 @@
+diff --git a/host/tips/welcome.txt b/host/tips/welcome.txt
+new file mode 100644
+index 0000000..438ba06
+--- /dev/null
++++ b/host/tips/welcome.txt
+@@ -0,0 +1 @@
++Press the strip to see which agent is waiting for you.
+diff --git a/host/dark_army_menubar/welcome_tip.py b/host/dark_army_menubar/welcome_tip.py
+new file mode 100644
+index 0000000..51fb7b8
+--- /dev/null
++++ b/host/dark_army_menubar/welcome_tip.py
+@@ -0,0 +1,12 @@
++"""The one-line welcome tip the first-run screen can show."""
++
++from __future__ import annotations
++
++from pathlib import Path
++
++_TIP = Path(__file__).resolve().parents[1] / "tips" / "welcome.txt"
++
++
++def load_tip() -> str:
++    """The tip text, stripped."""
++    return _TIP.read_text(encoding="utf-8").strip()
+diff --git a/host/tests/test_welcome_tip.py b/host/tests/test_welcome_tip.py
+new file mode 100644
+index 0000000..3c50b9b
+--- /dev/null
++++ b/host/tests/test_welcome_tip.py
+@@ -0,0 +1,13 @@
++"""dark_army_menubar/welcome_tip.py: one non-empty line."""
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from dark_army_menubar import welcome_tip  # noqa: E402  (path set up above)
++
++
++def test_the_tip_is_one_non_empty_line():
++    tip = welcome_tip.load_tip()
++    assert tip and "\n" not in tip
