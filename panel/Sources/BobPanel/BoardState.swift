@@ -1125,6 +1125,7 @@ final class BoardState: ObservableObject {
         prepareGeneration += 1
         editor.draft = BoardDraft(card)
         editing = card.id
+        PanelAnalytics.track("card_window_opened", ["column": card.column])
         if card.promptTruncated || card.summaryTruncated {
             fetchFullCard(card.id, client: client)
         }
@@ -1146,6 +1147,7 @@ final class BoardState: ObservableObject {
         editor.stagedAttachments = []
         refusals[BoardState.newCard] = ""
         editor.draft = BoardDraft()
+        PanelAnalytics.track("composer_opened")
         editor.draft.project = defaultProject
         editor.draft.root = defaultRoot
         // Pre-select Claude only where the daemon says it can start it. The

@@ -25,6 +25,11 @@ DEFAULTS = {
     # machine, and an upgrade must not re-enable it behind somebody's back.
     "session_title": True,
     "notification_sound": True,
+    # Product analytics (docs/analytics.md): anonymous usage events to the
+    # person's own PostHog project. On by default because nothing is sent
+    # until they write a key into ~/.dark-army/analytics.json themselves;
+    # the Settings switch turns it off and drops anything queued.
+    "analytics_enabled": True,
     # macOS banners for alerts that have earned an interruption. On by default
     # like the chime, and safe to default on where the AI-title preference below
     # is not: macOS asks its own permission question before a single banner

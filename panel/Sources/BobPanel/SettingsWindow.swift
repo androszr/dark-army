@@ -81,6 +81,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         placed = true
         win.makeKeyAndOrderFront(nil)
         state.requestFocus()
+        PanelAnalytics.track("settings_opened")
     }
 
     @discardableResult

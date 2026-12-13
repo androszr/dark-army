@@ -197,6 +197,18 @@ between them — only relocate it.
   downgrade and written by a newer one. A new key gets a default on read; a
   removed key is still tolerated on load.
 
+## Analytics
+
+Every plan fills `## Analytics` (`.claude/skills/analytics/SKILL.md`). Read
+`analytics/events.md` first and run
+`python3 .claude/skills/analytics/analytics_pull.py summary`; exit 2 means
+"no data yet", so write that. Name the question, the events with safe
+properties, and the signal. Add the events to the catalogue as `planned` in
+`## Steps`, and add one acceptance criterion:
+`python3 .claude/skills/analytics/analytics_check.py` exits 0. A project with
+no catalogue yet gets a step that adds the wrapper, the catalogue and this
+feature's events. Write `None — <reason>` only for work nobody can observe.
+
 ## Acceptance criteria
 
 Each criterion must be checkable without judgment. Prefer, in order:

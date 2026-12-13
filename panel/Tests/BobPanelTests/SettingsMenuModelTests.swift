@@ -134,6 +134,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Not regrouped yet",
             "Panel size",
             "Hosted terminal",
+            "Analytics",
             "Dictation",
             "—",
             "Projects",
@@ -154,7 +155,8 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Accounts", "Agent models", "Panel size", "Hosted terminal", "Dictation",
+            "Notifications", "Pipeline", "Accounts", "Agent models", "Panel size", "Hosted terminal", "Analytics",
+            "Dictation",
             "Projects", "Devices", "Security", "Design system", "Advanced",
             "Temporary folders",
         ])

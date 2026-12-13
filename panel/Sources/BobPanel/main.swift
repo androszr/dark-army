@@ -218,6 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // is ordinary now, and an ordinary window should be found where every
         // other window is.
         NSApp.setActivationPolicy(.regular)
+        PanelAnalytics.client = client
+        PanelAnalytics.track("panel_opened")
 
         // Before anything is on screen: end any panel that is already up, and
         // arrange to end ourselves if we are ever left without an owner. See

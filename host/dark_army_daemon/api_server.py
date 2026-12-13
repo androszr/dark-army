@@ -2105,10 +2105,41 @@ class ApiServer:
             # The only action here that destroys something, and — with
             # stop_session — one of the two that answer synchronously: the
             # others are fire-and-forget because their result shows up in the
+    def _track_phone_action(self, action: str, status: int, actions: tuple) -> None:
+        """Count one phone press for product analytics (`docs/analytics.md`):
+        the verb's name (already on the door's list), the door, and whether it
+        worked. Never the payload. Never raises."""
+        tracker = getattr(self._daemon, "track_event", None)
+        if tracker is None:
+            return
+        source = "phone_home" if actions is self.LAN_ACTIONS else "phone_away"
+        try:
+            tracker("phone_action_sent", {"action": str(action), "ok": status == 200,
+                                          "status": int(status)}, source=source)
+        except Exception:  # noqa: BLE001 - analytics never breaks a press
+            logger.debug("phone action not tracked", exc_info=True)
+
             # next push anyway. This one has to say whether it worked, since
             # "the row is still there" is also what a stale frame looks like.
             # 409 for a refusal: the request was well-formed, the daemon
             # declined it (not abandoned, no such agent, bad job id).
+        if action == "track_event":
+            # Product analytics from the panel (`docs/analytics.md`). Desk
+            # token only (`_route` checked `_authorised` above), so no agent
+            # holding the session token can post; on neither `LAN_ACTIONS`
+            # nor `REMOTE_ACTIONS`. The daemon cleans every property.
+            props = payload.get("props")
+            if isinstance(props, str):
+                try:
+                    props = json.loads(props)
+                except ValueError:
+                    props = None
+            tracker = getattr(self._daemon, "track_event", None)
+            queued = bool(tracker and tracker(str(payload.get("event") or ""),
+                                              props if isinstance(props, dict) else None,
+                                              source="panel"))
+            return 200, "application/json", json.dumps({"ok": True, "queued": queued}).encode()
+
             ok, detail = self._daemon.delete_abandoned_agent(session_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
@@ -5240,6 +5271,7 @@ class ApiServer:
         return 404, "application/json", b'{"error":"not found"}'
 
     @staticmethod
+            self._track_phone_action(action, status, actions)
     def _bot_refusal(device_id: str, side: str) -> str:
         """The bot's refusal for ``side`` (``"read"`` / ``"write"``), or
         ``""`` where the device is not the bot or that grant is on. **The

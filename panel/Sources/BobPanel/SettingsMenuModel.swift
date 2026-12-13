@@ -188,6 +188,7 @@ enum SettingsMenuModel {
         "set_board_epics",
         "set_cyber_cursor",
         "set_comm_chat",
+        "set_analytics_enabled",
         "set_lan_access",
         "set_remote_access",
         "set_relay_ws",
@@ -435,6 +436,18 @@ enum SettingsMenuModel {
                            + "Off is the plain cursor."),
                 toggle(CommChat.preferenceTitle, action: CommChat.preferenceAction,
                        isOn: s.commChat, tooltip: CommChat.preferenceTooltip),
+            ]))
+
+        // Product analytics (`docs/analytics.md`). Sends nothing until a key
+        // is written into ~/.dark-army/analytics.json; off drops the queue.
+        out.append(submenu(
+            "Analytics", id: "submenu:analytics",
+            rows: [
+                toggle("Share anonymous usage analytics", action: "set_analytics_enabled",
+                       isOn: s.analyticsEnabled,
+                       tooltip: "Counts which features are used and what fails, sent to "
+                           + "your own PostHog project once you add its key. Never a "
+                           + "title, a path, a prompt or anything you typed."),
             ]))
 
         out.append(submenu("Dictation", id: "submenu:dictation",

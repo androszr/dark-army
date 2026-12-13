@@ -250,6 +250,11 @@ BOT_MCP_TOKEN_PATH = STATE_DIR / BOT_MCP_TOKEN_NAME
 # The daemon's diary (event_log.py): one name, so the private-files tuple and
 # the path constant below cannot disagree.
 EVENT_LOG_NAME = "event-log.jsonl"
+# Product analytics (analytics.py, docs/analytics.md): the person's PostHog
+# configuration (a project key, and for reading back a personal key, which
+# is a secret) and the one anonymous id. Same one-name rule as the diary.
+ANALYTICS_NAME = "analytics.json"
+ANALYTICS_ID_NAME = "analytics-id"
 # The phone doors' access log (access_log.py): every refused knock on the
 # LAN door and the relay mailbox, and every burst alert raised over them.
 # Same one-name rule as the diary above.
@@ -343,6 +348,9 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # The diary the phone reads: every project name, session
                   # title and permission ask of the last day.
                   EVENT_LOG_NAME,
+                  # Product analytics: the PostHog keys (the personal one
+                  # reads data) and the anonymous id.
+                  ANALYTICS_NAME, ANALYTICS_ID_NAME,
                   # And the access log: the address of every stranger who
                   # knocked, and which paired phone's mailbox a bad envelope
                   # landed in. Never a key, a channel id or a pairing code.
@@ -360,6 +368,8 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
 #: The daemon's bounded diary of what happened (`event_log.py`), read by the
 #: phone's Recently section. One JSON line per event, ≤ 500 lines, ≤ 24 h.
 EVENT_LOG_PATH = STATE_DIR / EVENT_LOG_NAME
+ANALYTICS_PATH = STATE_DIR / ANALYTICS_NAME
+ANALYTICS_ID_PATH = STATE_DIR / ANALYTICS_ID_NAME
 #: The phone doors' access log (`access_log.py`): one JSON line per refused
 #: knock or burst alert, ≤ 2000 lines, ≤ 30 days.
 ACCESS_LOG_PATH = STATE_DIR / ACCESS_LOG_NAME

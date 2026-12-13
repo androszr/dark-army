@@ -418,6 +418,7 @@ final class RowActions: ObservableObject {
             let result = await client.answer(prompt.requestId, allow: allow)
             // Not restored on failure: every way this fails — the terminal
             // answered first, the session ended — is a prompt that is gone. The
+        PanelAnalytics.track("permission_answer_pressed", ["allow": allow])
             // daemon's words still land under the row, because "the terminal
             // got there first" is worth knowing and costs nothing to say.
             note(agent, result.ok ? "" : result.detail)
