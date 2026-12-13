@@ -290,6 +290,20 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   version or device.
 - **Temporary folders.** Settings → **Advanced** → *Temporary folders* shows
   how much space the agents' scratch folders take and frees it.
+- **Nightly maintenance.** Settings → **Board** → *Maintenance* → *Run
+  maintenance at night* (off until you switch it on) runs card-less chores
+  overnight, such as checking the docs against the code and finding leftover
+  folders. Each writes a report and may file one Prep card a day; nothing
+  starts, moves past Prep, merges or pushes.
+- **Bug reports and GitHub issues.** An agent that notices the app is
+  broken somewhere its own plan does not cover files one *Bug:* card in Prep
+  in a fixed format. One press on that card opens it as an issue on the
+  project's GitHub repository, with secrets stripped from the text.
+- **The improvement loop.** Every agent run that was slowed down files at
+  most one *Friction:* card, a finding a reviewer blocks on ends with the
+  test that would have caught it, and a **Scout: Weekly retrospective** card
+  that you start reads the week's runs and files at most three cards for the
+  worst trends.
 - **Terminals as a chat.** Every hosted terminal, Mission Control's included,
   reads as a conversation: your words on the right, the agent's under its
   name, tool calls folded into one line, and questions and permission prompts
@@ -311,9 +325,10 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
 - Only folders you enrol are watched.
 - Agents start only from your own press: START, a drag, a card you ticked to
   start when planned, a goal you started, or Mission Control; *Dark Army
-  may start sessions* removes that entirely. The one thing Dark Army sets
-  going by itself is the daily analytics review, which only types one line
-  into a Mission Control you already opened and only files Prep cards.
+  may start sessions* removes that entirely. The things Dark Army sets going
+  by itself are the daily analytics review, which only types one line into a
+  Mission Control you already opened, and nightly maintenance once you switch
+  it on; both only file Prep cards.
 - A phone buzz shows the agent's question and the card's title on your Lock
   Screen and travels through Apple's push service in plaintext.
 - The reply channel is the sharp edge, and it is off unless you turn it on.
