@@ -502,7 +502,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # An account hand-off (`account_handoff.py`): words only.
         "session_handed_off", "session_handoff_failed",
         # The daily analytics review (`analytics_review.py`): counts only.
-        "analytics_review", "analytics_proposal",
+        "analytics_review", "analytics_proposal", "card_seeded",
     )
 
 

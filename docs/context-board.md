@@ -996,7 +996,8 @@ real columns and to what the prompt builders send.
   `<root>/.worktrees/card-<id8>/` (`worktrees.py`, `trust_marks.py`), records
   `worktree_path` / `worktree_branch` (`record_worktree`'s ring) and opens
   the terminal there; the release at Done never uses `--force`; an uncommitted pack update on
-  main is carried into the folder and kept off the branch (*The pack copies*).
+  main is carried into the folder and kept off the branch (*The pack copies*);
+  a project's listed packages are cloned in copy-on-write (*The copy-on-write copies*).
   The switch is `board_isolation_by_root`. Dead registrations are forgotten once per
   process per enrolled git project, never a present folder
   (`docs/card-worktrees.md`, *Stale registrations*). In full:
