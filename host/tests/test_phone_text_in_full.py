@@ -78,10 +78,6 @@ ALLOWED = {
         "one-line caption shrinking to 0.7 before it truncates; it is "
         "flavour, never the agent's own words "
         "(`test_phone_decrypt_motion.py` pins it)",
-    ("TerminalsView.swift", ".lineLimit(1)"):
-        "the terminal switcher is a horizontally scrolling strip of fixed-"
-        "width tabs inside the full-screen terminal; each tab's spoken label "
-        "carries its whole title",
     ("ComposerView.swift", ".lineLimit(1)"):
         "a TextField's single-line entry policy, not display truncation; iOS "
         "scrolls the field",
