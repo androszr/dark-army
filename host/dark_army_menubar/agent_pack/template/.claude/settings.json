@@ -53,7 +53,8 @@
       "Bash(cat ~/.dark-army/devices.json*)",
       "Bash(cat ~/.dark-army/grok-bot*)",
       "Bash(cat .dark-army/key*)",
-      "Edit(**/.dark-army/worktree-setup.sh)"
+      "Edit(**/.dark-army/worktree-setup.sh)",
+      "Edit(**/.dark-army/worktree-copy.txt)"
     ]
   }
 }

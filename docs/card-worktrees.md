@@ -132,7 +132,10 @@ The task, on the loop:
   from; `test_dispatch_worktree.py`).
 - On the executor: `/.worktrees/` appended once to the repository's own
   `info/exclude` (`git rev-parse --git-path info/exclude`, correct when
-  `.git` is a file); the trust copies (below); the setup script (below).
+  `.git` is a file); the trust copies (below); the copy-on-write copies
+  (below); the setup script (below). The copy list's own gate
+  (`_copy_list_refusal`) is taken beside the setup script's, before any
+  folder is made.
 - `record_worktree(head, folder, branch)`, pop the preparing entry, and
   **re-enter the verb the person pressed** — `dispatch_card` with the press's
   own `allow_unplanned`, `queued_replay` and `own_terminal`, or `start_cards`
@@ -158,12 +161,97 @@ the baseline are the worktree's and the record says what changed on the
 card's own branch; `_consider_work_record` reads `worktree_path` before
 `root`.
 
+## The copy-on-write copies
+
+A card's folder is made from the base commit, so the project's installed
+packages and build caches (`node_modules`, a `.venv`, a build folder) are not
+in it, and every Start pays for a fresh install in the person's setup script.
+**A short list the person writes** names the folders and files a new card
+folder receives as instant copies from the main checkout, through APFS
+copy-on-write (`clonefile(2)`, `daemon_board.clone_path`): the copy appears in
+seconds and takes no disk until a block changes. **There is no default list**:
+without the file nothing is copied, and Dark Army never creates it.
+
+- **The file.** `<root>/.dark-army/worktree-copy.txt` (`worktrees.COPY_LIST`),
+  beside the setup script. One entry per line, relative to the project folder
+  (one leading `/` means the same); `#` comments and blank lines are ignored,
+  a trailing `/` is allowed. `*`, `?` and `[…]` match inside one path component
+  (`packages/*/node_modules`). `**`, a `.` or `..` component, an absolute path
+  after the leading slash and any control character refuse **that line**; it
+  is reported in the copy report and the rest still runs. At most
+  `MAX_COPY_LIST_BYTES` (16,000) are read — a longer list is skipped whole —
+  and at most `MAX_COPY_ENTRIES` (64) entries are copied for one card, the
+  rest reported.
+- **The gate, and why trust does not apply.** The list is judged exactly like
+  the setup script's file — `_setup_script_file_check` and
+  `_setup_script_git_refusal` with the list's own `rel` — at the Start before
+  any folder is made (`_copy_list_refusal`, in `_prepare_worktree` right after
+  the setup gate) and again inside `_clone_listed_copies`, immediately
+  before the copies: a regular file the person owns, writable by nobody else,
+  in a real `.dark-army` folder that is not a repository, and **untracked by
+  git** (the by-inode index check included). An unsafe list **refuses the
+  Start** in words of its own (`COPY_LIST_UNSAFE_REFUSAL`,
+  `COPY_LIST_TOO_MANY_HIDDEN_REFUSAL`), never silently skipped. The trust rung
+  does **not** apply: the list runs nothing; the setup script, which runs
+  code, keeps its own trust rule.
+- **A disk that cannot clone skips the step.** When the project, its
+  `.dark-army` folder or the card's folder is not on APFS
+  (`setup_volume_type`), nothing is read and nothing is copied, the card
+  starts, and the report says so — no refusal, because on such a disk the list
+  is never read. A failed clone is **never** answered by an ordinary copy:
+  the item is reported `skipped: <errno name>` and a partial result is removed
+  (a setup script that tests for the folder would otherwise skip its install).
+- **The copies** (`_clone_listed_copies`, executor, from `_finish_worktree`
+  inside the `copy` step: exclude line → pack copies → trust copies →
+  **copies** → setup script). Per entry: no reserved name (`.git`,
+  `.worktrees`, `.dark-army`, `.bob-companion`, `.claude`, folded so a
+  lookalike spelling is caught) at any depth of the listed path and not the crew's output
+  (`worktrees.CREW_OUTPUT`, which is carried home at release); a plain file
+  or folder, never a link (`CLONE_NOFOLLOW` would clone a link as a link, so
+  the `lstat` comes first), whose realpath is exactly where the list said
+  inside the project; **untracked**; and **ignored by git in both** the main
+  checkout and the new folder — a directory is asked about with its trailing
+  slash, since git answers "not ignored" for an absent `node_modules` against a
+  `node_modules/` pattern. Ignored in both because an untracked clone would
+  block the no-`--force` release and ride `git add -A` into the card's branch,
+  and the folder is made at the base commit, whose `.gitignore` may differ from
+  the main checkout's working copy. Missing parent folders are made one
+  component at a time and the parent's realpath checked. An item already in
+  the folder is "already there", so a re-press after a failed setup script, or
+  a merge that remakes the folder, copies nothing twice. Links *inside* a
+  cloned folder are cloned as they are, and listing a whole folder clones
+  everything inside it as it is, nested `.git` or `.dark-army` folders
+  included: the entry checks see only the listed path. A re-run that finds
+  every item already there leaves the first report untouched and logs no
+  second diary line.
+- **The report.** `<root>/.worktrees/card-<id8>.copy.log`
+  (`worktrees.copy_log_path`), beside the setup log, `O_NOFOLLOW` at 0600: one
+  line per item, `copied <path>` or `skipped <path>: <why>`. No list, no
+  report. The step also writes the diary line `card_seeded`, measured as
+  `card_folder_seeded` (`docs/analytics.md`).
+- **Release.** The clones go with the folder at Done like any ignored file;
+  the release rules are unchanged (*Release at Done*).
+- **`.venv` is not relocatable.** A virtual environment's console scripts
+  carry `#!<root>/.venv/bin/python` shebangs and an editable install's `.pth`
+  names the main checkout's source, so a cloned `.venv` runs the main folder's
+  code, and a `pip install` through its scripts writes into main's
+  environment. List it only if the setup script calls it as
+  `.venv/bin/python -m …` and re-runs an editable install with
+  `.venv/bin/python -m pip install -e .`, which rewrites the card's own `.pth`.
+- **What an agent-written list could do.** An agent runs as the person, so the
+  ownership rule does not stop it; the deny row `Edit(**/.dark-army/worktree-copy.txt)`
+  in the pack's `.claude/settings.json` stops Claude Code only. The worst such a
+  list achieves is a clone of files the main checkout already holds and git
+  ignores, inside the same project, never under a reserved name — files the
+  agent could already read by absolute path. That is the accepted residual.
+
 ## The setup script
 
 `<root>/.dark-army/worktree-setup.sh`, optional, the person's own file (Dark
 Army never creates one; `.dark-army/` is 0700). A Start — a phone's
 included — can reach it, so it runs only when **all** of these hold, checked
-before any folder is made (`_setup_script_refusal`):
+before any folder is made (`_setup_script_refusal`; the copy list's own gate
+is `_copy_list_refusal`, see *The copy-on-write copies*):
 
 - the project and its `.dark-army` folder are on an **APFS** disk —
   `statfs(2)`'s `f_fstypename`, read through `ctypes`
