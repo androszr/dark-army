@@ -338,13 +338,11 @@ def test_show_card_asks_the_board_to_reveal_and_writes_no_query_itself():
     code = _code(board_view)
     assert "scrollTo(" not in _block(code, "private func reveal(_ card: BoardCard)")
     assert "scrollTo(" not in _block(code, "private func revealLanded(")
-    # The one `scrollTo` left is a fold's fallback (`keepInPlace`): it only
-    # brings a pressed heading the rebuilt stack has not laid out into
-    # view, and the heading's own reported frame then sets the place.
-    assert code.count("scrollTo(") == 1
-    assert "scrollTo(" in _block(code, "private func keepInPlace(")
-    # One `ScrollViewReader`, around the row stack, for that fallback.
-    assert code.count("ScrollViewReader") == 1
+    # No `scrollTo` at all: the row stack is eager, so a pressed heading is
+    # always laid out and its own reported frame sets the place
+    # (`keepInPlace`), with no proxy and no `ScrollViewReader`.
+    assert code.count("scrollTo(") == 0
+    assert code.count("ScrollViewReader") == 0
     scroll = _block(board_view, "private func scrollRevealed(to frame: CGRect)")
     assert "clip.animator().setBoundsOrigin(target)" in scroll
     flat = " ".join(scroll.split())

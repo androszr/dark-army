@@ -89,6 +89,10 @@ final class BoardScrollRedrawTests: XCTestCase {
         // by default (`BoardRowDensity`). Set where
         // Settings sets it, on the context the panel carries to the board.
         client.context.settings.boardCompact = false
+        // Opened past the tile cap, so the row's 120 tiles are past
+        // `RowCardStack.eagerTileLimit` and draw in the lazy grid: an eager
+        // row builds every tile once and a scroll brings none in.
+        state.expandedRows = [.backlog]
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
                                                      focus: FocusRouter(), board: state))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800),
