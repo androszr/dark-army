@@ -1028,6 +1028,22 @@ read whole stands, and each role's own budget in `inventory --check`
 (`ROLE_BUDGETS` since 6 Dec 2026; the 24% aggregate floor before it) is the
 bound on any brief growing.
 
+## Weekly retrospective
+
+Observed crew figures are no longer kept by hand. `tools/retro.py` reads a
+window of `ship-runs.jsonl` (`.claude/skills/buildidea/loop.py` writes it at
+every run's handoff), the daemon's own `/api/outcomes` cost and rework
+figures and the last day of the event log, compares them with the previous
+retrospective and ranks what got worse: manual-check rate, verdict mix,
+repair rounds, cost per phase, rework rate, API-error loops, friction and
+the share of findings that left a rule. A figure it could not read is
+`unavailable` with a reason, never zero, and a comparison needs at least
+three runs on each side. The weekly scout (`scout/<date>-weekly-retrospective/`,
+git-ignored) writes the report and files at most three Prep cards; the
+procedure is `.claude/skills/scout/references/retro.md` and the contract is
+`docs/agents.md`, *The improvement loop*. The hand-written *Wall time* audit
+below is history and is not extended.
+
 ## Limitations
 
 - Byte counts are not tokens: the plan's rule of four characters per token is

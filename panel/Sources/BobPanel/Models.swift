@@ -96,6 +96,10 @@ struct Snapshot: Decodable {
     /// Absent from an older daemon, which decodes `available == false` and
     /// draws the section's one sentence.
     var review = ReviewSection()
+    /// Scheduled maintenance: the schedule's switches and one line per chore
+    /// (docs/maintenance-runs.md). Absent from an older daemon, which decodes
+    /// `available == false` and leaves the Maintenance group's switches alone.
+    var maintenance = MaintenanceSection()
     /// The fleet activity map's calls and stations (loopback-only on the
     /// daemon). Absent from an older daemon, which decodes
     /// `available == false` and leaves the map with nothing to draw.
@@ -143,6 +147,7 @@ struct Snapshot: Decodable {
         case spend
         case flags
         case accounts
+        case maintenance
     }
 
     enum CodingKeys: String, CodingKey {
@@ -151,7 +156,7 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
         case fleetActivity = "fleet_activity"
-        case spend, flags, accounts
+        case spend, flags, accounts, maintenance
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -236,6 +241,10 @@ struct Snapshot: Decodable {
         if c.contains(.accounts) {
             accounts = try c.decode(AccountsSection.self, forKey: .accounts)
         } else { carried.insert(.accounts) }
+        if c.contains(.maintenance) {
+            maintenance = try c.decode(MaintenanceSection.self,
+                                       forKey: .maintenance)
+        } else { carried.insert(.maintenance) }
     }
 
     init() {}

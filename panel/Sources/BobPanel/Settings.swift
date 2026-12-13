@@ -67,6 +67,14 @@ extension DaemonClient {
         /// Whether Dark Army types `continue` at a session stopped by its
         /// usage limit once the window has reset. Same reach as the compact.
         var limitResume = true
+        /// Scheduled maintenance (docs/maintenance-runs.md): the master switch
+        /// is off until the person turns it on, one switch per chore, and the
+        /// night window's start hour (00 to 06). Defaults match
+        /// `preferences.DEFAULTS`.
+        var maintenanceEnabled = false
+        var maintenanceHour = 3
+        var maintenanceDocs = true
+        var maintenanceSweep = true
         /// Whether Dark Army may start a session from a board card at all. The one
         /// switch here that removes a capability rather than changing what an
         /// existing one does — with it off, Start is absent from every card.
@@ -173,6 +181,11 @@ extension DaemonClient {
         /// roots stored `true`. Absent from an older menu bar: empty, every
         /// project on sound and banners.
         var quietRoots: Set<String> = []
+        /// The projects whose agents may open a GitHub issue themselves
+        /// (`agent_issues_by_root`, `docs/agent-issues.md`), keyed by root:
+        /// only the roots stored `true`. Absent from an older menu bar:
+        /// empty, every project waits for the person's press.
+        var agentIssueRoots: Set<String> = []
         /// What this launch did to hooks and the
         /// login item — `launch_report`'s vocabulary, one outcome each. An
         /// older menu bar omits the block and every field stays `pending`,
@@ -219,6 +232,10 @@ extension DaemonClient {
             if let v = raw["typed_reply"] as? Bool { typedReply = v }
             if let v = raw["auto_compact"] as? Bool { autoCompact = v }
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
+            if let v = raw["maintenance_enabled"] as? Bool { maintenanceEnabled = v }
+            if let v = raw["maintenance_hour"] as? Int { maintenanceHour = v }
+            if let v = raw["maintenance_docs"] as? Bool { maintenanceDocs = v }
+            if let v = raw["maintenance_sweep"] as? Bool { maintenanceSweep = v }
             if let v = raw["board_dispatch"] as? Bool { boardDispatch = v }
             if let v = raw["board_autostart"] as? Bool { boardAutostart = v }
             if let v = raw["board_epics"] as? Bool { boardEpics = v }
@@ -255,6 +272,11 @@ extension DaemonClient {
             }
             if let table = raw["alerts_quiet_by_root"] as? [String: Any] {
                 quietRoots = Set(table.compactMap { root, value in
+                    (value as? Bool) == true && !root.isEmpty ? root : nil
+                })
+            }
+            if let table = raw["agent_issues_by_root"] as? [String: Any] {
+                agentIssueRoots = Set(table.compactMap { root, value in
                     (value as? Bool) == true && !root.isEmpty ? root : nil
                 })
             }

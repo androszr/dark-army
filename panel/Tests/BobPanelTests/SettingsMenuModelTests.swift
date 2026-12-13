@@ -126,6 +126,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Dark Army may start sessions",
             "Pipeline",
             "Accounts",
+            "Maintenance",
             "Agent models",
             "Close the terminal when a card is done",
             "Compact cards",
@@ -155,7 +156,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Accounts", "Agent models", "Panel size", "Hosted terminal", "Analytics",
+            "Notifications", "Pipeline", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
             "Dictation",
             "Projects", "Devices", "Security", "Design system", "Advanced",
             "Temporary folders",
@@ -226,6 +227,7 @@ final class SettingsMenuModelTests: XCTestCase {
                                       "set_deploy_ci_reruns",
                                       "set_launch_account_choice",
                                       "set_account_thresholds",
+                                      "set_maintenance_hour",
                                       "set_panel_scale", "set_battery_buzz_percent"])
     }
 
@@ -1207,6 +1209,50 @@ final class BoardLauncherRowsTests: XCTestCase {
         XCTAssertEqual(s.effectiveBoardLauncher, "terminal")
         s.boardLauncher = "nonsense"
         XCTAssertEqual(s.effectiveBoardLauncher, "own")
+    }
+
+    // MARK: - Maintenance (docs/maintenance-runs.md)
+
+    func testMaintenanceGroupHoldsTheSwitchesTheLinesAndTheHour() {
+        var settings = DaemonClient.Settings()
+        XCTAssertFalse(settings.maintenanceEnabled, "off until the person turns it on")
+        settings.maintenanceHour = 2
+        let section = MaintenanceSection(
+            available: true, enabled: false, hour: 2, windowHours: 4,
+            chores: [MaintenanceChore(id: "docs", title: "Docs check", enabled: true,
+                                      line: "Has not run yet. Ready")])
+        let group = SettingsMenuModel.rows(
+            settings: settings, context: DaemonClient.PanelContext(),
+            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
+            maintenance: section)
+            .first { $0.id == "submenu:maintenance" }!
+        guard case .submenu(_, let children) = group.kind else {
+            return XCTFail("Maintenance is a group")
+        }
+        let toggles: [String] = children.compactMap {
+            if case .toggle(let action, _) = $0.kind { return action }
+            return nil
+        }
+        XCTAssertEqual(toggles, ["set_maintenance", "set_maintenance_docs",
+                                 "set_maintenance_sweep"])
+        for action in toggles {
+            XCTAssertTrue(SettingsMenuModel.toggleActions.contains(action), action)
+        }
+        // The daemon's line is drawn verbatim; a chore it does not list says so.
+        XCTAssertEqual(children.first { $0.id == "info:maintenance-docs" }?.title,
+                       "Has not run yet. Ready")
+        XCTAssertEqual(children.first { $0.id == "info:maintenance-sweep" }?.title,
+                       "No report from this Mac yet")
+        guard let hour = children.first(where: { $0.id == "submenu:maintenance-hour" }),
+              case .submenu(_, let picks) = hour.kind else {
+            return XCTFail("the start hour is a pick")
+        }
+        XCTAssertEqual(picks.count, 7)
+        let selected = picks.filter {
+            if case .pick(_, _, let on) = $0.kind { return on }
+            return false
+        }
+        XCTAssertEqual(selected.map(\.title), ["02:00"])
     }
 }
 

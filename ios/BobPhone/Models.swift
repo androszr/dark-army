@@ -68,6 +68,11 @@ struct Snapshot: Decodable {
     /// none, which decodes `available == false` and the Menu tile is absent.
     var accounts = AccountsSection()
 
+    /// Scheduled maintenance: the master switch, the start hour and one
+    /// line per chore the Mac composed (`MaintenanceRules`). Older Macs send
+    /// none, which decodes `available == false`; the Menu tile is hidden.
+    var maintenance = MaintenanceSection()
+
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
 
@@ -80,6 +85,7 @@ struct Snapshot: Decodable {
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
+        case maintenance
         case stateDigest = "state_digest"
     }
 
@@ -105,6 +111,7 @@ struct Snapshot: Decodable {
         review = c.value(.review, ReviewSection())
         flags = c.value(.flags, FlagsSection())
         accounts = c.value(.accounts, AccountsSection())
+        maintenance = c.value(.maintenance, MaintenanceSection())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -119,6 +126,7 @@ struct Snapshot: Decodable {
     enum Section: String, CaseIterable {
         case counts, notifications, agents, collaboration, permissions, board
         case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
+        case maintenance
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -147,8 +155,77 @@ struct Snapshot: Decodable {
         case .review: review = held.review
         case .flags: flags = held.flags
         case .accounts: accounts = held.accounts
+        case .maintenance: maintenance = held.maintenance
         }
         return true
+    }
+}
+
+/// The `maintenance` section (`maintenance.snapshot`, docs/maintenance-runs.md):
+/// the schedule's master switch, the start hour and one `line` per chore the
+/// Mac composed. The phone draws every line verbatim and re-derives nothing;
+/// `FlagLossy` (`FlagRules.swift`) drops one malformed chore, never the frame.
+struct MaintenanceSection: Decodable, Equatable {
+    var available = false
+    var enabled = false
+    var hour = 3
+    var chores: [MaintenanceChore] = []
+
+    enum CodingKeys: String, CodingKey { case available, enabled, hour, chores }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        enabled = c.value(.enabled, false)
+        hour = c.value(.hour, 3)
+        let rows: [FlagLossy<MaintenanceChore>] = c.value(.chores, [])
+        chores = rows.compactMap(\.value)
+    }
+
+    func chore(id: String) -> MaintenanceChore? { chores.first { $0.id == id } }
+}
+
+struct MaintenanceChore: Decodable, Equatable, Identifiable {
+    var id = ""
+    var title = ""
+    var enabled = false
+    var line = ""
+
+    enum CodingKeys: String, CodingKey { case id, title, enabled, line }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        title = c.value(.title, "")
+        enabled = c.value(.enabled, false)
+        line = c.value(.line, "")
+        // A chore with no id cannot be switched: drop it.
+        if id.isEmpty {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath, debugDescription: "no chore id"))
+        }
+    }
+}
+
+extension MaintenanceSection {
+    /// The settling keys: the master switch, and one per chore.
+    static let masterKey = "maintenance"
+    static func choreKey(_ chore: String) -> String { "maintenance:\(chore)" }
+
+    /// Whether the snapshot already reports the value asked for, for the
+    /// settling hold and the receipt. `nil` for a key that is not
+    /// maintenance's, so the caller's other rules still judge it.
+    static func landed(key: String, want: String,
+                       section: MaintenanceSection) -> Bool? {
+        if key == masterKey {
+            return (section.enabled ? "on" : "off") == want
+        }
+        guard key.hasPrefix("maintenance:") else { return nil }
+        let id = String(key.dropFirst("maintenance:".count))
+        guard let chore = section.chore(id: id) else { return false }
+        return (chore.enabled ? "on" : "off") == want
     }
 }
 
@@ -1966,6 +2043,11 @@ struct Board: Decodable {
     var live = LiveGroup()
     /// This Mac serves a project's own git page (`project_git`).
     var projectGitSupported = false
+    /// This Mac publishes the `maintenance` section and takes the two
+    /// switches (`set_maintenance`, `set_maintenance_chore`). Absent from an
+    /// older Mac is **false**: the Menu tile is hidden, never inert.
+    var maintenanceSupported = false
+    var maintenanceWritable = false
     /// Whether the next Start opens Dark Army's own terminal. START HERE
     /// is drawn only while this is off, so the two buttons cannot do the
     /// same thing. Absent from an older Mac is **false**.
@@ -2079,6 +2161,8 @@ struct Board: Decodable {
         case live
         case reviewRunWritable = "review_run_writable"
         case projectGitSupported = "project_git_supported"
+        case maintenanceSupported = "maintenance_supported"
+        case maintenanceWritable = "maintenance_writable"
         case ownTerminalEnabled = "own_terminal_enabled"
         case ownTerminalSpawnSupported = "own_terminal_spawn_supported"
         case doneClearToken = "done_clear_token"
@@ -2158,6 +2242,8 @@ struct Board: Decodable {
         live = c.value(.live, LiveGroup())
         reviewRunWritable = c.value(.reviewRunWritable, false)
         projectGitSupported = c.value(.projectGitSupported, false)
+        maintenanceSupported = c.value(.maintenanceSupported, false)
+        maintenanceWritable = c.value(.maintenanceWritable, false)
         ownTerminalEnabled = c.value(.ownTerminalEnabled, false)
         ownTerminalSpawnSupported = c.value(.ownTerminalSpawnSupported, false)
         doneClearToken = c.value(.doneClearToken, "")
@@ -2397,6 +2483,45 @@ struct PermissionPrompt: Decodable, Identifiable, Hashable {
     }
 
     init() {}
+}
+
+/// Where an agent-filed bug report stands on GitHub (`docs/agent-issues.md`),
+/// the Mac's `card_issues` ledger. **nil on the card is no row**, decoded with
+/// `maybe`; every inner key is tolerant, so one absent key never drops the
+/// card. `line` is the Mac's own sentence, drawn verbatim. The phone draws
+/// the link and never presses: opening is loopback-only on the Mac.
+struct CardIssue: Decodable, Equatable {
+    var state = ""
+    var url = ""
+    var number = 0
+    var line = ""
+    var labels: [String] = []
+    var fromCard = ""
+
+    enum CodingKeys: String, CodingKey {
+        case state, url, number, line, labels
+        case fromCard = "from_card"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.value(.state, "")
+        url = c.value(.url, "")
+        number = c.value(.number, 0)
+        line = c.value(.line, "")
+        labels = c.value(.labels, [String]())
+        fromCard = c.value(.fromCard, "")
+    }
+
+    /// The link to draw: only an `https://` address on a report that is open
+    /// on GitHub already.
+    var link: URL? {
+        guard state == "opened" || state == "duplicate",
+              url.hasPrefix("https://") else { return nil }
+        return URL(string: url)
+    }
 }
 
 /// What Dark Army observed a card's last finished run do — the headline the board
@@ -3077,6 +3202,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// alone. **nil is no record.** The closing words and the file list are
     /// fetched when the card is opened, never on the poll.
     var workRecord: WorkRecordHead?
+    /// Where this card's bug report stands on GitHub; nil where it has none.
+    var issue: CardIssue?
     /// What this card has cost so far and how long its assistant has
     /// actually worked, composed by the Mac off its two ledgers. **nil is
     /// no run** — `workRecord`'s rule: a card nobody has ever run sends no
@@ -3288,6 +3415,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
         case workRecord = "work_record"
+        case issue
         case runFigures = "run_figures"
         case runEstimate = "run_estimate"
         case reviewMergeEstimate = "review_merge_estimate"
@@ -3389,6 +3517,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // this card (or one too old to keep them), and an empty value here
         // would draw as a run that changed nothing.
         workRecord = c.maybe(.workRecord)
+        issue = c.maybe(.issue)
         runFigures = c.maybe(.runFigures)
         runEstimate = c.maybe(.runEstimate)
         reviewMergeEstimate = c.maybe(.reviewMergeEstimate)

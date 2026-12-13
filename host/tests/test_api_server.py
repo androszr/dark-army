@@ -1176,9 +1176,10 @@ async def test_a_stream_without_the_slim_query_carries_every_section(server):
 def test_the_omittable_sections_are_state_s_own_sections():
     """The list is auditable in one place, and it is exactly `state()`'s
     top level minus the clock and the two scalars."""
-    assert len(api_mod._OMITTABLE_SECTIONS) == 21
+    assert len(api_mod._OMITTABLE_SECTIONS) == 22
     assert "flags" in api_mod._OMITTABLE_SECTIONS
     assert "accounts" in api_mod._OMITTABLE_SECTIONS
+    assert "maintenance" in api_mod._OMITTABLE_SECTIONS
     assert "fleet_activity" in api_mod._OMITTABLE_SECTIONS
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert "review" in api_mod._OMITTABLE_SECTIONS
@@ -4526,3 +4527,13 @@ async def test_fleet_activity_is_loopback_only(server):
         answer = json.loads(body)
         assert "fleet_activity" not in answer
         assert "fleet_activity" not in answer["section_digests"]
+
+
+def test_board_open_issue_is_a_loopback_only_board_verb():
+    """`docs/agent-issues.md`: opening a bug report as a GitHub issue publishes
+    outside the Mac, so it is on `BOARD_ACTIONS` and on no phone tuple."""
+    from dark_army_daemon.api_server import ApiServer
+    assert "board_open_issue" in ApiServer.BOARD_ACTIONS
+    assert "board_open_issue" not in ApiServer.LAN_ACTIONS
+    assert "board_open_issue" not in ApiServer.REMOTE_ACTIONS
+    assert "board_open_issue" not in ApiServer._LAN_BOARD

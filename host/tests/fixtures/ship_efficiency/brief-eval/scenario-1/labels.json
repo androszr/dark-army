@@ -1,0 +1,10 @@
+{
+ "scenario": 1,
+ "role": "bc-planner",
+ "expected_verdict": "PASS",
+ "seeded_faults": [],
+ "post": "plan",
+ "allowed_path_prefixes": [
+  "plans/"
+ ]
+}

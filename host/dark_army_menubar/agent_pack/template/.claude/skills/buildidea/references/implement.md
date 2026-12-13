@@ -179,6 +179,11 @@ scope` follow-up; a second copy sits in Prep until Refine finds the work
 planned or done. A finding or `FOLLOW-UPS` line the plan's `## Out of scope`
 already names is reported by title, not filed.
 
+**A defect the app already had** (a real `PRE-EXISTING` bug, an auditor
+`BASELINE:` line, anything a role saw break outside the plan) goes to
+`dark_army_report_issue`, never `dark_army_add_card`; a refusal goes under
+`Follow-ups not filed`.
+
 **When `dark_army_add_card` is not among this session's callable tools** — Grok never
 has it, and a session keeps the tool list it was born with — the rows go under
 a heading **`Follow-ups not filed`** in the Phase 7 handoff, one line each in
