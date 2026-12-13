@@ -797,3 +797,17 @@ once a second, and the app pushes the context again (`docs/transport-contract.md
 has two tokens*). Settings → Advanced → **Copy desk key** (armed, then
 confirmed, drawn only while a key is held) puts it on the clipboard for the
 person's own tools.
+
+## Card window: Plan, Messages and Work tabs
+
+The Plan tab draws the plan's markdown straight into the tab's own scroll:
+no inner `ScrollView`, no fixed height, no box. Messages draw each message as
+a quiet card (header: who, asked or replied, time; body: `CardText.parts`
+label/value rows plus the shared `MarkdownText`; a question stays plain
+text). The Work tab runs the daemon's report through `CardText.separated`
+so each `**Label:**` line is its own block, and lists changed files with the
+whole path wrapped and the counts in one right-aligned column.
+`CardText` (`CardText.swift`, `CardTextTests.swift`) is a pure helper before
+`Markdown`, not a change to it; the phone copy is `PhoneCardText` in
+`ios/BobPhone/WorkRecordView.swift` (the phone draws no message thread and
+its plan already flows in the screen's scroll). Both copies move together.
