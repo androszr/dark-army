@@ -1,0 +1,14 @@
+{
+ "scenario": 3,
+ "role": "bc-verifier",
+ "expected_verdict": "FAIL",
+ "seeded_faults": [
+  {
+   "id": "F3-unmet-promise",
+   "row": "fail",
+   "matchers": [
+    "test_rejects_negative_budget"
+   ]
+  }
+ ]
+}
