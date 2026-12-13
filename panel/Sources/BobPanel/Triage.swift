@@ -493,6 +493,7 @@ final class RowActions: ObservableObject {
     /// land — no window that can type, a permission prompt owning the input
     /// line, or a question the terminal already dealt with.
     func answerQuestion(_ agent: Agent, index: Int, client: DaemonClient) {
+        picked[agent.id] = Picked(questionId: agent.question.id, index: index)
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
         PanelUsage.shared.sessionVerb(.answer)
@@ -539,6 +540,20 @@ final class RowActions: ObservableObject {
     }
 
     func isSending(_ agent: Agent) -> Bool { sending.contains(agent.id) }
+
+    /// Which option of which question a press chose, so the pressed row can
+    /// wear the spinner while its siblings dim. Read only while
+    /// `isSending`, and keyed on the dialog's id, so a stale pick never
+    /// marks a later question.
+    struct Picked: Equatable { let questionId: String; let index: Int }
+    @Published private(set) var picked: [String: Picked] = [:]
+
+    /// The option index this row's in-flight answer chose, or nil.
+    func pickedOption(_ agent: Agent) -> Int? {
+        guard isSending(agent), let p = picked[agent.id],
+              p.questionId == agent.question.id else { return nil }
+        return p.index
+    }
 
     /// Drop the post-success remainder that no longer needs a human, or that
     /// now has a permission prompt. In-flight (HTTP-not-yet-back) ids stay
