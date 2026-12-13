@@ -237,6 +237,9 @@ enum CardSections {
         /// A Done card's Review & merge, where the screen offers it
         /// (`CardMerge.reviewMergeOffered` and the screen's own gates).
         var canReviewMerge = false
+        /// A Done card's plain MERGE (`CardMerge.offered`), which leads only
+        /// where Review & merge is not offered — a stored one-way SHIP.
+        var canMerge = false
         /// A Done card whose merge stopped, with no Fix helper at work
         /// (`CardMerge.fixOffered`): Fix is the next step.
         var canFix = false
@@ -252,6 +255,7 @@ enum CardSections {
         case done = "Done"
         case review = "Reviewed"
         case reviewMerge = "Review & merge"
+        case merge = "Merge"
         case fix = "Fix"
         case none = ""
     }
@@ -262,6 +266,7 @@ enum CardSections {
     /// card waiting on a check with Mark checked (the message box where that
     /// verb is not honoured), an ended run with Done, a finished card with
     /// Fix where its merge stopped, else Review & merge where offered, else
+    /// Merge where only it is offered (a one-way SHIP is the person's), else
     /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
     /// never leads with Reviewed on a branch still waiting to be merged.
     /// Every other verb sits under OTHER ACTIONS.
@@ -282,6 +287,7 @@ enum CardSections {
         case .done:
             if reach.canFix { return .fix }
             if reach.canReviewMerge { return .reviewMerge }
+            if reach.canMerge { return .merge }
             return reach.canReview ? .review : .none
         }
     }

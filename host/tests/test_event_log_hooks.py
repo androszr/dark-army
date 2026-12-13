@@ -505,6 +505,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "analytics_review", "analytics_proposal",
         # Review notes from a card's changes: counts only.
         "card_diff_notes",
+        "card_seeded",
     )
 
 

@@ -310,6 +310,13 @@ final class CardSectionsTests: XCTestCase {
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canReviewMerge: true)), .reviewMerge)
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canReviewMerge: true, canFix: true)), .fix)
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canFix: true)), .fix)
+        // A one-way SHIP: Review & merge is withdrawn, plain Merge leads —
+        // never ahead of Review & merge or Fix, and never outside Done.
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canMerge: true)), .merge)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReviewMerge: true, canMerge: true)), .reviewMerge)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canMerge: true, canFix: true)), .fix)
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canMerge: true)), .none)
+        XCTAssertEqual(CardSections.NextAction.merge.rawValue, "Merge")
         // Never outside Done.
         XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canReviewMerge: true, canFix: true)), .none)
         XCTAssertEqual(CardSections.NextAction.reviewMerge.rawValue, "Review & merge")

@@ -1410,6 +1410,8 @@ struct BoardView: View {
         let others = stages.first ?? 0
         let folded = BoardEpics.drawnFolded(epicId, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
+        // This row's copy of the heading, the one a press anchors on.
+        let probe = BoardScrollAnchor.epicKey(epicId, row: column)
         // The epic's tray: one step lighter than the row, holding its heading,
         // its stage bar and, unless folded, its tiles reflowing as before.
         VStack(alignment: .leading, spacing: 8) {
@@ -1425,7 +1427,7 @@ struct BoardView: View {
                 stages: stages,
                 planned: plannedCount,
                 report: state.refusals[epicId] ?? "",
-                onToggle: { keepInPlace(epicId, opening: folded) { state.toggleEpicFold(epicId, known: known) } },
+                onToggle: { keepInPlace(probe, opening: folded) { state.toggleEpicFold(epicId, known: known) } },
                 onStart: { state.pressStartEpic(epicId, client: client) },
                 onRename: { state.renameEpic(epicId, to: $0, client: client) },
                 onBeginRename: { state.renamingEpic = epicId },
@@ -1435,7 +1437,7 @@ struct BoardView: View {
                         state.moveCardToEpic(id, epicId: epicId, client: client)
                     }
                 })
-                .modifier(anchorProbe(epicId))
+                .modifier(anchorProbe(probe))
             if !folded {
                 RowCardStack(compact: compact, items: mine) {
                     ForEach(mine) { item in

@@ -17,6 +17,14 @@ final class BoardScrollAnchor {
     static let firstCardRoom: CGFloat = 160
 
     static func rowKey(_ column: BoardColumn) -> String { "row:\(column.rawValue)" }
+    /// One epic's heading in one row. An epic draws a heading in every row
+    /// holding its cards, all under the same id, and its fold is shared; the
+    /// anchor must be the copy that was pressed. Keyed by the bare epic id,
+    /// the last copy to report (another row's) won, and the board jumped to
+    /// it (13 Dec 2026).
+    static func epicKey(_ epicId: String, row column: BoardColumn) -> String {
+        "epic:\(column.rawValue):\(epicId)"
+    }
     static func scrollId(_ key: String) -> String { "anchor:\(key)" }
 
     private(set) var frames: [String: CGRect] = [:]

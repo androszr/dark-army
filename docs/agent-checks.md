@@ -4,6 +4,16 @@ The long-form contract for how a card's checks are made. `CLAUDE.md` points at
 the subject documents; no role loads this one, and the briefs name it where the
 task reaches it.
 
+## Manual checks are off (13 Dec 2026)
+
+Dark Army no longer takes a manual check in any project.
+`BoardVerbsMixin.MANUAL_CHECKS_TAKEN` is `False`: `dark_army_needs_manual_check`
+is answered "nothing was flagged" (not an error) and the card is left alone,
+so it closes to Done like any other; and the daemon clears every card's
+outstanding check once at startup (`drop_manual_checks`, the person's own
+clear verb). The machinery below stays, tested with the switch on, so turning
+it back on is one line. `host/tests/test_manual_checks_off.py` pins this.
+
 ## Try first
 
 Before an agent writes a check for a person it drives the check itself, with

@@ -18,13 +18,16 @@ exactly what the same bare name did when the code lived there.
 """
 import asyncio
 import ctypes
+import errno
 import functools
+import glob
 import hashlib
 import hmac
 import json
 import logging
 import os
 import secrets
+import shutil
 import stat as stat_mod
 import subprocess
 import tempfile
@@ -379,6 +382,33 @@ def setup_volume_type(path: str) -> str:
         return ""
 
 
+#: `clonefile(2)`'s flag: a link is cloned as a link, never followed.
+CLONE_NOFOLLOW = 0x0001
+
+
+def clone_path(src: str, dst: str) -> int:
+    """Clone `src` (a file or a whole folder) to the new name `dst` with
+    APFS copy-on-write, `clonefile(2)`: `0`, or the errno of the refusal
+    (`EEXIST` when `dst` exists, `ENOTSUP`/`EXDEV` off APFS). **Executor
+    only**; a system call with no timeout. It is the only way the card copies
+    reach a folder and a failure is never answered by an ordinary copy. The
+    one seam a test stubs."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        call = libc.clonefile
+    except (OSError, AttributeError):
+        return errno.ENOTSUP
+    call.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+    call.restype = ctypes.c_int
+    try:
+        if call(os.fsencode(str(src)), os.fsencode(str(dst)),
+                CLONE_NOFOLLOW) == 0:
+            return 0
+    except (TypeError, ValueError):
+        return errno.EINVAL
+    return ctypes.get_errno() or errno.EIO
+
+
 class _DaemonModule:
     """Call-time lookup of names defined at module level in `daemon.py`.
 
@@ -680,8 +710,36 @@ MAX_EVIDENCE_FILE_BYTES = 10 * 1024 * 1024
 _MAINTENANCE_PREP_ONLY = maintenance.MAINTENANCE_PREP_ONLY_REFUSAL
 
 
+#: The words an agent's `dark_army_needs_manual_check` gets back while manual
+#: checks are off.
+MANUAL_CHECKS_OFF_DETAIL = (
+    "Dark Army does not take manual checks — nothing was flagged. Close the "
+    "card as usual with dark_army_close_card and put anything worth a look in "
+    "your report.")
+
+
 class BoardVerbsMixin:
     """The board verbs of `BobDaemon`. Never instantiated on its own."""
+
+    #: Whether an agent may leave a manual check on its card. Off for every
+    #: project (13 Dec 2026): the flag is declined, and the checks already on
+    #: cards are cleared once at startup (`drop_manual_checks`).
+    MANUAL_CHECKS_TAKEN = False
+
+    async def drop_manual_checks(self) -> int:
+        """Clear every card's outstanding manual check, as a person's press
+        would (`clear_manual_check`, so the card settles the same way).
+        Returns how many were cleared. Does nothing while checks are taken."""
+        if self.MANUAL_CHECKS_TAKEN or self._board is None:
+            return 0
+        cards = await self._board_call("cards") or []
+        cleared = 0
+        for card in cards:
+            if not str(card.get("manual_steps") or "").strip():
+                continue
+            ok, _ = await self.clear_manual_check(str(card.get("id") or ""))
+            cleared += 1 if ok else 0
+        return cleared
 
     # --- The board (see board.py for the store, dispatch.py for the launcher) ---
 
@@ -11161,6 +11219,11 @@ class BoardVerbsMixin:
         justification**, not widened an API — the same sentence stands here as
         on the close verb, for the same reason.
         """
+        if not self.MANUAL_CHECKS_TAKEN:
+            # Manual checks are off in every project (13 Dec 2026): nothing
+            # is flagged, and the agent is told to close the card as usual.
+            return {"ok": True, "declined": True,
+                    "detail": MANUAL_CHECKS_OFF_DETAIL}
         port = int(msg.get("port") or 0)
         # Fresh native-holder attribution, the close verb's: this verb is open
         # to Codex too, and a flag is what releases a card's place in the
@@ -13722,6 +13785,47 @@ class BoardVerbsMixin:
             return refusal
         return ""
 
+    def _copy_list_check(self, root: str) -> tuple:
+        """`(state, words)` for the person's copy list
+        (`worktrees.COPY_LIST`), **executor only**, taken at the Start and
+        again inside `_clone_listed_copies`. `state` is `none` (no list),
+        `disk` (the project or its `.dark-army` is not on APFS: the step is
+        skipped, never refused and the list is not read), `ok` (the list may
+        be used) or `refused` (`words` say why). The setup script's file and
+        git halves, with their own `rel`; the trust rung does not apply, the
+        list runs nothing."""
+        rel = worktrees.COPY_LIST
+        listing = worktrees.setup_script_path(root, rel)
+        try:
+            os.lstat(listing)
+        except OSError:
+            return "none", ""
+        for where in (root, os.path.dirname(listing)):
+            if not worktrees.setup_volume_allows(setup_volume_type(where)):
+                return "disk", ""
+        unsafe = worktrees.COPY_LIST_UNSAFE_REFUSAL.format(listing)
+        verdict = self._setup_script_file_check(root, rel)
+        if verdict is None:
+            return "none", ""
+        if verdict:
+            return "refused", unsafe
+        verdict = self._setup_script_git_refusal(root, rel)
+        if verdict == worktrees.SETUP_TOO_MANY_HIDDEN_REFUSAL.format(listing):
+            return "refused", worktrees.COPY_LIST_TOO_MANY_HIDDEN_REFUSAL \
+                .format(listing)
+        if verdict:
+            return "refused", unsafe
+        return "ok", ""
+
+    async def _copy_list_refusal(self, root: str) -> str:
+        """The gate on the person's copy list, checked **before** any folder
+        is made: `""` where there is no list, the disk is not APFS (the step
+        is skipped later) or the list may be used; the words otherwise. Loop;
+        the file and git looks hop to the executor."""
+        state, words = await asyncio.get_running_loop().run_in_executor(
+            None, self._copy_list_check, root)
+        return words if state == "refused" else ""
+
     async def _prepare_worktree(self, head: dict, root: str) -> tuple:
         """`(path, branch, error)` — the head card's worktree made ready, or
         the words saying why not. Loop; the git calls hop to the executor
@@ -13750,6 +13854,14 @@ class BoardVerbsMixin:
             # `_remember_prepare_failure`).
             if token:
                 self._note_prepare_phase(cid, token, "setup")
+                self._mark_prepare_gated(cid, token)
+            return path, branch, refusal
+        refusal = await self._copy_list_refusal(root)
+        if refusal:
+            # The list guards the `copy` step; the gate ran before this
+            # attempt's own steps, so a press resumes where it began.
+            if token:
+                self._note_prepare_phase(cid, token, "copy")
                 self._mark_prepare_gated(cid, token)
             return path, branch, refusal
         ok, out, _why = await self._run_git(
@@ -13892,9 +14004,14 @@ class BoardVerbsMixin:
         if note:
             logger.info("card %s: %s", str(card_id)[:8], note)
         trust_marks.mark(root, path)
-        # The heavy-folder copy of `plans/2026-12-05-clone-copy-heavy-folders.md`
-        # goes here, inside the `copy` step, and must be idempotent: a
-        # restart loses the failure memory and this block then runs again.
+        # The copy-on-write copies (`docs/card-worktrees.md`), inside the
+        # `copy` step and idempotent: an item already there is skipped, so a
+        # restart or a re-press after a failed setup script runs it again
+        # harmlessly. A refusal (the list changed since the Start) stops
+        # before the setup script runs.
+        refusal = self._clone_listed_copies(root, path, card_id)
+        if refusal:
+            return refusal
         return self._finish_setup_step(root, path, card_id, branch, report)
 
     def _finish_setup_step(self, root: str, path: str, card_id: str,
@@ -13904,6 +14021,183 @@ class BoardVerbsMixin:
         if report:
             report("setup")
         return self._run_worktree_setup(root, path, card_id, branch)
+
+    def _clone_listed_copies(self, root: str, path: str, card_id: str) -> str:
+        """Clone the items on the person's copy list into the new folder,
+        **executor only**. `""` always, except the words of a list that is no
+        longer safe (taken again here: a pull in the gap is judged afresh).
+
+        Only an item that is a plain file or folder inside the project,
+        untracked, and ignored by git **in both** the main checkout and this
+        folder is cloned (`clone_path`, copy-on-write): an untracked clone
+        would block the release and ride into the branch. Nothing is cloned
+        off APFS and a failed clone is never answered by an ordinary copy —
+        a partial result is removed. One report line per item, written
+        beside the setup log; no report where there is no list."""
+        state, words = self._copy_list_check(root)
+        if state == "none":
+            return ""
+        if state == "refused":
+            return words
+        lines: list = []
+        copied = skipped = 0
+        status = "copied"
+        if state == "disk" or not worktrees.setup_volume_allows(
+                setup_volume_type(path)):
+            lines.append("skipped: this project is not on an APFS disk")
+            status = "unsupported_disk"
+        else:
+            copied, skipped = self._clone_entries(root, path, lines)
+            if not copied and lines and all(
+                    line.endswith(": already there") for line in lines) \
+                    and os.path.exists(worktrees.copy_log_path(
+                        root, self._pack_card_id(path))):
+                # A re-run that found everything in place: the first report
+                # and its diary line stand.
+                return ""
+        self._write_copy_report(root, path, card_id, lines)
+        logger.info("card %s: copy list: %d copied, %d skipped (%s)",
+                    str(card_id)[:8], copied, skipped, status)
+        log = getattr(self, "_log_event", None)
+        if log is not None:
+            log("card_seeded", card_id=str(card_id), detail={
+                "count": copied, "skipped": skipped, "status": status})
+        return ""
+
+    def _clone_entries(self, root: str, path: str, lines: list) -> tuple:
+        """`(copied, skipped)` after reading the list and cloning each entry
+        it names; `lines` collects the report. Executor only."""
+        listing = worktrees.setup_script_path(root, worktrees.COPY_LIST)
+        try:
+            with self._open_regular(listing) as handle:
+                raw = handle.read(worktrees.MAX_COPY_LIST_BYTES + 1)
+        except OSError:
+            lines.append("skipped: the list could not be read")
+            return 0, 0
+        if len(raw) > worktrees.MAX_COPY_LIST_BYTES:
+            lines.append("skipped: the list is too long")
+            return 0, 0
+        patterns, rejected = worktrees.parse_copy_list(
+            raw.decode("utf-8", "replace"))
+        skipped = 0
+        for line, reason in rejected:
+            lines.append(f"skipped {line!r}: {reason}")
+            skipped += 1
+        root_real = os.path.realpath(root)
+        entries: list = []
+        for pattern in patterns:
+            if any(ch in pattern for ch in "*?["):
+                try:
+                    found = sorted(glob.glob(pattern, root_dir=root_real,
+                                             include_hidden=True))
+                except (OSError, ValueError):
+                    found = []
+                if not found:
+                    lines.append(f"skipped {pattern}: matches nothing")
+                    skipped += 1
+            else:
+                found = [pattern]
+            entries.extend(rel for rel in found if rel not in entries)
+        if len(entries) > worktrees.MAX_COPY_ENTRIES:
+            over = len(entries) - worktrees.MAX_COPY_ENTRIES
+            entries = entries[:worktrees.MAX_COPY_ENTRIES]
+            lines.append(f"skipped {over} more: more than "
+                         f"{worktrees.MAX_COPY_ENTRIES} entries")
+            skipped += over
+        copied = 0
+        for rel in entries:
+            try:
+                why = self._clone_one(root, root_real, path, rel)
+            except OSError as exc:
+                why = f"{errno.errorcode.get(exc.errno or 0, 'OSError')}"
+            if why:
+                lines.append(f"skipped {rel}: {why}")
+                skipped += 1
+            else:
+                lines.append(f"copied {rel}")
+                copied += 1
+        return copied, skipped
+
+    def _clone_one(self, root: str, root_real: str, path: str,
+                   rel: str) -> str:
+        """Clone one concrete entry; `""` when cloned, else why not.
+        Executor only; a refusal is a word, never an exception."""
+        why = worktrees.copy_entry_refused(rel)
+        if why:
+            return why
+        src = os.path.join(root, rel)
+        try:
+            info = os.lstat(src)
+        except OSError:
+            return "does not exist"
+        if stat_mod.S_ISLNK(info.st_mode):
+            return "is a link"
+        if not (stat_mod.S_ISDIR(info.st_mode) or stat_mod.S_ISREG(info.st_mode)):
+            return "is not a file or a folder"
+        if os.path.realpath(src) != os.path.join(root_real, rel):
+            return "reaches outside the project"
+        is_dir = stat_mod.S_ISDIR(info.st_mode)
+        ok, out, _w = self._git_blocking(worktrees.argv_ls_files(root, [rel]),
+                                         root)
+        if not ok or out.strip():
+            return "tracked by git" if ok else "git could not say"
+        ok, _o, _w = self._git_blocking(
+            worktrees.argv_check_ignored(root, rel, is_dir), root)
+        if not ok:
+            return "not ignored by git in the project"
+        ok, _o, _w = self._git_blocking(
+            worktrees.argv_check_ignored(path, rel, is_dir), path)
+        if not ok:
+            return "not ignored in this card's folder"
+        dst = os.path.join(path, rel)
+        if os.path.lexists(dst):
+            return "already there"
+        path_real = os.path.realpath(path)
+        parent_rel = os.path.dirname(rel)
+        here = path
+        for part in parent_rel.split("/") if parent_rel else ():
+            here = os.path.join(here, part)
+            if os.path.islink(here):
+                return "a parent folder is a link"
+            if not os.path.lexists(here):
+                os.mkdir(here)
+            elif not os.path.isdir(here):
+                return "a parent is not a folder"
+        if os.path.realpath(os.path.dirname(dst)) != os.path.normpath(
+                os.path.join(path_real, parent_rel)):
+            return "a parent folder reaches outside the card's folder"
+        code = clone_path(src, dst)
+        if not code:
+            return ""
+        if code == errno.EEXIST:
+            # Not made by this clone: never removed.
+            return "already there"
+        # Never a slower copy; a partial result is worse than none (a setup
+        # script that tests for the folder would skip its install).
+        if os.path.lexists(dst) and not os.path.islink(dst) \
+                and os.path.realpath(dst).startswith(path_real + os.sep):
+            try:
+                if os.path.isdir(dst):
+                    shutil.rmtree(dst)
+                else:
+                    os.unlink(dst)
+            except OSError:
+                logger.info("could not remove a partial clone %s", dst,
+                            exc_info=True)
+        return errno.errorcode.get(code, f"error {code}")
+
+    def _write_copy_report(self, root: str, path: str, card_id: str,
+                           lines: list) -> None:
+        """The copy report beside the setup log, opened `O_NOFOLLOW` at 0600.
+        A failure is one log line. Executor only."""
+        log_path = worktrees.copy_log_path(root, self._pack_card_id(path))
+        try:
+            fd = os.open(log_path, self._SETUP_LOG_FLAGS, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(worktrees.copy_log_text(lines))
+        except OSError:
+            logger.info("card %s: could not write the copy report %s",
+                        str(card_id)[:8], log_path, exc_info=True)
 
     #: How the manifest is opened: never through a symbolic link planted at
     #: its name. A carried file is written to a fresh temp name instead
