@@ -72,6 +72,9 @@ final class Arm: ObservableObject {
         /// + Terminal on the Terminals screen: starts an assistant with no
         /// card behind it. Its own slot, armed on the folder and assistant.
         case spawnTerminal
+        /// Fix with an agent on a goal's Trouble: starts an assistant in the
+        /// goal's project. Its own slot, armed on the goal's id.
+        case autopilotFix
         /// Wrap up on an agent: closes the terminal and finishes its card.
         /// Its own slot, armed on the session, so Close terminal armed beside
         /// it can never confirm it.
@@ -110,6 +113,7 @@ final class Arm: ObservableObject {
     @Published private(set) var reviewMergeAll: String?
     @Published private(set) var projectHide: String?
     @Published private(set) var spawnTerminal: String?
+    @Published private(set) var autopilotFix: String?
     @Published private(set) var wrapUp: String?
     @Published private(set) var acceptOutcome: String?
     @Published private(set) var requestRevision: String?
@@ -149,6 +153,7 @@ final class Arm: ObservableObject {
         reviewMergeAll = nil
         projectHide = nil
         spawnTerminal = nil
+        autopilotFix = nil
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
@@ -179,6 +184,7 @@ final class Arm: ObservableObject {
         case .reviewMergeAll: reviewMergeAll = id
         case .projectHide: projectHide = id
         case .spawnTerminal: spawnTerminal = id
+        case .autopilotFix: autopilotFix = id
         case .wrapUp: wrapUp = id
         case .acceptOutcome: acceptOutcome = id
         case .requestRevision: requestRevision = id
@@ -230,6 +236,7 @@ final class Arm: ObservableObject {
         case .reviewMergeAll: armed = reviewMergeAll
         case .projectHide: armed = projectHide
         case .spawnTerminal: armed = spawnTerminal
+        case .autopilotFix: armed = autopilotFix
         case .wrapUp: armed = wrapUp
         case .acceptOutcome: armed = acceptOutcome
         case .requestRevision: armed = requestRevision
@@ -271,6 +278,7 @@ final class Arm: ObservableObject {
         reviewMergeAll = nil
         projectHide = nil
         spawnTerminal = nil
+        autopilotFix = nil
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil

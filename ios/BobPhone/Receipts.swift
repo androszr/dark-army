@@ -443,6 +443,7 @@ final class ReceiptLedger: ObservableObject {
     /// instead; a person's own RETRY is a new press.
     nonisolated static let neverReplayed: Set<String> = [
         PhoneActions.rebuildApp, PhoneActions.spawnTerminal,
+        PhoneActions.autopilotFix,
         // A deploy ends in a push: a lost reply is never sent again.
         PhoneActions.deployStart, PhoneActions.deployAll]
     /// Whether the sender must close this receipt instead of re-sending it: a

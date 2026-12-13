@@ -223,7 +223,8 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # memory): one press per row, opening that agent, took 270 to 271.
     # 2026-12-13 the Autopilot page (`plans/2026-12-13-autopilot-page.md`):
     # a goal in its list, a card row and the Open card links took 271 to 274.
-    assert 80 <= count <= 274, (
+    # 2026-12-13 Fix with an agent on its Trouble section took 274 to 275.
+    assert 80 <= count <= 275, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

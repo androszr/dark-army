@@ -207,6 +207,11 @@ struct AutopilotGoalView: View {
     @State private var note = ""
     /// True while a pull-to-refresh is out.
     @State private var pulling = false
+    /// Fix with an agent: armed then confirmed, like + Terminal.
+    @StateObject private var arm = Arm()
+    @State private var fixWorking = false
+    @State private var fixWords = ""
+    @State private var fixTask: Task<Void, Never>?
 
     private var detail: AutopilotDetail { page.detail }
 
@@ -258,6 +263,60 @@ struct AutopilotGoalView: View {
             pulling = false
         }
         .tint(Theme.phosphor)
+        .onDisappear {
+            arm.disarm()
+            fixTask?.cancel()
+        }
+    }
+
+    private var fixArmed: Bool { arm.autopilotFix == goalId }
+
+    /// One button, shown while the Trouble list is not empty. The wire
+    /// carries the goal's id only; the Mac composes the prompt and picks the
+    /// folder, and its words come back verbatim.
+    private var fixControl: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DecryptButton(fixWorking ? "STARTING…"
+                          : fixArmed ? "Really start an agent?" : "Fix with an agent") { pressFix() }
+                .buttonStyle(AlarmOutline(color: fixArmed ? Theme.alarm : Theme.phosphor, size: 12))
+                .disabled(fixWorking)
+                .accessibilityLabel(fixArmed ? "Confirm fixing with an agent, step two of two"
+                                    : "Fix with an agent, step one of two")
+            if fixArmed {
+                Text("Starts an assistant on the Mac, in this goal's project, to work out why this went wrong.")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !fixWords.isEmpty {
+                Text(fixWords)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func pressFix() {
+        guard !fixWorking else { return }
+        guard arm.confirm(.autopilotFix, id: goalId) else {
+            fixWords = ""
+            arm.arm(.autopilotFix, id: goalId)
+            return
+        }
+        fixWorking = true
+        fixWords = ""
+        fixTask?.cancel()
+        fixTask = Task { @MainActor in
+            let result = await client.post(
+                action: PhoneActions.autopilotFix,
+                fields: ["goal": goalId])
+            guard !Task.isCancelled else { return }
+            fixWorking = false
+            fixWords = result.ok
+                ? "An agent is starting on the Mac."
+                : result.detail
+        }
     }
 
     private func load() async {
@@ -472,6 +531,9 @@ struct AutopilotGoalView: View {
                 Text("No trouble so far.")
                     .font(Theme.Text.body.prose())
                     .foregroundStyle(Theme.faint)
+            }
+            if !detail.trouble.isEmpty, client.snapshot.board.parityVerbsWritable {
+                fixControl
             }
             ForEach(detail.trouble) { item in
                 VStack(alignment: .leading, spacing: 3) {

@@ -361,6 +361,19 @@ struct DashboardView: View {
         }
     }
 
+    /// A Mission Control row on the resources list says which tab it is
+    /// and what that tab is on — the Mission Control box's own words.
+    private func missionWhat(_ session: String) -> String {
+        let mission = snapshot.mission
+        let tab = DashboardRules.missionTab(
+            sessionId: session, mainSessionId: mission.sessionId,
+            mainName: mission.mainName, tabs: mission.tabs)
+        let row = missionRows.first { $0.agent.sessionId == session }
+        let line = row.map { DashboardRules.missionLine(title: $0.agent.name,
+                                                        running: $0.category == .running) }
+        return ["Mission Control", tab, line].compactMap { $0 }.joined(separator: " · ")
+    }
+
     private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
         let found = owner.isDarkArmy ? nil : snapshot.agents.row(session: owner.sessionId)
         let agent = found?.0
@@ -369,7 +382,7 @@ struct DashboardView: View {
             : agent.map(name) ?? String(owner.sessionId.prefix(6))
         let card = owner.isDarkArmy ? nil : snapshot.board.card(forSession: owner.sessionId)
         let what = owner.isDarkArmy ? "itself · daemon, menu bar, panel"
-            : isMission ? "Mission Control"
+            : isMission ? missionWhat(owner.sessionId)
             : [agent?.project ?? "", card?.title ?? agent.map(doing) ?? "session ended"]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
         let heavy = (owner.cpuPct ?? 0) >= 25

@@ -3,16 +3,14 @@ import SwiftUI
 /// The Autopilot page's top: the page header, then every goal Autopilot
 /// ran or runs, newest first, as a row of choices across the page — a
 /// button each with its state, its count and a small progress bar. The
-/// chosen goal's page is `AutopilotPane`, drawn below in the same single
-/// column (13 Dec 2026: a left column took too much of the window).
+/// chosen goal's page is `AutopilotPane`, drawn below, both across the pane's
+/// full width (13 Dec 2026: a left column took too much of the window).
 struct AutopilotRail: View {
     @ObservedObject var page: AutopilotPageState
     var onRefresh: () -> Void = {}
     var onBoard: () -> Void = {}
     var boardTitle = "Board"
 
-    /// The page's one column: this strip and `AutopilotPane` share it.
-    static let columnWidth: CGFloat = 860
     /// One goal choice's width in the strip.
     static let choiceWidth: CGFloat = 250
 
@@ -39,8 +37,9 @@ struct AutopilotRail: View {
         .padding(.horizontal, 22)
         .padding(.top, 12)
         .padding(.bottom, 10)
-        .frame(maxWidth: Self.columnWidth, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .top)
+        // The whole pane's width, never a capped centred column: a cap
+        // left wide empty margins on a large window (13 Dec 2026).
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func goalButton(_ goal: AutopilotGoalRow) -> some View {

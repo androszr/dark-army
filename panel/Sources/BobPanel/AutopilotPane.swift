@@ -14,6 +14,9 @@ struct AutopilotPane: View {
     @ObservedObject var page: AutopilotPageState
     let loadKey: String
     var onOpenCard: (String) -> Void = { _ in }
+    /// Fix with an agent: in flight, and the daemon's words after the press.
+    @State private var fixWorking = false
+    @State private var fixWords = ""
 
     /// How often the page re-reads while shown.
     static let pollSeconds: UInt64 = 15
@@ -34,9 +37,9 @@ struct AutopilotPane: View {
             .padding(.horizontal, 22)
             .padding(.top, 6)
             .padding(.bottom, 18)
-            // One column with the goal strip above it (`AutopilotRail`).
-            .frame(maxWidth: AutopilotRail.columnWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .top)
+            // One column under the goal strip (`AutopilotRail`), across the
+            // pane's full width.
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.bg)
@@ -288,6 +291,9 @@ struct AutopilotPane: View {
         let items = page.detail.trouble
         return VStack(alignment: .leading, spacing: 8) {
             heading("Trouble", count: items.filter { $0.severity != "note" }.count)
+            if !items.isEmpty {
+                fixControl
+            }
             if items.isEmpty {
                 Text("No trouble so far.")
                     .font(Theme.Text.body.prose())
@@ -316,6 +322,51 @@ struct AutopilotPane: View {
                     }
                 }
             }
+        }
+    }
+
+    /// One button that hands the goal's Trouble to an agent in the goal's own
+    /// project. The daemon composes the prompt and picks the folder; the
+    /// panel sends the goal's id and draws the words that come back.
+    private var fixControl: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Button {
+                pressFix()
+            } label: {
+                Text(fixWorking ? "Opening…" : "Fix with an agent")
+                    .font(Theme.mono(11, weight: .semibold))
+                    .foregroundStyle(Theme.phosphor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable(!fixWorking)
+            .disabled(fixWorking)
+            .accessibilityLabel("Fix with an agent. Opens an assistant in the goal's project to work out why this went wrong.")
+            if !fixWords.isEmpty {
+                Text(fixWords)
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func pressFix() {
+        let goal = page.selected
+        guard !goal.isEmpty, !fixWorking else { return }
+        fixWorking = true
+        fixWords = ""
+        Task { @MainActor in
+            let result = await client.autopilotFix(goal: goal)
+            fixWorking = false
+            PanelAnalytics.track("autopilot_fix_pressed", ["ok": result.ok])
+            fixWords = result.ok
+                ? "An agent is starting in the project."
+                : result.detail
+            if result.ok { await client.refresh() }
         }
     }
 

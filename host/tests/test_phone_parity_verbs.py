@@ -127,6 +127,7 @@ PAYLOADS = {
                                "request_key": "k2", "evidence": "not yet"},
     "mission_tab_rename": {"action": "mission_tab_rename", "tab": "t2",
                            "name": "ops"},
+    "autopilot_fix": {"action": "autopilot_fix", "goal": "g1"},
     "board_decision_answer": {"action": "board_decision_answer",
                               "card_id": "c1", "answer": "keep it",
                               "expected_decision_question": "Keep it?"},
@@ -287,7 +288,7 @@ def test_a_verb_off_the_away_list_404s_even_inside_a_live_lease(monkeypatch):
 
 
 BOT_NEVER = ("board_accept_outcome", "board_request_revision", "spawn_terminal",
-             "board_decision_answer")
+             "autopilot_fix", "board_decision_answer")
 
 
 def _bot_with_write_on() -> str:

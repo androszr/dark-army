@@ -519,3 +519,54 @@ def _trouble(goal, kids, rows, chips, events, now) -> list:
             None, severity)
     out.sort(key=lambda r: r["at"] or 0.0, reverse=True)
     return out
+
+
+#: The longest opening prompt `fix_prompt` composes, in characters.
+FIX_PROMPT_CHARS = 3000
+#: The most trouble lines the prompt carries.
+FIX_PROMPT_LINES = 12
+
+
+def fix_prompt(detail) -> str:
+    """The opening prompt of **Fix with an agent** on the Autopilot page, or
+    `""` when the goal's Trouble section is empty.
+
+    Composed only from words the page already shows — the goal's title, its
+    project name and each Trouble entry's `words`, all `scrub`bed of paths —
+    so no path, token or rubric reaches the assistant's command line. Bounded
+    to `FIX_PROMPT_CHARS`, and it opens with a letter, never `-`
+    (`dispatch.prompt_refusal`)."""
+    detail = detail if isinstance(detail, Mapping) else {}
+    header = detail.get("header")
+    header = header if isinstance(header, Mapping) else {}
+    entries = detail.get("trouble")
+    lines = []
+    for entry in entries if isinstance(entries, (list, tuple)) else ():
+        if not isinstance(entry, Mapping):
+            continue
+        words = scrub(entry.get("words"), LINE_CHARS).strip()
+        if not words:
+            continue
+        when = scrub(entry.get("when_words"), 40).strip()
+        note = " (a note, not a failure)" if entry.get("severity") == "note" else ""
+        lines.append(f"- {words}{note}" + (f" ({when})" if when else ""))
+        if len(lines) >= FIX_PROMPT_LINES:
+            break
+    if not lines:
+        return ""
+    title = scrub(header.get("title"), TITLE_CHARS) or "this goal"
+    project = scrub(header.get("project"), 60) or "this project"
+    text = (
+        f"Autopilot is running the goal \"{title}\" in the project "
+        f"{project} and has hit trouble. Its Trouble list reads:\n\n"
+        + "\n".join(lines) + "\n\n"
+        "Work out the root cause of each. Then (1) fix whatever lies in this "
+        "project, and (2) make the fix hold for any future autopilot work "
+        "here: put what a pilot or a card run needs to know into the "
+        "project's CLAUDE.md or its agent notes, wherever those are read "
+        "first, so the same trouble does not come back. If a cause lies in "
+        "Dark Army's own autopilot rather than in this project, do not try "
+        "to patch it here; name it clearly in your final report instead."
+    )
+    text = text.lstrip("-• \t\n")
+    return text[:FIX_PROMPT_CHARS]
