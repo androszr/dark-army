@@ -337,9 +337,9 @@ def test_the_swipe_is_wired_to_the_card_screens_presses():
     assert "sendSwipeDelete(card)" in buttons
     assert "pressArmed(primary, card)" in buttons and "pressSwipe(" not in buttons
     confirms = board.split("    private func lineConfirms(", 1)[1].split("\n    }\n", 1)[0]
-    assert "case .refine: return false" in confirms
+    assert "case .refine, .reviewMerge: return false" in confirms
     assert "case .start: return card.planPath.isEmpty && !card.isScout" in confirms
-    assert "case .reviewMerge, .fix, .finish: return true" in confirms
+    assert "case .fix, .finish: return true" in confirms
     # pressSwipe is reached only from pressArmed's at-once branch and the
     # confirming half of the inline pair.
     assert board.count("pressSwipe(primary, card)") == 2

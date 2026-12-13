@@ -115,6 +115,14 @@ struct BoardView: View {
     /// happens once per reveal and never re-runs on every frame the scroll
     /// itself changes.
     @State private var pendingScrollCard: String?
+    /// Where each epic and row heading sits in the viewport, and the one a
+    /// fold just pressed (`BoardScrollAnchor`). A reference held in `@State`
+    /// and never observed: a heading reporting its frame on every scroll step
+    /// must not redraw the board.
+    @State private var anchor = BoardScrollAnchor()
+    /// The row stack's proxy, for an anchored heading the rebuilt lazy stack
+    /// has not laid out yet (`keepInPlace`).
+    @State private var scrollProxy: ScrollViewProxy?
     /// Bumped by every reveal and folded into the row stack's `.id`, so a
     /// reveal always lays the board out afresh. Without it a reveal over a
     /// search that was *already* up (both queries non-empty, so no fold
@@ -348,6 +356,53 @@ struct BoardView: View {
             clip.animator().setBoundsOrigin(target)
             scrollView.reflectScrolledClipView(clip)
         }
+    }
+
+    /// The probe a fold anchor rides on (`BoardScrollAnchor`).
+    private func anchorProbe(_ key: String) -> AnchorProbe {
+        AnchorProbe(key: key, space: Self.scrollSpace) { key, frame in
+            anchorLanded(key, frame)
+        }
+    }
+
+    /// Fold or open the thing under `key` without moving the reader.
+    ///
+    /// Root cause of the board jumping (13 Dec 2026): every fold is part of
+    /// the row stack's `.id` (`RowStackIdentity`), so a press tears the lazy
+    /// stack down and rebuilds it, and only the raw scroll offset survives.
+    /// The rebuilt stack re-estimates the heights of everything above the
+    /// viewport, so the same offset lands on another part of the board. The
+    /// pressed heading is the anchor instead: its place in the viewport is
+    /// recorded before the press and restored once the rebuilt stack
+    /// reports it. Opening keeps the heading high enough that its first card
+    /// shows under it.
+    private func keepInPlace(_ key: String, opening: Bool = false,
+                             _ toggle: () -> Void) {
+        if let was = anchor.frames[key]?.minY, let scroller {
+            let viewport = scroller.contentView.bounds.height
+            let y = opening ? min(was, max(0, viewport - BoardScrollAnchor.firstCardRoom)) : was
+            anchor.arm(key, y: y)
+        }
+        toggle()
+        guard anchor.isPending else { return }
+        // The rebuilt stack lays out what is in view; a heading it put
+        // off screen never reports, so bring it in and let it correct.
+        DispatchQueue.main.async {
+            guard anchor.isPending, !anchor.landed else { return }
+            scrollProxy?.scrollTo(BoardScrollAnchor.scrollId(key), anchor: .top)
+        }
+    }
+
+    /// A heading's viewport frame: remembered, and while its press is
+    /// pending, the board shifts by however far it moved.
+    private func anchorLanded(_ key: String, _ frame: CGRect) {
+        guard let delta = anchor.report(key, frame), let scrollView = scroller else { return }
+        let clip = scrollView.contentView
+        let room = max(0, (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height)
+        let y = (clip.bounds.origin.y + delta).clamped(to: 0...room)
+        guard abs(y - clip.bounds.origin.y) > 0.5 else { return }
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: y))
+        scrollView.reflectScrolledClipView(clip)
     }
 
     /// Read-only in the getter and clearing in the setter, `sheetTarget`'s
@@ -702,6 +757,7 @@ struct BoardView: View {
     /// row draws its heading alone; a search (and a reveal is a search)
     /// draws every row open — `BoardState.rowFolded` states the rule.
     private var rows: some View {
+        ScrollViewReader { proxy in
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 0,
                        pinnedViews: [.sectionHeaders]) {
@@ -762,6 +818,8 @@ struct BoardView: View {
                                  epicFolds: state.epicFolds.sorted()))
             .background(ScrollViewFinder { scroller = $0 })
         }
+        .onAppear { scrollProxy = proxy }
+        }
         .coordinateSpace(name: Self.scrollSpace)
         // Another project's board starts at its top: the old offset can lie
         // past the end of the new, shorter document.
@@ -784,6 +842,11 @@ struct BoardView: View {
             clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
             scrollView.reflectScrolledClipView(clip)
             DispatchQueue.main.async {
+                // A pressed heading is the anchor: it puts itself back
+                // where the press left it (`keepInPlace`), and the old
+                // offset — measured on the unfolded document — would aim
+                // somewhere else.
+                if anchor.isPending { return }
                 guard let doc = scrollView.documentView else { return }
                 let room = max(0, doc.frame.height - clip.bounds.height)
                 let back = min(was, room)
@@ -933,7 +996,7 @@ struct BoardView: View {
         }
         // The whole strip is the hit area, not just the text.
         .contentShape(Rectangle())
-        .onTapGesture { state.toggleRowFold(column) }
+        .onTapGesture { keepInPlace(BoardScrollAnchor.rowKey(column)) { state.toggleRowFold(column) } }
         .clickable()
         // The strip is one element to VoiceOver — a button that says the
         // pile, its count and whether it is folded, and folds on activate —
@@ -944,7 +1007,8 @@ struct BoardView: View {
             + (folded ? "folded" : "open"))
         .accessibilityHint(folded ? "Shows the cards" : "Hides the cards")
         .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityAction { state.toggleRowFold(column) }
+        .accessibilityAction { keepInPlace(BoardScrollAnchor.rowKey(column)) { state.toggleRowFold(column) } }
+        .modifier(anchorProbe(BoardScrollAnchor.rowKey(column)))
         .dropDestination(for: String.self) { ids, _ in
             handleDrop(ids, fallback: .heading(column))
             return true
@@ -1268,13 +1332,14 @@ struct BoardView: View {
             epicId: key, title: title, count: mine.count, folded: folded,
             showsStart: false, startArmed: false, inPrep: 0, renaming: false,
             showsMenu: false, report: "",
-            onToggle: { state.toggleEpicFold(key, known: known) },
+            onToggle: { keepInPlace(key, opening: folded) { state.toggleEpicFold(key, known: known) } },
             onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
             onDropCards: { ids in
                 for id in ids where all.contains(where: { $0.id == id }) {
                     state.moveCardToEpic(id, epicId: "", client: client)
                 }
             })
+            .modifier(anchorProbe(key))
         if !folded {
             RowCardStack(compact: compact, items: mine) {
                 ForEach(mine) { item in
@@ -1310,9 +1375,10 @@ struct BoardView: View {
                 count: mine.count, folded: folded,
                 showsStart: false, startArmed: false, inPrep: 0, renaming: false,
                 showsMenu: false, stages: stages, report: "",
-                onToggle: { state.toggleEpicFold(key, known: known) },
+                onToggle: { keepInPlace(key, opening: folded) { state.toggleEpicFold(key, known: known) } },
                 onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
                 onDropCards: { _ in })
+                .modifier(anchorProbe(key))
             if !folded {
                 RowCardStack(compact: compact, items: mine) {
                     ForEach(mine) { item in
@@ -1359,7 +1425,7 @@ struct BoardView: View {
                 stages: stages,
                 planned: plannedCount,
                 report: state.refusals[epicId] ?? "",
-                onToggle: { state.toggleEpicFold(epicId, known: known) },
+                onToggle: { keepInPlace(epicId, opening: folded) { state.toggleEpicFold(epicId, known: known) } },
                 onStart: { state.pressStartEpic(epicId, client: client) },
                 onRename: { state.renameEpic(epicId, to: $0, client: client) },
                 onBeginRename: { state.renamingEpic = epicId },
@@ -1369,6 +1435,7 @@ struct BoardView: View {
                         state.moveCardToEpic(id, epicId: epicId, client: client)
                     }
                 })
+                .modifier(anchorProbe(epicId))
             if !folded {
                 RowCardStack(compact: compact, items: mine) {
                     ForEach(mine) { item in

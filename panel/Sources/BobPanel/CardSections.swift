@@ -234,6 +234,12 @@ enum CardSections {
         var canMarkChecked = false
         var canMarkDone = false
         var canReview = false
+        /// A Done card's Review & merge, where the screen offers it
+        /// (`CardMerge.reviewMergeOffered` and the screen's own gates).
+        var canReviewMerge = false
+        /// A Done card whose merge stopped, with no Fix helper at work
+        /// (`CardMerge.fixOffered`): Fix is the next step.
+        var canFix = false
     }
 
     /// The one verb a card leads with. The raw value is the button's label
@@ -245,6 +251,8 @@ enum CardSections {
         case markChecked = "Mark checked"
         case done = "Done"
         case review = "Reviewed"
+        case reviewMerge = "Review & merge"
+        case fix = "Fix"
         case none = ""
     }
 
@@ -253,7 +261,10 @@ enum CardSections {
     /// planned card with Start, a card being worked with the message box, a
     /// card waiting on a check with Mark checked (the message box where that
     /// verb is not honoured), an ended run with Done, a finished card with
-    /// Reviewed. Every other verb sits under OTHER ACTIONS.
+    /// Fix where its merge stopped, else Review & merge where offered, else
+    /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
+    /// never leads with Reviewed on a branch still waiting to be merged.
+    /// Every other verb sits under OTHER ACTIONS.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
@@ -269,6 +280,8 @@ enum CardSections {
         case .ended:
             return reach.canMarkDone ? .done : .none
         case .done:
+            if reach.canFix { return .fix }
+            if reach.canReviewMerge { return .reviewMerge }
             return reach.canReview ? .review : .none
         }
     }

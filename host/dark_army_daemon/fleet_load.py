@@ -169,7 +169,8 @@ class FleetLoad:
             total_mem = int(psutil.virtual_memory().total)
         except Exception:
             total_mem = 0
-        self.owners = owner_rows(owner_of, rss_of, busy_of, span) if named else []
+        self.owners = (owner_rows(owner_of, rss_of, busy_of, span, cores)
+                       if named else [])
         ram_pct = None
         if total_mem > 0:
             ram_pct = max(0, min(100, int(round(100.0 * rss / total_mem))))
@@ -192,12 +193,16 @@ TOP_ROWS = 12
 
 
 def owner_rows(owner_of: Mapping, rss_of: Mapping, busy_of: Mapping,
-               span: Optional[float]) -> list:
-    """Per owner: `{"session_id", "cpu_pct", "ram_mb", "processes"}`,
-    heaviest first. Pure.
+               span: Optional[float], cores: int = 1) -> list:
+    """Per owner: `{"session_id", "cpu_pct", "cpu_core_pct", "ram_mb",
+    "processes"}`, heaviest first. Pure.
 
     `cpu_pct` is the owner's share of the whole machine (every core), one
-    decimal, `None` before a delta exists (never a false 0); `ram_mb` its
+    decimal, `None` before a delta exists (never a false 0). `cpu_core_pct`
+    is the same busy time as a percent of *one* core — Activity Monitor's
+    and `ps`'s convention, above 100 for a session using several cores —
+    because a whole-machine share rounds an ordinary assistant (a few
+    percent of one core) to 0.0 on a many-core Mac. `ram_mb` its
     summed resident size, rounded to `RAM_STEP_MB`. Dark Army's own tree is
     the row whose `session_id` is `OWN_ROW`. Only pids actually read count.
     """
@@ -212,11 +217,15 @@ def owner_rows(owner_of: Mapping, rss_of: Mapping, busy_of: Mapping,
         row[2] += 1
     out = []
     for owner, (busy, rss, count) in acc.items():
-        cpu = None
+        cpu = core = None
         if span:
             cpu = max(0.0, min(100.0, round(100.0 * busy / span, 1)))
+            n = max(1, int(cores))
+            core = max(0.0, min(100.0 * n,
+                                round(100.0 * busy * n / span, 1)))
         mb = int(round(rss / (1024 * 1024) / RAM_STEP_MB)) * RAM_STEP_MB
-        out.append({"session_id": owner, "cpu_pct": cpu, "ram_mb": mb,
+        out.append({"session_id": owner, "cpu_pct": cpu,
+                    "cpu_core_pct": core, "ram_mb": mb,
                     "processes": count})
     out.sort(key=lambda r: (-(r["cpu_pct"] or 0.0), -r["ram_mb"],
                             r["session_id"]))

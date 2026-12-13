@@ -305,6 +305,14 @@ final class CardSectionsTests: XCTestCase {
         // Done: Reviewed.
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true)), .review)
         XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canStart: true, canMarkDone: true)), .none)
+        // Done with a branch still off main: Review & merge leads, ahead of
+        // Reviewed; a stopped merge leads with Fix, ahead of both.
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canReviewMerge: true)), .reviewMerge)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canReviewMerge: true, canFix: true)), .fix)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canFix: true)), .fix)
+        // Never outside Done.
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canReviewMerge: true, canFix: true)), .none)
+        XCTAssertEqual(CardSections.NextAction.reviewMerge.rawValue, "Review & merge")
         // The labels the surfaces draw for the plain buttons.
         XCTAssertEqual(CardSections.NextAction.start.rawValue, "Start")
         XCTAssertEqual(CardSections.NextAction.reply.rawValue, "Send a message")
