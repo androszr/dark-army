@@ -137,6 +137,13 @@ USAGE_HOLD_PATH = STATE_DIR / "usage-last.json"
 # and counts, so 0600 with titles.json (the name is spelled once, in the
 # private ring below).
 RUN_HEALTH_PATH = STATE_DIR / 'run-health.json'
+# Learned command facts (repo_facts.py): the commands agents typed, keyed by
+# project root. The hint file is the confirmed subset keyed by the enrolment
+# digest, which the hook script reads at SessionStart. Tool usage per
+# project (tool_usage.py): roots and server names. All three are 0600.
+REPO_FACTS_PATH = STATE_DIR / 'repo-facts.json'
+REPO_FACTS_HINT_PATH = STATE_DIR / 'repo-facts-hint.json'
+TOOL_USAGE_PATH = STATE_DIR / 'tool-usage.json'
 # Review & merge in flight (daemon_board.py, `_save_review_merge_state`): the
 # bound reviewer per card, a SHIP waiting to merge and a press waiting its
 # turn, so a restart picks them up instead of offering the card again. Card
@@ -320,6 +327,12 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",
+                  # Learned command facts and the hint file the hook script
+                  # reads (repo_facts.py): command strings and enrolment
+                  # digests; and the per-project MCP usage (tool_usage.py):
+                  # project roots and server names.
+                  "repo-facts.json", "repo-facts-hint.json",
+                  "tool-usage.json",
                   # Review & merge in flight (daemon_board.py): card and
                   # session ids, so the same ring.
                   "review-merge.json",

@@ -126,6 +126,7 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
+from .daemon_repo_economy import RepoEconomyMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1835,7 +1836,7 @@ class _HookStep(NamedTuple):
 
 class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
-                AnalyticsReviewMixin, RecoveryMixin,
+                AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin):
     def __init__(
         self,
@@ -3900,6 +3901,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if transcript_claim and session_id and session_id in self._session_states:
             self._session_states[session_id]["transcript_path"] = \
                 transcript_claim
+
+        # The repo economy's share of this event (learned command facts, the
+        # stuck-turn count, tool usage): bookkeeping and scheduling only, on
+        # the loop, and it never raises (`daemon_repo_economy.py`).
+        self._economy_on_event(session_id, msg, self._enrolled_root(msg))
 
         if self._observers:
             self._notify_observers("on_notification_change", self._notification_snapshot())
@@ -10647,6 +10653,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # autocompact.py for why the channel cannot carry this, and why one
         # attempt is the whole budget.
         self._decide_auto_compacts(out)
+        # A running session repeating one failing call, judged and nudged
+        # once per turn when the person switched that on (decided here,
+        # performed on the loop by `_flush_stuck_nudges`).
+        try:
+            self._decide_stuck_nudges(out)
+        except Exception:
+            logger.warning("could not decide stuck-turn nudges", exc_info=True)
         # A session stopped by its usage limit is carried on once the window
         # has reset (limit_resume.py); the row says when.
         # A running session on an account at its limit is handed to another
@@ -12918,6 +12931,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             await self._flush_auto_compacts()
         except Exception:
             logger.debug("auto-compact push failed", exc_info=True)
+        # The stuck sessions the snapshot picked, judged and (at most once a
+        # turn) nudged through their channel.
+        try:
+            await self._flush_stuck_nudges()
+        except Exception:
+            logger.debug("stuck-turn nudge flush failed", exc_info=True)
         # The hand-offs the snapshot decided on, before the resumes: a
         # session the hand-off owns is never sent `continue`.
         try:
@@ -14518,6 +14537,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._refinement_receipts.pop(sid, None)
         self._grok_origin_probed.pop(sid, None)
         state = self._session_states.pop(sid, None)
+        # The repo economy's per-session memory (the stuck counter, the nudge
+        # policy, the trail offset, the used tool servers), folded into the
+        # project's tool usage on the way out.
+        self._economy_forget(sid, reason)
         # One in-memory append, no I/O: the scratch sweep looks later.
         if getattr(self, "_scratch", None) is not None:
             self._note_scratch_end(sid, state, reason)
@@ -15731,6 +15754,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # run the coalesce VACUUM.
         self._start_backup_keeper()
         self._start_analytics_review_keeper()
+        self._start_repo_economy()
 
         # Grok leader client: constructed here, not in __init__, for the
         # same reason history is — tests construct BobDaemon constantly.

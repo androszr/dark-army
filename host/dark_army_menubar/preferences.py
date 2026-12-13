@@ -78,6 +78,24 @@ DEFAULTS = {
     # waits for the reset the harness itself named, and it gives up after a
     # few tries — the session then waits for its person as it always did.
     "limit_resume": True,
+    # Learned command facts (repo_facts.py): a spelling that failed "not found"
+    # and then a working variant, seen in three separate sessions, is told to
+    # new sessions in that project at their start. Only the commands agents
+    # typed are kept, never their output.
+    "repo_facts_enabled": True,
+    # Mark a session that runs the same failing call three times in one
+    # turn (stuck_turn.py): a warning on its row and an amber run-health line.
+    # Read-only; nothing is sent to the session.
+    "stuck_turn_enabled": True,
+    # Suggest turning off a tool server a project stopped using
+    # (tool_usage.py): one Prep card a day per project, never the same server
+    # twice, and Dark Army never changes any settings itself.
+    "tool_suggestions_enabled": True,
+    # Send a stuck session one fixed sentence through Dark Army's session
+    # channel, once a turn, after a cheap model is fairly sure it is looping.
+    # **Off until the person turns it on**; it reaches only sessions started
+    # with the channel.
+    "stuck_nudge_enabled": False,
     # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md): a
     # nightly docs check and a read-only survey of leftover work folders.
     # **Off until the person turns it on** and deliberately not in

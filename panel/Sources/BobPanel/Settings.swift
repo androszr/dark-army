@@ -67,6 +67,14 @@ extension DaemonClient {
         /// Whether Dark Army types `continue` at a session stopped by its
         /// usage limit once the window has reset. Same reach as the compact.
         var limitResume = true
+        /// The repo-economy switches: learned command facts, the stuck-turn
+        /// watch and unused-tool-server suggestions are on; the nudge, which
+        /// sends a session a message, is off until the person turns it on.
+        /// Defaults match when a key is absent; the keys are never renamed.
+        var repoFactsEnabled = true
+        var stuckTurnEnabled = true
+        var toolSuggestionsEnabled = true
+        var stuckNudgeEnabled = false
         /// Scheduled maintenance (docs/maintenance-runs.md): the master switch
         /// is off until the person turns it on, one switch per chore, and the
         /// night window's start hour (00 to 06). Defaults match
@@ -232,6 +240,10 @@ extension DaemonClient {
             if let v = raw["typed_reply"] as? Bool { typedReply = v }
             if let v = raw["auto_compact"] as? Bool { autoCompact = v }
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
+            if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
+            if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
+            if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }
+            if let v = raw["stuck_nudge_enabled"] as? Bool { stuckNudgeEnabled = v }
             if let v = raw["maintenance_enabled"] as? Bool { maintenanceEnabled = v }
             if let v = raw["maintenance_hour"] as? Int { maintenanceHour = v }
             if let v = raw["maintenance_docs"] as? Bool { maintenanceDocs = v }
