@@ -1431,6 +1431,11 @@
    "home": ".claude/skills/buildidea/references/common.md",
    "anchor": "**Point every reviewer at the delta identity, never a branch range.** On `main` there is no `main...HEAD`; on a card branch nothing is committed until Phase 7.",
    "why": "reviewers read the delta identity on main and on a card branch alike, so the main-only working-tree rule became one rule for both"
+  },
+  "14cc54baa9b3": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "across workers, eight (never one per core), about a minute on an idle Mac, several under load",
+   "why": "the full-suite gate stays in place; only its stale \"about three minutes\" figure was corrected to the measured one (dated in docs/ship-efficiency.md)"
   }
  }
 }
