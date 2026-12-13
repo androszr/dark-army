@@ -320,6 +320,15 @@ final class CardSectionsTests: XCTestCase {
         // Never outside Done.
         XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canReviewMerge: true, canFix: true)), .none)
         XCTAssertEqual(CardSections.NextAction.reviewMerge.rawValue, "Review & merge")
+        // A card waiting on a decision leads with Answer in the three live stages.
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canMarkDone: true, canAnswer: true)), .answer)
+        XCTAssertEqual(CardSections.nextAction(stage: .running, reach: R(canReply: true, canAnswer: true)), .answer)
+        XCTAssertEqual(CardSections.nextAction(stage: .manualCheck, reach: R(canMarkChecked: true, canAnswer: true)), .answer)
+        XCTAssertEqual(CardSections.nextAction(stage: .prep, reach: R(canRefine: true, canAnswer: true)), .refine)
+        XCTAssertEqual(CardSections.nextAction(stage: .backlog, reach: R(canStart: true, canAnswer: true)), .start)
+        XCTAssertEqual(CardSections.nextAction(stage: .done, reach: R(canReview: true, canAnswer: true)), .review)
+        XCTAssertEqual(CardSections.nextAction(stage: .ended, reach: R(canMarkDone: true)), .done)
+        XCTAssertEqual(CardSections.NextAction.answer.rawValue, "Answer")
         // The labels the surfaces draw for the plain buttons.
         XCTAssertEqual(CardSections.NextAction.start.rawValue, "Start")
         XCTAssertEqual(CardSections.NextAction.reply.rawValue, "Send a message")

@@ -407,7 +407,14 @@ struct BoardCardView: View {
     private var lineVerbButton: some View {
         switch CardActionWeight.primary(column: card.column, kind: card.kind,
                                         reviewMergeOffered: reviewMergeShown,
-                                        fixOffered: fixOffered) {
+                                        fixOffered: fixOffered,
+                                        answerOffered: card.decisionDue) {
+        case .answer:
+            // Opens the card window, where the answer field sits; writes nothing.
+            lineBox("Answer", armed: false) {
+                state.disarm()
+                openDetail()
+            }
         case .fix:
             lineBox(CardMerge.fixLabel(armed: false),
                     armed: false, enabled: !isVerbPressed) {
@@ -1718,6 +1725,7 @@ struct BoardCardView: View {
             case .inProgress:
                 // Done is the row's outlined verb, so it leads; Back keeps
                 // its place beside it and nothing takes a second line.
+                if card.decisionDue { answerButton }
                 doneButton
                 small("Back") { move(to: .backlog) }
                 // A card can sit here with nothing progressing it — Dark Army's
@@ -1766,6 +1774,14 @@ struct BoardCardView: View {
     private var doneClears: Bool {
         guard card.tool != "codex" else { return false }
         return card.isDispatching || (card.linkState == "live" && !card.sessionId.isEmpty)
+    }
+
+    /// Answer on a card waiting on a decision: the tile's one outlined verb
+    /// there. It opens the card window, where the answer field is, and writes nothing.
+    private var answerButton: some View {
+        weighted(.answer) {
+            Button("Answer") { openDetail() }
+        }
     }
 
     /// **Done is a destructive verb now**, on the cards where it reaches a live
@@ -2046,7 +2062,8 @@ struct BoardCardView: View {
                                          @ViewBuilder _ button: () -> Content) -> some View {
         if CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind,
                                       reviewMergeOffered: reviewMergeShown,
-                                      fixOffered: fixOffered) {
+                                      fixOffered: fixOffered,
+                                      answerOffered: card.decisionDue) {
             button()
                 .buttonStyle(AlarmOutline(filled: true))
                 .disabled(!enabled)

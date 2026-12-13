@@ -11,10 +11,13 @@ import Foundation
 /// (a Backlog card that already has a session, a Prep card already planned)
 /// draws **no** primary rather than promoting another: `isPrimary` is false
 /// for every other verb, so nothing else ever asks for the outline. Start in
-/// a new tab (`.startHere`) is never primary. Foundation only, column ids as the daemon's plain strings,
+/// a new tab (`.startHere`) is never primary. A card in In progress waiting
+/// on the person's decision outlines Answer where the screen offers it
+/// (`answerOffered`), and Done draws dim; without the offer Done stays
+/// primary, so an absent Answer promotes nothing. Foundation only, column ids as the daemon's plain strings,
 /// so the phone compiles the same block with no panel column type in reach.
 enum CardActionWeight {
-    enum Verb: String { case refine, start, startHere, done, reviewMerge, fix }
+    enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer }
 
     /// The one verb a column outlines. `nil` for done (unless the card
     /// offers Review & merge) and any id the daemon does not speak.
@@ -22,11 +25,12 @@ enum CardActionWeight {
     /// (the next step), else Review & merge where offered.
     static func primary(column: String, kind: String = "",
                         reviewMergeOffered: Bool = false,
-                        fixOffered: Bool = false) -> Verb? {
+                        fixOffered: Bool = false,
+                        answerOffered: Bool = false) -> Verb? {
         switch column {
         case "prep": return kind == "scout" ? .start : .refine
         case "backlog": return .start
-        case "in_progress": return .done
+        case "in_progress": return answerOffered ? .answer : .done
         case "done":
             if fixOffered { return .fix }
             return reviewMergeOffered ? .reviewMerge : nil
@@ -36,8 +40,9 @@ enum CardActionWeight {
 
     static func isPrimary(_ verb: Verb, column: String, kind: String = "",
                           reviewMergeOffered: Bool = false,
-                          fixOffered: Bool = false) -> Bool {
+                          fixOffered: Bool = false,
+                          answerOffered: Bool = false) -> Bool {
         primary(column: column, kind: kind, reviewMergeOffered: reviewMergeOffered,
-                fixOffered: fixOffered) == verb
+                fixOffered: fixOffered, answerOffered: answerOffered) == verb
     }
 }

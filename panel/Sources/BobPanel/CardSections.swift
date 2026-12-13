@@ -243,6 +243,9 @@ enum CardSections {
         /// A Done card whose merge stopped, with no Fix helper at work
         /// (`CardMerge.fixOffered`): Fix is the next step.
         var canFix = false
+        /// A card waiting on the person's decision, where the screen offers
+        /// its Answer. Declared last so every memberwise call stays valid.
+        var canAnswer = false
     }
 
     /// The one verb a card leads with. The raw value is the button's label
@@ -250,6 +253,7 @@ enum CardSections {
     enum NextAction: String {
         case refine = "Refine"
         case start = "Start"
+        case answer = "Answer"
         case reply = "Send a message"
         case markChecked = "Mark checked"
         case done = "Done"
@@ -269,7 +273,9 @@ enum CardSections {
     /// Merge where only it is offered (a one-way SHIP is the person's), else
     /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
     /// never leads with Reviewed on a branch still waiting to be merged.
-    /// Every other verb sits under OTHER ACTIONS.
+    /// Every other verb sits under OTHER ACTIONS. A card waiting on the
+    /// person's decision leads with Answer, drawn like the message box in the
+    /// body (its DECISION section), never in the header or the bar.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
@@ -278,11 +284,14 @@ enum CardSections {
         case .backlog:
             return reach.canStart ? .start : .none
         case .running:
+            if reach.canAnswer { return .answer }
             return reach.canReply ? .reply : .none
         case .manualCheck:
+            if reach.canAnswer { return .answer }
             if reach.canMarkChecked { return .markChecked }
             return reach.canReply ? .reply : .none
         case .ended:
+            if reach.canAnswer { return .answer }
             return reach.canMarkDone ? .done : .none
         case .done:
             if reach.canFix { return .fix }
