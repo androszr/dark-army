@@ -121,6 +121,50 @@ With it (a forger already holding a session's channel process): a publication
 to that project's **private** repository where the person switched it on. That
 is the accepted cost of the switch.
 
+## Papercuts
+
+`dark_army_report_papercut` is the any-time report of **friction in something
+the agent was given**: a skill, an agent brief, a hook, a helper script or a
+tool (a script that fails, an instruction that is wrong, a missing permission,
+a step that loops). It is not a bug report (a defect in the app being built,
+above) and not the improvement loop's handoff `Friction:` card (one per
+`/buildidea` run, in Dark Army's own checkout, `docs/agents.md`).
+
+- **Schema.** `subject_kind` (`skill`, `brief`, `hook`, `tool`, `doc`,
+  `other`), `subject`, `tried`, `expected`, `happened`, optional `fix` and
+  `excerpt`; no project, card, root, title or column. The channel restates
+  `papercut.FIELD_LIMITS` and the daemon clamps again (`test_papercut.py`
+  pins equality).
+- **Template.** One Prep card titled `Papercut: <subject> — <first sentence of
+  what happened>`, `filed_by = 'papercut'`, `finding_key =
+  papercut:<kind>:<subject>`, author the session id (so it reads as
+  `workflow`, `docs/card-sources.md`), in the project the session works in
+  (a card folder resolves to its checkout). The prompt has four headings and
+  an optional excerpt cut to twelve lines. `create_card` is called directly,
+  as the analytics review does, with no goal, plan or stages.
+- **Redaction.** Every field passes `issue_report.redact`, as defence in
+  depth.
+- **Caps.** Three writes a session (a note counts, so a looping agent runs
+  out), five new cards a project a local day (read from the board, so it
+  survives a restart) and ten notes a card a day (in memory, `papercut.Ledger`).
+  Past a limit the agent is told in words to stop and carry on.
+- **Dedupe.** By subject key, against an **open** card in the same project
+  only: a repeat adds a `Papercut seen again` note; a Done card's regression
+  files a new card.
+- **Interrupts nobody.** A Prep card is no inbox kind, no banner, no phone
+  buzz and starts nothing; the verb is no API action and on neither
+  `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
+- **Maintenance runs** are denied the verb (`maintenance.mcp_deny_rules`
+  covers every `VERBS` entry but `add_card`), and the daemon refuses a
+  maintenance-stamped session too.
+- **Who is told.** Claude sessions through one bullet in the channel's
+  `instructions`; Codex through the tool's description.
+- **Counted** as `papercut_reported` (`status`: filed, folded, capped,
+  refused; `kind`), never the words.
+- **What a forged call gains:** at most three Prep cards or notes per
+  attributed session and five cards per project per day, strictly less than
+  `dark_army_add_card` already allows.
+
 ## Out of scope
 
 Following an issue after it opens (closed by a pull request, comments), a
