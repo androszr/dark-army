@@ -237,7 +237,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-13 the card window's header leads with Review & merge or Fix
     # on a Done card whose branch is off main (`CardSections.nextAction`):
     # 288 to 290.
-    assert 80 <= count <= 290, (
+    # 2026-12-13 notes on a card's changed lines (`DiffNotesView.swift`: a
+    # changed line, a held note's remove glyph; the card window's send
+    # button): 290 to 293.
+    assert 80 <= count <= 293, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
