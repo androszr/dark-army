@@ -323,7 +323,7 @@ Face ID and the receipt token like every write.
 counts, the run line and its tone). It is Foundation-only and **the whole
 file** is byte-equal between `panel/Sources/BobPanel/` and `ios/BobPhone/`,
 pinned and run by `test_deploy_rules.py`. The Mac draws `DeployGroupView`
-under the last row of the board's lazy stack, observing `BoardFeed`; a card
+under the last row of the board's row stack, observing `BoardFeed`; a card
 row reveals the card. The phone draws `PhoneDeployGroupView` after the rows,
 only with `deploy_writable` for the presses; a card row searches the board
 for it and opens it in place. Neither client derives a fact. An armed press

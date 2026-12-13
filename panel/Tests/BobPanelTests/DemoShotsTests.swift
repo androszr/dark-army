@@ -123,6 +123,11 @@ final class DemoShotsTests: XCTestCase {
         let widget = try XCTUnwrap(cards.first { $0.title == "Widget for tomorrow's forecast" })
         XCTAssertFalse(widget.planPath.isEmpty)
         XCTAssertNotNil(cards.first { $0.column == "in_progress" && $0.runFigures != nil })
+        // Forge parked a one-way decision on his card, and one Prep card
+        // came from a Dark Army workflow (its FOLLOW-UP badge).
+        XCTAssertEqual(cards.filter(\.decisionDue).map(\.title), ["Paginate the trails list"])
+        XCTAssertEqual(cards.filter { $0.source == "workflow" }.map(\.title),
+                       ["Rate-limit headers on public endpoints"])
 
         // Nothing on any row could open a terminal socket or name a process.
         let rows = main.agents.running + main.agents.waiting + main.agents.sleeping
@@ -132,6 +137,7 @@ final class DemoShotsTests: XCTestCase {
         XCTAssertEqual(rows.filter(\.canType).map(\.nickname), ["Cipher"])
 
         // The inbox: Cipher's answer and the Done card's look — two things.
+        // Forge's card decision is the board's DECISION mark, not an entry.
         let waitingRows = main.agents.waiting.map { SectionRow(agent: $0, category: .waiting) }
         let inbox = Inbox.items(rows: waitingRows, prompts: main.permissions,
                                 cards: cards, now: day.now)
@@ -315,10 +321,10 @@ final class DemoShotsTests: XCTestCase {
         panel.settle(0.8)
         try panel.write(to: out.appendingPathComponent("window-inbox.png"))
 
-        // The Agents list, before a row is opened. The tab centres were
-        // measured on this window: Inbox 697, Agents 804, Comm 955,
-        // History 1074, all at y 163.
-        panel.click(atTopLeft: NSPoint(x: 857, y: 216))
+        // The Agents list, before a row is opened. The rail's tab centres
+        // were measured on this window (13 Dec 2026): Inbox 755, Agents 919,
+        // Map 1085, all at y 184 from the window's top.
+        panel.click(atTopLeft: NSPoint(x: 919, y: 184))
         panel.settle(0.5)
         try panel.write(to: out.appendingPathComponent("window-agents.png"))
 
@@ -446,7 +452,10 @@ private final class DemoWindow {
         window.hasShadow = false
         window.appearance = NSAppearance(named: .darkAqua)
         let hosting = NSHostingView(rootView: content()
-            .frame(width: size.width, height: size.height)
+            // Top-aligned: a layout taller than the window loses its foot,
+            // as a real window would, never its title bar and top row.
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .clipped()
             .environment(\.colorScheme, .dark))
         hosting.frame = NSRect(origin: .zero, size: size)
         host = hosting
@@ -523,9 +532,17 @@ private final class DemoWindow {
         NSApp.accessibilitySetValue(false, forAttribute: enhanced)
     }
 
+    /// Some SwiftUI nodes answer `accessibilityLabel` with an attributed
+    /// string; bridging that through the `String?` the dynamic lookup
+    /// promises throws, so the answer is read as a plain object first.
     private static func label(_ element: AnyObject) -> String {
-        [element.accessibilityLabel?() ?? nil, element.accessibilityTitle?() ?? nil]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        ["accessibilityLabel", "accessibilityTitle"].compactMap { name -> String? in
+            let selector = NSSelectorFromString(name)
+            guard element.responds(to: selector),
+                  let answer = element.perform(selector)?.takeUnretainedValue() else { return nil }
+            if let text = answer as? NSAttributedString { return text.string }
+            return answer as? String
+        }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     func labels() -> String {

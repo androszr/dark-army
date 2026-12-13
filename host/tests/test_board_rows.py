@@ -109,7 +109,7 @@ def test_a_folded_heading_still_takes_a_drop_and_the_rules_are_untouched():
     code = _code(_read(BOARD_VIEW))
     assert code.count("fallback: .column(column)") == 1
     assert code.count("fallback: .heading(column)") == 1
-    heading = _block(code, "private func rowHeading(_ column: BoardColumn)")
+    heading = _block(code, "private func rowHeadingStrip(_ column: BoardColumn)")
     assert ".dropDestination(for: String.self)" in heading
     assert "fallback: .heading(column)" in heading
     assert "state.noteHover(.heading(column), hovering: hovering)" in heading
@@ -176,7 +176,7 @@ def test_the_mac_heading_is_a_spoken_fold_button():
     header trait, an action that is the fold, and the chevron hidden because
     the label already says the state in words."""
     code = _code(_read(BOARD_VIEW))
-    heading = _block(code, "private func rowHeading(_ column: BoardColumn)")
+    heading = _block(code, "private func rowHeadingStrip(_ column: BoardColumn)")
     flat = " ".join(heading.split())
     assert ('.accessibilityLabel( "\\(column.title), \\(displayedCount) cards, " '
             '+ (folded ? "folded" : "open"))') in flat

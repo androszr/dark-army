@@ -425,7 +425,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-02",
@@ -447,11 +448,12 @@
       "plan_path": "",
       "position": 2,
       "workflow": "",
-      "author": "user",
+      "author": "demo-relay",
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "workflow"
      },
      {
       "id": "demo-card-03",
@@ -477,7 +479,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-04",
@@ -503,7 +506,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-05",
@@ -529,7 +533,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-06",
@@ -578,7 +583,8 @@
        "fix_rounds": 0,
        "attention": false,
        "live": true
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-07",
@@ -626,7 +632,11 @@
        "fix_rounds": 1,
        "attention": false,
        "live": true
-      }
+      },
+      "source": "owner",
+      "decision_question": "Keep answering ?page= for the old app while cursors roll out, or switch every client at once?",
+      "decision_answer": "",
+      "decision_due": true
      },
      {
       "id": "demo-card-08",
@@ -660,7 +670,8 @@
        "active_ticking": true,
        "ctx_percent": 22,
        "attempts": 1
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-11",
@@ -709,7 +720,8 @@
        "fix_rounds": 0,
        "attention": false,
        "live": true
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-09",
@@ -745,7 +757,8 @@
        "active_ticking": false,
        "ctx_percent": null,
        "attempts": 1
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-10",
@@ -781,7 +794,8 @@
        "active_ticking": false,
        "ctx_percent": null,
        "attempts": 1
-      }
+      },
+      "source": "owner"
      }
     ],
     "counts": {
@@ -812,7 +826,8 @@
     "dispatch_enabled": true,
     "own_terminal_enabled": false,
     "autostart_enabled": true,
-    "parallel_limit": 2
+    "parallel_limit": 2,
+    "card_source_supported": true
    },
    "notifications": [],
    "permissions": [],
@@ -1264,7 +1279,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-02",
@@ -1286,11 +1302,12 @@
       "plan_path": "",
       "position": 2,
       "workflow": "",
-      "author": "user",
+      "author": "demo-relay",
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "workflow"
      },
      {
       "id": "demo-card-03",
@@ -1316,7 +1333,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-04",
@@ -1342,7 +1360,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-05",
@@ -1368,7 +1387,8 @@
       "dispatch_error": "",
       "manual_steps": "",
       "closed_by": "",
-      "close_note": ""
+      "close_note": "",
+      "source": "owner"
      },
      {
       "id": "demo-card-06",
@@ -1417,7 +1437,8 @@
        "fix_rounds": 0,
        "attention": false,
        "live": true
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-07",
@@ -1465,7 +1486,11 @@
        "fix_rounds": 1,
        "attention": false,
        "live": true
-      }
+      },
+      "source": "owner",
+      "decision_question": "Keep answering ?page= for the old app while cursors roll out, or switch every client at once?",
+      "decision_answer": "",
+      "decision_due": true
      },
      {
       "id": "demo-card-08",
@@ -1499,7 +1524,8 @@
        "active_ticking": true,
        "ctx_percent": 22,
        "attempts": 1
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-11",
@@ -1548,7 +1574,8 @@
        "fix_rounds": 0,
        "attention": false,
        "live": true
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-09",
@@ -1584,7 +1611,8 @@
        "active_ticking": false,
        "ctx_percent": null,
        "attempts": 1
-      }
+      },
+      "source": "owner"
      },
      {
       "id": "demo-card-10",
@@ -1620,7 +1648,8 @@
        "active_ticking": false,
        "ctx_percent": null,
        "attempts": 1
-      }
+      },
+      "source": "owner"
      }
     ],
     "counts": {
@@ -1651,7 +1680,8 @@
     "dispatch_enabled": true,
     "own_terminal_enabled": false,
     "autostart_enabled": true,
-    "parallel_limit": 2
+    "parallel_limit": 2,
+    "card_source_supported": true
    },
    "notifications": [],
    "permissions": [],
