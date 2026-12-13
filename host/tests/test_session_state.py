@@ -1582,3 +1582,16 @@ def test_a_non_list_subagent_spawns_is_dropped_on_restore(tmp_path):
     loaded = load_sessions(path)
     assert "subagent_spawns" not in loaded["bad"]
     assert loaded["good"]["subagent_spawns"] == [["bc-implementer", 5.0]]
+
+
+def test_stuck_repeats_survives_a_sessions_json_round_trip_and_defaults_to_zero(tmp_path):
+    import time
+    from dark_army_daemon import session_store
+    path = tmp_path / "sessions-stuck.json"
+    session_store.save_sessions({
+        "s1": {"state": "working", "last_event": time.time(), "stuck_repeats": 4},
+        "s2": {"state": "working", "last_event": time.time()},
+    }, path)
+    loaded = session_store.load_sessions(path)
+    assert loaded["s1"]["stuck_repeats"] == 4
+    assert int(loaded["s2"].get("stuck_repeats") or 0) == 0

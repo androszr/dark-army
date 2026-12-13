@@ -127,6 +127,23 @@ The failures above are `card_start_failed`, `card_merge_blocked`,
 `session_errored` and `autopilot_merge_refused`. New failures follow the
 `<object>_failed` rule with an enum `reason`.
 
+### Repo economy (learned command facts, stuck turns, tool suggestions)
+
+Sent by the daemon (`daemon_repo_economy.py`). Never a command, a server
+name, a path, a title or a session id.
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `repo_fact_confirmed` | a command-spelling fact reaches three separate sessions | `kind`, `count` | Do agents keep making the same command mistakes, and how many facts does a project hold? | live |
+| `repo_fact_dropped` | a confirmed fact is removed | `reason` | Do facts stay true (`ran_ok` is the failing form working after all)? | live |
+| `repo_facts_offered` | a session starts in a project with confirmed facts while the switch is on | `count` | How often are learned facts put in front of a new session? | live |
+| `stuck_turn_detected` | a turn's repeat count of one failing call first reaches three | `repeats`, `tool` | How often, and in which tool, do agents get stuck? | live |
+| `stuck_turn_ended` | a stuck turn ends (a Stop or the next prompt) | `recovered`, `nudged` | Do stuck turns recover, and does a nudge help? | live |
+| `tool_suggestion_filed` | a Prep card suggesting a tool server be turned off is filed | `sessions` | How long do servers sit unused before the suggestion? | live |
+| `tool_suggestion_skipped` | a due suggestion is not filed | `reason` | Why are suggestions held back (cap, already made, board closed, refused)? | live |
+| `stuck_nudge_judged` | the cheap model answers whether a stuck agent is looping | `verdict`, `confidence_pct`, `cost_microusd`, `duration_ms` | What does the judge cost, and how often does it say stuck? | live |
+| `stuck_nudge_sent` | a nudge is attempted | `outcome` | Does the nudge reach the agent (delivered, no channel, refused, lane full, turn moved)? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |

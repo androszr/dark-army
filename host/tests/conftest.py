@@ -172,6 +172,13 @@ def _isolate_sessions(tmp_path, monkeypatch):
                         tmp_path / "account-readings.json")
     monkeypatch.setattr(paths, "CHANNEL_ACCOUNTS_MARKER",
                         tmp_path / "channel-install-accounts.json")
+    # Learned command facts, their hook-script hint file and the per-project
+    # tool usage (repo_facts.py, tool_usage.py): a daemon built in a test
+    # must never write the machine's own.
+    monkeypatch.setattr(paths, "REPO_FACTS_PATH", tmp_path / "repo-facts.json")
+    monkeypatch.setattr(paths, "REPO_FACTS_HINT_PATH",
+                        tmp_path / "repo-facts-hint.json")
+    monkeypatch.setattr(paths, "TOOL_USAGE_PATH", tmp_path / "tool-usage.json")
 
 
 @pytest.fixture(autouse=True)

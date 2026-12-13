@@ -95,6 +95,7 @@ KINDS: dict = {
     "account_handoff": Kind(False, False, "own"),
     "goal_wake": Kind(False, False, ""),
     "analytics_review": Kind(False, False, ""),
+    "stuck_nudge": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
     "raw": Kind(False, False, ""),
 }
@@ -113,6 +114,7 @@ WORDS: dict = {
     "account_handoff": "a hand-off brief request",
     "goal_wake": "an autopilot wake",
     "analytics_review": "the daily analytics review line",
+    "stuck_nudge": "a stuck-turn nudge",
     "permission_key": "a permission key",
     "raw": "keys",
 }
@@ -634,7 +636,7 @@ def detail_item(*, kind, source, created_at, group, state, text="",
     noun = WORDS.get(kind, "a message")
     noun = noun[:1].upper() + noun[1:]
     origin = ("Dark Army" if kind in ("autocompact", "limit_resume",
-                                 "account_handoff")
+                                 "account_handoff", "stuck_nudge")
               else SOURCE_WORDS.get(source, "the Mac"))
     try:
         clock = time.strftime("%H:%M", time.localtime(float(created_at)))

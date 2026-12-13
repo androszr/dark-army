@@ -222,10 +222,11 @@ stated in full, with its reasons, in the subject document named.
   nothing — with one kind-aware exception: a scout in Prep outlines Start,
   because it has no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
-- **The daemon acts on a session in exactly four places** — `autocompact`
-  (and `limit_resume`, by its rules), `alerts`, the question burst and the
-  account hand-off (`account_handoff`) — each decided on the executor and performed on
-  the loop, and every eviction routes through `_forget_session`
+- **The daemon acts on a session in exactly five places** — `autocompact`
+  (and `limit_resume`, by its rules), `alerts`, the question burst, the
+  account hand-off (`account_handoff`) and the stuck-turn nudge
+  — each decided on the executor and performed on the loop, and every
+  eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).
 - **Never commit, push, tag, install or release from an agent run** unless
   the person asked for exactly that; releases go through
