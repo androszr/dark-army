@@ -338,7 +338,7 @@ struct BoardCardView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(lineSpoken)
             .accessibilityHint(facts.selectingRow != nil
-                               ? "Ticks this card" : "Opens this card in place")
+                               ? "Ticks this card" : "Opens this card")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { pressLine() }
             .accessibilityAction(named: "Open card") { openDetail() }
@@ -647,8 +647,8 @@ struct BoardCardView: View {
     }
 
     /// A press on the line. In select mode the line is the tick, the rule
-    /// the tile's title follows; otherwise it opens the card in place, and
-    /// the second click of a double click opens the card window.
+    /// the tile's title follows; otherwise it opens the card window at once
+    /// — no in-between expanded tile (13 Dec 2026, `BoardRowDensity`).
     private func pressLine() {
         // Anything that is not the armed button is moving on.
         state.disarm()
@@ -656,10 +656,7 @@ struct BoardCardView: View {
             if facts.tickAdmitted { state.toggleRowSelection(card, chrome: chrome) }
             return
         }
-        switch BoardRowDensity.press(clickCount: BoardCardView.currentClickCount()) {
-        case .toggle: state.toggleLine(card.id)
-        case .window: openDetail()
-        }
+        openDetail()
     }
 
     /// The click count of the event being handled, 1 for a key press:
@@ -1133,21 +1130,13 @@ struct BoardCardView: View {
         .animation(Motion.animation(.easeOut(duration: 0.15), reduced: reduceMotion),
                    value: isDeleting)
         .contentShape(Rectangle())
-        // A double click opens the card, which is what a double click on a
-        // document-shaped thing means everywhere else on this platform. The
-        // single tap keeps its old job: anything that is not pressing the armed
-        // button is moving on, and moving on disarms. The gates are one object,
-        // so this is the only place that has to say so.
-        .onTapGesture(count: 2) { openDetail() }
-        .onTapGesture {
-            state.disarm()
-            // The second click of a double click that began on the line
-            // lands here, on the tile the first click opened, and the
-            // double tap above never saw the first.
-            if face == .opened, BoardCardView.currentClickCount() >= 2 { openDetail() }
-        }
+        // One click opens the card window (13 Dec 2026: the in-between
+        // expanded tile was taken away). The verbs inside keep their own
+        // presses, and pressing anything that is not the armed button is
+        // moving on, which disarms (`pressTile`).
+        .onTapGesture { pressTile() }
         // The hand states the two gestures the card itself answers: pick it up
-        // and drag it into a column, or double click it open. It goes dark with
+        // and drag it into a column, or click it open. It goes dark with
         // `allowsHitTesting(!isDeleting)` above, so a card mid-deletion does not
         // promise a press it is already ignoring.
         .clickable(!isDeleting)
@@ -2055,6 +2044,15 @@ struct BoardCardView: View {
 
     private func openDetail() {
         state.openEditor(card, client: client)
+    }
+
+    /// A click on the tile: moving on disarms, and the card window opens —
+    /// except in select mode, where the title and the box are the tick and
+    /// a click elsewhere on the tile only moves on.
+    private func pressTile() {
+        state.disarm()
+        guard facts.selectingRow == nil else { return }
+        openDetail()
     }
 
     /// Press-time re-check on purpose: `row` is a snapshot copy and the fleet

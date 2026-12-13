@@ -298,7 +298,7 @@ def test_the_spokenlabel_reads_the_drawn_fields_in_order(tmp_path):
 
 def test_a_card_tile_opens_for_a_screen_reader():
     card = _code(_read(CARD_VIEW))
-    body = card[card.index(".onTapGesture(count: 2) { openDetail() }"):]
+    body = card[card.index(".onTapGesture { pressTile() }"):]
     body = body[:body.index("private var ")]
     assert ".accessibilityAddTraits(.isButton)" in body
     assert '.accessibilityAction(named: "Open card") { openDetail() }' in body
@@ -434,7 +434,7 @@ def test_the_remaining_drawn_verbs_report_focus():
 
 def test_a_focused_tile_and_inbox_entry_open_on_return():
     card = _code(_read(CARD_VIEW))
-    tile = card[card.index(".onTapGesture(count: 2) { openDetail() }"):]
+    tile = card[card.index(".onTapGesture { pressTile() }"):]
     tile = tile[:tile.index("private var ")]
     assert ".focusable(!keyboardSuppressed, interactions: .activate)" in tile
     assert ".reportsKeyboardFocus(keys: [.return, .space]," in tile
