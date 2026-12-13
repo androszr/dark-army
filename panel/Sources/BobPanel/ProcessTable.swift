@@ -100,8 +100,8 @@ struct ProcessRow: View, Equatable {
                 ProviderMark(provider: agent.provider, size: Self.providerMarkSize)
                     .accessibilityHidden(true)
                 Text(name)
-                    .font(Theme.mono(11, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
+                    .font(Theme.prose(12, weight: .semibold))
+                    .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .frame(width: 56, alignment: .leading)
                 // The shared state mark in a fixed slot, mark or none, so the
@@ -115,8 +115,14 @@ struct ProcessRow: View, Equatable {
                 }
                 .frame(width: Self.markSlot)
                 Text(stateLabel)
-                    .font(Theme.mono(10))
+                    .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(stateColor)
+                    // The board's outlined mark on a live row; a record's
+                    // word stays bare and faint.
+                    .padding(.horizontal, mark == nil ? 0 : 3)
+                    .padding(.vertical, mark == nil ? 0 : 1)
+                    .overlay(Rectangle().strokeBorder(mark == nil ? Color.clear : stateColor,
+                                                      lineWidth: 1))
                     .frame(width: 36, alignment: .leading)
                 ageCell
                 commandCell
@@ -130,10 +136,15 @@ struct ProcessRow: View, Equatable {
                     .foregroundStyle(ctxColor)
                     .frame(width: 36, alignment: .trailing)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .padding(.horizontal, Self.tilePadding)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
+            // The board's card face (`BoardCardView`): a raised, rounded tile
+            // with a hairline edge, green while it works as a live card is,
+            // so the rail and the board read as one surface.
             .background {
+                RoundedRectangle(cornerRadius: Theme.cardRadius)
+                    .fill(mark == nil ? Theme.surface : Theme.card)
                 if selected {
                     Theme.phosphor.opacity(0.12)
                 }
@@ -151,6 +162,12 @@ struct ProcessRow: View, Equatable {
                     Rectangle().fill(Theme.needsYou).frame(width: 2)
                 }
             }
+            // The edge strips and the selection wash follow the corners.
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+                .strokeBorder(tileEdge, lineWidth: selected ? 1.5 : 1))
+            .padding(.horizontal, Self.tileMargin)
+            .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
         .clickable()
@@ -332,9 +349,10 @@ struct ProcessRow: View, Equatable {
                     .foregroundStyle(Theme.faint)
                     .lineLimit(1)
             }
+            // The card's title in the board's prose.
             Text(lines.title)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.phosphor)
+                .font(Theme.prose(12))
+                .foregroundStyle(mark == nil ? Theme.muted : Theme.text)
                 .lineLimit(2)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
@@ -366,6 +384,22 @@ struct ProcessRow: View, Equatable {
 
     /// The width of the mark's slot — the header reserves the same.
     static let markSlot: CGFloat = 10
+
+    /// The tile's distance from the rail's edge, and the room inside it
+    /// before the face. The column headings sit at their sum.
+    static let tileMargin: CGFloat = 8
+    static let tilePadding: CGFloat = 10
+
+    /// The tile's edge: green when selected or at work, the waiting red on
+    /// a row that needs a person, the board's hairline otherwise.
+    private var tileEdge: Color {
+        if selected { return Theme.phosphor }
+        switch mark {
+        case .working: return Theme.phosphor.opacity(0.5)
+        case .waiting: return StateMarkView.colour(.waiting).opacity(0.85)
+        default: return attention ? Theme.needsYou.opacity(0.7) : Theme.hair
+        }
+    }
 
     private var ctxLabel: String {
         guard let pct = agent.metrics.ctxUsedPct else { return "—" }
@@ -412,10 +446,12 @@ struct ProcessTableHeader: View {
         // holds. `dim` is 8.11:1 and still reads as chrome next to the rows.
         .foregroundStyle(Theme.dim)
         .tracking(0.6)
-        .padding(.horizontal, 12)
+        // Over the tiles' contents: the tile's margin plus its padding.
+        .padding(.horizontal, ProcessRow.tileMargin + ProcessRow.tilePadding)
         .padding(.vertical, 5)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.hair).frame(height: 1)
+                .padding(.horizontal, ProcessRow.tileMargin)
         }
     }
 }
