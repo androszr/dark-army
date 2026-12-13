@@ -6,8 +6,10 @@ import Foundation
 /// of a handful and the wrong one for a pile: with 48 cards in Backlog,
 /// deciding what is worth starting meant scrolling through paragraphs
 /// (13 Nov 2026). A compact row draws every card as a single line in the
-/// column's own order — importance first — and a click opens that one card
-/// in place as the tile it always was, across the row's whole width.
+/// column's own order — importance first — and a click opens that card's
+/// window at once (13 Dec 2026: the in-between tile opened in place was
+/// taken away; a revealed card still draws opened, so a reveal points at
+/// more than a title).
 ///
 /// **One choice for the whole board, made in Settings** (Board ▸ Compact
 /// cards, the `board_compact` preference, on by default): every row draws
@@ -52,20 +54,5 @@ enum BoardRowDensity {
     /// tile's chevron: pressing the open one closes it.
     static func toggledOpen(_ card: String, opened: String?) -> String? {
         opened == card ? nil : card
-    }
-
-    /// What a press on a line does.
-    enum Press: Equatable {
-        /// Open or close the card in place.
-        case toggle
-        /// Open the card window, a double click's meaning on every tile.
-        case window
-    }
-
-    /// The first click of a double click has already toggled the card by
-    /// the time the second arrives, so the second opens the window rather
-    /// than toggling back. A key press reports no clicks and toggles.
-    static func press(clickCount: Int) -> Press {
-        clickCount >= 2 ? .window : .toggle
     }
 }

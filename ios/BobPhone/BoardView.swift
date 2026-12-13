@@ -1019,16 +1019,11 @@ struct BoardView: View {
                     revealed = nil
                     return
                 }
-                switch PhoneCardLine.press(card.id, opened: opened) {
-                case .open:
-                    // A line shows the whole card in place first.
-                    arm.disarm()
-                    opened = card.id
-                case .stay:
-                    // The opened card is read, not pressed: only VIEW
-                    // MORE goes on to its screen.
-                    break
-                }
+                // A tap goes straight to the card screen (13 Dec 2026: the
+                // in-between card opened in place was taken away).
+                arm.disarm()
+                swipeRefusal[card.id] = nil
+                sheets.show(.card(card))
             }) {
                 PhoneBoardCard(card: card,
                                notice: client.boardNotices[card.id] ?? "",
@@ -1050,7 +1045,7 @@ struct BoardView: View {
                         .padding(.trailing, SignalTokens.Spacing.md)
                 }
             }
-            .accessibilityHint(isOpen ? "" : "Shows the whole card in place")
+            .accessibilityHint(isOpen ? "" : "Opens the card screen")
             .accessibilityAction(named: "Open card screen") {
                 swipeRefusal[card.id] = nil
                 sheets.show(.card(card))
@@ -2970,9 +2965,10 @@ private struct OutboxRow: View {
 /// 13 Nov 2026) at phone measure. **No choice**: the phone has no standard
 /// board to switch back to, so there is no preference and nothing stored.
 ///
-/// One card open at a time. A tap on a line opens it; a tap on the opened
-/// card does nothing — VIEW MORE under it goes on to its screen; its
-/// chevron closes it. Foundation only.
+/// A tap on a line opens the card screen at once (13 Dec 2026). A card
+/// still draws opened among the lines when a Deploy row finds it — VIEW
+/// MORE under it goes on to its screen; its chevron closes it. Foundation
+/// only.
 enum PhoneCardLine {
     enum Face: Equatable {
         /// The full card, outside the Board tab's rows.
@@ -2985,18 +2981,6 @@ enum PhoneCardLine {
 
     /// A line's least height: a finger's target.
     static let minHeight: CGFloat = 44
-
-    enum Press: Equatable {
-        /// Show the whole card in place.
-        case open
-        /// Nothing: the opened card is left as it is.
-        case stay
-    }
-
-    /// What a tap on `card` does, given the card open now.
-    static func press(_ card: String, opened: String?) -> Press {
-        opened == card ? .stay : .open
-    }
 
     /// What a person has to know before opening the card, most pressing
     /// first; the line draws the first and counts the rest. The Mac's order

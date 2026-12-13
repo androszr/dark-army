@@ -53,15 +53,6 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertNil(BoardRowDensity.toggledOpen("a", opened: "a"))
     }
 
-    /// The second click of a double click opens the card window; a single
-    /// click and a key press toggle.
-    func testADoubleClickReachesTheCardWindow() {
-        XCTAssertEqual(BoardRowDensity.press(clickCount: 1), .toggle)
-        XCTAssertEqual(BoardRowDensity.press(clickCount: 0), .toggle)
-        XCTAssertEqual(BoardRowDensity.press(clickCount: 2), .window)
-        XCTAssertEqual(BoardRowDensity.press(clickCount: 3), .window)
-    }
-
     /// The marks a line carries, in the order they are drawn, and none on
     /// a card with nothing in its way.
     func testLineMarksNameWhatStandsBeforeAStart() {
