@@ -387,7 +387,10 @@ line grows — and the first of the card's marks with a count of the rest
 (DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
 CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW,
 NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
-WORKING, QUEUED, WAITS). NEEDS YOU and WORKING are drawn with the state
+WORKING, AUTOPILOT, QUEUED, WAITS). AUTOPILOT is a running goal
+(`goal_on`) whose pilot is neither working nor waiting, or a goal's Done
+card Dark Army is merging (`goal_merging`, which also drops REVIEW).
+NEEDS YOU and WORKING are drawn with the state
 mark's glyph before the word (`! NEEDS YOU`, `▸ WORKING`; `AgentStateMark`). They read the bucket
 `Agents.row(session:)` returns for `card.sessionId` (`waiting` / `running`;
 empty for a Done card or a row the fleet no longer lists), the Mac's

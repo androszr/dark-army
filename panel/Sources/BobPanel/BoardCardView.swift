@@ -563,11 +563,14 @@ struct BoardCardView: View {
             manualCheck: card.manualCheckDue, starting: isStarting,
             queued: card.isQueued, waits: !card.dependencyLine.isEmpty,
             refused: !facts.refusal.isEmpty || !card.dispatchError.isEmpty,
-            review: card.column == BoardColumn.done.rawValue && card.awaitsReview,
+            review: card.column == BoardColumn.done.rawValue && card.awaitsReview
+                && !card.goalMerging,
             needsYou: bucket == "waiting",
             ended: card.sessionEnded && card.column != BoardColumn.done.rawValue,
             refining: isRefining,
             working: bucket == "running",
+            autopilot: (card.goalOn && isLive && bucket != "running" && bucket != "waiting")
+                || (card.goalMerging && card.column == BoardColumn.done.rawValue),
             attention: card.column != BoardColumn.done.rawValue
                 && (card.runHealth?.attention ?? false),
             decision: card.decisionDue
@@ -579,7 +582,7 @@ struct BoardCardView: View {
             case "REFUSED", "ENDED": return (word, Theme.attention)
             case "NEEDS YOU": return (word, StateMarkView.colour(.waiting))
             case "ATTENTION": return (word, Theme.amber)
-            case "WORKING": return (word, StateMarkView.colour(.working))
+            case "WORKING", "AUTOPILOT": return (word, StateMarkView.colour(.working))
             case "REVIEW": return (word, Theme.phosphor)
             default: return (word, Theme.dim)
             }
@@ -605,6 +608,7 @@ struct BoardCardView: View {
                           waits: Bool, refused: Bool, review: Bool = false,
                           needsYou: Bool = false, ended: Bool = false,
                           refining: Bool = false, working: Bool = false,
+                          autopilot: Bool = false,
                           attention: Bool = false,
                           decision: Bool = false) -> [String] {
         var out: [String] = []
@@ -621,6 +625,9 @@ struct BoardCardView: View {
         if starting { out.append("STARTING") }
         if refining { out.append("REFINING") }
         if working { out.append("WORKING") }
+        // A running goal whose pilot idles between wakes, or a goal's
+        // finished card autopilot is merging: running, nobody's turn.
+        if autopilot { out.append("AUTOPILOT") }
         if queued { out.append("QUEUED") }
         if waits { out.append("WAITS") }
         return out
@@ -1189,7 +1196,9 @@ struct BoardCardView: View {
             // card), and a gate here would dilute the gates that guard real
             // losses. No fourth `BoardState` arm slot.
             HStack(spacing: 6) {
-                Text("FINISHED · REVIEW")
+                // A running goal's card is Dark Army's to Review & merge
+                // (`goal_merging`): say so, not that a person must look.
+                Text(card.goalMerging ? "FINISHED · AUTOPILOT MERGING" : "FINISHED · REVIEW")
                     .font(Theme.mono(10, weight: .bold))
                     .foregroundStyle(Theme.phosphorBright)
                     .tracking(0.8)
@@ -1203,7 +1212,9 @@ struct BoardCardView: View {
             .padding(.vertical, 3)
             .frame(maxWidth: .infinity)
             .background(Rectangle().fill(Color.green.opacity(0.18)))
-            .accessibilityLabel("Finished — waiting for your review")
+            .accessibilityLabel(card.goalMerging
+                                ? "Finished — autopilot is merging it"
+                                : "Finished — waiting for your review")
         } else if endedBannerDrawn {
             // The session went away without declaring anything. Marked in
             // place, never moved — the daemon still never infers Done — and
@@ -1514,6 +1525,12 @@ struct BoardCardView: View {
     /// gates on `alive != true`; this is the same test, not a third convention.
     private func liveLabel(_ row: Agent, _ bucket: String) -> String {
         let who = row.nickname.isEmpty ? String(row.sessionId.prefix(8)) : row.nickname
+        // A running goal's pilot idles between wakes by design: the goal is
+        // on, so the row says so rather than "idle" or "quiet".
+        if card.goalOn && bucket != "running" && bucket != "waiting"
+            && (bucket == "sleeping" || row.alive == true) {
+            return "\(who) — autopilot on, between cards"
+        }
         switch bucket {
         case "running", "waiting", "sleeping":
             return "\(who) — \(AgentStateMark(bucket: bucket)?.word ?? "idle")"

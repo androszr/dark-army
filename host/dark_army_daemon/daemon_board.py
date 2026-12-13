@@ -1614,7 +1614,10 @@ class BoardVerbsMixin:
             # better than a ring drawn from one earlier run. Read off the
             # minute-floored figure above, so it moves no more often than the
             # working-minute line already buys a frame.
+            # Never on a goal card: its pilot runs for days between wakes, so
+            # a ring judged against ordinary cards would always read "over".
             if (estimate_pool and str(out.get("column_name") or "") == "in_progress"
+                    and str(out.get("kind") or "") != goals.KIND_GOAL
                     and str(out.get("link_state") or "") == "live"
                     and out["run_figures"].get("active_seconds") is not None):
                 est = run_estimate.estimate(
@@ -12573,6 +12576,11 @@ class BoardVerbsMixin:
             pct, resets_at = reading if reading is not None else (None, None)
             out["goal_line"] = goals.goal_line(out, kids, charter, pct,
                                                resets_at)
+            # Whether autopilot is on, so a surface can draw the card as
+            # running while its pilot idles between wakes — idle is the
+            # pilot's normal state, not "stopped". Absent where off.
+            if goals.goal_running(out):
+                out["goal_on"] = True
             # A goal waiting to start carries the cached readiness summary:
             # read, never measured here (this runs per frame). Absent where
             # empty, and absent once the goal is running or done.
@@ -12585,7 +12593,14 @@ class BoardVerbsMixin:
             return
         gid = str(out.get("goal_id") or "")
         if gid:
-            out["goal_mark"] = goals.child_mark(by_id.get(gid))
+            goal = by_id.get(gid)
+            out["goal_mark"] = goals.child_mark(goal)
+            # A finished card Dark Army will Review & merge by itself under
+            # the goal's START (`_goal_merge_picks`): nobody's call yet, so
+            # surfaces say "autopilot is merging it" rather than "review".
+            # `goal_line`'s own "N merging" test. Absent where false.
+            if goals.goal_running(goal) and goals.auto_merge_ready(out):
+                out["goal_merging"] = True
 
     # --- Starting the work by itself once the plan lands ------------------
 

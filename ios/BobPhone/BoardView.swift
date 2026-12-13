@@ -3071,7 +3071,9 @@ enum PhoneCardLine {
         }
         if card.decisionDue { out.append("DECISION") }
         if card.manualCheckDue { out.append("MANUAL CHECK") }
-        if card.column == "done" && card.awaitsReview { out.append("REVIEW") }
+        if card.column == "done" && card.awaitsReview && !card.goalMerging {
+            out.append("REVIEW")
+        }
         if bucket == "waiting" { out.append("NEEDS YOU") }
         if !card.dispatchError.isEmpty { out.append("REFUSED") }
         if attention { out.append("ATTENTION") }
@@ -3079,6 +3081,13 @@ enum PhoneCardLine {
         if card.linkState == "dispatching" { out.append("STARTING") }
         if card.isRefining { out.append("REFINING") }
         if bucket == "running" { out.append("WORKING") }
+        // A running goal whose pilot idles between wakes, or a goal's
+        // finished card autopilot is merging: running, nobody's turn.
+        if (card.goalOn && card.column == "in_progress"
+                && bucket != "running" && bucket != "waiting")
+            || (card.goalMerging && card.column == "done") {
+            out.append("AUTOPILOT")
+        }
         if card.isQueued { out.append("QUEUED") }
         if !card.dependencyLine.isEmpty { out.append("WAITS") }
         return out

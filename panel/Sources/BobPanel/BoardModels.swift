@@ -944,6 +944,14 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// from an older daemon and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// `goal_on`: a goal card whose autopilot is running. Its pilot idles
+    /// between wakes by design, so the card reads as running whatever the
+    /// pilot's session is doing. `false` from an older daemon.
+    var goalOn = false
+    /// `goal_merging`: a goal's finished card that Dark Army will Review &
+    /// merge by itself — not the person's call yet. `false` from an older
+    /// daemon and once that merge stops.
+    var goalMerging = false
     /// A goal card waiting to start carries how ready its project is for
     /// unattended work (`readiness.py`): a warning that never gates. `nil`
     /// from an older daemon, in In progress and Done, and on every other
@@ -1184,6 +1192,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case goalOn = "goal_on"
+        case goalMerging = "goal_merging"
         case readiness
         case goalId = "goal_id"
         case accountLine = "account_line"
@@ -1349,6 +1359,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        goalOn = c.value(.goalOn, false)
+        goalMerging = c.value(.goalMerging, false)
         readiness = c.maybe(.readiness)
         goalId = c.value(.goalId, "")
         accountLine = c.value(.accountLine, "")

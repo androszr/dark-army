@@ -1447,3 +1447,72 @@ def test_a_pilot_that_binds_starts_its_give_up_count_afresh(daemon, tmp_path):
         assert daemon._goal_pilot_launches == {}
     finally:
         store.close()
+
+
+# --- a running goal reads as running (13 Dec 2026) ---------------------------
+
+
+def test_a_running_goal_card_carries_goal_on(daemon, tmp_path):
+    """The pilot idles between wakes by design; `goal_on` is what lets a
+    surface draw the card as running rather than idle or waiting."""
+    goal = _goal(plan_path=_charter_file(tmp_path))
+    daemon._decorate_goal(goal, {"g1": goal}, [goal], (10.0, None))
+    assert goal.get("goal_on") is True
+
+
+def test_a_goal_off_or_held_on_a_decision_carries_no_goal_on(daemon, tmp_path):
+    for goal in (_goal("backlog", plan_path=_charter_file(tmp_path)),
+                 _goal(plan_path=_charter_file(tmp_path),
+                       decision_question="Which way?")):
+        daemon._decorate_goal(goal, {"g1": goal}, [goal], (10.0, None))
+        assert "goal_on" not in goal
+
+
+def test_a_finished_card_autopilot_will_merge_carries_goal_merging(daemon):
+    goal = _goal()
+    kid = _kid("a", "done", worktree_branch="card/a", merge_state="")
+    daemon._decorate_goal(kid, {"g1": goal}, [goal, kid], None)
+    assert kid.get("goal_merging") is True
+
+
+def test_goal_merging_is_absent_once_the_merge_stopped_or_the_goal_is_off(daemon):
+    stopped = _kid("a", "done", worktree_branch="card/a", merge_state="conflict")
+    daemon._decorate_goal(stopped, {"g1": _goal()}, [stopped], None)
+    assert "goal_merging" not in stopped
+    off = _kid("b", "done", worktree_branch="card/b", merge_state="")
+    daemon._decorate_goal(off, {"g1": _goal("backlog")}, [off], None)
+    assert "goal_merging" not in off
+    merged = _kid("c", "done", worktree_branch="card/c", merge_state="merged")
+    daemon._decorate_goal(merged, {"g1": _goal()}, [merged], None)
+    assert "goal_merging" not in merged
+
+
+def test_a_running_goal_s_pilot_stopping_is_not_waiting_on_anyone(daemon):
+    daemon._board_state = {"cards": [
+        {"id": "g1", "kind": "goal", "session_id": "pilot",
+         "link_state": "live", "goal_on": True}]}
+    assert daemon._goal_pilot_idle("pilot")
+    assert not daemon._goal_pilot_idle("someone-else")
+    assert not daemon._goal_pilot_idle("")
+
+
+def test_a_held_or_unbound_goal_s_pilot_still_raises_its_card(daemon):
+    for card in ({"id": "g1", "kind": "goal", "session_id": "pilot",
+                  "link_state": "live"},
+                 {"id": "g1", "kind": "goal", "session_id": "pilot",
+                  "link_state": "ended", "goal_on": True},
+                 {"id": "c1", "kind": "", "session_id": "pilot",
+                  "link_state": "live", "goal_on": True}):
+        daemon._board_state = {"cards": [card]}
+        assert not daemon._goal_pilot_idle("pilot")
+
+
+@pytest.mark.asyncio
+async def test_a_running_goal_s_pilot_stop_raises_no_waiting_card(daemon):
+    daemon._board_state = {"cards": [
+        {"id": "g1", "kind": "goal", "session_id": "pilot",
+         "link_state": "live", "goal_on": True}]}
+    await daemon._handle_message({"event": "add", "hook": "Stop",
+                                  "session_id": "pilot", "provider": "claude",
+                                  "message": "Waiting for input"})
+    assert "pilot" not in daemon._active_notifications
