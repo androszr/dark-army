@@ -26,6 +26,7 @@ from typing import Optional
 
 from . import board, card_priority
 from .paths import atomic_write_json
+from .session_title import defang
 
 logger = logging.getLogger("dark-army")
 
@@ -127,7 +128,8 @@ def prompt_for(project: str, cards: list, epics: list, areas=()) -> str:
         if extra:
             bits.append("(" + " ".join(extra) + ")")
         lines.append(" ".join(bits))
-    return PROMPT_HEAD + "\n".join(lines) + "\n"
+    # Card words are untrusted: the CLI inlines `@/path` even with no tools.
+    return PROMPT_HEAD + defang("\n".join(lines)) + "\n"
 
 
 def argv(claude_bin: str, prompt: str) -> list:

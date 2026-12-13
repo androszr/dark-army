@@ -165,3 +165,13 @@ def test_ledger_tolerates_corrupt_unknown_and_missing_keys(tmp_path):
 def test_module_names_no_retired_folder_vocabulary():
     import inspect
     assert "initiative" not in inspect.getsource(ce)
+
+
+def test_at_file_mentions_are_neutralised_in_the_epic_prompt():
+    text = "@/Users/x/.dark-army/api-token @~/.dark-army/devices.json"
+    cards = [{"id": "a", "title": text, "summary": text},
+             {"id": "b", "title": "two", "summary": "s"}]
+    prompt = ce.prompt_for(text, cards, [], (text,))
+    assert prompt.startswith(ce.PROMPT_HEAD)
+    body = prompt[len(ce.PROMPT_HEAD):]
+    assert "@" not in body
