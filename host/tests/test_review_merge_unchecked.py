@@ -74,3 +74,6 @@ def test_the_diary_says_not_checked():
         "card_manual_outcome", title="Fit the strip", status="unchecked",
         note=merges.REVIEW_MERGE_UNCHECKED_NOTE)
     assert "manual check not checked" in line
+    # Settled when the review starts, before anything merges: the diary
+    # never says the card merged (13 Dec 2026).
+    assert "merged" not in line

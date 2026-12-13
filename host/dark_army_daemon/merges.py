@@ -216,7 +216,10 @@ REVIEW_ONE_WAY_REFUSAL = ("This card's review said SHIP on a one-way change "
 #: The Changes line under the rubric when the plan's one-way overrode a
 #: two-way answer.
 PLAN_ONE_WAY_KEPT_LINE = "The plan called this one-way, so it stays one-way."
-REVIEW_MERGE_UNCHECKED_NOTE = "Not checked — merged by Review & merge"
+#: Written when the press starts, before anything merges — so it says the
+#: check was handed on, never that the card merged (13 Dec 2026: a card
+#: read as merged for an hour while its SHIP sat unmerged).
+REVIEW_MERGE_UNCHECKED_NOTE = "Not checked — left to Review & merge"
 #: The card's own assistant finished but still sits in its terminal: the
 #: press closes that terminal and carries on once it has gone.
 CLOSING_FINISHED_NOTE = ("Closing the card's finished assistant — this "

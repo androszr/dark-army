@@ -1013,6 +1013,29 @@ async def test_a_review_running_refusal_spends_no_merge_try(
     assert daemon._goal_merge_tries["a"][0] == 0
 
 
+def test_a_ship_after_spent_tries_gets_every_try_again(daemon):
+    """Presses refused while the review ran had spent every try; the SHIP
+    that came back must still merge (13 Dec 2026)."""
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_MERGE_TRIES, 0.0)}
+    assert daemon._goal_merge_picks([_goal(), _done_kid()], now=NOW) == []
+    shipped = [_goal(), _done_kid(review_verdict="ship", review_tip="t1")]
+    assert daemon._goal_merge_picks(shipped, now=NOW) == ["a"]
+    # The same SHIP never resets twice: its own tries still cap it.
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_MERGE_TRIES, 0.0)}
+    assert daemon._goal_merge_picks(shipped, now=NOW) == []
+    # A new tip's SHIP is a new verdict.
+    reshipped = [_goal(), _done_kid(review_verdict="ship", review_tip="t2")]
+    assert daemon._goal_merge_picks(reshipped, now=NOW) == ["a"]
+
+
+def test_a_stop_never_resets_the_tries(daemon):
+    cards = [_goal(), _done_kid(review_verdict="stop", review_tip="t1")]
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_STOP_TRIES, 0.0)}
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+    cards = [_goal(), _done_kid(review_verdict="stop", review_tip="t2")]
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+
+
 # ── a goal without a pilot gets a fresh one when the next must be planned ──
 
 
