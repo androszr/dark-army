@@ -465,9 +465,12 @@ struct VitalsSection: Decodable, Equatable {
     var ramPct: Int? = nil
     var pingMs: Int? = nil
     var online = false
+    /// Who is using it (`fleet_load.owner_rows`): each session's process
+    /// tree and Dark Army's own, heaviest first. Empty from an older daemon.
+    var top: [VitalsOwner] = []
 
     enum CodingKeys: String, CodingKey {
-        case available, online
+        case available, online, top
         case cpuPct = "cpu_pct"
         case ramPct = "ram_pct"
         case pingMs = "ping_ms"
@@ -489,6 +492,53 @@ struct VitalsSection: Decodable, Equatable {
         ramPct = c.maybe(.ramPct)
         pingMs = c.maybe(.pingMs)
         online = c.value(.online, false)
+        top = c.value(.top, [ReviewLossy<VitalsOwner>]()).compactMap(\.value)
+    }
+}
+
+/// One row of `vitals.top`: a session's process tree (the assistant and
+/// everything it ran — builds, tests, `node`) or, with `sessionId` empty,
+/// Dark Army's own. `cpuPct` is the share of the whole machine, one
+/// decimal, nil before a second reading; `ramMb` the resident size.
+struct VitalsOwner: Decodable, Equatable, Identifiable {
+    var sessionId = ""
+    var cpuPct: Double? = nil
+    var ramMb = 0
+    var processes = 0
+    var id: String { sessionId }
+    var isDarkArmy: Bool { sessionId.isEmpty }
+
+    enum CodingKeys: String, CodingKey {
+        case processes
+        case sessionId = "session_id"
+        case cpuPct = "cpu_pct"
+        case ramMb = "ram_mb"
+    }
+
+    init(sessionId: String, cpuPct: Double?, ramMb: Int, processes: Int = 1) {
+        self.sessionId = sessionId
+        self.cpuPct = cpuPct
+        self.ramMb = ramMb
+        self.processes = processes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionId = c.value(.sessionId, "")
+        cpuPct = c.maybe(.cpuPct)
+        ramMb = c.value(.ramMb, 0)
+        processes = c.value(.processes, 0)
+    }
+
+    /// "12%" / "0.3%" / "—": the CPU share as the box prints it.
+    static func cpuText(_ pct: Double?) -> String {
+        guard let pct else { return "—" }
+        return pct >= 10 ? "\(Int(pct.rounded()))%" : String(format: "%.1f%%", pct)
+    }
+
+    /// "840 MB" / "2.4 GB": resident memory as the box prints it.
+    static func ramText(_ mb: Int) -> String {
+        mb >= 1000 ? String(format: "%.1f GB", Double(mb) / 1024) : "\(mb) MB"
     }
 }
 
@@ -2866,6 +2916,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// older Mac and on every other card.
     var goalLine = ""
     var goalMark = ""
+    /// How ready the project is for unattended work, on a goal card waiting
+    /// to start (`readiness.py` on the Mac): the Mac's words, verbatim. `nil`
+    /// from an older Mac, once the goal runs, and on every other card. A
+    /// warning that never gates.
+    var readiness: ProjectReadiness?
     /// `blockedBy` as a list of ids, the store's own split.
     var dependencyIds: [String] {
         blockedBy.split(separator: "\n")
@@ -3205,6 +3260,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case dependentsLine = "dependents_line"
         case goalLine = "goal_line"
         case goalMark = "goal_mark"
+        case readiness
     }
 
     init(from decoder: Decoder) throws {
@@ -3308,6 +3364,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         dependentsLine = c.value(.dependentsLine, "")
         goalLine = c.value(.goalLine, "")
         goalMark = c.value(.goalMark, "")
+        readiness = c.maybe(.readiness)
     }
 
     init() {}
@@ -3402,6 +3459,67 @@ struct CardLink: Decodable, Identifiable, Equatable {
 /// or older Mac still decodes. `turns`, `tokensK`, `ctxPct` and `fixRounds`
 /// are **optionals**, not zeros: the Mac omits each where it is unknown,
 /// and a zero there would say something it never said.
+/// One project's seven readiness checks (`readiness` on a goal card), the
+/// Mac's words verbatim. Every field defaulted so a ragged item never blanks
+/// the card; drawn by `label`, never by a switch on `key`.
+struct ProjectReadiness: Decodable, Equatable {
+    var root = ""
+    var score = 0
+    var total = 0
+    var warn = false
+    var line = ""
+    var items: [ReadinessItem] = []
+
+    enum CodingKeys: String, CodingKey {
+        case root, score, total, warn, line, items
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        score = c.value(.score, 0)
+        total = c.value(.total, 0)
+        warn = c.value(.warn, false)
+        line = c.value(.line, "")
+        items = c.value(.items, [])
+    }
+}
+
+struct ReadinessItem: Decodable, Equatable, Identifiable {
+    var key = ""
+    var label = ""
+    var state = ""
+    var detail = ""
+    var fix = ""
+
+    var id: String { key.isEmpty ? label : key }
+    var passes: Bool { state == "pass" }
+    /// The word beside the mark, so colour is never the only signal.
+    var stateWord: String {
+        switch state {
+        case "pass": return "ready"
+        case "fail": return "failing"
+        case "unknown": return "unknown"
+        default: return "missing"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case key, label, state, detail, fix }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = c.value(.key, "")
+        label = c.value(.label, "")
+        state = c.value(.state, "")
+        detail = c.value(.detail, "")
+        fix = c.value(.fix, "")
+    }
+}
+
 struct RunHealth: Decodable, Equatable {
     /// `"typical"`, `"large"`, `"worrying"`, or `""` where the run could not
     /// be sized. The line's first word.

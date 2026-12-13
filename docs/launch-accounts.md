@@ -70,6 +70,17 @@ constant elements and the realpath of a registered folder, never anything a
 card wrote, and the prompt is still last. `NOTIFY_SCRIPT` and `LAUNCH_SCRIPT`
 are unchanged; `hooks.py` never names `CLAUDE_CONFIG_DIR`.
 
+**Folder trust follows the account.** Claude Code reads "trust this folder?"
+answers from `$CLAUDE_CONFIG_DIR/.claude.json`, so trust written only to
+Main's `~/.claude.json` left every launch on another account on the trust
+screen, where no hook fires (the 12 Dec 2026 autopilot stall). Every launch
+on another account first copies Main's trust for the enrolled projects and
+the folders under them into that account's file
+(`trust_marks.copy_to_account`, from `_wrap_on_account`), and a card start
+also writes `trust_enrolled` for its folder and root there
+(`dispatch.argv_config_dir` reads the folder back off the argv). Neither
+lists a key in the grants file, nor creates the account's file.
+
 ## The ten seams, and what stays on Main
 
 `_account_wrap(tool, argv)` chooses on the daemon loop at the instant of the

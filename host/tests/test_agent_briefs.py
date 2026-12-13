@@ -338,6 +338,41 @@ def test_the_scope_paragraph_is_byte_identical_across_the_six_briefs():
         assert paragraph == canonical, name
 
 
+_DIFF_PACK = Path("host/dark_army_menubar/agent_pack/template/.claude/agents")
+DIFF_BRIEFS_LOCAL = tuple(
+    Path(f".claude/agents/bc-{r}.md")
+    for r in ("verifier", "bug-auditor", "integration-reviewer", "security-reviewer"))
+DIFF_BRIEFS_PACK = tuple(
+    _DIFF_PACK / f"{{{{P}}}}-{r}.md"
+    for r in ("verifier", "bug-auditor", "integration-reviewer", "security-reviewer"))
+DIFF_HEADING = "## Reading the diff on this project"
+OLD_DIFF_WORDING = ("Work happens directly on", "Work often happens directly",
+                    "Work usually happens directly", "habitually dirty")
+
+
+def _diff_section(text: str) -> str:
+    """The section runs to the next `## ` heading, or to the end of the file
+    (the verifier's is the last one)."""
+    start = text.index(DIFF_HEADING)
+    end = text.find("\n## ", start + len(DIFF_HEADING))
+    return text[start:] if end == -1 else text[start:end]
+
+
+def test_the_diff_paragraph_is_byte_identical_across_the_reviewer_briefs():
+    """One rule for finding a run's changes on a card branch and on main: four
+    local copies equal, four pack copies equal, and the old wording gone."""
+    texts = {p: (REPO / p).read_text(encoding="utf-8") for p in DIFF_BRIEFS_LOCAL + DIFF_BRIEFS_PACK}
+    for group in (DIFF_BRIEFS_LOCAL, DIFF_BRIEFS_PACK):
+        sections = {str(p): _diff_section(texts[p]).rstrip("\n") for p in group}
+        assert len(set(sections.values())) == 1, sections.keys()
+    local = " ".join(_diff_section(texts[DIFF_BRIEFS_LOCAL[0]]).split())
+    for phrase in ("delta identity", "commits only after review", "never the branch against"):
+        assert phrase in local, phrase
+    for p, text in texts.items():
+        for old in OLD_DIFF_WORDING:
+            assert old not in text, (str(p), old)
+
+
 # --- delegating big reads and boilerplate -----------------------------------------
 
 DELEGATION_HEADING = "## Delegating big reads and boilerplate"
@@ -441,3 +476,37 @@ def test_every_codex_shim_names_the_delegation_section(role):
         assert "exempt.py on" in instructions and "never through a summary" in instructions
 
 
+
+
+# --- the reviewers' shared sections stay in step --------------------------------------
+#
+# Each reviewer reads only its own brief, so a shared file would cut no role's
+# load; these pins make a trim land in every copy at once instead.
+
+LOCAL_REVIEWERS = ("bc-verifier", "bc-bug-auditor", "bc-integration-reviewer",
+                   "bc-security-reviewer")
+READING_THE_DIFF = "## Reading the diff on this project"
+
+
+def _raw_section(role: str, heading: str) -> str:
+    text = (AGENT_DIR / f"{role}.md").read_text(encoding="utf-8")
+    assert heading in text, (role, heading)
+    body = text.split(heading, 1)[1]
+    return re.split(r"^## ", body, maxsplit=1, flags=re.M)[0]
+
+
+def test_the_four_reviewers_delegation_sections_are_byte_identical():
+    sections = {role: _raw_section(role, DELEGATION_HEADING) for role in LOCAL_REVIEWERS}
+    assert len(set(sections.values())) == 1, {r: len(s) for r, s in sections.items()}
+
+
+def test_integration_and_security_reading_the_diff_sections_are_byte_identical():
+    a = _raw_section("bc-integration-reviewer", READING_THE_DIFF)
+    b = _raw_section("bc-security-reviewer", READING_THE_DIFF)
+    assert a == b
+
+
+@pytest.mark.parametrize("role", LOCAL_REVIEWERS)
+def test_every_reviewers_reading_the_diff_opens_the_same_way(role):
+    opening = "Review the packet's **delta identity** (`ship-delta-paths.txt`,"
+    assert " ".join(_raw_section(role, READING_THE_DIFF).split()).startswith(opening), role

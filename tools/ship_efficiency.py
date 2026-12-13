@@ -164,6 +164,12 @@ SCOUT_SKILL = ".claude/skills/scout/SKILL.md"
 REFERENCE_RE = re.compile(
     r"`((?:\.claude/skills/buildidea/)?references/(?:common|plan|implement)\.md"
     r"|\.claude/skills/scout/SKILL\.md)`")
+#: Parts of implement mode a run reads only when ``implement.md`` sends it
+#: there. They sit beside the reference, are named only inside it (never by an
+#: adapter, which ``check_inventory`` holds to ``{common, mode}``) and so are
+#: not in the default load; the full workflow (``mode is None``) includes them.
+ON_DEMAND_RE = re.compile(
+    r"`((?:\.claude/skills/buildidea/)?references/implement-[a-z]+(?:-[a-z]+)*\.md)`")
 
 #: The three mandatory scenarios the budget is measured on. ``paths`` are the
 #: kind of delta each one produces; the map turns them into references.
@@ -385,14 +391,36 @@ def _reference_location(adapter: str, reference: str) -> str:
     return str(Path(adapter).parent / reference).replace("\\", "/")
 
 
+def on_demand_references(reference: str, text: str) -> list[str]:
+    """Repo-relative paths of the on-demand files a loaded reference names,
+    resolved against that reference's skill directory, in first-mention
+    order, each once."""
+    skill_dir = Path(reference).parent.parent
+    out: list[str] = []
+    for name in ON_DEMAND_RE.findall(text):
+        location = (name if name.startswith(".claude/")
+                    else str(skill_dir / name).replace("\\", "/"))
+        if location not in out:
+            out.append(location)
+    return out
+
+
 def resolve_workflow(root: Path, adapter: str, mode: str | None = None) -> str:
     """The adapter's text followed by every reference it names (or the mode's
     two), each read from disk — what an assistant has in front of it after
-    doing what the adapter says."""
+    doing what the adapter says. ``None`` is everything the workflow can
+    load, on-demand files included; a mode is the default load."""
     text = (root / adapter).read_text(encoding="utf-8")
     parts = [text]
+    on_demand: list[str] = []
     for reference in workflow_reference_set(adapter, text, mode):
-        parts.append((root / reference).read_text(encoding="utf-8"))
+        body = (root / reference).read_text(encoding="utf-8")
+        parts.append(body)
+        if mode is None:
+            on_demand.extend(x for x in on_demand_references(reference, body)
+                             if x not in on_demand)
+    for extra in on_demand:
+        parts.append((root / extra).read_text(encoding="utf-8"))
     return "\n\n".join(parts)
 
 
@@ -415,13 +443,23 @@ def workflow_reference_set(adapter: str, text: str, mode: str | None) -> list[st
 
 
 def resolve_rendered_workflow(mapping: dict, adapter: str, mode: str | None = None) -> str:
-    """``resolve_workflow`` over a rendered pack mapping (``pack_render.render``)."""
+    """``resolve_workflow`` over a rendered pack mapping (``pack_render.render``);
+    ``None`` includes the on-demand files, a mode is the default load."""
     text = mapping[adapter].decode("utf-8")
     parts = [text]
+    on_demand: list[str] = []
     for reference in workflow_reference_set(adapter, text, mode):
         if reference not in mapping:
             raise ShipEfficiencyError(f"{adapter} names {reference}, which the pack did not render")
-        parts.append(mapping[reference].decode("utf-8"))
+        body = mapping[reference].decode("utf-8")
+        parts.append(body)
+        if mode is None:
+            on_demand.extend(x for x in on_demand_references(reference, body)
+                             if x not in on_demand)
+    for extra in on_demand:
+        if extra not in mapping:
+            raise ShipEfficiencyError(f"{adapter} loads {extra}, which the pack did not render")
+        parts.append(mapping[extra].decode("utf-8"))
     return "\n\n".join(parts)
 
 
@@ -775,6 +813,16 @@ def check_inventory(root: Path, inv: dict, baseline_inv: dict | None,
             for r in refs:
                 if not (root / r).is_file():
                     problems.append(f"{adapter} names a missing reference {r}")
+            if mode == "implement":
+                for r in refs:
+                    if not (root / r).is_file():
+                        continue
+                    body = (root / r).read_text(encoding="utf-8")
+                    for extra in on_demand_references(r, body):
+                        if not inside_checkout(root, extra):
+                            problems.append(f"{r} names an on-demand file outside the checkout: {extra}")
+                        elif not (root / extra).is_file():
+                            problems.append(f"{r} names a missing on-demand file {extra}")
     if baseline_inv is None:
         problems.append("no recorded baseline inventory to compare against")
     elif not isinstance(baseline_inv.get("aggregate_bytes"), int) or isinstance(baseline_inv.get("aggregate_bytes"), bool):

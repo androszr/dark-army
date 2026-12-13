@@ -501,4 +501,36 @@ extension DecodeToleranceTests {
             }
         }
     }
+
+    // MARK: - a goal card's readiness
+
+    func testAGoalCardWithoutReadinessDecodesAsNil() throws {
+        let card = try decode(BoardCard.self, #"{"id":"g","title":"Goal","kind":"goal"}"#)
+        XCTAssertNil(card.readiness)
+    }
+
+    func testAGoalCardCarriesReadinessVerbatim() throws {
+        let card = try decode(BoardCard.self, """
+        {"id":"g","title":"Goal","kind":"goal","readiness":{"root":"/p","score":5,"total":7,
+         "warn":true,"line":"READY 5 of 7 · missing: merge check, knowledge notes",
+         "items":[{"key":"git","label":"Clean starting point","state":"pass"},
+                  {"key":"merge_check","label":"Merge check","state":"missing",
+                   "detail":"No merge check","fix":"Add the merge check"}]}}
+        """)
+        let ready = try XCTUnwrap(card.readiness)
+        XCTAssertTrue(ready.warn)
+        XCTAssertEqual(ready.line, "READY 5 of 7 · missing: merge check, knowledge notes")
+        XCTAssertEqual(ready.items.map(\.stateWord), ["ready", "missing"])
+        XCTAssertEqual(ready.items[1].fix, "Add the merge check")
+    }
+
+    func testARaggedReadinessItemNeverBlanksTheCard() throws {
+        let card = try decode(BoardCard.self, """
+        {"id":"g","title":"kept","readiness":{"line":"READY 1 of 7","items":[{}]}}
+        """)
+        XCTAssertEqual(card.title, "kept")
+        XCTAssertEqual(card.readiness?.items.count, 1)
+        XCTAssertEqual(card.readiness?.items.first?.label, "")
+        XCTAssertEqual(card.readiness?.total, 0)
+    }
 }
