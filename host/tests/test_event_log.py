@@ -42,7 +42,7 @@ def test_every_kind_has_a_sentence_case_here():
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
         "autopilot_merge_refused", "autopilot_merge_started",
         "session_handed_off", "session_handoff_failed",
-        "analytics_review", "analytics_proposal",
+        "analytics_review", "analytics_proposal", "card_seeded",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
