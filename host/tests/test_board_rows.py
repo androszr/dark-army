@@ -182,7 +182,10 @@ def test_the_mac_heading_is_a_spoken_fold_button():
             '+ (folded ? "folded" : "open"))') in flat
     assert '.accessibilityHint(folded ? "Shows the cards" : "Hides the cards")' in heading
     assert ".accessibilityAddTraits([.isHeader, .isButton])" in heading
-    assert ".accessibilityAction { state.toggleRowFold(column) }" in heading
+    # The spoken fold is the tap's own, anchored so the board stays put
+    # (`BoardView.keepInPlace`).
+    assert (".accessibilityAction { keepInPlace(BoardScrollAnchor.rowKey(column)) "
+            "{ state.toggleRowFold(column) } }") in heading
     chevron = heading[heading.index('Image(systemName: "chevron.down")'):]
     chevron = chevron[:chevron.index("Text(")]
     assert ".accessibilityHidden(true)" in chevron

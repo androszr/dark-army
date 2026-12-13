@@ -19,6 +19,18 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertFalse(gauges[2].hot)
     }
 
+    func testAResourcesRowReadsPercentOfOneCore() throws {
+        let json = #"{"session_id": "a", "cpu_pct": 0.4, "cpu_core_pct": 8.1, "ram_mb": 460}"#
+        let row = try JSONDecoder().decode(VitalsOwner.self, from: Data(json.utf8))
+        XCTAssertEqual(row.rowPct, 8.1)
+        XCTAssertEqual(VitalsOwner.cpuText(row.rowPct), "8.1%")
+        // An older daemon sends no per-core figure: the machine share stands in.
+        let old = try JSONDecoder().decode(VitalsOwner.self,
+                                           from: Data(#"{"session_id": "a", "cpu_pct": 0.4}"#.utf8))
+        XCTAssertEqual(old.rowPct, 0.4)
+        XCTAssertEqual(VitalsOwner.cpuText(727.3), "727%")
+    }
+
     func testOfflineIsSaidAndHot() {
         let vitals = VitalsSection(available: true, cpuPct: 10, ramPct: 10,
                                    pingMs: nil, online: false)

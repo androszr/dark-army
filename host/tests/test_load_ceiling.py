@@ -148,6 +148,11 @@ def test_meter_splits_the_reading_by_session(monkeypatch):
     assert meter.owners[0]["cpu_pct"] == 50.0
     assert meter.owners[1]["cpu_pct"] == 10.0
     assert meter.owners[2]["cpu_pct"] == 0.0
+    # The same busy time per core, as Activity Monitor counts it: 20 s of
+    # a 10 s span is two cores, 200%; 4 s is 40%.
+    assert meter.owners[0]["cpu_core_pct"] == 200.0
+    assert meter.owners[1]["cpu_core_pct"] == 40.0
+    assert first["a"]["cpu_core_pct"] is None      # no delta, never a false 0
     # A plain set of pids still reads the total and splits nothing.
     meter.read({100})
     assert meter.owners == []
