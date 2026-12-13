@@ -131,14 +131,12 @@ the check or mark it MANUAL.
 
 ## Reading the diff on this project
 
-Work usually happens directly on the default branch — there is often **no
-feature branch**, so `git diff main...HEAD` is empty and proves nothing.
-Assess the **uncommitted working tree**: `git status --porcelain`, `git diff`,
-and `git ls-files --others --exclude-standard` for new files.
-
-The tree may be dirty with the user's own work. **A path list cannot separate
-that work from this ship's; the baseline patches can.** Diff the tree against
-`baseline_patch` / `baseline_staged`: a file dirty at baseline and absent from
-the plan's `## Files to change` is entirely the user's, and a file in both is
-this ship's only for the hunks that are not already in the baseline. Neither
-credit nor blame the rest, and never revert any of it.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against the default branch. On the default
+branch the tree may be shared and dirty. A file dirty at baseline and
+absent from `## Files to change` is the user's; one in both is this
+run's only for hunks not in the baseline. Never credit, blame or revert
+the rest. Open whatever the delta reaches into.
