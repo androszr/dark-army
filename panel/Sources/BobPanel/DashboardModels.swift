@@ -71,10 +71,14 @@ struct VitalsSection: Decodable, Equatable {
 /// One row of `vitals.top`: a session's process tree (the assistant and
 /// everything it ran — builds, tests, `node`) or, with `sessionId` empty,
 /// Dark Army's own. `cpuPct` is the share of the whole machine, one
-/// decimal, nil before a second reading; `ramMb` the resident size.
+/// decimal, nil before a second reading; `corePct` the same busy time as a
+/// percent of one core (`cpu_core_pct`, Activity Monitor's convention —
+/// a whole-machine share rounds an ordinary assistant to 0.0 on a many-core
+/// Mac); `ramMb` the resident size.
 struct VitalsOwner: Decodable, Equatable, Identifiable {
     var sessionId = ""
     var cpuPct: Double? = nil
+    var corePct: Double? = nil
     var ramMb = 0
     var processes = 0
     var id: String { sessionId }
@@ -84,12 +88,15 @@ struct VitalsOwner: Decodable, Equatable, Identifiable {
         case processes
         case sessionId = "session_id"
         case cpuPct = "cpu_pct"
+        case corePct = "cpu_core_pct"
         case ramMb = "ram_mb"
     }
 
-    init(sessionId: String, cpuPct: Double?, ramMb: Int, processes: Int = 1) {
+    init(sessionId: String, cpuPct: Double?, corePct: Double? = nil,
+         ramMb: Int, processes: Int = 1) {
         self.sessionId = sessionId
         self.cpuPct = cpuPct
+        self.corePct = corePct
         self.ramMb = ramMb
         self.processes = processes
     }
@@ -98,6 +105,7 @@ struct VitalsOwner: Decodable, Equatable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sessionId = c.value(.sessionId, "")
         cpuPct = c.maybe(.cpuPct)
+        corePct = c.maybe(.corePct)
         ramMb = c.value(.ramMb, 0)
         processes = c.value(.processes, 0)
     }
@@ -113,6 +121,10 @@ struct VitalsOwner: Decodable, Equatable, Identifiable {
         guard let pct else { return "—" }
         return pct >= 10 ? "\(Int(pct.rounded()))%" : String(format: "%.1f%%", pct)
     }
+
+    /// The row's figure: percent of one core, or the whole-machine share
+    /// from a daemon that does not send one yet.
+    var rowPct: Double? { corePct ?? cpuPct }
 
     /// "840 MB" / "2.4 GB": resident memory as the box prints it.
     static func ramText(_ mb: Int) -> String {

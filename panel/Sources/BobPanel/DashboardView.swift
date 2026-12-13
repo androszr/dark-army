@@ -239,11 +239,11 @@ struct DashboardView: View {
         let owners = f.snapshot.vitals.top
         if f.snapshot.vitals.available, !owners.isEmpty {
             let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 6))
-            let peak = max(1.0, owners.compactMap(\.cpuPct).max() ?? 1.0)
+            let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
             let cpu = owners.compactMap(\.cpuPct).reduce(0, +)
             let ram = owners.map(\.ramMb).reduce(0, +)
             DashPanel(title: "resources · now", symbol: "cpu", ink: Theme.phosphor,
-                      tag: "agents use \(VitalsOwner.cpuText(owners.allSatisfy { $0.cpuPct == nil } ? nil : cpu)) cpu · \(VitalsOwner.ramText(ram))"
+                      tag: "agents use \(VitalsOwner.cpuText(owners.allSatisfy { $0.cpuPct == nil } ? nil : cpu)) of all cpu · \(VitalsOwner.ramText(ram))"
                         + (f.narrowed ? " · all projects" : ""),
                       trailing: nil, onTrailing: nil) {
                 VStack(spacing: 0) {
@@ -318,11 +318,11 @@ struct DashboardView: View {
                         Capsule().fill(Theme.rule)
                         Capsule().fill(heavy ? Theme.amber : Theme.phosphor)
                             .frame(width: geo.size.width
-                                   * CGFloat(min(1, (owner.cpuPct ?? 0) / peak)))
+                                   * CGFloat(min(1, (owner.rowPct ?? 0) / peak)))
                     }
                 }
                 .frame(width: 110, height: 5)
-                Text(VitalsOwner.cpuText(owner.cpuPct))
+                Text(VitalsOwner.cpuText(owner.rowPct))
                     .font(Theme.mono(10).monospacedDigit())
                     .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
                     .frame(width: 48, alignment: .trailing)
@@ -337,7 +337,7 @@ struct DashboardView: View {
         .buttonStyle(.plain)
         .clickable()
         .disabled(row == nil)
-        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.cpuPct)) of the processor, "
+        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.rowPct)) of one core, "
                             + "\(VitalsOwner.ramText(owner.ramMb)) of memory, "
                             + "\(owner.processes) process\(owner.processes == 1 ? "" : "es")")
     }
