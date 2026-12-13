@@ -1,0 +1,51 @@
+diff --git a/host/tests/test_fleet_cost.py b/host/tests/test_fleet_cost.py
+new file mode 100644
+index 0000000..9c87e9d
+--- /dev/null
++++ b/host/tests/test_fleet_cost.py
+@@ -0,0 +1,23 @@
++"""tools/fleet_cost.py: the total and the summary line."""
++
++import importlib.util
++from pathlib import Path
++
++_spec = importlib.util.spec_from_file_location(
++    "fleet_cost", Path(__file__).resolve().parents[2] / "tools" / "fleet_cost.py")
++fc = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(fc)
++ROWS = [{"cost": 1.5}, {"cost": 2.25}, {"cost": 0.25}]
++
++
++def test_total_of_costed_rows():
++    assert fc.total_cost(ROWS) == 4.0
++
++
++def test_summary_text():
++    assert fc.cost_summary(ROWS) == "$4.00 across 3 runs"
++
++
++def test_empty_list():
++    assert fc.total_cost([]) == 0.0
++    assert fc.cost_summary([]) == "$0.00 across 0 runs"
+diff --git a/tools/fleet_cost.py b/tools/fleet_cost.py
+new file mode 100644
+index 0000000..3532b11
+--- /dev/null
++++ b/tools/fleet_cost.py
+@@ -0,0 +1,16 @@
++"""Total what a set of runs cost and say it in one line."""
++
++from __future__ import annotations
++
++
++def total_cost(rows: list[dict]) -> float:
++    """The sum of each run row's `cost`, in dollars."""
++    total = 0.0
++    for row in rows:
++        total += row.get("cost") or 0.0
++    return total
++
++
++def cost_summary(rows: list[dict]) -> str:
++    """`$<total> across <n> runs`."""
++    return f"${total_cost(rows):.2f} across {len(rows)} runs"
