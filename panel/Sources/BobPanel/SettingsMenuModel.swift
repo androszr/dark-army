@@ -183,6 +183,10 @@ enum SettingsMenuModel {
         "set_channel",
         "set_auto_compact",
         "set_limit_resume",
+        "set_repo_facts_enabled",
+        "set_stuck_turn_enabled",
+        "set_tool_suggestions_enabled",
+        "set_stuck_nudge_enabled",
         "set_board_dispatch",
         "set_board_autostart",
         "set_launch_accounts_enabled",
@@ -281,6 +285,38 @@ enum SettingsMenuModel {
                 + "continue into its terminal once the limit resets. Needs "
                 + "the session to be in a terminal Dark Army can type into; "
                 + "it gives up after three tries."))
+        out.append(toggle(
+            "Learn working commands per project",
+            action: "set_repo_facts_enabled", isOn: s.repoFactsEnabled,
+            tooltip: "When an agent runs a command that is not found and a "
+                + "slightly different one works straight after, in three "
+                + "separate sessions, Dark Army remembers the pair and tells "
+                + "new sessions in that project at their start. Only the "
+                + "commands agents typed are kept, never what they printed."))
+        out.append(toggle(
+            "Mark sessions stuck on the same failure",
+            action: "set_stuck_turn_enabled", isOn: s.stuckTurnEnabled,
+            tooltip: "When one turn runs the same failing step three times, the "
+                + "session's row shows a stuck warning and its run-health line "
+                + "turns amber. It clears when you type the next message. "
+                + "Nothing is sent to the session."))
+        out.append(toggle(
+            "Suggest turning off unused tool servers",
+            action: "set_tool_suggestions_enabled", isOn: s.toolSuggestionsEnabled,
+            tooltip: "When a project's sessions stop using a tool server they "
+                + "used before, for five sessions in a row, Dark Army files one "
+                + "suggestion card in Prep with the reasons: at most one a day "
+                + "per project, and never the same server twice. Dark Army "
+                + "never changes any settings itself."))
+        out.append(toggle(
+            "Nudge a stuck session (needs the session channel)",
+            action: "set_stuck_nudge_enabled", isOn: s.stuckNudgeEnabled,
+            tooltip: "When a session is stuck on the same failure, a small, cheap "
+                + "model checks it, and if it is fairly sure, Dark Army sends the "
+                + "agent one short message to step back and try a different "
+                + "approach, at most once per turn. It only reaches sessions "
+                + "started with the session channel, and it never stops an agent "
+                + "or answers a question for it."))
 
         out.append(divider("after-session"))
 

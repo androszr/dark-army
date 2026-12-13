@@ -61,6 +61,9 @@ LARGE_RATIO = 3.0
 CTX_WORRY_PCT = 85
 #: So do this many fix rounds.
 FIX_ROUNDS_WORRY = 3
+#: So does this many repeats of one failing call inside one turn (a stuck
+#: turn, `stuck_turn.py`). It raises `attention` only, never `class`.
+STUCK_REPEATS_WORRY = 3
 #: The stage whose repeated spawns are fix rounds.
 IMPLEMENTER_STAGE = "bc-implementer"
 #: Providers whose row carries no transcript-backed spawn list: Codex keeps
@@ -80,10 +83,14 @@ PUBLISHED_KEYS = frozenset({
     # The effort the running session reported (`stats.effort`), `""` where
     # unknown — drawn verbatim beside the line, never derived by a client.
     "effort",
+    # The repeat count of the turn's most repeated failure, **omitted below
+    # `STUCK_REPEATS_WORRY`**.
+    "stuck",
 })
 #: The three loop-side counters a session state carries, copied onto the
 #: stub by `_collect_agent_stubs` and published on the row beside `stats`.
-COUNTER_KEYS = ("permission_asks", "permission_denied", "stop_failures")
+COUNTER_KEYS = ("permission_asks", "permission_denied", "stop_failures",
+                "stuck_repeats")
 
 CLASSES = ("typical", "large", "worrying")
 
@@ -238,11 +245,14 @@ def fix_rounds_between(spawns, since: Optional[float],
 
 
 def attention(size_class: str, ctx_pct: Optional[int],
-              rounds: Optional[int]) -> bool:
+              rounds: Optional[int], stuck: int = 0) -> bool:
     """Whether the line turns amber: a worrying run, a context at or past
-    `CTX_WORRY_PCT`, or `FIX_ROUNDS_WORRY` fix rounds. The word is always
+    `CTX_WORRY_PCT`, `FIX_ROUNDS_WORRY` fix rounds, or a stuck turn (the
+    same failing call `STUCK_REPEATS_WORRY` times). The word is always
     drawn first; this is never the only signal."""
     if size_class == "worrying":
+        return True
+    if stuck >= STUCK_REPEATS_WORRY:
         return True
     if ctx_pct is not None and ctx_pct >= CTX_WORRY_PCT:
         return True
@@ -310,6 +320,7 @@ def compose(row: Optional[dict], counts: Optional[dict],
                 rounds = fix_rounds(
                     stats.get("spawn_counts") if stats else None)
         ctx = quantise_ctx(metrics.get("ctx_used_pct")) if metrics else None
+        stuck = max(0, _int_or_none(row.get("stuck_repeats")) or 0)
         out = {
             "class": size_class,
             "basis": str(basis or "default"),
@@ -317,7 +328,7 @@ def compose(row: Optional[dict], counts: Optional[dict],
             "refusals": max(0, refusals),
             "attempts": attempts,
             "returns": returns,
-            "attention": attention(size_class, ctx, rounds),
+            "attention": attention(size_class, ctx, rounds, stuck),
             "live": True,
             "effort": str(stats.get("effort") or "") if stats else "",
         }
@@ -330,6 +341,8 @@ def compose(row: Optional[dict], counts: Optional[dict],
             out["ctx_pct"] = ctx
         if rounds is not None:
             out["fix_rounds"] = rounds
+        if stuck >= STUCK_REPEATS_WORRY:
+            out["stuck"] = stuck
         return out
     if isinstance(ledger_entry, dict) and isinstance(
             ledger_entry.get("reading"), dict):
@@ -361,7 +374,7 @@ _cache: dict = {}
 _READING_TYPES = {
     "class": str, "basis": str, "turns": int, "tokens_k": int,
     "ctx_pct": int, "asks": int, "refusals": int, "fix_rounds": int,
-    "attention": bool, "effort": str,
+    "attention": bool, "effort": str, "stuck": int,
 }
 
 

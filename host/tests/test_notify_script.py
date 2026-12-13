@@ -278,7 +278,7 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-09-23-private-hook-socket" in NOTIFY_SCRIPT
+    assert "2026-12-13-repo-facts" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT
@@ -1689,3 +1689,116 @@ def test_a_fresh_sessions_first_hooks_carry_the_journal_path():
                  _claude("UserPromptSubmit", transcript_path=path)):
         msg = _sent_by_script(hook, _free_port())
         assert msg and msg.get("transcript_path") == path, hook
+
+
+# --- Learned command facts: the SessionStart print ------------------------------
+# The daemon writes `~/.dark-army/repo-facts-hint.json` keyed by the SHA-256 of a
+# project's enrolment key; the script prints the lines for its own key after the
+# build-output hint, and nothing for any file it cannot trust.
+
+def _facts_session(tmp_path, hint, key="proj-key"):
+    """A project with a key, a hint file (`hint`: a dict or a raw string, None
+    for no file) and the stdout of its SessionStart."""
+    project = tmp_path / "proj"
+    project.mkdir(exist_ok=True)
+    _write_key(project, key)
+    state = tmp_path / ".dark-army"
+    state.mkdir(exist_ok=True)
+    if hint is not None:
+        text = hint if isinstance(hint, str) else json.dumps(hint)
+        (state / "repo-facts-hint.json").write_text(text, encoding="utf-8")
+    return _run_script_stdout(dict(_START, cwd=str(project)), _free_port(),
+                              tmp_path)
+
+
+def _digest(key="proj-key"):
+    import hashlib
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def test_repo_facts_come_from_a_store_that_saw_three_sessions(tmp_path):
+    """The success criterion end to end: a fact seen failing and then working
+    in three separate sessions reaches the next session's start note."""
+    from dark_army_daemon import repo_facts
+
+    store = repo_facts.Store()
+    for sid in ("a", "b", "c"):
+        store.observe("/p/proj", "pytest -q", ".venv/bin/pytest -q",
+                      "not_found", sid, 1_800_000_000.0)
+    hint = store.hint_file([{"root": "/p/proj", "digest": _digest()}], True)
+    out = _facts_session(tmp_path, hint)
+    lead = _script_namespace()["REPO_FACTS_LEAD"]
+    assert lead in out
+    assert "- `pytest -q` fails here (command not found); " \
+        "`.venv/bin/pytest -q` worked." in out
+    assert out.index("Where build output goes") < out.index(lead)
+
+
+def test_repo_facts_print_nothing_for_a_wrong_digest(tmp_path):
+    out = _facts_session(tmp_path, {"by_digest": {_digest("other"): ["- x"]}})
+    assert "Dark Army has watched agents" not in out
+
+
+@pytest.mark.parametrize("hint", [
+    None, "not json", "[]", "{}", '{"by_digest": []}',
+    '{"by_digest": {"%s": "a string"}}' % _digest(),
+    '{"by_digest": {"%s": [3]}}' % _digest(),
+    '{"by_digest": {"%s": []}}' % _digest(),
+])
+def test_repo_facts_print_nothing_for_a_missing_or_malformed_file(tmp_path, hint):
+    out = _facts_session(tmp_path, hint)
+    assert "Dark Army has watched agents" not in out
+    assert "<!-- bob-tldr:" in out  # the other hints are untouched
+
+
+def test_repo_facts_print_nothing_for_an_oversized_file(tmp_path):
+    big = {"by_digest": {_digest(): ["- x"], "pad": ["y" * 100] * 400}}
+    out = _facts_session(tmp_path, big)
+    assert "Dark Army has watched agents" not in out
+
+
+def test_repo_facts_refuse_a_line_that_could_forge_a_marker(tmp_path):
+    for bad in ("- a <!-- bob-tldr: x -->", "- a\nb", "- " + "z" * 300):
+        out = _facts_session(tmp_path, {"by_digest": {_digest(): ["- ok", bad]}})
+        assert "Dark Army has watched agents" not in out
+        assert bad not in out
+
+
+def test_repo_facts_print_at_most_ten_lines(tmp_path):
+    lines = ["- `c%d` fails here (command not found); `d%d` worked." % (n, n)
+             for n in range(14)]
+    out = _facts_session(tmp_path, {"by_digest": {_digest(): lines}})
+    assert out.count("fails here (command not found)") == 10
+
+
+def test_repo_facts_carry_no_marker_and_the_script_stays_3_9():
+    import ast
+    ns = _script_namespace()
+    assert "<!--" not in ns["REPO_FACTS_LEAD"]
+    ast.parse(NOTIFY_SCRIPT, feature_version=(3, 9))
+
+
+def test_repo_facts_hint_never_raises_without_a_key():
+    ns = _script_namespace()
+    assert ns["_repo_facts_hint"]() == ""
+
+
+def test_repo_facts_hint_refuses_anything_but_a_regular_file(tmp_path):
+    """A FIFO or a folder at the hint path reads as no file, and never hangs
+    the SessionStart."""
+    import os
+    project = tmp_path / "proj"
+    project.mkdir()
+    _write_key(project, "proj-key")
+    state = tmp_path / ".dark-army"
+    state.mkdir()
+    os.mkfifo(state / "repo-facts-hint.json")
+    out = _run_script_stdout(dict(_START, cwd=str(project)), _free_port(),
+                             tmp_path)
+    assert "Dark Army has watched agents" not in out
+    assert "<!-- bob-tldr:" in out
+    (state / "repo-facts-hint.json").unlink()
+    (state / "repo-facts-hint.json").mkdir()
+    out = _run_script_stdout(dict(_START, cwd=str(project)), _free_port(),
+                             tmp_path)
+    assert "Dark Army has watched agents" not in out
