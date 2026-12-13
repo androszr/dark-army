@@ -103,9 +103,9 @@ Pass the same rule to every helper you spawn, in the packet.
    create a branch for them. Ask only if the change is unusually risky.
    If `HEAD` is a `card/` or `batch/` branch and `git rev-parse
    --show-toplevel` sits inside a `.worktrees/` folder, Dark Army made this
-   worktree for the card: this run owns that branch — commit to it as you go
-   (after the GitNexus change check, Phase 7), never to `main`, and never push. Its baseline is clean by
-   construction.
+   worktree for the card: this run owns that branch and commits there once, at
+   Phase 7 — never to `main`, never a push. An earlier run's commits or edits
+   may already be there; the baseline holds them.
 2. **Snapshot the tree as a baseline patch, not as a path list.** This tree is
    habitually dirty — 79 entries at the time of writing, including `daemon.py`,
    `app.py` and `Models.swift`, which are the centre of gravity of almost any
@@ -143,12 +143,9 @@ Pass the same rule to every helper you spawn, in the packet.
    HIGH or CRITICAL change. Packet the evidence and source revision to the
    implementer; repeat only when the target or its dependencies changed.
 
-**Working on `main` changes what the review agents can see.** There is no
-`main...HEAD` range, so `bc-verifier`, `bc-bug-auditor`,
-`bc-integration-reviewer` and `bc-security-reviewer` must each be told to
-audit the **uncommitted working tree** (`git status`, `git diff`, untracked
-files) instead of a branch diff. Omitting this makes them silently review
-nothing.
+**Point every reviewer at the delta identity, never a branch range.** On
+`main` there is no `main...HEAD`; on a card branch nothing is committed until
+Phase 7. Omitting this makes them silently review nothing.
 
 ## The handoff packet
 

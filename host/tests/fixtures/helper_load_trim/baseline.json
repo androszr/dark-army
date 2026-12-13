@@ -1421,6 +1421,16 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "disk as a check file that passes the checker (`references/implement-check-file.md`)",
    "why": "the dangling 'checker (below)' now names the on-demand file that holds the checker"
+  },
+  "9dd0b62a4d65": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "worktree for the card: this run owns that branch and commits there once, at Phase 7 — never to `main`, never a push.",
+   "why": "a card branch commits once at Phase 7, not as it goes, and an earlier run's commits may already be there"
+  },
+  "1b97c51848e6": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "**Point every reviewer at the delta identity, never a branch range.** On `main` there is no `main...HEAD`; on a card branch nothing is committed until Phase 7.",
+   "why": "reviewers read the delta identity on main and on a card branch alike, so the main-only working-tree rule became one rule for both"
   }
  }
 }

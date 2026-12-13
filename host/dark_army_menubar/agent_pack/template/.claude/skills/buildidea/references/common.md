@@ -72,9 +72,10 @@ Use the callable tool schema, not Claude tool names or guessed wrappers:
    and do not create a branch for them. Ask only if the change is unusually risky.
    If `HEAD` is a `card/` or `batch/` branch and `git rev-parse
    --show-toplevel` sits inside a `.worktrees/` folder, Dark Army made this
-   worktree for the card: this run owns that branch — commit to it as you go
-   (after the project's own pre-commit checks, Phase 7), never to `main`, and never push. Its baseline is clean by
-   construction.
+   worktree for the card: this run owns that branch and commits there once, at
+   Phase 7 (after the project's own pre-commit checks) — never to the default
+   branch, never a push. An earlier run's commits or edits may already be
+   there; the baseline holds them.
 2. **Snapshot the tree as a baseline patch, not as a path list.** Trees here are
    habitually dirty. Do not ask whether to proceed. Run, before anything is
    written (`$SCRATCH` is any scratch directory outside the repo):
@@ -103,11 +104,9 @@ Use the callable tool schema, not Claude tool names or guessed wrappers:
    the dependency directory exists). A gate that cannot run is *skipped*, not
    passed, and any criterion that depends on it becomes MANUAL — say so.
 
-**Working on the default branch changes what the review agents can see.** There
-is no `main...HEAD` range, so `{{P}}-verifier`, `{{P}}-bug-auditor` and every
-domain reviewer must each be told to audit the **uncommitted working tree**
-(`git status`, `git diff`, untracked files) instead of a branch diff. Omitting
-this makes them silently review nothing.
+**Point every reviewer at the delta identity, never a branch range.** On the
+default branch there is no `main...HEAD`; on a card branch nothing is
+committed until Phase 7. Omitting this makes them silently review nothing.
 
 ## What every agent reads, and how much
 
