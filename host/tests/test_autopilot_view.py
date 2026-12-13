@@ -292,6 +292,7 @@ def test_read_text_is_contained_and_bounded(tmp_path):
     assert av.read_text(str(root / "goals" / "link.md"), str(root)) == ""
     assert av.read_text(str(root / "goals"), str(root)) == ""
     assert av.read_text("", str(root)) == ""
+    assert av.read_text(str(f), "") == "", "no root: fails closed"
     assert av.progress_path("/a/b/charter.md") == "/a/b/progress.md"
     assert av.progress_path("") == ""
 

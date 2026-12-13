@@ -105,20 +105,21 @@ def _span(seconds: float) -> str:
 
 # ── reading the two files ──────────────────────────────────────────────
 
-def read_text(path: str, root: str = "") -> str:
+def read_text(path: str, root: str) -> str:
     """A text file's first `MAX_FILE_BYTES`, `""` for anything unreadable.
-    With `root`, a file whose real location is outside it reads as empty; the
-    open is non-blocking and only a regular file is read (`goals.read_charter`
+    A file whose real location is outside `root` reads as empty, and so does
+    any file when `root` is empty: the containment fails closed. The open is
+    non-blocking and only a regular file is read (`goals.read_charter`
     rules). Blocking: executor only."""
     path = str(path or "")
-    if not path:
+    root = str(root or "")
+    if not path or not root:
         return ""
     try:
         real = os.path.realpath(path)
-        if root:
-            base = os.path.realpath(root)
-            if not real.startswith(base.rstrip(os.sep) + os.sep):
-                return ""
+        base = os.path.realpath(root)
+        if not real.startswith(base.rstrip(os.sep) + os.sep):
+            return ""
         fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK)
     except (OSError, ValueError):
         return ""
