@@ -723,24 +723,27 @@ struct PhoneCardDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hair, lineWidth: 1))
     }
 
-    /// The tab bar, a row of pills that scrolls sideways, fixed at the top
-    /// of the screen over the scroll.
+    /// The tab bar, a row of pills that wraps onto a second line where they
+    /// do not fit, fixed at the top of the screen over the scroll.
+    ///
+    /// Never a horizontal ScrollView: inside the top safe-area inset of the
+    /// sheet's vertical scroll, a ScrollView placed its pills a whole inset
+    /// lower than its own band — under the card's title — so the band drew
+    /// empty and the card screen showed no tabs at all.
     private var tabBar: some View {
         let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
         let current = shownTab
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(tabs, id: \.self) { tab in
-                    PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
-                                 selected: tab == current) {
-                        pickedTab = tab
-                    }
+        return BoardFilterFlow(spacing: 6) {
+            ForEach(tabs, id: \.self) { tab in
+                PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
+                             selected: tab == current) {
+                    pickedTab = tab
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.bg)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.hair).frame(height: 1)
