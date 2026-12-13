@@ -139,21 +139,68 @@ jobs:
         working-directory: host
         run: python -m pytest -q -n auto -p no:cacheprovider --durations=25
 
+  # The panel job is the one that must not lie. Until 13 Dec 2026 its only
+  # step was `swift test` piped into `tail` under GitHub's default
+  # `bash -e {0}` shell, which has no `pipefail`, so the step's status was
+  # `tail`'s: 0. The panel never finished building here (`error: fatalError`
+  # was the last line of every run since 24 Sep 2026) and no panel test ran,
+  # yet the job was green. So: `set -euo pipefail` first in every swift
+  # step, no `tail`, no `|| true`, no `continue-on-error`, and build and test
+  # are two steps so a red job names the failing half.
+  #
+  # `xcode-27` because the panel is built and released on the person's Xcode
+  # 27 (27.2 / 27B52 today); `macos-15`'s newest is Swift 6.2.4, which is not
+  # the toolchain the code is written for. A job that cannot get an
+  # `xcode-27` machine is never green: it sits queued until GitHub drops it.
   panel:
-    name: Panel (swift test)
-    runs-on: macos-15
+    name: Panel (swift build + test)
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Use the newest Xcode on the image
         run: |
           set -euo pipefail
-          newest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          # Beta and release-candidate Xcodes are skipped, as in the phone
+          # job; `|| true` keeps an all-beta list from ending the step under
+          # pipefail, so the empty-pick error below fires instead.
+          newest=$(ls -d /Applications/Xcode*.app | { grep -viE 'beta|_rc|release_candidate' || true; } | sort -V | tail -1)
+          if [ -z "$newest" ]; then
+            echo "::error::No release Xcode (beta and release candidates are skipped) under /Applications"
+            exit 1
+          fi
           sudo xcode-select -s "$newest"
+          xcodebuild -version
+          if printf '%s\n' "$newest" "$(xcodebuild -version)" | grep -qiE 'beta|release candidate|_rc'; then
+            echo "::error::A beta or release-candidate Xcode is selected ($newest); the panel is built on a release Xcode"
+            exit 1
+          fi
+          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)
+          if [ "${major:-0}" -lt 27 ]; then
+            echo "::error::Xcode 27 or newer is required to build the panel; this image's newest is $(xcodebuild -version | head -1)"
+            exit 1
+          fi
           swift --version
+      - name: Build (debug, with tests)
+        working-directory: panel
+        run: |
+          set -euo pipefail
+          swift build --build-tests 2>&1 | tee "$RUNNER_TEMP/panel-build.log"
       - name: Test
         working-directory: panel
-        run: swift test 2>&1 | tail -20
+        run: |
+          set -euo pipefail
+          swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/panel-test.log"
+      - name: Put the failure at the top of the summary
+        if: failure()
+        run: |
+          set -uo pipefail
+          for log in "$RUNNER_TEMP"/panel-build.log "$RUNNER_TEMP"/panel-test.log; do
+            [ -f "$log" ] || continue
+            { echo "### $(basename "$log")"; echo '```';
+              grep -nE 'error:|fatal|Test Case .* failed|failed \(|Fatal error|signal' "$log" | head -60 || true;
+              echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
 
   phone:
     name: Phone (xcodebuild test)
