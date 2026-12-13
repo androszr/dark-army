@@ -228,6 +228,16 @@ extension DaemonClient {
                     "text": text])
     }
 
+    /// Notes left on a card's changed lines, sent to its agent as one message
+    /// or held for its next run (`docs/card-worktrees.md`, *Notes on changed
+    /// lines*). Loopback only, on the desk token; every bound and refusal is
+    /// the daemon's and comes back in `detail`.
+    func boardLineNotes(cardId: String, notes: [DiffNotes.Note]) async -> ActionResult {
+        await postAny(["action": "board_line_notes", "card_id": cardId,
+                       "tip": notes.first?.tip ?? "",
+                       "notes": DiffNotes.payload(notes)])
+    }
+
     func boardDispatch(_ cardId: String,
                        skipPlanGate: Bool = false,
                        ownTerminal: Bool = false) async -> ActionResult {

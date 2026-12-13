@@ -1016,6 +1016,51 @@ was read at (`CHANGES_MOVED`, 409, if the branch moved), path-contained in the
 real root, cut at `MAX_DIFF_BYTES`. Nothing rides `/api/state`, SSE or the
 phone's poll.
 
+### Notes on changed lines
+
+A person reading a finished card's changes in the card window can click a
+changed line and leave a **note** on it. A note is `path`, `side` (`new` for an
+added or context line, `old` for a removed one), `line` (the number on that
+side, from the diff's own hunk headers, counted in `DiffNotes.lines`), `text`
+and the branch `tip` the line was read at. The panel holds the notes across
+opening and closing files until the window shows another card or a send lands,
+and one button sends them all: loopback `board_line_notes` (`card_id`, `tip`,
+`notes`), on the desk token, in `ApiServer.BOARD_ACTIONS` and on neither
+`LAN_ACTIONS`, `REMOTE_ACTIONS` nor `_LAN_BOARD`, so no phone or relay reaches
+it. The panel adds no bound; `card_line_notes.clean` is the bound: at most 20
+notes of 500 characters, a relative path of at most 300 characters with no `..`
+and no control character, a line of 1 to 1,000,000, whitespace collapsed to one
+line. The card needs a recorded `worktree_branch` (`NO_BRANCH_REFUSAL`).
+
+Two paths, chosen by the card's own `session_id` and `link_state == "live"`,
+the test `message_card` makes:
+
+- **Live**: `send_line_notes` composes one line (`compose_line`: `Review notes
+  on your changes (commit <sha8>), please address each: <path>:<line> —
+  <note>; ...`, a removed line as `<path> (removed line N)`) and calls
+  `message_card` as it stands, so the steering lane, the durable `card_message`
+  entry, every refusal (a permission prompt, an open question, Codex) and the
+  thread record are its own. One message is one line of at most
+  `MAX_REPLY_CHARS`; a longer line is refused whole
+  (`TOO_LONG_FOR_ONE_MESSAGE_REFUSAL`) and nothing is typed, never cut and never
+  split into two typings. The verb has no other route to a terminal.
+- **Not live** (or the session ended between the two reads): the notes are held
+  in `card_line_notes` (`board_line_notes_store.py`, schema v42; at most 40
+  waiting per card, `WAITING_FULL_REFUSAL`), the card thread gains one `bob`
+  `note` saying how many wait, and the next **single-card** Start appends
+  `card_line_notes.prompt_block` after the area block, after `guard` has judged
+  the prompt. The rows are deleted only after the spawn has succeeded, and the
+  thread says they went to the new run; a refused or raised spawn deletes
+  nothing. A batch start and a refine do not carry them.
+
+Privacy: the words are in `board.db` only while they wait, are on no snapshot,
+no SSE frame, no log line (an id prefix and a count only) and no diary line
+(`card_diff_notes` carries `count`, `files` and `status`, `typed` or `held`,
+and maps to the analytics event `diff_notes_sent`). They go with the card at
+all three deletion sites, with the orphan sweep in `connect()`, and after
+`WAITING_DAYS` (30). The panel holds no rule of its own beyond the numbering
+(`DiffNotes`, Foundation only) and reads `ProjectGitRules.kind(of:)` for colour.
+
 **Not here**: pushing, pull requests, tagging, squash, rebase, cherry-picks,
 resolving conflicts inside the daemon, a per-project switch for the check
 script. A later card, *Card branches can become GitHub pull requests*, would
