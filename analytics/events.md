@@ -60,6 +60,7 @@ anonymous `distinct_id`.
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations` | How big is a typical card's change? | mapped |
 | `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode` | How often does review say STOP? | mapped |
 | `card_merged` | Review & merge lands a card | — | How many cards reach main? | mapped |
+| `card_folder_seeded` | a new card folder is made in a project with a copy list (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied, and on which disks is the copy skipped? | mapped |
 | `card_merge_blocked` | a merge stops | `state` | Why do merges stop: conflict, checks, one-way door? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
@@ -129,7 +130,6 @@ The failures above are `card_start_failed`, `card_merge_blocked`,
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `card_folder_seeded` | a new card folder receives the copy list's items (diary `card_seeded`) | `count`, `skipped`, `status` | Do card folders start with their heavy folders copied? | planned |
 | `merge_check_ran` | a project's merge check finishes before Review & merge lands (diary `card_merge_check`) | `status`, `mode`, `duration_seconds` | Does a merge run a check, and how long and how often does it fail? | planned |
 | `merge_text_scrubbed` | a merge body had an email, address or issue reference replaced (diary `merge_body_scrubbed`) | `count`, `kind` | How often does a merge body need cleaning? | planned |
 | `card_pr_flagged` | a card's pull request first goes failing or gains comments (diary `card_pr_flagged`) | `state`, `count` | How often do card pull requests fail or draw comments? | planned |
@@ -140,7 +140,7 @@ The failures above are `card_start_failed`, `card_merge_blocked`,
 | `card_decisions_recorded` | a plan's decision records are copied onto its card (diary `card_decisions`) | `count`, `assumed` | How many plan decisions are assumed rather than picked? | planned |
 | `card_decision_reopened` | Reopen is pressed on a card's decision (diary `card_decision_reopened`) | — | Are recorded decisions ever revisited? | planned |
 | `merge_batch_finished` | a batch Review & merge lands or stops (diary `merge_batch_done`) | `verdict`, `count`, `set_aside`, `ejected` | Do batches land on their first review? | planned |
-| `diff_notes_sent` | notes on changed lines are sent to a card (diary `card_diff_notes`) | `count`, `files`, `status` | Do people send line notes to the agent? | planned |
+| `diff_notes_sent` | notes on changed lines are sent to a card (diary `card_diff_notes`) | `count`, `files`, `status` | Do people send line notes to the agent? | mapped |
 | `session_unread_cleared` | an unread session is seen (diary `session_seen`) | `via`, `duration_seconds` | How long does a finished turn sit unread? | planned |
 | `session_unread_toggled` | Mark as unread / read from a session's right-click menu | `unread` | Do people mark sessions unread by hand? | planned |
 | `ui_check_attached` | a UI check folder is attached to a card (diary `card_ui_check`) | `platform`, `status`, `count` | Do agents check screens themselves instead of leaving manual checks? | planned |

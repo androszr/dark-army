@@ -10040,6 +10040,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             origin_raw = _origin_raw(
                 (self._session_states.get(sid) or {}).get("origin")
                 or stub.get("origin") or "", stub, own_root)
+            # A review, deploy or merge terminal forgotten past the quiet
+            # timeout and found again by the roster scan has lost its stamp;
+            # the run record still names the session it opened.
+            if not origin_raw:
+                origin_raw = self._review_stamp_for_session(sid)
             if origin.parse(origin_raw).get("by") == "mission":
                 name = self._mission_row_name(sid, stub, transcript)
             else:
@@ -15698,6 +15703,16 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # would sit at zero until somebody edited a card — a strip that is
             # wrong on every launch until the board is touched.
             self._notify_board()
+            # Manual checks are off in every project: clear any a card still
+            # wears (`BoardVerbsMixin.drop_manual_checks`).
+            try:
+                dropped = await self.drop_manual_checks()
+                if dropped:
+                    logger.info("cleared %d manual check(s) off the board",
+                                dropped)
+            except Exception:
+                logger.warning("clearing manual checks failed; continuing",
+                               exc_info=True)
         except Exception:
             logger.warning("board unavailable; cards will not be shown",
                            exc_info=True)

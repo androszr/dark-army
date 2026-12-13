@@ -141,6 +141,14 @@ struct BoardCardSheet: View {
     @State private var changesFailed = false
     @State private var changeFile: Int?
     @State private var changeDiff: CardChangeDiff?
+    /// `changeDiff`'s lines, numbered once per fetch (`DiffNotes.lines`).
+    @State private var changeLines: [DiffNotes.Line] = []
+    /// Notes left on changed lines, held across opening and closing files
+    /// until the window shows another card or a send lands
+    /// (`docs/card-worktrees.md`, *Notes on changed lines*).
+    @State private var lineNotes: [DiffNotes.Note] = []
+    @State private var lineNotesSending = false
+    @State private var lineNotesRefusal = ""
     /// The revision the store reported inside a `CARD_CHANGED_REFUSAL`, or
     /// nil. While it is set the sheet offers **Save anyway** at exactly that
     /// number and nothing else; cleared by a successful save or by Leave it.
@@ -294,6 +302,10 @@ struct BoardCardSheet: View {
             deleteArmed = false
             issueArmed = false
             issueNote = ""
+            // Notes belong to the card they were written on.
+            lineNotes = []
+            lineNotesRefusal = ""
+            changeLines = []
         }
         // A card that moves to another column while its window is up starts
         // back at the rule for where it is now.
@@ -432,6 +444,14 @@ struct BoardCardSheet: View {
             // Arms; the pair under the header confirms (UI audit B2).
             Button(CardMerge.reviewMergeLabel(running: false, armed: false)) {
                 state.armReviewMerge(live.id)
+            }
+            .buttonStyle(AlarmOutline(variant: .primary))
+            .disabled(state.verbPressed[live.id] != nil)
+            .clickable(state.verbPressed[live.id] == nil)
+        case .merge:
+            // Arms; the pair under the header confirms (UI audit B2).
+            Button(CardMerge.mergeLabel(mergeState: live.mergeState, armed: false)) {
+                state.armMerge(live.id)
             }
             .buttonStyle(AlarmOutline(variant: .primary))
             .disabled(state.verbPressed[live.id] != nil)
@@ -1409,7 +1429,8 @@ struct BoardCardSheet: View {
             fixRunning: live.mergeFixRunning,
             reviewMergeRunning: live.reviewMergeRunning,
             reviewMergePlace: live.reviewMergePlace,
-            reviewRunning: live.reviewRunning, verdict: live.reviewVerdict)
+            reviewRunning: live.reviewRunning, verdict: live.reviewVerdict,
+            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live))
         if !reasons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("NOT DONE YET — WHY")
@@ -1464,6 +1485,7 @@ struct BoardCardSheet: View {
             canMarkDone: live.column == BoardColumn.inProgress.rawValue,
             canReview: live.awaitsReview,
             canReviewMerge: reviewMergeOffered(live),
+            canMerge: mergeOffered(live),
             canFix: CardMerge.fixOffered(mergeState: live.mergeState,
                                          daemonOffers: live.mergeOffered,
                                          fixRunning: live.mergeFixRunning))
@@ -1504,7 +1526,7 @@ struct BoardCardSheet: View {
                         .font(Theme.Text.meta.prose())
                         .foregroundStyle(Theme.muted)
                 }
-            case .refine, .start, .markChecked, .done, .review, .reviewMerge, .fix, .none:
+            case .refine, .start, .markChecked, .done, .review, .reviewMerge, .merge, .fix, .none:
                 // Pinned in the header (`headerVerb`).
                 EmptyView()
             }
@@ -2716,7 +2738,7 @@ struct BoardCardSheet: View {
     private func mergeControls(_ live: BoardCard) -> Bool {
         (reviewMergeOffered(live) && nextAction != .reviewMerge)
             || live.reviewMergeRunning
-            || mergeOffered(live)
+            || (mergeOffered(live) && nextAction != .merge)
             || (CardMerge.fixOffered(mergeState: live.mergeState,
                                      daemonOffers: live.mergeOffered,
                                      fixRunning: live.mergeFixRunning)
@@ -2772,7 +2794,7 @@ struct BoardCardSheet: View {
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
             }
-            if mergeOffered(live) {
+            if mergeOffered(live), nextAction != .merge {
                 let armed = state.mergeArmed == live.id
                 Button(CardMerge.mergeLabel(mergeState: live.mergeState, armed: false)) {
                     state.armMerge(live.id)
@@ -2870,6 +2892,7 @@ struct BoardCardSheet: View {
             changesFailed = false
             changeFile = nil
             changeDiff = nil
+            changeLines = []
             return
         }
         if let report = await client.cardChanges(live.id) {
@@ -2880,6 +2903,7 @@ struct BoardCardSheet: View {
         }
         changeFile = nil
         changeDiff = nil
+        changeLines = []
     }
 
     private func openChange(_ index: Int) {
@@ -2887,14 +2911,18 @@ struct BoardCardSheet: View {
         if changeFile == index {
             changeFile = nil
             changeDiff = nil
+            changeLines = []
             return
         }
         changeFile = index
         changeDiff = nil
+        changeLines = []
         Task {
             let fetched = await client.cardChangeDiff(live.id, file: index, tip: tip)
             guard changeFile == index else { return }
-            changeDiff = fetched ?? CardChangeDiff.unreadable
+            let diff = fetched ?? CardChangeDiff.unreadable
+            changeLines = diff.available ? DiffNotes.lines(diff.text) : []
+            changeDiff = diff
         }
     }
 
@@ -2970,6 +2998,7 @@ struct BoardCardSheet: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.subtle)
             }
+            lineNotesBar
             if !report.mergeOffered, !report.mergeRefusal.isEmpty {
                 Text(report.mergeRefusal)
                     .font(.system(size: 11))
@@ -2996,13 +3025,9 @@ struct BoardCardSheet: View {
             if changeFile == index {
                 if let diff = changeDiff {
                     if diff.available {
-                        ScrollView(.horizontal) {
-                            Text(diff.text)
-                                .font(Theme.mono(10))
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxHeight: 320)
+                        ChangeDiffNotesView(
+                            path: file.path, tip: changes?.branchTip ?? "",
+                            lines: changeLines, notes: $lineNotes)
                         if diff.truncated {
                             Text("· cut short")
                                 .font(.system(size: 10))
@@ -3017,6 +3042,53 @@ struct BoardCardSheet: View {
                     LoadingLine(text: "Reading that file…",
                                 font: .system(size: 11), color: Theme.muted)
                 }
+            }
+        }
+    }
+
+    /// The held notes' one button, under the file list, and the daemon's own
+    /// words when it refuses. A success clears the notes and re-reads the
+    /// thread, where the daemon says whether they were typed or are waiting.
+    @ViewBuilder
+    private var lineNotesBar: some View {
+        if !lineNotes.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Button(DiffNotes.buttonTitle(count: lineNotes.count)) { sendLineNotes() }
+                    .buttonStyle(.plain)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(lineNotesSending ? Theme.faint : Theme.phosphorBright)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
+                    .disabled(lineNotesSending)
+                    .clickable(!lineNotesSending)
+                if !lineNotesRefusal.isEmpty {
+                    Text(lineNotesRefusal)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.attention)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func sendLineNotes() {
+        guard let live, !lineNotes.isEmpty, !lineNotesSending else { return }
+        let sentId = live.id
+        let sent = lineNotes
+        lineNotesSending = true
+        lineNotesRefusal = ""
+        Task { @MainActor in
+            let result = await client.boardLineNotes(cardId: sentId, notes: sent)
+            lineNotesSending = false
+            // The window is reused: a swap already cleared the notes, and the
+            // outcome belongs to the card it was sent for.
+            guard state.editing == sentId else { return }
+            if result.ok {
+                lineNotes.removeAll { held in sent.contains(held) }
+                await loadThread()
+            } else {
+                lineNotesRefusal = result.detail
             }
         }
     }
