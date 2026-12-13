@@ -24,4 +24,18 @@ final class BoardScrollAnchorTests: XCTestCase {
         XCTAssertEqual(BoardScrollAnchor.rowKey(.backlog), "row:\(BoardColumn.backlog.rawValue)")
         XCTAssertEqual(BoardScrollAnchor.scrollId("e1"), "anchor:e1")
     }
+
+    func testAnEpicsHeadingInEachRowIsItsOwnAnchor() {
+        let backlog = BoardScrollAnchor.epicKey("e1", row: .backlog)
+        let prep = BoardScrollAnchor.epicKey("e1", row: .prep)
+        XCTAssertNotEqual(backlog, prep)
+        XCTAssertNotEqual(backlog, "e1")
+        XCTAssertNotEqual(backlog, BoardScrollAnchor.rowKey(.backlog))
+        // The pressed Backlog copy is corrected; the Prep copy of the same
+        // epic reporting later never steers the board.
+        let anchor = BoardScrollAnchor(now: { Date(timeIntervalSince1970: 0) })
+        anchor.arm(backlog, y: 300)
+        XCTAssertNil(anchor.report(prep, CGRect(x: 0, y: 40, width: 100, height: 30)))
+        XCTAssertEqual(anchor.report(backlog, CGRect(x: 0, y: 500, width: 100, height: 30)), 200)
+    }
 }

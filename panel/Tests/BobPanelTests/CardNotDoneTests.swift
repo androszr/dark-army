@@ -39,4 +39,17 @@ final class CardNotDoneTests: XCTestCase {
         XCTAssertTrue(r.detail.contains("card/abc"))
         XCTAssertTrue(r.next.contains("Review & merge"))
     }
+
+    /// A stored one-way SHIP: the daemon offers MERGE but not Review &
+    /// merge, so the box names Merge — never a button the card lacks.
+    func testAOneWayShipNamesMergeNotReviewAndMerge() {
+        let r = CardMerge.notDoneReasons(column: "done", branch: "card/abc", mergeState: "",
+                                         manualDue: false, fixRunning: false,
+                                         reviewMergeRunning: false, reviewMergePlace: 0,
+                                         reviewRunning: false, verdict: "ship",
+                                         mergeIsYours: true)
+        XCTAssertEqual(r.map(\.headline), ["Reviewed SHIP — the merge is yours"])
+        XCTAssertTrue(r[0].next.contains("Press Merge"))
+        XCTAssertFalse(r[0].next.contains("Review & merge"))
+    }
 }

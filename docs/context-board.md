@@ -523,7 +523,7 @@ real columns and to what the prompt builders send.
   `check_same_thread=False` behind a `threading.Lock`, WAL capped at
   `WAL_SIZE_LIMIT_BYTES` (8 MiB, `journal_size_limit`, so the coalesce
   `VACUUM` leaves no 177 MB `-wal` behind), `busy_timeout=5000`, an idempotent `_SCHEMA`, `_ADDED_COLUMNS` and a
-  forward-only `SCHEMA_VERSION` (36, each change a `#: vNN` comment in
+  forward-only `SCHEMA_VERSION` (42; v42 adds the `card_line_notes` table, each change a `#: vNN` comment in
   `board.py`; the retired `initiatives` columns are emptied, never dropped —
   **there is no folder concept on the board**; epics: `docs/epics.md`; v36 also
   adds `run_account`, `docs/launch-accounts.md`). Four columns:
@@ -996,7 +996,8 @@ real columns and to what the prompt builders send.
   `<root>/.worktrees/card-<id8>/` (`worktrees.py`, `trust_marks.py`), records
   `worktree_path` / `worktree_branch` (`record_worktree`'s ring) and opens
   the terminal there; the release at Done never uses `--force`; an uncommitted pack update on
-  main is carried into the folder and kept off the branch (*The pack copies*).
+  main is carried into the folder and kept off the branch (*The pack copies*);
+  a project's listed packages are cloned in copy-on-write (*The copy-on-write copies*).
   The switch is `board_isolation_by_root`. Dead registrations are forgotten once per
   process per enrolled git project, never a present folder
   (`docs/card-worktrees.md`, *Stale registrations*). In full:
@@ -1007,6 +1008,7 @@ real columns and to what the prompt builders send.
   fast-forwards local main — never a push: `docs/card-worktrees.md`,
   *Review and merge*, whose review rubric (v37) the merge commit carries; several at once from the phone, one after another
   through the same engine, in *Several finished cards merge one after another*.
+  Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
 
   Deliberately **not** passed: `--no-session-persistence`,
   `--setting-sources ""`, `--strict-mcp-config`, and

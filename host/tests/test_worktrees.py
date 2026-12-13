@@ -507,3 +507,88 @@ def test_checkout_root_maps_a_card_folder_to_its_checkout(path, expected):
     """The folder is gone once the card is released, so nothing is resolved:
     the mapping is textual and works on a path that no longer exists."""
     assert worktrees.checkout_root(path) == expected
+
+
+# --- the copy-on-write copies: the pure half -----------------------------------
+
+def test_the_copy_list_lives_beside_the_setup_script():
+    assert worktrees.COPY_LIST == ".dark-army/worktree-copy.txt"
+    assert os.path.dirname(worktrees.COPY_LIST) == \
+        os.path.dirname(worktrees.SETUP_SCRIPT)
+
+
+def test_parse_copy_list_keeps_entries_and_drops_comments_and_blanks():
+    patterns, rejected = worktrees.parse_copy_list(
+        "# the heavy folders\n\nnode_modules\n/node_modules/\n"
+        "packages/*/node_modules\n.env\n  \n# .venv\n")
+    assert patterns == ["node_modules", "packages/*/node_modules", ".env"]
+    assert rejected == []
+
+
+@pytest.mark.parametrize("line", [
+    "../x", "a/../b", "**/node_modules", "/", "a\tb", "a\x7fb", "./a", "a//b",
+    "//etc",
+])
+def test_parse_copy_list_rejects_a_line_it_cannot_honour(line):
+    patterns, rejected = worktrees.parse_copy_list(f"{line}\nok\n")
+    assert patterns == ["ok"]
+    assert len(rejected) == 1 and rejected[0][1]
+
+
+@pytest.mark.parametrize("rel", [
+    ".git", ".git/hooks", ".worktrees/x", ".dark-army", ".DARK-ARMY/key",
+    ".darK-army", ".bob-companion", ".claude", "scout", "plans/x.md",
+    "docs/research", "Scout/x",
+])
+def test_copy_entry_refused_names_a_reason(rel):
+    assert worktrees.copy_entry_refused(rel)
+
+
+@pytest.mark.parametrize("rel", [
+    "sub/.dark-army/key", "sub/.bob-companion/key", "sub/.git",
+    "pkg/.claude/settings.local.json", "sub/.worktrees/card-x",
+])
+def test_copy_entry_refused_reserved_at_any_depth(rel):
+    assert "never copied" in worktrees.copy_entry_refused(rel)
+
+
+@pytest.mark.parametrize("rel", [
+    "docs/build-cache", "node_modules", ".env", "packages/a/node_modules",
+])
+def test_copy_entry_refused_allows_an_ordinary_entry(rel):
+    assert worktrees.copy_entry_refused(rel) == ""
+
+
+@pytest.mark.parametrize("rel", ["", "/a", "a/../b", "a/./b", "a//b", "a/**",
+                                 "a\x01b"])
+def test_copy_entry_refused_refuses_a_malformed_path(rel):
+    assert worktrees.copy_entry_refused(rel)
+
+
+def test_argv_check_ignored_asks_a_directory_with_its_slash():
+    assert worktrees.argv_check_ignored("/p", "node_modules", True)[-4:] == \
+        ["check-ignore", "-q", "--", "node_modules/"]
+    assert worktrees.argv_check_ignored("/p", ".env", False)[-1] == ".env"
+
+
+def test_the_copy_list_refusals_are_distinct_and_name_the_list_once():
+    unsafe = worktrees.COPY_LIST_UNSAFE_REFUSAL
+    hidden = worktrees.COPY_LIST_TOO_MANY_HIDDEN_REFUSAL
+    assert unsafe.count("{0}") == 1 and hidden.count("{0}") == 1
+    assert not unsafe.startswith(hidden) and not hidden.startswith(unsafe)
+    setup = [getattr(worktrees, name) for name in dir(worktrees)
+             if name.startswith("SETUP_") and name.endswith("_REFUSAL")]
+    assert setup
+    for mine in (unsafe, hidden):
+        for theirs in setup:
+            assert not mine.startswith(theirs) and not theirs.startswith(mine)
+
+
+def test_the_copy_log_sits_beside_the_setup_log():
+    log = worktrees.copy_log_path("/p", "746bc5e3-aaaa")
+    assert log == "/p/.worktrees/card-746bc5e3.copy.log"
+    assert os.path.dirname(log) == os.path.dirname(
+        worktrees.setup_log_path("/p", "746bc5e3-aaaa"))
+    assert worktrees.copy_log_text(["copied a", "skipped b: x"]) == \
+        "copied a\nskipped b: x\n"
+    assert worktrees.copy_log_text([]) == ""
