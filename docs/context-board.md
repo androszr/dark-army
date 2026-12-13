@@ -209,10 +209,11 @@ goal's Done cards that `goals.auto_merge_ready` passes (branch unmerged,
 presses each — `GOAL_STOP_TRIES` once its review said STOP, since a STOP can
 be the folder's (tests that could not run) — `GOAL_RETRY_SECONDS` apart, and
 `_flush_goal_merges` presses `review_merge_card` — the person's own verb,
-every gate included; a SHIP merges. A one-way SHIP, which Review & merge
-leaves to the person anywhere else, is merged by `merge_card` pinned to the
-reviewed tip (13 Dec 2026, at the person's word: the goal's START covers it,
-and a goal stalled silently on one for hours). A STOP, conflict or failed check sets
+every gate included; a SHIP merges, one-way or two-way — the Review & merge
+press is the go-ahead, whoever pressed it (13 Dec 2026, at the person's word:
+a one-way SHIP used to arm nothing and wait for a second MERGE press). A
+stored one-way SHIP left unmerged is merged at its reviewed tip, without a
+second review, by the next Review & merge press or by `merge_card` here. A STOP, conflict or failed check sets
 the card's state and leaves it for the person's MERGE (`goal_line` says
 `N waiting for your MERGE`; an automatic one says `N merging`). The pilot
 session itself still never merges. **Nobody waits on a goal card's manual
