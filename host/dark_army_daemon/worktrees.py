@@ -788,9 +788,9 @@ COPY_LIST = ".dark-army/worktree-copy.txt"
 MAX_COPY_LIST_BYTES = 16_000
 #: At most this many entries are copied for one card; the rest are reported.
 MAX_COPY_ENTRIES = 64
-#: First path components that are never copied, however the list spells them
-#: (compared through `_fold`): the repository itself, the card folders, the
-#: project key and the agent's own settings.
+#: Path components that are never copied, at any depth of the listed path,
+#: however the list spells them (compared through `_fold`): the repository
+#: itself, the card folders, the project key and the agent's own settings.
 COPY_RESERVED = (".git", WORKTREES_DIR, KEY_DIR_NAME, LEGACY_KEY_DIR_NAME,
                  ".claude")
 #: The copy list is tracked by git, not owned by the person, or writable by
