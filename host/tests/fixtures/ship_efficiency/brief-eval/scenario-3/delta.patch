@@ -1,0 +1,43 @@
+diff --git a/host/tests/test_line_budget.py b/host/tests/test_line_budget.py
+new file mode 100644
+index 0000000..9314cd2
+--- /dev/null
++++ b/host/tests/test_line_budget.py
+@@ -0,0 +1,21 @@
++"""tools/line_budget.py: which names are over the budget."""
++
++import importlib.util
++from pathlib import Path
++
++_spec = importlib.util.spec_from_file_location(
++    "line_budget", Path(__file__).resolve().parents[2] / "tools" / "line_budget.py")
++lb = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(lb)
++
++
++def test_lists_names_over_budget():
++    assert lb.check_budget({"a.py": 10, "b.py": 400, "c.py": 301}, 300) == ["b.py", "c.py"]
++
++
++def test_a_name_exactly_at_budget_is_not_over():
++    assert lb.check_budget({"a.py": 300}, 300) == []
++
++
++def test_empty_counts_is_empty():
++    assert lb.check_budget({}, 300) == []
+diff --git a/tools/line_budget.py b/tools/line_budget.py
+new file mode 100644
+index 0000000..0e7bbc4
+--- /dev/null
++++ b/tools/line_budget.py
+@@ -0,0 +1,10 @@
++"""Name the files whose line count is over an agreed budget."""
++
++from __future__ import annotations
++
++
++def check_budget(counts: dict[str, int], budget: int) -> list[str]:
++    """The names strictly over `budget`, sorted."""
++    if budget < 0:
++        raise ValueError("budget must not be negative")
++    return sorted(name for name, lines in counts.items() if lines > budget)

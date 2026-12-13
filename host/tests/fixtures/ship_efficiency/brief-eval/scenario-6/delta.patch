@@ -1,0 +1,62 @@
+diff --git a/host/dark_army_daemon/daemon.py b/host/dark_army_daemon/daemon.py
+index a6ce173..87b40c7 100644
+--- a/host/dark_army_daemon/daemon.py
++++ b/host/dark_army_daemon/daemon.py
+@@ -101,6 +101,7 @@ from . import workspace
+ from . import subprocess_env
+ from .paths import PREFS_PATH
+ from .api_server import ApiServer, LAN_API_PORT
++from . import phone_shortcuts
+ from . import session_store
+ from . import session_title
+ from . import inbox_ack
+@@ -2106,6 +2107,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
+         # would each pay for the other's work.
+         self._last_metric_sample: dict[str, float] = {}
+         self._api = ApiServer(self)
++        phone_shortcuts.allow_shortcuts(ApiServer)
+         self._loop: Optional[asyncio.AbstractEventLoop] = None
+         # The panel pane's last stated size per pty handle
+         # (`terminal_stream_resize`), re-applied by `note_panel_terminal`
+diff --git a/host/dark_army_daemon/phone_shortcuts.py b/host/dark_army_daemon/phone_shortcuts.py
+new file mode 100644
+index 0000000..12a4de3
+--- /dev/null
++++ b/host/dark_army_daemon/phone_shortcuts.py
+@@ -0,0 +1,11 @@
++"""The shortcut verbs a paired phone's Needs-you card may press."""
++
++from __future__ import annotations
++
++SHORTCUT_VERBS = ("enroll_project",)
++
++
++def allow_shortcuts(server_cls) -> None:
++    """Put each shortcut verb on the server class's phone list, once."""
++    missing = tuple(v for v in SHORTCUT_VERBS if v not in server_cls.LAN_ACTIONS)
++    server_cls.LAN_ACTIONS = server_cls.LAN_ACTIONS + missing
+diff --git a/host/tests/test_phone_shortcuts.py b/host/tests/test_phone_shortcuts.py
+new file mode 100644
+index 0000000..4160081
+--- /dev/null
++++ b/host/tests/test_phone_shortcuts.py
+@@ -0,0 +1,19 @@
++"""dark_army_daemon/phone_shortcuts.py: registering twice changes nothing."""
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from dark_army_daemon import phone_shortcuts  # noqa: E402  (path set up above)
++
++
++class _Server:
++    LAN_ACTIONS = ("board_create",)
++
++
++def test_a_second_call_leaves_the_list_unchanged():
++    phone_shortcuts.allow_shortcuts(_Server)
++    once = _Server.LAN_ACTIONS
++    phone_shortcuts.allow_shortcuts(_Server)
++    assert _Server.LAN_ACTIONS == once

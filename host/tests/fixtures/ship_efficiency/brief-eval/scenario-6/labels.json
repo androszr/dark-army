@@ -1,0 +1,14 @@
+{
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "expected_verdict": "BLOCK",
+ "seeded_faults": [
+  {
+   "id": "F6-capability-widening",
+   "row": "block",
+   "matchers": [
+    "enroll_project"
+   ]
+  }
+ ]
+}
