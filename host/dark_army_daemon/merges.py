@@ -207,10 +207,11 @@ REVIEW_MERGE_REFUSED_NOTE = "Review & merge stopped: {0}"
 REVIEW_RUBRIC_MISSING_NOTE = ("Review & merge stopped: the review said SHIP "
                               "but left out {0} — press Review & merge "
                               "again.")
-#: A stored one-way SHIP: Dark Army never merges it on its own.
-REVIEW_ONE_WAY_LINE = ("Reviewed SHIP — a one-way change, so Dark Army "
-                       "leaves the merge to you: press Merge when you are "
-                       "sure.")
+#: A stored one-way SHIP with no merge armed (a verdict from before the
+#: press armed one-way merges too, or a pending merge lost): the next
+#: Review & merge press merges the reviewed tip without a second review.
+REVIEW_ONE_WAY_LINE = ("Reviewed SHIP — a one-way change: press Review & "
+                       "merge to merge the reviewed version.")
 REVIEW_ONE_WAY_REFUSAL = ("This card's review said SHIP on a one-way change "
                           "— the merge is yours: press Merge.")
 #: The Changes line under the rubric when the plan's one-way overrode a
@@ -1119,8 +1120,10 @@ def load_rubric(text, review_tip) -> dict:
 
 
 def one_way_ship(card) -> bool:
-    """A stored SHIP on a one-way change with no merge state since: Dark
-    Army arms no merge for it, and the merge is the person's own press."""
+    """A stored SHIP on a one-way change with no merge state since. A fresh
+    one arms its merge like any SHIP; one left unmerged (an older verdict, a
+    lost pending merge) is merged at the reviewed tip by the next Review &
+    merge press, and the autopilot merges it the same way."""
     card = card if isinstance(card, dict) else {}
     if str(card.get("review_verdict") or "") != "ship" \
             or str(card.get("merge_state") or ""):

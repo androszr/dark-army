@@ -319,7 +319,7 @@ def sentence(kind: str, **fields) -> str:
                     f"out {gaps}, so nothing merged")
         if verdict == "SHIP" and str(merged.get("door") or "") == "one-way":
             return (f"The review of {title or 'a card'} says ship it — a "
-                    "one-way change, so the merge waits for you")
+                    "one-way change, merging as you pressed")
         return f"The review of {title or 'a card'} says {word}"
     if kind == "action_interrupted":
         from .action_journal import INTERRUPTED_WORDS

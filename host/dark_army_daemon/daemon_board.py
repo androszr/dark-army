@@ -16714,12 +16714,17 @@ class BoardVerbsMixin:
                     return closed
             return False, refusal
         if merges.one_way_ship(_card) and _branch and _root:
-            # A one-way SHIP is the person's to merge — refused for as long
-            # as the branch is the version that was reviewed; a branch that
-            # moved since may be reviewed again.
+            # A one-way SHIP stored before the press armed its own merge (or
+            # whose pending merge was lost): the version that was reviewed
+            # needs no second review — the press is the person's go-ahead,
+            # so merge exactly that tip. A branch that moved since is
+            # reviewed again.
             now_tip = await self._merge_tip(_root, f"refs/heads/{_branch}")
-            if now_tip and now_tip == str(_card.get("review_tip") or ""):
-                return False, merges.REVIEW_ONE_WAY_REFUSAL
+            reviewed = str(_card.get("review_tip") or "")
+            if now_tip and now_tip == reviewed:
+                return await self.merge_card(
+                    str(card_id), expected_tip=reviewed,
+                    close_finished=close_finished)
         async with self._dispatch_lock:
             # One review and merge per project at a time, first come first
             # served: decided under the lock so two presses at once cannot
@@ -17298,17 +17303,19 @@ class BoardVerbsMixin:
                     ", ".join(missing)))
             return
         session_id = str((entry or {}).get("session_id") or "")
-        one_way = door == "one-way"
-        if not one_way:
-            pending = dict(getattr(self, "_review_merge_pending", None) or {})
-            pending[card_id] = {"tip": tip, "session_id": session_id,
-                                "since": time.time(),
-                                "round": int((entry or {}).get("round") or 0),
-                                "root": root}
-            self._review_merge_pending = pending
-        # Every complete SHIP closes the reviewer's terminal. A one-way one
-        # arms no pending merge above, so the project's line moves on and the
-        # merge is the person's own press.
+        # Every complete SHIP arms its merge, one-way or two-way: a Review &
+        # merge run exists only because a person (or a running goal, which
+        # merges one-way SHIPs too) pressed it, and that press is the
+        # go-ahead. The door rides the merge commit's trailers. (Until 13 Dec
+        # 2026 a one-way SHIP armed nothing and the person had to press
+        # Merge a second time.)
+        pending = dict(getattr(self, "_review_merge_pending", None) or {})
+        pending[card_id] = {"tip": tip, "session_id": session_id,
+                            "since": time.time(),
+                            "round": int((entry or {}).get("round") or 0),
+                            "root": root}
+        self._review_merge_pending = pending
+        # Every complete SHIP closes the reviewer's terminal.
         if session_id:
             try:
                 await self.close_session_terminal(
@@ -17316,8 +17323,6 @@ class BoardVerbsMixin:
             except Exception:
                 logger.debug("review+merge: closing the reviewer failed",
                              exc_info=True)
-        if one_way:
-            await self._publish_board()
 
     # -- Review & merge survives a restart --
 
@@ -17767,7 +17772,6 @@ class BoardVerbsMixin:
         stored = merges.fix_state(out.get("merge_state"),
                                   out.get("merge_note"))
         line = self._merge_line(out)
-        one_way = merges.one_way_ship(out)
         out.pop("merge_note", None)
         out.pop("review_tip", None)
         out.pop("review_rubric", None)
@@ -17842,10 +17846,9 @@ class BoardVerbsMixin:
                 logger.debug("review_merge_offered could not be decided",
                              exc_info=True)
                 offered = False
-            # A stored one-way SHIP is the person's to merge: Review & merge
-            # stops offering itself (MERGE stays offered).
-            out["review_merge_offered"] = offered and not waiting \
-                and not one_way
+            # A stored one-way SHIP is offered too: the press merges the
+            # reviewed tip without a second review.
+            out["review_merge_offered"] = offered and not waiting
         # A Fix helper at work on a stopped merge: the card says FIXING…
         # and offers neither Fix again nor a merge over the helper's head.
         if stored in merges.FIXABLE_STATES:
