@@ -43,8 +43,8 @@ def test_every_kind_has_a_sentence_case_here():
         "autopilot_merge_refused", "autopilot_merge_started",
         "autopilot_card_superseded",
         "session_handed_off", "session_handoff_failed",
-        "analytics_review", "analytics_proposal", "card_diff_notes",
-        "card_seeded",
+        "analytics_review", "analytics_proposal", "papercut_report",
+        "card_diff_notes", "card_seeded",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
@@ -465,3 +465,14 @@ def test_the_review_and_merge_lines_read_plainly_and_carry_no_path():
     for kind in ("card_merged", "card_merge_blocked", "card_review_verdict"):
         assert "/" not in sentence(kind, title="Add it", state="conflict",
                                    verdict="ship", project="bob")
+
+
+def test_papercut_report_sentences():
+    assert sentence("papercut_report", detail={"status": "filed", "kind": "skill"}) \
+        == "An agent filed a papercut about a skill"
+    assert "already on the board" in sentence(
+        "papercut_report", detail={"status": "folded"})
+    assert "over its limit" in sentence(
+        "papercut_report", detail={"status": "capped"})
+    assert "turned down" in sentence(
+        "papercut_report", detail={"status": "refused"})

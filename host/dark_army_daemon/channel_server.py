@@ -101,7 +101,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
-         "propose_card", "report_issue")
+         "propose_card", "report_issue", "report_papercut")
 
 
 def _known_name(name) -> str:
@@ -206,6 +206,10 @@ _INSTRUCTIONS_TEMPLATE = (
     "is reading this terminal.\n"
     '- kind="fleet": Dark Army reporting something about the machine or the other '
     "agents. Informational; act only if it concerns your work.\n"
+    "- When a skill, agent brief, hook or helper script you were given gets in your "
+    "way (a script fails, an instruction is wrong, a permission is missing, a step "
+    "loops), call {prefix}report_papercut once with what you tried, expected, saw "
+    "and would fix, then carry on. It files a Prep card and interrupts nobody.\n"
     "A permission prompt answered in Dark Army is applied by the harness itself and "
     "needs nothing from you."
 )
@@ -217,7 +221,9 @@ def instructions_for(name: str) -> str:
     The `source=` attribute is the name the harness tags our events with, so it
     has to be the name this process was registered under.
     """
-    return _INSTRUCTIONS_TEMPLATE.replace("{source}", _known_name(name))
+    known = _known_name(name)
+    return (_INSTRUCTIONS_TEMPLATE.replace("{source}", known)
+            .replace("{prefix}", TOOL_PREFIX[known]))
 
 
 #: The current name's rendering, kept for readers that want the text itself.
@@ -990,6 +996,58 @@ ISSUE_TOOL = {
 }
 
 
+#: `dark_army_report_papercut`: friction in a skill, brief, hook or tool the
+#: agent was given. The daemon files one Prep card per subject or adds a note
+#: to the open one, takes secrets out, caps it and interrupts nobody
+#: (`docs/agent-issues.md`, *Papercuts*). There is no project, card or root
+#: argument: the session alone decides where it lands. Codex gets it on the
+#: add-card argument. Limits are restated here and again by the daemon
+#: (`papercut.py`), because this file is copied out and runs with no package.
+PAPERCUT_TOOL_NAME = tool_name("report_papercut")
+PAPERCUT_FIELD_LIMITS = {"subject": 64, "tried": 600, "expected": 400,
+                         "happened": 800, "fix": 600, "excerpt": 600}
+PAPERCUT_SUBJECT_KINDS = ("skill", "brief", "hook", "tool", "doc", "other")
+PAPERCUT_TOOL = {
+    "name": PAPERCUT_TOOL_NAME,
+    "description": (
+        "Report a papercut: friction in a skill, agent brief, hook, helper "
+        "script or tool you were given (a script that fails, an instruction "
+        "that is wrong, a missing permission, a step that loops). Not for a "
+        "defect in the app you are building (dark_army_report_issue) or for "
+        "work to do (dark_army_add_card). Say what you tried, what you "
+        "expected, what happened and what would fix it, then carry on. It "
+        "files one Prep card for the person to look at later, or adds a note "
+        "to the open card on the same subject. It interrupts nobody and "
+        "starts nothing. At most three per session; anything that looks like "
+        "a secret is taken out."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "subject_kind": {"type": "string",
+                             "enum": list(PAPERCUT_SUBJECT_KINDS),
+                             "description": "What kind of thing it is."},
+            "subject": {"type": "string", "maxLength": 64,
+                        "description": ("The skill, brief, hook or tool by "
+                                        "name, e.g. buildidea, bc-planner, "
+                                        "close-out.sh.")},
+            "tried": {"type": "string", "maxLength": 600,
+                      "description": "What you tried."},
+            "expected": {"type": "string", "maxLength": 400,
+                         "description": "What you expected."},
+            "happened": {"type": "string", "maxLength": 800,
+                         "description": "What actually happened."},
+            "fix": {"type": "string", "maxLength": 600,
+                    "description": "What would fix it."},
+            "excerpt": {"type": "string", "maxLength": 600,
+                        "description": "A few lines of the output."},
+        },
+        "required": ["subject_kind", "subject", "tried", "expected",
+                     "happened"],
+    },
+}
+
+
 #: What one `dark_army_knowledge_read` may put into the calling session's context.
 #: The store's own bounds allow 80 entries × 4000 characters — ~320 KB, order
 #: 80k tokens — and the skill's method calls this **first**, every run, so an
@@ -1151,12 +1209,15 @@ def _tools_for_host(host: str) -> list[dict]:
         # `dark_army_report_issue` joins on the add-card argument: it writes
         # one Prep card and types nothing; the GitHub leg is the daemon's
         # alone, under the project's switch (`docs/agent-issues.md`).
+        #
+        # `dark_army_report_papercut` joins on the same argument: it writes
+        # one Prep card or note and types nothing.
         return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
-                DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL]
+                DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL, PAPERCUT_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
-            ISSUE_TOOL]
+            ISSUE_TOOL, PAPERCUT_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1805,6 +1866,8 @@ class ChannelServer:
             return self._call_propose_card(args)
         if verb == "report_issue":
             return self._call_report_issue(args)
+        if verb == "report_papercut":
+            return self._call_report_papercut(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     def _call_propose_card(self, args: dict) -> dict:
@@ -1830,6 +1893,31 @@ class ChannelServer:
                 is_error=True)
         return self._tool_result(str(reply.get("detail") or "Filed."))
 
+
+    def _call_report_papercut(self, args: dict) -> dict:
+        """`dark_army_report_papercut`. See `PAPERCUT_TOOL`: this only clamps;
+        the daemon redacts, files or folds, and caps."""
+        out = {}
+        for key, limit in PAPERCUT_FIELD_LIMITS.items():
+            out[key] = str(args.get(key) or "").strip()[:limit]
+        kind = str(args.get("subject_kind") or "").strip().lower()
+        reply = self.call_daemon({
+            "type": "board_papercut_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            **out,
+            "subject_kind": kind if kind in PAPERCUT_SUBJECT_KINDS else "",
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the papercut was not filed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the papercut."),
+                is_error=True)
+        return self._tool_result(
+            str(reply.get("detail") or "Filed on Dark Army's board."))
 
     def _call_report_issue(self, args: dict) -> dict:
         """`dark_army_report_issue`. See `ISSUE_TOOL`: this only clamps; the

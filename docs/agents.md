@@ -62,6 +62,9 @@ Three paths close what a run used to forget, all in Dark Army's own checkout
   same convention as `Scout:`; cards have no tag column), and its notes begin
   `Friction from: <card title> — <abs plan path>`. With no daemon the helper
   answers `unknown` and the line goes under `Follow-ups not filed`.
+  Papercuts are its any-time sibling: any session may file one the moment a
+  skill, brief, hook or helper gets in its way (`docs/agent-issues.md`,
+  *Papercuts*).
 - **Findings become rules.** A bug-auditor FUNC blocker marked `In scope: yes`,
   or an in-scope integration or security `BLOCK`, ends with the test that
   would have caught it, reported `RULE: <#> => <test id | path:line>`. Only
