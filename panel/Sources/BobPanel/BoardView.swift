@@ -1491,6 +1491,7 @@ struct BoardView: View {
     }
 
     private func reviewMergeAll(_ ids: [String]) {
+        PanelUsage.shared.cardVerb(.reviewMergeAll, via: .row, column: BoardColumn.done.rawValue)
         state.reviewMergeAllArmed = false
         state.reviewMergeAllSending = true
         state.reviewMergeAllRefusals = []
@@ -1604,6 +1605,7 @@ struct BoardView: View {
     private func clearAllDone(currentScope: BulkClearDoneScope) {
         guard let expected = state.beginClearDone(currentScope: currentScope)
         else { return }
+        PanelUsage.shared.cardVerb(.clearDone, via: .row, column: BoardColumn.done.rawValue)
         Task { @MainActor in
             let result = await client.boardClearDone(
                 expectedCount: expected.count, doneToken: expected.token)
@@ -1869,6 +1871,12 @@ struct BoardView: View {
     }
 
     private func move(_ card: BoardCard, to column: BoardColumn) {
+        switch column {
+        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .drop, column: card.column)
+        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .drop, column: card.column)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column)
+        case .prep: break
+        }
         Task { @MainActor in
             let fields = ["column_name": column.rawValue]
             let result = column.clearsSessionLink
@@ -1894,6 +1902,7 @@ struct BoardView: View {
     /// Shared with the card's own Start button so there is one launch path.
     /// Optimistic only about the *spinner*, never about the outcome.
     private func start(_ card: BoardCard) {
+        PanelUsage.shared.cardVerb(.start, via: .drop, column: card.column)
         Task { @MainActor in
             let result = await state.dispatchStart(card.id, client: client)
             if !result.ok {

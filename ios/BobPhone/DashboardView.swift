@@ -227,7 +227,7 @@ struct DashboardView: View {
         // A wider frame once must not leave a sideways offset behind.
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // The pull every other tab has: one fresh poll of the Mac.
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
         .background(Theme.bg)
         .navigationDestination(isPresented: $showingInbox) {

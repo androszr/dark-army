@@ -117,6 +117,11 @@ struct Snapshot: Decodable {
     /// the daemon's answer per enrolled project. Absent from an older daemon:
     /// `available == false`, and the Flags window says so.
     var flags = FlagsSection()
+    /// The Claude accounts by name with their readings, the choice, the two
+    /// limits and the hand-off switch (`launch_accounts.accounts_section`):
+    /// the tiles under Settings ▸ Board ▸ Accounts. Absent from an older
+    /// daemon: `available == false`, and no tiles are drawn.
+    var accounts = AccountsSection()
 
     /// The top-level sections a slim frame may omit — `_OMITTABLE_SECTIONS`
     /// in `api_server.py`, in the same order, minus `mesh`: the daemon still
@@ -137,6 +142,7 @@ struct Snapshot: Decodable {
         case fleetActivity
         case spend
         case flags
+        case accounts
     }
 
     enum CodingKeys: String, CodingKey {
@@ -145,7 +151,7 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
         case fleetActivity = "fleet_activity"
-        case spend, flags
+        case spend, flags, accounts
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -227,6 +233,9 @@ struct Snapshot: Decodable {
         if c.contains(.flags) {
             flags = try c.decode(FlagsSection.self, forKey: .flags)
         } else { carried.insert(.flags) }
+        if c.contains(.accounts) {
+            accounts = try c.decode(AccountsSection.self, forKey: .accounts)
+        } else { carried.insert(.accounts) }
     }
 
     init() {}
@@ -655,6 +664,9 @@ struct Agent: Decodable, Identifiable, Equatable {
     var originBy = ""
     var originCard = ""
     var originLine = ""
+    /// The one sentence about an account hand-off, composed by the daemon and
+    /// drawn verbatim under `originLine` (`docs/launch-accounts.md`).
+    var handoffLine = ""
     var area = ""
     var areaLine = ""
     var project = ""
@@ -873,6 +885,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case originBy = "origin_by"
         case originCard = "origin_card"
         case originLine = "origin_line"
+        case handoffLine = "handoff_line"
         case area
         case areaLine = "area_line"
         case agentActivity = "agent_activity"
@@ -896,6 +909,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
         originLine = c.value(.originLine, "")
+        handoffLine = c.value(.handoffLine, "")
         area = c.value(.area, "")
         areaLine = c.value(.areaLine, "")
         project = c.value(.project, "")

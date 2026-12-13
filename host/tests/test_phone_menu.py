@@ -43,6 +43,10 @@ def _enum(text: str, name: str) -> str:
 def test_the_grid_holds_sections_in_order():
     menu = _enum(_read(MENU), "MenuSection")
     assert "case usage, history, scouting, checks, plans, rebuild, designSystem" in menu
+    # Accounts is appended last (13 Dec 2026), so every pin on the order above
+    # still reads as before.
+    assert re.search(r"case usage, [^\n]*autopilot, accounts\n", menu)
+    assert 'case .accounts: return "Accounts"' in menu
     for title in ('"Usage"', '"History"', '"Scouting"', '"Manual checks"',
                   '"Plans"', '"Rebuild & restart"', '"Design system"'):
         assert f"return {title}" in menu, title

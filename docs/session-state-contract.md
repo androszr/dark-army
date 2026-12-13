@@ -2,9 +2,9 @@
 
 This is the full statement of the per-session state the daemon tracks: the
 categories every surface reads, what parks a turn, when a session is evicted,
-what a finished session leaves behind, and the three things the daemon does to
-a session on its own — auto-compact, alerts, and typing an answer into a
-dialog. `CLAUDE.md` restates the invariants and names the tests; the detail
+what a finished session leaves behind, and the four things the daemon does to
+a session on its own — auto-compact, alerts, typing an answer into a
+dialog, and handing a running session to another Claude account. `CLAUDE.md` restates the invariants and names the tests; the detail
 lives here.
 
 The display-state machinery that fed the pixel-art window has been
@@ -135,6 +135,58 @@ So the rung asks one more thing: that the last state Dark Army saw was the **end
 ## Auto-compact
 
 `autocompact.py` decides, the daemon types. `ctx-full` fires at `signals.CTX_CRIT_PCT` — 85%, from 90% on 25 Sep 2026, the Strands Harness default (`docs/harness-token-policy.md`), which the clients' red context figure and the card's health line (`run_health.CTX_WORRY_PCT`) match, pinned by `test_signals.py`. A session whose `ctx-full` signal is up — or `ctx-runway` at `crit` — in a terminal Dark Army hosts gets `/compact` typed onto its **input line** (`session_io`'s pty write), and the signal is marked `handled`. **The channel cannot carry this**: Claude Code and Grok expand `/compact` on the input line. **Codex is excluded before reachability probing and policy consideration**, and delivery re-resolves the provider and refuses known Codex records/ids. **One attempt per episode**: after `SETTLE_SECONDS` (180s) the warning has gone or the session is handed back to the alert path; a send that matches no terminal re-arms at once (`note_failed`); an episode is popped after `CLEAR_SECONDS` (30s) of absence. Decided on the executor (`_decide_auto_compacts`), typed on the loop (`_flush_auto_compacts`) in a steering lane (`docs/steering-queue.md`). Preference `auto_compact`, default on, inert without a 0.1.6+ window.
+
+## Account handoff
+
+The fourth place the daemon acts on a session, beside auto-compact (and
+`limit_resume`, by its rules), alerts and the question burst. With
+`account_handoff_enabled` and the master accounts switch on, a Claude session
+in a terminal Dark Army hosts — a card run, Mission Control's main terminal or
+a tab, an ad-hoc terminal — whose account passes the five-hour or seven-day
+limit while it works, or that stops on the usage limit, is replaced by a fresh
+session on another account. The policy is pure (`account_handoff.py`, imports
+nothing from the menu bar, spawns nothing, reads no file); the daemon half is
+`daemon_handoff.HandoffMixin`. Long form: `docs/launch-accounts.md`,
+*Handing a running session over*.
+
+- **Decided on the executor, performed on the loop.** `_decide_account_handoffs`
+  runs immediately before `_decide_limit_resumes` and reads the rows the
+  buckets already sorted (never re-deriving them); it opens an episode only
+  when `trigger` fires (or a manual request is pending), `target` finds an
+  account and `launch_guard` passes. `_flush_account_handoffs` runs right
+  before `_flush_limit_resumes`.
+- **The steps.** `armed → asked → launching → bound → done | gave_up`. A
+  threshold trigger waits for a turn boundary, then types one ask (kill-line
+  first, through the steering lane, kind `account_handoff`, journalled
+  `ask`). A reply carrying `MARKER` and at least five of the nine headings is
+  the old session's own brief; none within `BRIEF_TIMEOUT_SECONDS`, or a
+  usage-limit stop, and Dark Army composes one. The launch, bind and close
+  are one detached task per episode: `spawn` under `_dispatch_lock`, wait
+  for the new session's first hook (`NEW_SESSION_TIMEOUT_SECONDS`), bind by
+  `board.hand_over_run` (or Mission Control's record), then `close` by
+  identity — the recorded handle, not exited, same pid; never as a person, so
+  no card is finished. Rebind first, close second.
+- **Precedence with `limit_resume`.** While the hand-off owns a sid
+  (`HandoffPolicy.owns`) `_decide_limit_resumes` opens no episode and the row
+  carries no `limit_resume_at`. When the hand-off gives up, `owns` turns False
+  and the limit card, still up, gets its `continue` on the next tick. With no
+  account with room it never opens.
+- **The person outranks it.** Nothing advances while a permission prompt, a
+  question or a reply the person has not read is up; a second
+  `UserPromptSubmit` after the ask (`_prompt_submits`, in memory) ends the
+  episode as `person_typed`. One episode per session; a lineage is not moved
+  again for 30 minutes; one hand-off at a time.
+- **The quiet reply rung.** The ask's own `Stop` would raise a Needs-you card
+  and a push; `_handoff_reply(sid)` — beside `_mission_reply` — withholds it
+  while an episode is `asked`. Like `_mission_reply` it raises nothing, types
+  nothing and delivers nothing, so it is not a fifth place.
+- **Why a fourth place.** It types (the ask) and opens and closes terminals,
+  which only the first three did, so it is named. It starts no card, moves no
+  column and never finishes one.
+- **Crash scenario.** Journal action `account_handoff` with steps `ask`,
+  `spawn`, `close`, all `NEVER`: a restart in the middle logs
+  `action_interrupted` and recovery never repeats a step; the person may see
+  two rows and closes one (`test_crash_points.py`).
 
 ## Alerts
 

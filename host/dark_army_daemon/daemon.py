@@ -116,6 +116,7 @@ from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
 from .daemon_recovery import RecoveryMixin
 from .daemon_flags import FlagsMixin
+from .daemon_handoff import HandoffMixin
 from .daemon_steering import SteeringMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
@@ -831,7 +832,9 @@ KNOWLEDGE_STORE_REFUSAL = "Dark Army's board is not open — nothing was stored"
 # called, and the point of this gate is that it is a list somebody chose.
 # `board_dispatch` is deliberately absent — turning Dark Army's launcher on or off
 # is a capability grant and stays at the desk.
-PHONE_PREFERENCES = ("board_autostart", "board_parallel_root")
+PHONE_PREFERENCES = ("board_autostart", "board_parallel_root",
+                     "launch_account_choice", "account_thresholds",
+                     "account_handoff_enabled")
 
 # What a phone is told when nobody can act on the request. The daemon does not
 # store preferences — `preferences.json` is the menu-bar app's file, and one
@@ -1818,7 +1821,7 @@ class _HookStep(NamedTuple):
 
 class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 RecoveryMixin,
-                SteeringMixin, FlagsMixin):
+                SteeringMixin, FlagsMixin, HandoffMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2538,6 +2541,14 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self.default_tool: str = "claude"
         self.launch_accounts: list = []
         self.launch_account_choice: str = "auto"
+        # The two limits and the hand-off switch (`account_handoff.py`):
+        # plain attributes swapped whole by the AppKit thread's setters.
+        self.launch_account_five_hour_percent: int = 90
+        self.launch_account_seven_day_percent: int = 97
+        self.account_handoff_enabled: bool = False
+        # `UserPromptSubmit`s seen per session, stepped on the loop; memory
+        # only. The hand-off reads it to tell a person typing from its own ask.
+        self._prompt_submits: dict = {}
         # The per-account readings ledger (`account-readings.json`), loaded
         # on the snapshot executor by `_observe_account_readings` and
         # replaced whole there; `None` until that first pass.
@@ -3565,6 +3576,9 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
+        if session_id and event == "dismiss" and hook == "UserPromptSubmit":
+            self._prompt_submits[session_id] = (
+                self._prompt_submits.get(session_id, 0) + 1)
         if session_id and session_id in self._typed_unconfirmed:
             self._typed_line_fate(event, hook, session_id, msg)
         if ((event == "dismiss" and hook == "UserPromptSubmit")
@@ -3675,6 +3689,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                     session_id,
                     "" if msg.get("provider") == "grok"
                     else str(msg.get("origin") or ""))
+                if not quiet:
+                    # The reply to the hand-off's own ask: withheld like
+                    # Mission Control's, never a card, a chime or a push.
+                    quiet = self._handoff_reply(session_id, msg)
             if not parked and not quiet and hook in PARKED_CARD_HOOKS:
                 # A running goal's pilot ends every wake by stopping and
                 # waits for Dark Army to wake it: nobody is needed. A pilot
@@ -10584,6 +10602,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._decide_auto_compacts(out)
         # A session stopped by its usage limit is carried on once the window
         # has reset (limit_resume.py); the row says when.
+        # A running session on an account at its limit is handed to another
+        # one (account_handoff.py); decided first, so a session it owns gets
+        # no `continue` below.
+        try:
+            self._decide_account_handoffs(out)
+        except Exception:
+            logger.warning("could not decide account hand-offs", exc_info=True)
         self._decide_limit_resumes(out)
         # Which account each live Claude row came from, remembered
         # (`launch_accounts.py`); nothing at all while no account is set up.
@@ -11084,6 +11109,13 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
                 live.add(sid)
+                handoff = self.__dict__.get("_account_handoff")
+                if handoff is not None and handoff.owns(sid):
+                    # The hand-off owns this session; if it gives up, the
+                    # limit's card is still up and the next tick resumes it.
+                    policy._episodes.pop(sid, None)
+                    entry["limit_resume_at"] = None
+                    continue
                 card = self._active_notifications.get(sid)
                 own = self._session_account(sid)
                 metrics = metrics_by_account.get(own)
@@ -12814,6 +12846,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             await self._flush_auto_compacts()
         except Exception:
             logger.debug("auto-compact push failed", exc_info=True)
+        # The hand-offs the snapshot decided on, before the resumes: a
+        # session the hand-off owns is never sent `continue`.
+        try:
+            await self._flush_account_handoffs()
+        except Exception:
+            logger.debug("account hand-off flush failed", exc_info=True)
         # The sessions whose usage limit has reset, carried on.
         try:
             await self._flush_limit_resumes()
@@ -13986,10 +14024,22 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._analytics_enabled = bool(enabled)
         self.analytics().set_enabled(bool(enabled))
 
-    def track_event(self, event: str, props=None, source: str = "daemon") -> bool:
+    def track_event(self, event: str, props=None, source: str = "daemon",
+                    at=None) -> bool:
         """Queue one product event (the panel's `track_event`, the phone
-        door's presses). Never raises."""
-        return self.analytics().track(event, props, source=source)
+        door's presses and its usage bundles). `at` is the epoch moment a
+        phone event happened. Never raises."""
+        return self.analytics().track(event, props, source=source, at=at)
+
+    def phone_analytics_collecting(self) -> bool:
+        """Whether the Mac wants the phone's usage notes: `Analytics.active()`
+        alone (the Settings switch, `DARK_ARMY_ANALYTICS`, the key). The
+        snapshot's `devices.phone_analytics` and the intake's reply read it,
+        so the phone derives nothing. Never raises."""
+        try:
+            return bool(self.analytics().active())
+        except Exception:  # noqa: BLE001 - consent unknown reads as off
+            return False
 
     def set_battery_buzz_percent(self, value) -> None:
         """Set the low-battery buzz level, 0 for off. Thread-safe: a plain int
@@ -14378,6 +14428,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             self._grok_ended.add(sid)
         self._active_notifications.pop(sid, None)
         self._low_priority_sent.pop(sid, None)
+        self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         # Both are keyed by session id and neither had a removal path, so a daemon
         # running for weeks kept one entry per session it had ever seen. This is
         # the single funnel every removal goes through, so it is the place they
@@ -15145,6 +15196,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # frames from an older one whose devices simply lack the `home`
         # key. Never the key itself.
         out["home_sealed"] = True
+        # Whether the phone should keep and send its own usage notes: the
+        # Mac's analytics consent as a bare bool (never the key). An older
+        # Mac sends no key, which the phone reads as false.
+        out["phone_analytics"] = bool(self.phone_analytics_collecting())
         listening = bool(self._api.lan_listening)
         out["lan_enabled"] = bool(self.lan_access_enabled and listening)
         out["port"] = int(self._api._lan_port or LAN_API_PORT)

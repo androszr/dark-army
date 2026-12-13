@@ -57,7 +57,7 @@ struct RetryButton: View {
     let action: () -> Void
 
     var body: some View {
-        DecryptButton(action: action) {
+        DecryptButton(action: { PhoneAnalytics.shared.retryPressed(); action() }) {
             Text("Retry")
                 .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(Theme.phosphor)

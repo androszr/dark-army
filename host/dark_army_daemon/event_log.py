@@ -104,6 +104,10 @@ KINDS = (
     "autopilot_pilot_swapped",
     "autopilot_merge_refused",
     "autopilot_merge_started",
+    # An account hand-off (`account_handoff.py`): a session replaced by one
+    # on another Claude account, and one that gave up. Words only.
+    "session_handed_off",
+    "session_handoff_failed",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -328,6 +332,16 @@ def sentence(kind: str, **fields) -> str:
     if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
                 "autopilot_merge_started"):
         return _autopilot_sentence(kind, merged, title)
+    if kind in ("session_handed_off", "session_handoff_failed"):
+        mode = str(merged.get("mode") or "")
+        why = {"five_hour": "its five-hour limit",
+               "seven_day": "its seven-day limit",
+               "rate_limit": "its usage limit"}.get(mode, "a hand-off by hand")
+        if kind == "session_handed_off":
+            return f"{_who(merged)} was handed to another account at {why}"
+        reason = str(merged.get("reason") or "").replace("_", " ")
+        text = f"The hand-off of {_who(merged)} to another account stopped"
+        return f"{text} ({reason})" if reason else text
     if kind == "access_burst":
         # `door` is the label (`access_log.door_label`, "Wi-Fi") and the
         # sentence supplies the noun; `peer` is an address or a paired

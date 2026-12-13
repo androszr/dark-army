@@ -805,7 +805,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   beside `stats`. `sessions.json` carries them with the rest of the state;
   an older build reads past them. Read by `run_health.compose`
   (`docs/context-board.md`).
-- **The daemon acts on a session in exactly three places**, each decided on the
+- **The daemon acts on a session in exactly four places**, each decided on the
   executor and performed on the loop: `autocompact.py` types `/compact` on the input
   line (never the channel, Codex excluded, one attempt per episode),
   `alerts.py` decides a banner `notifier.py` delivers
@@ -816,9 +816,11 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   held, *The phone leg is filtered, gated and held*),
   and `_type_answer_burst` answers an `AskUserQuestion` dialog with a keystroke
   burst that **follows the installed CLI's widgets** — a CLI bump re-reads the
-  dialog before any of the tuples are trusted. Withholding a card
-  (`_parked_reason`, `_finished_quietly`, `_mission_reply`) is not a fourth:
-  none of them types, delivers or evicts.
+  dialog before any of the tuples are trusted, and `account_handoff.py`
+  (with `daemon_handoff.py`) hands a running session to another Claude
+  account (`docs/session-state-contract.md`, *Account handoff*). Withholding
+  a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
+  `_handoff_reply`) is not a fifth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
   split, the same steering lane, the same kill-line: it types `continue` at
   a Claude session whose usage-limit card is still up once the reset the
@@ -841,8 +843,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
 ### analytics.py
 
 The daemon is the only sender of product analytics. It maps the diary's
-moments through `DIARY_EVENTS`, takes the panel's `track_event` (desk token,
-on no phone list) and counts phone presses at the sealed door. Nothing is
+moments through `DIARY_EVENTS`, takes the panel's `track_event` through the
+`panel_analytics` allow-list (desk token, on no phone list) and counts phone presses at the sealed door and the
+phone's own usage notes through the `analytics` kind (`phone_analytics.py`,
+`docs/transport-contract.md`). Nothing is
 sent without a key in `~/.dark-army/analytics.json`, and Settings can switch
 it off. The contract is `docs/analytics.md`; the catalogue is
 `analytics/events.md`.

@@ -12,7 +12,7 @@ import WebKit
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
-    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags, autopilot
+    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags, autopilot, accounts
 
     var id: String { rawValue }
 
@@ -38,6 +38,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .files: return "Files"
         case .flags: return "Flags"
         case .autopilot: return "Autopilot"
+        case .accounts: return "Accounts"
         }
     }
 
@@ -54,6 +55,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .files: return "doc.text.below.ecg"
         case .flags: return "flag"
         case .autopilot: return "airplane"
+        case .accounts: return "person.2.circle"
         }
     }
 
@@ -69,6 +71,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .files: return false
         case .flags: return false
         case .autopilot: return false
+        case .accounts: return false
         }
     }
 
@@ -84,8 +87,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     func lit(scoutReports: Bool, manualChecks: Bool = false,
              plans: Bool = false, historyWeek: Bool = false,
              rebuild: Bool = false, files: Bool = false,
-             flags: Bool = false, autopilot: Bool = false) -> Bool {
+             flags: Bool = false, autopilot: Bool = false,
+             accounts: Bool = false) -> Bool {
         switch self {
+        case .accounts: return accounts
         case .autopilot: return autopilot
         case .files: return files
         case .flags: return flags
@@ -144,7 +149,8 @@ struct MenuView: View {
                 awayAllowed: client.snapshot.board.rebuildAwaySupported),
             files: client.snapshot.board.projectGitSupported,
             flags: FlagsScreen.published(client.snapshot.flags),
-            autopilot: client.snapshot.board.autopilotSupported)
+            autopilot: client.snapshot.board.autopilotSupported,
+            accounts: AccountsScreen.published(client.snapshot.accounts))
     }
 
     var body: some View {
@@ -300,6 +306,17 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/files",
                            sentence: "Files open here once the Mac's Dark Army serves a project's git.")
                     .navigationTitle("files")
+            }
+        case .accounts:
+            // The page only against a Mac that publishes the section with
+            // more than Main on; an older Mac keeps the page that says so.
+            if AccountsScreen.published(client.snapshot.accounts) {
+                AccountsView(client: client)
+                    .navigationTitle("accounts")
+            } else {
+                MenuNotYet(path: "~/accounts",
+                           sentence: "Accounts open here once the Mac's Dark Army has more than one Claude account switched on.")
+                    .navigationTitle("accounts")
             }
         case .flags:
             if FlagsScreen.published(client.snapshot.flags) {

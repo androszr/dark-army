@@ -221,10 +221,12 @@ extension DaemonClient {
             historyLoad = state
         }
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.history, code: 0)
             publish(.failed("The daemon did not answer."))
             return
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            PanelUsage.shared.readFailed(.history, code: (response as? HTTPURLResponse)?.statusCode ?? 0)
             publish(.failed("History is unavailable (HTTP "
                             + "\((response as? HTTPURLResponse)?.statusCode ?? 0))."))
             return

@@ -3165,7 +3165,8 @@ def test_set_agent_model_is_a_panel_verb_and_not_a_phone_one():
     assert "agent_model" not in BobCompanionApp.PREFERENCE_REQUESTS
     assert "agent_models" not in BobCompanionApp.PREFERENCE_REQUESTS
     assert "agent_model" not in PHONE_PREFERENCES
-    assert len(PHONE_PREFERENCES) == 2
+    # The two pipeline dials and the three account dials of 13 Dec 2026.
+    assert len(PHONE_PREFERENCES) == 5
 
 
 def test_the_stored_tables_are_what_the_startup_feed_hands_the_daemon(
@@ -3670,8 +3671,14 @@ def test_the_account_verbs_are_panel_actions_and_no_door_names_them():
                  "add_launch_account", "remove_launch_account",
                  "repair_launch_account", "open_account_login"):
         assert name in BobCompanionApp.PANEL_ACTIONS, name
+    # Since the account hand-off the phone may ask for three dials, and only
+    # three: the choice, the two limits and the hand-off switch. The folder
+    # verbs (add, remove, repair, sign in) and the master switch stay at the
+    # desk (`docs/launch-accounts.md`, *The phone's Accounts page*).
     from dark_army_daemon import daemon as D
-    assert not any("account" in v for v in D.PHONE_PREFERENCES)
+    assert {v for v in D.PHONE_PREFERENCES if "account" in v} == {
+        "launch_account_choice", "account_thresholds",
+        "account_handoff_enabled"}
 
 
 def test_switching_accounts_on_saves_and_feeds_the_daemon(monkeypatch):
@@ -3818,3 +3825,110 @@ def test_a_set_up_that_worked_with_a_note_is_not_a_refusal(monkeypatch, tmp_path
     _dispatch(instance, "repair_launch_account", acc_id)
     assert instance._account_error == "unreadable"
     assert instance._account_note == ""
+
+
+# --- the account dials and the hand-off (plans/2026-12-13-account-switch-handoff.md) ---
+
+
+class _DialDaemon:
+    def __init__(self):
+        self.thresholds = []
+        self.handoff = []
+        self.choice = []
+
+    def set_account_thresholds(self, five, seven):
+        self.thresholds.append((five, seven))
+
+    def set_account_handoff_enabled(self, on):
+        self.handoff.append(on)
+
+    def set_launch_account_choice(self, choice):
+        self.choice.append(choice)
+
+
+def test_the_account_dials_are_on_the_phones_table_and_the_panels():
+    from dark_army_menubar.app import BobCompanionApp
+    for key in ("launch_account_choice", "account_thresholds",
+                "account_handoff_enabled"):
+        assert key in BobCompanionApp.PREFERENCE_REQUESTS
+    for verb in ("set_account_thresholds", "set_account_handoff_enabled",
+                 "account_handoff_now"):
+        assert verb in BobCompanionApp.PANEL_ACTIONS
+
+
+def test_a_threshold_press_is_stored_validated_and_fed_to_the_daemon(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    daemon = _DialDaemon()
+    instance = _action_app(_daemon=daemon, _account_error="", _account_note="")
+    _dispatch(instance, "set_account_thresholds", {"five_hour": "85"})
+    assert saved == [{"launch_account_five_hour_percent": 85,
+                      "launch_account_seven_day_percent": 97}]
+    assert daemon.thresholds == [(85, 97)]
+    _dispatch(instance, "set_account_thresholds",
+              {"five_hour": 90, "seven_day": 99})
+    assert daemon.thresholds[-1] == (90, 99)
+
+
+@pytest.mark.parametrize("value", [
+    {"five_hour": "91"}, {"five_hour": 91}, {"seven_day": "80"},
+    {"five_hour": True}, {"five_hour": 90.0}, {}, "90", None,
+])
+def test_a_bad_threshold_is_refused_with_no_write(monkeypatch, value):
+    from dark_army_menubar import app as A
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    daemon = _DialDaemon()
+    instance = _action_app(_daemon=daemon, _account_error="", _account_note="")
+    _dispatch(instance, "set_account_thresholds", value)
+    assert saved == [] and daemon.thresholds == []
+    assert instance._account_error
+
+
+def test_the_handoff_switch_is_stored_and_fed_and_refuses_a_non_bool(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    daemon = _DialDaemon()
+    instance = _action_app(_daemon=daemon, _account_error="", _account_note="")
+    _dispatch(instance, "set_account_handoff_enabled", True)
+    _dispatch(instance, "set_account_handoff_enabled", "yes")
+    assert saved == [{"account_handoff_enabled": True}]
+    assert daemon.handoff == [True]
+    assert instance._account_error
+
+
+def test_a_phones_account_press_reaches_the_same_setters(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    daemon = _DialDaemon()
+    instance, pushed = _preference_app(daemon)
+    instance._account_error = instance._account_note = ""
+    instance._loop = None
+    _request(instance, "account_thresholds", {"seven_day": 95})
+    _request(instance, "account_handoff_enabled", False)
+    assert daemon.thresholds == [(90, 95)] and daemon.handoff == [False]
+    assert pushed == [False, False]
+
+
+def test_hand_off_now_crosses_to_the_loop_and_never_waits_on_it():
+    import inspect
+    from dark_army_menubar import app as A
+    source = inspect.getsource(A.BobCompanionApp._account_handoff_now)
+    assert "run_coroutine_threadsafe(" in source
+    assert ".result()" not in source.replace("fut.result()", "")
+    assert "callAfter(" in source
+
+
+def test_the_startup_feed_and_the_context_push_carry_the_three_keys():
+    import inspect
+    from dark_army_menubar import app as A
+    feed = inspect.getsource(A.BobCompanionApp._start_daemon_thread)
+    assert "set_account_thresholds(" in feed
+    assert "set_account_handoff_enabled(" in feed
+    push = inspect.getsource(A.BobCompanionApp)
+    for key in ("launch_account_five_hour_percent",
+                "launch_account_seven_day_percent", "account_handoff_enabled"):
+        assert f'"{key}"' in push

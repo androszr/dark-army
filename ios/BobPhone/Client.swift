@@ -212,7 +212,9 @@ final class PhoneClient: ObservableObject {
     /// the first one, so the first load buzzes nothing.
     private var liveNeedsYouCount: Int?
     @Published var attribution = UsageAttribution()
-    @Published var status: Status = .idle
+    @Published var status: Status = .idle {
+        didSet { noteStatusForUsage(from: oldValue) }
+    }
     @Published var lastError = ""
     /// How the reconnection is going, for the screen to read. Written only
     /// by `noteAttempt` and cleared by `stop()`.
@@ -492,6 +494,12 @@ final class PhoneClient: ObservableObject {
     static func parallelSettlingKey(_ root: String) -> String {
         "parallel:\(root)"
     }
+    /// The Accounts page's four dials (`AccountsView.swift`), held after a
+    /// 200 until the `accounts` section carries the asked-for value.
+    static let accountsChoiceKey = "accounts:choice"
+    static let accountsFiveKey = "accounts:five"
+    static let accountsSevenKey = "accounts:seven"
+    static let accountsHandoffKey = "accounts:handoff"
     /// `Triage.stoppingTimeout`'s figure, for its reason: a row frozen
     /// forever is worse than one that admits it does not know.
     static let settlingTimeout: TimeInterval = 12
@@ -773,6 +781,7 @@ final class PhoneClient: ObservableObject {
         heldPicture.adopt(record.token)
         notificationLog.adopt(record.token)
         linkTiming.adopt(record.token)
+        PhoneAnalytics.shared.adopt(record.token)
         restoreHeldPicture(record.token)
         homeChannel = home
         channel = buildChannel(record, socket: true)
@@ -790,9 +799,11 @@ final class PhoneClient: ObservableObject {
         // a check-in nobody is watching is not a trip anyone reads.
         channel?.onTiming = { [weak self] sample in
             self?.linkTiming.record(sample)
+            self?.noteTripForUsage(sample)
         }
         home.onTiming = { [weak self] sample in
             self?.linkTiming.record(sample)
+            self?.noteTripForUsage(sample)
         }
         // The socket lane, where the record carries an address: a pushed
         // picture lands through the one `applyState` site, and the line's
@@ -1265,6 +1276,7 @@ final class PhoneClient: ObservableObject {
         guard let record else {
             return PhoneActionResult(ok: false, detail: "no longer paired")
         }
+        PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
         if writesInFlight[scopeKey] != nil {
             return PhoneActionResult(ok: false, detail: Self.stillSendingRefusal)
@@ -1500,6 +1512,7 @@ final class PhoneClient: ObservableObject {
         guard let record else {
             return PhoneActionResult(ok: false, detail: "no longer paired")
         }
+        PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
         // Same subject, same verb, **same payload**: a double-tap. A
         // different press on the same subject queues behind the first.
@@ -1880,6 +1893,14 @@ final class PhoneClient: ObservableObject {
             let landed: Bool
             if key == Self.autostartSettlingKey {
                 landed = (board.autostartEnabled ? "on" : "off") == want
+            } else if key == Self.accountsChoiceKey {
+                landed = snapshot.accounts.choice == want
+            } else if key == Self.accountsFiveKey {
+                landed = String(snapshot.accounts.fiveHourPercent) == want
+            } else if key == Self.accountsSevenKey {
+                landed = String(snapshot.accounts.sevenDayPercent) == want
+            } else if key == Self.accountsHandoffKey {
+                landed = (snapshot.accounts.handoffEnabled ? "on" : "off") == want
             } else if key.hasPrefix("parallel:") {
                 let root = String(key.dropFirst("parallel:".count))
                 let now = board.parallelOverrides[root] ?? 0
@@ -2639,6 +2660,7 @@ final class PhoneClient: ObservableObject {
             // nobody in front of the phone. They wait for `wake()`'s own
             // check-in, which runs after the person unlocked.
             if departedAt == nil { onLive?() }
+            flushUsageNotesIfDue()
             return .unchanged
         }
         // `frame` present means the picture was already read (nil there is
@@ -2760,6 +2782,7 @@ final class PhoneClient: ObservableObject {
         }
         // Departed: no `onLive` — the keep branch's reason, above.
         if departedAt == nil { onLive?() }
+        flushUsageNotesIfDue()
         return .applied
     }
 
@@ -3712,12 +3735,70 @@ final class PhoneClient: ObservableObject {
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
         linkTiming.forget()
+        PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil
         // No pairing, no Lock Screen card (the deliberate path unregistered).
         LiveActivityController.shared.endAll(unregistering: false)
         // No pairing, no window, no reminder about one.
         leaseExpiresAt = 0
         forgetUsage()
+    }
+
+    // MARK: The phone's own usage notes (`PhoneAnalytics`)
+
+    private var usageNotesAllowed: Bool { !backgroundRun && departedAt == nil }
+
+    /// `.live` ⇄ `.unreachable` is the one pair the Mac's absence and return
+    /// are noted by. A background run or a departed phone records nothing,
+    /// or a closed app would fake connection losses.
+    private func noteStatusForUsage(from old: Status) {
+        guard usageNotesAllowed, old != status else { return }
+        let door = via == .relay ? LinkTimingRoute.away : LinkTimingRoute.home
+        if old == .live, status == .unreachable {
+            PhoneAnalytics.shared.connectionLost(door: door)
+        } else if old == .unreachable, status == .live {
+            PhoneAnalytics.shared.connectionRestored(door: door, attempts: link.failures)
+        }
+    }
+
+    /// A failed trip: a request the Mac turned down or that came back empty
+    /// (404 and the usage request itself excepted; `state` rides the lost /
+    /// restored pair).
+    private func noteTripForUsage(_ sample: LinkTimingSample) {
+        guard usageNotesAllowed else { return }
+        let door = sample.route == LinkTimingRoute.away ? LinkTimingRoute.away : LinkTimingRoute.home
+        PhoneAnalytics.shared.requestFailed(kind: sample.kind, door: door, status: sample.status)
+    }
+
+    /// After a live check-in: tell `PhoneAnalytics` what the Mac wants, and
+    /// hand over a bundle when one is due, on the channel the poll last used.
+    /// Its own `Task`, one in flight, never awaited by the poll — the poll's
+    /// cadence is not this clock's.
+    private func flushUsageNotesIfDue() {
+        guard usageNotesAllowed, let record else { return }
+        let notes = PhoneAnalytics.shared
+        notes.noteCollecting(snapshot.devices.phoneAnalytics)
+        guard let batch = notes.nextBatch() else { return }
+        let away = knowsItIsAway
+        let awayChannel = channel
+        let home = homeChannel
+        Task { [weak self] in
+            let answer: RelayChannel.Answer?
+            if away, let awayChannel {
+                answer = await awayChannel.request(kind: "analytics", body: batch.body,
+                                                   timeout: Self.relayLegCap)
+            } else if let home {
+                answer = await home.request(kind: "analytics", body: batch.body,
+                                            host: record.host, port: record.port,
+                                            timeout: 10)
+            } else { answer = nil }
+            guard let self, self.record?.token == record.token else {
+                notes.abandon()
+                return
+            }
+            let status = (answer?.failure.isEmpty ?? false) ? (answer?.status ?? 0) : 0
+            notes.settle(batch, status: status, body: answer?.body)
+        }
     }
 
     /// Drop bars that belong to another pairing. Same-token `start` after

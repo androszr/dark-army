@@ -308,12 +308,24 @@ final class PhoneSheetRouter: ObservableObject {
         if top == entry {
             // Refresh the seed while preserving the text already being edited.
             stack[stack.count - 1] = entry
+            return
         } else if stack.count == Self.MAX_DEPTH {
             swapTop(entry)
         } else {
             entryStates.append(freshState(for: entry))
             stack.append(entry)
         }
+        noteUsage(opened: entry, how: .tap)
+    }
+
+    /// The phone's own usage notes (`PhoneAnalytics`): the top sheet, and a
+    /// card's open. Kind and column only — never a title or an id.
+    private func noteUsage(opened: PhoneSheet? = nil, how: PhoneArrival = .tap) {
+        let notes = PhoneAnalytics.shared
+        if let opened, opened.kind == .card {
+            notes.cardOpened(column: opened.cardColumn, how: how)
+        }
+        notes.sheetTop(top?.kind)
     }
 
     /// Put `entry` in the top rung with a fresh state, so the content remounts.
@@ -335,6 +347,7 @@ final class PhoneSheetRouter: ObservableObject {
             PhonePlaceStore.shared.keepDrafts(of: [kept])
         }
         swapTop(entry)
+        noteUsage(opened: entry, how: .swipe)
     }
 
     /// A new rung, carrying the text a tap or a draft displaced from the
@@ -357,6 +370,7 @@ final class PhoneSheetRouter: ObservableObject {
         let rungs = Array(trail.prefix(Self.MAX_DEPTH))
         entryStates = rungs.map { PhoneSheetEntryState(restoring: $0.1) }
         stack = rungs.map(\.0)
+        if let top { noteUsage(opened: top, how: .restore) }
     }
 
     /// The trail as the saved place records it, bottom first, stopping at
@@ -373,14 +387,17 @@ final class PhoneSheetRouter: ObservableObject {
         guard !stack.isEmpty else { return }
         entryStates.removeLast()
         stack.removeLast()
+        noteUsage()
     }
     func close() {
         entryStates.removeAll()
         stack.removeAll()
+        noteUsage()
     }
     func route(_ receipt: PendingReceipt) {
         entryStates = [PhoneSheetEntryState()]
         stack = [.notification(receipt)]
+        noteUsage(opened: top, how: .notification)
     }
 }
 

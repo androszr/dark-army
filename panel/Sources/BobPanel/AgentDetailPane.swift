@@ -176,6 +176,12 @@ struct AgentDetailPane: View {
                                     .foregroundStyle(Theme.dim)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            if !agent.handoffLine.isEmpty {
+                                Text(agent.handoffLine)
+                                    .font(Theme.mono(11))
+                                    .foregroundStyle(Theme.accent)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             if !agent.areaLine.isEmpty {
                                 Text(agent.areaLine).font(Theme.mono(11)).foregroundStyle(Theme.dim)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -242,7 +248,11 @@ struct AgentDetailPane: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
-        .onAppear { applyTerminalRequest() }
+        .onAppear {
+            applyTerminalRequest()
+            PanelUsage.shared.detailTab(place.tab)
+        }
+        .onChange(of: place.tab) { _, tab in PanelUsage.shared.detailTab(tab) }
         .onChange(of: agent.sessionId) { _, _ in
             applyTerminalRequest()
         }

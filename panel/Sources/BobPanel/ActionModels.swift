@@ -61,6 +61,9 @@ struct ActionResult {
     /// everywhere else, and `nil` rather than a blank card when it is.
     var currentRevision: Int? { current?["revision"] as? Int }
     var current: [String: Any]?
+    /// The HTTP status the daemon answered, 0 when it did not answer. Read by
+    /// `PanelAnalytics`' hold and `PanelUsage`'s failure notes only.
+    var status = 0
 
     /// What a refusal reads as when the daemon sent no words with it.
     ///

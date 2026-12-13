@@ -265,6 +265,7 @@ final class BoardState: ObservableObject {
     /// One `board_start_epic`; the daemon's words, including what it left
     /// behind, are drawn under the heading whether or not the press landed.
     func startEpic(_ epicId: String, client: DaemonClient) {
+        PanelUsage.shared.cardVerb(.startEpic, via: .menu, column: nil)
         epicStartArmed = nil
         refusals[epicId] = ""
         Task { @MainActor in
@@ -775,6 +776,7 @@ final class BoardState: ObservableObject {
 
     /// The Undo press: run the reversal (or the cancel) once, and drop the offer.
     func pressUndo() {
+        PanelUsage.shared.cardVerb(.undo, via: .tile, column: nil)
         let action = undoAction
         undoOffer = nil
         undoAction = nil
@@ -919,6 +921,7 @@ final class BoardState: ObservableObject {
         let ids = picked.map(\.id)
         rowBatchArmed = false
         guard ids.count >= RowSelection.minimum else { return }
+        PanelUsage.shared.cardVerb(.startBatch, via: .batch, column: BoardColumn.backlog.rawValue)
         rowBatchRefusal = ""
         for id in ids { refusals[id] = "" }
         starting.formUnion(ids)
@@ -957,6 +960,7 @@ final class BoardState: ObservableObject {
     func refineSelected(board: Board, client: DaemonClient) {
         let ids = board.cards.filter { rowSelection.contains($0.id) }.map(\.id)
         guard ids.count >= RowSelection.minimum else { return }
+        PanelUsage.shared.cardVerb(.refineBatch, via: .batch, column: BoardColumn.prep.rawValue)
         rowBatchRefusal = ""
         for id in ids { refusals[id] = "" }
         refining.formUnion(ids)
@@ -1116,6 +1120,7 @@ final class BoardState: ObservableObject {
         // another card would skip keep on a successful create, then
         // discard the copies the new card now owns.
         if composerSaving { return }
+        noteEditorLeaving()
         // A composer displaced by an existing card used to leave its staging
         // to die at the next close. It banks instead — the fork lives inside
         // `bankComposerDraft()` so no route can pick wrong.
@@ -1125,7 +1130,8 @@ final class BoardState: ObservableObject {
         prepareGeneration += 1
         editor.draft = BoardDraft(card)
         editing = card.id
-        PanelAnalytics.track("card_window_opened", ["column": card.column])
+        PanelAnalytics.track("card_window_opened", ["column": PanelUsageRules.column(card.column)])
+        PanelUsage.shared.cardWindowOpened(column: card.column)
         if card.promptTruncated || card.summaryTruncated {
             fetchFullCard(card.id, client: client)
         }
@@ -1140,6 +1146,7 @@ final class BoardState: ObservableObject {
         if composerSaving { return }
         disarm()
         prepareGeneration += 1
+        noteEditorLeaving()
         // A contentful composer displaced by a fresh New card banks rather
         // than burns; an empty one still discards its folder.
         bankComposerDraft()
@@ -1148,6 +1155,7 @@ final class BoardState: ObservableObject {
         refusals[BoardState.newCard] = ""
         editor.draft = BoardDraft()
         PanelAnalytics.track("composer_opened")
+        PanelUsage.shared.composerOpened(resumed: false)
         editor.draft.project = defaultProject
         editor.draft.root = defaultRoot
         // Pre-select Claude only where the daemon says it can start it. The
@@ -1156,6 +1164,19 @@ final class BoardState: ObservableObject {
         editor.draft.tool = BoardDraft.defaultTool(offered: offeredTools, preferred: preferredTool)
         editing = BoardState.newCard
         startDraftAutosave()
+    }
+
+    /// Product analytics (`PanelUsage`): the editor on screen is about to
+    /// be left or replaced. Before `bankComposerDraft()`, which decides what
+    /// the composer's end was (kept or left). A card window's close, or a
+    /// composer's end; the composer's clock stops a save's own
+    /// `closeEditor()` from counting twice.
+    private func noteEditorLeaving() {
+        if editing == BoardState.newCard {
+            PanelUsage.shared.composerClosed(kept: composerDraftRecord() != nil)
+        } else if editing != nil {
+            PanelUsage.shared.cardWindowClosed()
+        }
     }
 
     /// Project a new card is filed under: the single tick if there is one;
@@ -1224,6 +1245,7 @@ final class BoardState: ObservableObject {
         // the red button, `hide()`, `CardWindowController.close()` — and the
         // bank-or-discard fork lives inside `bankComposerDraft()` so not one
         // of them can pick wrong.
+        noteEditorLeaving()
         bankComposerDraft()
         stopDraftAutosave()
         editing = nil
@@ -1322,6 +1344,7 @@ final class BoardState: ObservableObject {
     /// as a phantom the save would record.
     func resumeDraft(_ d: CardDraft) {
         guard !composerSaving else { return }
+        noteEditorLeaving()
         bankComposerDraft()
         disarm()
         prepareGeneration += 1
@@ -1353,6 +1376,7 @@ final class BoardState: ObservableObject {
         editing = BoardState.newCard
         startDraftAutosave()
         reloadDrafts()
+        PanelUsage.shared.composerOpened(resumed: true)
     }
 
     private func startDraftAutosave() {
@@ -1474,6 +1498,7 @@ final class BoardState: ObservableObject {
                               stillComposer: Bool = true) {
         composerSaving = false
         if ok {
+            PanelUsage.shared.composerSaved()
             // **Before** `keepStagedAttachments()` clears `stagingId`, or the
             // row survives its own card. The row only — the card owns the
             // folder now. And because the id is then empty, the `closeEditor`
@@ -1490,6 +1515,7 @@ final class BoardState: ObservableObject {
                 closeEditor()
             }
         } else if stillComposer {
+            PanelUsage.shared.composerSaveRefused()
             refusals[BoardState.newCard] = detail
         }
     }

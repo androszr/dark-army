@@ -164,6 +164,7 @@ struct SettingsPageView: View {
             SettingsLinesCard(lines: lines, actions: actions, state: state,
                               indentIds: governed,
                               dimIds: on ? [] : governed)
+            SettingsAccountTiles(client: actions.client)
         }
     }
 

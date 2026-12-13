@@ -85,14 +85,14 @@ final class NotificationRoutingTests: XCTestCase {
     // MARK: the Lock Screen card and the banner's Open review button
 
     func testReviewLinkAndTheCardsChoiceOfLink() {
-        XCTAssertEqual(FleetLinks.review("r-1")?.absoluteString, "bobphone://review?run=r-1")
+        XCTAssertEqual(FleetLinks.review("r-1")?.absoluteString, "bobphone://review?run=r-1&from=widget")
         XCTAssertNil(FleetLinks.review(""))
         XCTAssertEqual(FleetLinks.waiter(kind: "picks", runId: "r-1", sessionId: "s-1"),
-                       FleetLinks.review("r-1"))
+                       FleetLinks.review("r-1", from: .liveActivity))
         XCTAssertEqual(FleetLinks.waiter(kind: "question", runId: "r-1", sessionId: "s-1"),
-                       FleetLinks.agent("s-1"))
+                       FleetLinks.agent("s-1", from: .liveActivity))
         XCTAssertEqual(FleetLinks.waiter(kind: "picks", runId: "", sessionId: "s-1"),
-                       FleetLinks.agent("s-1"))
+                       FleetLinks.agent("s-1", from: .liveActivity))
     }
 
     @MainActor

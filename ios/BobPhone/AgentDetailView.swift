@@ -724,7 +724,7 @@ struct AgentDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
     }
 
@@ -903,7 +903,7 @@ struct AgentDetailView: View {
             .clipped()
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
     }
 
@@ -1058,6 +1058,13 @@ struct AgentDetailView: View {
             Text(agent.originLine)
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !agent.handoffLine.isEmpty {
+            Text(agent.handoffLine)
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.phosphor)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -7,10 +7,14 @@ sends one that is not. The contract is `docs/analytics.md`.
 - **App id:** dark-army
 - **Wrapper:** `host/dark_army_daemon/analytics.py`, the one sender. The panel
   uses `panel/Sources/BobPanel/PanelAnalytics.swift`, which posts
-  `track_event` to the daemon. Phone presses are counted at the sealed door.
+  `track_event` to the daemon, and the daemon passes on only what
+  `host/dark_army_daemon/panel_analytics.py` lists (the panel's allow-list:
+  an event's name and every value are checked; the rest is dropped).
+  Phone presses are counted at the sealed door; the phone's own events (`phone_*` below) are kept on the phone and forwarded
+  by the Mac through the sealed `analytics` kind (`phone_analytics.py`).
 - **Key:** `~/.dark-army/analytics.json` → `project_api_key` (empty = off);
   Settings → Analytics → *Share anonymous usage analytics*
-- **Platforms:** macos (daemon, panel), ios (phone presses, counted on the Mac)
+- **Platforms:** macos (daemon, panel), ios (phone presses and the phone's own events, sent by the Mac)
 
 Every event carries `app`, `app_version`, `platform`, `source`
 (`daemon` | `panel` | `phone_home` | `phone_away`), `build` and the
@@ -72,12 +76,34 @@ anonymous `distinct_id`.
 | `autopilot_fix_pressed` | Fix with an agent pressed on the Autopilot page's Trouble section | `ok` | Do people hand a goal's trouble to an agent, and does it start? | live |
 | `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
 | `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
+| `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? | live |
+| `panel_window_shown` | the panel window comes on screen from away | `how`, `cold` | How is the panel opened: strip, banner, Dock or the board? | live |
+| `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
+| `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs` | How long are cards read, and are verbs pressed from the window? | live |
+| `card_verb_pressed` | a card verb is sent (never an arm) | `verb`, `via`, `column` | Which card verbs are used, and from the tile, the card window, a menu, a drag or a row? | live |
+| `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? | live |
+| `panel_shortcut_used` | a keyboard shortcut is pressed (arrows ride `arrow_moves`) | `shortcut` | How much of the panel is driven from the keyboard? | live |
+| `panel_composer_closed` | the new-card composer ends | `outcome`, `prepared`, `resumed`, `failed_saves`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
+| `settings_section_viewed` | a Settings section is left or the window closes | `section`, `via`, `duration_seconds` | Which Settings sections are opened, and how long are they read? | live |
+| `setting_changed` | a Settings control is used | `setting`, `control`, `on` | Which switches and choices are changed? | live |
+| `panel_request_failed` | a write is turned down or a named read fails (once per kind and reason per 10 min) | `kind`, `write`, `reason` | Where does the panel fail? | live |
+| `panel_connection_restored` | the daemon answers again after a gap while the panel was on screen | `duration_seconds`, `failed` | How long is the daemon out of reach of the panel? | live |
 
 ### Phone
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status` | Which phone verbs are used, at home or away, and do they work? | mapped |
+| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold` | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
+| `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
+| `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
+| `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
+| `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
+| `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
+| `phone_retry_pressed` | Retry or Retry now on the phone | `screen` | Where do people hit a failure and retry? | live |
+| `phone_connection_lost` | the Mac stops answering the phone | `door` | How often is the Mac out of reach, at home or away? | live |
+| `phone_connection_restored` | the Mac answers the phone again | `door`, `duration_seconds`, `attempts` | How long is the Mac out of reach? | live |
+| `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled) | `kind`, `door`, `reason` | Which phone requests fail, and why? | live |
 
 ### Failures
 
@@ -110,3 +136,6 @@ The failures above are `card_start_failed`, `card_merge_blocked`,
 | `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |
 | `manual_check_tried` | Review & merge reads its own try of an open check (diary `card_manual_try`) | `status` | How often does the review's try settle an open check? | planned |
 | `run_meter_started` | the first meter line is handed to a card run or pilot (diary `run_meter_started`) | `kind` | How many runs see the meter? | planned |
+| `session_handed_off` | a running session's work moves to a fresh session on another Claude account (diary `session_handed_off`) | `kind`, `mode`, `status`, `duration_seconds` | How often does a hand-off fire, on which limit, and does the old session write its own brief? | mapped |
+| `session_handoff_failed` | an account hand-off gave up (diary `session_handoff_failed`) | `kind`, `mode`, `reason` | Why do hand-offs fail? | mapped |
+| `account_handoff_switched` | Settings' "Hand off running sessions when their account reaches its limit" is flipped | `on` | How many people turn account hand-off on? | live |

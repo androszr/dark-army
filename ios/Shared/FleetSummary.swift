@@ -340,45 +340,82 @@ enum FleetLinks {
     /// reload it when the count moves.
     static let needsYouControlKind = "BobNeedsYouControl"
 
+    /// How the app was opened: a quiet `from=<raw>` label every producer of
+    /// a link attaches, read by `entry(of:)` when the link arrives. It
+    /// carries no identifier and routes nothing (`PhoneRouter.open` ignores
+    /// it). The raw values equal `ENTRIES` in `phone_analytics.py`.
+    enum Entry: String {
+        case direct
+        case widget
+        case liveActivity = "live_activity"
+        case control
+        case notification
+        case link
+    }
+
+    /// `url` with `from=<entry>` added, beside any query it already has.
+    static func tagged(_ url: URL, from entry: Entry) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        var items = (parts.queryItems ?? []).filter { $0.name != "from" }
+        items.append(URLQueryItem(name: "from", value: entry.rawValue))
+        parts.queryItems = items
+        return parts.url ?? url
+    }
+
+    static func tagged(_ url: URL?, from entry: Entry) -> URL? {
+        url.map { tagged($0, from: entry) }
+    }
+
+    /// The label a link carries. An absent or unknown one is `.link`: the
+    /// link came from somewhere we did not tag.
+    static func entry(of url: URL) -> Entry {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        guard let raw = items?.first(where: { $0.name == "from" })?.value,
+              let entry = Entry(rawValue: raw) else { return .link }
+        return entry
+    }
+
     /// `bobphone://needs`: the Needs you tab. The control's open.
-    static let needsYouURL = URL(string: "bobphone://needs")!
+    static let needsYouURL = tagged(URL(string: "bobphone://needs")!, from: .control)
 
     /// `bobphone://compose`: the new-card composer. The control's open.
-    static let newCardURL = URL(string: "bobphone://compose")!
+    static let newCardURL = tagged(URL(string: "bobphone://compose")!, from: .control)
 
     /// `bobphone://board`: the Kanban board. The pipeline strip's open.
-    static let boardURL = URL(string: "bobphone://board")!
+    static let boardURL = tagged(URL(string: "bobphone://board")!, from: .widget)
 
     /// `bobphone://fleet`: every live session. The fleet list's "more".
     static let fleetURL = URL(string: "bobphone://fleet")!
 
     /// `bobphone://fleet?session=<id>`, or nil for an empty id.
-    static func agent(_ sessionId: String) -> URL? {
+    static func agent(_ sessionId: String, from entry: Entry = .widget) -> URL? {
         guard !sessionId.isEmpty else { return nil }
         var parts = URLComponents()
         parts.scheme = scheme
         parts.host = "fleet"
-        parts.queryItems = [URLQueryItem(name: "session", value: sessionId)]
+        parts.queryItems = [URLQueryItem(name: "session", value: sessionId),
+                            URLQueryItem(name: "from", value: entry.rawValue)]
         return parts.url
     }
 
     /// `bobphone://review?run=<id>`, or nil for an empty id. The phone has
     /// no review screen: the link lands on Needs you, where the run's entry
     /// is listed (`PhoneTab.retired`).
-    static func review(_ runId: String) -> URL? {
+    static func review(_ runId: String, from entry: Entry = .widget) -> URL? {
         guard !runId.isEmpty else { return nil }
         var parts = URLComponents()
         parts.scheme = scheme
         parts.host = "review"
-        parts.queryItems = [URLQueryItem(name: "run", value: runId)]
+        parts.queryItems = [URLQueryItem(name: "run", value: runId),
+                            URLQueryItem(name: "from", value: entry.rawValue)]
         return parts.url
     }
 
     /// The Lock Screen card's link, chosen by its kind: the review for a
     /// `picks` subject that names a run, the agent otherwise.
     static func waiter(kind: String, runId: String, sessionId: String) -> URL? {
-        if kind == "picks", !runId.isEmpty { return review(runId) }
-        return agent(sessionId)
+        if kind == "picks", !runId.isEmpty { return review(runId, from: .liveActivity) }
+        return agent(sessionId, from: .liveActivity)
     }
 }
 

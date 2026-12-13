@@ -851,8 +851,12 @@ real columns and to what the prompt builders send.
   `link_state`, and an `ApiServer._BOARD_FIELDS` member missing from
   `REVISED_COLUMNS` (a silent overwrite).
   `column_name` is counted — a drag is a person's change — so **Dark Army's own
-  moves pass `bump=False`**: the dispatch write, `bind_session` and the
-  bind-window expiry. Keyword-only and daemon-internal; it suppresses only
+  moves pass `bump=False`**: the dispatch write, `bind_session`, the
+  bind-window expiry and `hand_over_run` — the daemon-ring verb of the account
+  hand-off (`session_id`, `run_account`, `link_state`, `session_ended_at`,
+  guarded in its own `WHERE session_id = old AND column_name <> 'done'`,
+  `rowcount == 0` meaning "that card moved"; never `_WRITABLE`, never a
+  surface's, and it moves no column). Keyword-only and daemon-internal; it suppresses only
   the counter, never a write. The 409 body
   carries `current` — `BoardVerbsMixin.STATED_FIELDS`, never `messages` —
   because it is routinely the first thing a phone hears after losing
@@ -871,7 +875,10 @@ real columns and to what the prompt builders send.
      `board.db` and re-runs `guard()` and the plan gate at the instant it
      fires; it adds no timer, it rides the reconcile.
      `board_autostart` (default on) removes the drain alone. Promote
-     creates a card and dispatches nothing.
+     creates a card and dispatches nothing. An account **hand-off**
+     continues a run a person already started, under its own switch,
+     re-runs `launch_guard` and `adhoc_guard` under `_dispatch_lock`, and
+     never starts a card or moves a column (`docs/launch-accounts.md`).
   2. **A preference removes it entirely** — `board_dispatch`, checked at
      the top of every start verb; `dispatch_enabled` rides the board
      snapshot, so the button is *absent* rather than inert.

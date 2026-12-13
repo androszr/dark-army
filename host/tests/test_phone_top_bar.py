@@ -251,9 +251,10 @@ def test_no_manual_poll_button_appeared():
     # every other tab; still no button.
     # Twenty-two since 8 Dec 2026: the Flags screen pulls to refresh; still no
     # button.
+    # Twenty-three since 13 Dec 2026: the Accounts page pulls to refresh too.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 22, f"refreshNow appears {count} times; the frozen count is 22"
+    assert count == 23, f"refreshNow appears {count} times; the frozen count is 23"

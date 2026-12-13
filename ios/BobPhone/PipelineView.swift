@@ -63,7 +63,7 @@ struct PipelineView: View {
         .decryptSurface("PipelineView")
         .navigationBarTitleDisplayMode(.inline)
         .tint(Theme.phosphor)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
     }
 
     // MARK: - Autostart

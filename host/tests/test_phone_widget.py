@@ -251,8 +251,10 @@ def test_the_empty_cache_says_open_bob():
 
 def test_the_deep_links_route_through_the_scheme():
     views = _read(VIEWS)
-    assert 'widgetURL(URL(string: "bobphone://needs"))' in views
-    assert 'Link(destination: URL(string: "bobphone://usage")!)' in views
+    # Every widget link carries a quiet `from=widget` label (`FleetLinks.tagged`),
+    # the destination itself unchanged.
+    assert 'widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))' in views
+    assert 'Link(destination: FleetLinks.tagged(URL(string: "bobphone://usage")!, from: .widget))' in views
 
 
 # --- the container and the target plumbing --------------------------------------
@@ -661,7 +663,7 @@ def test_the_picks_card_links_to_the_review():
     link and the banner's Open review button both land on Needs you, where
     the run's entry is listed."""
     summary = _read(SUMMARY)
-    assert "static func review(_ runId: String)" in summary
+    assert "static func review(_ runId: String" in summary
     assert 'parts.host = "review"' in summary
     assert 'URLQueryItem(name: "run"' in summary
     assert "static func waiter(" in summary and 'kind == "picks"' in summary

@@ -102,7 +102,9 @@ branch`, state, the `card ⌗` / `jump ↗` chips), which stays put on both
 tabs. Under the header, on both tabs, `MessageQueueBand` draws the row's `message_queue` verbatim (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
 `BOB_COMPANION_ORIGIN` into the terminal at the spawn, the hook carries it
 beside the enrolment key, and the row publishes `origin_by` / `origin_card` /
-`origin_line` — composed once by `origin.sentence()`, drawn **verbatim**,
+The Accounts tiles under Settings ▸ Board ▸ Accounts and a row's
+`handoff_line` are the daemon's words drawn verbatim
+(`docs/launch-accounts.md`). `origin_line` — composed once by `origin.sentence()`, drawn **verbatim**,
 **all three absent** where nobody stamped one. Four kinds (Start, Refine, a
 consult, an ad-hoc terminal, naming none); the tombstone carries it too;
 **Codex never carries one**, running no hook handler. An **attribution

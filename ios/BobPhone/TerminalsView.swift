@@ -130,7 +130,7 @@ struct TerminalsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
         .background(Theme.bg)
         .overlay(ScanlineOverlay())

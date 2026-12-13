@@ -92,6 +92,7 @@ KINDS: dict = {
     "answer": Kind(True, False, "own"),
     "autocompact": Kind(False, False, "own"),
     "limit_resume": Kind(False, False, "own"),
+    "account_handoff": Kind(False, False, "own"),
     "goal_wake": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
     "raw": Kind(False, False, ""),
@@ -108,6 +109,7 @@ WORDS: dict = {
     "answer": "an answer",
     "autocompact": "an auto-compact",
     "limit_resume": "a continue after the usage limit",
+    "account_handoff": "a hand-off brief request",
     "goal_wake": "an autopilot wake",
     "permission_key": "a permission key",
     "raw": "keys",
@@ -127,6 +129,7 @@ TYPING_SITES = frozenset({
     "_grok_permission_key_now",
     "_auto_compact_now",
     "_limit_resume_now",
+    "_handoff_ask_now",
     "_terminal_raw_input",
     "_terminal_line_input",
     "_message_card_now",
@@ -627,7 +630,8 @@ def detail_item(*, kind, source, created_at, group, state, text="",
     `{"group", "label", "status", "excerpt", "why"}`."""
     noun = WORDS.get(kind, "a message")
     noun = noun[:1].upper() + noun[1:]
-    origin = ("Dark Army" if kind in ("autocompact", "limit_resume")
+    origin = ("Dark Army" if kind in ("autocompact", "limit_resume",
+                                 "account_handoff")
               else SOURCE_WORDS.get(source, "the Mac"))
     try:
         clock = time.strftime("%H:%M", time.localtime(float(created_at)))

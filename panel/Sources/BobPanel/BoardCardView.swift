@@ -2119,17 +2119,27 @@ struct BoardCardView: View {
     /// the same code as this tile (`startCard` / `refineCard` / `moveCard`);
     /// what stays here is the arm, the label and the layout.
     private func start(skipPlanGate: Bool = false, ownTerminal: Bool = false) {
+        PanelUsage.shared.cardVerb(
+            skipPlanGate ? .startUnplanned : (ownTerminal ? .startHere : .start),
+            via: ownTerminal ? .menu : .tile, column: card.column)
         state.startCard(card, client: client, skipPlanGate: skipPlanGate,
                         ownTerminal: ownTerminal)
     }
 
     private func refine() {
+        PanelUsage.shared.cardVerb(.refine, via: .tile, column: card.column)
         state.refineCard(card, client: client)
     }
 
     /// Every route back into a startable column clears the card's link —
     /// `BoardState.moveCard` states the rule and keeps it.
     private func move(to column: BoardColumn) {
+        switch column {
+        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .tile, column: card.column)
+        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .tile, column: card.column)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .tile, column: card.column)
+        case .prep: break
+        }
         state.moveCard(card, to: column, client: client)
     }
 
@@ -2139,6 +2149,7 @@ struct BoardCardView: View {
     /// costs a dropped highlight. Refusals (a card reopened under the press,
     /// an old daemon without the verb) land in the card's refusal line.
     private func review() {
+        PanelUsage.shared.cardVerb(.reviewed, via: .tile, column: card.column)
         state.disarm()
         state.refusals[card.id] = ""
         // No verb un-reviews a card, so the press is held 5 seconds
@@ -2158,6 +2169,7 @@ struct BoardCardView: View {
     /// in words. No reveal: `post` discards a 200 body, so the new id
     /// is not in hand; the new card is the newest in Prep.
     private func promote() {
+        PanelUsage.shared.cardVerb(.promote, via: .tile, column: card.column)
         state.disarm()
         state.refusals[card.id] = ""
         Task { @MainActor in
@@ -2172,6 +2184,7 @@ struct BoardCardView: View {
     /// words is the only thing that comes back here; the progress and the
     /// result ride the card's `merge_line`.
     private func merge() {
+        PanelUsage.shared.cardVerb(.merge, via: .tile, column: card.column)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardMerge(card.id)
         }
@@ -2179,6 +2192,7 @@ struct BoardCardView: View {
 
     /// Fix, confirmed: start the card's assistant in the card's folder.
     private func fixMerge() {
+        PanelUsage.shared.cardVerb(.fix, via: .tile, column: card.column)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardMergeFix(card.id)
         }
@@ -2188,6 +2202,7 @@ struct BoardCardView: View {
     /// starts and destroys nothing, and the undo is pressing Review & merge
     /// again (at the back of the line).
     private func leaveReviewMergeLine() {
+        PanelUsage.shared.cardVerb(.unqueue, via: .tile, column: card.column)
         state.disarm()
         state.refusals[card.id] = ""
         Task { @MainActor in
@@ -2201,6 +2216,7 @@ struct BoardCardView: View {
     /// finds on the card branch and merges once the reviewer's terminal
     /// closes. A refusal in words is all that comes back here.
     private func reviewAndMerge() {
+        PanelUsage.shared.cardVerb(.reviewMerge, via: .tile, column: card.column)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardReviewMerge(card.id)
         }
@@ -2209,6 +2225,7 @@ struct BoardCardView: View {
     /// Run review. Unarmed, `promote`'s shape: it changes no files, and a
     /// second press is refused in words while one is running.
     private func runReview() {
+        PanelUsage.shared.cardVerb(.reviewRun, via: .tile, column: card.column)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardReviewRun(card.id)
         }
@@ -2217,10 +2234,17 @@ struct BoardCardView: View {
     /// Take a waiting card out of its batch: the existing reset, which
     /// clears the batch mark with the link (the daemon's `reset_card`).
     private func leaveBatch() {
-        clearError()
+        PanelUsage.shared.cardVerb(.leaveBatch, via: .tile, column: card.column)
+        clearErrorQuietly()
     }
 
+    /// The Clear press (an error line): the existing reset.
     private func clearError() {
+        PanelUsage.shared.cardVerb(.reset, via: .tile, column: card.column)
+        clearErrorQuietly()
+    }
+
+    private func clearErrorQuietly() {
         Task { @MainActor in
             let result = await client.boardReset(card.id)
             state.refusals[card.id] = result.ok ? "" : result.detail
@@ -2229,6 +2253,7 @@ struct BoardCardView: View {
     }
 
     private func delete() {
+        PanelUsage.shared.cardVerb(.delete, via: .tile, column: card.column)
         let id = card.id
         state.deleting.insert(id)
         state.refusals[id] = ""

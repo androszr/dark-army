@@ -454,7 +454,10 @@ struct ConnectivityBanner<Line: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if let action {
-                DecryptButton(actionTitle, action: action)
+                DecryptButton(actionTitle, action: {
+                    if actionTitle == ConnectivityWords.retryNow { PhoneAnalytics.shared.retryPressed() }
+                    action()
+                })
                     .buttonStyle(AlarmOutline(color: tint,
                                               size: Theme.Text.meta.size))
                     // The line wraps first; the button keeps its words whole.

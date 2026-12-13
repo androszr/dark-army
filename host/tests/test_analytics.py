@@ -129,7 +129,7 @@ class _Daemon:
     def __init__(self):
         self.calls: list = []
 
-    def track_event(self, event, props=None, source="daemon"):
+    def track_event(self, event, props=None, source="daemon", at=None):
         self.calls.append((event, props, source))
         return True
 
@@ -151,10 +151,11 @@ def _server(daemon):
 def test_the_panel_posts_with_the_desk_token_only():
     daemon = _Daemon()
     server = _server(daemon)
-    body = {"action": "track_event", "event": "settings_opened", "props": {"open": True}}
+    body = {"action": "track_event", "event": "settings_opened", "props": {"open": True}}  # `open` is not listed
     status, _ctype, raw = server._route(_post("desk-secret", body))
     assert status == 200 and json.loads(raw)["queued"] is True
-    assert daemon.calls == [("settings_opened", {"open": True}, "panel")]
+    # The panel's allow-list drops `open`: settings_opened takes no properties.
+    assert daemon.calls == [("settings_opened", {}, "panel")]
     status, _ctype, _raw = server._route(_post("session-secret", body))
     assert status == 403
     assert len(daemon.calls) == 1
@@ -175,3 +176,14 @@ def test_a_phone_press_is_counted_by_name_and_door():
         ("phone_action_sent", {"action": "board_dispatch", "ok": True, "status": 200}, "phone_home"),
         ("phone_action_sent", {"action": "board_dispatch", "ok": False, "status": 409}, "phone_away"),
     ]
+
+
+def test_at_stamps_a_millisecond_timestamp_and_none_keeps_the_old_format(tmp_path):
+    tracker, _sent = _tracker(tmp_path)
+    tracker.track("card_started")
+    tracker.track("phone_refreshed", {"screen": "board"}, source="phone_home", at=1_800_000_000.25)
+    tracker.flush()
+    rows = _sent[0][1]["batch"]
+    import re
+    assert re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", rows[0]["timestamp"])
+    assert rows[1]["timestamp"] == "2027-01-15T08:00:00.250Z"

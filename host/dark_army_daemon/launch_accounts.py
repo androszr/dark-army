@@ -60,6 +60,11 @@ CHOICE_MAIN = MAIN_ID
 #: Equal to `menu_format.USAGE_CRIT_PERCENT` (the strip's red), pinned by a
 #: test rather than imported: this module never reaches into the menu bar.
 SWAP_AT_PERCENT = 90.0
+#: The seven-day window's own default ceiling (the five-hour one is
+#: `SWAP_AT_PERCENT`). Both are the person's to change in Settings.
+SEVEN_DAY_SWAP_AT_PERCENT = 97.0
+FIVE_HOUR_CHOICES = (80, 85, 90, 95)
+SEVEN_DAY_CHOICES = (90, 93, 95, 97, 99)
 MAX_ACCOUNTS = 4
 MAX_LABEL_CHARS = 24
 
@@ -305,15 +310,30 @@ def reading(account_id: str, payloads, ledger: Optional[Mapping],
     return windows
 
 
+def normalise_threshold(value, choices, default) -> int:
+    """A threshold from a closed set: `value` when it is an int (never a bool
+    or a string) in `choices`, else `default`."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return value if value in choices else default
+
+
 def near_limit(reading_: Optional[Mapping], ceiling: Optional[float],
-               now: float) -> Optional[bool]:
+               now: float, *, seven_day_ceiling: Optional[float] = None
+               ) -> Optional[bool]:
     """True when the five-hour **or** seven-day share is at or above
-    `ceiling` with its reset still ahead (or unknown); `None` for no reading."""
+    `ceiling` with its reset still ahead (or unknown); `None` for no reading.
+
+    With `seven_day_ceiling` given the five-hour window is judged at
+    `ceiling` and the seven-day one at its own; without it one ceiling
+    judges both, as it always did."""
     if not isinstance(reading_, Mapping):
         return None
     ceiling = SWAP_AT_PERCENT if ceiling is None else float(ceiling)
+    limits_ = (ceiling, ceiling if seven_day_ceiling is None
+               else float(seven_day_ceiling))
     known = False
-    for pct_key, reset_key in _WINDOWS:
+    for (pct_key, reset_key), ceiling in zip(_WINDOWS, limits_):
         pct = _num(reading_.get(pct_key))
         if pct is None:
             continue
@@ -345,7 +365,8 @@ def reading_key(reading_: Optional[Mapping]) -> tuple:
 def choose(accounts: Iterable[Mapping], readings: Mapping, *, enabled: bool,
            choice: str, ceiling: Optional[float] = None,
            unknown_holds: bool = False,
-           now: Optional[float] = None) -> tuple:
+           now: Optional[float] = None,
+           seven_day_ceiling: Optional[float] = None) -> tuple:
     """`(account, reason)` — the account the next launch runs on.
 
     `accounts` are the registered ones, each carrying `ready`; Main is
@@ -362,12 +383,14 @@ def choose(accounts: Iterable[Mapping], readings: Mapping, *, enabled: bool,
         acc = next(a for a in accounts if a.get("id") == choice)
         if not acc.get("ready"):
             return main, f"{acc.get('label')} is not ready"
-        if near_limit(readings.get(choice), ceiling, now):
+        if near_limit(readings.get(choice), ceiling, now,
+                      seven_day_ceiling=seven_day_ceiling):
             return dict(acc), "pinned, near its limit"
         return dict(acc), "pinned"
     walk = [main] + [a for a in accounts if a.get("ready")]
     for acc in walk:
-        near = near_limit(readings.get(acc.get("id")), ceiling, now)
+        near = near_limit(readings.get(acc.get("id")), ceiling, now,
+                          seven_day_ceiling=seven_day_ceiling)
         if near is False or (near is None and not unknown_holds):
             if acc.get("id") == MAIN_ID:
                 return main, "automatic"
@@ -507,3 +530,97 @@ def observe(ledger: Mapping, account_id: str, live: Optional[Mapping],
             changed = True
     out[account_id] = entry
     return out, changed
+
+
+# ── the phone-safe section ──────────────────────────────────────────────
+
+
+def _pct_word(value) -> str:
+    num = _num(value)
+    return "—" if num is None else f"{int(num)}%"
+
+
+def _window_pct(reading_, pct_key: str, reset_key: str, now: float):
+    """One window's share, a passed reset reading 0; `None` for unknown."""
+    if not isinstance(reading_, Mapping):
+        return None
+    pct = _num(reading_.get(pct_key))
+    if pct is None:
+        return None
+    reset = _num(reading_.get(reset_key))
+    return 0.0 if reset is not None and reset <= now else pct
+
+
+def accounts_section(accounts_ready: Iterable[Mapping], readings: Mapping, *,
+                     enabled: bool, choice: str, five: int, seven: int,
+                     handoff_enabled: bool,
+                     sessions_by_account: Optional[Mapping] = None,
+                     handing_off_by_account: Optional[Mapping] = None,
+                     now: Optional[float] = None) -> dict:
+    """The `accounts` section of the state frame, safe for the phone.
+
+    Each tile is built from an allow-list of keys, never by copying the
+    account: no `config_dir`, `managed`, `status`, `remote_control`, email
+    or reset clock is ever included. Main is first."""
+    now = time.time() if now is None else now
+    registered = [a for a in accounts_ready if isinstance(a, Mapping)]
+    sessions_by_account = sessions_by_account or {}
+    handing_off_by_account = handing_off_by_account or {}
+    picked = ""
+    if enabled:
+        pick, _reason = choose(registered, readings, enabled=True,
+                               choice=choice, ceiling=float(five),
+                               seven_day_ceiling=float(seven), now=now)
+        picked = str(pick.get("id") or "")
+    tiles = []
+    for acc in [main_account()] + registered:
+        acc_id = str(acc.get("id") or "")
+        ready = bool(acc.get("ready"))
+        read = readings.get(acc_id)
+        five_pct = _window_pct(read, "five_hour_pct", "five_hour_resets_at", now)
+        seven_pct = _window_pct(read, "seven_day_pct", "seven_day_resets_at", now)
+        near = bool(ready and near_limit(
+            read, float(five), now, seven_day_ceiling=float(seven)))
+        sessions = int(sessions_by_account.get(acc_id) or 0)
+        handing = int(handing_off_by_account.get(acc_id) or 0)
+        if not ready:
+            badge, word = "waiting", "Waiting for you to sign in"
+            if str(acc.get("status") or "") not in ("", "current"):
+                badge, word = "not_ready", "Not ready"
+        elif handing:
+            badge, word = "handing_off", "Handing off"
+        elif near:
+            badge, word = "near", "Near its limit"
+        else:
+            badge, word = "ready", "Ready"
+        if sessions == 0:
+            sline = "no sessions"
+        else:
+            sline = f"{sessions} session{'s' if sessions != 1 else ''}"
+        if handing:
+            sline += f" · handing off {handing}"
+        if acc_id == picked:
+            sline += " · starts next"
+        tiles.append({
+            "id": acc_id,
+            "label": str(acc.get("label") or MAIN_LABEL),
+            "main": acc_id == MAIN_ID,
+            "ready": ready,
+            "next": acc_id == picked,
+            "five_hour_pct": five_pct,
+            "seven_day_pct": seven_pct,
+            "near_limit": near,
+            "badge": badge,
+            "state_word": word,
+            "reading_line": f"5h {_pct_word(five_pct)} · 7d {_pct_word(seven_pct)}",
+            "sessions": sessions,
+            "handing_off": handing,
+            "sessions_line": sline,
+        })
+    return {"available": True, "enabled": bool(enabled),
+            "choice": normalise_choice(choice, registered),
+            "five_hour_percent": int(five), "seven_day_percent": int(seven),
+            "five_hour_choices": list(FIVE_HOUR_CHOICES),
+            "seven_day_choices": list(SEVEN_DAY_CHOICES),
+            "handoff_enabled": bool(handoff_enabled),
+            "accounts": tiles}

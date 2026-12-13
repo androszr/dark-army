@@ -79,6 +79,17 @@ enum PhoneActions {
     /// by the string it is sent) and `limit` `"0"`…`"4"`, where `0` is
     /// "back to the shared default".
     static let setBoardParallelRoot = "set_board_parallel_root"
+    /// Route: `BobDaemon.request_preference` → the menu-bar app's
+    /// `_set_launch_account_choice`. `choice` is `auto`, `main` or an
+    /// account's id, verbatim from the `accounts` section — never a folder.
+    /// The 200 means *accepted*; the section carrying the value is the proof.
+    static let setLaunchAccountChoice = "set_launch_account_choice"
+    /// The two limits Dark Army switches accounts at: `five_hour` and/or
+    /// `seven_day`, each digits from the section's own closed list. The Mac
+    /// refuses anything else with a 400.
+    static let setAccountThresholds = "set_account_thresholds"
+    /// The hand-off switch: `enabled` is `"on"` / `"off"`.
+    static let setAccountHandoff = "set_account_handoff"
     static let reply = "reply"
     static let permissionVerdict = "permission_verdict"
     static let dismiss = "dismiss"

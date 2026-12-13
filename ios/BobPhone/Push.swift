@@ -91,6 +91,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
         let version = info["destination_version"] as? Int
         let route = info["route"] as? String
         await MainActor.run {
+            // How the app was opened, before the route is taken.
+            PhoneAnalytics.shared.noteEntry(.notification)
             // A report or a merge stop: a route word from a closed pair, mapped
             // to the deep link the widgets already use. Anything else falls
             // through to the receipt, then Needs you.

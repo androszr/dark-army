@@ -76,6 +76,7 @@ struct ProjectScreen: View {
         // and on a pull. The rest is the snapshot the poll already keeps.
         .tint(Theme.phosphor)
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             refreshing = true
             // The whole screen: the poll's picture (chips, sessions, cards,
             // settings) and the one read the screen makes itself.

@@ -509,6 +509,7 @@ struct PhoneCardDetailView: View {
         // The poll's picture first, then this card's own full read; a
         // draft the person has started is never overwritten (`loadFull`).
         .refreshable {
+            PhoneAnalytics.shared.pulled()
             await client.refreshNow()
             await loadFull(force: true)
         }

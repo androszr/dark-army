@@ -135,9 +135,11 @@ struct NeedsYouView: View {
         .navigationDestination(isPresented: $quickOpen) {
             QuickDecisionsView(client: client)
         }
-        .refreshable { await client.refreshNow() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         // Leaving the tab ends the search, so a return shows the whole list.
+        .onAppear { PhoneAnalytics.shared.pushOverlay("needs_you") }
         .onDisappear { query = "" }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("needs_you") }
         .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
             // A changed list drops a held verdict for an ask answered
             // elsewhere and forgets answered asks.

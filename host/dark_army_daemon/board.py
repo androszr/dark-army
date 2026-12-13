@@ -4259,6 +4259,33 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "session_ended_at": float(when if when is not None else time.time()),
         })
 
+    def hand_over_run(self, card_id: str, old_session_id: str,
+                      new_session_id: str, run_account: str) -> tuple:
+        """The card's run moves from one session to its successor on another
+        account (`account_handoff.py`). `(card_or_None, detail)`.
+
+        Guarded in its own `WHERE`: only a card **still bound to the old
+        session** and **not in Done** is moved; `rowcount == 0` means "that
+        card moved" and nothing is written. Dark Army's own bookkeeping, so
+        `revision` does not step (`bind_session`'s rule), and the column is
+        left exactly as it was — a hand-off never moves a card."""
+        old = str(old_session_id or "")
+        new = str(new_session_id or "")
+        if not old or not new:
+            return None, "a hand-over needs both sessions"
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET session_id = ?, run_account = ?,"
+                " link_state = 'live', session_ended_at = NULL,"
+                " updated_at = ? WHERE id = ? AND session_id = ?"
+                " AND column_name <> 'done'",
+                (new, str(run_account or ""), time.time(), str(card_id), old))
+            self._conn.commit()
+            changed = cur.rowcount
+        if not changed:
+            return None, "that card moved"
+        return self.get(card_id), "handed over"
+
     def mark_live(self, card_id: str) -> tuple:
         return self.update(card_id, {
             "link_state": "live", "session_ended_at": None})

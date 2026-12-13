@@ -646,6 +646,9 @@ EXPECTED_PREFERENCE_KEYS = {
     "launch_accounts_enabled",
     "launch_accounts",
     "launch_account_choice",
+    "launch_account_five_hour_percent",
+    "launch_account_seven_day_percent",
+    "account_handoff_enabled",
     "default_tool",
 }
 

@@ -360,7 +360,10 @@ def test_every_link_state_draws_the_one_banner():
     assert ".font(Theme.Text.meta.mono())" in banner
     assert "Theme.Text.micro" not in banner
     assert "tint.opacity(0.12)" in banner
-    assert "DecryptButton(actionTitle, action: action)" in banner
+    # The press notes a Retry now for the phone's own usage (`PhoneAnalytics`)
+    # and then runs the handed-in action, unchanged.
+    assert "DecryptButton(actionTitle, action: {" in banner
+    assert "PhoneAnalytics.shared.retryPressed()" in banner and "action()" in banner
     assert "@State" not in banner and "@ObservedObject" not in banner
     assert 'static let retryNow = "Retry now"' in brand
     assert 'static let pairAgain = "Pair again"' in brand

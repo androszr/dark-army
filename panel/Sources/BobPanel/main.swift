@@ -299,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         manualChecksWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
         manualChecksWindow.onReveal = { [weak self] cardId in
             guard let self else { return }
+            PanelUsage.shared.stampShown(.boardRequest)
             self.show(x: nil, y: nil)
             self.boardState.requestReveal(cardId)
         }
@@ -357,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                PanelUsage.shared.stampShown(.boardRequest)
                 self.show(x: nil, y: nil)
                 Trace.log("board shown in workspace")
             }
@@ -454,6 +456,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // `client.visible` false→true edge meant, minus the occlusion
             // writer that shared that flag.
             focus.noteShown()
+            // Product analytics: the window came on screen from away
+            // (`how` is the stamp the caller set, or `launch` the first time).
+            PanelUsage.shared.windowShown()
         }
         // Activation takes keyboard focus from whatever was in front — the
         // same bargain Spotlight and Raycast make — which is why `hide()`
@@ -553,6 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Trace.log("hidden")
         releaseSwitcherFocus(reason: "hide")
         focus.noteHidden()
+        PanelUsage.shared.windowHidden()
         client.visible = false
         client.boardOpen = false
         panel.orderOut(nil)
@@ -616,6 +622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
         focus.noteHidden()
+        PanelUsage.shared.windowHidden(how: .close)
         // Same coupling, same order, as `hide()`.
         boardState.closeEditor()
         cardWindow?.forceClose()
@@ -772,8 +779,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let seen = panel.isVisible && panel.occlusionState.contains(.visible)
         switch DockToggle.verdict(seen: seen, active: NSApp.isActive,
                                   becameActive: becameActiveAt, now: Date()) {
-        case .show: show(x: nil, y: nil)
-        case .hide: hide()
+        case .show:
+            PanelUsage.shared.stampShown(.dock)
+            show(x: nil, y: nil)
+        case .hide:
+            PanelUsage.shared.stampHidden(.toggle)
+            hide()
         }
         return false
     }
@@ -898,6 +909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The app menu's Quit — a real quit, allowed; the menu bar notices the
     /// dead pipe and relaunches on the next `show`/`toggle`.
     @objc private func quitFromMenu(_ sender: Any?) {
+        PanelUsage.shared.windowHidden(how: .quit)
         PanelExit.requested("user quit")
     }
 

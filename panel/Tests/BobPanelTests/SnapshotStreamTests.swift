@@ -71,13 +71,14 @@ final class SnapshotStreamTests: XCTestCase {
         (.spend, "spend",
          #"{"available": true, "today_usd": 4.5, "today_turns": 9, "days": [], "priced": "api"}"#),
         (.flags, "flags", #"{"available": true, "flags": []}"#),
+        (.accounts, "accounts", #"{"available": true, "enabled": true, "accounts": []}"#),
     ]
 
     func testEverySectionIsCoveredByTheCarryRule() {
         // The set the decoder marks and the set the client copies are the
-        // same eighteen — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
+        // same nineteen — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
         // `rebuild`, which the panel does not decode as sections.
-        XCTAssertEqual(Snapshot.Section.allCases.count, 18)
+        XCTAssertEqual(Snapshot.Section.allCases.count, 19)
         XCTAssertEqual(Set(Self.sectionSamples.map(\.0)),
                        Set(Snapshot.Section.allCases))
     }
@@ -89,8 +90,8 @@ final class SnapshotStreamTests: XCTestCase {
             """.utf8))
             XCTAssertFalse(snap.carried.contains(section),
                            "\(key) was present and must not be carried")
-            // The other seventeen were absent, so they are.
-            XCTAssertEqual(snap.carried.count, 17, key)
+            // The other eighteen were absent, so they are.
+            XCTAssertEqual(snap.carried.count, 18, key)
         }
     }
 
@@ -216,7 +217,7 @@ final class SnapshotStreamTests: XCTestCase {
          "agents": {"running":[]}, "signals": [], "mesh": [], "collaboration": {"version":1,"available":false},
          "permissions": [], "board": {}, "enrollment": {}, "devices": {}, "inbox": {},
          "security": {}, "mission": {}, "power": {}, "vitals": {},
-         "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}}
+         "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {}}
         """.utf8))
         let applied = fill(frame, store: &store, stamps: &stamps)
         XCTAssertTrue(applied.carried.isEmpty)

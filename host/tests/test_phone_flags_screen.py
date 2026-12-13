@@ -62,7 +62,7 @@ def test_the_screen_reads_the_poll_and_draws_the_macs_words():
     view = _read("FlagsView.swift")
     for needle in ("client.snapshot.flags", "FlagsScreen.places(",
                    "flag.summary", "FlagsScreen.readOnlyLine",
-                   ".refreshable { await client.refreshNow() }"):
+                   ".refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }"):
         assert needle in view, needle
 
 

@@ -66,7 +66,8 @@ from . import (access_log, agent_report, attachments, bearings, board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview,
                lan_hosts, limits, live_activity, manual_check, merges,
-               mission, relay, scout_index, srp, steering, terminal_stream,
+               mission, phone_analytics, relay, scout_index, srp, steering,
+               terminal_stream,
                vtgrid,
                work_record, workspace)
 from .paths import STATE_DIR, ensure_state_dir
@@ -335,7 +336,7 @@ _OMITTABLE_SECTIONS = (
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
-    "flags",
+    "flags", "accounts",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -737,6 +738,9 @@ class ApiServer:
         self._daemon = daemon
         self._host = host
         self._port = port
+        # The phone's usage-note intake (`phone_analytics.py`): per-device
+        # counters and recent batch ids, memory only.
+        self._phone_intake = phone_analytics.Intake()
         self._server: Optional[asyncio.AbstractServer] = None
         # The phone listener. None unless `start_lan` succeeded. A failed bind
         # leaves this None so a collision on 19875 cannot take the loopback
@@ -1064,6 +1068,11 @@ class ApiServer:
             # is stated, never inferred; no handle rides here.
             "mission": self._daemon.mission_snapshot()
             if hasattr(self._daemon, "mission_snapshot") else {},
+            # The Claude accounts: names, readings, the choice, the two
+            # limits and the hand-off switch. Ids and labels only: never a
+            # folder, an email or a reset clock (`launch_accounts.accounts_section`).
+            "accounts": self._daemon.accounts_snapshot()
+            if hasattr(self._daemon, "accounts_snapshot") else {},
             # The Review section: runs with their findings, picks and step
             # ledger. `available` is stated, never inferred; no handle, no
             # digest and no run-folder path ride here.
@@ -2140,10 +2149,21 @@ class ApiServer:
                     props = json.loads(props)
                 except ValueError:
                     props = None
+            # The allow-list (`panel_analytics.PANEL_EVENTS`): an unlisted
+            # name or value is dropped here and never reaches the daemon.
+            from . import panel_analytics
+            cleaned = panel_analytics.admit(payload.get("event"), props)
             tracker = getattr(self._daemon, "track_event", None)
-            queued = bool(tracker and tracker(str(payload.get("event") or ""),
-                                              props if isinstance(props, dict) else None,
-                                              source="panel"))
+            queued = False
+            if cleaned is not None and tracker is not None:
+                at = panel_analytics.event_time(payload.get("age_ms"),
+                                                now=time.time())
+                if at is None:
+                    queued = bool(tracker(str(payload.get("event")), cleaned,
+                                          source="panel"))
+                else:
+                    queued = bool(tracker(str(payload.get("event")), cleaned,
+                                          source="panel", at=at))
             return 200, "application/json", json.dumps({"ok": True, "queued": queued}).encode()
 
         if action == "dismiss" and session_id:
@@ -3459,9 +3479,11 @@ class ApiServer:
 
     async def _lan_home(self, request: _Request):
         """`POST /api/home`: one sealed request, one sealed answer. The body
-        is the frame; `kind` is `state`, `usage` or `action`, anything else an
-        inner 404. Runs through `_sealed_run` behind `LAN_ACTIONS` — no lease
-        check and no remote record, because this *is* home."""
+        is the frame; `kind` is one of the read kinds in the tuple below,
+        `analytics` (the phone's own usage notes, on neither action tuple) or
+        `action`, anything else an inner 404. Runs through `_sealed_run`
+        behind `LAN_ACTIONS` — no lease check and no remote record, because
+        this *is* home."""
         wire = request.body.decode("ascii", "replace").strip()
         # Three monotonic stamps — the seal's opening, the run, the reply's
         # sealing — are the LAN door's link timing (`link_timing.py`). The
@@ -3483,7 +3505,7 @@ class ApiServer:
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
                     "history_week", "card_changes", "review_offer", "worktrees",
-                    "project_git", "action"):
+                    "project_git", "analytics", "action"):
             status, ctype, out = await self._sealed_run(
                 kind, payload, device_id, actions=self.LAN_ACTIONS,
                 check_lease=False, record=False)
@@ -4006,6 +4028,13 @@ class ApiServer:
         # handed to the menu-bar app through `on_preference_request`, which
         # is the one process that owns `preferences.json`.
         "set_board_autostart", "set_board_parallel_root",
+        # The account dials, from the phone's Accounts page: which account
+        # sessions start on, the two limits and the hand-off switch. Handed
+        # to the menu-bar app through `on_preference_request` like the two
+        # dials above; the account folders are never named on this wire.
+        "set_launch_account_choice",
+        "set_account_thresholds",
+        "set_account_handoff",
         # Saying "also update the readme" to the assistant already working a
         # card, from the sofa. At home this is the obvious half: the reach is
         # narrower than `reply`, which is on this tuple already.
@@ -4271,6 +4300,27 @@ class ApiServer:
         # every other write, so a phone that has not been home in a day can
         # read the pipeline and change nothing on it.
         "set_board_autostart", "set_board_parallel_root",
+        # The account dials, from the phone's Accounts page: which account
+        # sessions start on, the two limits and the hand-off switch. Handed
+        # to the menu-bar app through `on_preference_request` like the two
+        # dials above; the account folders are never named on this wire.
+        #
+        # Away has its own argument for `set_account_handoff`, the one dial
+        # that licenses an act: with it on, Dark Army may replace a running
+        # session on a limit-struck account with a fresh one on another
+        # account the person already signed in and enabled. That reach is
+        # bounded — `board_dispatch` (desk-only) must be on, so must the
+        # master accounts switch (desk-only), the paired bot is refused
+        # (`BOT_NEVER_ACTIONS`), each session gets one try, a lineage is not
+        # moved again for 30 minutes, nothing moves while a permission or
+        # question waits or after the person types, and it never starts a
+        # card, moves a column or pushes. A stolen lease can therefore only
+        # move work between the person's own accounts, in the same folder,
+        # and the same switch turns it off again. Choice and limits only
+        # pick among those accounts. All three ride the 24-hour lease.
+        "set_launch_account_choice",
+        "set_account_thresholds",
+        "set_account_handoff",
         # Away as well as at home, and its own decision rather than a copy of
         # the line above. The reach is already licensed — `reply` and
         # `answer_question` both carry free text a person typed into a session
@@ -4463,7 +4513,10 @@ class ApiServer:
         "board_accept_outcome", "board_request_revision", "spawn_terminal",
         "autopilot_fix",
         # An answer to a one-way question is a person's decision.
-        "board_decision_answer"})
+        "board_decision_answer",
+        # Which account bills is a person's call, never an agent's.
+        "set_launch_account_choice", "set_account_thresholds",
+        "set_account_handoff"})
 
     #: The board names inside `LAN_ACTIONS`. Membership, not a prefix.
     _LAN_BOARD = frozenset({
@@ -4605,6 +4658,48 @@ class ApiServer:
                     ).encode()
                 ok, detail = self._daemon.request_preference(
                     "board_parallel_root", {"root": root, "limit": int(limit)})
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail}).encode()
+        if action in ("set_launch_account_choice", "set_account_thresholds",
+                      "set_account_handoff"):
+            # The account dials: parse, refuse anything off the closed sets
+            # with 400, never clamp to a near value. Every value on this wire
+            # is a string. Handed to the menu-bar app, which owns
+            # `preferences.json`; a 200 means accepted, not stored.
+            from . import launch_accounts
+            bad = (400, "application/json", json.dumps(
+                {"error": "unknown action", "action": action}).encode())
+            if action == "set_launch_account_choice":
+                choice = str(payload.get("choice") or "")
+                if choice not in ("auto", "main") and not re.fullmatch(
+                        r"[0-9a-f]{4,32}", choice):
+                    return bad
+                ok, detail = self._daemon.request_preference(
+                    "launch_account_choice", choice)
+            elif action == "set_account_thresholds":
+                value = {}
+                for key, field, allowed in (
+                        ("five_hour", "five_hour",
+                         launch_accounts.FIVE_HOUR_CHOICES),
+                        ("seven_day", "seven_day",
+                         launch_accounts.SEVEN_DAY_CHOICES)):
+                    raw = payload.get(field)
+                    if raw is None or raw == "":
+                        continue
+                    raw = str(raw).strip()
+                    if not re.fullmatch(r"[0-9]{2}", raw) or int(raw) not in allowed:
+                        return bad
+                    value[key] = int(raw)
+                if not value:
+                    return bad
+                ok, detail = self._daemon.request_preference(
+                    "account_thresholds", value)
+            else:
+                enabled = str(payload.get("enabled") or "")
+                if enabled not in ("on", "off"):
+                    return bad
+                ok, detail = self._daemon.request_preference(
+                    "account_handoff_enabled", enabled == "on")
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail}).encode()
         if action == "close_terminal":
@@ -5076,6 +5171,27 @@ class ApiServer:
         if refusal:
             body = json.dumps({"error": refusal, "detail": refusal}).encode()
             return 403, "application/json", body
+        if kind == "analytics":
+            # The phone's own usage notes (`phone_analytics.py`,
+            # `docs/transport-contract.md`, *The phone's usage rides a sealed
+            # kind*). On neither action tuple: it changes nothing on the Mac,
+            # so no lease check, no `remote_activity` record, no receipt and
+            # no `phone_action_sent` count of itself. A bot is not a phone.
+            if headless:
+                return 404, "application/json", b'{"error":"not found"}'
+            source = "phone_home" if actions is self.LAN_ACTIONS else "phone_away"
+            collecting_of = getattr(self._daemon, "phone_analytics_collecting", None)
+            try:
+                collecting = bool(collecting_of()) if callable(collecting_of) else False
+            except Exception:  # noqa: BLE001 - consent unknown reads as off
+                collecting = False
+            track = getattr(self._daemon, "track_event", None)
+            if not callable(track):
+                collecting = False
+            status, reply = self._phone_intake.accept(
+                payload, device_id=device_id, source=source,
+                collecting=collecting, track=track, now=time.time())
+            return status, "application/json", json.dumps(reply).encode()
         if kind == "state":
             status, content_type, body = self._state_answer(
                 payload, prebuilt=prebuilt)
