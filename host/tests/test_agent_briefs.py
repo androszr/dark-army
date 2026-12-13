@@ -508,5 +508,5 @@ def test_integration_and_security_reading_the_diff_sections_are_byte_identical()
 
 @pytest.mark.parametrize("role", LOCAL_REVIEWERS)
 def test_every_reviewers_reading_the_diff_opens_the_same_way(role):
-    opening = "Work happens directly on `main` — there is usually **no feature branch**"
+    opening = "Review the packet's **delta identity** (`ship-delta-paths.txt`,"
     assert " ".join(_raw_section(role, READING_THE_DIFF).split()).startswith(opening), role
