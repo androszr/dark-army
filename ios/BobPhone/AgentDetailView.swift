@@ -671,7 +671,10 @@ struct AgentDetailView: View {
     /// so no strip has to cap them.
     private var mainScreen: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            // A column of cards, the board's and Fleet's tile shape
+            // (`phoneTile`): who, what needs you, progress, the journey and
+            // the verbs, each its own rounded card.
+            VStack(alignment: .leading, spacing: 8) {
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                      spoken: "Checking with the Mac")
@@ -692,8 +695,8 @@ struct AgentDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 4)
-                .padding(.bottom, 4)
+                .padding(.vertical, 12)
+                .phoneTile()
                 // What needs a person leads, in amber, with its answers.
                 if needsYouHere {
                     PhoneNeedsYouBox(kind: prompts.isEmpty ? "NOTICE" : "PERMISSION") {
@@ -711,10 +714,13 @@ struct AgentDetailView: View {
                         if needsYouHere { quietVerbs } else { verbs }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .phoneTile()
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -761,8 +767,9 @@ struct AgentDetailView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .phoneTile(edge: queue.hasUndelivered ? Theme.attention.opacity(0.7) : Theme.hair)
         }
     }
 
@@ -789,6 +796,7 @@ struct AgentDetailView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .phoneTile()
             .task(id: key) { await loadJourney(card, key: key) }
         }
     }
@@ -820,6 +828,7 @@ struct AgentDetailView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .phoneTile()
         }
     }
 
@@ -2783,10 +2792,7 @@ struct PhoneNeedsYouBox<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.needsYou.opacity(0.08))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.needsYou, lineWidth: 1))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .phoneTile(fill: Theme.needsYou.opacity(0.08), edge: Theme.needsYou, width: 1.5)
     }
 }
 
@@ -2822,8 +2828,22 @@ struct PhoneProgressBand: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
+        .phoneTile()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(RunEstimate.spoken(estimate))
+    }
+}
+
+/// Main's section card: the board tile's shape — `Theme.card` on a rounded
+/// rectangle with a hairline edge — so the agent's Main reads as a column
+/// of cards like the board and Fleet. `edge` tints the border.
+extension View {
+    func phoneTile(fill: Color = Theme.card, edge: Color = Theme.hair,
+                   width: CGFloat = 1) -> some View {
+        self
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+                .strokeBorder(edge, lineWidth: width))
     }
 }
