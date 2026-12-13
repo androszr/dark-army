@@ -131,7 +131,7 @@ def prompt_for(project: str, cards: list, epics: list, areas=()) -> str:
 
 
 def argv(claude_bin: str, prompt: str) -> list:
-    """The four flags `card_priority.argv` carries, for the reason
+    """The five flags `card_priority.argv` and `session_title.argv` carry, for the reason
     `session_title.py` gives; dropping any turns a grouping call into a
     visible session."""
     return [

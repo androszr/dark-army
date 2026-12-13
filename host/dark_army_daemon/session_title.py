@@ -17,7 +17,7 @@ along. We took Claude Code's pen away from the tab and gave the tab a
 replacement; the row's name was the second thing on the end of that pen, and it
 went unreplaced for a day. **Dark Army names the session itself.**
 
-**One `claude -p` per session, and four flags earn their place:**
+**One `claude -p` per session, and five flags earn their place:**
 
 * ``--no-session-persistence`` — no transcript is written, so Dark Army's own
   transcript scan, its history database and its agents snapshot never see the
@@ -33,6 +33,11 @@ went unreplaced for a day. **Dark Army names the session itself.**
   all. The channel is registered user-scope (`claude mcp add -s user`), so
   without this every title spawns a `dark-army-channel` that announces
   itself to the daemon that started it.
+* ``--tools ""`` — no Read, Bash or Edit at all: the namer reads a request and
+  answers in words. It also starts in an empty throwaway folder, never the
+  state folder that holds the access key and the device list, and `@` file
+  mentions in the text are neutralised (`defang`): the CLI inlines `@/path`
+  even with no tools.
 * ``--model`` — Haiku. This is a naming task on ~600 characters; the session
   being named is paying for it out of the same account.
 
@@ -97,11 +102,17 @@ PROMPT_TEMPLATE = (
 PROMPT_HEAD = PROMPT_TEMPLATE.format(words="six")
 
 
+def defang(text: str) -> str:
+    """Replace `@` with U+FF20: Claude Code inlines `@/abs/path` and `@~/x`
+    from a `-p` prompt even with `--tools ""`, so untrusted text carries none."""
+    return (text or "").replace("@", "\uff20")
+
+
 def prompt_for(request: str, words: int = 0) -> str:
     """The whole `-p` argument: the instruction, then the person's own opening
     words, cut to `REQUEST_CHARS`. `words` asks for a shorter title than the
     default six (Mission Control's rows ask for five)."""
-    text = " ".join((request or "").split())[:REQUEST_CHARS]
+    text = defang(" ".join((request or "").split())[:REQUEST_CHARS])
     head = PROMPT_TEMPLATE.format(words=words) if words else PROMPT_HEAD
     return head + text
 
@@ -119,6 +130,7 @@ def argv(claude_bin: str, request: str, words: int = 0) -> list[str]:
         "--no-session-persistence",
         "--strict-mcp-config",
         "--setting-sources", "",
+        "--tools", "",
     ]
 
 

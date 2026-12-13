@@ -16,6 +16,7 @@ import secrets
 import signal
 import socket
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -10970,29 +10971,31 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._titles_shop.note_failed(sid)
             return
         proc = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *session_title.argv(claude_bin, request, words),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                # The state dir rather than the session's own directory: cwd is
-                # what Claude Code resolves project config against, and a namer
-                # has no business loading somebody's CLAUDE.md.
-                cwd=str(STATE_DIR),
-                env=subprocess_env.clean_env(),
-            )
-            out, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=session_title.TIMEOUT_SECONDS)
-        except (asyncio.TimeoutError, OSError, ValueError):
-            if proc is not None and proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            self._titles_shop.note_failed(sid)
-            logger.debug("session title for %s did not finish", sid[:12],
-                         exc_info=True)
-            return
+        # An empty throwaway folder: cwd is what Claude Code resolves project
+        # config and tool reach against, so a namer starts where there is
+        # nothing to read, never the state dir (access key, device list). It
+        # outlives the process: spawn and wait both happen inside the `with`.
+        with tempfile.TemporaryDirectory(prefix="dark-army-titles-") as scratch:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *session_title.argv(claude_bin, request, words),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    cwd=scratch,
+                    env=subprocess_env.clean_env(),
+                )
+                out, _ = await asyncio.wait_for(
+                    proc.communicate(), timeout=session_title.TIMEOUT_SECONDS)
+            except (asyncio.TimeoutError, OSError, ValueError):
+                if proc is not None and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                self._titles_shop.note_failed(sid)
+                logger.debug("session title for %s did not finish", sid[:12],
+                             exc_info=True)
+                return
         title = self._titles_shop.note(sid, out.decode("utf-8", "replace"))
         if title:
             logger.info("Named session %s: %s", sid[:12], title)
