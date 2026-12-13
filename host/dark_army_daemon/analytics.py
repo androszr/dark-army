@@ -87,6 +87,7 @@ DIARY_EVENTS = {
     "analytics_review": "analytics_review_ran",
     "analytics_proposal": "analytics_card_proposed",
     "card_diff_notes": "diff_notes_sent",
+    "card_seeded": "card_folder_seeded",
 }
 
 #: The only diary detail keys that may become properties, each still
@@ -97,7 +98,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "status", "phase", "state", "session_kind", "step", "mode", "end_reason",
     "kind", "count", "files", "added", "removed", "delegations",
     "duration_seconds", "window_seconds", "batch", "reason",
-    "projects",
+    "projects", "skipped",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The

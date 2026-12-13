@@ -240,7 +240,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-13 notes on a card's changed lines (`DiffNotesView.swift`: a
     # changed line, a held note's remove glyph; the card window's send
     # button): 290 to 293.
-    assert 80 <= count <= 293, (
+    # 2026-12-13 merge of main: a reviewed one-way SHIP leads with Merge
+    # (`CardMerge.swift`, gated on the verb in flight): 293 to 294.
+    assert 80 <= count <= 294, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

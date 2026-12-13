@@ -116,6 +116,10 @@ KINDS = (
     # Review notes sent from a card's changes (`card_line_notes.py`): a count,
     # a file count and `typed` or `held`. The notes' words are never in it.
     "card_diff_notes",
+    # A new card folder that received the person's copy list's items
+    # (`docs/card-worktrees.md`, *The copy-on-write copies*). Counts and a
+    # fixed word only.
+    "card_seeded",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -340,6 +344,16 @@ def sentence(kind: str, **fields) -> str:
     if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
                 "autopilot_merge_started"):
         return _autopilot_sentence(kind, merged, title)
+    if kind == "card_seeded":
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if str(merged.get("status") or "") == "unsupported_disk":
+            return ("A new card folder got no copied packages \u2014 its "
+                    "project is not on an APFS disk")
+        plural = "" if count == 1 else "s"
+        return f"A new card folder received {count} copied item{plural}"
     if kind == "analytics_review":
         status = str(merged.get("status") or "")
         reason = str(merged.get("reason") or "").replace("_", " ")

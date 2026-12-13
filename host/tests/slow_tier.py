@@ -84,6 +84,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_swift_build.py",
     "test_work_record_api.py",
     "test_worker_share.py",
+    "test_worktree_copies.py",
     "test_worktree_managed_ignore.py",
     "test_worktree_remove.py",
     "test_worktrees_read.py",

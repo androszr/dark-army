@@ -140,6 +140,8 @@ GUARD_ROWS = (
     "Bash(cat .dark-army/key*)",
     # The script Dark Army runs, unsandboxed, when a card worktree is made.
     "Edit(**/.dark-army/worktree-setup.sh)",
+    # The list Dark Army clones into a card worktree from.
+    "Edit(**/.dark-army/worktree-copy.txt)",
 )
 
 

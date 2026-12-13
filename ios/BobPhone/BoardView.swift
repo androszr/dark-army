@@ -1349,15 +1349,16 @@ struct BoardView: View {
     }
 
     /// Whether a line verb is irreversible and so confirms (UI audit B2):
-    /// Start without a plan skips the plan gate, Review & merge and Fix end
-    /// on main, Clear closes the terminal and deletes the card. Refine
-    /// opens an interview that asks before it does anything, and a planned
-    /// Start is the expected verb: both fire at once.
+    /// Start without a plan skips the plan gate, Fix ends on main, Clear
+    /// closes the terminal and deletes the card. Refine opens an interview
+    /// that asks before it does anything, a planned Start is the expected
+    /// verb, and Review & merge reviews first and merges only on a SHIP
+    /// verdict (the person's word, 13 Dec 2026): all three fire at once.
     private func lineConfirms(_ primary: PhoneCardSwipe.Primary, _ card: BoardCard) -> Bool {
         switch primary {
-        case .refine: return false
+        case .refine, .reviewMerge: return false
         case .start: return card.planPath.isEmpty && !card.isScout
-        case .reviewMerge, .fix, .finish: return true
+        case .fix, .finish: return true
         }
     }
 
