@@ -91,9 +91,10 @@ def test_the_three_objective_boxes_sit_under_instructions_composer_only():
     saved = text[saved_start:text.index("\n    private ", saved_start + 1)]
     assert "Who benefits" not in saved
     assert 'field("Expected specialists"' in saved
-    # The saved-card editor keeps its own three boxes, untouched.
+    # The saved-card editor keeps its own three boxes, untouched (wrapping
+    # `labelled` boxes since the objective wraps).
     editor = _read(PANEL.parent / "OutcomeEditor.swift")
-    assert editor.count('TextField("Who benefits"') == 1
+    assert editor.count('labelled("Who benefits"') == 1
 
 
 def test_prepare_fills_an_objective_box_only_when_it_is_empty():
