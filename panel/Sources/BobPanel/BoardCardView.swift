@@ -2149,13 +2149,15 @@ struct BoardCardView: View {
     /// costs a dropped highlight. Refusals (a card reopened under the press,
     /// an old daemon without the verb) land in the card's refusal line.
     private func review() {
-        PanelUsage.shared.cardVerb(.reviewed, via: .tile, column: card.column)
         state.disarm()
         state.refusals[card.id] = ""
         // No verb un-reviews a card, so the press is held 5 seconds
         // client-side and Undo cancels it (UI audit B2).
         let id = card.id
+        let column = card.column
         state.hold(id, words: "Marked reviewed") { [state, client] in
+            // Counted when the hold sends, never for a press Undo cancelled.
+            PanelUsage.shared.cardVerb(.reviewed, via: .tile, column: column)
             Task { @MainActor in
                 let result = await client.boardReview(id)
                 if !result.ok { state.refusals[id] = result.detail }

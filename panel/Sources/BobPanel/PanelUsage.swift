@@ -15,7 +15,7 @@ import Foundation
 /// - **Origin rides a one-second stamp**, never a parameter on a pinned
 ///   function: the key router, the palette and the banner stamp the way a
 ///   press arrived, and the next change within a second reads it.
-/// - **It sends through `PanelAnalytics` only** (no URLSession here).
+/// - **It sends through `PanelAnalytics` only** (no network code of its own).
 ///   Test seams: `init(clock:sink:)`.
 @MainActor
 final class PanelUsage {
@@ -181,6 +181,9 @@ final class PanelUsage {
     /// The window came on screen from away. Nothing for a show of a panel
     /// already on screen (the caller checks `seen`).
     func windowShown(how: WindowShownHow? = nil) {
+        // Still counted open (covered past the grace, not hidden): no second
+        // shown event; the screen dwell resumes.
+        if windowStart != nil { back(); return }
         let cold = !everShown
         var resolved = how ?? .other
         if how == nil, let shownStamp, now >= shownStamp.at,

@@ -77,7 +77,7 @@ final class SettingsWindowState: ObservableObject {
 
     /// Switch sections — the sidebar, ⌘1…⌘8, the arrows. Clears the query, so
     /// the page shown is the section asked for rather than the results.
-    func select(section: SettingsSectionID, via: SettingsVia = .sidebar) {
+    func select(section: SettingsSectionID, via: SettingsVia = .key) {
         PanelUsage.shared.stampSettings(via)
         // The section first: with the query still set the page reads as
         // search, so the section being left is the search, once.
