@@ -102,6 +102,10 @@ if input.mode == "line" {
     out["line"] = CommRules.line(from: input.text!)
 } else if input.mode == "message" {
     out["message"] = CommRules.message(from: input.text!)
+    out["length"] = CommRules.length(of: input.text!)
+    out["over"] = CommRules.isOverCap(input.text!)
+    out["counter"] = CommRules.counter(length: CommRules.length(of: input.text!))
+    out["bucket"] = CommRules.charsBucket(CommRules.length(of: input.text!))
 } else if input.mode == "mission_row" {
     out["isMissionRow"] = CommRules.isMissionRow(
         sessionId: input.sessionId!, originBy: input.originBy!,
@@ -452,3 +456,27 @@ def test_the_phone_send_is_queued_and_keeps_a_refused_bubble():
     assert "refreshAfter: false" in send
     assert "PhoneClient.stillSendingRefusal" in send
     assert 'fields["attachments"]' in send
+
+
+def test_the_counter_shows_past_eighty_percent_and_over_the_cap_is_refused(probe):
+    def ask(n):
+        return probe({"mode": "message", "text": "x" * n})
+    assert ask(1599)["counter"] == "" and ask(1600)["counter"] == "1,600 / 2,000"
+    assert ask(2000)["counter"] == "2,000 / 2,000" and ask(2000)["over"] is False
+    over = ask(2001)
+    assert over["over"] is True and over["length"] == 2001
+    assert [ask(n)["bucket"] for n in (10, 100, 500, 900)] == [
+        "lt_50", "lt_200", "lt_800", "gte_800"]
+
+
+def test_the_menu_folds_the_chips_once_the_chat_has_messages():
+    """The "…" menu (13 Dec 2026) is the chips' home once a message exists:
+    Needs me and Continue, a divider, Clear chat… confirmed. Stop is the
+    send button; an agent's own chat has no "Needs me"."""
+    for path in (PANEL_FILE, PHONE_FILE):
+        text = path.read_text(encoding="utf-8")
+        assert "static func showsChips(messageCount: Int) -> Bool { messageCount == 0 }" in text
+        assert "static func menuLines(mission: Bool)" in text
+        assert 'static let clearLine = "/clear"' in text
+        assert 'static let clearQuestion = "Clear this chat?"' in text
+        assert 'static let clearVerb = "Clear"' in text

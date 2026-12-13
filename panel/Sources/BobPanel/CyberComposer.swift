@@ -17,6 +17,13 @@ import SwiftUI
 final class CyberNSTextView: NSTextView {
     var onSubmit: () -> Void = {}
     var onFocus: (Bool) -> Void = { _ in }
+    /// Escape, offered before the panel's key monitor reads it as "back out"
+    /// (`KeyMonitor`): true when the composer took it (a popover put away, a
+    /// running turn stopped), so the press goes no further.
+    var onEscape: () -> Bool = { false }
+    /// A click in the field or an edit of it: the person is here
+    /// (`CommEngagement`).
+    var onEngage: () -> Void = {}
     /// Every edit, typed or pasted or dictated. Called from `didChangeText`
     /// itself, not from the delegate's `textDidChange`: that notification
     /// never reached the coordinator once the view fell back to TextKit 1,
@@ -28,8 +35,14 @@ final class CyberNSTextView: NSTextView {
     var dropFolder = ""
     var dropScope: String?
 
+    override func mouseDown(with event: NSEvent) {
+        onEngage()
+        super.mouseDown(with: event)
+    }
+
     override func didChangeText() {
         super.didChangeText()
+        onEngage()
         onChange()
     }
 
@@ -126,6 +139,11 @@ struct CyberTextFieldMac: NSViewRepresentable {
     /// (`CommImageRefs`); nil types the path itself.
     var dropScope: String? = nil
     var onSubmit: () -> Void = {}
+    /// ↑ ↓ Tab Return Escape, offered before the field acts on them: true
+    /// when taken (completion, recalling the last message, Stop).
+    var onKey: (CyberKey) -> Bool = { _ in false }
+    /// The person clicked in the field or edited it.
+    var onEngage: () -> Void = {}
     /// Where the caret is, as a UTF-16 offset, on every selection change —
     /// so a drop beside the field can land there (`CommDrop.inserting`).
     var onCaret: (Int) -> Void = { _ in }
@@ -213,6 +231,8 @@ struct CyberTextFieldMac: NSViewRepresentable {
         tv.dropFolder = dropFolder
         tv.dropScope = dropScope
         tv.onSubmit = { context.coordinator.parent.onSubmit() }
+        tv.onEscape = { context.coordinator.parent.onKey(.escape) }
+        tv.onEngage = { context.coordinator.parent.onEngage() }
         tv.onChange = { [weak coordinator = context.coordinator] in coordinator?.edited() }
         tv.onFocus = { isFocused in
             DispatchQueue.main.async {
@@ -278,7 +298,15 @@ struct CyberTextFieldMac: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            switch selector {
+            case #selector(NSResponder.moveUp(_:)): return parent.onKey(.up)
+            case #selector(NSResponder.moveDown(_:)): return parent.onKey(.down)
+            case #selector(NSResponder.insertTab(_:)): return parent.onKey(.tab)
+            case #selector(NSResponder.cancelOperation(_:)): return parent.onKey(.escape)
+            case #selector(NSResponder.insertNewline(_:)):
+                if parent.onKey(.enter) { return true }
+            default: return false
+            }
             let flags = NSApp.currentEvent?.modifierFlags ?? []
             if flags.contains(.shift) || flags.contains(.option) {
                 textView.insertNewlineIgnoringFieldEditor(nil)

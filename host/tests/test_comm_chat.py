@@ -92,7 +92,11 @@ def test_the_phone_draws_only_the_chat():
     assert "AnswerBox(agent: agent, stopped: stopped, client: client, part: .choices)" in chat
     assert "ProgressView" not in chat
     assert ".lineLimit(" not in chat
-    assert "MarkdownText(source: bubble.text, base: 13, mono: true)" in chat
+    # Replies are prose (system sans 15, 4 pt between lines), never mono;
+    # code blocks inside still draw mono (`MarkdownText`'s own rule).
+    assert "MarkdownText(source: bubble.text, base: 15).equatable()" in chat
+    assert ".lineSpacing(4)" in chat
+    assert "mono: true" not in chat.split("private func agentText", 1)[1].split("private func echoView", 1)[0]
 
 
 # --- the rules, run ----------------------------------------------------------------
@@ -120,33 +124,19 @@ out["chatRoles"] = CommChat.chatBubbles(turns).map { "\($0.role)" }
 out["lines"] = [CommChat.stepsLine(["Read"]),
                 CommChat.stepsLine(["Bash", "Grep", "Bash"]),
                 CommChat.stepsLine(["A", "B", "C", "D", "E"])]
-let long = String(repeating: "x", count: 1000)
-out["durations"] = [CommChat.revealDuration(chars: 1), CommChat.revealDuration(chars: 240),
-                    CommChat.revealDuration(chars: 100_000)]
-out["revealed"] = [CommChat.revealed(chars: 1000, elapsed: 0),
-                   CommChat.revealed(chars: 1000, elapsed: -1),
-                   CommChat.revealed(chars: 1000, elapsed: 10),
-                   CommChat.revealed(chars: 0, elapsed: 1)]
-var steps: [Int] = []
-var last = 0
-var monotone = true
-for i in 0...60 {
-    let n = CommChat.revealed(chars: 1000, elapsed: Double(i) * 0.05)
-    if n < last { monotone = false }
-    last = n
-    steps.append(n)
-}
-out["monotone"] = monotone
-let mid = CommChat.frame("hello world, this is it", elapsed: 0.1, seed: 7)
-out["mid"] = [mid.shown, mid.tail, mid.done ? "done" : "typing"]
-out["midPrefix"] = "hello world, this is it".hasPrefix(mid.shown)
-out["midTail"] = mid.tail.count <= CommChat.tailLength
-let again = CommChat.frame("hello world, this is it", elapsed: 0.1, seed: 7)
-out["pure"] = again == mid
-let end = CommChat.frame(long, elapsed: CommChat.maxReveal, seed: 7)
-out["end"] = [end.shown == long, end.tail.isEmpty, end.done]
-let reduced = CommChat.frame(long, elapsed: 0, seed: 7, reduced: true)
-out["reduced"] = reduced.done && reduced.shown == long
+out["edge"] = [CommChat.edgeOpacity(elapsed: -1), CommChat.edgeOpacity(elapsed: 0),
+               CommChat.edgeOpacity(elapsed: 1.9), CommChat.edgeOpacity(elapsed: 2.25),
+               CommChat.edgeOpacity(elapsed: 2.5), CommChat.edgeOpacity(elapsed: 100)]
+out["fade"] = [CommChat.fadeIn, CommChat.edgeHold, CommChat.edgeFade, CommChat.edgeWidth]
+let edgeRows = [CommChat.Bubble(id: 2, role: .agent, text: "a", ts: 0, lastSeq: 2),
+                CommChat.Bubble(id: 9, role: .agent, text: "b", ts: 0, lastSeq: 9),
+                CommChat.Bubble(id: 10, role: .person, text: "c", ts: 0, lastSeq: 10)]
+out["edged"] = [CommChat.edged(edgeRows, baseline: 5) ?? -1,
+                CommChat.edged(edgeRows, baseline: 9) ?? -1,
+                CommChat.edged(edgeRows, baseline: -1) ?? -1,
+                CommChat.edged([], baseline: 0) ?? -1]
+out["link"] = [CommChat.linkLostLine(lastGood: 0), CommChat.missesBeforeLost,
+               CommChat.linkBackHold] as [Any]
 let agentLate = CommChat.Bubble(id: 9, role: .agent, text: "x", ts: 0, lastSeq: 9)
 let agentOld = CommChat.Bubble(id: 3, role: .agent, text: "x", ts: 0, lastSeq: 3)
 let personLate = CommChat.Bubble(id: 9, role: .person, text: "x", ts: 0, lastSeq: 9)
@@ -162,7 +152,10 @@ out["landed"] = [CommChat.landed(echo, turns: turns), CommChat.landed(early, tur
 out["pending"] = CommChat.pending([echo, stale, refused, early], turns: turns, now: 1000).map { $0.id }
 out["pause"] = [CommChat.followPause(running: true, waiting: 0),
                 CommChat.followPause(running: false, waiting: 1),
-                CommChat.followPause(running: false, waiting: 0)]
+                CommChat.followPause(running: false, waiting: 0),
+                CommChat.followPause(running: false, waiting: 0, sinceActive: 29),
+                CommChat.followPause(running: false, waiting: 0, sinceActive: 31),
+                CommChat.followPause(running: true, waiting: 0, sinceActive: 5000)]
 out["chat"] = [CommChat.showsChat(preference: true, phone: false),
                CommChat.showsChat(preference: false, phone: false),
                CommChat.showsChat(preference: true, phone: false, flipped: true),
@@ -192,6 +185,36 @@ out["opensWindow"] = [CommChat.opensRun(bubbles, at: 2, firstShown: 2),
                       CommChat.opensRun(bubbles, at: 2, firstShown: 0),
                       CommChat.opensRun(bubbles, at: 0, firstShown: 0),
                       CommChat.opensRun(bubbles, at: 4, firstShown: 4)]
+// days, clocks and copies (13 Dec 2026)
+var utc = Calendar(identifier: .gregorian)
+utc.timeZone = TimeZone(identifier: "UTC")!
+let now = 1797163200.0   // Sun 13 Dec 2026 12:00 UTC
+func b(_ id: Int, _ role: CommChat.Role, _ ts: Double, _ text: String = "x") -> CommChat.Bubble {
+    CommChat.Bubble(id: id, role: role, text: text, ts: ts, lastSeq: id)
+}
+out["dayLabels"] = [CommChat.dayLabel(now - 60, now: now, calendar: utc),
+                    CommChat.dayLabel(1797116400, now: now, calendar: utc),
+                    CommChat.dayLabel(1796979600, now: now, calendar: utc)]
+let days = [b(0, .person, 1796979600), b(1, .agent, 1796979700), b(2, .note, 0),
+            b(3, .agent, 1797116400), b(4, .person, 1797116500), b(5, .agent, 1797163100)]
+out["startsDay"] = (0..<6).map { CommChat.startsDay(days, at: $0, calendar: utc) }
+out["startsDayOut"] = [CommChat.startsDay(days, at: 9, calendar: utc),
+                       CommChat.startsDay(days, at: -1, calendar: utc)]
+out["clock"] = [CommChat.clock(1797116400, calendar: utc), CommChat.clock(0, calendar: utc)]
+let run = [b(0, .person, 1, "hi"), b(1, .agent, 2, "one"), b(2, .agent, 3, "two"),
+           b(3, .person, 4, "ok"), b(4, .agent, 5, "three")]
+out["endsRun"] = (0..<5).map { CommChat.endsRun(run, at: $0) }
+out["runMarkdown"] = [CommChat.runMarkdown(run, endingAt: 2), CommChat.runMarkdown(run, endingAt: 4),
+                      CommChat.runMarkdown(run, endingAt: 0)]
+out["plain"] = CommChat.plainText("# Title\n\n**bold** and `code` with [a link](http://x.y)\n> quoted\n```swift\nlet a = 1\n```")
+out["holds"] = [CommChat.timeHold, CommChat.copiedHold]
+out["draws"] = [CommChat.drawsBubble(kind: "user", text: " hi "),
+                CommChat.drawsBubble(kind: "agent", text: "  \n"),
+                CommChat.drawsBubble(kind: "note", text: "compacted"),
+                CommChat.drawsBubble(kind: "tool", text: "x"),
+                CommChat.drawsBubble(kind: "result", text: "x")]
+out["drawsAgrees"] = CommChat.chatBubbles(turns).isEmpty
+    == !turns.contains { CommChat.drawsBubble(kind: $0.kind, text: $0.text) }
 print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
              encoding: .utf8)!)
 '''
@@ -238,25 +261,22 @@ def test_a_run_reads_as_one_line(ran):
                             "⚙ 5 steps · A, B, C +2"]
 
 
-def test_the_reveal_is_short_bounded_and_settles(ran):
-    lo, mid, hi = ran["durations"]
-    assert lo == pytest.approx(0.35)
-    assert mid == pytest.approx(1.0)
-    assert hi == pytest.approx(2.4)
-    assert ran["revealed"] == [0, 0, 1000, 0]
-    assert ran["monotone"] is True
+def test_a_reply_arrives_whole_with_a_short_fade_and_a_fading_edge(ran):
+    # 13 Dec 2026: the up-to-2.4 s typed reveal is gone.
+    assert ran["fade"] == [0.15, 2.0, 0.5, 2.0]
+    assert ran["edge"] == [1.0, 1.0, 1.0, 0.5, 0.0, 0.0]
+    # The newest agent reply that arrived while open wears the edge.
+    assert ran["edged"] == [9, -1, -1, -1]
+    source = (PANEL / "CommChat.swift").read_text()
+    for gone in ("revealDuration", "static func frame(", "glyphTick", "maxReveal"):
+        assert gone not in source, gone
 
 
-def test_a_frame_is_a_pure_function_of_time(ran):
-    shown, tail, state = ran["mid"]
-    assert state == "typing"
-    assert ran["midPrefix"] is True and ran["midTail"] is True
-    assert ran["pure"] is True
-    assert ran["end"] == [True, True, True]
-    assert ran["reduced"] is True
+def test_the_connection_words_and_the_burst(ran):
+    assert ran["link"] == ["Dark Army is not answering", 2, 1.0]
 
 
-def test_only_answers_that_arrive_while_open_type_themselves_in(ran):
+def test_only_answers_that_arrive_while_open_fade_in(ran):
     assert ran["animates"] == [True, False, False, False]
 
 
@@ -270,7 +290,8 @@ def test_a_sent_message_waits_until_the_journal_has_it(ran):
 
 
 def test_the_pace_and_the_words(ran):
-    assert ran["pause"] == [1.0, 1.0, 4.0]
+    # Idle is 4 s, except for 30 s after a send or a tab's focus.
+    assert ran["pause"] == [1.0, 1.0, 4.0, 1.0, 4.0, 1.0]
     assert ran["chat"] == [True, False, False, True, True]
     assert ran["headline"] == ["online", "thinking", "offline", "ended", "starting", "older Mac"]
     assert ran["age"] == ["", "now", "5m", "2h", "3d"]
@@ -325,12 +346,52 @@ def test_both_chats_window_and_open_on_the_newest():
         assert "firstShown: start" in source
         # Drawing every bubble is what made a long chat slow.
         assert "ForEach(Array(bubbles.enumerated())" not in source
-    # The Mac draws nothing until the first read lands, then jumps.
+    # The Mac draws nothing until the first read lands, then jumps; a held
+    # conversation is drawn at once, no veil (13 Dec 2026).
     assert "if log.loaded {" in mac
+    assert "CommChatVeil" not in mac and "decrypting the conversation" not in mac
+    assert "loading the conversation…" in mac
     assert ".onChange(of: log.loaded)" in mac
     # The phone jumps, unanimated, while it is still catching up.
     assert "if baseline < 0 || old == nil {" in phone
     assert ".onChange(of: baseline)" in phone
+
+
+def test_days_divide_the_chat_and_a_run_copies_whole(ran):
+    assert ran["dayLabels"] == ["Today", "Yesterday", "Fri 11 Dec"]
+    # Bubble 2 has no time; bubble 3 is the next day, 4 and 5 follow.
+    assert ran["startsDay"] == [False, False, False, True, False, True]
+    assert ran["startsDayOut"] == [False, False]
+    assert ran["clock"] == ["23:00", ""]
+    assert ran["endsRun"] == [False, False, True, False, True]
+    assert ran["runMarkdown"] == ["one\n\ntwo", "three", ""]
+    assert ran["plain"] == "Title\n\nbold and code with a link\nquoted\nlet a = 1"
+    assert ran["holds"] == [3.0, 1.0]
+    # The phone's dock asks "is there a bubble" on every keystroke: the
+    # cheap answer agrees with building them (F4, 13 Dec 2026).
+    assert ran["draws"] == [True, False, True, False, False]
+    assert ran["drawsAgrees"] is True
+
+
+def test_both_chats_draw_day_dividers_copy_and_load_earlier_at_the_top():
+    mac = (PANEL / "MissionChatPane.swift").read_text()
+    phone = (PHONE / "CommChatView.swift").read_text()
+    reading = (PANEL / "CommReading.swift").read_text()
+    for source in (mac, phone):
+        assert "CommChat.startsDay(" in source and "CommChat.dayLabel(" in source
+        assert "CommChat.runMarkdown(" in source
+    # The Mac marks the run's last bubble; the phone copies the whole run from
+    # whichever bubble is pressed (`runMarkdown(_:containing:)`).
+    assert "CommChat.endsRun(" in mac
+    for source in (reading, phone):
+        assert "CommChat.plainText(" in source
+        assert "CommClipboard.copy(" in source
+    assert "CommCopyRow(" in mac and "CommDayDivider(" in mac and "CommLoadsAtTop(" in mac
+    assert "onCopyCode" in mac and "comm_copy_pressed" in mac + reading
+    assert "CommPhoneDayDivider(" in phone and "CommChat.clock(" in phone
+    assert ".contextMenu" in phone and "ShareLink" in phone
+    # The phone's copies are counted nowhere: no sealed-door action carries them.
+    assert "comm_copy_pressed" not in phone
 
 
 def test_the_chat_stack_is_eager_so_a_typed_reply_never_blanks_it():
@@ -350,3 +411,138 @@ def test_the_chat_stack_is_eager_so_a_typed_reply_never_blanks_it():
     assert "VStack(alignment: .leading, spacing: 10) { content }" in eager
     assert "LazyVStack" not in eager
     assert "LazyVStack" in older
+
+
+# --- the phone keeps its line breaks (13 Dec 2026) ----------------------------------
+
+
+def test_the_phone_sends_a_message_with_its_line_breaks_as_the_mac_does():
+    comm = (PHONE / "CommView.swift").read_text()
+    send = comm.split("private func send(_ text: String)", 1)[1].split("private func ", 1)[0]
+    assert "CommRules.message(from: text)" in send
+    assert "CommRules.line(from: text)" not in send
+    mac = (PANEL / "MissionChatPane.swift").read_text()
+    assert "CommRules.message(from: expanded)" in mac
+    # The count the cap is judged on is the message's, not the collapsed line's.
+    assert "CommRules.length(of: draft)" in comm
+
+
+def test_the_sealed_door_hands_a_multiline_message_to_the_terminal_untouched():
+    """Phone door -> `BobDaemon.terminal_input` with the text exactly as the
+    phone sent it, `from_phone` set by the door; the daemon then fences the
+    breaks as one bracketed paste for both doors
+    (`test_terminal_stream.py::test_a_message_with_line_breaks_goes_as_one_bracketed_paste`)."""
+    import asyncio
+
+    seen = []
+
+    class Daemon:
+        async def terminal_input(self, session_id, text, **kwargs):
+            seen.append((session_id, text, kwargs.get("from_phone")))
+            return True, ""
+
+    srv = object.__new__(ApiServer)
+    srv._daemon = Daemon()
+    status, _ctype, _body = asyncio.run(srv._lan_run(
+        "terminal_input", {"session_id": "s1", "text": "first\n\nsecond line"}, ""))
+    assert status == 200
+    assert seen == [("s1", "first\n\nsecond line", True)]
+
+
+def test_the_phone_draws_the_welcome_only_once_caught_up():
+    chat = (PHONE / "CommChatView.swift").read_text()
+    assert "if settled { empty } else { loadingRow }" in chat
+    assert "if settled, bubbles.isEmpty, echoes.isEmpty {" in chat
+    assert "loading the conversation…" in chat
+
+
+def test_the_mac_strip_names_the_mac_not_answering():
+    pane = (PANEL / "MissionChatPane.swift").read_text()
+    assert "CommLinkStrip(down: log.linkDown" in pane
+    assert "comm_link_lost_shown" in pane
+    assert "CommChat.sendWaitsPlaceholder" in pane
+    shared = (PANEL / "CommChat.swift").read_text()
+    assert 'static let sendWaitsPlaceholder = "Dark Army is not answering"' in shared
+
+
+def test_the_mac_composer_keeps_up_with_the_terminal():
+    """13 Dec 2026: the caret is in the composer on mount, Escape reaches it
+    before the panel's key monitor backs out, chips fold into "…" once the
+    chat has words, and `/` `@` completion reads the loopback route."""
+    pane = (PANEL / "MissionChatPane.swift").read_text()
+    # The caret is asked for, never assumed (B1/F1): no bare auto-focus.
+    assert "DispatchQueue.main.async { focused = true }" not in pane
+    assert "CommFocusGesture.mayAutoFocus()" in pane
+    assert "CommFocusRules.escape(stopShown: stopShown, engaged: engagement.engaged)" in pane
+    assert ".keyboardShortcut(.escape" not in pane, "the monitor consumes Escape first"
+    assert "CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips" in pane
+    assert "if hasMessages { moreMenu }" in pane
+    assert 'Button("Clear chat…", role: .destructive) { clearArmed = true }' in pane
+    assert "ArmedVerbStrip(prompt: CommRules.clearQuestion" in pane
+    assert "CommRecall.step(key, draft: draft, session: session)" in pane
+    assert 'PanelAnalytics.track("comm_completion_used"' in pane
+    monitor = (PANEL / "KeyMonitor.swift").read_text()
+    assert monitor.index("as? CyberNSTextView") < monitor.index("switch RailLayout.escapeRung(")
+    complete = (PANEL / "CommCompletion.swift").read_text()
+    assert "/api/comm/complete?session=" in complete
+    assert "cwd=" not in complete and "path=" not in complete, "the daemon names the folder"
+
+
+def test_the_phone_folds_its_chips_into_a_menu_and_confirms_clear():
+    view = (PHONE / "CommView.swift").read_text()
+    assert "CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0)" in view
+    assert "if pageHasMessages { moreMenu }" in view
+    assert ".confirmationDialog(CommRules.clearQuestion" in view
+
+
+def test_the_caret_is_asked_for_and_escape_stops_only_for_a_person_in_the_field():
+    """13 Dec 2026 repair: opening a running agent's chat and pressing Escape
+    to leave cancelled its turn, because the composer took the caret on every
+    mount and Escape in a focused empty composer is Stop. The caret now needs
+    a gesture, the key panel and no other field holding a caret; Stop needs a
+    person who has typed or clicked in this mount."""
+    focus = (PANEL / "CommFocus.swift").read_text()
+    assert "panelIsKey" in focus and 'panelIdentifier = "bob-panel"' in focus
+    assert "otherFieldHasCaret" in focus
+    main = (PANEL / "main.swift").read_text()
+    assert 'NSUserInterfaceItemIdentifier("bob-panel")' in main
+    pane = (PANEL / "MissionChatPane.swift").read_text()
+    assert "engagement.engaged = true" in pane
+    assert "onEngage: { [engagement] in engagement.engaged = true }" in pane
+    cyber = (PANEL / "CyberComposer.swift").read_text()
+    assert "override func mouseDown(with event: NSEvent)" in cyber
+    # The gestures that ask for a chat's caret.
+    assert "CommFocusGesture.arm()" in (PANEL / "PanelView.swift").read_text()
+    assert (PANEL / "CommRail.swift").read_text().count("CommFocusGesture.arm()") >= 3
+    assert "CommFocusGesture.arm()" in (PANEL / "AgentDetailPane.swift").read_text()
+
+
+def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
+    pane = (PANEL / "MissionChatPane.swift").read_text()
+    reading = (PANEL / "CommReading.swift").read_text()
+    # W7: an exit from one row of a run never clears the row just entered.
+    assert "hover.set(run.id, row: bubble.id, inside: inside)" in pane
+    assert "else if row == rowId {" in reading
+    # W8: the outage is counted where it begins, once, not per strip mount.
+    assert pane.count('"comm_link_lost_shown"') == 1
+    assert pane.index('"comm_link_lost_shown"') < pane.index("struct CommLinkStrip")
+    phone = (PHONE / "CommChatView.swift").read_text()
+    # W1: a send during a burst restarts the window.
+    assert ".task(id: burstToken)" in phone and "burstToken += 1" in phone
+    assert phone.count("burst = true") == 1, "only startBurst sets it"
+    # W2: a first read that never lands says so, with Retry.
+    assert "Can't reach the Mac" in phone and "client.status == .unreachable" in phone
+    # W3: one page per scroll until the place-keeping scroll has settled.
+    assert "!loadingEarlier" in phone and "loadingEarlier = false" in phone
+    # W4: Copy on any bubble of a run copies the whole run.
+    assert "runMarkdown(_ bubbles: [CommChat.Bubble], containing index: Int)" in phone
+    # F4: the dock never builds bubbles per keystroke.
+    view = (PHONE / "CommView.swift").read_text()
+    start = view.index("private var pageHasMessages: Bool {")
+    assert "chatBubbles" not in view[start:start + 600]
+    assert "CommChat.drawsBubble(" in view[start:start + 600]
+    # F2 / F3: a new word shows no old rows; no word clears Escape's hold.
+    completion = (PANEL / "CommCompletion.swift").read_text()
+    update = completion[completion.index("func update(text:"):completion.index("func move(")]
+    assert update.index("if next == nil { dismissed = nil }") < update.index("guard next?.key != trigger?.key")
+    assert update.index("selected = 0") < update.index("guard let next, next.key != dismissed")

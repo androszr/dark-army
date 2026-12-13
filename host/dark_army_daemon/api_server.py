@@ -62,7 +62,7 @@ from urllib.parse import unquote, parse_qs
 from . import cpu_watch
 from . import (access_log, agent_report, attachments, bearings, board,
                board_workflow, card_timeline, claude_usage, codex_spenders,
-               command_receipts, conversation, daemon_board,
+               command_receipts, comm_complete, conversation, daemon_board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview,
                lan_hosts, limits, live_activity, manual_check, merges,
@@ -1512,6 +1512,20 @@ class ApiServer:
                     request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/comm/complete" and request.method == "GET":
+                # The chat composer's `/` and `@` popover. Desk token only
+                # (`_authorised`, not the session token): it names files and
+                # a person's own skills. **Loopback only** — no sealed twin,
+                # on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`. The folder
+                # is the daemon's record of the session, never the request's.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._comm_complete_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/work-record" and request.method == "GET":
                 status, ctype, body = await self._work_record_report_for(
                     request.query)
@@ -2120,10 +2134,39 @@ class ApiServer:
             return self._action(request.json())
         return 404, "application/json", b'{"error":"not found"}'
 
-    def _track_phone_action(self, action: str, status: int, actions: tuple) -> None:
+    def _track_phone_comm(self, tracker, source: str, payload: dict) -> None:
+        """A phone's chat press, counted beside `phone_action_sent`: Stop's
+        raw Escape byte or a typed message, never the words (`docs/analytics.md`)."""
+        raw_b64 = payload.get("bytes")
+        if isinstance(raw_b64, str) and raw_b64:
+            try:
+                blob = base64.b64decode(raw_b64, validate=True)
+            except (ValueError, TypeError):
+                return
+            if blob == b"\x1b":
+                tracker("comm_stop_pressed", {"surface": "phone"}, source=source)
+            return
+        text = " ".join(str(payload.get("text") or "").split())
+        if not text:
+            return
+        mission_sid = ""
+        snapshot = getattr(self._daemon, "mission_snapshot", None)
+        if snapshot is not None:
+            mission_sid = str((snapshot() or {}).get("session_id") or "")
+        sid = str(payload.get("session_id") or "")
+        target = "mission" if sid and sid == mission_sid else "agent"
+        n = len(text)
+        bucket = ("lt_50" if n < 50 else "lt_200" if n < 200
+                  else "lt_800" if n < 800 else "gte_800")
+        tracker("comm_message_sent", {"surface": "phone", "target": target,
+                                      "chars_bucket": bucket}, source=source)
+
+    def _track_phone_action(self, action: str, status: int, actions: tuple,
+                            payload: Optional[dict] = None) -> None:
         """Count one phone press for product analytics (`docs/analytics.md`):
         the verb's name (already on the door's list), the door, and whether it
-        worked. Never the payload. Never raises."""
+        worked. Never the payload's words: Comm sends add only a length
+        bucket and whether the bytes were the Stop key. Never raises."""
         tracker = getattr(self._daemon, "track_event", None)
         if tracker is None:
             return
@@ -2131,6 +2174,8 @@ class ApiServer:
         try:
             tracker("phone_action_sent", {"action": str(action), "ok": status == 200,
                                           "status": int(status)}, source=source)
+            if action == "terminal_input" and status == 200 and isinstance(payload, dict):
+                self._track_phone_comm(tracker, source, payload)
         except Exception:  # noqa: BLE001 - analytics never breaks a press
             logger.debug("phone action not tracked", exc_info=True)
 
@@ -5432,7 +5477,7 @@ class ApiServer:
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
-            self._track_phone_action(action, status, actions)
+            self._track_phone_action(action, status, actions, payload)
             if token and status in (200, 409):
                 # Both are final answers about this press; a person's RETRY
                 # mints a new token, so recording a refusal freezes nobody
@@ -6010,6 +6055,39 @@ class ApiServer:
         except (ValueError, TypeError) as exc:
             return 400, "application/json", json.dumps(
                 {"error": str(exc)}).encode()
+
+    async def _comm_complete_for(self, query: str):
+        """The loopback `/api/comm/complete` read: `session` (≤ 200
+        characters), `kind` (`slash` or `file`) and `q` (≤ 200 characters,
+        may be empty), none repeated, a 400 in words otherwise. An unknown
+        session is a 404 in words; every other answer is 200 with at most
+        `comm_complete.MAX_RESULTS` rows (`comm_complete.complete`)."""
+        multi = parse_qs(query or "", keep_blank_values=True)
+        if any(len(v) != 1 for v in multi.values()):
+            return 400, "application/json", json.dumps(
+                {"error": "completion parameters must not repeat"}).encode()
+        params = {k: v[0] for k, v in multi.items()}
+        session_id = str(params.get("session") or "")
+        if not session_id or len(session_id) > 200:
+            return 400, "application/json", json.dumps(
+                {"error": "session is required"}).encode()
+        kind = str(params.get("kind") or "")
+        if kind not in comm_complete.KINDS:
+            return 400, "application/json", json.dumps(
+                {"error": "kind must be slash or file"}).encode()
+        q = str(params.get("q") or "")
+        if len(q) > comm_complete.QUERY_MAX_CHARS:
+            return 400, "application/json", json.dumps(
+                {"error": "q must be at most 200 characters"}).encode()
+        handler = getattr(self._daemon, "comm_complete", None)
+        body = (await handler(session_id, kind, q) if handler else {
+            "available": False, "reason": "Dark Army cannot complete here"})
+        if (isinstance(body, dict) and body.get("available") is False
+                and body.get("reason") == conversation.UNKNOWN_SESSION_REFUSAL):
+            return 404, "application/json", json.dumps(
+                {"error": conversation.UNKNOWN_SESSION_REFUSAL}).encode()
+        return 200, "application/json", json.dumps(
+            body, allow_nan=False).encode()
 
     async def _image_for(self, payload):
         """One picture for the sealed `image` kind: `session` (≤ 200

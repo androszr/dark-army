@@ -1558,6 +1558,9 @@ struct PanelView: View {
         let next = ProjectRailRules.missionPress(terminalsOpen: terminalsOpen,
                                                  missionShown: terminalsMission)
         terminalsMission = next.missionShown
+        // The press that opens Mission Control asks for its chat's caret
+        // (`CommFocusRules`); closing it asks for nothing.
+        if next.terminalsOpen && next.missionShown { CommFocusGesture.arm() }
         if next.terminalsOpen != terminalsOpen { toggleTerminals() }
     }
 

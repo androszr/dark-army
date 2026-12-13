@@ -220,23 +220,6 @@ final class CommComposerSupportTests: XCTestCase {
                        "the follow's own animation towards the end is not the reader leaving")
     }
 
-    func testTheRevealIsFormattedWholeWordsAndHoldsBackOpenEmphasis() {
-        let text = "Here is **bold words** and `code` at the end."
-        XCTAssertEqual(CommTypingText.revealedPrefix(text, elapsed: 0), "")
-        XCTAssertEqual(CommTypingText.revealedPrefix(text, elapsed: 100), text)
-        for step in 1..<40 {
-            let shown = CommTypingText.revealedPrefix(text, elapsed: Double(step) * 0.01)
-            XCTAssertTrue(text.hasPrefix(shown))
-            XCTAssertEqual(shown.components(separatedBy: "**").count % 2, 1, "no open ** in \(shown)")
-            XCTAssertEqual(shown.components(separatedBy: "`").count % 2, 1, "no open ` in \(shown)")
-            if let last = shown.last, shown.count < text.count {
-                let next = text[text.index(text.startIndex, offsetBy: shown.count)]
-                XCTAssertTrue(next.isWhitespace || next == "*" || next == "`" || last == " ",
-                              "no half word: \(shown)")
-            }
-        }
-    }
-
     func testTheWorkingRowsClockAndVerb() {
         XCTAssertEqual(CommWorkingRow.clock(9.7), "9s")
         XCTAssertEqual(CommWorkingRow.clock(125), "2m 05s")

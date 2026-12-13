@@ -224,7 +224,12 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-13 the Autopilot page (`plans/2026-12-13-autopilot-page.md`):
     # a goal in its list, a card row and the Open card links took 271 to 274.
     # 2026-12-13 Fix with an agent on its Trouble section took 274 to 275.
-    assert 80 <= count <= 275, (
+    # 2026-12-13 the chat's connection strip drew its Retry button: 276.
+    # 2026-12-13 the composer's "..." menu, a picture tile's remove button and
+    # a completion popover row (`CommCompletion.swift`) took 277 to 280.
+    # 2026-12-13 the chat's copy row (copy, copy markdown) and a code block's
+    # copy glyph (`Markdown.swift`, byte-pinned with the phone): 280 to 283.
+    assert 80 <= count <= 283, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

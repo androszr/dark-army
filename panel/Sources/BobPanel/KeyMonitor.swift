@@ -238,6 +238,14 @@ extension AppDelegate {
                 // read that as prose — but do not delete the top guard on the
                 // strength of it: this one covers Escape only.
                 if self.panel?.attachedSheet != nil { return event }
+                // **The chat composer gets Escape first** (13 Dec 2026): with
+                // the caret in it, Escape puts a completion popover away or
+                // stops a running turn, and only otherwise falls to the
+                // ladder below, whose first rung gives the caret up. This
+                // monitor sees the key before the view's own
+                // `.keyboardShortcut(.escape)`, which therefore never fired.
+                if let field = self.panel?.firstResponder as? CyberNSTextView,
+                   field.onEscape() { return nil }
                 // The rank is `RailLayout.escapeRung`'s, table-tested: a
                 // text box is given up first, then an open History run,
                 // then a chosen History day, then History itself, then an

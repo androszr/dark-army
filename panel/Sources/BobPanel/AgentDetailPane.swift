@@ -84,11 +84,17 @@ struct AgentDetailPane: View {
     /// The tab bar's binding, writing through the memory.
     private var tabBinding: Binding<DetailTab> {
         Binding(get: { place.tab },
-                set: { memory.setTab($0, for: agent.sessionId) })
+                set: {
+                    // A tab chosen by hand (click or chord) is a gesture that
+                    // may land on the chat (`CommFocusRules`).
+                    CommFocusGesture.arm()
+                    memory.setTab($0, for: agent.sessionId)
+                })
     }
 
     /// The chat / raw terminal flip, remembered for this session.
     private func flipChat() {
+        CommFocusGesture.arm()
         memory.toggleChat(for: agent.sessionId,
                           preference: client.context.settings.commChat)
     }

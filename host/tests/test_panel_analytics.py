@@ -23,7 +23,8 @@ USAGE_EVENTS = (
     "card_window_closed", "card_verb_pressed", "session_verb_pressed",
     "panel_shortcut_used", "panel_composer_closed", "settings_section_viewed",
     "setting_changed", "panel_request_failed", "panel_connection_restored",
-    "comm_message_sent", "comm_stop_pressed",
+    "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
+    "comm_completion_used", "comm_copy_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -61,6 +62,9 @@ VALID = {
     "panel_connection_restored": {"duration_seconds": 60, "failed": 2},
     "comm_message_sent": {"surface": "mac", "target": "agent", "chars_bucket": "lt_200"},
     "comm_stop_pressed": {"surface": "mac"},
+    "comm_link_lost_shown": {"surface": "mac"},
+    "comm_completion_used": {"kind": "slash"},
+    "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

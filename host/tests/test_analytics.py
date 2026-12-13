@@ -187,3 +187,21 @@ def test_at_stamps_a_millisecond_timestamp_and_none_keeps_the_old_format(tmp_pat
     import re
     assert re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", rows[0]["timestamp"])
     assert rows[1]["timestamp"] == "2027-01-15T08:00:00.250Z"
+
+
+def test_a_phone_chat_press_is_counted_without_its_words():
+    import base64
+    daemon = _Daemon()
+    daemon.mission_snapshot = lambda: {"session_id": "mc"}
+    server = _server(daemon)
+    server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                               {"session_id": "mc", "text": "hello there"})
+    server._track_phone_action("terminal_input", 200, ApiServer.REMOTE_ACTIONS,
+                               {"session_id": "x", "bytes": base64.b64encode(b"\x1b").decode()})
+    server._track_phone_action("terminal_input", 409, ApiServer.LAN_ACTIONS,
+                               {"session_id": "x", "text": "refused"})
+    names = [(c[0], c[1], c[2]) for c in daemon.calls if c[0].startswith("comm_")]
+    assert names == [
+        ("comm_message_sent", {"surface": "phone", "target": "mission", "chars_bucket": "lt_50"}, "phone_home"),
+        ("comm_stop_pressed", {"surface": "phone"}, "phone_away"),
+    ]

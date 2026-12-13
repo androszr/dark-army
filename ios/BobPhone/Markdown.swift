@@ -47,6 +47,8 @@ enum Markdown {
         let id: Int
         let kind: Kind
         let text: String
+        /// A code block's info string (```swift → "swift"), else empty.
+        var lang: String = ""
     }
 
     // MARK: - Parsing
@@ -108,6 +110,8 @@ enum Markdown {
         var paragraphIndent = 0
         var quote: [String] = []
         var code: [String] = []
+        var codeLang = ""
+        var langs: [Int: String] = [:]
         var table: [String] = []
         /// An ASCII CRT / box drawing (`.----.` / `| … |` / `'----'` plus the
         /// stand). Held separately from `table` because the same `|` ink is
@@ -173,12 +177,15 @@ enum Markdown {
             // block `<!--` is text.
             if trimmed.hasPrefix(fence), !inComment {
                 if inCode {
+                    langs[out.count] = codeLang
                     out.append((.code, code.joined(separator: "\n")))
                     code = []
                     inCode = false
                 } else {
                     flushProse()
                     inCode = true
+                    codeLang = trimmed.dropFirst(fence.count)
+                        .split(whereSeparator: { $0 == " " || $0 == "{" }).first.map(String.init) ?? ""
                 }
                 continue
             }
@@ -273,10 +280,14 @@ enum Markdown {
             paragraph.append(trimmed)
         }
 
-        if inCode, !code.isEmpty { out.append((.code, code.joined(separator: "\n"))) }
+        if inCode, !code.isEmpty {
+            langs[out.count] = codeLang
+            out.append((.code, code.joined(separator: "\n")))
+        }
         flushProse()
         return out.enumerated().map { Block(id: $0.offset, kind: $0.element.0,
-                                            text: $0.element.1) }
+                                            text: $0.element.1,
+                                            lang: langs[$0.offset] ?? "") }
     }
 
     /// `###` through `######`, ATX only. Setext (`===` under a line) is not
@@ -474,6 +485,8 @@ struct MarkdownText: View, Equatable {
     /// as a different application; the block structure is the thing being
     /// rendered here, not the typeface.
     var mono: Bool = false
+    /// Called when a code block's copy is pressed (never part of equality).
+    var onCopyCode: (() -> Void)? = nil
 
     private func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         mono ? Theme.mono(size, weight: weight)
@@ -516,22 +529,8 @@ struct MarkdownText: View, Equatable {
             }
             .padding(.leading, CGFloat(depth) * 14)
         case .code:
-            // Horizontal scrolling rather than wrapping: a wrapped code line
-            // reads as two statements, and the pane's width is not the
-            // document's. Nested inside the reader's vertical scroll, which is
-            // the one direction each of them owns. The Text must take its
-            // longest line's width — without `.fixedSize` the ScrollView
-            // proposes the pane and the drawing wraps, which is what turns
-            // an ASCII CRT into a ragged pile of pipes on a phone.
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(block.text)
-                    .font(mono ? Theme.mono(base - 0.5)
-                               : .system(size: base - 0.5, design: .monospaced))
-                    .fixedSize(horizontal: true, vertical: true)
-                    .padding(6)
-            }
-            .background(RoundedRectangle(cornerRadius: 4)
-                .fill(Theme.muted.opacity(0.10)))
+            MarkdownCodeBlock(text: block.text, lang: block.lang, base: base, mono: mono,
+                              onCopy: onCopyCode)
         case .table:
             // A grid, not a scroll: a cell wraps rather than the row running
             // off the pane, which is the trade a table can make and a code
@@ -578,6 +577,81 @@ struct MarkdownText: View, Equatable {
         case 2: return base + 3
         case 3: return base + 1.5
         default: return base + 0.5
+        }
+    }
+}
+
+/// A fenced code block: a 22 pt header — the language, mono 9 subtle, left;
+/// a copy glyph that turns to "copied" for a second, right — over the code,
+/// which scrolls sideways rather than wrapping (a wrapped code line reads as
+/// two statements, and an ASCII CRT needs its longest line's width). Well
+/// fill, radius 8, a hairline. The phone's copy button keeps a 44 pt target.
+struct MarkdownCodeBlock: View {
+    let text: String
+    let lang: String
+    let base: CGFloat
+    let mono: Bool
+    var onCopy: (() -> Void)?
+    @State private var copied = false
+
+    static let headerHeight: CGFloat = 22
+    static let copiedHold = 1.0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(lang)
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.subtle)
+                Spacer(minLength: 0)
+                DecryptButton(action: copy) {
+                    Group {
+                        if copied {
+                            Text("copied")
+                                .font(Theme.mono(9, weight: .semibold))
+                                .foregroundStyle(Theme.accent)
+                        } else {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.subtle)
+                        }
+                    }
+                    #if canImport(UIKit)
+                    .frame(minWidth: 44, minHeight: Self.headerHeight, alignment: .trailing)
+                    .contentShape(Rectangle().inset(by: -11))
+                    #else
+                    .frame(minHeight: Self.headerHeight)
+                    .contentShape(Rectangle())
+                    #endif
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copied ? "Copied" : "Copy code")
+                #if canImport(AppKit)
+                .clickable()
+                #endif
+            }
+            .padding(.horizontal, 8)
+            .frame(height: Self.headerHeight)
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(text)
+                    .font(mono ? Theme.mono(base - 0.5)
+                               : .system(size: base - 0.5, design: .monospaced))
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.well))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+    }
+
+    private func copy() {
+        CommClipboard.copy(text)
+        onCopy?()
+        copied = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(Self.copiedHold * 1_000_000_000))
+            copied = false
         }
     }
 }

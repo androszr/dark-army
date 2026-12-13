@@ -127,7 +127,10 @@ struct TerminalsPane<Content: View, Mission: View>: View {
             // with the side that is on lit, never a button naming the other.
             // Mission Control has no project, so no git.
             if !missionShown { modeSwitch }
-            Button("close", action: onClose)
+            // Leaves the pane for the board. It reads as the way back, never
+            // "close": the tab row under Mission Control has its own per-tab
+            // ×, and two "close" buttons stacked read as the same verb.
+            Button("\u{2039} board", action: onClose)
                 .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))
                 .clickable()
                 .accessibilityLabel("Close the terminals and show the board")

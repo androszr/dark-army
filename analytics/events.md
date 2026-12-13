@@ -88,6 +88,11 @@ anonymous `distinct_id`.
 | `setting_changed` | a Settings control is used | `setting`, `control`, `on` | Which switches and choices are changed? | live |
 | `panel_request_failed` | a write is turned down or a named read fails (once per kind and reason per 10 min) | `kind`, `write`, `reason` | Where does the panel fail? | live |
 | `panel_connection_restored` | the daemon answers again after a gap while the panel was on screen | `duration_seconds`, `failed` | How long is the daemon out of reach of the panel? | live |
+| `comm_message_sent` | a message goes out from a Mission Control or agent chat (the phone's is counted at the sealed door) | `surface`, `target`, `chars_bucket` | How are chats used, where and how long are messages? | live |
+| `comm_stop_pressed` | the chat's Stop (composer square, Esc) sends the Escape key | `surface` | How often are running turns stopped from the chat? | live |
+| `comm_completion_used` | a `/` or `@` completion is inserted into the chat composer | `kind` | Are skills, commands and files reached from the chat's completion? | live |
+| `comm_copy_pressed` | a reply, its markdown or a code block is copied from the chat (the Mac; the phone is not counted) | `surface`, `what` | Is the chat read to be copied from, and what is taken: prose, source or code? | live |
+| `comm_link_lost_shown` | a chat's connection strip appears after two failed reads of the conversation | `surface` | How often does the chat lose the Mac? | live |
 
 ### Phone
 
