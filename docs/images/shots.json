@@ -6,8 +6,8 @@
   "height_px": 128,
   "scale": 2,
   "display_width": 155,
-  "bytes": 5289,
-  "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
+  "bytes": 5287,
+  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
   "rung": 0
  },
  "agent-question.png": {
@@ -17,8 +17,8 @@
   "height_px": 1624,
   "scale": 2,
   "display_width": 880,
-  "bytes": 266644,
-  "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
+  "bytes": 297612,
+  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
   "window_pt": [
    1180,
    748
@@ -31,8 +31,8 @@
   "height_px": 2128,
   "scale": 2,
   "display_width": 880,
-  "bytes": 421036,
-  "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22",
+  "bytes": 458002,
+  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
   "window_pt": [
    1640,
    1000
@@ -45,7 +45,7 @@
   "height_px": 722,
   "scale": 2,
   "display_width": 584,
-  "bytes": 70830,
-  "fixture_sha256": "bf1750d9ec840d6527a2bd843791303eaa7bec79287cd111d1303f0a6f02eb22"
+  "bytes": 70456,
+  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c"
  }
 }
