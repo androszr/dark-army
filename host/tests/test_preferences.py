@@ -321,3 +321,10 @@ def test_a_hand_edited_account_list_is_cleaned_on_read(prefs_file, tmp_path):
     assert got["launch_accounts_enabled"] is True
     assert [a["id"] for a in got["launch_accounts"]] == ["a1b2c3d4"]
     assert got["launch_account_choice"] == "a1b2c3d4"
+
+
+def test_the_agent_issues_map_defaults_to_empty_and_round_trips(prefs_file):
+    assert DEFAULTS["agent_issues_by_root"] == {}
+    save_preferences(updates={"agent_issues_by_root": {"/a/p": True}},
+                     path=prefs_file)
+    assert _read_back(prefs_file)["agent_issues_by_root"] == {"/a/p": True}

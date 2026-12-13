@@ -170,7 +170,7 @@ rules already written on those phases. An auditor `ITERATE` or a door
 verification, the checker that raised it and every door reviewer whose
 `gate.sh lane` floor still matches, all in delta mode: a door verdict is
 tied to the delta digest it saw. Do not wait for the auditor to finish
-before starting a door review.
+before starting a door review. A blocker's repair adds its guarding test or line: `RULE: <#> => <test id | path:line>`.
 
 **Door verdicts.** A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair. It does not consume the bug-audit allowance and never permits a success handoff while unresolved; the repair dispatch is counted against Phase 6.5's six. A `BLOCK` the reviewer marked `In scope: no` does not return to the implementer: it is escalated as Phase 6.7's *Out of scope* paragraph states, and the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards the same way.
 
@@ -205,12 +205,16 @@ scope` follow-up; a second copy sits in Prep until Refine finds the work
 planned or done. A finding or `FOLLOW-UPS` line the plan's `## Out of scope`
 already names is reported by title, not filed.
 
-**When `dark_army_add_card` is not among this session's callable tools** — Grok never
-has it, and a session keeps the tool list it was born with — the rows go under
-a heading **`Follow-ups not filed`** in the Phase 7 handoff, one line each in
-the same `Follow-up from:` form, and the same lines are appended to the plan
-under `## Iteration log` as a dated entry. A follow-up is **never dropped** and
-never becomes a fix round.
+**A defect the app already had** (a real `PRE-EXISTING` bug, an auditor
+`BASELINE:` line, anything a role saw break outside the plan) goes to
+`dark_army_report_issue`, never `dark_army_add_card`; a refusal goes under
+`Follow-ups not filed`.
+
+**When `dark_army_add_card` is not among this session's callable tools** (Grok
+never has it) the rows go under **`Follow-ups not filed`** in the Phase 7
+handoff, one line each in the same `Follow-up from:` form, and are appended to
+the plan under `## Iteration log` as a dated entry. A follow-up is **never
+dropped** and never becomes a fix round.
 
 **An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed outside the plan, or a `BLOCK` a Phase 6.8 / 6.9 reviewer marked `In scope: no` — stops the run and asks the person; the five-part question and its three answers are `references/implement-questions.md`. Never decide it yourself.
 
@@ -352,10 +356,6 @@ or do (mirror the plan's `## What this does` register), then report:
 - follow-ups filed as Prep cards, by title; those that could not be filed
   under **`Follow-ups not filed`**, each line in the `Follow-up from:` form
 
-Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_write`)
-or the subject document; follow-ups are Prep cards. Installation and
-release remain separate explicit decisions.
-
 **A card that closes to Done commits its work, manual check or not.** After
 `dark_army_close_card` succeeds (Phase 7b), and after the GitNexus change check
 below, commit with a real message — what changed and why. On a `card/` or
@@ -365,6 +365,12 @@ Anywhere else, `main` included, stage **by path** only this run's delta —
 other sessions edit the same checkout at once. In a batch, one commit per
 card, after that card's close. A run left open commits nothing. Never push,
 merge or tag; the person merges the branch.
+
+Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_write`)
+or the subject document; follow-ups are Prep cards. Installation and
+release remain separate explicit decisions.
+
+Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
 
 Run `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh` to free the
 baseline worktree; the terminal stays open.

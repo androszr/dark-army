@@ -101,7 +101,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
          "knowledge_read",
          "knowledge_write", "request_start", "next_card", "create_project",
-         "propose_card")
+         "propose_card", "report_issue")
 
 
 def _known_name(name) -> str:
@@ -928,6 +928,68 @@ PROPOSE_TOOL = {
 }
 
 
+#: The fourteenth tool: an agent reporting a defect the app already had
+#: (`docs/agent-issues.md`). The schema's omissions are the security
+#: property: **no `project`, `card_id`, `labels`, `url` or `repo`** — the
+#: daemon resolves the project from the calling session, composes "Found by"
+#: and "Cost" itself, picks the labels from a fixed table and runs `gh`. The
+#: worst a forged call achieves is one Prep card (as with `add_card`); the
+#: GitHub leg needs the project's switch, a private repository and this
+#: process's own inbound `secret`. Codex gets it on the add-card argument: it
+#: writes a board row and types nothing. Limits are restated here and again by
+#: the daemon, because this file is copied out and runs with no package.
+ISSUE_TOOL_NAME = tool_name("report_issue")
+ISSUE_FIELD_LIMITS = {"title": 100, "what_happened": 1500,
+                      "what_you_wanted": 800, "how_to_reproduce": 1500,
+                      "evidence": 2000, "cost": 300}
+ISSUE_FOUND_BY = ("coordinator", "bc-implementer", "bc-verifier",
+                  "bc-bug-auditor", "bc-integration-reviewer",
+                  "bc-security-reviewer")
+ISSUE_TOOL = {
+    "name": ISSUE_TOOL_NAME,
+    "description": (
+        "Report a defect the app already had and this run does not fix: "
+        "something broken that you noticed while building or testing "
+        "something else. Never use it for work to do (use "
+        "dark_army_add_card). At most two per run. Dark Army fills in who "
+        "found it and what the run has cost, takes out anything that looks "
+        "like a secret or a private folder, and files one Bug: card in Prep "
+        "in a fixed format. Whether it also reaches the project's GitHub "
+        "issues is the person's setting; a public repository always waits "
+        "for them."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "maxLength": 100,
+                      "description": "What is broken, without a prefix."},
+            "what_happened": {"type": "string", "maxLength": 1500,
+                              "description": ("The observed behaviour, with "
+                                              "the exact wrong text.")},
+            "what_you_wanted": {"type": "string", "maxLength": 800,
+                                "description": "What should have happened."},
+            "how_to_reproduce": {"type": "string", "maxLength": 1500,
+                                 "description": "Numbered steps."},
+            "evidence": {"type": "string", "maxLength": 2000,
+                         "description": ("The test id, the command and at "
+                                         "most 40 lines of log.")},
+            "cost": {"type": "string", "maxLength": 300,
+                     "description": "What it cost this run, in your words."},
+            "severity": {"type": "string", "enum": ["P1", "P2", "P3"],
+                         "description": "P1 next, P2 soon (default), P3 later."},
+            "found_by": {"type": "string", "enum": list(ISSUE_FOUND_BY),
+                         "description": "Which role saw it."},
+            "reproducible": {"type": "boolean",
+                             "description": ("True when the steps are "
+                                             "concrete enough for an agent "
+                                             "to follow.")},
+        },
+        "required": ["title", "what_happened", "what_you_wanted",
+                     "how_to_reproduce"],
+    },
+}
+
+
 #: What one `dark_army_knowledge_read` may put into the calling session's context.
 #: The store's own bounds allow 80 entries × 4000 characters — ~320 KB, order
 #: 80k tokens — and the skill's method calls this **first**, every run, so an
@@ -1085,11 +1147,16 @@ def _tools_for_host(host: str) -> list[dict]:
         # `dark_army_needs_decision` joins after it for the same reason: it
         # writes a board row on the one card the session is bound to, types
         # nothing, and is attributed by the same fresh proof.
+        #
+        # `dark_army_report_issue` joins on the add-card argument: it writes
+        # one Prep card and types nothing; the GitHub leg is the daemon's
+        # alone, under the project's switch (`docs/agent-issues.md`).
         return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
-                DECISION_TOOL, NEXT_TOOL]
+                DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
-            START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL]
+            START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
+            ISSUE_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1736,6 +1803,8 @@ class ChannelServer:
             return self._call_create_project(args)
         if verb == "propose_card":
             return self._call_propose_card(args)
+        if verb == "report_issue":
+            return self._call_report_issue(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     def _call_propose_card(self, args: dict) -> dict:
@@ -1760,6 +1829,39 @@ class ChannelServer:
                 str(reply.get("detail") or "Dark Army refused the card."),
                 is_error=True)
         return self._tool_result(str(reply.get("detail") or "Filed."))
+
+
+    def _call_report_issue(self, args: dict) -> dict:
+        """`dark_army_report_issue`. See `ISSUE_TOOL`: this only clamps; the
+        daemon redacts, composes, caps and files."""
+        out = {}
+        for key, limit in ISSUE_FIELD_LIMITS.items():
+            out[key] = str(args.get(key) or "").strip()[:limit]
+        severity = str(args.get("severity") or "").strip().upper()
+        found = str(args.get("found_by") or "").strip()
+        reply = self.call_daemon({
+            "type": "board_issue_request",
+            # `_call_add_card`'s port, secret and pid, for the same reasons:
+            # the port attributes, the secret is what lets a project's switch
+            # open the issue on GitHub without the person's press.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            **out,
+            "severity": severity if severity in ("P1", "P2", "P3") else "",
+            "found_by": found if found in ISSUE_FOUND_BY else "",
+            "reproducible": args.get("reproducible") is True,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — the report was not filed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the report."),
+                is_error=True)
+        return self._tool_result(
+            str(reply.get("detail") or "Filed on Dark Army's board."))
 
     def _call_create_project(self, args: dict) -> dict:
         """`dark_army_create_project`. See `CREATE_PROJECT_TOOL`: the daemon

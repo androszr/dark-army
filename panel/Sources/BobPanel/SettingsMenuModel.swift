@@ -478,7 +478,8 @@ enum SettingsMenuModel {
                                              stopSyncArmed: stopSyncArmed,
                                              agentModels: models,
                                              deployRemotes: s.deployRemotes,
-                                             quietRoots: s.quietRoots)))
+                                             quietRoots: s.quietRoots,
+                                             agentIssueRoots: s.agentIssueRoots)))
 
         out.append(submenu("Devices", id: "submenu:devices",
                            rows: deviceRows(devices, lanAccess: s.lanAccess,
