@@ -9833,8 +9833,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # board. No process name, path or pid rides here.
             meter = self.__dict__.get("_fleet_load_meter")
             section["top"] = [
-                {k: r.get(k) for k in ("session_id", "cpu_pct", "ram_mb",
-                                       "processes")}
+                {k: r.get(k) for k in ("session_id", "cpu_pct", "cpu_core_pct",
+                                       "ram_mb", "processes")}
                 for r in (getattr(meter, "owners", None) or [])
                 [:fleet_load.TOP_ROWS]]
         return section
