@@ -50,10 +50,10 @@ final class ManualCheckRulesTests: XCTestCase {
         // Passed / Failed again, and the note rides on the line.
         let unchecked = entry("e", status: "unchecked",
                               created: "2026-09-25T14:32:00+02:00",
-                              outcome: "Not checked — merged by Review & merge")
+                              outcome: "Not checked — left to Review & merge")
         XCTAssertEqual(ManualCheckRules.statusWord(unchecked), "NOT CHECKED")
         XCTAssertEqual(ManualCheckRules.outcomeLine(unchecked),
-                       "NOT CHECKED — Not checked — merged by Review & merge")
+                       "NOT CHECKED — Not checked — left to Review & merge")
         XCTAssertFalse(ManualCheckRules.mayRecord(unchecked))
         XCTAssertFalse(ManualCheckRules.isOpen(unchecked))
     }

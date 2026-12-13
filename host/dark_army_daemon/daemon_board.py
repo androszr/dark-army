@@ -11732,6 +11732,7 @@ class BoardVerbsMixin:
         if not (self.board_dispatch_enabled and self.board_autostart_enabled):
             return []
         tries = getattr(self, "_goal_merge_tries", None) or {}
+        seen = dict(getattr(self, "_goal_merge_ships", None) or {})
         picks: list = []
         try:
             for goal in cards:
@@ -11740,6 +11741,18 @@ class BoardVerbsMixin:
                 for kid in goals.goal_children(str(goal.get("id") or ""),
                                                cards):
                     kid_id = str(kid.get("id") or "")
+                    ship = self._goal_ship_key(kid)
+                    if ship and seen.get(kid_id) != ship:
+                        # A SHIP not seen before — a verdict that arrived
+                        # after presses made while its review ran, or a new
+                        # tip's — starts with every try again, so a SHIP is
+                        # never left unmerged for want of one (13 Dec 2026).
+                        # A STOP never resets: a repaired tip each round
+                        # would review for ever.
+                        seen[kid_id] = ship
+                        tries = {k: v for k, v in tries.items()
+                                 if k != kid_id}
+                        self._goal_merge_tries = tries
                     count, last = tries.get(kid_id, (0, 0.0))
                     stopped = str(kid.get("review_verdict") or "") == "stop"
                     cap = (self.GOAL_STOP_TRIES if stopped
@@ -11752,7 +11765,18 @@ class BoardVerbsMixin:
         except Exception:
             logger.warning("autopilot merge decision failed", exc_info=True)
             return []
+        self._goal_merge_ships = seen
         return picks
+
+    @staticmethod
+    def _goal_ship_key(card) -> str:
+        """The SHIP a goal card's merge tries belong to: its reviewed tip
+        while the review said SHIP and nothing merged, else `""`."""
+        card = card if isinstance(card, dict) else {}
+        if str(card.get("review_verdict") or "") != "ship" \
+                or str(card.get("merge_state") or ""):
+            return ""
+        return str(card.get("review_tip") or "") or "ship"
 
     #: Refusals that mean "already under way, or waiting its turn": nothing
     #: was tried, so no try of `GOAL_MERGE_TRIES` is spent. Counted, three
@@ -14646,7 +14670,7 @@ class BoardVerbsMixin:
         steps on Passed *and* Failed, so the outcome is only in the file).
         A file the place rule no longer admits counts as settled.
         `open_ok` (Review & merge) accepts open steps and records `unchecked`
-        ("Not checked — merged by Review & merge"). A Failed file refuses."""
+        ("Not checked — left to Review & merge"). A Failed file refuses."""
         if not open_ok and str(card.get("manual_steps") or "").strip():
             return merges.MANUAL_OPEN_REFUSAL
         path = str(card.get("manual_check_path") or "")

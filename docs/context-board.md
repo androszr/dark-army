@@ -153,7 +153,9 @@ A merge press refused only because the finished card's session is still
 open (`_FINISHED_GOING_REFUSALS`), or because its review, its merge or
 its project's line is already under way (`_GOAL_MERGE_BUSY_REFUSALS`),
 spends no try of `GOAL_MERGE_TRIES`, and `_goal_merge_picks` skips a card
-whose review or merge runs (`_goal_merge_busy`).
+whose review or merge runs (`_goal_merge_busy`). A SHIP it has not seen
+before (`_goal_ship_key`: the reviewed tip) starts with every try again,
+so a SHIP is never left unmerged for want of one; a STOP never resets.
 And because a wake can be lost (the
 first pass after a restart only remembers), a running goal with filed
 cards, nothing in flight and nothing left to start **nudges** its pilot

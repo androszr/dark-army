@@ -70,7 +70,7 @@ so a file written before the rule still lists.
 ## Review & merge is not a pass
 
 Pressing Review & merge on a card whose check is still open records `Status:
-unchecked` with "Not checked — merged by Review & merge"
+unchecked` with "Not checked — left to Review & merge"
 (`_record_unchecked_for_merge`, under the same lock as a person's press); the
 merge gate reads it as settled. The Checks list has a NOT CHECKED filter. A
 check a person passed or failed is untouched. A downgraded daemon reads

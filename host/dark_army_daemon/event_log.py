@@ -226,7 +226,9 @@ def sentence(kind: str, **fields) -> str:
         outcome = str(merged.get("status") or "").strip().lower()
         word = outcome if outcome in ("passed", "failed") else "recorded"
         if outcome == "unchecked":
-            word = "not checked — merged"
+            # Settled when Review & merge starts, before any merge: the
+            # sentence never claims the card merged.
+            word = "not checked"
         text = f"{title or 'a card'}: manual check {word}"
         note = " ".join(str(merged.get("note") or "").split())
         if note and note.lower() != "none":
