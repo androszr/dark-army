@@ -426,6 +426,9 @@ struct BoardCardSheet: View {
             if canPromote(live) {
                 Button("Promote to a build card") { promote(live) }
             }
+            ForEach(columnMoves(live), id: \.title) { verb in
+                Button(verb.title) { verb.act() }
+            }
             Divider()
             Button("Delete card…", role: .destructive) {
                 state.disarm()
@@ -440,8 +443,45 @@ struct BoardCardSheet: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .clickable()
-        .accessibilityHint("Start in a new tab, Promote, Delete")
+        .accessibilityHint("Start in a new tab, Promote, Back, Reopen, Leave batch, Delete")
         .accessibilityLabel("More card actions")
+    }
+
+    private struct MenuVerb {
+        let title: String
+        let act: () -> Void
+    }
+
+    /// The column moves the tile's own verb row carried — Back, Reopen,
+    /// Leave batch — before a click went straight to this window (13 Dec
+    /// 2026): the same presses, under the same conditions, so none is lost.
+    private func columnMoves(_ live: BoardCard) -> [MenuVerb] {
+        var out: [MenuVerb] = []
+        let backlog = { [state, client] in
+            state.disarm()
+            state.moveCard(live, to: .backlog, client: client)
+        }
+        if live.column == BoardColumn.inProgress.rawValue {
+            out.append(MenuVerb(title: "Back to Backlog", act: backlog))
+        }
+        if live.column == BoardColumn.done.rawValue {
+            out.append(MenuVerb(title: "Reopen", act: backlog))
+        }
+        if live.holdsBatchMark {
+            out.append(MenuVerb(title: "Leave batch") { leaveBatch(live) })
+        }
+        return out
+    }
+
+    /// The tile's Leave batch: `board_reset` clears the batch mark, the one
+    /// way a card left mid-batch gets a Start of its own.
+    private func leaveBatch(_ live: BoardCard) {
+        state.disarm()
+        Task { @MainActor in
+            let result = await client.boardReset(live.id)
+            state.refusals[live.id] = result.ok ? "" : result.detail
+            await client.refresh()
+        }
     }
 
     /// The seven readiness checks of a goal card waiting to start, right
