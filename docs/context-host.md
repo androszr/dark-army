@@ -295,6 +295,12 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `docs/sealed-reads-contract.md`'s, *`scout_reports` and `scout_report` are
     sealed reads*.
 
+    **The Autopilot page** (`autopilot_view.py`, pure composition; loopback
+    `GET /api/autopilot[?goal=<id>]`, token-gated; sealed read `autopilot` on
+    both doors) is `docs/sealed-reads-contract.md`'s, *`autopilot` is a sealed
+    read*; its diary kinds are `autopilot_pilot_swapped`,
+    `autopilot_merge_refused` and `autopilot_merge_started`.
+
     **The plan list and body** (`plan_index.py`, pure; loopback
     `GET /api/plans` / `GET /api/plan`; sealed `plans` / `plan`) are
     `docs/sealed-reads-contract.md`'s, *`plans` and `plan` are sealed reads*.
@@ -823,3 +829,12 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   (`docs/session-state-contract.md`, *A finished session's scratch folder*);
   Settings ▸ Advanced ▸ Temporary folders measures and frees it on a press
   (`scratch_space_report`, `scratch_free`; desk token only, *On a person's press*).
+
+### analytics.py
+
+The daemon is the only sender of product analytics. It maps the diary's
+moments through `DIARY_EVENTS`, takes the panel's `track_event` (desk token,
+on no phone list) and counts phone presses at the sealed door. Nothing is
+sent without a key in `~/.dark-army/analytics.json`, and Settings can switch
+it off. The contract is `docs/analytics.md`; the catalogue is
+`analytics/events.md`.

@@ -42,6 +42,7 @@ from . import agents_poll
 from . import image_preview
 from . import alerts as alerting
 from . import backups
+from . import analytics as analytics_mod
 from . import cpu_watch
 from . import board
 from . import buzz_ledger
@@ -7207,6 +7208,11 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # `getattr`, not the attribute: several tests build a daemon with
         # `__new__` and never run `__init__`, the `__dict__.setdefault`
         # convention `_enrich_agent_stubs` already follows.
+        tracker = getattr(self, "_analytics", None)
+        if tracker is not None:
+            # Product analytics (`docs/analytics.md`): the diary's moments,
+            # mapped to anonymous events with named enum details only.
+            tracker.track_diary(kind, fields)
         log = getattr(self, "_event_log", None)
         if log is None:
             return
@@ -13937,6 +13943,30 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         nothing to start or stop, exactly `notification_sound`'s shape."""
         self.phone_push_enabled = bool(enabled)
 
+    def analytics(self) -> "analytics_mod.Analytics":
+        """The one analytics sender (`docs/analytics.md`), made on first use.
+        Constructing it touches no file; nothing is sent until
+        `~/.dark-army/analytics.json` names a key."""
+        tracker = self.__dict__.get("_analytics")
+        if tracker is None:
+            tracker = analytics_mod.Analytics(
+                paths_mod.ANALYTICS_PATH, paths_mod.ANALYTICS_ID_PATH,
+                enabled=bool(self.__dict__.get("_analytics_enabled", True)))
+            self._analytics = tracker
+        return tracker
+
+    def set_analytics_enabled(self, enabled: bool) -> None:
+        """*Share anonymous usage analytics*, from the menu bar's
+        preference. Thread-safe: a bool the sender reads per event; off
+        also drops anything queued."""
+        self._analytics_enabled = bool(enabled)
+        self.analytics().set_enabled(bool(enabled))
+
+    def track_event(self, event: str, props=None, source: str = "daemon") -> bool:
+        """Queue one product event (the panel's `track_event`, the phone
+        door's presses). Never raises."""
+        return self.analytics().track(event, props, source=source)
+
     def set_battery_buzz_percent(self, value) -> None:
         """Set the low-battery buzz level, 0 for off. Thread-safe: a plain int
         the executor reads at decision time (`set_phone_push`'s shape).
@@ -15215,6 +15245,14 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         cpu = getattr(self, "_cpu_watch", None)
         if cpu is not None:
             cpu.stop()
+        tracker = self.__dict__.get("_analytics")
+        if tracker is not None:
+            try:
+                tracker.track("daemon_stopped")
+                await asyncio.get_running_loop().run_in_executor(
+                    None, functools.partial(tracker.stop, True))
+            except Exception:  # noqa: BLE001 - a quit never waits on analytics
+                logger.debug("analytics not flushed at shutdown", exc_info=True)
         # The scratch worker checks this between folders and between a
         # folder's children, so a quit waits for one child's delete at most.
         scratch = getattr(self, "_scratch", None)
@@ -15389,6 +15427,12 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         self._scratch_task = asyncio.create_task(self._scratch_sweeper())
         self._agents_poller.start()
         self._start_cpu_watch()
+        try:
+            tracker = self.analytics()
+            tracker.start()
+            tracker.track("daemon_started")
+        except Exception:  # noqa: BLE001 - an instrument never blocks startup
+            logger.warning("analytics not started", exc_info=True)
 
         # History is opened here, not in __init__: constructing a BobDaemon must
         # not create a database as a side effect (the tests do it constantly).

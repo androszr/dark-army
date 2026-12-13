@@ -122,7 +122,7 @@ are the territory, kept current there.
 |---|---|---|
 | The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/delivery-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md`, `docs/terminal-launchers.md`, `docs/epics.md`, `docs/launch-accounts.md` |
 | The Mac panel: workspace pane and rail, the process table, detail tabs and the hosted terminal, the inbox, the window, the board's drawing, the card window, drafts, markdown, areas, chatter, the API layer's three rules | `docs/context-panel.md` | `docs/panel-window-contract.md`, `docs/phone-contract.md`, `docs/agent-chatter.md`, `docs/fleet-map-contract.md` |
-| The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/action-journal.md`, `docs/steering-queue.md`, `docs/backups.md` |
+| The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/analytics.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/action-journal.md`, `docs/steering-queue.md`, `docs/backups.md` |
 | Building, testing, the asset pipelines, `/review` | `docs/context-development.md` | `docs/agents.md`, `docs/ship-efficiency.md`, `docs/codex-ship.md`, `docs/machine-load.md` |
 
 ## Universal invariants
@@ -180,6 +180,12 @@ stated in full, with its reasons, in the subject document named.
   single-writer verbs guarded in their own `WHERE`, `revision` stepping on a
   person's change only, forward-compatible reads and writes
   (`docs/context-board.md`, *board.py*).
+- **Every feature is measured, anonymously.** A plan carries `## Analytics`
+  (preflight BLOCK without it); its events go through the daemon's one
+  sender (`analytics.py`, the panel's `track_event`, the phone counted at
+  the sealed door) and are listed in `analytics/events.md`, which
+  `analytics_check.py` enforces; a property is an enum, a number or a bool,
+  never a word anybody typed (`docs/analytics.md`).
 - **Persisted shapes are forward-compatible.** `sessions.json`,
   `preferences.json`, `board.db`, `~/.claude/jobs/` are read by an older build
   after a downgrade: a new key gets a default on read, a removed key is

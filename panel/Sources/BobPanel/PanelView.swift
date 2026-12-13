@@ -1550,6 +1550,7 @@ struct PanelView: View {
     /// terminal when Dark Army hosts it in scope — leaving the Mission
     /// Control group — or close so the row's detail shows. Run on a change
     /// of `selected`, and by a Jump directly: a Jump to the row that is
+        PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
     /// already selected changes nothing, and on `onChange` alone it left
     /// Mission Control (or another session's terminal) on screen.
     private func routeTerminals(to now: String?) {
@@ -2967,6 +2968,7 @@ struct PanelView: View {
                 column: BoardColumn(rawValue: $0.column)?.title ?? $0.column,
                 project: $0.project) },
             projects: tiles.map { CommandPalette.ProjectFact(name: $0.name, number: $0.number) },
+        PanelAnalytics.track("board_viewed")
             settings: SettingsSectionID.allCases.map { (id: $0.rawValue, title: $0.title) })
     }
 

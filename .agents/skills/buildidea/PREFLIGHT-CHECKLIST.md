@@ -173,3 +173,24 @@ grep -qiE 'timer|poll|interval|every [0-9]+ ?s' "$PLAN" && \
   ! grep -qiE 'structural|on_agents_change|push|does not fire|no event' "$PLAN" \
   && echo "WARN: this codebase polls only where push cannot work (a session burning budget makes no structural change) — say why a push is not enough"
 ```
+
+## 15. Analytics section — BLOCK
+
+Every plan says what it will teach us (`.claude/skills/analytics/SKILL.md`):
+the question, the events and the signal, or `None — <reason>` for work nobody
+can observe.
+
+```bash
+if ! grep -qF "## Analytics" "$PLAN"; then
+  echo "BLOCK: missing section ## Analytics (question, events, signal, or None — <reason>)"
+else
+  body=$(awk '/^## Analytics/{f=1;next} /^## /{f=0} f' "$PLAN")
+  if printf '%s\n' "$body" | grep -qF "<what we want to learn"; then
+    echo "BLOCK: ## Analytics still holds the template placeholder"
+  elif ! printf '%s\n' "$body" | grep -qE '\*\*Events:\*\*|^None [—-]'; then
+    echo "BLOCK: ## Analytics names no events and no 'None — <reason>'"
+  fi
+fi
+```
+
+*Fix:* re-spawn the planner with `mode: iterate` to fill `## Analytics`.

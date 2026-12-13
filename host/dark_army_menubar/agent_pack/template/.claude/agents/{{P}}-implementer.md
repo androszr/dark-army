@@ -184,6 +184,11 @@ the orchestrator's dispatch rows bound how many of those there are.
 
 ## Hard rules
 
+- **Analytics is part of the feature.** Send every event the plan's
+  `## Analytics` names through the project's one wrapper, never the SDK
+  directly. Flip its `analytics/events.md` row from `planned` to `live`, and
+  run `python3 .claude/skills/analytics/analytics_check.py`. A FAIL is a red
+  gate.
 - **Never run `git commit`, `git push`, `git checkout`, or `git reset`.**
   The orchestrator commits once, at Phase 7, when the card closes to Done.
 - **Never edit the plan's `## Acceptance criteria`.** Marking your own homework
