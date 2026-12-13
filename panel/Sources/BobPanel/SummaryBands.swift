@@ -1,5 +1,31 @@
 import SwiftUI
 
+/// Summary's section card: the board tile's shape — `Theme.card` on a
+/// rounded rectangle, a hairline edge — so the Summary reads as a column
+/// of cards like the board and Fleet, not a stack of full-width bands.
+/// `edge` tints the border (amber for Needs you).
+struct SummaryTile: ViewModifier {
+    var fill: Color = Theme.card
+    var edge: Color = Theme.hair
+    var width: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(fill))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
+                .strokeBorder(edge, lineWidth: width))
+    }
+}
+
+extension View {
+    /// One Summary section drawn as a card (`SummaryTile`).
+    func summaryTile(fill: Color = Theme.card, edge: Color = Theme.hair,
+                     width: CGFloat = 1) -> some View {
+        modifier(SummaryTile(fill: fill, edge: edge, width: width))
+    }
+}
+
 /// Summary's first band when the session is waiting on a person: amber, at
 /// the top, naming what kind of ask it is and holding the ask's own bars —
 /// the permission bar, the answer buttons, the reply box — drawn by
@@ -53,10 +79,7 @@ struct NeedsYouBand<Bars: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Theme.needsYou.opacity(0.08))
-        .overlay(Rectangle().strokeBorder(Theme.needsYou, lineWidth: 1))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .summaryTile(fill: Theme.needsYou.opacity(0.08), edge: Theme.needsYou, width: 1.5)
     }
 }
 
@@ -131,14 +154,14 @@ struct AgentProgressBand<Rail: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Theme.bar)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
+        .padding(.vertical, 12)
+        .summaryTile()
     }
 
     @ViewBuilder private var nowLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("Now:").foregroundStyle(Theme.faint)
+            Text("NOW").font(Theme.mono(10, weight: .semibold)).tracking(0.8)
+                .foregroundStyle(Theme.faint)
             if ticking {
                 TimelineView(Clocks.SecondHand()) { context in
                     happening(now: context.date.timeIntervalSince1970)
@@ -199,9 +222,14 @@ struct CardFootnote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text("# card").foregroundStyle(Theme.faint)
-                Text("·").foregroundStyle(Theme.faint)
-                Text(columnTitle).foregroundStyle(Theme.dim)
+                Text("CARD").font(Theme.mono(10, weight: .semibold)).tracking(0.8)
+                    .foregroundStyle(Theme.faint)
+                Text(columnTitle.uppercased())
+                    .font(Theme.mono(9, weight: .semibold))
+                    .foregroundStyle(Theme.dim)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.line, lineWidth: 1))
                 Spacer(minLength: 4)
                 Button(action: onOpen) {
                     Text("full card on the Card tab →")
@@ -224,7 +252,7 @@ struct CardFootnote: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hair).frame(height: 1) }
+        .padding(.vertical, 10)
+        .summaryTile()
     }
 }

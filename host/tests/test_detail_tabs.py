@@ -117,7 +117,7 @@ def test_summary_leads_with_needs_you_then_progress_and_the_card_tab_holds_the_r
         assert needle in card_branch, needle
     rest = body[summary:]
     order = [rest.index(n) for n in ("part: .hero", "NeedsYouBand(", "AgentProgressBand(",
-                                      "stdout(messageHidden: false, barsAbove: needsYou)",
+                                      "stdout(messageHidden: false, chrome: false, barsAbove: needsYou)",
                                       "only: AgentFacts.vitals", "CardFootnote(")]
     assert order == sorted(order)
     assert "CollaborationView(" not in rest
@@ -163,7 +163,7 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
     # Summary draws the asks in the Needs you band when there are any,
     # and otherwise leaves them in the whole pane beneath.
     details = body[detached:]
-    assert "stdout(messageHidden: false, barsAbove: needsYou)" in details
+    assert "stdout(messageHidden: false, chrome: false, barsAbove: needsYou)" in details
     assert "if needsYou {" in details
     assert "stdout(messageHidden: true, chrome: false)" in details
     gate = _block(pane, "private var showsActions: Bool")

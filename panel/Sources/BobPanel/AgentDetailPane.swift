@@ -193,13 +193,15 @@ struct AgentDetailPane: View {
                     }
                 }
             } else {
-                // Summary: only what a decision needs, most urgent first.
+                // Summary: only what a decision needs, most urgent first —
+                // a column of cards, the board's and Fleet's tile shape.
+                VStack(alignment: .leading, spacing: 8) {
                 AgentDetailHeader(agent: agent, category: category,
                                   asOf: client.snapshot.agentsStamp,
                                   ticking: client.visible,
                                   onShowCard: onShowCard, boardCard: boardCard,
                                   part: .hero)
-                Rectangle().fill(Theme.hair).frame(height: 1)
+                    .summaryTile()
                 if needsYou {
                     NeedsYouBand(agent: agent, prompt: prompt, card: card) {
                         stdout(messageHidden: true, chrome: false)
@@ -220,18 +222,22 @@ struct AgentDetailPane: View {
                                           ticking: client.visible,
                                           onJump: onJump)
                 }
-                stdout(messageHidden: false, barsAbove: needsYou)
+                stdout(messageHidden: false, chrome: false, barsAbove: needsYou)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .summaryTile()
                 AgentFactsGrid(agent: agent, category: category,
                                asOf: client.snapshot.agentsStamp,
                                ticking: client.visible,
                                only: AgentFacts.vitals, lines: false)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
+                    .summaryTile()
                 if let boardCard {
                     CardFootnote(card: boardCard,
                                  onOpen: { memory.setTab(.card, for: agent.sessionId) })
                 }
+                }
+                .padding(10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1039,11 +1045,8 @@ struct ElsewhereTerminalBand: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.bar)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
+        .padding(.vertical, 10)
+        .summaryTile()
         .accessibilityElement(children: .combine)
     }
 
