@@ -759,8 +759,9 @@ phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
 shape), for Mission Control and every agent's Terminal tab. The terminal
 runs underneath; the chat reads the journal (`GET /api/conversation`) about
-every second while `running` or a send waits, else every four, only while
-shown, and sends on `terminal_input`. A dialog is answered in the chat by
+every second while `running`, a send waits or **within 30 s of a send or the
+tab's focus** (`CommChat.followPause`'s `sinceActive`, held in `CommPace`),
+else every four, only while shown, and sends on `terminal_input`. A dialog is answered in the chat by
 `StdoutPane`'s bars (`messageHidden`); a *raw terminal* / *chat* button
 flips the view (an agent's, per session), never the setting. The field is the
 cyber composer (`CyberField.swift` byte-equal, `test_cyber_field.py`). Source of truth is
@@ -771,7 +772,7 @@ pane is handed before the row lands. `CommRules` — the chips, `line(from:)`,
 `status(...)`, `canAsk`, `showsEnd`, `showsOpen` — is Foundation-only and
 byte-pinned to `ios/BobPhone/CommRules.swift` from `enum CommRules {` down
 (`test_comm_rules.py`, which also runs it under `swiftc`). Escape on Comm
-is `RailLayout.escapeRung` unchanged; the arrows walk no rows there.
+is `RailLayout.escapeRung` after the composer's own claim on it (*The composer keeps up with the terminal*); the arrows walk no rows there.
 
 Three rules in the API layer (`Models.swift` — envelope and fleet — with
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`;
@@ -798,6 +799,20 @@ has two tokens*). Settings → Advanced → **Copy desk key** (armed, then
 confirmed, drawn only while a key is held) puts it on the clipboard for the
 person's own tools.
 
+### The chat composer's Stop, counter and cap (13 Dec 2026)
+
+While a chat's session runs and the field is empty, the send circle is an
+amber-outlined stop square (Esc on the Mac) that sends `CommRules.stopKey`
+over the raw `terminal_input` route; typing turns it back into send. It is
+there on every chat, agent Terminal-tab chats (`chips: false`) included. Past
+80% of `CommRules.maxChars` the composer shows "n / 2,000" (mono 9, amber at
+the cap); a message over the cap is **refused in words**
+(`CommRules.overCapLine`), never clamped. `CommRules.unclamped` / `length` /
+`counter` / `charsBucket` are byte-pinned with the phone. Events:
+`comm_message_sent`, `comm_stop_pressed` (`panel_analytics.PANEL_EVENTS`;
+the phone's are counted at the sealed door, `_track_phone_comm`). Tool steps
+stay out of the chat (`CommChat.chatBubbles`).
+
 ## Card window: Plan, Messages and Work tabs
 
 The Plan tab draws the plan's markdown straight into the tab's own scroll:
@@ -811,3 +826,41 @@ whole path wrapped and the counts in one right-aligned column.
 `Markdown`, not a change to it; the phone copy is `PhoneCardText` in
 `ios/BobPhone/WorkRecordView.swift` (the phone draws no message thread and
 its plan already flows in the screen's scroll). Both copies move together.
+
+### The chat is fast and honest (13 Dec 2026)
+
+**No veil.** The pane remounts per session (`.id(activeSession)`); a
+conversation already in `CommChatFeed`'s per-session memory is drawn at once
+at its newest message. A cold read is one centred row 20 px from the top, a
+breathing green caret and "loading the conversation…" (mono 11, muted), and
+the bubbles appear in place, unfaded. The matrix-rain veil (`CommChatVeil`,
+its 0.35 s settle and 0.22 s fade) is gone; the rain remains behind the empty
+welcome only.
+
+**A reply arrives whole.** No typed reveal: the finished markdown fades in
+over `CommChat.fadeIn` (150 ms, `CommArrival`), selectable from the first
+frame; the newest reply that arrived while the chat was open (`CommChat.edged`)
+carries a 2 px `CommChatLook.cyber` left edge for 2 s that then fades over
+0.5 s (`CommChat.edgeOpacity`, a pure function of the arrival time). Reduced
+motion cuts instead of fading. `CommChat.swift` stays byte-equal with the
+phone's (`test_comm_chat.py`).
+
+**The connection strip.** Two reads of `/api/conversation` in a row that fail
+(`CommChat.missesBeforeLost`) set `CommChatLog.linkDown` and lift the loading
+row; `CommLinkStrip` draws between the tab strip and the conversation a 26 px
+strip, amber at 8% with a 1 px amber 50% bottom border: "● Dark Army is not
+answering · last update HH:mm" (mono 10) and an outlined **Retry** (re-pulls).
+The next good read turns it mint for 1 s reading "back", then collapses. While
+it shows the composer's placeholder reads "Dark Army is not answering" —
+a sentence only (nothing queues): a send still goes out at once and is
+refused in words if the Mac does not take it. Event `comm_link_lost_shown {surface}`
+(`panel_analytics.PANEL_EVENTS`, `analytics/events.md`).
+
+### The composer keeps up with the terminal (13 Dec 2026)
+
+Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
+↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
+picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
+Copy (the run's hover row, a code block's 22 pt header), earlier messages
+loading at the top, day dividers: *Reading and history* there; event
+`comm_copy_pressed {surface, what}`.

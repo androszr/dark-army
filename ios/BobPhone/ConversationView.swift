@@ -49,7 +49,7 @@ struct ConversationScreen<Header: View>: View {
     /// Stepped to ask the page to go to its foot.
     @State private var jump: Int
     /// The highest turn held when the chat first caught up, -1 before; a
-    /// reply past it arrived while the chat was open and types itself in.
+    /// reply past it arrived while the chat was open and fades in whole.
     @State private var baseline = -1
     @State private var arrived: [Int: Date] = [:]
     // Computed, not stored: a generic type cannot hold a static stored
@@ -737,13 +737,12 @@ struct ConversationTurnRow: View {
         case "agent":
             VStack(alignment: .leading, spacing: 6) {
                 if !header.isEmpty { ChatAgentHeader(name: header).padding(.top, 6) }
-                if let typingSince {
-                    CommPhoneTyping(text: turn.text, arrived: typingSince, seed: turn.seq)
-                } else {
-                    MarkdownText(source: turn.text, base: 13, mono: true)
-                        .equatable()
-                        .foregroundStyle(Theme.text)
-                }
+                // A reply that arrived while open fades in whole
+                // (`CommPhoneArrival`); history is simply there.
+                MarkdownText(source: turn.text, base: 13, mono: true)
+                    .equatable()
+                    .foregroundStyle(Theme.text)
+                    .modifier(CommPhoneArrival(arrived: typingSince, edged: false))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case "tool":

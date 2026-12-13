@@ -40,6 +40,7 @@ from .socket_server import SocketServer, HOOK_IPC_PORT
 from . import access_log
 from . import agents_poll
 from . import image_preview
+from . import comm_complete
 from . import alerts as alerting
 from . import backups
 from . import analytics as analytics_mod
@@ -11637,6 +11638,23 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             state = self._session_states.get(sid) or {}
             path = str(state.get("transcript_path") or "") or ss.resolve_transcript(sid)
         return provider, path or "", sid
+
+    async def comm_complete(self, session_id: str, kind: str, q: str) -> dict:
+        """What the chat composer's `/` or `@` popover lists
+        (`comm_complete.complete`). The working folder is read here, on the
+        loop, from the published session row — the request names no path —
+        and the folder walk is one executor hop. An unknown session is
+        refused in words without touching disk."""
+        row, _ = self._inbox_session_entry(session_id)
+        if not isinstance(row, dict):
+            return {"available": False,
+                    "reason": conversation.UNKNOWN_SESSION_REFUSAL}
+        cwd = str(row.get("cwd") or "")
+        loop = asyncio.get_running_loop()
+        body = await loop.run_in_executor(
+            None, functools.partial(comm_complete.complete, kind, cwd, q))
+        body["available"] = True
+        return body
 
     async def image_preview(self, session_id: str, path: str) -> dict:
         """One picture from a published session's project, for the phone's

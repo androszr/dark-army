@@ -309,6 +309,11 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `GET /api/plans` / `GET /api/plan`; sealed `plans` / `plan`) are
     `docs/sealed-reads-contract.md`'s, *`plans` and `plan` are sealed reads*.
 
+    **The chat composer's completion** (`comm_complete.py`; loopback
+    `GET /api/comm/complete`): desk token, loopback only, on neither
+    `LAN_ACTIONS` nor `REMOTE_ACTIONS`, the folder the daemon's own row's
+    `cwd` and never the request's: `docs/comm-composer.md`.
+
     **The phone's week** (loopback `GET /api/history-week`, token-gated;
     sealed `history_week` on both doors, a closed projection) is
     `docs/sealed-reads-contract.md`'s, *`history_week` is a sealed read*.

@@ -9,12 +9,20 @@ import SwiftUI
 /// every second while Mission Control works or a sent message waits and
 /// every four seconds otherwise, and only while this pane is on screen. A
 /// message goes out on `terminal_input`'s text route, exactly as the old
-/// rail's Send did. A new answer types itself in with the desktop's green
-/// decrypt tail and block caret; history a person opens onto is simply
-/// there. A permission dialog or a picker cannot be drawn from the journal,
+/// rail's Send did. A new answer arrives whole — a 150 ms fade, selectable
+/// from the first frame, a green edge on the newest for two seconds; history a
+/// person opens onto is simply there. A permission dialog or a picker cannot be drawn from the journal,
 /// so the chat names the ask and offers the terminal (`onShowTerminal`).
 
 // MARK: the feed
+
+/// When a message last went out or a tab took focus, for `CommChat.followPause`'s
+/// burst. A class held in `@State`: stamping it redraws nothing.
+final class CommPace {
+    private var at = Date.distantPast
+    func touch() { at = Date() }
+    var sinceActive: Double { Date().timeIntervalSince(at) }
+}
 
 /// One session's journal as the chat holds it.
 struct CommChatLog: Equatable {
@@ -29,6 +37,10 @@ struct CommChatLog: Equatable {
     /// The Mac's sentence when it has no journal for the session yet.
     var reason = ""
     var loaded = false
+    /// Two reads in a row failed: the Mac is not answering (the strip).
+    var linkDown = false
+    /// When the last good read landed, set as the link goes down.
+    var lastGood: Double = 0
 }
 
 /// The chat's memory, per session, for the life of the panel: switching
@@ -40,6 +52,10 @@ final class CommChatFeed: ObservableObject {
     @Published private(set) var logs: [String: CommChatLog] = [:]
     @Published var echoes: [String: [CommChat.Echo]] = [:]
     private var inFlight: Set<String> = []
+    /// Reads that failed in a row, and when one last landed: held apart from
+    /// the log so a poll that changes neither publishes nothing.
+    private var misses: [String: Int] = [:]
+    private var lastGoodAt: [String: Double] = [:]
 
     /// A present further than this from the cursor is jumped to: the chat
     /// shows the newest turns, never minutes of paging from turn 0.
@@ -56,7 +72,26 @@ final class CommChatFeed: ObservableObject {
         for _ in 0..<6 {
             var log = self.log(session)
             guard let page = await client.conversationPage(
-                session: session, since: log.nextSeq, key: log.key) else { return }
+                session: session, since: log.nextSeq, key: log.key) else {
+                let n = (misses[session] ?? 0) + 1
+                misses[session] = n
+                if n >= CommChat.missesBeforeLost {
+                    var down = self.log(session)
+                    if !down.linkDown {
+                        down.linkDown = true
+                        down.lastGood = lastGoodAt[session] ?? 0
+                        store(down, session)
+                        // Once per outage, where it begins: the strip is
+                        // rebuilt on every remount and counted nothing.
+                        PanelAnalytics.track("comm_link_lost_shown", ["surface": "mac"])
+                    }
+                }
+                return
+            }
+            misses[session] = 0
+            lastGoodAt[session] = Date().timeIntervalSince1970
+            log = self.log(session)
+            log.linkDown = false
             if !page.available {
                 log.reason = page.reason
                 log.loaded = true
@@ -126,6 +161,8 @@ final class CommChatFeed: ObservableObject {
     /// Tests: forget a session's journal, its echoes and its adoption.
     func forget(_ session: String) {
         adopted.remove(session)
+        misses[session] = nil
+        lastGoodAt[session] = nil
         built[session] = nil
         if logs[session] != nil { logs[session] = nil }
         if echoes[session] != nil { echoes[session] = nil }
@@ -325,71 +362,111 @@ struct CommBadge: View {
     }
 }
 
-/// An answer typing itself in, **formatted from its first word**: the
-/// revealed prefix (`revealedPrefix`, whole words only) is drawn as the same
-/// markdown the finished message is, a dozen times a second, so nothing
-/// re-lays from plain text to formatted at the end. `done` flips when the
-/// reveal's own duration has passed, so nothing ticks afterwards. (Until
-/// 5 Dec 2026 the reveal was plain text with a decrypt tail at 60 fps, which
-/// jumped to markdown at the end and cost a full re-layout every frame.)
-struct CommTypingText: View {
-    let text: String
-    let arrived: Date
-    let seed: Int
+/// A reply arriving whole (13 Dec 2026): a `CommChat.fadeIn` fade of the
+/// finished text, never a typed reveal, and — on the newest reply — a green
+/// left edge that holds `CommChat.edgeHold` seconds and fades. `arrived` nil
+/// is history: simply there. Both are pure functions of the arrival time, so
+/// a redraw or a remount never restarts them; reduced motion cuts, never
+/// fades.
+struct CommArrival: ViewModifier {
+    let arrived: Date?
+    let edged: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var done = false
+    @State private var shown = false
+    @State private var edge: Double?
 
-    private var settled: Bool {
-        done || reduceMotion
-            || Date().timeIntervalSince(arrived) >= CommChat.revealDuration(chars: text.count)
-    }
+    private var elapsed: Double { arrived.map { Date().timeIntervalSince($0) } ?? .infinity }
 
-    var body: some View {
-        if settled {
-            MarkdownText(source: text, base: 13).equatable()
-                .textSelection(.enabled)
-                .measuredOnce(text)
-        } else {
-            TimelineView(.periodic(from: arrived, by: Self.step)) { context in
-                MarkdownText(source: Self.revealedPrefix(
-                    text, elapsed: context.date.timeIntervalSince(arrived)), base: 13)
-                    .equatable()
+    func body(content: Content) -> some View {
+        content
+            .opacity(arrived == nil || shown || elapsed >= CommChat.fadeIn ? 1 : 0)
+            .overlay(alignment: .leading) {
+                if edged {
+                    Rectangle()
+                        .fill(CommChatLook.cyber)
+                        .frame(width: CommChat.edgeWidth)
+                        .opacity(edge ?? CommChat.edgeOpacity(elapsed: elapsed))
+                        .offset(x: -5)
+                        .accessibilityHidden(true)
+                }
             }
-            .accessibilityLabel(text)
-            .task {
-                let left = CommChat.revealDuration(chars: text.count)
-                    - Date().timeIntervalSince(arrived)
-                if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
-                done = true
+            .onAppear {
+                guard arrived != nil, !shown else { return }
+                Motion.animate(.easeOut(duration: CommChat.fadeIn), reduced: reduceMotion) { shown = true }
             }
-        }
-    }
-
-    /// How often the reveal redraws: often enough to read as flowing, rare
-    /// enough that a markdown parse per frame costs nothing.
-    static let step = 1.0 / 12
-
-    /// The words revealed `elapsed` seconds in, by `CommChat.revealed`'s
-    /// clock, cut forward to the end of the word under way so no word shows
-    /// half-typed, and with an unclosed `**` or backtick run held back so a
-    /// half-revealed emphasis never flashes its asterisks.
-    static func revealedPrefix(_ text: String, elapsed: Double) -> String {
-        let chars = Array(text)
-        let count = CommChat.revealed(chars: chars.count, elapsed: elapsed)
-        if count >= chars.count { return text }
-        if count == 0 { return "" }
-        var end = count
-        while end < chars.count, !chars[end].isWhitespace { end += 1 }
-        var shown = String(chars[0..<end])
-        for mark in ["**", "`"] {
-            let parts = shown.components(separatedBy: mark)
-            if parts.count % 2 == 0, let cut = shown.range(of: mark, options: .backwards) {
-                shown = String(shown[..<cut.lowerBound])
+            .task(id: edged) {
+                guard edged, arrived != nil else { return }
+                let wait = CommChat.edgeHold - elapsed
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                guard !Task.isCancelled else { return }
+                edge = 1
+                Motion.animate(.linear(duration: CommChat.edgeFade), reduced: reduceMotion) { edge = 0 }
             }
-        }
-        return shown
     }
 }
+
+/// The strip between the tab strip and the conversation while the Mac does
+/// not answer (13 Dec 2026): 26 pt, amber at 8% with a 1 pt amber bottom
+/// border at 50%, "Dark Army is not answering · last update 14:07" and an
+/// outlined Retry. The next good read turns it mint for a second reading
+/// "back", then it collapses.
+struct CommLinkStrip: View {
+    let down: Bool
+    let lastGood: Double
+    let retry: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CommLinkPhase = .hidden
+
+    var body: some View {
+        Group {
+            if phase != .hidden {
+                let color = phase == .back ? CommChatLook.cyber : Theme.amber
+                HStack(spacing: 8) {
+                    Text(phase == .back ? "● \(CommChat.linkBackWord)"
+                                        : "● \(CommChat.linkLostLine(lastGood: lastGood))")
+                        .font(Theme.mono(10))
+                        .foregroundStyle(color)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if phase == .lost {
+                        Button(action: retry) {
+                            Text(CommChat.linkRetryWord)
+                                .font(Theme.mono(10))
+                                .foregroundStyle(color)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 2)
+                                .overlay(RoundedRectangle(cornerRadius: 6)
+                                    .stroke(color.opacity(0.6), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .clickable()
+                        .accessibilityLabel("Retry reading the conversation")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 26)
+                .frame(maxWidth: .infinity)
+                .background(color.opacity(0.08))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(color.opacity(0.5)).frame(height: 1)
+                }
+                .accessibilityElement(children: .contain)
+            }
+        }
+        .task(id: down) {
+            if down {
+                phase = .lost
+            } else if phase == .lost {
+                phase = .back
+                try? await Task.sleep(nanoseconds: UInt64(CommChat.linkBackHold * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) { phase = .hidden }
+            }
+        }
+    }
+}
+
+enum CommLinkPhase: Equatable { case hidden, lost, back }
 
 // MARK: the pane
 
@@ -474,6 +551,12 @@ struct MissionChatPane: View {
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
     @State private var shown = CommChat.shownAtFirst
+    /// When a message last went out or this tab took focus: a reference, so
+    /// stamping it redraws nothing.
+    @State private var pace = CommPace()
+    /// Which run the pointer is over, for its copy row (`CommCopyRow`): held,
+    /// never observed here, so hovering redraws the rows alone.
+    @State private var hover = CommHover()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -537,6 +620,10 @@ struct MissionChatPane: View {
         let bubbles = self.bubbles
         let echoes = self.echoes
         VStack(spacing: 0) {
+            CommLinkStrip(down: log.linkDown, lastGood: log.lastGood) {
+                let sid = session
+                Task { @MainActor in await feed.pull(sid, client: client) }
+            }
             messages(bubbles, echoes)
                 .background {
                     // The empty chat: a quiet matrix rain behind the welcome.
@@ -544,11 +631,8 @@ struct MissionChatPane: View {
                         CommMatrixRainMac(paused: !visible)
                     }
                 }
-                // The conversation is laid out under a veil and shown whole:
-                // no bubbles popping in and no scroll jumping on the way to
-                // the newest message. Its own view and state, so lifting it
-                // never re-runs this pane's body.
-                .overlay { CommChatVeil(loaded: log.loaded) }
+                // No veil (13 Dec 2026): a conversation already held shows at
+                // once at its newest message; a cold read is one quiet row.
             CommNewPill(reader: reader)
             if let answers {
                 if !permissions.isEmpty || !questions.isEmpty {
@@ -563,25 +647,30 @@ struct MissionChatPane: View {
                             folder: row?.0.cwd ?? "",
                             busy: running,
                             chips: chips,
-                            placeholder: canAsk ? placeholder : unavailable,
+                            hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
+                            placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
+                                : canAsk ? placeholder : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
-                            press: press, send: send)
+                            press: press, send: send, complete: complete)
                 .equatable()
         }
         .background(Theme.bg)
         .task(id: "\(session)|\(running)|\(echoes.filter { $0.refusal.isEmpty }.count)") {
             await follow()
         }
+        .onChange(of: visible) { _, now in if now { pace.touch() } }
         .onDisappear { onInputFocus(false) }
     }
 
     private func follow() async {
+        pace.touch()
         while !Task.isCancelled {
             await feed.pull(session, client: client)
             feed.prune(session)
             let waiting = echoes.filter { $0.refusal.isEmpty }.count
-            let pause = CommChat.followPause(running: running, waiting: waiting)
+            let pause = CommChat.followPause(running: running, waiting: waiting,
+                                             sinceActive: pace.sinceActive)
             try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
         }
     }
@@ -594,10 +683,10 @@ struct MissionChatPane: View {
                 CommChatStack {
                     if log.loaded, bubbles.isEmpty, echoes.isEmpty {
                         empty
-                    } else if !log.loaded {
+                    } else if !log.loaded, !log.linkDown {
                         HStack(spacing: 8) {
                             CommCaret(size: 11)
-                            Text("decrypting the conversation…")
+                            Text("loading the conversation…")
                                 .font(Theme.mono(11))
                                 .foregroundStyle(Theme.dim)
                         }
@@ -608,14 +697,9 @@ struct MissionChatPane: View {
                     // first read has landed: the chat opens on its newest
                     // message instead of scrolling down through each page.
                     let start = CommChat.firstShown(count: bubbles.count, shown: shown)
+                    let edgedId = CommChat.edged(bubbles, baseline: log.baseline)
                     if log.loaded, start > 0 {
-                        earlierButton(hidden: start) {
-                            let keep = bubbles[start].id
-                            shown = bubbles.count - start + CommChat.shownPerPress
-                            // Hold the reader's place: the bubble that was on
-                            // top stays on top, the earlier ones above it.
-                            DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
-                        }
+                        earlierButton(hidden: start) { showEarlier(bubbles, proxy) }
                     } else if log.loaded, let first = log.turns.first, first.seq > 0 {
                         Text("— earlier messages are in the terminal —")
                             .font(Theme.mono(10))
@@ -623,7 +707,11 @@ struct MissionChatPane: View {
                             .frame(maxWidth: .infinity)
                     }
                     if log.loaded {
+                        let now = Date().timeIntervalSince1970
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
+                            if CommChat.startsDay(bubbles, at: start + offset) {
+                                CommDayDivider(label: CommChat.dayLabel(bubble.ts, now: now))
+                            }
                             // The time sits in a left gutter, on the first
                             // line of the row: the person's words and the
                             // agent's replies carry one, a folded run of
@@ -633,7 +721,10 @@ struct MissionChatPane: View {
                                                   ? bubble.ts : 0,
                                               mine: bubble.role == .person)
                                 bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: start + offset,
-                                                                            firstShown: start))
+                                                                            firstShown: start),
+                                           edgedId: edgedId,
+                                           runEnd: bubble.role == .agent
+                                               ? runEnd(bubbles, at: start + offset) : nil)
                             }
                             .id(bubble.id)
                         }
@@ -669,6 +760,12 @@ struct MissionChatPane: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            // Scrolling up to the top loads the earlier messages (macOS 15
+            // and later); *Show earlier* stays the way before that.
+            .modifier(CommLoadsAtTop(hidden: log.loaded
+                                         && CommChat.firstShown(count: bubbles.count, shown: shown) > 0) {
+                showEarlier(bubbles, proxy)
+            })
             // Content growing under a reader at the bottom — an answer
             // revealing itself a dozen times a second — is followed at once:
             // an eased scroll restarted every 83 ms never finished and fought
@@ -750,7 +847,8 @@ struct MissionChatPane: View {
     /// right; the agent's as plain text across the column under its name,
     /// drawn once per run of its turns (`CommChat.opensRun`).
     @ViewBuilder
-    private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool) -> some View {
+    private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
+                            runEnd: (id: Int, markdown: String?)? = nil) -> some View {
         switch bubble.role {
         case .person:
             HStack {
@@ -767,24 +865,31 @@ struct MissionChatPane: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("You: \(bubble.text)")
         case .agent:
-            VStack(alignment: .leading, spacing: 6) {
-                if opens { speaker }
-                Group {
-                    if CommChat.animates(bubble, baseline: log.baseline),
-                       let arrived = log.arrived[bubble.id] {
-                        CommTypingText(text: bubble.text, arrived: arrived, seed: bubble.id)
-                    } else {
-                        MarkdownText(source: bubble.text, base: 13).equatable()
-                            .textSelection(.enabled)
-                            .measuredOnce(bubble.text)
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if opens { speaker }
+                    MarkdownText(source: bubble.text, base: 13, onCopyCode: {
+                        PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
+                    }).equatable()
+                        .textSelection(.enabled)
+                        .measuredOnce(bubble.text)
+                        .modifier(CommArrival(
+                            arrived: CommChat.animates(bubble, baseline: log.baseline)
+                                ? log.arrived[bubble.id] : nil,
+                            edged: bubble.id == edgedId))
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(name): \(bubble.text)")
+                if let run = runEnd, let markdown = run.markdown {
+                    CommCopyRow(endId: run.id, ts: bubble.ts, markdown: markdown, hover: hover)
+                }
             }
             .padding(.top, opens ? 8 : 0)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(name): \(bubble.text)")
+            .onHover { inside in
+                if let run = runEnd { hover.set(run.id, row: bubble.id, inside: inside) }
+            }
         case .steps:
             // Left out of the chat (`CommChat.chatBubbles`).
             EmptyView()
@@ -839,6 +944,27 @@ struct MissionChatPane: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Draws `CommChat.shownPerPress` more of the history, keeping the
+    /// reader's place: the bubble that was on top stays on top, the earlier
+    /// ones above it. The button's press and the scroll to the top share it.
+    private func showEarlier(_ bubbles: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
+        let start = CommChat.firstShown(count: bubbles.count, shown: shown)
+        guard start > 0 else { return }
+        let keep = bubbles[start].id
+        shown = bubbles.count - start + CommChat.shownPerPress
+        DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+    }
+
+    /// The id of the last bubble of the agent run `index` belongs to, and
+    /// the run's raw markdown when `index` is that last bubble.
+    private func runEnd(_ bubbles: [CommChat.Bubble], at index: Int) -> (id: Int, markdown: String?) {
+        var end = index
+        while end + 1 < bubbles.count, bubbles[end + 1].role == .agent { end += 1 }
+        return (bubbles[end].id,
+                CommChat.endsRun(bubbles, at: index)
+                    ? CommChat.runMarkdown(bubbles, endingAt: index) : nil)
     }
 
     /// *Show earlier*: draws `CommChat.shownPerPress` more of the history.
@@ -955,11 +1081,18 @@ struct MissionChatPane: View {
         isMission ? "Mission Control is \(status)" : "\(name) cannot be typed into right now"
     }
 
+    /// What the `/` and `@` popover lists, from the daemon's own record of
+    /// this session's folder (`DaemonClient.commComplete`).
+    private func complete(_ kind: String, _ q: String) async -> [CommCompletionItem] {
+        await client.commComplete(session: session, kind: kind, q: q)
+    }
+
     /// A chip: Stop is the Escape key, every other chip a line.
     private func press(_ question: String) {
         guard CommRules.isKey(question) else { _ = send(question); return }
         guard canAsk, !session.isEmpty else { return }
         let sid = session
+        PanelAnalytics.track("comm_stop_pressed", ["surface": "mac"])
         Task { @MainActor in
             _ = await client.terminalBytes(session: sid, data: Data(question.utf8))
         }
@@ -971,11 +1104,26 @@ struct MissionChatPane: View {
     @discardableResult
     private func send(_ text: String) -> Bool {
         // A picture's `[image-N]` goes out as its path (`CommImageRefs`).
-        let line = CommRules.message(from: CommImageRefs.expand(text, scope: session))
+        let expanded = CommImageRefs.expand(text, scope: session)
+        let line = CommRules.message(from: expanded)
         guard !line.isEmpty, canAsk, !session.isEmpty else { return false }
+        // Over the cap is refused in words, never clamped (the picture
+        // paths an `[image-N]` expands to count).
+        if CommRules.isOverCap(expanded) {
+            feed.addEcho(CommChat.Echo(id: UUID().uuidString, text: line,
+                                       sentAt: Date().timeIntervalSince1970,
+                                       refusal: CommRules.overCapLine(length: CommRules.length(of: expanded))),
+                         session: session)
+            return false
+        }
+        PanelAnalytics.track("comm_message_sent", [
+            "surface": "mac",
+            "target": isMission ? "mission" : "agent",
+            "chars_bucket": CommRules.charsBucket(CommRules.length(of: expanded))])
         let echo = CommChat.Echo(id: UUID().uuidString, text: line,
                                  sentAt: Date().timeIntervalSince1970)
         feed.addEcho(echo, session: session)
+        pace.touch()
         let sid = session
         Task { @MainActor in
             let result = await client.terminalInput(session: sid, text: line)
@@ -1056,8 +1204,8 @@ private struct CommNewPill: View {
 /// and an eager column would never fire it. Keep both branches.
 ///
 /// Eager matters for a second reason too: a lazy column keeps the height it
-/// first measured for a row, and a reply that types itself out
-/// (`CommTypingText`) grows inside its row — held at the bottom, the scroll
+/// first measured for a row, and a reply that grows inside its
+/// row (until 13 Dec 2026 one typed itself out) — held at the bottom, the scroll
 /// then lands past the end of the drawn content and the chat goes dark until
 /// the reader scrolls (6 Dec 2026). The macOS 14 branch still carries that
 /// risk; at most `shownAtFirst` bubbles plus each *Show earlier* page are
@@ -1151,12 +1299,16 @@ private struct CommComposerMac: View, Equatable {
     let folder: String
     let busy: Bool
     let chips: Bool
+    /// Any bubble or echo is drawn: the chips fold into the "…" menu.
+    let hasMessages: Bool
     let placeholder: String
     /// `DictateButton.available`, worked out by `CommRowFeed`.
     let dictation: Bool
     let onInputFocus: (Bool) -> Void
     let press: (String) -> Void
     let send: (String) -> Bool
+    /// The `/` and `@` popover's read (kind, typed text).
+    let complete: (String, String) async -> [CommCompletionItem]
 
     /// Skipped (`.equatable()`) when none of its values moved: a frame for
     /// the session re-runs the pane, never the field. The closures are not
@@ -1166,6 +1318,7 @@ private struct CommComposerMac: View, Equatable {
     static func == (a: CommComposerMac, b: CommComposerMac) -> Bool {
         a.session == b.session && a.name == b.name && a.canAsk == b.canAsk
             && a.folder == b.folder && a.busy == b.busy && a.chips == b.chips
+            && a.hasMessages == b.hasMessages
             && a.placeholder == b.placeholder && a.dictation == b.dictation
     }
 
@@ -1176,36 +1329,59 @@ private struct CommComposerMac: View, Equatable {
     /// redraws nothing; the dock's drop reads it to land at the caret.
     private final class CaretBox { var at: Int? }
     @State private var caret = CaretBox()
+    /// Whether the person has typed or clicked in the field during this
+    /// mount: Escape stops a running turn only then (`CommFocusRules`).
+    @State private var engagement = CommEngagement()
+    /// The mount followed a person's gesture but could not ask yet; the
+    /// caret follows when it can, while the gesture is still the reason.
+    @State private var awaitingAsk = false
 
     init(session: String, name: String, canAsk: Bool,
          folder: String = "", busy: Bool,
-         chips: Bool, placeholder: String, dictation: Bool,
+         chips: Bool, hasMessages: Bool = false, placeholder: String, dictation: Bool,
          onInputFocus: @escaping (Bool) -> Void,
-         press: @escaping (String) -> Void, send: @escaping (String) -> Bool) {
+         press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
+         complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] }) {
         self.session = session
         self.name = name
         self.canAsk = canAsk
         self.folder = folder
         self.busy = busy
         self.chips = chips
+        self.hasMessages = hasMessages
         self.placeholder = placeholder
         self.dictation = dictation
         self.onInputFocus = onInputFocus
         self.press = press
         self.send = send
+        self.complete = complete
         _draft = State(initialValue: CommDrafts.text(session))
     }
     /// The cyber composer holds the caret (`CyberTextFieldMac`, AppKit, so a
     /// plain flag rather than `@FocusState`).
     @State private var focused = false
+    /// The `/` and `@` popover.
+    @StateObject private var completion = CommCompletionModel()
+    /// *Clear chat…* was chosen and waits for its confirmation.
+    @State private var clearArmed = false
     /// When the last message went out: the dock plays the terminal's Enter
     /// episode from then (`CyberField`), nil at rest.
     @State private var sentAt: Double?
 
     var body: some View {
         VStack(spacing: 8) {
-            if chips { chipRow }
+            if clearArmed {
+                clearConfirm
+            } else if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
+                chipRow
+            }
+            if !imageNumbers.isEmpty {
+                CommImageStrip(session: session, numbers: imageNumbers) { number in
+                    draft = CommThumbs.removing(number, from: draft)
+                }
+            }
             HStack(alignment: .bottom, spacing: 8) {
+                if hasMessages { moreMenu }
                 HStack(alignment: .bottom, spacing: 6) {
                     Text("›")
                         .font(Theme.mono(14, weight: .bold))
@@ -1225,7 +1401,12 @@ private struct CommComposerMac: View, Equatable {
                                       dropFolder: folder,
                                       dropScope: session,
                                       onSubmit: { submit() },
-                                      onCaret: { [caret] at in caret.at = at })
+                                      onKey: { handle($0) },
+                                      onEngage: { [engagement] in engagement.engaged = true },
+                                      onCaret: { [caret] at in
+                                          caret.at = at
+                                          refreshCompletion()
+                                      })
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -1238,25 +1419,53 @@ private struct CommComposerMac: View, Equatable {
                             lineWidth: dropping ? 2 : 1))
                 .overlay(CyberEdgeSweepMac(sentAt: sentAt))
                 .contentShape(Rectangle())
-                .onTapGesture { focused = true }
+                .onTapGesture {
+                    engagement.engaged = true
+                    focused = true
+                }
                 if dictation {
-                    DictateButton(focus: { focused = true })
+                    DictateButton(focus: {
+                        engagement.engaged = true
+                        focused = true
+                    })
                 }
-                Button { submit() } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(sendable ? Theme.accent : Theme.control))
+                if stopShown {
+                    Button { press(CommRules.stopKey) } label: {
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .fill(Theme.amber)
+                            .frame(width: 11, height: 11)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().stroke(Theme.amber, lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain)
+                    .clickable(true)
+                    .accessibilityLabel("Stop \(name)")
+                } else {
+                    Button { submit() } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(sendable ? Theme.accent : Theme.control))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!sendable)
+                    .clickable(sendable)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .accessibilityLabel("Send to \(name)")
                 }
-                .buttonStyle(.plain)
-                .disabled(!sendable)
-                .clickable(sendable)
-                .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityLabel("Send to \(name)")
             }
             // The terminal's Enter episode over the whole dock on send.
             .overlay(CyberDockRainMac(sentAt: sentAt, ground: Theme.bg).padding(-6))
+            if !counterText.isEmpty {
+                HStack {
+                    Spacer()
+                    Text(counterText)
+                        .font(Theme.mono(9))
+                        .foregroundStyle(overCap || atCap ? Theme.amber : Theme.faint)
+                        .accessibilityLabel(overCap ? CommRules.overCapLine(length: length) : "\(length) of \(CommRules.maxChars) characters")
+                }
+            }
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)
@@ -1264,8 +1473,45 @@ private struct CommComposerMac: View, Equatable {
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
+        .overlay(alignment: .topLeading) {
+            if completion.isOpen {
+                CommCompletionPopover(items: completion.items, selected: completion.selected) { index in
+                    completion.select(index)
+                    insertCompletion()
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+                // The popover's bottom edge sits on the dock's top edge.
+                .alignmentGuide(.top) { $0[.bottom] }
+            }
+        }
         .onChange(of: focused) { _, isFocused in onInputFocus(isFocused) }
+        // The caret is asked for, not assumed (`CommFocusRules`): it comes to
+        // the field when a person's gesture opened this chat — Mission
+        // Control from the rail, one of its tabs, the chat flipped on — with
+        // the panel key and no other field holding a caret. A remount nobody
+        // asked for, an agent opened by the arrow keys or a hidden panel
+        // leave it where it is.
+        .onAppear {
+            DispatchQueue.main.async {
+                if canAsk {
+                    if CommFocusGesture.mayAutoFocus() { focused = true }
+                } else {
+                    awaitingAsk = CommFocusRules.gestureIsFresh(
+                        armedAt: CommFocusGesture.armedAt, now: Date(),
+                        window: CommFocusRules.retryWindow)
+                }
+            }
+        }
+        .onChange(of: canAsk) { _, now in
+            guard now, awaitingAsk else { return }
+            awaitingAsk = false
+            if !focused, CommFocusGesture.mayAutoFocus(window: CommFocusRules.retryWindow) {
+                focused = true
+            }
+        }
         .onChange(of: draft) { _, text in
+            refreshCompletion()
             CommDrafts.set(session, text)
             // Emptied by hand: the next picture is `[image-1]` again.
             if text.isEmpty { CommImageRefs.forget(session) }
@@ -1286,14 +1532,130 @@ private struct CommComposerMac: View, Equatable {
                                                 scope: session)
                 guard !text.isEmpty else { return }
                 draft = CommDrop.inserting(text, into: draft, at: caret.at)
+                engagement.engaged = true
                 focused = true
             }
             return true
         }
     }
 
+    private var length: Int { CommRules.length(of: draft) }
+    private var overCap: Bool { length > CommRules.maxChars }
+    private var atCap: Bool { length == CommRules.maxChars }
+    /// Past 80% of the cap "n / 2,000"; over it, the refusal in words.
+    private var counterText: String {
+        overCap ? "\(CommRules.counter(length: length)) · \(CommRules.overCapLine(length: length))"
+                : CommRules.counter(length: length)
+    }
+    /// The send circle is Stop while the session works and nothing is typed.
+    private var stopShown: Bool {
+        busy && canAsk && CommRules.message(from: draft).isEmpty
+    }
+
     private var sendable: Bool {
-        canAsk && !CommRules.message(from: draft).isEmpty
+        canAsk && !overCap && !CommRules.message(from: draft).isEmpty
+    }
+
+    private var imageNumbers: [Int] {
+        CommThumbs.numbers(in: draft).filter { CommImageRefs.path($0, scope: session) != nil }
+    }
+
+    private func refreshCompletion() {
+        // Never inside a view update: the caret reports from AppKit, which
+        // may be mid-update, and the model publishes.
+        let text = draft, at = caret.at ?? (draft as NSString).length
+        let read = complete
+        DispatchQueue.main.async { [completion] in
+            completion.update(text: text, caret: at, fetch: read)
+        }
+    }
+
+    private func insertCompletion() {
+        guard let item = completion.chosen, let trigger = completion.trigger else { return }
+        let done = CommComplete.applying(item, trigger: trigger, to: draft)
+        PanelAnalytics.track("comm_completion_used", ["kind": trigger.kind.rawValue])
+        completion.close()
+        draft = done.text
+        caret.at = done.caret
+        focused = true
+    }
+
+    /// The field's keys, before it acts on them. True when taken.
+    private func handle(_ key: CyberKey) -> Bool {
+        if completion.isOpen {
+            switch key {
+            case .up: completion.move(-1); return true
+            case .down: completion.move(1); return true
+            case .tab, .enter: insertCompletion(); return true
+            case .escape: completion.dismiss(); return true
+            }
+        }
+        switch key {
+        case .escape:
+            // A running turn stops (the send circle is Stop then) only for a
+            // person who is in the field; a caret nobody asked for is given
+            // up and the ladder goes on, so one Escape still leaves the chat.
+            // At rest the ladder gives the caret up.
+            switch CommFocusRules.escape(stopShown: stopShown, engaged: engagement.engaged) {
+            case .stop:
+                press(CommRules.stopKey)
+                return true
+            case .blur:
+                focused = false
+                onInputFocus(false)
+                NSApp.keyWindow?.makeFirstResponder(nil)
+                return false
+            case .pass:
+                return false
+            }
+        case .up, .down:
+            guard let next = CommRecall.step(key, draft: draft, session: session) else { return false }
+            draft = next
+            return true
+        case .tab, .enter:
+            return false
+        }
+    }
+
+    /// The "…" menu: what the chips were, once the chat has words in it.
+    private var moreMenu: some View {
+        Menu {
+            ForEach(CommRules.menuLines(mission: chips), id: \.label) { line in
+                Button(line.label) { press(line.question) }
+            }
+            Divider()
+            Button("Clear chat…", role: .destructive) { clearArmed = true }
+        } label: {
+            Text("…")
+                .font(Theme.mono(14, weight: .bold))
+                .foregroundStyle(Theme.dim)
+                .frame(width: 28, height: 28)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Theme.hair, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!canAsk)
+        .opacity(canAsk ? 1 : 0.45)
+        .clickable(canAsk)
+        .accessibilityLabel("More for \(name)")
+        .padding(.bottom, 2)
+    }
+
+    /// *Clear chat…*'s inline confirmation: `[Cancel] [Clear]`.
+    private var clearConfirm: some View {
+        ArmedVerbStrip(prompt: CommRules.clearQuestion, armed: true, inset: 0,
+                       cancel: { clearArmed = false }) {
+            Button(CommRules.clearVerb) {
+                clearArmed = false
+                press(CommRules.clearLine)
+            }
+            .buttonStyle(AlarmOutline(variant: .danger, size: 10))
+            .clickable()
+            .accessibilityLabel("Confirm clear chat")
+        }
     }
 
     private var chipRow: some View {
@@ -1308,7 +1670,10 @@ private struct CommComposerMac: View, Equatable {
 
     /// The words scramble away and the dock plays the Enter episode.
     private func submit() {
+        let sentWords = CommImageRefs.expand(draft, scope: session)
         guard send(draft) else { return }
+        CommRecall.set(session, sentWords)
+        completion.close()
         let stamp = CyberClockMac.now
         sentAt = stamp
         draft = ""
@@ -1344,81 +1709,6 @@ private struct CommChipButton: View {
         .opacity(canAsk ? 1 : 0.45)
         .clickable(canAsk)
         .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
-    }
-}
-
-/// The veil over a chat that is still drawing: the matrix rain, a breathing
-/// caret and a terminal-style decrypt line, on the panel's own background.
-/// It holds while the first read is out, then for `CommChatVeil.settle`
-/// more — long enough for the bubbles to lay out and the scroll to land on
-/// the newest message — and fades away, the whole conversation in place.
-/// A new session is a new pane (`.id`), so it veils again; a re-render of
-/// the same pane never brings it back.
-struct CommChatVeil: View {
-    let loaded: Bool
-    @State private var lifted = false
-    @State private var gone = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// How long the veil holds after the read lands, and how long it fades.
-    static let settle: Double = 0.35
-    static let fade: Double = 0.22
-
-    var body: some View {
-        if !gone {
-            ZStack {
-                Theme.bg
-                CommMatrixRainMac(paused: lifted)
-                VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        CommCaret(size: 12)
-                        Text(loaded ? "> conversation decrypted" : "> decrypting the conversation…")
-                            .font(Theme.mono(11, weight: .medium))
-                            .foregroundStyle(CommChatLook.cyber)
-                    }
-                    CommVeilTicker(paused: reduceMotion || lifted)
-                }
-            }
-            .opacity(lifted ? 0 : 1)
-            .allowsHitTesting(!lifted)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Loading the conversation")
-            .task(id: loaded) {
-                guard loaded, !lifted else { return }
-                try? await Task.sleep(nanoseconds: UInt64(Self.settle * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                if reduceMotion {
-                    lifted = true
-                } else {
-                    Motion.animate(.easeOut(duration: Self.fade), reduced: reduceMotion) { lifted = true }
-                    try? await Task.sleep(nanoseconds: UInt64(Self.fade * 1_000_000_000))
-                }
-                gone = true
-            }
-        }
-    }
-}
-
-/// A line of hex that scrolls under the veil's words, fsociety-style: a
-/// pure function of the clock, still under Reduce Motion.
-struct CommVeilTicker: View {
-    var paused: Bool
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 12, paused: paused)) { context in
-            let step = Int(context.date.timeIntervalSinceReferenceDate * 12)
-            Text(Self.line(step))
-                .font(Theme.mono(10))
-                .foregroundStyle(CommChatLook.cyber.opacity(0.45))
-        }
-        .accessibilityHidden(true)
-    }
-
-    /// Eight hex words drawn from the step: the same step, the same line.
-    static func line(_ step: Int) -> String {
-        (0..<8).map { i in
-            String(format: "%04x", CommMatrixRain.mix(step, i) & 0xffff)
-        }.joined(separator: " ")
     }
 }
 

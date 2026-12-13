@@ -830,8 +830,8 @@ may be turned down, and the Mac's refusal is the note. The whole box on
 Main and Needs you keeps its stopped-and-channel gate. `DetailTab` still
 decides the stream. Turns are
 oldest-first, newest at the bottom: a right-hand bubble for the person,
-`MarkdownText` for the agent under its name once per run (a new reply types
-itself in, `CommPhoneTyping`), one dim `⚙` line per tool (tap for brief and a one-line result,
+`MarkdownText` for the agent under its name once per run (a new reply fades
+in whole, `CommPhoneArrival`), one dim `⚙` line per tool (tap for brief and a one-line result,
 never the bytes). Follows new turns only at the bottom; scrolled up, a
 `↓ n new` row above the composer goes to the foot, and never paints over
 the page. **The tab is live while it is watched (26 Sep 2026,
@@ -1129,16 +1129,29 @@ Mission Control on the left, tool runs folded into one `⚙ n steps` line, from
 the session's **journal** on the one watched conversation, followed about
 every second while it is `running` or a send waits (at home
 `followConversationOnce`, away `tookPush`) and released off the front. A
-**new** answer types itself in with the cyber cursor's green decrypt tail and
-caret (`CommChat.frame`, pure in time, ≤ 2.4 s, still under Reduce Motion);
-history is simply there. A question or permission ask gets `AnswerBox`'s
+**new** answer arrives whole (13 Dec 2026): the finished text fades in over
+150 ms (`CommPhoneArrival`, cut under Reduce Motion), selectable from its
+first frame, and the newest reply wears a 2 pt cyber-green left edge for 2 s
+that then fades (`CommChat.edgeOpacity` / `edged`); history is simply there.
+Replies are drawn in **prose** (system sans 15, 4 pt line spacing; code blocks
+stay mono). The page is read every second for 30 s after a send or the tab's
+focus even when idle. **No welcome flash:** the empty-chat welcome and its
+rain draw only once the cursor has caught up with the Mac's last turn (or the
+Mac has said why there is none); until then one quiet "loading the
+conversation…" row. A question or permission ask gets `AnswerBox`'s
 buttons under the turns. The phone **never mounts the emulator on Comm or
 takes the terminal watch**.
+**Reading (13 Dec 2026, `docs/comm-composer.md`, *Reading and history*):** a
+long press on a reply raises Copy / Copy markdown / Share; a code block carries
+a 22 pt header with a copy button (44 pt target); a tapped bubble shows its time
+for 3 s; day dividers (`CommChat.startsDay`) and earlier messages loading at
+the top. A phone copy is counted nowhere.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
 no *thinking* row. A send is `terminal_input`'s **text** route through
-`CommRules.line`. The sent words show at once, `sending…` then `sent` —
+`CommRules.message` (line breaks kept, as the Mac sends; the daemon fences them as
+one bracketed paste for both doors, `test_terminal_stream.py`). The sent words show at once, `sending…` then `sent` —
 **never "delivered"** — until the journal's person turn replaces them
 (`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
 offers the four **chips**; the header carries the status
@@ -2655,3 +2668,19 @@ rides a sealed kind*; `docs/analytics.md`).
   `state` (the lost / restored pair covers it), 404 or the usage request.
 - The panel is untouched. A TestFlight build carries this; it is not part of
   the change that added it.
+
+### Comm's Stop and counter (13 Dec 2026)
+
+The Comm dock's send circle becomes a 44pt amber-outlined stop square while
+the page is `thinking` and the field and photos are empty; it sends Escape as
+raw bytes (`CommRules.stopKey`). Past 80% of the cap the dock shows
+"n / 2,000"; over it the send is refused with `CommRules.overCapLine` on the
+page's note. The Mac counts both at the sealed door as `comm_message_sent`
+and `comm_stop_pressed` (`surface: phone`), never the words.
+
+The same day the chips fold into a **"…" menu** once the page has any bubble
+or pending send (`CommRules.showsChips`, byte-pinned with the Mac): a 44pt
+hairline "…" at the dock's left, Needs me and Continue, a divider and *Clear
+chat…* (danger), which asks through a confirmation dialog before `/clear` is
+sent. An empty chat keeps the chip row. The phone has no `/` and `@`
+completion: the route is loopback-only and off both sealed doors.

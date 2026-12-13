@@ -346,13 +346,44 @@ struct MissionTerminalColumn: View {
                            flipped: tabChoice.flipped)
     }
 
-    /// The one-press flip beside +: the other view, for this window's life.
+    /// The **chat | terminal** switch beside +, for this window's life: both
+    /// sides always drawn and the shown one lit, the terminals | git
+    /// switch's way — a button naming the *other* view hid which was on.
     private var viewFlip: some View {
-        Button(showsChat ? "terminal" : "chat") { tabChoice.flipped.toggle() }
-            .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-            .clickable()
-            .accessibilityLabel(showsChat ? "Show Mission Control's raw terminal"
-                                          : "Show Mission Control as a chat")
+        HStack(spacing: 0) {
+            viewSegment("chat", on: showsChat, voiceOver: "Mission Control as a chat")
+            Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
+                .accessibilityHidden(true)
+            viewSegment("terminal", on: !showsChat,
+                        voiceOver: "Mission Control's raw terminal")
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Theme.phosphor.opacity(0.5), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Show chat or terminal")
+    }
+
+    private func viewSegment(_ word: String, on: Bool, voiceOver: String) -> some View {
+        Button {
+            if !on {
+                CommFocusGesture.arm()
+                tabChoice.flipped.toggle()
+            }
+        } label: {
+            Text(word)
+                .font(Theme.mono(10, weight: on ? .semibold : .regular))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(on ? Theme.phosphor.opacity(0.22) : .clear)
+                .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel(voiceOver)
+        .accessibilityValue(on ? "shown" : "hidden")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// The session the column draws: main's, or the extra tab's.
@@ -411,6 +442,7 @@ struct MissionTerminalColumn: View {
                         .accessibilityLabel("New name for this Mission Control terminal")
                 } else {
                     Button {
+                        CommFocusGesture.arm()
                         tabChoice.selected = id
                         closeArmed = false
                     } label: {
@@ -487,27 +519,17 @@ struct MissionTerminalColumn: View {
             }
             Spacer(minLength: 4)
             viewFlip
-            // + sits on the right beside close, in close's outline; both stay
-            // dimmed while either verb is in flight, until the snapshot shows
-            // the tab arrived (or left).
+            // + sits last, on the right; it stays dimmed while either tab
+            // verb is in flight, until the snapshot shows the tab arrived (or
+            // left). There is no strip-level Close (13 Dec 2026): each extra
+            // tab's own × and its right-click close it, and a second close
+            // button under the pane's own way back read as one verb twice.
             Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
                 .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
                 .disabled(busy)
                 .opacity(busy ? 0.45 : 1)
                 .clickable(!busy)
                 .accessibilityLabel("Open another Mission Control terminal")
-            if extra != nil || closing != nil {
-                // Close arms only; the confirm is `closeConfirm`'s pair on
-                // its own line under the strip (UI audit B2). Armed, this
-                // button rests inert, so a double click lands on nothing.
-                Button(closing != nil ? "closing…" : "Close") { closeArmed = true }
-                    .buttonStyle(AlarmOutline(color: closeArmed ? Theme.attention : Theme.dim, size: 10))
-                    .disabled(busy)
-                    .opacity(busy ? 0.45 : 1)
-                    .clickable(!busy && !closeArmed)
-                    .allowsHitTesting(!closeArmed)
-                    .accessibilityLabel(MissionTabRules.closeVerb)
-            }
         }
         .padding(.horizontal, 12)
         .frame(height: 40)
@@ -528,6 +550,7 @@ struct MissionTerminalColumn: View {
     /// The tab's second line: the state word once its row is on the
     /// snapshot, Mission Control's own status word before that.
     private func tabWord(_ id: String) -> String {
+        if !id.isEmpty, closing == id { return "closing…" }
         if client.snapshot.agents.row(session: tabSession(id)) != nil {
             return tabState(id).word
         }
@@ -560,6 +583,7 @@ struct MissionTerminalColumn: View {
             if result.ok {
                 let id = result.detail
                 await settle { mission.tabs.contains { $0.id == id } }
+                CommFocusGesture.arm()
                 tabChoice.selected = id
             } else {
                 note = result.detail

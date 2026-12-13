@@ -70,6 +70,11 @@ READ_KINDS = ("state", "events", "card", "reports", "autopilot", "history",
 #: The phone's set, byte for byte (``phone_analytics._REASONS``).
 REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
            "other")
+COMM_SURFACES = ("mac", "phone")
+COMM_TARGETS = ("mission", "agent", "unknown")
+COMM_COMPLETIONS = ("slash", "file")
+COMM_COPIES = ("reply", "markdown", "code")
+CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
 
 #: An action or setting name is a code identifier, never a word anybody
@@ -123,6 +128,14 @@ PANEL_EVENTS: dict = {
                         "on": bool},
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
                              "reason": _set(REASONS)},
+    "comm_message_sent": {"surface": _set(COMM_SURFACES),
+                          "target": _set(COMM_TARGETS),
+                          "chars_bucket": _set(CHARS_BUCKETS)},
+    "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
+    "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
+    "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
+    "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
+                          "what": _set(COMM_COPIES)},
     "panel_connection_restored": {"duration_seconds": (0, 86400),
                                   "failed": (0, 10000)},
 }

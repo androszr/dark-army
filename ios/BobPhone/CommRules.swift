@@ -26,8 +26,30 @@ enum CommRules {
         question == stopKey
     }
 
+    /// A chat that holds any message folds its chips into the "…" menu
+    /// (`menuLines`); an empty chat draws the chips.
+    static func showsChips(messageCount: Int) -> Bool { messageCount == 0 }
+
+    /// The "…" menu's lines above its divider: the chips that are a line
+    /// to ask, never Clear (its own confirmed row) or Stop (the send
+    /// button). "Needs me" asks Mission Control about the fleet, so an
+    /// agent's own chat leaves it out.
+    static func menuLines(mission: Bool) -> [(label: String, question: String)] {
+        chips.filter { chip in
+            !isKey(chip.question) && chip.question != clearLine
+                && (mission || chip.label != "Needs me")
+        }
+    }
+
+    /// The line the menu's *Clear chat…* types once confirmed.
+    static let clearLine = "/clear"
+    static let clearQuestion = "Clear this chat?"
+    static let clearVerb = "Clear"
+
     /// The daemon's `TERMINAL_MAX_INPUT_CHARS`, restated: a longer line is
-    /// refused there in words, so it is clamped here first.
+    /// refused there in words. The composer refuses it first
+    /// (`overCapLine`) and never sends one; `line` and `message` clamp only
+    /// as the last backstop for a caller that skipped that check.
     static let maxChars = 2000
 
     /// One line for the terminal: whitespace collapsed to single spaces,
@@ -48,6 +70,13 @@ enum CommRules {
     /// same scalar clamp as `line`. `""` when nothing was typed. A message
     /// on one line is exactly `line`'s.
     static func message(from text: String) -> String {
+        String(unclamped(from: text).unicodeScalars.prefix(maxChars))
+    }
+
+    /// `message`'s tidying without the clamp: what the person typed, as it
+    /// would be sent. The counter and the over-the-cap refusal read it, so a
+    /// line is never silently cut.
+    static func unclamped(from text: String) -> String {
         let unified = text.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         let rows = unified.components(separatedBy: "\n").map { row -> String in
@@ -61,9 +90,51 @@ enum CommRules {
             kept.append(row)
         }
         while kept.last?.isEmpty == true { kept.removeLast() }
-        if kept.count <= 1 { return line(from: kept.first ?? "") }
-        let joined = kept.joined(separator: "\n")
-        return String(joined.unicodeScalars.prefix(maxChars))
+        if kept.count <= 1 {
+            let words = (kept.first ?? "").split(whereSeparator: { $0.isWhitespace || $0.isNewline })
+            return words.joined(separator: " ")
+        }
+        return kept.joined(separator: "\n")
+    }
+
+    /// The message's length in Unicode scalars, the daemon's count.
+    static func length(of text: String) -> Int {
+        unclamped(from: text).unicodeScalars.count
+    }
+
+    /// Whether the message is over the cap and must be refused, not clamped.
+    static func isOverCap(_ text: String) -> Bool { length(of: text) > maxChars }
+
+    /// The counter under the field: empty until 80% of the cap, then
+    /// "n / 2,000" (grouped by the comma, locale-free).
+    static func counter(length: Int) -> String {
+        guard length * 5 >= maxChars * 4 else { return "" }
+        return "\(grouped(length)) / \(grouped(maxChars))"
+    }
+
+    /// The refusal in words, shown while the message is over the cap.
+    static func overCapLine(length: Int) -> String {
+        "Too long to send: \(grouped(length - maxChars)) over the \(grouped(maxChars)) limit. Shorten it."
+    }
+
+    private static func grouped(_ n: Int) -> String {
+        let digits = Array(String(n))
+        var out = ""
+        for (i, d) in digits.enumerated() {
+            if i > 0, (digits.count - i) % 3 == 0 { out.append(",") }
+            out.append(d)
+        }
+        return out
+    }
+
+    /// The analytics bucket for a sent message's length.
+    static func charsBucket(_ n: Int) -> String {
+        switch n {
+        case ..<50: return "lt_50"
+        case ..<200: return "lt_200"
+        case ..<800: return "lt_800"
+        default: return "gte_800"
+        }
     }
 
     /// The one status word, from the snapshot's `mission` section and the
