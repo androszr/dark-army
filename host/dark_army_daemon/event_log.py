@@ -113,6 +113,9 @@ KINDS = (
     # outcome. Counts and fixed words only, never an event name or a title.
     "analytics_review",
     "analytics_proposal",
+    # Review notes sent from a card's changes (`card_line_notes.py`): a count,
+    # a file count and `typed` or `held`. The notes' words are never in it.
+    "card_diff_notes",
     # A new card folder that received the person's copy list's items
     # (`docs/card-worktrees.md`, *The copy-on-write copies*). Counts and a
     # fixed word only.
@@ -379,6 +382,16 @@ def sentence(kind: str, **fields) -> str:
                       "for a project",
         }.get(status, f"The daily analytics review's {kind_word or 'card'} "
                       "suggestion was refused")
+    if kind == "card_diff_notes":
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        plural = "" if count == 1 else "s"
+        what = f"{count} review note{plural} on {title or 'a card'}"
+        if str(merged.get("status") or "") == "held":
+            return f"{what} {'is' if count == 1 else 'are'} waiting for its next run"
+        return f"{what} {'was' if count == 1 else 'were'} sent to its agent"
     if kind in ("session_handed_off", "session_handoff_failed"):
         mode = str(merged.get("mode") or "")
         why = {"five_hour": "its five-hour limit",

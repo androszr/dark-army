@@ -86,6 +86,7 @@ DIARY_EVENTS = {
     "session_handoff_failed": "session_handoff_failed",
     "analytics_review": "analytics_review_ran",
     "analytics_proposal": "analytics_card_proposed",
+    "card_diff_notes": "diff_notes_sent",
     "card_seeded": "card_folder_seeded",
 }
 

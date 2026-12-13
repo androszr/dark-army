@@ -4057,7 +4057,14 @@ class ApiServer:
                      # on `root`, handled before the card_id check.
                      # Also on both phone tuples since 1 Dec 2026, behind
                      # the `project_show_writable` marker, see `LAN_ACTIONS`.
-                     "board_project_show", "board_project_hide")
+                     "board_project_show", "board_project_hide",
+                     # Notes a person left on changed lines of a card's own
+                     # diff, sent to its agent as one message or held for its
+                     # next run (`docs/card-worktrees.md`, *Notes on changed
+                     # lines*). **Loopback only**: on neither LAN_ACTIONS,
+                     # REMOTE_ACTIONS nor _LAN_BOARD, because the notes are
+                     # the person's words about code and ride no phone door.
+                     "board_line_notes")
 
     #: The phone writes, and the whole set of them. Named here rather than
     #: matched with a prefix: a prefix test would enrol whatever a future
@@ -7143,6 +7150,14 @@ class ApiServer:
             # of its own and hands the text over unfiltered.
             text = str(payload.get("text") or "")
             ok, detail = await self._daemon.message_card(card_id, text)
+            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            return (200 if ok else 409), "application/json", body
+        if action == "board_line_notes":
+            # Notes left on a card's changed lines. `tip` and `notes` ride
+            # through unfiltered: every bound (count, length, path shape, the
+            # one-line size of a typed message) is `send_line_notes`'s own.
+            ok, detail = await self._daemon.send_line_notes(
+                card_id, payload.get("tip"), payload.get("notes"))
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_review":

@@ -47,6 +47,7 @@ from . import board
 from . import board_queue
 from . import board_workflow
 from . import card_epics
+from . import card_line_notes
 from . import card_source
 from . import card_priority
 from . import cpu_watch
@@ -5357,6 +5358,7 @@ class BoardVerbsMixin:
         # The strip in front of it is for cards prepared *before* that was
         # true, whose stored prompt already carries the paths: it cleans the
         # spawned text only, and never what is saved.
+        waiting: list = []
         if batch is not None:
             prompt = await self._implement_batch_prompt(batch)
             refusal = dispatch.prompt_refusal(card["tool"], prompt)
@@ -5390,6 +5392,14 @@ class BoardVerbsMixin:
                 None, os.path.isfile,
                 os.path.join(str(card.get("root") or ""), brief))
             prompt += dispatch.area_block(card, brief_present)
+            # Review notes left on this card's changed lines while nobody was
+            # working it (`docs/card-worktrees.md`, *Notes on changed lines*):
+            # after `guard` like the blocks above, so a note beginning with
+            # `-` changes nothing the guard saw. Deleted only once the spawn
+            # below has succeeded.
+            waiting = await self._board_call(
+                "line_notes_waiting", card["id"]) or []
+            prompt += card_line_notes.prompt_block(waiting)
             # The person's answer to the question this card's last run
             # parked, after `guard` judged the prompt like the objective:
             # empty on an undecided card, so its argv is byte-identical.
@@ -5528,6 +5538,13 @@ class BoardVerbsMixin:
             "shell_pid": int(shell_pid or 0) if not use_own else 0,
             "pty_pid": int(shell_pid or 0) if use_own else 0,
             "now": now, "use_own": bool(use_own), "launcher": launcher})
+        if waiting:
+            gone = await self._board_call(
+                "line_notes_delivered", card["id"], [w["id"] for w in waiting])
+            if gone:
+                await self._board_call(
+                    "add_message", card["id"], "bob",
+                    card_line_notes.delivered_thread_note(gone), "note", "")
         self._dispatch_attempts[card["id"]] = now
         self._dispatch_baseline[card["id"]] = baseline
         self._forget_worktree_state(str(card["id"]))
@@ -7308,6 +7325,58 @@ class BoardVerbsMixin:
         # are re-run at the entry's turn by `_message_card_now`.
         return await self._steer(
             "card_message", sid, {"card_id": card_id, "text": text})
+
+    async def send_line_notes(self, card_id: str, tip, notes) -> tuple:
+        """Notes a person left on the changed lines of a card's own diff.
+        `(ok, detail)`.
+
+        Two paths, one rule each. **Live**: the notes are composed on one line
+        and handed to `message_card` as it stands, so every refusal, the
+        waiting turn, the durable entry and the thread record are its own; a
+        line over `MAX_REPLY_CHARS` is refused whole and nothing goes out, never
+        cut and never split in two. **Not live**: the notes are held in
+        `card_line_notes` and the next single-card Start carries them. The
+        words are never logged, only a count and the card's id prefix
+        (`docs/card-worktrees.md`, *Notes on changed lines*).
+        """
+        if self._board is None:
+            return False, "the board is not open"
+        kept, refusal = card_line_notes.clean(notes, tip)
+        if refusal:
+            return False, refusal
+        card = await self._board_call("get", card_id)
+        if card is None:
+            return False, "no such card"
+        if not str(card.get("worktree_branch") or ""):
+            return False, card_line_notes.NO_BRANCH_REFUSAL
+        files = len({n["path"] for n in kept})
+        if str(card.get("session_id") or "") and card.get("link_state") == "live":
+            line = card_line_notes.compose_line(kept)
+            if len(line) > self.MAX_REPLY_CHARS:
+                return False, card_line_notes.TOO_LONG_FOR_ONE_MESSAGE_REFUSAL
+            ok, detail = await self.message_card(card_id, line)
+            if ok:
+                logger.info("line notes for card %s: %d typed",
+                            str(card_id)[:8], len(kept))
+                self._log_card_event(card, "card_diff_notes", count=len(kept),
+                                     files=files, status="typed")
+                return ok, detail
+            if detail != _D.CARD_MESSAGE_NO_SESSION_REFUSAL:
+                return ok, detail
+            # The session ended between the two reads: hold them instead.
+        count, refusal = await self._board_call(
+            "line_notes_queue", card_id, kept)
+        if refusal:
+            return False, refusal
+        await self._board_call(
+            "add_message", card_id, "bob",
+            card_line_notes.queued_thread_note(count), "note", "")
+        await self._publish_board()
+        logger.info("line notes for card %s: %d held",
+                    str(card_id)[:8], count)
+        self._log_card_event(card, "card_diff_notes", count=count,
+                             files=files, status="held")
+        return True, card_line_notes.QUEUED_NOTE
 
     def _message_card_text(self, text) -> tuple:
         """`message_card`'s four text refusals, in their order: `(text, "")` for
