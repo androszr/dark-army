@@ -320,6 +320,15 @@ struct BoardCardView: View {
                         .foregroundStyle(Theme.phosphor)
                         .lineLimit(1)
                         .frame(width: 66, alignment: .leading)
+                    // Who added it (`BoardFacets.badge`): a provenance word,
+                    // not a status mark, so it is not in `lineMarks`. Your
+                    // own cards carry none.
+                    if !BoardFacets.badge(card.source).isEmpty {
+                        Text(BoardFacets.badge(card.source))
+                            .font(Theme.Text.micro.mono(.medium))
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize()
+                    }
                     if facts.showsProjectChip {
                         Text(card.project)
                             .font(Theme.mono(10))
@@ -638,6 +647,9 @@ struct BoardCardView: View {
         var parts = [card.title]
         if !card.priority.isEmpty { parts.append("priority \(card.priority)") }
         parts += lineMarks.map { $0.text.lowercased() }
+        if !BoardFacets.badge(card.source).isEmpty {
+            parts.append(BoardFacets.badge(card.source).lowercased())
+        }
         if facts.selectingRow != nil {
             parts.append(facts.ticked ? "selected" : "not selected")
         }
@@ -772,6 +784,10 @@ struct BoardCardView: View {
                         .accessibilityLabel("scout card")
                 }
                 if !card.area.isEmpty { chip(Areas.name(card.area)) }
+                if !BoardFacets.badge(card.source).isEmpty {
+                    chip(BoardFacets.badge(card.source))
+                        .accessibilityLabel(BoardFacets.addedLine(card.source))
+                }
                 if !card.priority.isEmpty {
                     chip("P \(card.priority)")
                         .accessibilityLabel("priority \(card.priority)")
@@ -2121,13 +2137,14 @@ struct BoardCardView: View {
     private func start(skipPlanGate: Bool = false, ownTerminal: Bool = false) {
         PanelUsage.shared.cardVerb(
             skipPlanGate ? .startUnplanned : (ownTerminal ? .startHere : .start),
-            via: ownTerminal ? .menu : .tile, column: card.column)
+            via: ownTerminal ? .menu : .tile, column: card.column,
+            source: card.source)
         state.startCard(card, client: client, skipPlanGate: skipPlanGate,
                         ownTerminal: ownTerminal)
     }
 
     private func refine() {
-        PanelUsage.shared.cardVerb(.refine, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.refine, via: .tile, column: card.column, source: card.source)
         state.refineCard(card, client: client)
     }
 
@@ -2135,9 +2152,9 @@ struct BoardCardView: View {
     /// `BoardState.moveCard` states the rule and keeps it.
     private func move(to column: BoardColumn) {
         switch column {
-        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .tile, column: card.column)
-        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .tile, column: card.column)
-        case .done: PanelUsage.shared.cardVerb(.done, via: .tile, column: card.column)
+        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .tile, column: card.column, source: card.source)
+        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .tile, column: card.column, source: card.source)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .tile, column: card.column, source: card.source)
         case .prep: break
         }
         state.moveCard(card, to: column, client: client)
@@ -2155,9 +2172,11 @@ struct BoardCardView: View {
         // client-side and Undo cancels it (UI audit B2).
         let id = card.id
         let column = card.column
+        let source = card.source
         state.hold(id, words: "Marked reviewed") { [state, client] in
             // Counted when the hold sends, never for a press Undo cancelled.
-            PanelUsage.shared.cardVerb(.reviewed, via: .tile, column: column)
+            PanelUsage.shared.cardVerb(.reviewed, via: .tile, column: column,
+                                       source: source)
             Task { @MainActor in
                 let result = await client.boardReview(id)
                 if !result.ok { state.refusals[id] = result.detail }
@@ -2171,7 +2190,7 @@ struct BoardCardView: View {
     /// in words. No reveal: `post` discards a 200 body, so the new id
     /// is not in hand; the new card is the newest in Prep.
     private func promote() {
-        PanelUsage.shared.cardVerb(.promote, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.promote, via: .tile, column: card.column, source: card.source)
         state.disarm()
         state.refusals[card.id] = ""
         Task { @MainActor in
@@ -2186,7 +2205,7 @@ struct BoardCardView: View {
     /// words is the only thing that comes back here; the progress and the
     /// result ride the card's `merge_line`.
     private func merge() {
-        PanelUsage.shared.cardVerb(.merge, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.merge, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardMerge(card.id)
         }
@@ -2194,7 +2213,7 @@ struct BoardCardView: View {
 
     /// Fix, confirmed: start the card's assistant in the card's folder.
     private func fixMerge() {
-        PanelUsage.shared.cardVerb(.fix, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.fix, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardMergeFix(card.id)
         }
@@ -2204,7 +2223,7 @@ struct BoardCardView: View {
     /// starts and destroys nothing, and the undo is pressing Review & merge
     /// again (at the back of the line).
     private func leaveReviewMergeLine() {
-        PanelUsage.shared.cardVerb(.unqueue, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.unqueue, via: .tile, column: card.column, source: card.source)
         state.disarm()
         state.refusals[card.id] = ""
         Task { @MainActor in
@@ -2218,7 +2237,7 @@ struct BoardCardView: View {
     /// finds on the card branch and merges once the reviewer's terminal
     /// closes. A refusal in words is all that comes back here.
     private func reviewAndMerge() {
-        PanelUsage.shared.cardVerb(.reviewMerge, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.reviewMerge, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardReviewMerge(card.id)
         }
@@ -2227,7 +2246,7 @@ struct BoardCardView: View {
     /// Run review. Unarmed, `promote`'s shape: it changes no files, and a
     /// second press is refused in words while one is running.
     private func runReview() {
-        PanelUsage.shared.cardVerb(.reviewRun, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.reviewRun, via: .tile, column: card.column, source: card.source)
         state.sendVerb(card, client: client) { [client, card] in
             await client.boardReviewRun(card.id)
         }
@@ -2236,13 +2255,13 @@ struct BoardCardView: View {
     /// Take a waiting card out of its batch: the existing reset, which
     /// clears the batch mark with the link (the daemon's `reset_card`).
     private func leaveBatch() {
-        PanelUsage.shared.cardVerb(.leaveBatch, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.leaveBatch, via: .tile, column: card.column, source: card.source)
         clearErrorQuietly()
     }
 
     /// The Clear press (an error line): the existing reset.
     private func clearError() {
-        PanelUsage.shared.cardVerb(.reset, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.reset, via: .tile, column: card.column, source: card.source)
         clearErrorQuietly()
     }
 
@@ -2255,7 +2274,7 @@ struct BoardCardView: View {
     }
 
     private func delete() {
-        PanelUsage.shared.cardVerb(.delete, via: .tile, column: card.column)
+        PanelUsage.shared.cardVerb(.delete, via: .tile, column: card.column, source: card.source)
         let id = card.id
         state.deleting.insert(id)
         state.refusals[id] = ""

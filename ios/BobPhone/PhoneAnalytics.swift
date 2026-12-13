@@ -514,6 +514,16 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A facet value was toggled in the Board tab's Filter, or the filters
+    /// were cleared. The words are `BoardFacets`' closed lists, never a
+    /// title, a project or anything typed.
+    func boardFilterChanged(facet: String, value: String, on: Bool, active: Int) {
+        track("phone_board_filter_changed", [
+            "facet": .word(facet), "value": .word(value), "on": .flag(on),
+            "active": .number(max(0, min(20, active))),
+        ])
+    }
+
     /// A request the Mac turned down or that came back empty; throttled.
     func requestFailed(kind: String, door: String, status: Int) {
         guard PhoneAnalyticsRules.noteworthy(kind: kind, status: status) else { return }

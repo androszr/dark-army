@@ -37,6 +37,7 @@ the agent detail lists them (see the section on the agent detail, below).
 | `autocompact` | no | never (the policy re-decides) | its own `autocompact` |
 | `limit_resume` | no | never (the policy re-decides) | its own `limit_resume` |
 | `goal_wake` (autopilot's one-line `AUTOPILOT:` wake to a stopped pilot, `_type_goal_wake`) | no | never (the next pass re-decides) | none |
+| `analytics_review` (the daily analytics review's one line to an idle Mission Control, `_type_analytics_review`) | no | never (the next pass re-decides) | none |
 | `permission_key` (Grok's digit), `raw` keys | no | never | none |
 
 The daemon's three acting places keep their contract: auto-compact is still

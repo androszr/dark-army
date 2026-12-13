@@ -1827,6 +1827,10 @@ struct Board: Decodable {
     /// **absent** rather than present and inert.
     var prioritySupported = false
     var areasSupported = false
+    /// Whether this Mac composes each card's `source` (`card_source_supported`):
+    /// the Filter's Added-by section is drawn only where it does. Absent means
+    /// **false**.
+    var cardSourceSupported = false
     /// Whether this Mac serves the sealed `agent_report` read at all. A
     /// version marker on `prioritySupported`'s argument, and absent means
     /// **false**: an older Mac 404s the kind inside the sealed reply, so the
@@ -2040,6 +2044,7 @@ struct Board: Decodable {
         case startWhenPlannedSupported = "start_when_planned_supported"
         case prioritySupported = "priority_supported"
         case areasSupported = "areas_supported"
+        case cardSourceSupported = "card_source_supported"
         case agentReportSupported = "agent_report_supported"
         case lifecycleSupported = "lifecycle_supported"
         case historyWeekSupported = "history_week_supported"
@@ -2119,6 +2124,7 @@ struct Board: Decodable {
         startWhenPlannedSupported = c.value(.startWhenPlannedSupported, false)
         prioritySupported = c.value(.prioritySupported, false)
         areasSupported = c.value(.areasSupported, false)
+        cardSourceSupported = c.value(.cardSourceSupported, false)
         agentReportSupported = c.value(.agentReportSupported, false)
         lifecycleSupported = c.value(.lifecycleSupported, false)
         historyWeekSupported = c.value(.historyWeekSupported, false)
@@ -3154,6 +3160,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// column — decodes `""`, which is the required direction.
     var priority = ""
     var area = ""
+    /// Who added the card: `owner`, `workflow` or `analytics`, composed once
+    /// by the Mac (`BoardFacets`). An absent key — a Mac older than the
+    /// column — decodes `""`, which draws no badge and matches no chosen
+    /// source.
+    var source = ""
     /// The card's kind. `""` is a build card; `"scout"` is an investigation.
     /// An absent key — a Mac older than the column — decodes `""`.
     var kind = ""
@@ -3272,7 +3283,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planApproved = "plan_approved"
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
-        case priority, area, kind
+        case priority, area, kind, source
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -3361,6 +3372,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"
         priority = c.value(.priority, "")
         area = c.value(.area, "")
+        source = c.value(.source, "")
         kind = c.value(.kind, "")
         reportPath = c.value(.reportPath, "")
         // An absent key — a Mac older than the column — decodes "".

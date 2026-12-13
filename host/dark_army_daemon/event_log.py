@@ -108,6 +108,11 @@ KINDS = (
     # on another Claude account, and one that gave up. Words only.
     "session_handed_off",
     "session_handoff_failed",
+    # The daily analytics review (`analytics_review.py`): the day's review
+    # sent, closed or missed, and each card Mission Control proposed with its
+    # outcome. Counts and fixed words only, never an event name or a title.
+    "analytics_review",
+    "analytics_proposal",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -332,6 +337,34 @@ def sentence(kind: str, **fields) -> str:
     if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
                 "autopilot_merge_started"):
         return _autopilot_sentence(kind, merged, title)
+    if kind == "analytics_review":
+        status = str(merged.get("status") or "")
+        reason = str(merged.get("reason") or "").replace("_", " ")
+        try:
+            count = int(merged.get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if status == "sent":
+            return "The daily analytics review was sent to Mission Control"
+        if status == "closed":
+            plural = "" if count == 1 else "s"
+            return (f"The daily analytics review closed with {count} "
+                    f"suggested card{plural}")
+        text = ("The daily analytics review failed"
+                if status == "failed" else "The daily analytics review was missed")
+        return f"{text} ({reason})" if reason else text
+    if kind == "analytics_proposal":
+        status = str(merged.get("status") or "")
+        kind_word = str(merged.get("kind") or "")
+        what = f"a {kind_word} card" if kind_word else "a card"
+        return {
+            "filed": f"The daily analytics review filed {what} in Prep",
+            "duplicate": f"The daily analytics review's {kind_word or 'card'} "
+                         "suggestion repeated one already on the board",
+            "capped": "The daily analytics review hit its three-card limit "
+                      "for a project",
+        }.get(status, f"The daily analytics review's {kind_word or 'card'} "
+                      "suggestion was refused")
     if kind in ("session_handed_off", "session_handoff_failed"):
         mode = str(merged.get("mode") or "")
         why = {"five_hour": "its five-hour limit",

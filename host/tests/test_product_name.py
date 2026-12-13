@@ -650,6 +650,8 @@ EXPECTED_PREFERENCE_KEYS = {
     "launch_account_seven_day_percent",
     "account_handoff_enabled",
     "default_tool",
+    "analytics_enabled",
+    "analytics_review_enabled",
 }
 
 

@@ -209,6 +209,10 @@ CLAUDE_TRUST_GRANTS_PATH = STATE_DIR / "claude-trust-grants.json"
 # session from it has ever reported at all (launch_accounts.py). Account ids
 # and percentages, so the 0600 ring.
 ACCOUNT_READINGS_PATH = STATE_DIR / "account-readings.json"
+# The daily analytics review's memory (analytics_review.py): the last day it
+# ran and the findings it filed, keyed by project root, so the 0600 ring.
+ANALYTICS_REVIEW_NAME = "analytics-review.json"
+ANALYTICS_REVIEW_PATH = STATE_DIR / ANALYTICS_REVIEW_NAME
 # The per-folder signature of the session channel's registration in a second
 # account's folder (channel_install.install_in): folder paths, so the same ring.
 CHANNEL_ACCOUNTS_MARKER = STATE_DIR / "channel-install-accounts.json"
@@ -338,6 +342,7 @@ _PRIVATE_FILES = ("decisions.db", "decisions.db-wal", "decisions.db-shm",
                   # The second accounts' readings and channel marker
                   # (launch_accounts.py, channel_install.py).
                   ACCOUNT_READINGS_PATH.name,
+                  ANALYTICS_REVIEW_NAME,
                   CHANNEL_ACCOUNTS_MARKER.name,
                   SEARCH_SCOPE_PATH.name,
                   "devices.json",

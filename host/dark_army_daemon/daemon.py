@@ -121,6 +121,7 @@ from .daemon_handoff import HandoffMixin
 from .daemon_steering import SteeringMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
+from .daemon_analytics_review import AnalyticsReviewMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -1475,6 +1476,10 @@ CHANNEL_MESSAGE_TYPES = (
     # Mission Control making a new project. Answered like the board verbs;
     # only Mission Control may ask (`BoardVerbsMixin.create_project`).
     "project_create_request",
+    # Mission Control filing one Prep card during the daily analytics review.
+    # Answered like the board verbs; only Mission Control may ask, and only
+    # inside an open review (`AnalyticsReviewMixin.propose_analytics_card`).
+    "board_propose_request",
 )
 LIFECYCLE_EVENTS = frozenset({
     "session_start", "add", "dismiss", "compact",
@@ -1821,7 +1826,7 @@ class _HookStep(NamedTuple):
 
 
 class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
-                RecoveryMixin,
+                AnalyticsReviewMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin):
     def __init__(
         self,
@@ -3371,7 +3376,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
                         "board_answer_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
-                        "project_create_request"):
+                        "project_create_request", "board_propose_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
                 # unanswered id is a session waiting for ever, which is worse
                 # than the thing being prevented.
@@ -3431,6 +3436,8 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
             return await self._handle_board_next_request(msg)
         if msg.get("type") == "project_create_request":
             return await self._handle_project_create_request(msg)
+        if msg.get("type") == "board_propose_request":
+            return await self._handle_board_propose_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -15310,7 +15317,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
-                         "_backup_task")
+                         "_backup_task", "_analytics_review_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -15382,6 +15389,10 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)
             self._backup_executor = None
+        pool = getattr(self, "_analytics_review_executor", None)
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+            self._analytics_review_executor = None
         # A call_later handle rather than a task: cancelling is all it needs.
         armed = self.__dict__.get("_hysteresis_timer")
         if armed is not None:
@@ -15629,6 +15640,7 @@ class BobDaemon(BoardVerbsMixin, ReviewVerbsMixin, DeployVerbsMixin,
         # The board's daily copy, only after the board block: `connect` may
         # run the coalesce VACUUM.
         self._start_backup_keeper()
+        self._start_analytics_review_keeper()
 
         # Grok leader client: constructed here, not in __init__, for the
         # same reason history is — tests construct BobDaemon constantly.

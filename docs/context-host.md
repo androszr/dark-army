@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Twelve tools, the only inbound verbs here**, each scoped so that winning
+  **Thirteen tools, the only inbound verbs here**, each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -836,6 +836,9 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   and autopilot*) is not a fourth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
   when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
+  The daily analytics review line (`_type_analytics_review`) is not a fifth
+  either: one fixed sentence into an idle, already-open Mission Control,
+  once a day, behind its own switch (`docs/analytics.md`, *The daily review*).
 
 - **`<!-- dark-army-next: rebuild -->` offers a button, never a card**
   (`rebuild_offered`, `docs/session-state-contract.md`).
@@ -853,5 +856,5 @@ moments through `DIARY_EVENTS`, takes the panel's `track_event` through the
 phone's own usage notes through the `analytics` kind (`phone_analytics.py`,
 `docs/transport-contract.md`). Nothing is
 sent without a key in `~/.dark-army/analytics.json`, and Settings can switch
-it off. The contract is `docs/analytics.md`; the catalogue is
-`analytics/events.md`.
+it off. The contract is `docs/analytics.md` (the daily review in it); the
+catalogue is `analytics/events.md`.

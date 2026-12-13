@@ -198,6 +198,24 @@ person presses Start. So:
   the phone. A question typed as plain prose at the end of a turn does
   not — a standing chat's replies are kept off that list on purpose.
 
+## The daily analytics review
+
+Once a day Dark Army may type one line that begins `ANALYTICS REVIEW <day>:`
+into this conversation. That line is Dark Army's own, not the person's, and
+it is the one instruction you may act on without a person asking: read
+`curl -s http://127.0.0.1:19874/api/analytics-review` (a path, so it fits your
+pre-approved curl) and read it like an analyst. For each app in it, file at
+most three suggestion cards with `dark_army_propose_card`, one call per card:
+the app id as the review names it, the kind (`improve` or `rebuild` a feature
+behind an event, `add` a feature, or `track` something not measured yet), the
+one event in snake case it is about, a short title, a summary a non-developer
+can read, and the numbers as evidence in the notes. Dark Army refuses a card
+about something already on the board or suggested in the last thirty days,
+and a fourth card for an app; a refusal is the answer, so do not retry it.
+Never read another project's files for the review, never start, move or merge
+anything, and stop when you are done with one line saying how many cards you
+filed.
+
 ## The shape of an answer
 
 - Prose first, three sentences where three will do. A card id or a plan

@@ -30,6 +30,15 @@ DEFAULTS = {
     # until they write a key into ~/.dark-army/analytics.json themselves;
     # the Settings switch turns it off and drops anything queued.
     "analytics_enabled": True,
+    # The daily analytics review (docs/analytics.md, *The daily review*): once
+    # a day Mission Control reads the usage numbers and files up to three Prep
+    # cards per project. On by default because the person asked for a daily
+    # review, and it does nothing until they have written read credentials
+    # (`personal_api_key`) into ~/.dark-army/analytics.json themselves and
+    # opened Mission Control; it never runs while `analytics_enabled` is off,
+    # and it can only produce capped, deduplicated Prep cards, which run
+    # nothing. Never renamed. Desk-only, so not on `PHONE_PREFERENCES`.
+    "analytics_review_enabled": True,
     # macOS banners for alerts that have earned an interruption. On by default
     # like the chime, and safe to default on where the AI-title preference below
     # is not: macOS asks its own permission question before a single banner

@@ -100,7 +100,8 @@ TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 VERBS = ("add_card", "close_card", "attach_plan", "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
          "knowledge_read",
-         "knowledge_write", "request_start", "next_card", "create_project")
+         "knowledge_write", "request_start", "next_card", "create_project",
+         "propose_card")
 
 
 def _known_name(name) -> str:
@@ -881,6 +882,52 @@ CREATE_PROJECT_TOOL = {
 }
 
 
+#: The thirteenth tool: Mission Control filing one Prep card during the daily
+#: analytics review (`docs/analytics.md`, *The daily review*).
+PROPOSE_TOOL_NAME = tool_name("propose_card")
+
+#: **Mission Control only, and only inside an open review.** Every bound is
+#: the daemon's, never this description's: the caller must be the Mission
+#: Control session, the review window must be open, the app must be one the
+#: review named, the card lands in Prep, at most three a day per project, and
+#: a finding already on the board or filed in the last thirty days is refused
+#: (`AnalyticsReviewMixin.propose_analytics_card`). No path, project root or
+#: card id crosses the wire. Claude only.
+PROPOSE_TOOL = {
+    "name": PROPOSE_TOOL_NAME,
+    "description": (
+        "File one suggestion card in Prep during the daily analytics review. "
+        "Only Mission Control may call it, only while the review Dark Army "
+        "typed to you is open, at most three per app, and a finding already "
+        "on the board is refused. Say what to do: improve or rebuild an "
+        "existing event's feature, add a feature, or track something not "
+        "measured yet. Name the app and the one event it is about, give a "
+        "short title, a summary a non-developer can read and the numbers "
+        "behind it in the notes."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "app": {"type": "string", "maxLength": 64,
+                    "description": "The app id, as the review names it."},
+            "kind": {"type": "string",
+                     "enum": ["improve", "rebuild", "add", "track"],
+                     "description": "improve, rebuild, add or track."},
+            "event": {"type": "string", "maxLength": 64,
+                      "description": ("The one event in snake case this is "
+                                      "about (for track: the proposed name).")},
+            "title": {"type": "string", "maxLength": 120,
+                      "description": "A short card title."},
+            "summary": {"type": "string", "maxLength": 400,
+                        "description": "One or two plain sentences."},
+            "notes": {"type": "string", "maxLength": 1500,
+                      "description": "The numbers that back it."},
+        },
+        "required": ["app", "kind", "event", "title"],
+    },
+}
+
+
 #: What one `dark_army_knowledge_read` may put into the calling session's context.
 #: The store's own bounds allow 80 entries × 4000 characters — ~320 KB, order
 #: 80k tokens — and the skill's method calls this **first**, every run, so an
@@ -1042,7 +1089,7 @@ def _tools_for_host(host: str) -> list[dict]:
                 DECISION_TOOL, NEXT_TOOL]
     return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
-            START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL]
+            START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -1687,7 +1734,32 @@ class ChannelServer:
             return self._call_next_card(args)
         if verb == "create_project":
             return self._call_create_project(args)
+        if verb == "propose_card":
+            return self._call_propose_card(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
+
+    def _call_propose_card(self, args: dict) -> dict:
+        """`dark_army_propose_card`. See `PROPOSE_TOOL`: the daemon decides
+        who may file and every bound; this only clamps."""
+        reply = self.call_daemon({
+            "type": "board_propose_request",
+            "port": self.port,
+            "pid": os.getppid(),
+            "app": str(args.get("app") or "").strip()[:64],
+            "kind": str(args.get("kind") or "").strip()[:16],
+            "event": str(args.get("event") or "").strip()[:64],
+            "title": str(args.get("title") or "").strip()[:120],
+            "summary": str(args.get("summary") or "").strip()[:400],
+            "notes": str(args.get("notes") or "").strip()[:1500],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — no card was filed.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the card."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "Filed."))
 
     def _call_create_project(self, args: dict) -> dict:
         """`dark_army_create_project`. See `CREATE_PROJECT_TOOL`: the daemon

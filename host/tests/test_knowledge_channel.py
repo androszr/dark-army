@@ -85,9 +85,9 @@ def _real_enrolment(monkeypatch, *roots):
 # --- the tool surface ---------------------------------------------------------
 
 
-def test_claude_lists_exactly_twelve_tools_in_order():
+def test_claude_lists_exactly_thirteen_tools_in_order():
     """Exhaustive on purpose: every name here is something an agent can do to
-    Dark Army, and a thirteenth arriving unnoticed is what this assertion
+    Dark Army, and a fourteenth arriving unnoticed is what this assertion
     prevents."""
     assert [t["name"] for t in cs.tools_for_host(cs.HOST_CLAUDE)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
@@ -95,7 +95,7 @@ def test_claude_lists_exactly_twelve_tools_in_order():
         "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
         "dark_army_request_start", "dark_army_next_card",
-        "dark_army_create_project"]
+        "dark_army_create_project", "dark_army_propose_card"]
 
 
 def test_codex_still_lists_exactly_the_seven_board_verbs():

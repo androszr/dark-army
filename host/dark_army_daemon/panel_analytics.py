@@ -76,6 +76,16 @@ COMM_COMPLETIONS = ("slash", "file")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
+#: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
+CARD_SOURCES = ("owner", "workflow", "analytics", "unknown")
+#: The board filter's facets and the values a choice may name
+#: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
+FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
+FILTER_VALUES = (
+    "owner", "workflow", "analytics", "build", "scout", "goal",
+    "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",
+    "universal", "claude", "codex", "grok", "other", "none",
+)
 
 #: An action or setting name is a code identifier, never a word anybody
 #: typed: lowercase, digits and ``_``, at most 48 characters.
@@ -113,7 +123,11 @@ PANEL_EVENTS: dict = {
     "card_window_closed": {"column": _COLUMN, "duration_seconds": (0, 3600),
                            "verbs": (0, 100)},
     "card_verb_pressed": {"verb": _set(CARD_VERBS), "via": _set(CARD_VIA),
-                          "column": _COLUMN},
+                          "column": _COLUMN,
+                          "card_source": _set(CARD_SOURCES)},
+    "board_filter_changed": {"facet": _set(FILTER_FACETS),
+                             "value": _set(FILTER_VALUES), "on": bool,
+                             "active": (0, 20)},
     "session_verb_pressed": {"verb": _set(SESSION_VERBS),
                              "via": _set(SESSION_VIA)},
     "panel_shortcut_used": {"shortcut": _set(SHORTCUTS)},

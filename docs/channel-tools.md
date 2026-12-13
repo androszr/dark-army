@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The twelve tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The thirteen tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -9,7 +9,7 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-twelve; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+thirteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
 + `dark_army_needs_decision` + `dark_army_next_card` — the seven that write a board row and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
@@ -255,6 +255,24 @@ they did not have:
   tuple as `project_create_request`. Pinned by
   `host/tests/test_create_project.py`.
 
+- `dark_army_propose_card` — **Mission Control files one suggestion card
+  during the daily analytics review** (13 Dec 2026,
+  `plans/2026-12-13-analytics-review-and-card-sources.md`). Claude only.
+  The wire carries an app id, a kind (`improve`, `rebuild`, `add` or
+  `track`), one snake-case event, a title, a summary and notes: never a path,
+  a project root or a card id. `AnalyticsReviewMixin.propose_analytics_card`
+  refuses, in words and in this order: any caller but the Mission Control
+  session, the Settings switch off, no open review, an app the review did
+  not name, a bad kind, a bad event, an empty title, then under
+  `_board_write_lock` a fourth card for that project today, a finding
+  already open on the board and one filed in the last thirty days. A
+  card lands in Prep through `create_card` (every card guard runs), with
+  `filed_by = 'analytics'` and its `finding_key`, and starts nothing. It is
+  the one board write `mission.allowed_tools` pre-approves
+  (`mission.PROPOSE_RULE`, composed from this module's constants). On
+  `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple
+  as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on
@@ -277,11 +295,11 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same eleven verbs, spelled for a session born before the rename:
+The same thirteen verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
-- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`.
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

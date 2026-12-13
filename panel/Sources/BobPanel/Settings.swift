@@ -106,6 +106,9 @@ extension DaemonClient {
         var cyberCursor = true
         /// *Share anonymous usage analytics* (`docs/analytics.md`).
         var analyticsEnabled = true
+        /// The daily analytics review (`analytics_review_enabled`): on unless
+        /// the Mac says otherwise.
+        var analyticsReviewEnabled = true
         /// Whether hosted terminals draw as a chat (`CommChat`). On by
         /// default and when the key is absent (an older menu bar never sends
         /// it); the key is never renamed.
@@ -227,6 +230,7 @@ extension DaemonClient {
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }
             if let v = raw["analytics_enabled"] as? Bool { analyticsEnabled = v }
+            if let v = raw["analytics_review_enabled"] as? Bool { analyticsReviewEnabled = v }
             if let v = raw["comm_chat"] as? Bool { commChat = v }
             if let v = raw["board_compact"] as? Bool { boardCompact = v }
             if let v = raw["board_close_terminal"] as? Bool { boardCloseTerminal = v }

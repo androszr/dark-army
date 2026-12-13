@@ -2684,3 +2684,28 @@ hairline "…" at the dock's left, Needs me and Continue, a divider and *Clear
 chat…* (danger), which asks through a confirmation dialog before `/clear` is
 sent. An empty chat keeps the chip row. The phone has no `/` and `@`
 completion: the route is loopback-only and off both sealed doors.
+
+## The Board tab filters beside its search
+
+(13 Dec 2026, `plans/2026-12-13-analytics-review-and-card-sources.md`; the
+whole contract and the Mac's half are in `docs/card-sources.md`.)
+
+- A `FILTER` menu ends the search line (`BoardView.searchField`), with a chip
+  per active choice wrapping under it (`BoardFilterFlow`, no `.lineLimit(`).
+  Sections: Added by (only where `board.cardSourceSupported`), Kind, Area,
+  Assistant (`board.tools`) and Needs you; `Clear filters` at the foot.
+- `BoardFacets` is a **byte-equal copy** of the panel's
+  `panel/Sources/BobPanel/BoardFacets.swift` from the `enum BoardFacets {` line
+  down (`host/tests/test_board_facets.py`; edit both). Registered in
+  `project.pbxproj` with its `BoardFacetsTests`.
+- `visibleCards` keeps `BoardSearch.matches(...)` **verbatim** and adds
+  `&& keepsFacets($0)` to `keepSearch`; the project rule still runs first. An
+  id search (`#4c78…`) bypasses the Filter. A board emptied by the Filter alone
+  says `BoardFacets.noMatchLine`, after the two pinned lines.
+- The source badge (FOLLOW-UP, ANALYTICS) is drawn on the closed line beside
+  the area and the project, never as a mark, and read out in `spoken`; the
+  card sheet states `BoardFacets.addedLine(card.source)`. An older Mac sends no
+  `source` and nothing is drawn.
+- Each choice is counted as `phone_board_filter_changed` (facet, value, on,
+  active: closed lists only), forwarded by the Mac like the phone's other events.
+- The choice is view state, never sent; the phone writes nothing for it.

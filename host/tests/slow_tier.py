@@ -100,6 +100,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_pty_persist.py", "persist_host"),
     ("test_review_run_api.py", "project"),
     ("test_work_record.py", "repo"),
+    ("test_board_facets.py", "probe"),
     ("test_worktrees.py", "repo"),
     # A git template built once per module and copied per test.
     ("test_merge_card.py", "repo"),
