@@ -172,8 +172,13 @@ resets the count; a person's START that never appears goes back as before.
 A merge press refused only because the finished card's session is still
 open (`_FINISHED_GOING_REFUSALS`), or because its review, its merge or
 its project's line is already under way (`_GOAL_MERGE_BUSY_REFUSALS`),
-spends no try of `GOAL_MERGE_TRIES`, and `_goal_merge_picks` skips a card
-whose review or merge runs (`_goal_merge_busy`). A SHIP it has not seen
+spends no try of `GOAL_MERGE_TRIES`, writes no `autopilot_merge_refused`
+(the log line says "waits", not "refused"), and `_goal_merge_picks` skips a
+card whose review, Review & merge, pending SHIP, waiting press, batch place
+or merge runs (`_goal_merge_busy`) — asked again in `_flush_goal_merges`
+just before the press, since an earlier press can move on between the pass
+and the flush (13 Dec 2026: a second press drew "already waiting to merge"
+and showed under Trouble). A SHIP it has not seen
 before (`_goal_ship_key`: the reviewed tip) starts with every try again,
 so a SHIP is never left unmerged for want of one; a STOP never resets.
 And because a wake can be lost (the

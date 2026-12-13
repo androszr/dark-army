@@ -55,7 +55,7 @@ struct PanelView: View {
         case reports = "Reports"
         /// Every goal Autopilot ran or runs, and the chosen one's progress,
         /// its cards, what needs the person and what went wrong
-        /// (`AutopilotPane`; the goal list is its column, `AutopilotRail`).
+        /// (`AutopilotPane`; the goal list is a strip across its top, `AutopilotRail`).
         case autopilot = "Autopilot"
 
         /// The tabs drawn on the strip itself. Reports and History are whole
@@ -1417,7 +1417,7 @@ struct PanelView: View {
                 }
             }
             if case .autopilot = workspacePane {
-                pageWithColumn {
+                pageWithStrip {
                     AutopilotRail(page: autopilot,
                                   onRefresh: { autopilotReload += 1 },
                                   onBoard: {
@@ -1691,6 +1691,26 @@ struct PanelView: View {
             Rectangle()
                 .fill(Theme.rule)
                 .frame(width: 1)
+            pane()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
+    /// A page drawn as one column: its choices in a strip across the top
+    /// (`strip`), a rule, then the chosen thing below (`pane`). The Autopilot
+    /// page; the side column took too much of the window (13 Dec 2026).
+    private func pageWithStrip<Strip: View, Pane: View>(
+        @ViewBuilder _ strip: () -> Strip,
+        @ViewBuilder pane: () -> Pane) -> some View {
+        VStack(spacing: 0) {
+            strip()
+                .frame(maxWidth: .infinity, alignment: .top)
+                .background(Theme.bg)
+            Rectangle()
+                .fill(Theme.rule)
+                .frame(height: 1)
             pane()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
