@@ -157,7 +157,12 @@ _KEYWORD = re.compile(
     r"(s?)((?:[_-][A-Za-z0-9]+)*+)([\"']?)(\s*[:=]\s*)"
     r"(\[secret removed\]|\"[^\"\n]*\"?|'[^'\n]*'?|[^\s\"']+)")
 _PLACEHOLDER = re.compile(r"\[secret removed\]|<[^<>\s]*>")
-_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
+# The scheme starts only where a run of scheme characters starts, and is
+# taken whole (possessive): `\b[a-z][a-z0-9+.-]*://` restarted at every `-`
+# inside a long `a-a-a-…` run and re-read the rest of it, which is quadratic
+# (a 16 000-character run took over half a second; CI failed on it).
+_URL_USERINFO = re.compile(
+    r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*+://)[^/\s:@]+:[^/\s@]+@")
 _ENV_LINE = re.compile(r"(?m)^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]{2,}=.*$")
 _OUTSIDE_TAIL = r"[^\s'\"`)\]>,;]*"
 
