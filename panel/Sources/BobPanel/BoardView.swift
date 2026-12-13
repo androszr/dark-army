@@ -120,9 +120,10 @@ struct BoardView: View {
     /// and never observed: a heading reporting its frame on every scroll step
     /// must not redraw the board.
     @State private var anchor = BoardScrollAnchor()
-    /// The row stack's proxy, for an anchored heading the rebuilt lazy stack
-    /// has not laid out yet (`keepInPlace`).
-    @State private var scrollProxy: ScrollViewProxy?
+    /// The row heading drawn pinned over the top of the board, and how far
+    /// the next row's heading has pushed it up (`pinnedHeading`). Written
+    /// only when it changes, from the headings' reported frames.
+    @State private var pinnedRow: PinnedRow?
     /// Bumped by every reveal and folded into the row stack's `.id`, so a
     /// reveal always lays the board out afresh. Without it a reveal over a
     /// search that was *already* up (both queries non-empty, so no fold
@@ -367,35 +368,34 @@ struct BoardView: View {
 
     /// Fold or open the thing under `key` without moving the reader.
     ///
-    /// Root cause of the board jumping (13 Dec 2026): every fold is part of
-    /// the row stack's `.id` (`RowStackIdentity`), so a press tears the lazy
-    /// stack down and rebuilds it, and only the raw scroll offset survives.
-    /// The rebuilt stack re-estimates the heights of everything above the
-    /// viewport, so the same offset lands on another part of the board. The
-    /// pressed heading is the anchor instead: its place in the viewport is
-    /// recorded before the press and restored once the rebuilt stack
-    /// reports it. Opening keeps the heading high enough that its first card
-    /// shows under it.
-    private func keepInPlace(_ key: String, opening: Bool = false,
-                             _ toggle: () -> Void) {
-        if let was = anchor.frames[key]?.minY, let scroller {
-            let viewport = scroller.contentView.bounds.height
-            let y = opening ? min(was, max(0, viewport - BoardScrollAnchor.firstCardRoom)) : was
-            anchor.arm(key, y: y)
+    /// The row stack is eager (`rows`), so a fold only changes what is
+    /// under the pressed heading and the heading itself stays where it was.
+    /// Two cases still need the board moved, and the anchor covers both: a
+    /// row folded from its *pinned* copy, whose real heading sits above the
+    /// viewport — it comes back to the top, where the press was — and the
+    /// document shrinking under a board scrolled to its end. The heading's
+    /// place in the viewport is recorded before the press and restored from
+    /// the frames it reports afterwards (`BoardScrollAnchor`).
+    private func keepInPlace(_ key: String, _ toggle: () -> Void) {
+        if let was = anchor.frames[key]?.minY {
+            anchor.arm(key, y: max(0, was))
         }
         toggle()
         guard anchor.isPending else { return }
-        // The rebuilt stack lays out what is in view; a heading it put
-        // off screen never reports, so bring it in and let it correct.
+        // A heading whose frame the fold did not change reports nothing;
+        // correct it from the frame it last reported.
         DispatchQueue.main.async {
-            guard anchor.isPending, !anchor.landed else { return }
-            scrollProxy?.scrollTo(BoardScrollAnchor.scrollId(key), anchor: .top)
+            guard anchor.isPending, !anchor.landed,
+                  let frame = anchor.frames[key] else { return }
+            anchorLanded(key, frame)
         }
     }
 
     /// A heading's viewport frame: remembered, and while its press is
-    /// pending, the board shifts by however far it moved.
+    /// pending, the board shifts by however far it moved. A row heading's
+    /// frame also decides which heading is pinned over the board.
     private func anchorLanded(_ key: String, _ frame: CGRect) {
+        if BoardScrollAnchor.isRowFrame(key) { repin() }
         guard let delta = anchor.report(key, frame), let scrollView = scroller else { return }
         let clip = scrollView.contentView
         let room = max(0, (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height)
@@ -403,6 +403,32 @@ struct BoardView: View {
         guard abs(y - clip.bounds.origin.y) > 0.5 else { return }
         clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: y))
         scrollView.reflectScrolledClipView(clip)
+    }
+
+    /// Which row heading is pinned: the last one scrolled above the top
+    /// whose row still reaches into the viewport, pushed up by the next.
+    private func repin() {
+        let now = BoardScrollAnchor.pinned(
+            tops: BoardColumn.allCases.map { anchor.frames[BoardScrollAnchor.rowKey($0)] },
+            end: anchor.frames[BoardScrollAnchor.rowsEndKey]?.minY)
+            .map { PinnedRow(column: BoardColumn.allCases[$0.index], offset: $0.offset) }
+        if now != pinnedRow { pinnedRow = now }
+    }
+
+    /// The pinned copy of a row heading, over the top of the scroll — what
+    /// the lazy stack's pinned section headers used to draw. The same
+    /// heading, press, menu and drop target, without the frame probe: only
+    /// the heading in the stack reports where the row is.
+    @ViewBuilder
+    private var pinnedHeading: some View {
+        if let pinned = pinnedRow {
+            BoardRowRedraw(state: state, feed: feed,
+                           archive: doneArchive, rowDrag: state.drag.row(pinned.column),
+                           refresh: refreshVisible) {
+                rowHeadingStrip(pinned.column)
+            }
+            .offset(y: pinned.offset)
+        }
     }
 
     /// Read-only in the getter and clearing in the setter, `sheetTarget`'s
@@ -738,10 +764,6 @@ struct BoardView: View {
 
     /// Which rows are drawn folded right now, search overrides included —
     /// the same list the row stack's identity is built from.
-    private var rowFoldSet: [Bool] {
-        BoardColumn.allCases.map { state.rowFolded($0) }
-    }
-
     private var doneScope: BulkClearDoneScope {
         BulkClearDoneScope(board: board)
     }
@@ -757,32 +779,37 @@ struct BoardView: View {
     /// row draws its heading alone; a search (and a reveal is a search)
     /// draws every row open — `BoardState.rowFolded` states the rule.
     private var rows: some View {
-        ScrollViewReader { proxy in
         ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: 0,
-                       pinnedViews: [.sectionHeaders]) {
+            // **Eager, not lazy** (13 Dec 2026). A `LazyVStack` guesses the
+            // height of every child it has not drawn, and each row here is one
+            // tall child: a row above the viewport, re-guessed whenever the
+            // rows below changed height — an epic opening, a started card
+            // leaving Backlog — moved everything under the reader, and a fold
+            // that rebuilt the stack threw every measured height away. A plain
+            // stack measures what it draws, so a change can only move what is
+            // below it, and the place the person pressed stays put. The row
+            // headings still pin (`pinnedHeading`), drawn over the scroll.
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(BoardColumn.allCases) { column in
-                    // Each piece in a `BoardRowRedraw`: the lazy stack keeps
-                    // a row it already built and does not rebuild it when
-                    // this body re-runs, so without its own subscription a
-                    // project tick or an armed Clear Done reached the row
-                    // only when a fold changed the stack's `.id` (23 Sep 2026).
-                    Section {
-                        BoardRowRedraw(state: state, feed: feed,
-                                       archive: doneArchive, rowDrag: state.drag.row(column),
-                                       refresh: refreshVisible) {
-                            if !state.rowFolded(column) {
-                                rowTiles(column)
-                            }
-                        }
-                    } header: {
-                        BoardRowRedraw(state: state, feed: feed,
-                                       archive: doneArchive, rowDrag: state.drag.row(column),
-                                       refresh: refreshVisible) {
-                            rowHeading(column)
+                    // Each piece in a `BoardRowRedraw`: a row re-runs its own
+                    // content when the board state, the feed or the archive
+                    // publishes, without waiting for this body (23 Sep 2026).
+                    BoardRowRedraw(state: state, feed: feed,
+                                   archive: doneArchive, rowDrag: state.drag.row(column),
+                                   refresh: refreshVisible) {
+                        rowHeading(column)
+                    }
+                    BoardRowRedraw(state: state, feed: feed,
+                                   archive: doneArchive, rowDrag: state.drag.row(column),
+                                   refresh: refreshVisible) {
+                        if !state.rowFolded(column) {
+                            rowTiles(column)
                         }
                     }
                 }
+                // Where the last row ends: the Done heading stops pinning here.
+                Color.clear.frame(height: 0)
+                    .modifier(anchorProbe(BoardScrollAnchor.rowsEndKey))
                 // The Deploy group under Done (docs/deploy.md): what is
                 // merged but not yet on each project's remote. Not a
                 // column — no card moves into it; it draws the daemon's
@@ -803,24 +830,18 @@ struct BoardView: View {
                                   }
                               })
             }
-            // A scrolled lazy stack retains offscreen section heights when
-            // their bodies disappear. Recreate its layout on effective fold
-            // changes (including search overrides), keeping the scroll view
-            // itself and the board's state alive. A reveal forces the same
-            // rebuild (`revealEpoch`), whatever the search held before it.
-            // So does a project choice (`projects`): one press on the project
-            // rail swaps a long board for a short one with no fold changing,
-            // and the retained heights and offset left the pane blank — not
-            // even a heading — until something else rebuilt it (1 Dec 2026).
-            .id(RowStackIdentity(folds: BoardColumn.allCases.map { state.rowFolded($0) },
-                                 revealEpoch: revealEpoch,
-                                 projects: state.projectFilter.sorted(),
-                                 epicFolds: state.epicFolds.sorted()))
+            // A reveal lays the board out afresh (`revealEpoch`) so the
+            // revealed card reports a frame to scroll to even when the search
+            // was already up; a project choice does too, starting the new
+            // board at its top. A fold does **not**: rebuilding on a fold was
+            // what threw the measured heights away and moved the reader.
+            .id(RowStackIdentity(revealEpoch: revealEpoch,
+                                 projects: state.projectFilter.sorted()))
             .background(ScrollViewFinder { scroller = $0 })
         }
-        .onAppear { scrollProxy = proxy }
-        }
         .coordinateSpace(name: Self.scrollSpace)
+        .overlay(alignment: .top) { pinnedHeading }
+        .clipped()
         // Another project's board starts at its top: the old offset can lie
         // past the end of the new, shorter document.
         .onChange(of: state.projectFilter) { _, _ in
@@ -828,32 +849,6 @@ struct BoardView: View {
             let clip = scrollView.contentView
             clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
             scrollView.reflectScrolledClipView(clip)
-        }
-        // A fold that shortens the board while it is scrolled: the scroll
-        // view keeps its old offset, and with it the old document height —
-        // the folded headings sat at the top of a tall empty page. Step to
-        // the top so the document can shrink, then back to where the person
-        // was, as far as the new, shorter document allows (5 Dec 2026).
-        .onChange(of: rowFoldSet) { _, _ in
-            guard let scrollView = scroller else { return }
-            let clip = scrollView.contentView
-            let was = clip.bounds.origin.y
-            guard was > 0 else { return }
-            clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: 0))
-            scrollView.reflectScrolledClipView(clip)
-            DispatchQueue.main.async {
-                // A pressed heading is the anchor: it puts itself back
-                // where the press left it (`keepInPlace`), and the old
-                // offset — measured on the unfolded document — would aim
-                // somewhere else.
-                if anchor.isPending { return }
-                guard let doc = scrollView.documentView else { return }
-                let room = max(0, doc.frame.height - clip.bounds.height)
-                let back = min(was, room)
-                guard back > 0 else { return }
-                clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: back))
-                scrollView.reflectScrolledClipView(clip)
-            }
         }
         .background(Theme.well)
         .overlay { ScanlineOverlay() }
@@ -908,6 +903,13 @@ struct BoardView: View {
     /// empty line while the row is open — row chrome, not card content —
     /// and drops both when folded: the reader folded it away.
     private func rowHeading(_ column: BoardColumn) -> some View {
+        rowHeadingStrip(column)
+            .modifier(anchorProbe(BoardScrollAnchor.rowKey(column)))
+    }
+
+    /// The heading itself, shared by the row's own heading and its pinned
+    /// copy (`pinnedHeading`).
+    private func rowHeadingStrip(_ column: BoardColumn) -> some View {
         let folded = state.rowFolded(column)
         // `BoardVisible.headingCount`: the row's visible cards, and the
         // store-wide Done count only while nothing narrows the board.
@@ -1008,7 +1010,6 @@ struct BoardView: View {
         .accessibilityHint(folded ? "Shows the cards" : "Hides the cards")
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityAction { keepInPlace(BoardScrollAnchor.rowKey(column)) { state.toggleRowFold(column) } }
-        .modifier(anchorProbe(BoardScrollAnchor.rowKey(column)))
         .dropDestination(for: String.self) { ids, _ in
             handleDrop(ids, fallback: .heading(column))
             return true
@@ -1332,7 +1333,7 @@ struct BoardView: View {
             epicId: key, title: title, count: mine.count, folded: folded,
             showsStart: false, startArmed: false, inPrep: 0, renaming: false,
             showsMenu: false, report: "",
-            onToggle: { keepInPlace(key, opening: folded) { state.toggleEpicFold(key, known: known) } },
+            onToggle: { keepInPlace(key) { state.toggleEpicFold(key, known: known) } },
             onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
             onDropCards: { ids in
                 for id in ids where all.contains(where: { $0.id == id }) {
@@ -1375,7 +1376,7 @@ struct BoardView: View {
                 count: mine.count, folded: folded,
                 showsStart: false, startArmed: false, inPrep: 0, renaming: false,
                 showsMenu: false, stages: stages, report: "",
-                onToggle: { keepInPlace(key, opening: folded) { state.toggleEpicFold(key, known: known) } },
+                onToggle: { keepInPlace(key) { state.toggleEpicFold(key, known: known) } },
                 onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
                 onDropCards: { _ in })
                 .modifier(anchorProbe(key))
@@ -1427,7 +1428,7 @@ struct BoardView: View {
                 stages: stages,
                 planned: plannedCount,
                 report: state.refusals[epicId] ?? "",
-                onToggle: { keepInPlace(probe, opening: folded) { state.toggleEpicFold(epicId, known: known) } },
+                onToggle: { keepInPlace(probe) { state.toggleEpicFold(epicId, known: known) } },
                 onStart: { state.pressStartEpic(epicId, client: client) },
                 onRename: { state.renameEpic(epicId, to: $0, client: client) },
                 onBeginRename: { state.renamingEpic = epicId },
@@ -2198,23 +2199,30 @@ extension BoardView: Equatable {
     }
 }
 
-/// What the board's row stack is keyed on: the drawn folds, and the reveal
-/// count, so either one changing lays the rows out from scratch.
 /// What holds one row's cards: the adaptive tile grid, or — for a compact
 /// row — a stack of lines.
 ///
-/// **Lazy either way.** A compact row is not held back at the tile cap,
-/// and Done is the whole finished column: a plain stack built every line
-/// of it at once, each with its drag, drop, hover and focus, the moment
-/// the row unfolded. Every line is `BoardCardView.lineHeight` tall, so
-/// what a lazy stack guesses for the lines it has not drawn is exact but
-/// for the one opened card.
+/// **A compact row is lazy.** It is not held back at the tile cap, and Done
+/// is the whole finished column: a plain stack built every line of it at
+/// once, each with its drag, drop, hover and focus, the moment the row
+/// unfolded. Every line is `BoardCardView.lineHeight` tall, so what a lazy
+/// stack guesses for the lines it has not drawn is exact but for the one
+/// opened card.
+///
+/// **A tile row is eager** up to `eagerTileLimit` (13 Dec 2026). Tiles are
+/// of every height, and a lazy grid's guess for the ones it had not drawn
+/// changed whenever a card came or went — a Start moved the board under
+/// the reader. Rows are held at `BoardVisible.rowTileCap` unless opened
+/// past it, so an eager grid draws a few dozen tiles; a row opened past
+/// the limit falls back to the lazy grid rather than build hundreds.
 ///
 /// **It holds the items it draws**, though only `content` reads them: a
 /// view whose one moving input is a closure is a view SwiftUI may judge
 /// unchanged, and then an opened line never draws its tile
 /// (`BoardRowDensityTests`, 13 Nov 2026).
 private struct RowCardStack<Content: View>: View {
+    static var eagerTileLimit: Int { 60 }
+
     let compact: Bool
     let items: [BoardTileItem]
     @ViewBuilder let content: () -> Content
@@ -2222,11 +2230,72 @@ private struct RowCardStack<Content: View>: View {
     var body: some View {
         if compact {
             LazyVStack(alignment: .leading, spacing: 0) { content() }
+        } else if items.count <= Self.eagerTileLimit {
+            TileFlow(minimum: PanelMetrics.boardTileMin,
+                     maximum: PanelMetrics.boardColumn,
+                     hSpacing: 12, vSpacing: 8) { content() }
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: PanelMetrics.boardTileMin,
                                                    maximum: PanelMetrics.boardColumn),
                                          spacing: 12, alignment: .top)],
                       alignment: .leading, spacing: 8) { content() }
+        }
+    }
+}
+
+/// The eager twin of `GridItem.adaptive(minimum:maximum:)`: as many columns
+/// of at least `minimum` as the width holds, each widened up to `maximum`,
+/// tiles top-aligned in rows as tall as their tallest. Every tile is
+/// measured, so the row's height is never a guess.
+struct TileFlow: Layout {
+    let minimum: CGFloat
+    let maximum: CGFloat
+    let hSpacing: CGFloat
+    let vSpacing: CGFloat
+
+    /// Columns and column width for `width`.
+    func columns(for width: CGFloat) -> (count: Int, width: CGFloat) {
+        guard width.isFinite, width > 0 else { return (1, max(0, min(maximum, minimum))) }
+        let count = max(1, Int(((width + hSpacing) / (minimum + hSpacing)).rounded(.down)))
+        let fill = (width - hSpacing * CGFloat(count - 1)) / CGFloat(count)
+        return (count, max(0, min(maximum, fill)))
+    }
+
+    /// Each row's height, tiles proposed at `columnWidth`.
+    func rowHeights(_ subviews: Subviews, count: Int, columnWidth: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: count).map { first in
+            subviews[first..<min(first + count, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height }
+                .max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        // An ideal-size pass proposes no width, or an infinite one: one
+        // column at its narrowest, as the adaptive grid answers.
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? minimum
+        let (count, columnWidth) = columns(for: width)
+        let heights = rowHeights(subviews, count: count, columnWidth: columnWidth)
+        let total = heights.reduce(0, +) + vSpacing * CGFloat(max(0, heights.count - 1))
+        return CGSize(width: width, height: total)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        let (count, columnWidth) = columns(for: bounds.width)
+        let heights = rowHeights(subviews, count: count, columnWidth: columnWidth)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            for col in 0..<count {
+                let index = row * count + col
+                guard index < subviews.count else { break }
+                subviews[index].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(col) * (columnWidth + hSpacing), y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: columnWidth, height: nil))
+            }
+            y += height + vSpacing
         }
     }
 }
@@ -2259,13 +2328,15 @@ struct EpicTally {
 }
 
 private struct RowStackIdentity: Hashable {
-    let folds: [Bool]
     let revealEpoch: Int
     /// The project filter, sorted: a project choice lays the stack out afresh.
     let projects: [String]
-    /// The folded epics, sorted: a fold changes the stack's height as a row
-    /// fold does, and left a blank pane on 1 Dec 2026 without this.
-    let epicFolds: [String]
+}
+
+/// The row heading pinned over the board and its push-up offset (`repin`).
+private struct PinnedRow: Equatable {
+    let column: BoardColumn
+    let offset: CGFloat
 }
 
 /// Hands back the `NSScrollView` a SwiftUI `ScrollView` is built on, found
