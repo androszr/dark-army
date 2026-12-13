@@ -92,6 +92,7 @@ KINDS: dict = {
     "answer": Kind(True, False, "own"),
     "autocompact": Kind(False, False, "own"),
     "limit_resume": Kind(False, False, "own"),
+    "goal_wake": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
     "raw": Kind(False, False, ""),
 }
@@ -107,6 +108,7 @@ WORDS: dict = {
     "answer": "an answer",
     "autocompact": "an auto-compact",
     "limit_resume": "a continue after the usage limit",
+    "goal_wake": "an autopilot wake",
     "permission_key": "a permission key",
     "raw": "keys",
 }
@@ -130,6 +132,7 @@ TYPING_SITES = frozenset({
     "_message_card_now",
     "_ask_card_push_now",
     "_decision_push_now",
+    "_goal_wake_now",
 })
 
 #: Bodies the lane runs that reach a typing site without containing the call.

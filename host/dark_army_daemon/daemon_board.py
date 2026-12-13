@@ -11873,16 +11873,8 @@ class BoardVerbsMixin:
         held: list = []
         for session_id, line in wakes:
             try:
-                delivered = await self.push_channel_event(session_id, line,
-                                                          {"kind": "fleet"})
-                if delivered is False:
-                    logger.info("autopilot: a goal's pilot could not be "
-                                "woken (session %s)", session_id[:8])
-                    # A started card has no channel (`dispatch.py`), so a
-                    # pilot is never reachable by one: swap it for a fresh
-                    # pilot, which reads progress.md and the board itself.
-                    if await self._swap_unreachable_pilot(session_id) == "busy":
-                        held.append((session_id, line))
+                if await self._reach_goal_pilot(session_id, line) == "busy":
+                    held.append((session_id, line))
             except Exception:
                 logger.info("could not wake a goal's pilot", exc_info=True)
         if held:
@@ -11893,11 +11885,9 @@ class BoardVerbsMixin:
             list(getattr(self, "_goal_pilot_nudges", []) or []), [])
         for session_id, gid, done in nudges:
             try:
-                delivered = await self.push_channel_event(
-                    session_id, self.GOAL_IDLE_NUDGE, {"kind": "fleet"})
-                outcome = ("delivered" if delivered is not False
-                           else await self._swap_unreachable_pilot(session_id))
-                if outcome in ("delivered", "swapped"):
+                outcome = await self._reach_goal_pilot(
+                    session_id, self.GOAL_IDLE_NUDGE)
+                if outcome in ("delivered", "typed", "swapped"):
                     # Recorded only once it landed: a pilot mid-turn may
                     # still file cards, and is judged again next pass.
                     nudged = dict(getattr(self, "_goal_nudged", None) or {})
@@ -11970,6 +11960,105 @@ class BoardVerbsMixin:
             except Exception:
                 logger.warning("autopilot start failed for card %s",
                                card_id[:8], exc_info=True)
+
+    async def _reach_goal_pilot(self, session_id: str, line: str) -> str:
+        """Hand a running goal's pilot one autopilot line. The outcome:
+        `"delivered"` (its channel took it), `"typed"` (typed onto its own
+        input line), `"busy"` (mid-turn or behind a dialog: the caller holds
+        it for the next pass), `"swapped"` (it could be reached neither way
+        and was replaced by a fresh pilot) or `""`.
+
+        A started card has no channel (`dispatch.py`), so the channel push
+        fails for every pilot, and swapping on that alone closed and reopened
+        the pilot on every finished card — a fresh session rereading the
+        charter, progress.md and the board each time (13 Dec 2026: four swaps
+        in one morning). The pilot runs in a terminal Dark Army hosts, so a
+        stopped pilot is woken by typing the line there instead
+        (`_type_goal_wake`); the swap is kept for a pilot that cannot be
+        typed at."""
+        delivered = await self.push_channel_event(session_id, line,
+                                                  {"kind": "fleet"})
+        if delivered is not False:
+            return "delivered"
+        typed = await self._type_goal_wake(session_id, line)
+        if typed in ("typed", "busy"):
+            return typed
+        logger.info("autopilot: a goal's pilot could not be woken "
+                    "(session %s)", session_id[:8])
+        return await self._swap_unreachable_pilot(session_id)
+
+    async def _type_goal_wake(self, session_id: str, line: str) -> str:
+        """Type an autopilot line into a stopped pilot's own terminal, in its
+        steering lane behind anything already waiting there. `"typed"`,
+        `"busy"` (the pilot is mid-turn or a dialog owns its input line) or
+        `""` (no running goal, a Codex pilot, nothing to type at, or the
+        typing refused). Never raises.
+
+        The goal card's START is the standing gesture this rides on, as it
+        is for the cards the pilot files: only the pilot of a goal standing
+        In progress is typed at, only when it has stopped, and only
+        Dark Army's own one-line `AUTOPILOT:` words — never a person's."""
+        try:
+            cards = await self._board_call("by_session", session_id) or []
+            goal = next((c for c in cards
+                         if str(c.get("kind") or "") == goals.KIND_GOAL
+                         and goals.goal_running(c)), None)
+            if goal is None:
+                return ""
+            if (self._reconciled_categories().get(session_id)
+                    not in ("waiting", "sleeping")
+                    or session_id in self._prompts_by_session()
+                    or self._questions.get(session_id)
+                    or self._pending_questions.get(session_id)):
+                return "busy"
+            if self._session_provider(session_id) == "codex":
+                return ""
+            text = "".join(c if ord(c) >= 32 and ord(c) != 127 else " "
+                           for c in str(line or ""))
+            text = " ".join(text.split()).lstrip("/ ")[:self.MAX_REPLY_CHARS]
+            if not text:
+                return ""
+            ok, detail = await self._steer(
+                "goal_wake", session_id, {},
+                work=lambda: self._goal_wake_now(session_id, text))
+            if ok:
+                logger.info("autopilot: woke the pilot %s of goal %s in its "
+                            "terminal", session_id[:8], str(goal["id"])[:8])
+                return "typed"
+            logger.info("autopilot: could not type a wake into the pilot %s "
+                        "(%s)", session_id[:8], detail)
+            return ""
+        except Exception:
+            logger.warning("autopilot could not type a wake into the pilot %s",
+                           session_id[:8], exc_info=True)
+            return ""
+
+    async def _goal_wake_now(self, session_id: str, text: str) -> tuple:
+        """`_type_goal_wake`'s typing, at its turn in the lane: the dialog
+        gates again (one may have opened while it waited), then the words
+        behind `INPUT_LINE_CLEAR`, the Enter held back if a dialog opens in
+        between. `(ok, detail)`."""
+        def clear() -> bool:
+            return not (session_id in self._prompts_by_session()
+                        or self._questions.get(session_id)
+                        or self._pending_questions.get(session_id))
+
+        if not clear():
+            return False, _D.PROMPT_BLOCKED_REFUSAL
+        pid = None
+        st = self._session_states.get(session_id)
+        if st:
+            pid = self._ensure_session_pid(session_id, st)
+        if pid is None:
+            pid = self._roster_pid(session_id)
+        if not pid:
+            return False, _D.CARD_MESSAGE_NO_PID_REFUSAL
+        result = await session_io.send_text(
+            pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
+        if not (result and result.get("sent")):
+            return False, (_D._typed_nothing_refusal(result)
+                           or _D.NO_TYPING_WINDOW_REFUSAL)
+        return True, "sent"
 
     async def _swap_unreachable_pilot(self, session_id: str) -> str:
         """A wake could not reach this pilot. When it is the pilot of a goal

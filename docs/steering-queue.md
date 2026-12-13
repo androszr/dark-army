@@ -36,6 +36,7 @@ the agent detail lists them (see the section on the agent detail, below).
 | `answer` | yes | never (the question on screen may have changed) | the burst's own `answer_burst` |
 | `autocompact` | no | never (the policy re-decides) | its own `autocompact` |
 | `limit_resume` | no | never (the policy re-decides) | its own `limit_resume` |
+| `goal_wake` (autopilot's one-line `AUTOPILOT:` wake to a stopped pilot, `_type_goal_wake`) | no | never (the next pass re-decides) | none |
 | `permission_key` (Grok's digit), `raw` keys | no | never | none |
 
 The daemon's three acting places keep their contract: auto-compact is still

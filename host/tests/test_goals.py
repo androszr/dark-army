@@ -1102,12 +1102,17 @@ async def test_the_flush_reopens_an_ended_pilot_through_dispatch_card(
     assert daemon._goal_pilot_relaunches == []
 
 
-# ── an unreachable pilot is swapped, never typed at ───────────────────────
+# ── a pilot with no channel is woken by typing; swapped only past that ────
 
 
-def _swap_rig(daemon, monkeypatch, tmp_path, category):
+def _swap_rig(daemon, monkeypatch, tmp_path, category,
+              typing=(False, "no terminal")):
     goal = _goal(plan_path=_charter_file(tmp_path))
     calls = []
+
+    async def wake_now(sid, text):
+        calls.append(("type", sid, text))
+        return typing
 
     async def call(verb, *args, **kw):
         if verb == "by_session":
@@ -1145,6 +1150,10 @@ def _swap_rig(daemon, monkeypatch, tmp_path, category):
     monkeypatch.setattr(daemon, "_reconciled_categories",
                         lambda: {"pilot": category})
     monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {})
+    monkeypatch.setattr(daemon, "_goal_wake_now", wake_now)
+    monkeypatch.setattr(daemon, "_session_provider", lambda sid: "claude")
+    daemon._questions = {}
+    daemon._pending_questions = {}
     return calls
 
 
@@ -1154,10 +1163,81 @@ async def test_an_idle_unreachable_pilot_is_swapped_for_a_fresh_one(
     calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting")
     daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
     await daemon._flush_goal_starts()
-    assert calls == [("close", "pilot", {"check_stopped": True}),
+    assert calls == [("type", "pilot", "AUTOPILOT: card done"),
+                     ("close", "pilot", {"check_stopped": True}),
                      ("reset", "g1", None), ("settle", "pilot"),
-                     ("relaunch", ["g1"])]
+                     ("relaunch", ["g1"])], "swapped only once typing failed"
     assert daemon._goal_wakes == []
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_pilot_is_woken_by_typing_and_kept(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting",
+                      typing=(True, "sent"))
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == [("type", "pilot", "AUTOPILOT: card done")], (
+        "typed into its own terminal: never closed, never relaunched")
+    assert daemon._goal_wakes == []
+
+
+@pytest.mark.asyncio
+async def test_a_typed_wake_is_one_clean_line(daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "sleeping",
+                      typing=(True, "sent"))
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: done.\nNote:\tall\x1b[2J ok")]
+    await daemon._flush_goal_starts()
+    assert calls == [("type", "pilot", "AUTOPILOT: done. Note: all [2J ok")]
+
+
+@pytest.mark.asyncio
+async def test_a_pilot_behind_a_question_is_held_not_typed_at(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting",
+                      typing=(True, "sent"))
+    daemon._pending_questions = {"pilot": {"id": "q"}}
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]
+
+
+@pytest.mark.asyncio
+async def test_a_codex_pilot_is_swapped_not_typed_at(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting",
+                      typing=(True, "sent"))
+    monkeypatch.setattr(daemon, "_session_provider", lambda sid: "codex")
+    daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert ("relaunch", ["g1"]) in calls
+    assert not [c for c in calls if c[0] == "type"]
+
+
+@pytest.mark.asyncio
+async def test_the_wake_types_behind_the_kill_line_and_holds_its_enter(
+        daemon, monkeypatch):
+    from dark_army_daemon import daemon as _D, session_io
+    sent = []
+
+    async def send_text(pid, tty, text, newline=True, *, still_clear=None):
+        sent.append((pid, text, still_clear()))
+        return {"sent": True}
+
+    monkeypatch.setattr(session_io, "send_text", send_text)
+    monkeypatch.setattr(daemon, "_roster_pid", lambda sid: 4242)
+    monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {})
+    daemon._session_states.pop("pilot", None)
+    daemon._questions = {}
+    daemon._pending_questions = {}
+    assert await daemon._goal_wake_now("pilot", "AUTOPILOT: hi") == (True,
+                                                                    "sent")
+    assert sent == [(4242, _D.INPUT_LINE_CLEAR + "AUTOPILOT: hi", True)]
+    monkeypatch.setattr(daemon, "_prompts_by_session",
+                        lambda: {"pilot": object()})
+    ok, _ = await daemon._goal_wake_now("pilot", "AUTOPILOT: hi")
+    assert not ok and len(sent) == 1, "a permission prompt: nothing typed"
 
 
 @pytest.mark.asyncio
@@ -1212,6 +1292,17 @@ async def test_an_unreachable_idle_pilots_nudge_swaps_it_and_is_recorded(
     daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
     await daemon._flush_goal_starts()
     assert ("relaunch", ["g1"]) in calls
+    assert daemon._goal_nudged == {"g1": frozenset({"m"})}
+
+
+@pytest.mark.asyncio
+async def test_a_typed_nudge_is_recorded_and_keeps_the_pilot(
+        daemon, monkeypatch, tmp_path):
+    calls = _swap_rig(daemon, monkeypatch, tmp_path, "waiting",
+                      typing=(True, "sent"))
+    daemon._goal_pilot_nudges = [("pilot", "g1", frozenset({"m"}))]
+    await daemon._flush_goal_starts()
+    assert calls == [("type", "pilot", daemon.GOAL_IDLE_NUDGE)]
     assert daemon._goal_nudged == {"g1": frozenset({"m"})}
 
 
