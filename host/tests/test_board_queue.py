@@ -1840,6 +1840,28 @@ async def test_a_refused_effort_never_triggers_worktree_preparation(
     assert prepared == [] and opened == []
 
 
+@pytest.mark.asyncio
+async def test_a_goal_cards_pilot_starts_in_the_project_folder(
+        daemon, project, monkeypatch):
+    """A goal's pilot plans and never builds; in a card worktree its empty
+    branch was later put through Review & merge (13 Dec 2026)."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    prepared: list = []
+
+    async def never(*a, **k):
+        prepared.append(a)
+        return False, "prepared"
+
+    monkeypatch.setattr(d, "_wants_worktree", lambda cwd: True)
+    monkeypatch.setattr(d, "_prepare_worktree_then_dispatch", never)
+    card = _make(store, root=str(project), title="Goal: X", kind="goal")
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert prepared == []
+    assert ok, detail
+
+
 # --- a dependency waits for its merge, not just for Done --------------------
 
 _BRANCH = "card/abcd1234-the-foundation"

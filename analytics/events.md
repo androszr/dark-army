@@ -65,6 +65,7 @@ anonymous `distinct_id`.
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
+| `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
 
 ### Panel
 

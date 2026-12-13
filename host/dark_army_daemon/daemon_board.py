@@ -5298,7 +5298,13 @@ class BoardVerbsMixin:
         cwd = str(card.get("root") or "")
         head = batch[0] if batch else card
         resume = ""
-        wants = await loop.run_in_executor(None, self._wants_worktree, cwd)
+        # A goal card's pilot plans and never builds: it writes only the
+        # goal's own notes and plans, so it works in the project folder, not
+        # a card worktree. In one, its branch was later put through Review &
+        # merge with nothing on it (13 Dec 2026).
+        wants = (str(card.get("kind") or "") != goals.KIND_GOAL
+                 and await loop.run_in_executor(
+                     None, self._wants_worktree, cwd))
         if wants:
             if str(head.get("id") or "") in (
                     getattr(self, "_merging", None) or {}):
@@ -10377,7 +10383,13 @@ class BoardVerbsMixin:
                 str(msg.get("secret") or ""), str(held["secret"]))):
             goal = await self._pilot_goal_card(
                 session_id, root if root in known else "")
-            goal_id = str(goal.get("id") or "")
+            # Only a card filed **with its plan** is a goal card: a goal's
+            # cards are started by Dark Army, and only from Backlog. One
+            # filed without a plan is a note for the person — the
+            # follow-ups a finishing pilot files (`autopilot` skill,
+            # *Finishing*) — and stays an ordinary Prep card, outside the
+            # goal's band and its card limit.
+            goal_id = str(goal.get("id") or "") if resolved_plan else ""
             # A goal child starts by itself, and a card naming no assistant
             # cannot start at all ("this card does not say which assistant
             # should take it"), so the goal would stall on its first card. A
@@ -12058,6 +12070,9 @@ class BoardVerbsMixin:
     #: How many times Dark Army presses Review & merge on one goal card by
     #: itself before leaving it to the person.
     GOAL_MERGE_TRIES = 3
+    #: The spacing before the next press when the last one only waited on
+    #: the card's own finishing assistant or folder (`_flush_goal_merges`).
+    GOAL_MERGE_WAIT_SECONDS = 10.0
     #: Presses on a card whose last review said STOP, per daemon run: one
     #: more look, then it is the person's.
     GOAL_STOP_TRIES = 1
@@ -12080,7 +12095,9 @@ class BoardVerbsMixin:
         picks: list = []
         try:
             for goal in cards:
-                if not goals.goal_running(goal):
+                # A running goal, or one its pilot just closed while its last
+                # card still waited to merge (`goals.goal_finishing`).
+                if not goals.goal_merges_on(goal, now):
                     continue
                 for kid in goals.goal_children(str(goal.get("id") or ""),
                                                cards):
@@ -12181,7 +12198,7 @@ class BoardVerbsMixin:
                     if card and card.get("goal_id") else None)
                 # Re-checked now: the person may have merged it, paused the
                 # goal, or a merge may have been tried since the pass.
-                if not (goal and goals.goal_running(goal)
+                if not (goal and goals.goal_merges_on(goal)
                         and goals.auto_merge_ready(card)):
                     continue
                 one_way = merges.one_way_ship(card)
@@ -12203,8 +12220,14 @@ class BoardVerbsMixin:
                     # spent — only the spacing applies. Counted, a person
                     # still reading the finished session for six minutes
                     # used up every press and the goal stalled on its MERGE
-                    # (13 Dec 2026).
-                    tries[card_id] = (count, time.time())
+                    # (13 Dec 2026). The spacing is the short
+                    # `GOAL_MERGE_WAIT_SECONDS`, not `GOAL_RETRY_SECONDS`: the
+                    # card's assistant is usually writing its last words, and
+                    # the full spacing cost two idle minutes on 15 of one
+                    # goal's 17 cards (13 Dec 2026).
+                    tries[card_id] = (count, time.time()
+                                      - self.GOAL_RETRY_SECONDS
+                                      + self.GOAL_MERGE_WAIT_SECONDS)
                     self._goal_merge_tries = tries
                 elif ok:
                     self._log_card_event(card, "autopilot_merge_started",
@@ -12215,6 +12238,15 @@ class BoardVerbsMixin:
                         card, "autopilot_merge_refused",
                         one_way=bool(one_way),
                         reason=autopilot_view.scrub(detail, 120))
+                logged = self.__dict__.setdefault("_goal_merge_wait_logged",
+                                                  set())
+                if waiting and card_id in logged:
+                    # Retried every few seconds while it waits: said once.
+                    continue
+                if waiting:
+                    logged.add(card_id)
+                else:
+                    logged.discard(card_id)
                 logger.info("autopilot %s of card %s: %s (%s)",
                             "merge of the one-way SHIP" if one_way
                             else "review & merge",
@@ -12225,6 +12257,103 @@ class BoardVerbsMixin:
             except Exception:
                 logger.info("autopilot could not review & merge a card",
                             exc_info=True)
+
+    async def _close_superseded(self) -> None:
+        """Close the older cards a goal's merged card replaced. Runs on the
+        loop after `_flush_goal_merges`.
+
+        The pilot may not close another card, so a goal card's plan names
+        the cards it replaces in its `- **Supersedes:**` header
+        (`board_workflow.parse_header_supersedes`). Once such a card is
+        merged while its goal runs or is finishing (`goals.goal_merges_on`),
+        each named card is moved to Done with a note saying what replaced
+        it — under the goal's START, the standing gesture its merges ride on
+        — so nobody is left closing them by hand or reading a "Cleanup:
+        close …" card (13 Dec 2026: six). Only a card that still waits in
+        Prep or Backlog of the same project, is not a goal card, not one of
+        this goal's own cards, not queued or running, and that nobody has
+        touched since the replacing card finished is closed. Each merged
+        card is read once per daemon run; a rerun after a restart closes
+        nothing twice, since a closed card is no longer in Prep or Backlog.
+        """
+        if self._board is None:
+            return
+        # A whole-board read: at most every `GOAL_MERGE_WAIT_SECONDS`, not
+        # on every pass of the reconcile.
+        now = time.time()
+        if now - float(getattr(self, "_superseded_at", 0.0) or 0.0) \
+                < self.GOAL_MERGE_WAIT_SECONDS:
+            return
+        self._superseded_at = now
+        handled = self.__dict__.setdefault("_superseded_read", set())
+        cards = await self._board_call("cards") or []
+        loop = asyncio.get_running_loop()
+        for goal in cards:
+            if not goals.goal_merges_on(goal):
+                continue
+            gid = str(goal.get("id") or "")
+            for kid in goals.goal_children(gid, cards):
+                kid_id = str(kid.get("id") or "")
+                plan = str(kid.get("plan_path") or "")
+                if (kid_id in handled or not plan
+                        or str(kid.get("merge_state") or "") != "merged"):
+                    continue
+                handled.add(kid_id)
+                try:
+                    refs = await loop.run_in_executor(
+                        None, board_workflow.read_plan_supersedes, plan)
+                    if refs:
+                        await self._close_superseded_for(goal, kid, refs)
+                except Exception:
+                    logger.info("autopilot could not close the cards card %s "
+                                "replaces", kid_id[:8], exc_info=True)
+
+    async def _close_superseded_for(self, goal: dict, kid: dict,
+                                    refs: list) -> None:
+        """`_close_superseded` for one merged card and its references."""
+        loop = asyncio.get_running_loop()
+        root = str(kid.get("root") or "")
+        match = await loop.run_in_executor(None, functools.partial(
+            self._match_dependency_refs, refs, root, str(kid["id"])))
+        finished = kid.get("done_at")
+        finished = (float(finished) if isinstance(finished, (int, float))
+                    and not isinstance(finished, bool) else 0.0)
+        gid = str(goal.get("id") or "")
+        closed = 0
+        for old_id in match.get("ids") or ():
+            old = await self._board_call("get", old_id)
+            if not old:
+                continue
+            touched = old.get("updated_at")
+            touched = (float(touched) if isinstance(touched, (int, float))
+                       and not isinstance(touched, bool) else 0.0)
+            if (str(old.get("column_name") or "") not in ("prep", "backlog")
+                    or str(old.get("kind") or "") == goals.KIND_GOAL
+                    or str(old.get("goal_id") or "") == gid
+                    or dispatch.normalise_root(str(old.get("root") or ""))
+                    != dispatch.normalise_root(root)
+                    or str(old.get("queue_state") or "") == "queued"
+                    or str(old.get("session_id") or "")
+                    or str(old.get("refine_session_id") or "")
+                    or (finished and touched > finished)):
+                continue
+            moved, _detail = await self._board_call(
+                "update", old_id,
+                {"column_name": "done", "done_at": time.time()}, bump=False)
+            if moved is None:
+                continue
+            closed += 1
+            await self._board_call(
+                "add_message", old_id, "bob",
+                (f"Closed by autopilot: replaced by \"{kid.get('title')}\", "
+                 "merged under the goal "
+                 f"\"{goal.get('title')}\". Move it back if it is still "
+                 "wanted."), "note", "")
+            self._log_card_event(moved, "autopilot_card_superseded")
+            logger.info("autopilot closed card %s, replaced by card %s",
+                        old_id[:8], str(kid["id"])[:8])
+        if closed:
+            await self._publish_board()
 
     async def _flush_goal_starts(self) -> None:
         """Start what `_goal_decision` named and wake the pilots it named.
@@ -12862,7 +12991,7 @@ class BoardVerbsMixin:
             # the goal's START (`_goal_merge_picks`): nobody's call yet, so
             # surfaces say "autopilot is merging it" rather than "review".
             # `goal_line`'s own "N merging" test. Absent where false.
-            if goals.goal_running(goal) and goals.auto_merge_ready(out):
+            if goals.goal_merges_on(goal) and goals.auto_merge_ready(out):
                 out["goal_merging"] = True
 
     # --- Starting the work by itself once the plan lands ------------------
@@ -15406,6 +15535,11 @@ class BoardVerbsMixin:
         out = (root, branch, path)
         if str(card.get("column_name") or "") != "done":
             return (merges.NOT_DONE_REFUSAL,) + out
+        if str(card.get("kind") or "") == goals.KIND_GOAL:
+            # A goal card's work is its cards', each merged on its own; a
+            # branch recorded on one (a pilot started before pilots stayed
+            # in the project folder) holds nothing to review or merge.
+            return (merges.GOAL_CARD_REFUSAL,) + out
         if not branch:
             return (merges.NO_BRANCH_REFUSAL,) + out
         if str(card.get("merge_state") or "") == "merged":

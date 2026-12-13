@@ -678,10 +678,32 @@ async def test_a_pilots_card_naming_no_assistant_takes_its_goals(board_daemon):
                             "column_name": "in_progress", "root": str(root),
                             "project": "bob"})
     store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
-    reply = await _file(d, title="Level one", secret="x")
+    plans = root / "goals" / "x" / "plans"
+    plans.mkdir(parents=True)
+    (plans / "01.md").write_text("# Level one\n")
+    (plans / "02.md").write_text("# Level two\n")
+    reply = await _file(d, title="Level one", secret="x",
+                        plan=str(plans / "01.md"))
     assert store.get(reply["card_id"])["tool"] == "codex"
-    named = await _file(d, title="Level two", secret="x", tool="claude")
+    named = await _file(d, title="Level two", secret="x", tool="claude",
+                        plan=str(plans / "02.md"))
     assert store.get(named["card_id"])["tool"] == "claude"
+
+
+@pytest.mark.asyncio
+async def test_a_pilots_card_filed_without_a_plan_is_no_goal_card(board_daemon):
+    """The follow-ups a finishing pilot files are notes for the person:
+    ordinary Prep cards, outside the goal's band and card limit."""
+    d, store, root = board_daemon
+    goal, _ = store.create({"title": "Goal: X", "kind": "goal",
+                            "column_name": "in_progress", "root": str(root),
+                            "project": "bob"})
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    reply = await _file(d, title="Follow-up: a four-way junction", secret="x")
+    assert reply["ok"] is True, reply
+    card = store.get(reply["card_id"])
+    assert card["goal_id"] == ""
+    assert card["column_name"] == "prep"
 
 
 @pytest.mark.asyncio
@@ -1566,3 +1588,147 @@ async def test_a_running_goal_s_pilot_stop_raises_no_waiting_card(daemon):
                                   "session_id": "pilot", "provider": "claude",
                                   "message": "Waiting for input"})
     assert "pilot" not in daemon._active_notifications
+
+
+# ── finishing, superseding and the quick retry (13 Dec 2026) ───────────
+
+
+def _closed_goal(closer="pilot", done_at=None, **kw):
+    return _goal("done", closed_by=closer,
+                 done_at=NOW - 60 if done_at is None else done_at, **kw)
+
+
+def test_a_goal_its_pilot_closed_is_finishing():
+    assert goals.goal_finishing(_closed_goal(), now=NOW)
+    assert goals.goal_merges_on(_closed_goal(), now=NOW)
+    assert not goals.goal_running(_closed_goal())
+
+
+def test_a_goal_the_person_closed_or_long_closed_is_not_finishing():
+    assert not goals.goal_finishing(_closed_goal(closer=""), now=NOW)
+    assert not goals.goal_finishing(_closed_goal(closer="someone"), now=NOW)
+    old = NOW - goals.FINISHING_SECONDS - 1
+    assert not goals.goal_finishing(_closed_goal(done_at=old), now=NOW)
+    assert not goals.goal_finishing(_goal("backlog"), now=NOW)
+    assert goals.goal_merges_on(_goal(), now=NOW)
+
+
+def test_merge_picks_carry_on_for_a_finishing_goal(daemon):
+    cards = [_closed_goal(), _done_kid("a")]
+    assert daemon._goal_merge_picks(cards, now=NOW) == ["a"]
+    cards = [_closed_goal(closer=""), _done_kid("a")]
+    assert daemon._goal_merge_picks(cards, now=NOW) == []
+
+
+def test_a_finishing_goal_starts_nothing(daemon):
+    starts, _wakes = daemon._goal_decision(
+        [_closed_goal(), _kid("b")], now=NOW)
+    assert starts == []
+
+
+@pytest.mark.asyncio
+async def test_the_merge_flush_presses_for_a_finishing_goal(daemon, monkeypatch):
+    pressed = []
+    _fake_board(daemon, monkeypatch, [_closed_goal(done_at=time.time() - 60),
+                                      _done_kid()])
+
+    async def review_merge_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert pressed == ["a"]
+
+
+def test_the_goal_line_counts_a_finishing_goals_merges():
+    charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    line = goals.goal_line(_closed_goal(), [_done_kid("a")], charter,
+                           None, None, now=NOW)
+    assert line.startswith("GOAL FINISHED")
+    assert "1 merging" in line
+
+
+@pytest.mark.asyncio
+async def test_a_wait_on_the_finishing_assistant_retries_soon(
+        daemon, monkeypatch):
+    """15 of one goal's 17 cards sat two idle minutes after a first press
+    that only met the card's assistant writing its last words."""
+    refusal = next(iter(daemon._FINISHED_GOING_REFUSALS))
+    _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
+
+    async def review_merge_card(card_id, **kw):
+        return False, refusal
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    count, last = daemon._goal_merge_tries["a"]
+    assert count == 0
+    soon = time.time() + daemon.GOAL_MERGE_WAIT_SECONDS + 1
+    assert daemon._goal_merge_picks([_goal(), _done_kid()], now=soon) == ["a"]
+    early = time.time() + 1
+    assert daemon._goal_merge_picks([_goal(), _done_kid()], now=early) == []
+
+
+def test_a_goal_card_is_never_reviewed_or_merged(daemon):
+    from dark_army_daemon import merges
+    daemon._board = object()
+    card = _goal("done", worktree_branch="card/g1", root="/r")
+    assert daemon._merge_gate_sync(card)[0] == merges.GOAL_CARD_REFUSAL
+
+
+def test_the_supersedes_header_is_read_like_depends_on():
+    from dark_army_daemon import board_workflow
+    text = ("# Road junctions\n\n- **Supersedes:** Road junctions in the "
+            "editor | `abc12345`\n- **Depends on:** none\n")
+    assert board_workflow.parse_header_supersedes(text) == [
+        "Road junctions in the editor", "abc12345"]
+    assert board_workflow.parse_header_supersedes("# x\n") == []
+
+
+@pytest.mark.asyncio
+async def test_a_merged_goal_card_closes_the_cards_it_supersedes(
+        daemon, monkeypatch, tmp_path):
+    plan = tmp_path / "17.md"
+    plan.write_text("# Road junctions\n\n- **Supersedes:** old | busy | "
+                    "touched | theirs\n")
+    kid = _done_kid("k", merge_state="merged", plan_path=str(plan),
+                    root="/r", done_at=NOW - 100)
+    old = {"id": "old", "title": "old", "column_name": "backlog",
+           "root": "/r", "updated_at": NOW - 500}
+    busy = {"id": "busy", "title": "busy", "column_name": "in_progress",
+            "root": "/r", "updated_at": NOW - 500}
+    touched = {"id": "touched", "title": "touched", "column_name": "prep",
+               "root": "/r", "updated_at": NOW - 10}
+    theirs = {"id": "theirs", "title": "theirs", "column_name": "prep",
+              "root": "/r", "goal_id": "g1", "updated_at": NOW - 500}
+    cards = [_closed_goal(done_at=time.time() - 60), kid, old, busy,
+             touched, theirs]
+    writes = _fake_board(daemon, monkeypatch, cards)
+    daemon._board = object()
+    notes, events = [], []
+    real_call = daemon._board_call
+
+    async def call(verb, *args, **kw):
+        if verb == "add_message":
+            notes.append(args)
+            return None
+        return await real_call(verb, *args, **kw)
+
+    monkeypatch.setattr(daemon, "_board_call", call)
+    monkeypatch.setattr(daemon, "_match_dependency_refs",
+                        lambda refs, root, exclude: {
+                            "ids": list(refs), "problems": [], "refusal": ""})
+    monkeypatch.setattr(daemon, "_log_card_event",
+                        lambda card, kind, **kw: events.append(kind))
+    await daemon._close_superseded()
+    assert [w[0] for w in writes] == ["old"]
+    assert writes[0][1]["column_name"] == "done"
+    assert notes and notes[0][0] == "old" and notes[0][1] == "bob"
+    assert events == ["autopilot_card_superseded"]
+    # Read once per run: a second pass closes nothing more.
+    daemon._superseded_at = 0.0
+    await daemon._close_superseded()
+    assert [w[0] for w in writes] == ["old"]

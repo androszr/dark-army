@@ -87,6 +87,12 @@ for the person's MERGE; note it in progress.md. Never merge it yourself.
   plan's absolute path. It lands in Backlog already planned and carries this
   goal; Dark Army starts it when its turn and the budget allow. Use
   `depends_on` when one card truly needs another first.
+- When the card replaces older cards on the board (an old plan for the same
+  work, written before the goal), name them in the plan's header:
+  `- **Supersedes:** <exact title or id> | <another>`. Once this card is
+  merged, Dark Army closes each named card still waiting in Prep or Backlog,
+  with a note saying what replaced it. Never file a "Cleanup: close …" card
+  and never write a Cleanup line in the plan for this.
 - The cards you file are told nobody is watching: they decide instead of
   asking and write those decisions down under **Decisions made without
   you**. Read those in their reports and carry what matters into
@@ -105,16 +111,35 @@ for the person's MERGE; note it in progress.md. Never merge it yourself.
   release. A permission prompt on any card waits for the person — that is
   by design.
 - Never file a plan the preflight BLOCKs.
-- Never file more than three cards in one wake, nor a card for work outside
-  the charter's goal or against its **Never** line.
+- Never file more than three planned cards in one wake (the follow-ups at
+  the finish are the one exception), nor a card for work outside the
+  charter's goal or against its **Never** line.
 
 ## Finishing
 
-Write `goals/<the goal's folder>/report.md`: what was built, card by card;
-which Done-when outcomes are met and how to see each one; what is left; and
-every decision made without the person. Then call `dark_army_close_card`
-with a one-or-two sentence note naming the report. The goal card goes to
-Done and autopilot is over.
+Finish as soon as the last card has finished — you need not wait for its
+merge: after you close the goal card, Dark Army still reviews and merges
+the goal's finished cards, and only then is the goal over.
+
+1. Write `goals/<the goal's folder>/report.md`: what was built, card by
+   card; which Done-when outcomes are met and how to see each one; what is
+   left; and every decision made without the person.
+2. **One check for the person.** The cards left their own hand checks under
+   `manual-check/`. Write one checklist for trying the finished goal at
+   `manual-check/<YYYY-MM-DD>-goal-<the goal's slug>/check.md`: a short
+   numbered walk through each Done-when outcome (open what, press what,
+   see what), each step naming the card's own check file for the details.
+   Check it with `python3 .claude/skills/buildidea/manual_check.py <file>`,
+   then call `dark_army_needs_manual_check` with those steps (shortened to
+   fit) and the file's path. It lands on the person's Needs you list.
+3. **File the follow-ups.** For each follow-up the report names (work the
+   plans or the cards said was left for later), call `dark_army_add_card`
+   with a `title`, a plain `summary` and the details as `notes`, and **no
+   plan**: it lands in Prep as an ordinary card for the person, outside the
+   goal. At most ten; skip one already on the board. List them in the
+   report.
+4. Call `dark_army_close_card` with a one-or-two sentence note naming the
+   report. The goal card goes to Done.
 
 If the deadline has passed or Dark Army says the goal is at its card limit,
 finish the same way, saying plainly what was not reached.

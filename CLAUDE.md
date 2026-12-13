@@ -177,8 +177,10 @@ stated in full, with its reasons, in the subject document named.
   only Prep cards can come of it (`docs/analytics.md`, *The daily review*).
   A goal card's START is a standing gesture for the cards its pilot files,
   bounded by its charter's deadline and five-hour budget and by its card cap;
-  Dark Army presses Review & merge on a running goal's finished cards
-  itself (a STOP, conflict or failed check is the person's); autopilot never
+  Dark Army presses Review & merge on a running (or pilot-closed, finishing)
+  goal's finished cards itself (a STOP, conflict or failed check is the
+  person's) and closes the waiting cards a merged goal card's plan
+  `Supersedes:`; autopilot never
   pushes or answers a permission prompt (`docs/context-board.md`, *Goals
   and autopilot*). A maintenance schedule the person switched on is a
   standing gesture for its chores, bounded by the Light share, once a day per

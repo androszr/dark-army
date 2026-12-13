@@ -104,6 +104,9 @@ KINDS = (
     "autopilot_pilot_swapped",
     "autopilot_merge_refused",
     "autopilot_merge_started",
+    # An older card a goal's merged card replaced, closed by autopilot
+    # (`daemon_board._close_superseded`).
+    "autopilot_card_superseded",
     # An account hand-off (`account_handoff.py`): a session replaced by one
     # on another Claude account, and one that gave up. Words only.
     "session_handed_off",
@@ -194,6 +197,8 @@ def _autopilot_sentence(kind: str, merged: dict, title: str) -> str:
         return f"Autopilot swapped the unreachable pilot of {name} for a fresh one"
     if kind == "autopilot_merge_started":
         return f"Autopilot started the {what} of {name}"
+    if kind == "autopilot_card_superseded":
+        return f"Autopilot closed {name}: a goal card replaced it"
     reason = " ".join(str(merged.get("reason") or "").split())
     reason = re.sub(r"(?<![\w.:])(?:~|\.\.?)?/[^\s,;)\]]+", "…", reason)
     if len(reason) > 120:
@@ -342,7 +347,7 @@ def sentence(kind: str, **fields) -> str:
         why = str(merged.get("why") or "").strip()
         return f"{text} ({why})" if why else text
     if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
-                "autopilot_merge_started"):
+                "autopilot_merge_started", "autopilot_card_superseded"):
         return _autopilot_sentence(kind, merged, title)
     if kind == "card_seeded":
         try:

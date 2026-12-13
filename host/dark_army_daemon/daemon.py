@@ -12901,6 +12901,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             await self._flush_goal_merges()
         except Exception:
             logger.debug("autopilot merge flush failed", exc_info=True)
+        # The older cards a goal's merged card replaced (its plan's
+        # `Supersedes:` line), closed under the goal's START.
+        try:
+            await self._close_superseded()
+        except Exception:
+            logger.debug("autopilot supersede flush failed", exc_info=True)
         # The compacts the snapshot decided on, before the alerts it decided on:
         # a push that fails re-arms the banner, and the session should hear
         # about that on the next tick rather than after a banner it was

@@ -132,7 +132,7 @@ handler refuses a goal without one, or one whose answer block fails
 `goals.check_charter`). START opens its pilot (`dispatch.start_prompt` →
 `goals.pilot_prompt`, `/autopilot <charter>`); the goal card **holds no
 place** (`board_queue.holds` releases kind `goal`). Every card the pilot
-files carries `goal_id` (v35, written by `create` alone from the filing
+files with its plan carries `goal_id` (v35, written by `create` alone from the filing
 session's own bound goal in the same root, `_pilot_goal_id`, and only when
 the request carries the channel's own inbound `secret`; never `_WRITABLE`,
 never an API field) and starts with `goals.child_preamble` above the implement handoff.
@@ -216,7 +216,33 @@ stored one-way SHIP left unmerged is merged at its reviewed tip, without a
 second review, by the next Review & merge press or by `merge_card` here. A STOP, conflict or failed check sets
 the card's state and leaves it for the person's MERGE (`goal_line` says
 `N waiting for your MERGE`; an automatic one says `N merging`). The pilot
-session itself still never merges. **Nobody waits on a goal card's manual
+session itself still never merges. A press that only waited on the card's
+finishing assistant or folder is retried after `GOAL_MERGE_WAIT_SECONDS`
+(10 s), not `GOAL_RETRY_SECONDS`, and logged once per card (13 Dec 2026:
+two idle minutes on 15 of 17 cards). **A finishing goal still merges**
+(`goals.goal_finishing`, 13 Dec 2026): a goal card its **own pilot** closed
+(Done, `closed_by` equal to its `session_id`) within
+`goals.FINISHING_SECONDS` (24 h) starts nothing, but `goals.goal_merges_on`
+keeps `_goal_merge_picks`, `_flush_goal_merges` and `goal_merging` working
+on its finished cards, so a pilot closes the goal without waiting a wake for
+the last merge; a goal the person moved to Done carries no `closed_by` and
+stops at once. **The pilot works in the project folder**: `dispatch_card`
+never prepares a card worktree for kind `goal`, and `_merge_gate_sync`
+refuses a goal card (`merges.GOAL_CARD_REFUSAL`), so no surface offers it
+Review & merge (13 Dec 2026: a goal branch holding nothing was merged).
+**Superseded cards are closed under the goal's START** (13 Dec 2026): a goal
+card's plan may name the older cards it replaces in a `- **Supersedes:**`
+header (` | `-separated ids or exact titles,
+`board_workflow.parse_header_supersedes`); once that card is merged while
+its goal runs or finishes, `_close_superseded` (loop, after
+`_flush_goal_merges`, at most every `GOAL_MERGE_WAIT_SECONDS`) moves each
+named card of the same root still in Prep or Backlog — not a goal card, not
+this goal's, not queued, not linked to a session, untouched since the
+replacing card finished — to Done, with a `bob` note naming what replaced it
+and an `autopilot_card_superseded` diary entry. **A pilot's card filed
+without a plan is no goal card**: the add-card handler writes `goal_id` only
+on a card filed with its plan, so the follow-ups a finishing pilot files
+stay ordinary Prep cards outside the goal's band and card limit. **Nobody waits on a goal card's manual
 check**: its review prompt carries `dispatch.goal_check_orders` — the open
 steps, made by the helper itself (the project's driver, else an automated
 test committed on the card branch), a failing step a STOP, a person-only step
