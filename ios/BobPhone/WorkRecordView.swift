@@ -79,7 +79,7 @@ struct PhoneWorkRecordSection: View {
                 // Somebody else's words: rendered through the phone's own
                 // byte-pinned markdown copy, never parsed, never used to
                 // decide anything on this screen.
-                MarkdownText(source: record.report, base: 12, mono: true)
+                MarkdownText(source: PhoneCardText.separated(record.report), base: 12, mono: true)
                     .equatable()
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -103,11 +103,14 @@ struct PhoneWorkRecordSection: View {
                         Text(pair.element.path)
                             .font(Theme.mono(11))
                             .foregroundStyle(Theme.phosphor)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .multilineTextAlignment(.leading)
                         Text(WorkRecordFormat.counts(pair.element))
                             .font(Theme.mono(11))
                             .foregroundStyle(Theme.dim)
+                            .layoutPriority(1)
+                            .frame(minWidth: 64, alignment: .trailing)
                     }
                     .frame(minHeight: 44)
                     // The path and its counts are one file, not two
@@ -220,5 +223,58 @@ struct PhoneWorkRecordFileView: View {
             if fetched == nil { failed = true }
             diff = fetched
         }
+    }
+}
+
+/// The Mac's `CardText.separated` (`panel/Sources/BobPanel/CardText.swift`),
+/// the part the phone needs: a `Label:` or `**Label:**` line starts its own
+/// block, and a list under one starts after a blank line, so a work report's
+/// Asked / Changed / Verified lines are not joined into one paragraph.
+/// Both copies move together.
+enum PhoneCardText {
+    static func labelled(_ line: String) -> Bool {
+        var rest = Substring(line)
+        let bold = rest.hasPrefix("**")
+        if bold { rest = rest.dropFirst(2) }
+        guard let colon = rest.firstIndex(of: ":") else { return false }
+        var label = String(rest[rest.startIndex..<colon])
+        var after = rest[rest.index(after: colon)...]
+        if bold {
+            if label.hasSuffix("**") { label.removeLast(2) }
+            if after.hasPrefix("**") { after = after.dropFirst(2) }
+        }
+        guard let first = label.unicodeScalars.first,
+              CharacterSet.uppercaseLetters.contains(first),
+              label.count <= 24,
+              label.split(separator: " ").count <= 3,
+              label.unicodeScalars.allSatisfy({
+                  CharacterSet.alphanumerics.contains($0) || $0 == " " || $0 == "-"
+              })
+        else { return false }
+        return after.isEmpty || after.hasPrefix(" ") || after.hasPrefix("\t")
+    }
+
+    private static func isListItem(_ line: String) -> Bool {
+        let t = line.drop(while: { $0 == " " })
+        if t.hasPrefix("- ") || t.hasPrefix("* ") || t.hasPrefix("• ") { return true }
+        let digits = t.prefix(while: { $0.isNumber })
+        return !digits.isEmpty && t.dropFirst(digits.count).hasPrefix(". ")
+    }
+
+    static func separated(_ text: String) -> String {
+        var out: [String] = []
+        var fenced = false
+        for (i, line) in text.components(separatedBy: "\n").enumerated() {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { fenced.toggle() }
+            if !fenced, labelled(line), let prev = out.last,
+               !prev.trimmingCharacters(in: .whitespaces).isEmpty {
+                out.append("")
+            }
+            if !fenced, i > 0, isListItem(line), let prev = out.last, labelled(prev) {
+                out.append("")
+            }
+            out.append(line)
+        }
+        return out.joined(separator: "\n")
     }
 }

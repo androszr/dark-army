@@ -2916,43 +2916,39 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private var planSection: some View {
         if let live, !live.planPath.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Plan")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
+            VStack(alignment: .leading, spacing: 10) {
+                CardSectionTitle("Plan")
                 if let planText {
                     let split = PlanSplit.split(planText)
                     PlanDiagram(source: planText)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            MarkdownText(source: split.summary)
-                                .equatable()
-                            if let detail = split.detail {
-                                Button(action: { planDetailOpen.toggle() }) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "chevron.down")
-                                            .font(.system(size: 8, weight: .semibold))
-                                            .rotationEffect(.degrees(planDetailOpen ? 0 : -90))
-                                            .foregroundStyle(Theme.faint)
-                                        CardSectionTitle("TECHNICAL DETAIL", tint: Theme.phosphor)
-                                        Spacer()
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .clickable()
-                                .accessibilityLabel("Technical detail")
-                                .accessibilityValue(planDetailOpen ? "shown" : "hidden")
-                                if planDetailOpen {
-                                    MarkdownText(source: detail)
-                                        .equatable()
+                    // The plan flows in the tab's own scroll: no inner
+                    // ScrollView, no fixed height, no box.
+                    VStack(alignment: .leading, spacing: 10) {
+                        MarkdownText(source: split.summary, base: 13)
+                            .equatable()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let detail = split.detail {
+                            Button(action: { planDetailOpen.toggle() }) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 8, weight: .semibold))
+                                        .rotationEffect(.degrees(planDetailOpen ? 0 : -90))
+                                        .foregroundStyle(Theme.faint)
+                                    CardSectionTitle("TECHNICAL DETAIL", tint: Theme.phosphor)
+                                    Spacer()
                                 }
                             }
+                            .buttonStyle(.plain)
+                            .clickable()
+                            .accessibilityLabel("Technical detail")
+                            .accessibilityValue(planDetailOpen ? "shown" : "hidden")
+                            if planDetailOpen {
+                                MarkdownText(source: detail, base: 13)
+                                    .equatable()
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
-                        .padding(8)
                     }
-                    .frame(height: 240)
-                    .overlay(Rectangle()
-                        .strokeBorder(Theme.hair, lineWidth: 1))
                     HStack(spacing: 10) {
                         Button("Open in editor") { revealInEditor(live.planPath) }
                             .buttonStyle(.borderless)
@@ -3408,10 +3404,10 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private var workRecordSection: some View {
         if let live, live.workRecord != nil {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
                 CardSectionTitle("WHAT CHANGED", tint: Theme.phosphor)
                 Text("Dark Army watched this run and wrote this down; nothing here is the assistant's own claim. The files are what changed in this project since the work started, which can include another agent working in the same folder.")
-                    .font(.system(size: 10))
+                    .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
                     .fixedSize(horizontal: false, vertical: true)
                 if let record = workRecord {
@@ -3427,21 +3423,28 @@ struct BoardCardSheet: View {
 
     @ViewBuilder
     private func workRecordBody(_ record: WorkRecord) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
             if !verdictWords(record.verdict).isEmpty {
                 Text(verdictWords(record.verdict))
-                    .font(.system(size: 12))
+                    .font(Theme.Text.body.prose())
                     .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if !record.report.isEmpty {
                 // The report is somebody else's words: rendered through the
                 // existing markdown copy with its link-stripping rule intact,
-                // never parsed and never used to decide anything.
-                MarkdownText(source: record.report).equatable()
-                    .fixedSize(horizontal: false, vertical: true)
+                // never parsed and never used to decide anything. Each
+                // labelled line (**Asked:**, **Changed:** …) is its own block.
+                VStack(alignment: .leading, spacing: 6) {
+                    workRecordLabel("Report")
+                    MarkdownText(source: CardText.separated(record.report), base: 13)
+                        .equatable()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             Text(WorkRecordFormat.summary(record))
-                .font(.system(size: 12))
+                .font(Theme.Text.body.prose())
                 .foregroundStyle(record.filesAvailable
                                  ? Theme.muted : Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
@@ -3449,26 +3452,48 @@ struct BoardCardSheet: View {
             // (`shuntWords`), drawn only where something was delegated.
             if record.shuntDelegations > 0 && !record.shuntWords.isEmpty {
                 Text(record.shuntWords)
-                    .font(.system(size: 12))
+                    .font(Theme.Text.body.prose())
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array(record.files.enumerated()), id: \.offset) { pair in
-                workRecordFileRow(pair.offset, pair.element)
+            if !record.files.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    workRecordLabel("Files changed")
+                        .padding(.bottom, 6)
+                    ForEach(Array(record.files.enumerated()), id: \.offset) { pair in
+                        if pair.offset > 0 {
+                            Rectangle().fill(Theme.hair).frame(height: 1)
+                        }
+                        workRecordFileRow(pair.offset, pair.element)
+                            .padding(.vertical, 5)
+                    }
+                }
             }
         }
+    }
+
+    private func workRecordLabel(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.Text.meta.prose(.semibold))
+            .foregroundStyle(Theme.dim)
     }
 
     @ViewBuilder
     private func workRecordFileRow(_ index: Int, _ file: WorkRecordFile) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                // The whole path, wrapped rather than clipped; the counts
+                // keep one right-aligned column.
                 Text(file.path)
                     .font(Theme.mono(11))
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(WorkRecordFormat.counts(file))
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(minWidth: 72, alignment: .trailing)
             }
             .contentShape(Rectangle())
             .onTapGesture { openDiff(index) }
@@ -3555,7 +3580,7 @@ struct BoardCardSheet: View {
                         ? "Messages"
                         : "Send a message to the session working this card")
                      : "Ask about this card")
-                    .font(Theme.mono(11, weight: .semibold))
+                    .font(Theme.Text.body.prose(.semibold))
                     .foregroundStyle(Theme.phosphor)
                 ForEach(thread) { msg in
                     threadRow(msg)
@@ -3664,45 +3689,96 @@ struct BoardCardSheet: View {
         }
     }
 
+    /// One message as a quiet card: a header (who, which kind, when), then
+    /// the words. A reply's `Key: value` lines read as label and value and
+    /// the rest through the shared `MarkdownText`; a question is the
+    /// person's own words, drawn plain.
     @ViewBuilder
     private func threadRow(_ msg: CardMessage) -> some View {
-        if msg.kind == "question" {
-            HStack {
-                Spacer(minLength: 40)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(msg.text)
-                        .font(.system(size: 12))
-                        .padding(8)
-                        .background(Theme.hair.opacity(0.5))
-                    Text("you")
-                        .font(.system(size: 10))
+        if msg.kind == "question" || msg.kind == "answer" {
+            let asked = msg.kind == "question"
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(asked ? "You"
+                         : (msg.authorName.isEmpty ? msg.author : msg.authorName))
+                        .font(Theme.Text.meta.prose(.semibold))
+                        .foregroundStyle(asked ? Theme.text : Theme.phosphor)
+                    Text(asked ? "asked" : "replied")
+                        .font(Theme.Text.meta.prose())
                         .foregroundStyle(Theme.muted)
-                    // Which of the two acts this was. An older daemon writes
-                    // no `terminal` via and falls straight past this.
-                    if msg.via == "terminal" {
-                        Text("typed into the session's terminal")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.muted)
+                    Spacer(minLength: 8)
+                    if msg.createdAt > 0 {
+                        Text(Date(timeIntervalSince1970: msg.createdAt),
+                             format: .dateTime.month(.abbreviated).day().hour().minute())
+                            .font(Theme.Text.micro.prose())
+                            .foregroundStyle(Theme.subtle)
                     }
                 }
-            }
-        } else if msg.kind == "answer" {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(msg.authorName.isEmpty ? msg.author : msg.authorName)
-                    .font(Theme.mono(10, weight: .medium))
-                    .foregroundStyle(Theme.phosphor)
-                Text(msg.text)
-                    .font(.system(size: 12))
-                if msg.via == "consultant" {
-                    Text(consultantCaption)
-                        .font(.system(size: 10))
+                if asked {
+                    Text(msg.text)
+                        .font(Theme.Text.body.prose())
+                        .foregroundStyle(Theme.text)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    messageBody(msg.text)
+                }
+                // Which of the two acts this was. An older daemon writes
+                // no `terminal` via and falls straight past this.
+                if asked, msg.via == "terminal" {
+                    Text("typed into the session's terminal")
+                        .font(Theme.Text.micro.prose())
                         .foregroundStyle(Theme.muted)
                 }
+                if !asked, msg.via == "consultant" {
+                    Text(consultantCaption)
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8)
+                .fill(asked ? Theme.hair.opacity(0.5) : Theme.card))
+            .overlay(alignment: .leading) {
+                Rectangle().fill(asked ? Theme.subtle : Theme.phosphor)
+                    .frame(width: 2)
             }
         } else {
             Text(msg.text)
-                .font(.system(size: 11))
+                .font(Theme.Text.meta.prose())
                 .foregroundStyle(Theme.muted)
+        }
+    }
+
+    @ViewBuilder
+    private func messageBody(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(CardText.parts(text).enumerated()), id: \.offset) { item in
+                switch item.element {
+                case .fields(let fields):
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(fields.enumerated()), id: \.offset) { f in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(f.element.label)
+                                    .font(Theme.Text.meta.prose(.semibold))
+                                    .foregroundStyle(Theme.dim)
+                                    .frame(width: 76, alignment: .leading)
+                                Text(Markdown.inline(f.element.value))
+                                    .font(Theme.Text.body.prose())
+                                    .foregroundStyle(Theme.text)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                case .markdown(let md):
+                    MarkdownText(source: md, base: 13)
+                        .equatable()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
     }
 
