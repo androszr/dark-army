@@ -47,6 +47,7 @@ from . import board
 from . import board_queue
 from . import board_workflow
 from . import card_epics
+from . import card_line_notes
 from . import card_source
 from . import card_priority
 from . import cpu_watch
@@ -5357,6 +5358,7 @@ class BoardVerbsMixin:
         # The strip in front of it is for cards prepared *before* that was
         # true, whose stored prompt already carries the paths: it cleans the
         # spawned text only, and never what is saved.
+        waiting: list = []
         if batch is not None:
             prompt = await self._implement_batch_prompt(batch)
             refusal = dispatch.prompt_refusal(card["tool"], prompt)
@@ -5390,6 +5392,14 @@ class BoardVerbsMixin:
                 None, os.path.isfile,
                 os.path.join(str(card.get("root") or ""), brief))
             prompt += dispatch.area_block(card, brief_present)
+            # Review notes left on this card's changed lines while nobody was
+            # working it (`docs/card-worktrees.md`, *Notes on changed lines*):
+            # after `guard` like the blocks above, so a note beginning with
+            # `-` changes nothing the guard saw. Deleted only once the spawn
+            # below has succeeded.
+            waiting = await self._board_call(
+                "line_notes_waiting", card["id"]) or []
+            prompt += card_line_notes.prompt_block(waiting)
             # The person's answer to the question this card's last run
             # parked, after `guard` judged the prompt like the objective:
             # empty on an undecided card, so its argv is byte-identical.
@@ -5528,6 +5538,13 @@ class BoardVerbsMixin:
             "shell_pid": int(shell_pid or 0) if not use_own else 0,
             "pty_pid": int(shell_pid or 0) if use_own else 0,
             "now": now, "use_own": bool(use_own), "launcher": launcher})
+        if waiting:
+            gone = await self._board_call(
+                "line_notes_delivered", card["id"], [w["id"] for w in waiting])
+            if gone:
+                await self._board_call(
+                    "add_message", card["id"], "bob",
+                    card_line_notes.delivered_thread_note(gone), "note", "")
         self._dispatch_attempts[card["id"]] = now
         self._dispatch_baseline[card["id"]] = baseline
         self._forget_worktree_state(str(card["id"]))
@@ -7308,6 +7325,58 @@ class BoardVerbsMixin:
         # are re-run at the entry's turn by `_message_card_now`.
         return await self._steer(
             "card_message", sid, {"card_id": card_id, "text": text})
+
+    async def send_line_notes(self, card_id: str, tip, notes) -> tuple:
+        """Notes a person left on the changed lines of a card's own diff.
+        `(ok, detail)`.
+
+        Two paths, one rule each. **Live**: the notes are composed on one line
+        and handed to `message_card` as it stands, so every refusal, the
+        waiting turn, the durable entry and the thread record are its own; a
+        line over `MAX_REPLY_CHARS` is refused whole and nothing goes out, never
+        cut and never split in two. **Not live**: the notes are held in
+        `card_line_notes` and the next single-card Start carries them. The
+        words are never logged, only a count and the card's id prefix
+        (`docs/card-worktrees.md`, *Notes on changed lines*).
+        """
+        if self._board is None:
+            return False, "the board is not open"
+        kept, refusal = card_line_notes.clean(notes, tip)
+        if refusal:
+            return False, refusal
+        card = await self._board_call("get", card_id)
+        if card is None:
+            return False, "no such card"
+        if not str(card.get("worktree_branch") or ""):
+            return False, card_line_notes.NO_BRANCH_REFUSAL
+        files = len({n["path"] for n in kept})
+        if str(card.get("session_id") or "") and card.get("link_state") == "live":
+            line = card_line_notes.compose_line(kept)
+            if len(line) > self.MAX_REPLY_CHARS:
+                return False, card_line_notes.TOO_LONG_FOR_ONE_MESSAGE_REFUSAL
+            ok, detail = await self.message_card(card_id, line)
+            if ok:
+                logger.info("line notes for card %s: %d typed",
+                            str(card_id)[:8], len(kept))
+                self._log_card_event(card, "card_diff_notes", count=len(kept),
+                                     files=files, status="typed")
+                return ok, detail
+            if detail != _D.CARD_MESSAGE_NO_SESSION_REFUSAL:
+                return ok, detail
+            # The session ended between the two reads: hold them instead.
+        count, refusal = await self._board_call(
+            "line_notes_queue", card_id, kept)
+        if refusal:
+            return False, refusal
+        await self._board_call(
+            "add_message", card_id, "bob",
+            card_line_notes.queued_thread_note(count), "note", "")
+        await self._publish_board()
+        logger.info("line notes for card %s: %d held",
+                    str(card_id)[:8], count)
+        self._log_card_event(card, "card_diff_notes", count=count,
+                             files=files, status="held")
+        return True, card_line_notes.QUEUED_NOTE
 
     def _message_card_text(self, text) -> tuple:
         """`message_card`'s four text refusals, in their order: `(text, "")` for
@@ -16645,12 +16714,17 @@ class BoardVerbsMixin:
                     return closed
             return False, refusal
         if merges.one_way_ship(_card) and _branch and _root:
-            # A one-way SHIP is the person's to merge — refused for as long
-            # as the branch is the version that was reviewed; a branch that
-            # moved since may be reviewed again.
+            # A one-way SHIP stored before the press armed its own merge (or
+            # whose pending merge was lost): the version that was reviewed
+            # needs no second review — the press is the person's go-ahead,
+            # so merge exactly that tip. A branch that moved since is
+            # reviewed again.
             now_tip = await self._merge_tip(_root, f"refs/heads/{_branch}")
-            if now_tip and now_tip == str(_card.get("review_tip") or ""):
-                return False, merges.REVIEW_ONE_WAY_REFUSAL
+            reviewed = str(_card.get("review_tip") or "")
+            if now_tip and now_tip == reviewed:
+                return await self.merge_card(
+                    str(card_id), expected_tip=reviewed,
+                    close_finished=close_finished)
         async with self._dispatch_lock:
             # One review and merge per project at a time, first come first
             # served: decided under the lock so two presses at once cannot
@@ -17229,17 +17303,19 @@ class BoardVerbsMixin:
                     ", ".join(missing)))
             return
         session_id = str((entry or {}).get("session_id") or "")
-        one_way = door == "one-way"
-        if not one_way:
-            pending = dict(getattr(self, "_review_merge_pending", None) or {})
-            pending[card_id] = {"tip": tip, "session_id": session_id,
-                                "since": time.time(),
-                                "round": int((entry or {}).get("round") or 0),
-                                "root": root}
-            self._review_merge_pending = pending
-        # Every complete SHIP closes the reviewer's terminal. A one-way one
-        # arms no pending merge above, so the project's line moves on and the
-        # merge is the person's own press.
+        # Every complete SHIP arms its merge, one-way or two-way: a Review &
+        # merge run exists only because a person (or a running goal, which
+        # merges one-way SHIPs too) pressed it, and that press is the
+        # go-ahead. The door rides the merge commit's trailers. (Until 13 Dec
+        # 2026 a one-way SHIP armed nothing and the person had to press
+        # Merge a second time.)
+        pending = dict(getattr(self, "_review_merge_pending", None) or {})
+        pending[card_id] = {"tip": tip, "session_id": session_id,
+                            "since": time.time(),
+                            "round": int((entry or {}).get("round") or 0),
+                            "root": root}
+        self._review_merge_pending = pending
+        # Every complete SHIP closes the reviewer's terminal.
         if session_id:
             try:
                 await self.close_session_terminal(
@@ -17247,8 +17323,6 @@ class BoardVerbsMixin:
             except Exception:
                 logger.debug("review+merge: closing the reviewer failed",
                              exc_info=True)
-        if one_way:
-            await self._publish_board()
 
     # -- Review & merge survives a restart --
 
@@ -17698,7 +17772,6 @@ class BoardVerbsMixin:
         stored = merges.fix_state(out.get("merge_state"),
                                   out.get("merge_note"))
         line = self._merge_line(out)
-        one_way = merges.one_way_ship(out)
         out.pop("merge_note", None)
         out.pop("review_tip", None)
         out.pop("review_rubric", None)
@@ -17773,10 +17846,9 @@ class BoardVerbsMixin:
                 logger.debug("review_merge_offered could not be decided",
                              exc_info=True)
                 offered = False
-            # A stored one-way SHIP is the person's to merge: Review & merge
-            # stops offering itself (MERGE stays offered).
-            out["review_merge_offered"] = offered and not waiting \
-                and not one_way
+            # A stored one-way SHIP is offered too: the press merges the
+            # reviewed tip without a second review.
+            out["review_merge_offered"] = offered and not waiting
         # A Fix helper at work on a stopped merge: the card says FIXING…
         # and offers neither Fix again nor a merge over the helper's head.
         if stored in merges.FIXABLE_STATES:

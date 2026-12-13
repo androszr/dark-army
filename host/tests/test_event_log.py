@@ -42,7 +42,8 @@ def test_every_kind_has_a_sentence_case_here():
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
         "autopilot_merge_refused", "autopilot_merge_started",
         "session_handed_off", "session_handoff_failed",
-        "analytics_review", "analytics_proposal", "card_seeded",
+        "analytics_review", "analytics_proposal", "card_diff_notes",
+        "card_seeded",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
@@ -445,11 +446,11 @@ def test_the_review_and_merge_lines_read_plainly_and_carry_no_path():
         == "The review of Add it says ship it"
     assert sentence("card_review_verdict", title="Add it", verdict="stop") \
         == "The review of Add it says stop"
-    # A one-way SHIP says the merge waits; a two-way one reads as before.
+    # A one-way SHIP says it merges as pressed; a two-way one reads as before.
     assert sentence("card_review_verdict", title="Add it", verdict="ship",
                     door="one-way") == ("The review of Add it says ship it — "
-                                        "a one-way change, so the merge waits "
-                                        "for you")
+                                        "a one-way change, merging as you "
+                                        "pressed")
     assert sentence("card_review_verdict", title="Add it", verdict="ship",
                     detail={"door": "two-way"}) \
         == "The review of Add it says ship it"

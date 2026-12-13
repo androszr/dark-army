@@ -572,28 +572,52 @@ async def test_a_ship_missing_what_to_delete_arms_nothing(
 
 
 @pytest.mark.asyncio
-async def test_a_one_way_ship_waits_for_the_persons_merge(
+async def test_a_one_way_ship_merges_on_the_press_that_asked_for_it(
         daemon, repo, monkeypatch):
+    """The Review & merge press is the person's go-ahead: a one-way SHIP
+    arms its merge like a two-way one, and the door rides the commit."""
     d, store = daemon
     card, _o, closed = await _answered(d, store, repo, monkeypatch,
                                        _SHIP_ONE_WAY)
-    # The terminal closes as for any SHIP, but nothing is armed.
     assert closed == ["rm-r"]
-    assert d._review_merge_pending == {}
+    assert card["id"] in d._review_merge_pending
+    row = store.get(card["id"])
+    snap = d._decorate_card_for_snapshot(d._trim_card_for_snapshot(row), {})
+    assert snap["merge_line"] == merges.REVIEW_MERGE_WAITING_LINE
+    d._review_attempts.clear()
+    await d._flush_review_merge_pending()
+    await _settle(d)
+    assert store.get(card["id"])["merge_state"] == "merged"
+    assert _git(repo, "log", "-1",
+                "--format=%(trailers:key=Door,valueonly)", "main").strip() \
+        == "one-way"
+
+
+def _strand_one_way(d, card_id):
+    """A one-way SHIP whose merge was never armed — a verdict stored before
+    the press armed one-way merges, or a pending merge lost."""
+    d._review_merge_pending.pop(card_id, None)
+
+
+@pytest.mark.asyncio
+async def test_a_stranded_one_way_ship_merges_on_the_next_press_unreviewed(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened, _c = await _answered(d, store, repo, monkeypatch,
+                                       _SHIP_ONE_WAY)
+    _strand_one_way(d, card["id"])
     row = store.get(card["id"])
     assert merges.one_way_ship(row)
     snap = d._decorate_card_for_snapshot(d._trim_card_for_snapshot(row), {})
     assert snap["merge_line"] == merges.REVIEW_ONE_WAY_LINE
-    assert snap["review_merge_offered"] is False
+    assert snap["review_merge_offered"] is True
     assert snap["merge_offered"] is True
     assert "review_rubric" not in snap and "review_tip" not in snap
-    # Review & merge at the same tip is refused in words; the person's own
-    # MERGE lands it with the door on the record.
-    assert await d.review_merge_card(card["id"]) == (
-        False, merges.REVIEW_ONE_WAY_REFUSAL)
+    d._review_attempts.clear()
     d._drop_hold(card["id"])
-    ok, detail = await d.merge_card(card["id"])
+    ok, detail = await d.review_merge_card(card["id"])
     assert ok, detail
+    assert len(opened) == 1  # no second review
     await _settle(d)
     assert store.get(card["id"])["merge_state"] == "merged"
     assert _git(repo, "log", "-1",
@@ -607,6 +631,7 @@ async def test_a_one_way_ship_is_reviewable_again_once_the_branch_moved(
     d, store = daemon
     card, opened, _c = await _answered(d, store, repo, monkeypatch,
                                        _SHIP_ONE_WAY)
+    _strand_one_way(d, card["id"])
     wt = card["worktree_path"]
     with open(os.path.join(wt, "more.txt"), "w") as fh:
         fh.write("more\n")
@@ -625,6 +650,7 @@ async def test_a_one_way_ship_does_not_hold_the_projects_line(
     d, store = daemon
     first, opened, _c = await _answered(d, store, repo, monkeypatch,
                                         _SHIP_ONE_WAY)
+    _strand_one_way(d, first["id"])
     second = await _done_card(d, store, repo, "the second", file="d.txt")
     d._review_attempts.clear()
     ok, detail = await d.review_merge_card(second["id"])
@@ -661,7 +687,7 @@ async def test_a_plan_door_one_way_stays_one_way_over_a_two_way_answer(
     row = store.get(card["id"])
     rubric = merges.load_rubric(row["review_rubric"], row["review_tip"])
     assert rubric["door"] == "one-way" and rubric["plan_door"] == "one-way"
-    assert d._review_merge_pending == {}
+    assert card["id"] in d._review_merge_pending
     assert closed == ["rm-p"]
     page = d._card_changes_sync(card["id"])
     assert merges.PLAN_ONE_WAY_KEPT_LINE in page["review"]["rubric_lines"]
@@ -700,6 +726,7 @@ async def test_no_snapshot_or_archive_page_carries_the_rubric(
         daemon, repo, monkeypatch):
     d, store = daemon
     card, _o, _c = await _answered(d, store, repo, monkeypatch, _SHIP_ONE_WAY)
+    _strand_one_way(d, card["id"])
     assert store.get(card["id"])["review_rubric"]
     by_id = {c["id"]: c for c in d._build_board_state()["cards"]}
     assert card["id"] in by_id
@@ -711,15 +738,3 @@ async def test_no_snapshot_or_archive_page_carries_the_rubric(
     assert rows[0]["merge_line"] == merges.REVIEW_ONE_WAY_LINE
 
 
-@pytest.mark.asyncio
-async def test_a_one_way_ship_whose_rubric_failed_to_store_still_arms_nothing(
-        daemon, repo, monkeypatch):
-    """Fail closed: the door comes from the parsed answer, not from whether
-    the store write succeeded."""
-    d, store = daemon
-    monkeypatch.setattr(merges, "rubric_json", lambda *a, **k: "")
-    card, _o, closed = await _answered(d, store, repo, monkeypatch,
-                                       _SHIP_ONE_WAY)
-    assert d._review_merge_pending == {}
-    assert closed == ["rm-r"]
-    assert store.get(card["id"])["review_rubric"] == ""
