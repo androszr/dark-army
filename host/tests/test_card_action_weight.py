@@ -9,9 +9,8 @@ static has a Swift test naming it, and that the panel's card face carries
 exactly one place a red outline can be drawn — the `weighted` helper every
 one of the four verbs goes through.
 
-The phone half of the plan (its `verbs` block) is not pinned here yet: the
-block it was written against has since become `CardSections.nextAction`, and
-how the phone should follow is an open question for the person.
+The phone half is pinned in `test_phone_parity_verbs.py` (the two copies of
+the rule are byte-equal) and `test_card_sections.py`.
 """
 
 from __future__ import annotations
@@ -35,10 +34,11 @@ HELPER = "private func weighted<Content: View>("
 
 #: Every static the rule declares.
 STATICS = (
-    # Fix (30 Nov 2026) leads a Done card whose merge stands stopped.
-    "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix }",
-    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false) -> Verb?',
-    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false) -> Bool',
+    # Fix (30 Nov 2026) leads a Done card whose merge stands stopped; Answer
+    # (13 Dec 2026) leads an In progress card waiting on a decision.
+    "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer }",
+    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false) -> Verb?',
+    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false) -> Bool',
 )
 
 #: The table, as the plan states it: column → the verb outlined there.
@@ -54,6 +54,11 @@ TABLE = (
     ("backlog:scout", "start"),
     ("in_progress:scout", "done"),
     ("done:scout", "none"),
+    # `answer:<column>` probes with the Answer offered.
+    ("answer:in_progress", "answer"),
+    ("answer:prep", "refine"),
+    ("answer:backlog", "start"),
+    ("answer:done", "none"),
 )
 
 COLUMNS = ("prep", "backlog", "in_progress", "done")
@@ -117,7 +122,9 @@ def test_the_table_by_running_the_rule(tmp_path):
     harness = (
         "import Foundation\n" + block + "\n"
         "for c in CommandLine.arguments.dropFirst() {\n"
-        "    if c.hasPrefix(\"here:\") {\n"
+        "    if c.hasPrefix(\"answer:\") {\n"
+        "        print(CardActionWeight.primary(column: String(c.dropFirst(7)), answerOffered: true)?.rawValue ?? \"none\")\n"
+        "    } else if c.hasPrefix(\"here:\") {\n"
         "        print(CardActionWeight.isPrimary(.startHere, column: String(c.dropFirst(5))))\n"
         "    } else if c.contains(\":\") {\n"
         "        let parts = c.split(separator: \":\", maxSplits: 1)\n"
@@ -169,7 +176,8 @@ def test_the_panel_face_has_one_outline_site():
     assert 'Button("Cancel") { state.disarm() }' in confirm
     assert ".buttonStyle(.plain)" in helper
     assert ("CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind, "
-            "reviewMergeOffered: reviewMergeShown, fixOffered: fixOffered)") in " ".join(helper.split())
+            "reviewMergeOffered: reviewMergeShown, fixOffered: fixOffered, "
+            "answerOffered: card.decisionDue)") in " ".join(helper.split())
     # Each branch carries its own tracking area; the call sites add none.
     assert helper.count(".clickable(enabled)") == 2
     # F6: sentence-case verbs; HERE became the `Start ▾` split's menu item.
@@ -184,6 +192,7 @@ def test_the_panel_face_has_one_outline_site():
         ("refineButton", "weighted(.refine,"),
         ("doneButton", "weighted(.done,"),
         ("reviewMergeButton", "weighted(.reviewMerge,"),
+        ("answerButton", "weighted(.answer)"),
     ):
         block = _block(code, f"private var {name}: some View {{")
         assert call in block, name

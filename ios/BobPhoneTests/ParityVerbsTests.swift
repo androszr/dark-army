@@ -132,5 +132,9 @@ final class ParityVerbsTests: XCTestCase {
         XCTAssertEqual(W.primary(column: "done", reviewMergeOffered: true, fixOffered: true), .fix)
         XCTAssertNil(W.primary(column: "bogus"))
         XCTAssertFalse(W.isPrimary(.startHere, column: "backlog"))
+        // A card waiting on a decision outlines Answer, where it is offered.
+        XCTAssertEqual(W.primary(column: "in_progress", answerOffered: true), .answer)
+        XCTAssertEqual(W.primary(column: "backlog", answerOffered: true), .start)
+        XCTAssertFalse(W.isPrimary(.done, column: "in_progress", answerOffered: true))
     }
 }

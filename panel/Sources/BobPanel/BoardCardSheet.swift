@@ -461,7 +461,7 @@ struct BoardCardSheet: View {
                 .buttonStyle(AlarmOutline(variant: .primary))
                 .disabled(state.verbPressed[live.id] != nil)
                 .clickable(state.verbPressed[live.id] == nil)
-        case .reply, .none:
+        case .reply, .answer, .none:
             EmptyView()
         }
     }
@@ -1488,7 +1488,8 @@ struct BoardCardSheet: View {
             canMerge: mergeOffered(live),
             canFix: CardMerge.fixOffered(mergeState: live.mergeState,
                                          daemonOffers: live.mergeOffered,
-                                         fixRunning: live.mergeFixRunning))
+                                         fixRunning: live.mergeFixRunning),
+            canAnswer: live.decisionDue)
     }
 
     /// The one call into the rule; every guard below reads this.
@@ -1526,6 +1527,9 @@ struct BoardCardSheet: View {
                         .font(Theme.Text.meta.prose())
                         .foregroundStyle(Theme.muted)
                 }
+            case .answer:
+                // Drawn in DECISION (`decisionSection`), at the top of the body.
+                EmptyView()
             case .refine, .start, .markChecked, .done, .review, .reviewMerge, .merge, .fix, .none:
                 // Pinned in the header (`headerVerb`).
                 EmptyView()
@@ -4324,6 +4328,7 @@ struct BoardCardSheet: View {
                         .accessibilityLabel("Your answer")
                     HStack(spacing: 10) {
                         Button("Answer") { answerDecision(live) }
+                            .buttonStyle(AlarmOutline(variant: nextAction == .answer ? .primary : .quiet))
                             .controlSize(.small)
                             .disabled(decisionSending
                                       || decisionDraft.trimmingCharacters(

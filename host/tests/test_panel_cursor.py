@@ -85,6 +85,8 @@ ALLOWED = {
     # `.clickable(enabled)` itself — above the marker, out of the window.
     ("BoardCardView.swift", 'Button("Done") { pressDone() }'),
     ("BoardCardView.swift", 'Button("Start") { pressStart(ownTerminal: false) }'),
+    # So does the tile's Answer (13 Dec 2026): it opens the card window.
+    ("BoardCardView.swift", 'Button("Answer") { openDetail() }'),
     # The settings window's zero-size keyboard-shortcut buttons: nothing is
     # drawn, so there is nothing to point at.
     ("SettingsView.swift", 'Button("") { state.escape() }'),

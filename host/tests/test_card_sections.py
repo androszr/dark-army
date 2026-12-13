@@ -72,6 +72,24 @@ def test_the_phone_copy_is_written_exactly_as_the_panels():
     assert panel == phone
 
 
+def test_a_waiting_decision_leads_with_answer_in_both_copies():
+    """13 Dec 2026: `Reach.canAnswer` (declared last) and `NextAction.answer`
+    are in both copies, and `.answer` draws nothing in the header or the bar —
+    the DECISION section's own Answer is the one."""
+    for path in (RULE, PHONE_VIEW):
+        block = _squashed(_block(_read(path), ENUM))
+        assert 'case answer = "Answer"' in block, path
+        assert "var canAnswer = false }" in block, path
+        assert "if reach.canAnswer { return .answer }" in block, path
+    mac = _code(_read(PANEL_VIEW))
+    assert "case .reply, .answer, .none: EmptyView()" in " ".join(mac.split())
+    assert "case .answer:" in mac
+    phone = " ".join(_code(_read(PHONE_VIEW)).split())
+    assert ".fix, .answer, .none: EmptyView()" in phone
+    assert "case .reply, .answer, .none: EmptyView()" in phone
+    assert "nextAction != .reply && nextAction != .answer" in phone
+
+
 def test_a_doctored_copy_is_noticed():
     """Anti-vacuous: the comparison above is not satisfied by any two blocks
     that merely start the same way."""

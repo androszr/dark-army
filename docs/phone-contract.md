@@ -1296,7 +1296,7 @@ starts nothing.
 copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
 equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
 `weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
-Backlog, Done in In progress, Review & merge or Fix in Done) and every other
+Backlog, Done in In progress or Answer while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
 verb draws dim.
 
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
@@ -2638,7 +2638,10 @@ the question verbatim, a field and **Answer**, armed then confirmed and sent
 through the queue as `board_decision_answer` with `expected_decision_question`,
 so a late replay against a replaced question is refused, not misapplied.
 **Answer is drawn absent** unless the board says `decision_answer_writable`;
-once answered the section reads "You answered: …". Answering starts nothing;
+once answered the section reads "You answered: …". Where Answer is offered
+on an In progress card it is the card screen's outlined verb
+(`weighted(.answer)`, `CardActionWeight`'s `answerOffered`; `CardSections`'
+`.answer` draws nothing in the bar), and "Done & close" draws dim. Answering starts nothing;
 the bot paired on the phone link is refused the verb.
 
 ## The phone counts its own use, and the Mac decides

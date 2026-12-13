@@ -1367,7 +1367,7 @@ struct PhoneCardDetailView: View {
                         }
                     }
                 DecryptButton(decisionAnswerLabel) { pressDecisionAnswer() }
-                    .buttonStyle(AlarmOutline())
+                    .buttonStyle(weighted(.answer))
                     .disabled(sending || decisionDraft
                         .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel(pressed == .decisionAnswer
@@ -2433,7 +2433,14 @@ struct PhoneCardDetailView: View {
             canReview: cardIsLive && PhoneCardAck.showsReview(card: card, board: board),
             canReviewMerge: showsReviewMerge,
             canMerge: showsMerge,
-            canFix: showsMergeFix)
+            canFix: showsMergeFix,
+            canAnswer: answerOffered)
+    }
+
+    /// Whether a waiting decision's Answer is on this screen — the gate the
+    /// decision section already draws it behind. Absent promotes nothing.
+    private var answerOffered: Bool {
+        cardIsLive && PhoneCardAck.showsDecisionAnswer(card: card, board: board)
     }
 
     /// The one call into the rule; every guard below reads this.
@@ -2450,7 +2457,7 @@ struct PhoneCardDetailView: View {
         switch nextAction {
         case .reply:
             messageBox
-        case .refine, .start, .markChecked, .done, .review, .reviewMerge, .merge, .fix, .none:
+        case .refine, .start, .markChecked, .done, .review, .reviewMerge, .merge, .fix, .answer, .none:
             EmptyView()
         }
     }
@@ -2458,7 +2465,7 @@ struct PhoneCardDetailView: View {
     /// Whether the bottom bar draws: a next action that is a button, or an
     /// armed press whose confirmation is not on screen.
     private var barShown: Bool {
-        (nextAction != .none && nextAction != .reply
+        (nextAction != .none && nextAction != .reply && nextAction != .answer
             && !(nextAction == .done && showsDoneClose))
             || armedOffScreen
     }
@@ -2550,7 +2557,7 @@ struct PhoneCardDetailView: View {
                                         : "Merge into main"))
         case .fix:
             fixButton
-        case .reply, .none:
+        case .reply, .answer, .none:
             EmptyView()
         }
     }
@@ -2687,7 +2694,8 @@ struct PhoneCardDetailView: View {
     private func weighted(_ verb: CardActionWeight.Verb) -> AlarmOutline {
         CardActionWeight.isPrimary(
             verb, column: card.column, kind: card.kind,
-            reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix)
+            reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix,
+            answerOffered: answerOffered)
             ? AlarmOutline() : AlarmOutline(color: Theme.dim)
     }
 
@@ -2955,7 +2963,7 @@ struct PhoneCardDetailView: View {
 
     private var doneCloseButton: some View {
         DecryptButton(pressed == .done ? mark : "Done & close") { pressDoneClose() }
-            .buttonStyle(AlarmOutline())
+            .buttonStyle(weighted(.done))
             .disabled(sending)
             .accessibilityLabel("Mark done and close the terminal")
     }
@@ -3917,6 +3925,9 @@ enum CardSections {
         /// A Done card whose merge stopped, with no Fix helper at work
         /// (`CardMerge.fixOffered`): Fix is the next step.
         var canFix = false
+        /// A card waiting on the person's decision, where the screen offers
+        /// its Answer. Declared last so every memberwise call stays valid.
+        var canAnswer = false
     }
 
     /// The one verb a card leads with. The raw value is the button's label
@@ -3924,6 +3935,7 @@ enum CardSections {
     enum NextAction: String {
         case refine = "Refine"
         case start = "Start"
+        case answer = "Answer"
         case reply = "Send a message"
         case markChecked = "Mark checked"
         case done = "Done"
@@ -3943,7 +3955,9 @@ enum CardSections {
     /// Merge where only it is offered (a one-way SHIP is the person's), else
     /// Reviewed — `CardActionWeight.primary`'s Done order, so the window
     /// never leads with Reviewed on a branch still waiting to be merged.
-    /// Every other verb sits under OTHER ACTIONS.
+    /// Every other verb sits under OTHER ACTIONS. A card waiting on the
+    /// person's decision leads with Answer, drawn like the message box in the
+    /// body (its DECISION section), never in the header or the bar.
     static func nextAction(stage: Stage, reach: Reach) -> NextAction {
         switch stage {
         case .prep:
@@ -3952,11 +3966,14 @@ enum CardSections {
         case .backlog:
             return reach.canStart ? .start : .none
         case .running:
+            if reach.canAnswer { return .answer }
             return reach.canReply ? .reply : .none
         case .manualCheck:
+            if reach.canAnswer { return .answer }
             if reach.canMarkChecked { return .markChecked }
             return reach.canReply ? .reply : .none
         case .ended:
+            if reach.canAnswer { return .answer }
             return reach.canMarkDone ? .done : .none
         case .done:
             if reach.canFix { return .fix }
