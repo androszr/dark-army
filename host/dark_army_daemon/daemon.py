@@ -10040,6 +10040,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             origin_raw = _origin_raw(
                 (self._session_states.get(sid) or {}).get("origin")
                 or stub.get("origin") or "", stub, own_root)
+            # A review, deploy or merge terminal forgotten past the quiet
+            # timeout and found again by the roster scan has lost its stamp;
+            # the run record still names the session it opened.
+            if not origin_raw:
+                origin_raw = self._review_stamp_for_session(sid)
             if origin.parse(origin_raw).get("by") == "mission":
                 name = self._mission_row_name(sid, stub, transcript)
             else:

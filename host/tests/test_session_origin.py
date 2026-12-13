@@ -728,7 +728,7 @@ def test_no_secret_rides_the_origin_fields():
 
 
 @pytest.mark.parametrize("mode,expected", [
-    ("deploy", "Deployment session"),
+    ("deploy", "Deploy: dark-army v0.3.0"),
     ("merge", "Merge session"),
     ("", "Review session"),
 ])
@@ -737,9 +737,33 @@ def test_an_unnamed_run_terminal_says_what_the_run_is(mode, expected):
     earns a name of its own, never as `New session`."""
     d = BobDaemon()
     _seed(d, "s1", origin.stamp("review", "r1"))
-    d._review_runs = [{"id": "r1", "mode": mode, "state": "running"}]
+    d._review_runs = [{"id": "r1", "mode": mode, "state": "running",
+                       "project": "dark-army", "release_version": "0.3.0"}]
     row = _row_for(d, "s1")
     assert row["name"] == expected
+    assert "unnamed" not in row
+
+
+def test_a_deploy_without_a_version_names_the_project_alone():
+    d = BobDaemon()
+    _seed(d, "s1", origin.stamp("review", "r1"))
+    d._review_runs = [{"id": "r1", "mode": "deploy", "state": "running",
+                       "project": "dark-army"}]
+    assert _row_for(d, "s1")["name"] == "Deploy: dark-army"
+
+
+def test_a_run_terminal_that_lost_its_stamp_is_recovered_by_session_id():
+    """Forgotten past the quiet timeout and found again by the roster scan,
+    the session's state comes back without the stamp; the run record still
+    names the session it opened, so the row keeps its run name and line."""
+    d = BobDaemon()
+    _seed(d, "s1", None)
+    d._review_runs = [{"id": "r1", "mode": "deploy", "state": "done",
+                       "project": "dark-army", "release_version": "0.3.0",
+                       "session_id": "s1"}]
+    row = _row_for(d, "s1")
+    assert row["name"] == "Deploy: dark-army v0.3.0"
+    assert row["origin_by"] == "review"
     assert "unnamed" not in row
 
 

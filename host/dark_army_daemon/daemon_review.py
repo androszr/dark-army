@@ -179,21 +179,43 @@ class ReviewVerbsMixin:
         return None
 
     def _review_run_name(self, run_id: str) -> str:
-        """What an unnamed session a run opened is called: `Deployment
-        session`, `Merge session` or `Review session`; "" for no such run."""
+        """What an unnamed session a run opened is called: `Deploy: <project>
+        v<version>` (the version only when the deploy carries one), `Merge
+        session` or `Review session`; "" for no such run."""
         lock = getattr(self, "_review_lock", None)
         if lock is None or not run_id:
             return ""
         with lock:
             rec = self._review_find(str(run_id))
             mode = str(rec.get("mode") or "") if rec is not None else None
+            project = str(rec.get("project") or "") if rec is not None else ""
+            version = (str(rec.get("release_version") or "")
+                       if rec is not None else "")
         if mode is None:
             return ""
         if mode == deploys.MODE:
-            return "Deployment session"
+            words = " ".join(w for w in (
+                project.strip(),
+                f"v{version.strip()}" if version.strip() else "") if w)
+            return f"Deploy: {words}" if words else "Deploy"
         if mode == branch_merges.MODE:
             return "Merge session"
         return "Review session"
+
+    def _review_stamp_for_session(self, session_id: str) -> str:
+        """The `review` origin stamp of the run that opened `session_id`, or
+        "". The stamp rides the hook's environment, so a session whose state
+        was rebuilt without it (forgotten past the quiet timeout, then found
+        again by the roster scan) arrives bare; the run record still names
+        the session it opened, and that is the recovery."""
+        lock = getattr(self, "_review_lock", None)
+        if lock is None or not session_id:
+            return ""
+        with lock:
+            for rec in self._review_runs:
+                if str(rec.get("session_id") or "") == str(session_id):
+                    return origin.stamp("review", str(rec.get("id") or ""))
+        return ""
 
     def _review_save(self) -> None:
         """Write the records. Safe on the loop or the executor; the path is
