@@ -603,10 +603,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 
   - **`session_title.py`** — the name a row wears when Claude Code writes
     none. `ai_title.py` prefers the transcript's `ai-title`, which the env
-    flag also gates. **One `claude -p` per session**, with four flags that
-    stop the namer becoming a session on somebody's screen:
+    flag also gates. **One `claude -p` per session**, five flags so the namer
+    is no visible session and reads no file (`@` neutralised, empty cwd):
     `--no-session-persistence`, `--setting-sources ""` (**no hooks**),
-    `--strict-mcp-config`, `--model haiku` (CLI 2.1.293+ resolves it to `claude-haiku-5-5`); the instruction rides **in the
+    `--strict-mcp-config`, `--tools ""`, `--model haiku`; the instruction rides **in the
     prompt**, never `--system-prompt`. Decided on the snapshot thread
     (`_consider_title`), spawned on the loop (`_flush_session_titles`), one
     at a time, detached. **One attempt per session, ever** — a miss is

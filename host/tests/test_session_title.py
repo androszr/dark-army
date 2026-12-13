@@ -29,6 +29,13 @@ def test_the_namer_starts_no_mcp_servers():
     assert "--mcp-config" not in session_title.argv("claude", "hi")
 
 
+def test_the_namer_has_no_tools():
+    from dark_army_daemon import mission
+    assert session_title.argv("claude", "hi")[-2:] == ["--tools", ""]
+    assert session_title.argv(
+        "claude", "hi", words=mission.TITLE_WORDS)[-2:] == ["--tools", ""]
+
+
 def test_the_namer_runs_the_cheap_model_and_the_given_binary():
     args = session_title.argv("/opt/claude", "hi")
     assert args[0] == "/opt/claude"
@@ -262,3 +269,41 @@ def test_a_grok_generated_title_is_not_replaced(tmp_path):
     assert d._title_queue == []
 
 
+
+
+def test_the_namer_runs_with_no_tools_in_a_scratch_folder_not_the_state_dir(
+        tmp_path, monkeypatch):
+    import asyncio
+    from pathlib import Path
+
+    from dark_army_daemon import agents_poll, daemon, paths
+
+    d = _daemon(tmp_path)
+    monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: "/bin/claude")
+    seen = {}
+
+    class Proc:
+        returncode = 0
+
+        async def communicate(self):
+            return b"Fix the panel cursor", b""
+
+    async def fake_exec(*a, **kw):
+        seen["argv"] = list(a)
+        seen["cwd"] = kw.get("cwd")
+        return Proc()
+
+    monkeypatch.setattr(daemon.asyncio, "create_subprocess_exec", fake_exec)
+    asyncio.run(d._make_title("s1", "napraw kursor"))
+    assert seen["argv"][-2:] == ["--tools", ""]
+    assert Path(seen["cwd"]) != Path(paths.STATE_DIR)
+    assert not Path(seen["cwd"]).exists()
+    assert d._titles_shop.title_for("s1") == "Fix the panel cursor"
+
+
+def test_at_file_mentions_are_neutralised_in_the_namer_prompt():
+    text = "see @/Users/x/.dark-army/api-token and @~/.dark-army/devices.json"
+    args = session_title.argv("claude", text)
+    assert "@/" not in "".join(args) and "@~" not in "".join(args)
+    assert "@" not in args[2][len(session_title.PROMPT_HEAD):]
+    assert args[2].startswith(session_title.PROMPT_HEAD)

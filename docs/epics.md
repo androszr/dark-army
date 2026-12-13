@@ -45,7 +45,7 @@ epics, deletes daemon epics left empty, and writes no `revision`, `column_name`,
 ## The regroup
 
 `card_epics.py` is pure: `prompt_for` labels cards `C1..Cn` and epics
-`E1..Em` (the model never sees an id), `argv` carries `card_priority`'s four
+`E1..Em` (the model never sees an id), `argv` carries the helpers' five
 flags on `haiku`, `parse` fails closed (anything malformed, empty, or
 dropping to fewer than two members is `None`), `order_members` is a stable
 topological order so a card follows every member it waits on, and

@@ -8407,8 +8407,8 @@ class BoardVerbsMixin:
         Cheap field checks first, so a person fixes the form before a model
         call is spent; then the single-in-flight bound. The helper's cwd is
         the card's project
-        root — the named departure from `_make_title`, which runs in
-        `STATE_DIR` so a namer cannot load somebody's CLAUDE.md. Prepare
+        root — the named departure from `_make_title`, which runs with no tools
+        in an empty scratch folder, `@` mentions neutralised. Prepare
         should see that project's conventions, bounded by the same known-roots
         membership `dispatch.guard` already uses.
         """
@@ -11362,30 +11362,31 @@ class BoardVerbsMixin:
             self._priority_shop.note_failed(card_id)
             return
         proc = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *card_priority.argv(claude_bin, title=title, summary=summary,
-                                    project=project),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                # The state dir, the filer's cwd and **not**
-                # `card_prepare`'s: a scorer reads a title and a summary, and
-                # has no business loading somebody's CLAUDE.md.
-                cwd=str(_D.STATE_DIR),
-                env=subprocess_env.clean_env(),
-            )
-            out, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=card_priority.TIMEOUT_SECONDS)
-        except (asyncio.TimeoutError, OSError, ValueError):
-            if proc is not None and proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            self._priority_shop.note_failed(card_id)
-            logger.debug("card priority for %s did not finish", card_id[:8],
-                         exc_info=True)
-            return
+        # No tools and an empty scratch folder, not the state dir and not
+        # `card_prepare`'s project root: a scorer reads a title and a summary
+        # and `@` mentions are neutralised. Spawn and wait both stay inside the `with`.
+        with tempfile.TemporaryDirectory(prefix="dark-army-priority-") as scratch:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *card_priority.argv(claude_bin, title=title,
+                                        summary=summary, project=project),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    cwd=scratch,
+                    env=subprocess_env.clean_env(),
+                )
+                out, _ = await asyncio.wait_for(
+                    proc.communicate(), timeout=card_priority.TIMEOUT_SECONDS)
+            except (asyncio.TimeoutError, OSError, ValueError):
+                if proc is not None and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                self._priority_shop.note_failed(card_id)
+                logger.debug("card priority for %s did not finish",
+                             card_id[:8], exc_info=True)
+                return
         if proc.returncode:
             # `card_prepare`'s check, and here it buys more: stderr is DEVNULL'd, so a
             # failing CLI's short stdout line is the only leak, and there is
