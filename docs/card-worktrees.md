@@ -78,8 +78,11 @@ the step over with `call_soon_threadsafe` (`_finish_worktree`'s `report`
 keyword), and a report carrying another preparation's token changes nothing.
 A merge's preparation reports no steps. The card draws **`worktree_prepare`**
 (`_worktree_prepare_view`, `worktrees.prepare_view`): `{state, step, steps,
-label, line}` and, once failed, `retry` and `own_terminal` — derived, **no
-clock** (a ticking value would make every frame news to the phone), `line`
+label, line}` and, once failed, `retry` and `own_terminal` — derived, no ticking
+value. A running `setup` step (`worktrees.PREPARE_CLOCK_STEPS`) adds the fixed
+`step_started_at` (epoch seconds, stamped once by `_note_prepare_phase`); the
+clients age it through `PrepareClock` (`test_prepare_clock.py`), clamp a slow
+clock to zero and draw `line` alone without it. `line` is
 drawn verbatim by the panel's card and card window and the phone's card screen
 and tile, and Retry shown on the daemon's `retry` bit alone. It is a separate
 key, never a link state: a preparing card is still not `dispatching`.

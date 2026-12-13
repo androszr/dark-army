@@ -979,11 +979,9 @@ struct BoardCardView: View {
             }
             if let prep = card.worktreePrepare, !prep.failed, !prep.line.isEmpty {
                 // Which preparation step the card is on — the daemon's own
-                // line, verbatim, never a count of ours.
-                Text(prep.line)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
+                // line, verbatim, plus the running time (`PrepareClock`).
+                PrepareStepLine(prep: prep, client: client,
+                                font: .system(size: 10))
             }
             if card.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
                 branch: card.worktreeBranch, mergeState: card.mergeState) {
@@ -2338,5 +2336,36 @@ extension BoardCardView: Equatable {
             && a.agent == b.agent && a.authorAgent == b.authorAgent
             && a.refinerAgent == b.refinerAgent
             && a.reviewerAgent == b.reviewerAgent
+    }
+}
+
+/// The running preparation's step line: the daemon's own `line`, plus the
+/// setup step's running time through `PrepareClock` while the window is on
+/// screen (`client.visible`, the `InboxView` gate). A leaf, so only a
+/// preparing card observes the client; the tile itself still observes nothing.
+struct PrepareStepLine: View {
+    let prep: WorktreePrepare
+    @ObservedObject var client: DaemonClient
+    let font: Font
+
+    var body: some View {
+        if prep.stepStartedAt > 0, !prep.failed, client.visible {
+            TimelineView(Clocks.SecondHand()) { context in
+                text(now: context.date.timeIntervalSince1970)
+            }
+        } else if prep.stepStartedAt > 0, !prep.failed {
+            text(now: Date().timeIntervalSince1970)
+        } else {
+            text(now: 0)
+        }
+    }
+
+    private func text(now: Double) -> some View {
+        Text(PrepareClock.line(prep.line, running: !prep.failed,
+                               startedAt: prep.stepStartedAt, now: now))
+            .font(font)
+            .monospacedDigit()
+            .foregroundStyle(Theme.dim)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

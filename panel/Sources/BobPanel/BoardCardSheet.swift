@@ -608,11 +608,10 @@ struct BoardCardSheet: View {
         if let prep = live?.worktreePrepare, !prep.line.isEmpty,
            !prep.failed || refusalNote != nil {
             // Which preparation step the card is on, or where it stopped —
-            // the daemon's own line, verbatim, dim, above the reason.
-            Text(prep.line)
-                .font(Theme.Text.meta.prose())
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
+            // the daemon's own line, verbatim, dim, above the reason; a
+            // running setup step adds its running time (`PrepareClock`).
+            PrepareStepLine(prep: prep, client: client,
+                            font: Theme.Text.meta.prose())
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 4)
