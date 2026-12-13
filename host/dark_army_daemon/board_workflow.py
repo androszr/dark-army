@@ -648,8 +648,31 @@ def parse_header_depends_on(text: str) -> list:
     capped at `MAX_BLOCKERS`, the store's own bound. Only the first header
     counts: a later line quoting one is prose.
     """
+    return _parse_header_refs(text, _DEPENDS_LINE)
+
+
+#: The older cards a goal card's plan replaces, as one header line:
+#: `- **Supersedes:** <exact titles or ids>`, ` | `-separated like
+#: `Depends on:`. Read when a running (or finishing) goal's card merges:
+#: Dark Army then closes each named card still waiting in Prep or Backlog
+#: of the same project (`daemon_board._close_superseded`), so the pilot,
+#: which may not close another card, files no "Cleanup: close …" card.
+_SUPERSEDES_LINE = re.compile(r"^(?:-\s*)?\*\*Supersedes:\*\*\s*(.*)$")
+
+
+def parse_header_supersedes(text: str) -> list:
+    """The first `- **Supersedes:**` header's references, in order, by
+    `parse_header_depends_on`'s rules."""
+    return _parse_header_refs(text, _SUPERSEDES_LINE)
+
+
+def read_plan_supersedes(path) -> list:
+    return parse_header_supersedes(read_plan_text(path))
+
+
+def _parse_header_refs(text: str, pattern) -> list:
     for line in _header_lines(text):
-        match = _DEPENDS_LINE.match(line.strip())
+        match = pattern.match(line.strip())
         if not match:
             continue
         value = match.group(1).strip()

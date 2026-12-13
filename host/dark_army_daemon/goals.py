@@ -256,6 +256,38 @@ def goal_running(goal: Optional[Mapping]) -> bool:
             and not board_queue.decision_pending(goal))
 
 
+#: How long after its pilot closed the goal Dark Army keeps merging the
+#: goal's finished cards (`goal_finishing`).
+FINISHING_SECONDS = 24 * 3600.0
+
+
+def goal_finishing(goal: Optional[Mapping], now: Optional[float] = None) -> bool:
+    """A goal its **own pilot** closed (`dark_army_close_card`: Done, with
+    `closed_by` the goal card's own session) within `FINISHING_SECONDS`.
+    Nothing new starts, but its finished cards still merge: closing the goal
+    while its last card's Review & merge was under way used to strand that
+    card (13 Dec 2026), so a pilot waited a whole wake to close. A goal the
+    person moved to Done carries no `closed_by` and stops at once."""
+    goal = goal or {}
+    if (str(goal.get("kind") or "") != KIND_GOAL
+            or str(goal.get("column_name") or "") != "done"):
+        return False
+    closer = str(goal.get("closed_by") or "")
+    if not closer or closer != str(goal.get("session_id") or ""):
+        return False
+    done_at = goal.get("done_at")
+    if not isinstance(done_at, (int, float)) or isinstance(done_at, bool):
+        return False
+    now = time.time() if now is None else now
+    return 0 <= now - float(done_at) <= FINISHING_SECONDS
+
+
+def goal_merges_on(goal: Optional[Mapping], now: Optional[float] = None) -> bool:
+    """Whether Dark Army may Review & merge this goal's finished cards by
+    itself: while it runs, and while it is finishing (`goal_finishing`)."""
+    return goal_running(goal) or goal_finishing(goal, now)
+
+
 def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
     """A reason no further card of this goal may start, `""` for none."""
     deadline = deadline_epoch(str((charter or {}).get("deadline") or ""))
@@ -301,7 +333,8 @@ def goal_line(goal: Mapping, children: list, charter: Mapping,
     parts.append(f"{done} of {len(children)} done" if children else "no cards yet")
     if running:
         parts.append(f"{running} running")
-    auto = sum(1 for c in children if auto_merge_ready(c)) if on else 0
+    auto = (sum(1 for c in children if auto_merge_ready(c))
+            if on or goal_finishing(goal, now) else 0)
     held = sum(1 for c in children if awaiting_merge(c)) - auto
     if auto:
         parts.append(f"{auto} merging")
@@ -360,7 +393,9 @@ CHILD_PREAMBLE = (
     "deleting user data) that the plan does not settle is never yours: call "
     "dark_army_needs_decision with the question and the options, then stop "
     "and leave the card open. Otherwise finish with the verification the "
-    "plan names, then close the card yourself. Never push, tag or release."
+    "plan names, then close the card yourself. Never push, tag or release. "
+    "A Supersedes line in the plan is Dark Army's to carry out once this "
+    "card merges: never file a card to close the cards it names."
 )
 
 

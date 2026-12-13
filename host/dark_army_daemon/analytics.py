@@ -82,6 +82,7 @@ DIARY_EVENTS = {
     "autopilot_pilot_swapped": "autopilot_pilot_swapped",
     "autopilot_merge_refused": "autopilot_merge_refused",
     "autopilot_merge_started": "autopilot_merge_started",
+    "autopilot_card_superseded": "autopilot_card_superseded",
     "session_handed_off": "session_handed_off",
     "session_handoff_failed": "session_handoff_failed",
     "analytics_review": "analytics_review_ran",

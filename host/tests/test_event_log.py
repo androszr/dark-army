@@ -41,6 +41,7 @@ def test_every_kind_has_a_sentence_case_here():
         "card_merge_blocked", "card_review_verdict", "action_interrupted",
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
         "autopilot_merge_refused", "autopilot_merge_started",
+        "autopilot_card_superseded",
         "session_handed_off", "session_handoff_failed",
         "analytics_review", "analytics_proposal", "card_diff_notes",
         "card_seeded",
