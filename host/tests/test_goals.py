@@ -941,6 +941,49 @@ async def test_the_merge_flush_rechecks_before_pressing(daemon, monkeypatch):
     assert pressed == []
 
 
+def _one_way_kid(cid="a", tip="t" * 40):
+    from dark_army_daemon import merges
+    rubric = merges.rubric_json(
+        {"door": "one-way", "cleanup": "none", "intent": "i", "recap": "r",
+         "risk": "low", "delete": ""}, tip, "one-way")
+    return _done_kid(cid, review_verdict="ship", review_tip=tip,
+                     review_rubric=rubric)
+
+
+def test_a_running_goals_one_way_ship_is_picked(daemon):
+    from dark_army_daemon import merges
+    kid = _one_way_kid()
+    assert merges.one_way_ship(kid)
+    assert daemon._goal_merge_picks([_goal(), kid], now=NOW) == ["a"]
+    assert daemon._goal_merge_picks([_goal("backlog"), kid], now=NOW) == []
+
+
+@pytest.mark.asyncio
+async def test_the_flush_merges_a_one_way_ship_at_its_reviewed_tip(
+        daemon, monkeypatch):
+    """A goal stalled for hours on a one-way SHIP that Review & merge
+    refuses as the person's (13 Dec 2026): the flush merges the reviewed
+    version itself, and never starts another review."""
+    merged, reviewed = [], []
+    _fake_board(daemon, monkeypatch, [_goal(), _one_way_kid(tip="f" * 40)])
+
+    async def merge_card(card_id, expected_tip=None, **kw):
+        merged.append((card_id, expected_tip))
+        return True, "merging"
+
+    async def review_merge_card(card_id, **kw):
+        reviewed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "merge_card", merge_card)
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert merged == [("a", "f" * 40)]
+    assert reviewed == []
+    assert daemon._goal_merge_tries["a"][0] == 1
+
+
 # ── a goal without a pilot gets a fresh one when the next must be planned ──
 
 

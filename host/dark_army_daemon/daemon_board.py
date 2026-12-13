@@ -11723,8 +11723,11 @@ class BoardVerbsMixin:
         """The goal cards to Review & merge now: a running goal's finished
         cards that `goals.auto_merge_ready` passes, while `board_dispatch`
         and `board_autostart` are on, at most `GOAL_MERGE_TRIES` presses
-        each, `GOAL_RETRY_SECONDS` apart. A one-way SHIP stays the
-        person's (`merges.one_way_ship`). Names; presses nothing."""
+        each, `GOAL_RETRY_SECONDS` apart. A one-way SHIP is named too: the
+        goal's START is the person's standing word for its cards' merges, so
+        `_flush_goal_merges` merges it at the reviewed tip rather than leave
+        the goal stalled on it (13 Dec 2026, at the person's word). Names;
+        presses nothing."""
         now = time.time() if now is None else now
         if not (self.board_dispatch_enabled and self.board_autostart_enabled):
             return []
@@ -11742,7 +11745,6 @@ class BoardVerbsMixin:
                     cap = (self.GOAL_STOP_TRIES if stopped
                            else self.GOAL_MERGE_TRIES)
                     if (goals.auto_merge_ready(kid)
-                            and not merges.one_way_ship(kid)
                             and count < cap
                             and now - last > self.GOAL_RETRY_SECONDS):
                         picks.append(kid_id)
@@ -11756,7 +11758,9 @@ class BoardVerbsMixin:
         `review_merge_card` a person's press runs, every gate included: a
         helper reviews the branch, repairs it, and a SHIP merges. A STOP, a
         conflict or failed checks leave the card for the person, and the
-        goal's next card keeps waiting (`goals.awaiting_merge`)."""
+        goal's next card keeps waiting (`goals.awaiting_merge`). A one-way
+        SHIP, which Review & merge refuses as the person's, is merged by
+        `merge_card` pinned to the reviewed tip instead."""
         picks, self._goal_merge_candidates = (
             list(getattr(self, "_goal_merge_candidates", []) or []), [])
         if not picks:
@@ -11776,7 +11780,16 @@ class BoardVerbsMixin:
                 if not (goal and goals.goal_running(goal)
                         and goals.auto_merge_ready(card)):
                     continue
-                ok, detail = await self.review_merge_card(card_id)
+                one_way = merges.one_way_ship(card)
+                if one_way:
+                    # Its review already said SHIP: Review & merge would
+                    # refuse it as the person's, so merge the very version
+                    # that was reviewed — a branch that moved since refuses.
+                    ok, detail = await self.merge_card(
+                        card_id,
+                        expected_tip=str(card.get("review_tip") or ""))
+                else:
+                    ok, detail = await self.review_merge_card(card_id)
                 if not ok and detail in self._FINISHED_GOING_REFUSALS:
                     # The card's own session is still open or its folder is
                     # still being tidied: nothing was tried, so no try is
@@ -11786,7 +11799,9 @@ class BoardVerbsMixin:
                     # (13 Dec 2026).
                     tries[card_id] = (count, time.time())
                     self._goal_merge_tries = tries
-                logger.info("autopilot review & merge of card %s: %s (%s)",
+                logger.info("autopilot %s of card %s: %s (%s)",
+                            "merge of the one-way SHIP" if one_way
+                            else "review & merge",
                             card_id[:8], "started" if ok else "refused",
                             detail)
             except Exception:
