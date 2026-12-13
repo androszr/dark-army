@@ -57,7 +57,8 @@ def catalogue_app_id(root: Path) -> str | None:
 
 def run_query(cfg: dict, hogql: str) -> dict:
     url = "%s/api/projects/%s/query/" % (str(cfg["api_host"]).rstrip("/"), cfg["project_id"])
-    body = json.dumps({"query": {"kind": "HogQLQuery", "query": hogql}}).encode("utf-8")
+    body = json.dumps({"query": {"kind": "HogQLQuery", "query": hogql},
+                       "refresh": "force_blocking"}).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST", headers={
         "Authorization": "Bearer %s" % cfg["personal_api_key"],
         "Content-Type": "application/json",
