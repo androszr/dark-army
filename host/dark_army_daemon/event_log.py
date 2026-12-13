@@ -98,6 +98,12 @@ KINDS = (
     # Words are never in the entry.
     "steer_not_delivered",
     "steer_replayed",
+    # Autopilot's own trouble and acts (`autopilot_view.py`): a pilot swapped
+    # for a fresh one, a Review & merge it pressed and was refused, one it
+    # started. The goal's card or the goal card itself; words only.
+    "autopilot_pilot_swapped",
+    "autopilot_merge_refused",
+    "autopilot_merge_started",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -158,6 +164,26 @@ def _who(fields: dict, *, use_title: bool = True) -> str:
 def _in(project: str) -> str:
     project = str(project or "").strip()
     return f" in {project}" if project else ""
+
+
+def _autopilot_sentence(kind: str, merged: dict, title: str) -> str:
+    """The autopilot kinds' lines. Free text (a refusal's words) has any
+    path-shaped token made an ellipsis and is clipped: the diary reaches the
+    phone and holds no path."""
+    import re
+    what = ("merge of the one-way SHIP" if merged.get("one_way")
+            else "Review & merge")
+    name = title or "a card"
+    if kind == "autopilot_pilot_swapped":
+        return f"Autopilot swapped the unreachable pilot of {name} for a fresh one"
+    if kind == "autopilot_merge_started":
+        return f"Autopilot started the {what} of {name}"
+    reason = " ".join(str(merged.get("reason") or "").split())
+    reason = re.sub(r"(?<![\w.:])(?:~|\.\.?)?/[^\s,;)\]]+", "…", reason)
+    if len(reason) > 120:
+        reason = reason[:119].rstrip() + "…"
+    head = f"Autopilot's {what} of {name} was refused"
+    return f"{head} — {reason}" if reason else head
 
 
 def sentence(kind: str, **fields) -> str:
@@ -299,6 +325,9 @@ def sentence(kind: str, **fields) -> str:
                 "Army restarted before typing it")
         why = str(merged.get("why") or "").strip()
         return f"{text} ({why})" if why else text
+    if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
+                "autopilot_merge_started"):
+        return _autopilot_sentence(kind, merged, title)
     if kind == "access_burst":
         # `door` is the label (`access_log.door_label`, "Wi-Fi") and the
         # sentence supplies the noun; `peer` is an address or a paired

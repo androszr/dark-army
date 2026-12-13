@@ -94,6 +94,21 @@ refinement's own is still closing. `start_when_planned_supported` on
 **absent** rather than 400ing inside `_board_named_fields`). Not spelled
 `auto_start`: `board_autostart` is the queue drain's own switch.
 
+**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`,
+`autopilot_view.py`): one page lists every goal card, newest first, and the
+chosen goal's page shows its progress bar, **Needs you** (a STOP, a conflict,
+failed checks, a parked decision, a permission prompt, open real-screen checks
+grouped, a paused goal), each card's chip and review outcome (the rubric's
+door, risk and recap, shortened and scrubbed of paths), **Trouble** (cards
+that stopped, merges that waited more than 15 minutes, and the event log's
+`autopilot_pilot_swapped`, `autopilot_merge_refused` and
+`autopilot_merge_started` entries, written where the daemon logs them) and the
+charter's *Done when* outcomes with `progress.md`'s `## Next`. All words are
+composed in `autopilot_view.py`; the files are read bounded (64 KB) and inside
+the goal's root only. The event log keeps a day, so the diary half of Trouble
+is the last day's; the card half is permanent. Reads:
+`docs/sealed-reads-contract.md`.
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**

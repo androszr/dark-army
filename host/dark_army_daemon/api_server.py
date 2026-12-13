@@ -92,7 +92,7 @@ SESSION_ACTIONS = ("close_terminal", "close_refinement_terminal")
 # `/api/scratch-space` stay desk-only, as does the resizing `/api/terminal`.
 SESSION_READS = ("/api/conversation", "/api/knowledge", "/api/scout-reports",
                  "/api/scout-report", "/api/plans", "/api/plan",
-                 "/api/manual-checks", "/api/card-changes")
+                 "/api/manual-checks", "/api/card-changes", "/api/autopilot")
 # The 403 detail a session-token holder gets for a desk verb. Words for a
 # person, never the token.
 DESK_TOKEN_REFUSAL = ("that needs Dark Army's desk token — the one on disk only "
@@ -1562,6 +1562,18 @@ class ApiServer:
                     request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/autopilot" and request.method == "GET":
+                # The Autopilot page: every goal, or with `?goal=` one goal's
+                # page. Token-gated although a read, exactly as
+                # `/api/scout-reports`; either token (`_session_authorised`).
+                if not self._session_authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                status, ctype, body = await self._autopilot_for(
+                    request.query)
+                await self._respond(writer, status, ctype, body)
+                return
             if request.path == "/api/plans" and request.method == "GET":
                 # Token-gated although a read, exactly as
                 # `/api/scout-reports`: every watched project's plan titles.
@@ -2093,18 +2105,6 @@ class ApiServer:
             return self._action(request.json())
         return 404, "application/json", b'{"error":"not found"}'
 
-    def _action(self, payload: dict):
-        action = payload.get("action", "")
-        session_id = payload.get("session_id", "")
-
-        if action == "dismiss" and session_id:
-            asyncio.ensure_future(self._daemon.dismiss_notification(session_id))
-            return 200, "application/json", b'{"ok":true}'
-
-        if action == "delete_agent" and session_id:
-            # The only action here that destroys something, and — with
-            # stop_session — one of the two that answer synchronously: the
-            # others are fire-and-forget because their result shows up in the
     def _track_phone_action(self, action: str, status: int, actions: tuple) -> None:
         """Count one phone press for product analytics (`docs/analytics.md`):
         the verb's name (already on the door's list), the door, and whether it
@@ -2119,10 +2119,10 @@ class ApiServer:
         except Exception:  # noqa: BLE001 - analytics never breaks a press
             logger.debug("phone action not tracked", exc_info=True)
 
-            # next push anyway. This one has to say whether it worked, since
-            # "the row is still there" is also what a stale frame looks like.
-            # 409 for a refusal: the request was well-formed, the daemon
-            # declined it (not abandoned, no such agent, bad job id).
+    def _action(self, payload: dict):
+        action = payload.get("action", "")
+        session_id = payload.get("session_id", "")
+
         if action == "track_event":
             # Product analytics from the panel (`docs/analytics.md`). Desk
             # token only (`_route` checked `_authorised` above), so no agent
@@ -2140,6 +2140,18 @@ class ApiServer:
                                               source="panel"))
             return 200, "application/json", json.dumps({"ok": True, "queued": queued}).encode()
 
+        if action == "dismiss" and session_id:
+            asyncio.ensure_future(self._daemon.dismiss_notification(session_id))
+            return 200, "application/json", b'{"ok":true}'
+
+        if action == "delete_agent" and session_id:
+            # The only action here that destroys something, and — with
+            # stop_session — one of the two that answer synchronously: the
+            # others are fire-and-forget because their result shows up in the
+            # next push anyway. This one has to say whether it worked, since
+            # "the row is still there" is also what a stale frame looks like.
+            # 409 for a refusal: the request was well-formed, the daemon
+            # declined it (not abandoned, no such agent, bad job id).
             ok, detail = self._daemon.delete_abandoned_agent(session_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
@@ -3431,7 +3443,7 @@ class ApiServer:
                     "outcomes", "work_record", "agent_report", "lifecycle",
                     "terminal", "conversation", "done", "knowledge",
                     "access_log", "bearings", "scout_reports",
-                    "scout_report", "manual_checks", "plans", "plan", "image",
+                    "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
                     "history_week", "card_changes", "review_offer", "worktrees",
                     "project_git", "action"):
             status, ctype, out = await self._sealed_run(
@@ -5127,6 +5139,11 @@ class ApiServer:
             # search term must not reach the relay's logs any more than a
             # path.
             return await self._scout_reports_for(payload)
+        if kind == "autopilot":
+            # The Autopilot page, a **read** on `scout_reports`' rule: above
+            # the `action` branch, neither action tuple, no lease check, no
+            # `remote_activity` record. `goal` rides the JSON body.
+            return await self._autopilot_for(payload)
         if kind == "scout_report":
             # One report's text, fetched when the phone opens it. The same
             # read rule; `path` rides the JSON body (a path on a query
@@ -5254,6 +5271,7 @@ class ApiServer:
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
+            self._track_phone_action(action, status, actions)
             if token and status in (200, 409):
                 # Both are final answers about this press; a person's RETRY
                 # mints a new token, so recording a refusal freezes nobody
@@ -5271,7 +5289,6 @@ class ApiServer:
         return 404, "application/json", b'{"error":"not found"}'
 
     @staticmethod
-            self._track_phone_action(action, status, actions)
     def _bot_refusal(device_id: str, side: str) -> str:
         """The bot's refusal for ``side`` (``"read"`` / ``"write"``), or
         ``""`` where the device is not the bot or that grant is on. **The
@@ -5752,6 +5769,31 @@ class ApiServer:
             report = (await handler(path) if handler else {
                 "available": False, "path": path, "header": {}, "body": "",
                 "has_header": False, "reason": "Dark Army cannot read reports"})
+            return 200, "application/json", json.dumps(
+                report, allow_nan=False).encode()
+        except (ValueError, TypeError) as exc:
+            return 400, "application/json", json.dumps(
+                {"error": str(exc)}).encode()
+
+    async def _autopilot_for(self, query_or_payload):
+        """The Autopilot page — loopback `GET /api/autopilot` and the sealed
+        `"autopilot"` kind. No `goal` lists every goal; a `goal` that is
+        present but empty or over-long is a 400 in words, one the board does
+        not hold a 200 `available: false` with the reason."""
+        try:
+            params = self._scout_params(query_or_payload)
+            goal = str(params.get("goal") or "").strip()
+            if "goal" in params and not goal:
+                raise ValueError("Dark Army needs the goal's id")
+            if len(goal) > 128:
+                raise ValueError("a goal id must be at most 128 characters")
+            handler = getattr(self._daemon, "autopilot_page", None)
+            if handler is None:
+                report = {"supported": True, "available": False,
+                          "reason": "Dark Army cannot read goals", "goals": [],
+                          "detail": {}}
+            else:
+                report = await handler(goal)
             return 200, "application/json", json.dumps(
                 report, allow_nan=False).encode()
         except (ValueError, TypeError) as exc:

@@ -751,6 +751,35 @@ extension DaemonClient {
         return try? JSONDecoder().decode(ScoutReportBody.self, from: data)
     }
 
+    /// Every goal Autopilot ran or runs, newest first (`GET /api/autopilot`)
+    /// — or, with a `goal`, that one goal's page. Words composed by the
+    /// daemon (`autopilot_view.py`); `scoutReportsIndex`' shape: the token
+    /// rides `request(_:)`, a 403 is noted, anything else is `nil`.
+    func autopilotList() async -> AutopilotList? {
+        guard let data = await autopilotData(path: "/api/autopilot") else { return nil }
+        return try? JSONDecoder().decode(AutopilotList.self, from: data)
+    }
+
+    func autopilotPage(goal: String) async -> AutopilotPage? {
+        guard !goal.isEmpty,
+              let encoded = goal.addingPercentEncoding(
+                withAllowedCharacters: Self.knowledgeRootUnreserved),
+              let data = await autopilotData(path: "/api/autopilot?goal=\(encoded)")
+        else { return nil }
+        return try? JSONDecoder().decode(AutopilotPage.self, from: data)
+    }
+
+    private func autopilotData(path: String) async -> Data? {
+        var req = request(path)
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        return code == 200 ? data : nil
+    }
+
     func knowledgeConfirm(root: String, key: String) async -> ActionResult {
         await post(["action": "knowledge_confirm", "root": root, "key": key])
     }

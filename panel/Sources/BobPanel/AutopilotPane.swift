@@ -1,0 +1,374 @@
+import SwiftUI
+
+/// The Autopilot page's wide pane: the chosen goal's progress bar, what
+/// needs the person (each with a button that opens the card), the cards in
+/// the order they were filed, what went wrong and the charter's outcomes.
+/// Every word is the daemon's (`autopilot_view.py`); nothing is derived
+/// here beyond a tone for a chip and a bar's width.
+///
+/// Reads the list and the chosen goal's page when it appears, on Refresh
+/// (`loadKey`), when the choice changes and every `pollSeconds` while it
+/// is on screen, since a running goal moves while nobody watches.
+struct AutopilotPane: View {
+    let client: DaemonClient
+    @ObservedObject var page: AutopilotPageState
+    let loadKey: String
+    var onOpenCard: (String) -> Void = { _ in }
+
+    /// How often the page re-reads while shown.
+    static let pollSeconds: UInt64 = 15
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if page.selectedRow == nil {
+                    emptyPage
+                } else {
+                    header
+                    needsYou
+                    cards
+                    trouble
+                    charter
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 18)
+            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.bg)
+        .task(id: loadKey) { await keepReading() }
+        .onChange(of: page.selected) { _, _ in
+            Task { await readPage() }
+        }
+    }
+
+    // MARK: reading
+
+    private func keepReading() async {
+        while !Task.isCancelled {
+            await readList()
+            await readPage()
+            try? await Task.sleep(nanoseconds: Self.pollSeconds * 1_000_000_000)
+        }
+    }
+
+    private func readList() async {
+        page.loading = true
+        let fetched = await client.autopilotList()
+        guard !Task.isCancelled else { return }
+        page.loading = false
+        guard let fetched else { return }
+        page.readAt = Date()
+        page.apply(list: fetched)
+    }
+
+    private func readPage() async {
+        let goal = page.selected
+        guard !goal.isEmpty else { return }
+        let fetched = await client.autopilotPage(goal: goal)
+        guard !Task.isCancelled, let fetched else { return }
+        page.apply(page: fetched, for: goal)
+    }
+
+    // MARK: sections
+
+    private var emptyPage: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Autopilot")
+                .font(Theme.Text.heading.prose(.semibold))
+                .foregroundStyle(Theme.text)
+            Text(page.listed
+                 ? "No goal has run yet. File a goal card, then press START: its progress, trouble and what needs you appear here."
+                 : "Reading the goals…")
+                .font(Theme.Text.body.prose())
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func heading(_ words: String, count: Int? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(words.uppercased())
+                .font(Theme.mono(11, weight: .semibold))
+                .foregroundStyle(Theme.phosphor)
+            if let count, count > 0 {
+                Text("\(count)")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+            }
+            Rectangle().fill(Theme.rule).frame(height: 1)
+        }
+    }
+
+    private var header: some View {
+        let h = page.detail.header
+        let row = page.selectedRow
+        let title = h.title.isEmpty ? (row?.displayTitle ?? "") : h.title
+        let state = h.state.isEmpty ? (row?.state ?? "") : h.state
+        let stateWords = h.stateWords.isEmpty ? (row?.stateWords ?? "") : h.stateWords
+        let done = h.total > 0 || h.done > 0 ? h.done : (row?.done ?? 0)
+        let total = h.total > 0 ? h.total : (row?.total ?? 0)
+        let line = h.goalLine.isEmpty ? (row?.goalLine ?? "") : h.goalLine
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(Theme.Text.heading.prose(.semibold))
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                AutopilotChip(words: stateWords, tone: AutopilotTone.state(state))
+                let project = h.project.isEmpty ? (row?.project ?? "") : h.project
+                if !project.isEmpty {
+                    Text(project)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                }
+            }
+            if !h.goalFor.isEmpty {
+                Text(h.goalFor)
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(AutopilotProgress.words(done: done, total: total))
+                    .font(Theme.mono(13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                if h.running > 0 {
+                    Text("\(h.running) building")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                }
+                Spacer()
+                if total > 0 {
+                    Text("\(Int((AutopilotProgress.fraction(done: done, total: total) * 100).rounded()))%")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                }
+            }
+            AutopilotBar(fraction: AutopilotProgress.fraction(done: done, total: total),
+                         tone: AutopilotTone.state(state), height: 9)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach([h.deadlineWords, h.daysWords, h.budgetWords]
+                    .filter { !$0.isEmpty }, id: \.self) { words in
+                    Text(words)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.faint)
+                }
+                if !line.isEmpty {
+                    Text(line)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !page.note.isEmpty {
+                    Text(page.note)
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.amber)
+                }
+            }
+            if !h.id.isEmpty {
+                cardLink("Open goal card", id: h.id)
+            }
+        }
+    }
+
+    private var needsYou: some View {
+        let items = page.detail.needsYou
+        return VStack(alignment: .leading, spacing: 8) {
+            heading("Needs you", count: items.count)
+            if items.isEmpty {
+                Text("Nothing needs you.")
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.faint)
+            }
+            ForEach(items) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Rectangle()
+                        .fill(AutopilotChip.color(AutopilotTone.need(item.kind)))
+                        .frame(width: 3)
+                    Text(item.words)
+                        .font(Theme.Text.body.prose())
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if !item.cardId.isEmpty {
+                        cardLink(item.buttonTitle, id: item.cardId)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var cards: some View {
+        let rows = page.detail.cards
+        return VStack(alignment: .leading, spacing: 8) {
+            heading("Cards", count: rows.count)
+            if rows.isEmpty {
+                Text("The pilot has not filed any cards yet.")
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.faint)
+            }
+            ForEach(rows) { row in cardRow(row) }
+            if page.detail.cardsHidden > 0 {
+                Text("+\(page.detail.cardsHidden) more cards not shown")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+    }
+
+    private func cardRow(_ row: AutopilotCardRow) -> some View {
+        Button {
+            if !row.cardId.isEmpty { onOpenCard(row.cardId) }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(String(format: "%02d", row.number))
+                        .font(Theme.mono(11, weight: .semibold))
+                        .foregroundStyle(Theme.faint)
+                    Text(row.title)
+                        .font(Theme.Text.body.prose(.medium))
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    AutopilotChip(words: row.chipWords, tone: AutopilotTone.chip(row.chip))
+                }
+                let meta = [row.runHealth, row.figures].filter { !$0.isEmpty }
+                if !meta.isEmpty {
+                    Text(meta.joined(separator: " · "))
+                        .font(Theme.mono(10))
+                        .foregroundStyle(row.attention ? Theme.amber : Theme.faint)
+                }
+                if !row.verdict.isEmpty || !row.door.isEmpty {
+                    HStack(spacing: 6) {
+                        if !row.verdict.isEmpty {
+                            AutopilotChip(words: "review " + row.verdict,
+                                          tone: row.verdict == "SHIP" ? .good : .bad)
+                        }
+                        if !row.door.isEmpty {
+                            AutopilotChip(words: row.door,
+                                          tone: row.door == "one-way" ? .waiting : .neutral)
+                        }
+                    }
+                }
+                if !row.risk.isEmpty {
+                    labelled("Risk", row.risk)
+                }
+                if !row.recap.isEmpty {
+                    labelled("What it did", row.recap)
+                }
+                if !row.note.isEmpty {
+                    labelled("Note", row.note)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .overlay(Rectangle().strokeBorder(Theme.rule, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable(!row.cardId.isEmpty)
+        .accessibilityLabel("Card \(row.number), \(row.title), \(row.chipWords). Opens the card.")
+    }
+
+    private func labelled(_ label: String, _ words: String) -> some View {
+        (Text(label + "  ").font(Theme.mono(10, weight: .semibold)).foregroundColor(Theme.faint)
+            + Text(words).font(Theme.Text.meta.prose()).foregroundColor(Theme.dim))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var trouble: some View {
+        let items = page.detail.trouble
+        return VStack(alignment: .leading, spacing: 8) {
+            heading("Trouble", count: items.filter { $0.severity != "note" }.count)
+            if items.isEmpty {
+                Text("No trouble so far.")
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.faint)
+            }
+            ForEach(items) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(item.whenWords)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .frame(width: 92, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.words)
+                            .font(Theme.Text.body.prose())
+                            .foregroundStyle(item.severity == "note" ? Theme.dim : Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let held = item.heldMinutes, held > 0 {
+                            Text("held the goal up about \(held) min")
+                                .font(Theme.mono(10))
+                                .foregroundStyle(Theme.amber)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if !item.cardId.isEmpty {
+                        cardLink("Open card", id: item.cardId)
+                    }
+                }
+            }
+        }
+    }
+
+    private var charter: some View {
+        let c = page.detail.charter
+        return VStack(alignment: .leading, spacing: 8) {
+            heading("Charter")
+            if c.outcomes.isEmpty && c.next.isEmpty {
+                Text("The charter could not be read.")
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.faint)
+            }
+            if !c.outcomes.isEmpty {
+                Text("Done when")
+                    .font(Theme.mono(10, weight: .semibold))
+                    .foregroundStyle(Theme.faint)
+                ForEach(c.outcomes) { outcome in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(outcome.met == true ? "✓" : "○")
+                            .font(Theme.mono(12, weight: .semibold))
+                            .foregroundStyle(outcome.met == true ? Theme.phosphor : Theme.faint)
+                        Text(outcome.words)
+                            .font(Theme.Text.body.prose())
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if !c.next.isEmpty {
+                Text("Next")
+                    .font(Theme.mono(10, weight: .semibold))
+                    .foregroundStyle(Theme.faint)
+                    .padding(.top, 4)
+                ForEach(Array(c.next.enumerated()), id: \.offset) { _, line in
+                    Text("· " + line)
+                        .font(Theme.Text.body.prose())
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func cardLink(_ title: String, id: String) -> some View {
+        Button { onOpenCard(id) } label: {
+            Text(title)
+                .font(Theme.mono(11, weight: .semibold))
+                .foregroundStyle(Theme.phosphor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel(title)
+    }
+}

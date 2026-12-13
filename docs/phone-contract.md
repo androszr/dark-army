@@ -1034,6 +1034,16 @@ Failed (`PhoneCardAck.showsManualOutcome`); Mark checked is hidden there
 (`showsManualClear` requires an empty `manualCheckPath`) and stays for a
 card flagged with steps alone.
 
+**Autopilot opens from the Menu's Autopilot tile** (13 Dec 2026). Against a
+Mac that publishes `autopilot_supported` the tile is lit (`MenuSection.lit`)
+and pushes `AutopilotView`: every goal, newest first, each with its state and
+progress bar; a goal pushes `AutopilotGoalView` — progress, Needs you, Cards,
+Trouble and the charter, with buttons that open the phone's existing card
+sheet (`PhoneSheetRouter.show(.card)`). The words are the Mac's, drawn
+verbatim (`AutopilotModels.swift`, a copy of the panel's); the read is the
+sealed `autopilot` kind (`goal` in the body), re-read while the screen shows,
+never on the poll. No path, token or raw rubric reaches the phone.
+
 **Scout reports open from the Menu's Scouting tile.** Against a Mac that
 publishes `scout_reports_supported` the tile is lit (`MenuSection.lit`) and
 pushes `ScoutReportsView` (`.navigationTitle("scout reports")`): a `>`

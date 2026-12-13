@@ -12,7 +12,7 @@ import WebKit
 enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     // `case rebuild` (raw value `rebuild`) is Rebuild & restart's tile, kept in
     // the one list below so the grid's order and every pin on it stay a single line.
-    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags
+    case usage, history, scouting, checks, plans, rebuild, designSystem, terminals, files, flags, autopilot
 
     var id: String { rawValue }
 
@@ -37,6 +37,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .terminals: return "Terminals"
         case .files: return "Files"
         case .flags: return "Flags"
+        case .autopilot: return "Autopilot"
         }
     }
 
@@ -52,6 +53,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .terminals: return "terminal"
         case .files: return "doc.text.below.ecg"
         case .flags: return "flag"
+        case .autopilot: return "airplane"
         }
     }
 
@@ -66,6 +68,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
         case .flags: return false
+        case .autopilot: return false
         }
     }
 
@@ -81,8 +84,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     func lit(scoutReports: Bool, manualChecks: Bool = false,
              plans: Bool = false, historyWeek: Bool = false,
              rebuild: Bool = false, files: Bool = false,
-             flags: Bool = false) -> Bool {
+             flags: Bool = false, autopilot: Bool = false) -> Bool {
         switch self {
+        case .autopilot: return autopilot
         case .files: return files
         case .flags: return flags
         case .scouting: return scoutReports
@@ -139,7 +143,8 @@ struct MenuView: View {
                 away: client.via == .relay,
                 awayAllowed: client.snapshot.board.rebuildAwaySupported),
             files: client.snapshot.board.projectGitSupported,
-            flags: FlagsScreen.published(client.snapshot.flags))
+            flags: FlagsScreen.published(client.snapshot.flags),
+            autopilot: client.snapshot.board.autopilotSupported)
     }
 
     var body: some View {
@@ -241,6 +246,15 @@ struct MenuSectionScreen: View {
                 MenuNotYet(path: "~/scouting",
                            sentence: "Scout reports open here once the Mac's Dark Army lists them.")
                     .navigationTitle("scouting")
+            }
+        case .autopilot:
+            // The goals only against a Mac that serves them, Scouting's rule.
+            if client.snapshot.board.autopilotSupported {
+                AutopilotView(client: client)
+            } else {
+                MenuNotYet(path: "~/autopilot",
+                           sentence: "Autopilot opens here once the Mac's Dark Army lists its goals.")
+                    .navigationTitle("autopilot")
             }
         case .checks:
             // The list only against a Mac that serves it, Scouting's rule.

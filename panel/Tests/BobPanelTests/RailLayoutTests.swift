@@ -105,6 +105,28 @@ final class RailLayoutTests: XCTestCase {
             reportOpen: true, reportsOpen: true), .endEditing)
     }
 
+    // MARK: the Autopilot tab
+
+    func testAutopilotCoversTheBoardWithOrWithoutASelection() {
+        XCTAssertEqual(RailLayout.leftPane(tab: .autopilot, selected: "s1"), .autopilot)
+        XCTAssertEqual(RailLayout.leftPane(tab: .autopilot, selected: nil), .autopilot)
+        XCTAssertTrue(PanelView.Tab.tucked.contains(.autopilot))
+        XCTAssertFalse(PanelView.Tab.primary.contains(.autopilot))
+    }
+
+    func testEscapeOnAutopilotLeavesItAfterTheCaret() {
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
+            autopilotOpen: true), .leaveAutopilot)
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: true, filterActive: false, detailOpen: false, drilledIn: false,
+            autopilotOpen: true), .endEditing)
+        // The page is left before the agent detail behind it is closed.
+        XCTAssertEqual(RailLayout.escapeRung(
+            editing: false, filterActive: false, detailOpen: true, drilledIn: true,
+            autopilotOpen: true), .leaveAutopilot)
+    }
+
     func testAHistoryFlagAloneLeavesHistoryNotReports() {
         XCTAssertEqual(RailLayout.escapeRung(
             editing: false, filterActive: false, detailOpen: false, drilledIn: false,

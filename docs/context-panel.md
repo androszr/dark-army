@@ -211,9 +211,9 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 *back*.
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift`).
-The rail's tabs are **Inbox**, Agents, Map, **History** and **Reports**;
-Inbox, Agents and Map are the strip (`Tab.primary`); Reports and History
-are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all five.
+The rail's tabs are **Inbox**, Agents, Map, **History**, **Reports** and **Autopilot**;
+Inbox, Agents and Map are the strip (`Tab.primary`); Reports, Autopilot and History
+are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all six.
 The panel has no Review or Worktrees page: a review run's Needs you entry
 opens the run's own terminal row, and a card's folder and branch are read on
 its card.
@@ -263,6 +263,8 @@ somebody asked for), `stopped` (an agent waiting on somebody).
 is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
+
+**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`) is a tucked page built the way Reports is: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), a goal list in the page column (`AutopilotRail`) and the chosen goal's page beside it (`AutopilotPane`): header and progress bar, **Needs you** (each item a button that opens the card window; an old Done card the live board no longer carries is fetched whole first), **Cards** in filing order with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**. Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); the models (`AutopilotModels.swift`, copied to the phone) decode tolerantly and the only client-side rule is a chip's tone. The pane re-reads every 15 s while shown; `AutopilotPageState` is observed by the rail and pane alone.
 
 **Which side decided each.** The daemon decides `endedWork` (`needs_you`) and
 `manualCheck` (`manual_check_due`) — both need hook-stream freshness that is

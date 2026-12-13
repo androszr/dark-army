@@ -102,7 +102,9 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "FlagsView.swift": 1,
                 "CardDetailView.swift": 1, "AgentDetailView.swift": 2,
                 # 12 Dec 2026: the dashboard pulls like every other tab.
-                "DashboardView.swift": 1}
+                "DashboardView.swift": 1,
+                # 13 Dec 2026: the Autopilot list and a goal's page.
+                "AutopilotView.swift": 2}
     actual = {}
     begins = 0
     for path in PHONE.glob("*.swift"):

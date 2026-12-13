@@ -34,6 +34,8 @@ enum TriageIntent: Equatable {
     case closeReport
     /// Leave the Reports tab and bring the board back.
     case leaveReports
+    /// Leave the Autopilot page and bring the board back.
+    case leaveAutopilot
     /// Close the Terminals view.
     case closeTerminals
     /// Show the agent detail's Summary, Card or Terminal tab — ⌥⌘1, ⌥⌘2
@@ -93,6 +95,8 @@ final class KeyRouter: ObservableObject {
     /// The Reports tab's two rungs: a report open inside the tab.
     var reportOpen = false { willSet { announce(reportOpen, newValue) } }
     var reportsOpen = false { willSet { announce(reportsOpen, newValue) } }
+    /// The Autopilot page is open: one Escape rung that leaves it.
+    var autopilotOpen = false { willSet { announce(autopilotOpen, newValue) } }
     var terminalsOpen = false { willSet { announce(terminalsOpen, newValue) } }
     /// An agent detail with two tabs is on show, in the Agents pane or the
     /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.
@@ -414,11 +418,11 @@ final class RowActions: ObservableObject {
     func answerPermission(_ prompt: PermissionPrompt, allow: Bool,
                           agent: Agent, client: DaemonClient) {
         answered.insert(prompt.requestId)
+        PanelAnalytics.track("permission_answer_pressed", ["allow": allow])
         Task {
             let result = await client.answer(prompt.requestId, allow: allow)
             // Not restored on failure: every way this fails — the terminal
             // answered first, the session ended — is a prompt that is gone. The
-        PanelAnalytics.track("permission_answer_pressed", ["allow": allow])
             // daemon's words still land under the row, because "the terminal
             // got there first" is worth knowing and costs nothing to say.
             note(agent, result.ok ? "" : result.detail)
