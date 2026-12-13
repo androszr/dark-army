@@ -34,6 +34,8 @@
 		A1B20C4D0000000000000006 /* ManualChecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B20C4D0000000000000005 /* ManualChecksView.swift */; };
 		A1B20C4D0000000000000004 /* ManualCheckModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B20C4D0000000000000003 /* ManualCheckModels.swift */; };
 		A1B20C4D0000000000000002 /* ManualCheckRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B20C4D0000000000000001 /* ManualCheckRules.swift */; };
+		5C0A7E600000000000000002 /* AutopilotModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A7E600000000000000001 /* AutopilotModels.swift */; };
+		5C0A7E600000000000000004 /* AutopilotView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A7E600000000000000003 /* AutopilotView.swift */; };
 		5C0A7E500000000000000002 /* ScoutReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A7E500000000000000001 /* ScoutReports.swift */; };
 		5C0A7E500000000000000004 /* ScoutReportsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A7E500000000000000003 /* ScoutReportsView.swift */; };
 		5C0A7E500000000000000006 /* ScoutReportReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A7E500000000000000005 /* ScoutReportReaderView.swift */; };
@@ -286,6 +288,8 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		A1B20C4D0000000000000005 /* ManualChecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualChecksView.swift; sourceTree = "<group>"; };
 		A1B20C4D0000000000000003 /* ManualCheckModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualCheckModels.swift; sourceTree = "<group>"; };
 		A1B20C4D0000000000000001 /* ManualCheckRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualCheckRules.swift; sourceTree = "<group>"; };
+		5C0A7E600000000000000001 /* AutopilotModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutopilotModels.swift; sourceTree = "<group>"; };
+		5C0A7E600000000000000003 /* AutopilotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutopilotView.swift; sourceTree = "<group>"; };
 		5C0A7E500000000000000001 /* ScoutReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoutReports.swift; sourceTree = "<group>"; };
 		5C0A7E500000000000000003 /* ScoutReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoutReportsView.swift; sourceTree = "<group>"; };
 		5C0A7E500000000000000005 /* ScoutReportReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoutReportReaderView.swift; sourceTree = "<group>"; };
@@ -678,6 +682,8 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A1B20C4D0000000000000005 /* ManualChecksView.swift */,
 				A1B20C4D0000000000000003 /* ManualCheckModels.swift */,
 				A1B20C4D0000000000000001 /* ManualCheckRules.swift */,
+				5C0A7E600000000000000001 /* AutopilotModels.swift */,
+				5C0A7E600000000000000003 /* AutopilotView.swift */,
 				5C0A7E500000000000000001 /* ScoutReports.swift */,
 				5C0A7E500000000000000003 /* ScoutReportsView.swift */,
 				5C0A7E500000000000000005 /* ScoutReportReaderView.swift */,
@@ -1061,6 +1067,8 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				A1B20C4D0000000000000006 /* ManualChecksView.swift in Sources */,
 				A1B20C4D0000000000000004 /* ManualCheckModels.swift in Sources */,
 				A1B20C4D0000000000000002 /* ManualCheckRules.swift in Sources */,
+				5C0A7E600000000000000002 /* AutopilotModels.swift in Sources */,
+				5C0A7E600000000000000004 /* AutopilotView.swift in Sources */,
 				5C0A7E500000000000000002 /* ScoutReports.swift in Sources */,
 				5C0A7E500000000000000004 /* ScoutReportsView.swift in Sources */,
 				5C0A7E500000000000000006 /* ScoutReportReaderView.swift in Sources */,

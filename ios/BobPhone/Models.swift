@@ -1699,6 +1699,9 @@ struct Board: Decodable {
     /// (`scout_reports_supported`). Absent means **false**: the Menu's
     /// Scouting tile stays dim and opens the page that says so.
     var scoutReportsSupported = false
+    /// The Mac serves the Autopilot page's reads (`autopilot_supported`);
+    /// an older one sends no key and the Menu hides the row.
+    var autopilotSupported = false
     /// Whether this Mac searches the reports' text when the list read
     /// carries `q` (`scout_reports_body_search_supported`). Absent means
     /// **false**: the Scouting screen keeps its instant search alone and
@@ -1993,6 +1996,7 @@ struct Board: Decodable {
         case outcomesSupported = "outcomes_supported"
         case knowledgeSupported = "knowledge_supported"
         case scoutReportsSupported = "scout_reports_supported"
+        case autopilotSupported = "autopilot_supported"
         case scoutReportsBodySearchSupported = "scout_reports_body_search_supported"
         case plansSupported = "plans_supported"
         case accessLogSupported = "access_log_supported"
@@ -2062,6 +2066,7 @@ struct Board: Decodable {
         outcomesSupported = c.value(.outcomesSupported, false)
         knowledgeSupported = c.value(.knowledgeSupported, false)
         scoutReportsSupported = c.value(.scoutReportsSupported, false)
+        autopilotSupported = c.value(.autopilotSupported, false)
         scoutReportsBodySearchSupported = c.value(.scoutReportsBodySearchSupported, false)
         plansSupported = c.value(.plansSupported, false)
         accessLogSupported = c.value(.accessLogSupported, false)

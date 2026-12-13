@@ -71,6 +71,7 @@ from . import run_figures as run_figures_mod
 from . import run_health
 from . import scout_index
 from . import route_push
+from . import autopilot_view
 from . import scout_report
 from . import session_io
 from . import subprocess_env
@@ -1268,6 +1269,11 @@ class BoardVerbsMixin:
             # sends no key — which decodes false — so the phone's Scouting
             # tile stays dim rather than present and empty.
             "scout_reports_supported": True,
+            # And once more: this daemon serves the Autopilot page's reads
+            # (`GET /api/autopilot`, the sealed `autopilot` kind). An older
+            # one sends no key — which decodes false — so the phone's
+            # menu hides the row rather than show an empty page.
+            "autopilot_supported": True,
             # And on `queue_writable`'s argument once more: this daemon
             # searches the reports' bodies when the list read carries `q`
             # (`scout_index.search`). An older one sends no key — which
@@ -10715,6 +10721,96 @@ class BoardVerbsMixin:
         return await loop.run_in_executor(
             None, self._scout_report_body_sync, path)
 
+    def _autopilot_cards(self) -> list:
+        """Every card of the board for the Autopilot page: the store's rows
+        (Done included, however old) overlaid with the published snapshot's
+        decorations (`goal_line`, `run_health`, `run_figures`) where the
+        snapshot holds the card, and the run figures composed from the
+        ledgers for a card it does not. **Blocking** — executor only."""
+        if self._board is None:
+            return []
+        published = {str(c.get("id") or ""): c for c in
+                     (self._board_state or {}).get("cards") or []
+                     if isinstance(c, dict)}
+        parts = {}
+        try:
+            parts = self._board.run_figures() or {}
+        except Exception:
+            logger.debug("autopilot page: no run figures", exc_info=True)
+        out = []
+        for row in self._board.cards():
+            cid = str(row.get("id") or "")
+            card = dict(row)
+            seen = published.get(cid)
+            if seen:
+                for key in ("goal_line", "run_health", "run_figures",
+                            "project"):
+                    if seen.get(key):
+                        card[key] = seen[key]
+            elif isinstance(parts.get(cid), dict):
+                part = parts[cid]
+                card["run_figures"] = run_figures_mod.compose(
+                    cost=part.get("cost") or {}, seconds=part.get("seconds"),
+                    ticking=False, ctx=None,
+                    attempts=int(part.get("attempts") or 0))
+            out.append(card)
+        return out
+
+    def _autopilot_view_sync(self, goal_id: str = "") -> dict:
+        """The Autopilot page's list, or one goal's detail
+        (`autopilot_view`). Composed here from the store, the diary and the
+        two files; **blocking**, executor only. No path, token or raw
+        rubric leaves it."""
+        now = time.time()
+        cards = self._autopilot_cards()
+        if not goal_id:
+            return {"supported": True, "available": True,
+                    "goals": autopilot_view.goal_list(cards, now)}
+        goal = next((c for c in cards if str(c.get("id") or "") == goal_id
+                     and str(c.get("kind") or "") == goals.KIND_GOAL), None)
+        if goal is None:
+            return {"supported": True, "available": False,
+                    "reason": "Dark Army has no goal with that id",
+                    "detail": {}}
+        kids = goals.goal_children(goal_id, cards)
+        root = str(goal.get("root") or "")
+        charter_path = str(goal.get("plan_path") or "")
+        charter_text = autopilot_view.read_text(charter_path, root)
+        progress_text = autopilot_view.read_text(
+            autopilot_view.progress_path(charter_path), root)
+        log = getattr(self, "_event_log", None)
+        events = log.recent() if log is not None else []
+        merging = set(getattr(self, "_merging", None) or {})
+        reviewing = set()
+        permission = set()
+        try:
+            for kid in kids:
+                kid_id = str(kid.get("id") or "")
+                if self._review_running(kid_id) \
+                        or self._review_merge_running(kid_id):
+                    reviewing.add(kid_id)
+            prompts = self._prompts_by_session() or {}
+            for kid in [goal] + list(kids):
+                if str(kid.get("session_id") or "") in prompts:
+                    permission.add(str(kid.get("id") or ""))
+        except Exception:
+            logger.debug("autopilot page: live state unavailable",
+                         exc_info=True)
+        detail = autopilot_view.goal_detail(
+            goal, kids, events, charter_text, progress_text, now,
+            merging_ids=merging, reviewing_ids=reviewing,
+            permission_ids=permission)
+        return {"supported": True, "available": True, "reason": "",
+                "detail": detail}
+
+    async def autopilot_page(self, goal_id: str = "") -> dict:
+        """`GET /api/autopilot` and the sealed `autopilot` kind: every goal,
+        or with a `goal_id` one goal's page. One `run_in_executor` hop —
+        the store, the diary and the file reads never run on the loop."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None, self._autopilot_view_sync, str(goal_id or ""))
+
     def _plan_sources(self, root: str = "") -> tuple:
         """``(roots, cards)`` for the plan reads — `_scout_report_sources`'
         rule over the cards' `plan_path`. **Blocking** — the store's lock
@@ -11846,6 +11942,15 @@ class BoardVerbsMixin:
                     # (13 Dec 2026).
                     tries[card_id] = (count, time.time())
                     self._goal_merge_tries = tries
+                elif ok:
+                    self._log_card_event(card, "autopilot_merge_started",
+                                         one_way=bool(one_way))
+                else:
+                    # Words only: `scrub` leaves no path in the diary.
+                    self._log_card_event(
+                        card, "autopilot_merge_refused",
+                        one_way=bool(one_way),
+                        reason=autopilot_view.scrub(detail, 120))
                 logger.info("autopilot %s of card %s: %s (%s)",
                             "merge of the one-way SHIP" if one_way
                             else "review & merge",
@@ -12091,6 +12196,7 @@ class BoardVerbsMixin:
                 return ""
             logger.info("autopilot: swapping the unreachable pilot %s of goal "
                         "%s for a fresh one", session_id[:8], gid[:8])
+            self._log_card_event(goal, "autopilot_pilot_swapped")
             await self._relaunch_goal_pilots([gid])
             return "swapped"
         except Exception:

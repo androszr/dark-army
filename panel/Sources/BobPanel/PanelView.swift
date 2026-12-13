@@ -53,6 +53,10 @@ struct PanelView: View {
         /// as a document — the wide pane (`ScoutReportsPane`); the rail
         /// holds the search and the project rows (`ScoutReportsRail`).
         case reports = "Reports"
+        /// Every goal Autopilot ran or runs, and the chosen one's progress,
+        /// its cards, what needs the person and what went wrong
+        /// (`AutopilotPane`; the goal list is its column, `AutopilotRail`).
+        case autopilot = "Autopilot"
 
         /// The tabs drawn on the strip itself. Reports and History are whole
         /// pages opened now and then, so they are chips
@@ -65,7 +69,7 @@ struct PanelView: View {
         /// The tabs that list the fleet — the table and the map share the
         /// project tabs, the selection and the detail pane.
         var showsFleet: Bool { self == .agents || self == .map }
-        static let tucked: [Tab] = [.reports, .history]
+        static let tucked: [Tab] = [.reports, .autopilot, .history]
     }
 
     /// The rail's tab — always one of `Tab.primary`. A tucked page never
@@ -142,6 +146,9 @@ struct PanelView: View {
     @State private var openReportPath = ""
     /// Bumped by the rail's Refresh; part of the pane's load key.
     @State private var reportsReload = 0
+    /// The Autopilot page's list, chosen goal and detail, and its Refresh.
+    @State private var autopilot = AutopilotPageState()
+    @State private var autopilotReload = 0
     /// The project tab the overview is showing. Keyed by the `ProjectTab`
     /// itself (a name) rather than by index, so a vanished
     /// neighbour cannot slide the highlight onto someone else.
@@ -1080,6 +1087,9 @@ struct PanelView: View {
         case .leaveReports:
             if returnToDashboard() { break }
             leaveReports()
+        case .leaveAutopilot:
+            if returnToDashboard() { break }
+            leaveAutopilot()
         case .closeTerminals:
             if returnToDashboard() { break }
             if terminalsOpen { toggleTerminals() }
@@ -1278,6 +1288,7 @@ struct PanelView: View {
         keys.historyOpen = page == .history
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.reportsOpen = page == .reports
+        keys.autopilotOpen = page == .autopilot
         keys.terminalsOpen = terminalsOpen
         keys.detailTabsShown = shownDetail() != nil
     }
@@ -1320,6 +1331,13 @@ struct PanelView: View {
         reports.hits = ScoutReportIndex()
         reports.searching = false
         reports.highlight = nil
+        page = nil
+        syncKeyFlags()
+    }
+
+    /// Leave the Autopilot page: the board comes back; the chosen goal is
+    /// kept, so a return finds it where it was.
+    private func leaveAutopilot() {
         page = nil
         syncKeyFlags()
     }
@@ -1396,6 +1414,34 @@ struct PanelView: View {
                         // is at the type checker's limit: Escape's report
                         // rung follows the open report.
                         .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
+                }
+            }
+            if case .autopilot = workspacePane {
+                pageWithColumn {
+                    AutopilotRail(page: autopilot,
+                                  onRefresh: { autopilotReload += 1 },
+                                  onBoard: {
+                                      if returnToDashboard() { return }
+                                      leaveAutopilot()
+                                  },
+                                  boardTitle: backTitle)
+                } pane: {
+                    AutopilotPane(client: client, page: autopilot,
+                                  loadKey: "\(autopilotReload)",
+                                  onOpenCard: { id in
+                                      if let card = client.snapshot.board.cards
+                                          .first(where: { $0.id == id }) {
+                                          board.openEditor(card, client: client)
+                                      } else {
+                                          // An old Done card the live board no
+                                          // longer carries: read it whole.
+                                          Task { @MainActor in
+                                              if let card = await client.boardCard(id) {
+                                                  board.openEditor(card, client: client)
+                                              }
+                                          }
+                                      }
+                                  })
                 }
             }
             if case .terminals = workspacePane {
@@ -1504,6 +1550,7 @@ struct PanelView: View {
 
     private func toggleTerminals() {
         terminalsOpen.toggle()
+        PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
         backToDashboard = false
         if terminalsOpen { dashboardOpen = false }
         // Closed, the view forgets Mission Control: the brand bar's
@@ -1550,7 +1597,6 @@ struct PanelView: View {
     /// terminal when Dark Army hosts it in scope — leaving the Mission
     /// Control group — or close so the row's detail shows. Run on a change
     /// of `selected`, and by a Jump directly: a Jump to the row that is
-        PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
     /// already selected changes nothing, and on `onChange` alone it left
     /// Mission Control (or another session's terminal) on screen.
     private func routeTerminals(to now: String?) {
@@ -1657,7 +1703,7 @@ struct PanelView: View {
         if checklistCentred { return true }
         switch workspacePane {
         case .detail, .history: return true
-        case .reports, .terminals: return true
+        case .reports, .autopilot, .terminals: return true
         case .board: return false
         }
     }
@@ -2922,6 +2968,7 @@ struct PanelView: View {
     /// The bar's **board** segment: whatever covers the board goes — the
     /// Terminals view, a tucked page and a selected row's detail.
     private func showBoard() {
+        PanelAnalytics.track("board_viewed")
         actions.disarm()
         dashboardOpen = false
         backToDashboard = false
@@ -2968,7 +3015,6 @@ struct PanelView: View {
                 column: BoardColumn(rawValue: $0.column)?.title ?? $0.column,
                 project: $0.project) },
             projects: tiles.map { CommandPalette.ProjectFact(name: $0.name, number: $0.number) },
-        PanelAnalytics.track("board_viewed")
             settings: SettingsSectionID.allCases.map { (id: $0.rawValue, title: $0.title) })
     }
 

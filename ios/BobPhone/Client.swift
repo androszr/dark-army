@@ -4233,6 +4233,40 @@ extension PhoneClient {
         return decoded
     }
 
+    /// Every goal the Mac's Autopilot ran or runs, newest first, or with a
+    /// `goal` that one goal's page — words composed on the Mac
+    /// (`autopilot_view.py`). `scoutReportsIndex`' route and rule: a
+    /// **read** on the sealed home/away door (relay first when away), asked
+    /// when the Autopilot screen appears and while it shows, never on the
+    /// poll or `backgroundRefresh`. The goal id rides the sealed JSON body.
+    private func autopilotAnswer(goal: String) async -> Data? {
+        guard let record, !backgroundRun else { return nil }
+        var body: [String: Any] = [:]
+        if !goal.isEmpty { body["goal"] = goal }
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "autopilot", body: body,
+                                           timeout: Self.relayLegCap)
+        } else if let home = homeChannel {
+            answer = await home.request(kind: "autopilot", body: body,
+                                        host: record.host, port: record.port,
+                                        timeout: 10)
+        } else { return nil }
+        guard record.token == self.record?.token, let answer,
+              answer.failure.isEmpty, answer.status == 200 else { return nil }
+        return answer.body
+    }
+
+    func autopilotList() async -> AutopilotList? {
+        guard let data = await autopilotAnswer(goal: "") else { return nil }
+        return try? JSONDecoder().decode(AutopilotList.self, from: data)
+    }
+
+    func autopilotPage(goal: String) async -> AutopilotPage? {
+        guard !goal.isEmpty, let data = await autopilotAnswer(goal: goal) else { return nil }
+        return try? JSONDecoder().decode(AutopilotPage.self, from: data)
+    }
+
     /// One scout report's text, fetched when it is opened and at no other
     /// time. The path rides the sealed JSON body — a path on the relay's
     /// logs is the thing this avoids — and the Mac re-checks it against the

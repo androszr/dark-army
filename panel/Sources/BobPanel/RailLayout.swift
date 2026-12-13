@@ -23,6 +23,9 @@ enum RailLayout {
         /// drawn across the board's pane. The board stays mounted
         /// underneath, History's way.
         case reports
+        /// The Autopilot page: the goal list at its left edge and the chosen
+        /// goal's page beside it, across the board's pane, Reports' way.
+        case autopilot
         /// The Terminals view: every terminal Dark Army hosts, by project
         /// and then by session, drawn across the board's pane while the
         /// top bar's **terminals** chip is on. The rail keeps its tab.
@@ -39,6 +42,7 @@ enum RailLayout {
                          terminals: Bool = false) -> LeftPane {
         if tab == .history { return .history }
         if tab == .reports { return .reports }
+        if tab == .autopilot { return .autopilot }
         if terminals { return .terminals }
         if tab.showsFleet, let selected { return .detail(selected) }
         return .board
@@ -59,6 +63,8 @@ enum RailLayout {
         case closeReport
         /// Leave the Reports tab and bring the board back.
         case leaveReports
+        /// Leave the Autopilot page and bring the board back.
+        case leaveAutopilot
         /// Close the Terminals view; the pane it covered comes back.
         case closeTerminals
         /// Close the selected agent's detail and bring the board back.
@@ -83,6 +89,7 @@ enum RailLayout {
                            historyOpen: Bool = false,
                            reportOpen: Bool = false,
                            reportsOpen: Bool = false,
+                           autopilotOpen: Bool = false,
                            terminalsOpen: Bool = false) -> EscapeRung {
         if editing || filterActive { return .endEditing }
         if historyRun { return .closeHistoryRun }
@@ -90,6 +97,7 @@ enum RailLayout {
         if historyOpen { return .leaveHistory }
         if reportOpen { return .closeReport }
         if reportsOpen { return .leaveReports }
+        if autopilotOpen { return .leaveAutopilot }
         if terminalsOpen { return .closeTerminals }
         if detailOpen { return .deselect }
         if drilledIn { return .back }

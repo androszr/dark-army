@@ -92,7 +92,7 @@ HELP_SITES = {
 #: the terminal's one-line send box, and Comm's "thinking" row left with the
 #: cyber composer (5 Dec 2026); +1 the Flags screen's 'Checking with the Mac'
 #: (FlagsView, 8 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 9, "phone": 42}
+CHATTER_CALL_SITES = {"panel": 9, "phone": 44}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -128,7 +128,7 @@ PHONE_NAVIGATION_TITLES = {
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
     '"terminals"', '"files"', '"flags"', '"quick decisions"',
-    '"needs you"'}
+    '"needs you"', '"autopilot"', '"goal"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced
