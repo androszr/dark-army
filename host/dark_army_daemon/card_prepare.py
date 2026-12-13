@@ -4,8 +4,8 @@ The precedent is `session_title.py`: a pure module whose command line, prompt
 and refusals are testable with strings, while the subprocess belongs to the
 daemon. Two named departures, so they are decisions rather than copy-paste:
 
-* **cwd is the card's project root**, not `STATE_DIR`. The namer runs in the
-  state dir precisely so it has no business loading somebody's `CLAUDE.md`;
+* **cwd is the card's project root**, not an empty scratch folder. The namer
+  runs there with no tools, in an empty folder, `@` mentions neutralised;
   Prepare runs in the project so it *should* see that project's conventions.
   The daemon still refuses a root that is not a known project directory.
 * **Two modes, and which one runs is decided by one field.** The *legacy*

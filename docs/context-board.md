@@ -617,7 +617,7 @@ real columns and to what the prompt builders send.
 
   **How important a card is, is the third helper of the same family**
   (`card_priority.py`): one `claude -p --model haiku` per card, **once ever**
-  (only hits persist, to `card-priority.json`), cwd `STATE_DIR`, the
+  (only hits persist, to `card-priority.json`), no tools, an empty scratch cwd, the
   instruction in the prompt and never `--system-prompt`. Decided on the
   executor (`_consider_priority` inside `_reconcile_board` — skips a scored
   card, a `done` card and a card with no words), spawned on the loop
