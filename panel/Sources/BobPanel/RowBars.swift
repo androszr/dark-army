@@ -197,15 +197,33 @@ struct QuestionOptionRow: View {
 
     var body: some View {
         if agent.canType {
+            // While an answer is in flight every option is disabled and
+            // dimmed, and the pressed one keeps full strength with a spinner
+            // and "Sending…", so a press always shows it landed.
+            let sending = actions.isSending(agent)
+            let chosen = actions.pickedOption(agent) == index
             Button {
                 actions.answerQuestion(agent, index: index, client: client)
             } label: {
-                content(numberStyle: Theme.muted, labelStyle: Theme.text)
+                HStack(alignment: .center, spacing: 8) {
+                    content(numberStyle: Theme.muted, labelStyle: Theme.text)
+                    if sending && chosen {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .accessibilityHidden(true)
+                        Text("Sending…")
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .clickable()
-            .disabled(actions.isSending(agent))
+            .clickable(!sending)
+            .disabled(sending)
+            .opacity(sending && !chosen ? 0.4 : 1)
+            .accessibilityValue(sending && chosen ? "Sending your answer" : "")
+            .animation(.easeOut(duration: 0.15), value: sending)
         } else {
             content(numberStyle: Theme.subtle, labelStyle: Theme.muted)
         }
