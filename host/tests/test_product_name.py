@@ -654,6 +654,10 @@ EXPECTED_PREFERENCE_KEYS = {
     "default_tool",
     "analytics_enabled",
     "analytics_review_enabled",
+    "maintenance_enabled",
+    "maintenance_hour",
+    "maintenance_docs",
+    "maintenance_sweep",
 }
 
 

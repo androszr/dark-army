@@ -23,6 +23,7 @@ from PyObjCTools.AppHelper import callAfter
 from dark_army_daemon import agent_models
 from dark_army_daemon import deploys
 from dark_army_daemon import dispatch
+from dark_army_daemon import maintenance
 # Module level on purpose: `_rebuild_finished` runs after `build.sh` has
 # replaced the bundle we execute from, and a cold import there dies.
 from dark_army_daemon import rebuild_state
@@ -762,6 +763,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Carry a session on by typing `continue` once its usage limit
             # has reset (limit_resume.py), instead of leaving it for you.
             "limit_resume": bool(prefs.get("limit_resume", True)),
+            # Scheduled maintenance (docs/maintenance-runs.md): off until
+            # the person turns it on; one switch per chore and the night
+            # window's start hour.
+            "maintenance_enabled": bool(prefs.get("maintenance_enabled", False)),
+            "maintenance_hour": maintenance.clean_hour(
+                prefs.get("maintenance_hour", maintenance.DEFAULT_HOUR)),
+            "maintenance_docs": bool(prefs.get("maintenance_docs", True)),
+            "maintenance_sweep": bool(prefs.get("maintenance_sweep", True)),
             # Reply by typing onto the session's own input line in its terminal,
             # so a session need not be started with the channel command to
             # be answered. Off for the MVP; see preferences.DEFAULTS.
@@ -1006,6 +1015,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._daemon.auto_compact_enabled = bool(self._settings["auto_compact"])
         self._daemon.limit_resume_enabled = bool(
             self._settings.get("limit_resume", True))
+        self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
         # Tell the daemon whether this Mac can rebuild and what the button
@@ -2215,6 +2225,62 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"limit_resume": enabled})
         if self._daemon:
             self._daemon.limit_resume_enabled = enabled
+
+    def _feed_maintenance(self) -> None:
+        """Hand the daemon the maintenance schedule's three facts from
+        `_settings`. Plain attribute assignments, the chore dict **replaced
+        whole**: the daemon's loop reads them at its next tick and nothing
+        here waits on it. Safe before the daemon's loop exists."""
+        if not self._daemon:
+            return
+        self._daemon.maintenance_enabled = bool(
+            self._settings.get("maintenance_enabled", False))
+        self._daemon.maintenance_hour = maintenance.clean_hour(
+            self._settings.get("maintenance_hour", maintenance.DEFAULT_HOUR))
+        self._daemon.maintenance_chores = {
+            c.id: bool(self._settings.get(c.pref_key, True))
+            for c in maintenance.CHORES}
+        # The section's lines and switches ride the board snapshot, so the
+        # surfaces are told now rather than at the daemon's next tick: a hop
+        # to the loop (this runs on the AppKit thread; `_notify_board` is
+        # loop-only), dropped with no loop as every other cross-thread call
+        # here is.
+        if self._loop:
+            self._loop.call_soon_threadsafe(self._daemon._maintenance_notify)
+
+    def _set_maintenance(self, enabled: bool) -> None:
+        """The master switch of scheduled maintenance (AppKit main thread).
+        Off by default: a schedule the person switched on is the standing
+        gesture for its chores (docs/maintenance-runs.md)."""
+        self._settings["maintenance_enabled"] = enabled
+        save_preferences(updates={"maintenance_enabled": enabled})
+        self._feed_maintenance()
+
+    def _set_maintenance_chore(self, chore_id, enabled: bool) -> None:
+        """One chore's switch. An id outside `maintenance.CHORES` is
+        ignored, never stored."""
+        chore = maintenance.chore_by_id(chore_id)
+        if chore is None:
+            logger.info("ignoring a maintenance switch for %r", chore_id)
+            return
+        self._settings[chore.pref_key] = enabled
+        save_preferences(updates={chore.pref_key: enabled})
+        self._feed_maintenance()
+
+    def _set_maintenance_hour(self, hour) -> None:
+        """The night window's start hour, 00 to 06; anything else reads as
+        the default. Desk only: the phone cannot set it."""
+        value = maintenance.clean_hour(hour)
+        self._settings["maintenance_hour"] = value
+        save_preferences(updates={"maintenance_hour": value})
+        self._feed_maintenance()
+
+    def _on_maintenance_request(self, value) -> None:
+        """A phone's `maintenance_chore` request: `{chore, enabled}`."""
+        if not isinstance(value, dict):
+            return
+        self._set_maintenance_chore(value.get("chore"),
+                                    bool(value.get("enabled")))
 
     def _set_typed_reply(self, enabled: bool) -> None:
         """Deliver replies by typing into the session's own terminal, or
@@ -3868,6 +3934,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_channel":                lambda app, v: app._set_channel(bool(v)),
         "set_auto_compact":           lambda app, v: app._set_auto_compact(bool(v)),
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
+        "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
+        "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
+        "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
+        "set_maintenance_sweep":      lambda app, v: app._set_maintenance_chore("sweep", bool(v)),
+        "set_maintenance_hour":       lambda app, v: app._set_maintenance_hour(v),
         "set_typed_reply":            lambda app, v: app._set_typed_reply(bool(v)),
         "set_board_dispatch":         lambda app, v: app._set_board_dispatch(bool(v)),
         "set_board_own_terminal":     lambda app, v: app._set_board_own_terminal(bool(v)),
@@ -4271,6 +4342,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "launch_account_choice": lambda app, v: app._set_launch_account_choice(v),
         "account_thresholds":  lambda app, v: app._set_account_thresholds(v),
         "account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
+        # Scheduled maintenance's master switch and one chore's; the start
+        # hour is deliberately absent — it stays at the desk.
+        "maintenance":         lambda app, v: app._set_maintenance(bool(v)),
+        "maintenance_chore":   lambda app, v: app._on_maintenance_request(v),
     }
 
     def on_preference_request(self, key, value) -> None:
