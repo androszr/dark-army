@@ -1111,6 +1111,22 @@ struct PhoneCardDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(figures)
         }
+        // An agent-filed bug report's place on GitHub: the Mac's sentence
+        // verbatim and a link once it is open. No press here — opening is
+        // the Mac's alone (`docs/agent-issues.md`).
+        if let issue = card.issue {
+            if !issue.line.isEmpty {
+                Text(issue.line)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let url = issue.link {
+                Link(issue.number > 0 ? "GitHub issue #\(issue.number)" : "GitHub issue",
+                     destination: url)
+                    .font(Theme.Text.meta.mono())
+            }
+        }
         // Which preparation step the card is on, or where it stopped — the
         // Mac's line, verbatim, dim, above the reason; absent from an older Mac.
         if let prep = card.worktreePrepare, !prep.line.isEmpty {

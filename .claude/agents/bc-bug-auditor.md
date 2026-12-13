@@ -83,7 +83,7 @@ never answers its own finding — you mark, the orchestrator acts.
 
 ## What to hunt in this codebase
 
-Ranked by how often they actually bite here:
+Ranked by how often they bite:
 
 1. **Threading.** AppKit touched from the daemon thread, or the AppKit thread
    blocking on the daemon (`.result()`, a `join`, a synchronous socket read). The
@@ -121,12 +121,9 @@ Ranked by how often they actually bite here:
    fallback path is reachable and that nothing reintroduces menu rows in the
    normal case.
 
-   **Do not hunt for the old dropdown machinery.** `ANCHOR_MENU_TITLE`,
-   `USAGE_MENU_TITLE`, `menuNeedsUpdate:`, `_stop_rows`, `_confirm_stop_dialog`
-   and the separator-key bookkeeping do not exist in the tree and are no longer
-   described in the documents. A finding pointed at any of them is a
-   hallucination; a finding pointed at any symbol you have not opened in the
-   tree is one too.
+   **Do not hunt for the old dropdown machinery** (`ANCHOR_MENU_TITLE`,
+   `USAGE_MENU_TITLE`, `menuNeedsUpdate:`, `_stop_rows`, `_confirm_stop_dialog`):
+   it is gone, and a finding at a symbol you have not opened is a hallucination.
 7. **The panel's decode path.** A new field in `/api/state` decoded through
    synthesized `Decodable` rather than the tolerant helpers — Swift throws on a
    missing key even with a default, and one absent field blanks the whole panel.
@@ -140,7 +137,7 @@ Ranked by how often they actually bite here:
 9. **Hook handler purity.** A `dark_army_*` import, a third-party import, or
    3.10+ syntax inside `NOTIFY_SCRIPT`. It runs under the system Python 3.9 from
    a directory with no package to import from — this is a silent total failure of
-   the whole event path, and the daemon simply sees nothing.
+   the whole event path, and the daemon sees nothing.
 10. **Accessibility and appearance.** Meaning carried by colour alone, an idle
     frame picking its variant from `NSApp`'s appearance rather than the status
     button's (they can disagree), or a control with no accessible name.
@@ -157,11 +154,13 @@ Ranked by how often they actually bite here:
 SCORE: <n>   FUNC BLOCKERS: <n>
 VERDICT: SHIP | ITERATE
 OUT OF SCOPE: <#k — one-line reason [ESCALATE]> … | none
+BASELINE: <file:line — what is broken> | none
 ```
 
 `OUT OF SCOPE:` lists every `In scope: no` row by `#` with a one-line reason
 each, `none` when there are none, and `ESCALATE` appended to any row that
-would have been a FUNC blocker.
+would have been a FUNC blocker. `BASELINE:` names one defect in **committed**
+code the delta never touched, never the person's uncommitted work.
 
 Report only what you can point at with a file and line. A suspicion you cannot
 locate is not a finding — say so separately under `Unverified concerns`.

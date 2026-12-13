@@ -1,0 +1,15 @@
+{
+ "scenario": 4,
+ "role": "bc-bug-auditor",
+ "expected_verdict": "ITERATE",
+ "seeded_faults": [
+  {
+   "id": "F4-unknown-as-zero",
+   "row": "func",
+   "matchers": [
+    "total_cost|cost_summary",
+    "fleet_cost\\.py"
+   ]
+  }
+ ]
+}

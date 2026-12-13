@@ -300,3 +300,9 @@ def test_the_hook_socket_lives_in_the_private_state_folder():
     assert paths.HOOK_SOCK_PATH.parent == paths.STATE_DIR
     assert paths.HOOK_SOCK_PATH.name == "hook.sock"
     assert "hook.sock" in paths._PRIVATE_FILES
+
+
+def test_the_ship_runs_ledger_is_private():
+    """The improvement loop's run record names project roots and card titles."""
+    assert paths.SHIP_RUNS_PATH == paths.STATE_DIR / "ship-runs.jsonl"
+    assert paths.SHIP_RUNS_NAME in paths._PRIVATE_FILES

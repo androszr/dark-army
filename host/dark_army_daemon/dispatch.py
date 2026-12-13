@@ -811,7 +811,7 @@ def remote_control_argv(argv) -> list:
 
 def mission_argv(executable: str, agents_json: str, allowed_tools,
                  agent_name: str, prompt: str, display_name: str = "",
-                 session_id: str = "") -> list:
+                 session_id: str = "", disallowed_tools=()) -> list:
     """The argv of Mission Control, the one standing chief-of-staff session:
     `[executable, "--agents", <json>, "--allowed-tools", <rule>, <rule>, …,
     "--agent", <name>, <prompt>]` — the prompt last, as the fifth bound
@@ -859,6 +859,13 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     rules = ([allowed_tools] if isinstance(allowed_tools, str)
              else list(allowed_tools or ()))
     named = ["--name", str(display_name)] if display_name else []
+    # `disallowed_tools` (a maintenance run, `maintenance.disallowed_tools`)
+    # rides after the allow rules as its own variadic list, one rule per
+    # element and before `--agent`, which ends it exactly as it ends the
+    # allow list. A deny outranks every allow, the project's own included.
+    # Empty adds nothing: Mission Control's argv is byte for byte unchanged.
+    deny = [str(r) for r in (disallowed_tools or ())]
+    denied = ["--disallowed-tools", *deny] if deny else []
     # `session_id` (a UUID Dark Army minted) rides as `--session-id`, so the
     # terminal is named for its session before Claude Code sends a single
     # hook: a first launch in a folder Claude Code has never trusted sits on
@@ -871,6 +878,7 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
         *pinned,
         "--agents", str(agents_json),
         "--allowed-tools", *[str(r) for r in rules],
+        *denied,
         "--agent", str(agent_name),
         str(prompt),
     ]

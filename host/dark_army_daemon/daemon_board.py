@@ -59,6 +59,7 @@ from . import identity
 from . import inbox_ack
 from . import launch_accounts
 from . import limits
+from . import maintenance
 from . import manual_check
 from . import merges
 from . import mission
@@ -675,6 +676,9 @@ _MANUAL_OUTCOME_LOCK = threading.Lock()
 #: and the hoist (`_evidence_path_refusal`).
 MAX_EVIDENCE_FILE_BYTES = 10 * 1024 * 1024
 
+_MAINTENANCE_PREP_ONLY = maintenance.MAINTENANCE_PREP_ONLY_REFUSAL
+
+
 class BoardVerbsMixin:
     """The board verbs of `BobDaemon`. Never instantiated on its own."""
 
@@ -891,6 +895,7 @@ class BoardVerbsMixin:
             # cent and the whole percent bound what can change between
             # frames; the frame itself is bought by `_run_figures_drifted`.
             figure_parts = self._board.run_figures()
+            issue_heads = self._board.issue_heads()
             ctx_by_session = self._live_ctx_by_session(
                 self._agents_snapshot_cache or {})
             # The finished cards a running card's progress ring is judged
@@ -926,7 +931,7 @@ class BoardVerbsMixin:
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
                 batch_sizes=batch_sizes, dep_running_ids=dep_running,
-                estimate_pool=estimate_pool)
+                estimate_pool=estimate_pool, issue_heads=issue_heads)
                 for c in cards]
             for card in cards:
                 card["thread_count"] = int(
@@ -1232,6 +1237,12 @@ class BoardVerbsMixin:
             # which decodes false, so the tile says so in a sentence.
             "review_supported": True,
             "review_section_writable": True,
+            # The Maintenance tile (docs/maintenance-runs.md): this daemon
+            # publishes `state.maintenance` and carries `set_maintenance` /
+            # `set_maintenance_chore` on both phone tuples. An older Mac
+            # sends neither key, which decodes false, so the tile is hidden.
+            "maintenance_supported": True,
+            "maintenance_writable": True,
             # The Deploy group's two presses, `deploy_start` and
             # `deploy_all`, on both phone tuples. An older Mac sends no key,
             # which decodes false, so Deploy is drawn absent, never inert.
@@ -1435,7 +1446,8 @@ class BoardVerbsMixin:
                                     batch_sizes: Optional[dict] = None,
                                     dep_running_ids=_RUNNING_FROM_FRAME,
                                     worktree_cards=None,
-                                    estimate_pool=None
+                                    estimate_pool=None,
+                                    issue_heads: Optional[dict] = None
                                     ) -> dict:
         """Derived fields the board draws: nickname, closer, queue words.
 
@@ -1598,6 +1610,12 @@ class BoardVerbsMixin:
         head = (run_heads or {}).get(str(out.get("id") or ""))
         if isinstance(head, dict):
             out["work_record"] = dict(head)
+        # Where this card's bug report stands on GitHub (`card_issues`, the
+        # daemon's own ledger): **absent where the card has no row**, the
+        # `work_record` rule. Both clients draw `line` verbatim.
+        issue = (issue_heads or {}).get(str(out.get("id") or ""))
+        if isinstance(issue, dict):
+            out["issue"] = dict(issue)
         # What this card has cost so far and how long its assistant has
         # actually worked — `work_record`'s own rule one line up: **absent
         # where the card has no run row and no execution span**, so a card
@@ -2028,6 +2046,7 @@ class BoardVerbsMixin:
         # The finished totals, the same read the frame takes. The context
         # map is empty on purpose: a Done card is never live.
         figure_parts = self._board.run_figures()
+        issue_heads = self._board.issue_heads()
         thread_counts = self._board.message_counts()
         run_counts = self._board.run_health_counts(
             [c.get("id") for c in rows])
@@ -2048,7 +2067,8 @@ class BoardVerbsMixin:
                 run_figures=figure_parts, ctx_by_session={},
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
-                dep_running_ids=dep_running, worktree_cards=share_cards)
+                dep_running_ids=dep_running, worktree_cards=share_cards,
+                issue_heads=issue_heads)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
             cards.append(card)
@@ -4043,6 +4063,11 @@ class BoardVerbsMixin:
            nothing clears `plan_path`. Two stale cards already fail closed
            on ambiguity; the window makes exactly one fail closed as well.
 
+        A scheduled maintenance run (`origin` stamp `maintenance`) is refused
+        before either rung: attaching moves a Prep card to Backlog, which
+        would walk round the Prep-only bound its card request carries
+        (`docs/maintenance-runs.md`, bound 7).
+
         Ambiguity and absence fail closed, in words. The path is validated on
         the executor (`_plan_path_refusal`) before the store sees it, and the
         store's own WHERE-clause guard answers the move-while-attaching race.
@@ -4061,6 +4086,8 @@ class BoardVerbsMixin:
             return None, "the board is not open"
         if not session_id:
             return None, "Dark Army could not tell which session asked"
+        if self._maintenance_stamped(session_id):
+            return None, _MAINTENANCE_PREP_ONLY
         close_capture = self._refinement_root_capture(session_id)
         refined = await self._board_call("by_refine_session", session_id) or []
         candidates = [c for c in refined
@@ -10094,6 +10121,15 @@ class BoardVerbsMixin:
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
         if self._board is None:
             return {"ok": False, "detail": "the board is not open"}
+        # A scheduled maintenance run files at most one Prep card a day per
+        # chore, never with a plan and never a goal. Decided here, by Dark
+        # Army, before the plan route (which would move the card to
+        # Backlog) can be reached: a prompt cannot waive it
+        # (docs/maintenance-runs.md). Any other session passes untouched.
+        maintenance_refusal, maintenance_chore = (
+            self._maintenance_card_rung(session_id, msg))
+        if maintenance_refusal:
+            return {"ok": False, "detail": maintenance_refusal}
         # A cleanup card says when it is safe, before anything is written: a
         # card an agent files for leftover cleanup with no falsifiable "ready
         # when" is refused. Only this door — a person's own card never is.
@@ -10222,6 +10258,14 @@ class BoardVerbsMixin:
             if goal_id and not tool and kind_word != goals.KIND_GOAL:
                 tool = str(goal.get("tool") or "")
 
+        reserved = None
+        if maintenance_chore:
+            # The day's one card, taken with no await between the check and
+            # the mark; given back when the create fails.
+            maintenance_refusal, reserved = self._maintenance_card_reserve(
+                maintenance_chore)
+            if maintenance_refusal:
+                return {"ok": False, "detail": maintenance_refusal}
         card, detail = await self.create_card({
             "title": str(msg.get("title") or ""),
             # The plain-language line, if the caller wrote one. It is the half of
@@ -10255,7 +10299,11 @@ class BoardVerbsMixin:
             "workflow": stages,
         }, _author_guard=author_guard)
         if card is None:
+            if maintenance_chore:
+                self._maintenance_card_release(maintenance_chore, reserved)
             return {"ok": False, "detail": detail}
+        if maintenance_chore:
+            await self._maintenance_card_commit()
         logger.info("session %s added board card %s", session_id[:12],
                     card["id"][:8])
         plan_detail = ""

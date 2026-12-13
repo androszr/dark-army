@@ -203,6 +203,7 @@ final class SettingsActions {
             handoffNowArmed: state.handoffNowArmed,
             agentModels: client.context.settings.agentModels,
             security: client.snapshot.security,
+            maintenance: client.snapshot.maintenance,
             epicRegroup: client.snapshot.board.epicRegroup,
             scratchSpace: state.scratchSpace,
             scratchMeasuring: state.scratchMeasuring,

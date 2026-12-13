@@ -42,6 +42,49 @@ person in five parts — requirement, expansion, smallest compliant alternative,
 consequences, recommendation — with three choices: fix it here, file it, or
 stop. Those three mark; the implementer never answers its own finding.
 
+A defect the app already had, which a run noticed outside its own plan, is
+not a follow-up: the agent reports it with `dark_army_report_issue`, which
+files one "Bug:" card in a fixed format and, on the person's press (or the
+project's switch, for a private repository), opens it as a GitHub issue
+(`docs/agent-issues.md`).
+
+## The improvement loop
+
+Three paths close what a run used to forget, all in Dark Army's own checkout
+(the generic agent pack keeps its own `implement.md`).
+
+- **Friction.** At handoff the coordinating assistant names the one thing that
+  slowed the run most, or says nothing did. `.claude/skills/buildidea/loop.py
+  close` checks the title against every card on the board in the project
+  (`loop.py dedup`: equal after normalising, or word overlap of 0.6 or more)
+  and keeps a marker in the run's scratch folder, so a run files **at most one**
+  Prep card. The title carries the prefix `Friction: ` (a title prefix, the
+  same convention as `Scout:`; cards have no tag column), and its notes begin
+  `Friction from: <card title> — <abs plan path>`. With no daemon the helper
+  answers `unknown` and the line goes under `Follow-ups not filed`.
+- **Findings become rules.** A bug-auditor FUNC blocker marked `In scope: yes`,
+  or an in-scope integration or security `BLOCK`, ends with the test that
+  would have caught it, reported `RULE: <#> => <test id | path:line>`. Only
+  agent behaviour no test can observe may take a brief or doc line instead,
+  offset in the same file because brief bytes are budgeted. `loop.py close
+  --rule` prints `RULE ok` or `RULE missing` after checking that the test
+  or line exists. Out-of-scope rows already become Prep cards.
+- **The weekly retrospective.** A scout card, **Scout: Weekly retrospective**,
+  that a person starts. `.claude/skills/scout/references/retro.md` is its
+  procedure: `tools/retro.py` writes the figures, the scout writes the
+  report, files at most three Prep cards for the worst trends and files next
+  week's retrospective card. Agents only file Prep cards; nothing starts.
+
+**`ship-runs.jsonl`** is the run record, in the state folder, 0600 (in
+`paths._PRIVATE_FILES`), one JSON line per finished run, trimmed from 2,000 to
+1,500 lines. Fields: `v` (1), `at`, `root`, `card`, `plan`, `dispatches`
+(count per reason), `gate_attempts`, `pre_existing`, `in_flight`, `verify`,
+`audit`, `integration`, `security`, `closed`, `check_file`, `friction`
+(`title`, `status`) and `rules` (`finding`, `rule`, `ok`). It is a persisted
+shape: readers ignore unknown keys and default missing ones. The event log
+keeps only a day, so the retrospective's API-error figure is the last day,
+machine-wide.
+
 ## The card is the handoff
 
 Pressing Refine or Start opens a brand-new session that has none of the

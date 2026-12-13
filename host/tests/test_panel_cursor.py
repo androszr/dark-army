@@ -231,7 +231,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # copy glyph (`Markdown.swift`, byte-pinned with the phone): 280 to 283.
     # 2026-12-13 the board's FILTER menu and its chips (`BoardView.swift`,
     # `docs/card-sources.md`): 282 to 284.
-    assert 80 <= count <= 284, (
+    # 2026-12-13 the card's bug-report block (`docs/agent-issues.md`: the
+    # GitHub link, Open as GitHub issue and its Publish / Cancel pair) took
+    # a tree at 284 to 288 (merge of both branches).
+    assert 80 <= count <= 288, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

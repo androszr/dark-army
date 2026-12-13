@@ -1436,6 +1436,16 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "across workers, eight (never one per core), about a minute on an idle Mac, several under load",
    "why": "the full-suite gate stays in place; only its stale \"about three minutes\" figure was corrected to the measured one (dated in docs/ship-efficiency.md)"
+  },
+  "3640b195c010": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "rules already written on those phases. An auditor `ITERATE` or a door `BLOCK` still returns to the implementer.",
+   "why": "The paragraph gained the RULE guarding-test sentence in the improvement-loop merge; the rule it stated is unchanged."
+  },
+  "0e085271a616": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "the rows go under **`Follow-ups not filed`** in the Phase 7 handoff",
+   "why": "Reworded in the bug-report merge; the Grok fallback rule is unchanged."
   }
  }
 }

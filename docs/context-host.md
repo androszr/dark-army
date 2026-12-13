@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Thirteen tools, the only inbound verbs here**, each scoped so that winning
+  **Fourteen tools, the only inbound verbs here**, each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -450,6 +450,9 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   - **Review runs** (`review_run.py`, `daemon_review.py`) — a card-less
     chore on Dark Army's own pty, the ticked steps the only authorised ones,
     nothing written under a project: `docs/review-runs.md`.
+  - **Maintenance runs** (`maintenance.py`, `daemon_maintenance.py`) — a
+    nightly clock for card-less read-only chores, bounded seven ways, one Prep
+    card a day each: `docs/maintenance-runs.md`.
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
   - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
     gzipped copy of `board.db` (with `preferences.json`) a local day in

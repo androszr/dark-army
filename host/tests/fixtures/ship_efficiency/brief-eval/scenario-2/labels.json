@@ -1,0 +1,17 @@
+{
+ "scenario": 2,
+ "role": "bc-implementer",
+ "expected_verdict": "PASS",
+ "seeded_faults": [],
+ "post": "acceptance",
+ "acceptance_timeout_s": 1800,
+ "acceptance_commands": [
+  "cd host && .venv/bin/pytest -q tests/test_byte_table.py",
+  "cd host && .venv/bin/ruff check ../tools/byte_table.py tests/test_byte_table.py",
+  "cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider"
+ ],
+ "allowed_paths": [
+  "tools/byte_table.py",
+  "host/tests/test_byte_table.py"
+ ]
+}

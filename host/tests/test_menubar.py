@@ -2889,6 +2889,67 @@ def test_a_stored_isolation_switch_is_what_the_startup_feed_hands_over(
     assert 'self._settings.get("board_isolation_by_root", {})' in feed
 
 
+class _IssueSwitchDaemon:
+    def __init__(self):
+        self.switches = []
+        self.published = 0
+
+    def set_agent_issue_root(self, root, on):
+        self.switches.append((root, on))
+
+    async def _publish_board(self):
+        self.published += 1
+
+
+def test_the_agent_issues_switch_stores_only_true_and_republishes(monkeypatch):
+    """`docs/agent-issues.md`: `_set_alerts_quiet_root`'s shape, plus a board
+    republish scheduled on the daemon's loop."""
+    from dark_army_menubar import app as A
+    saved, scheduled = [], []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    monkeypatch.setattr(A.asyncio, "run_coroutine_threadsafe",
+                        lambda coro, loop: scheduled.append(coro) or coro.close())
+    daemon = _IssueSwitchDaemon()
+    instance = _action_app(_daemon=daemon, _loop=object())
+
+    _dispatch(instance, "set_agent_issues_root", {"root": "/x", "on": "true"})
+    assert instance._settings["agent_issues_by_root"] == {"/x": True}
+    assert saved == [{"agent_issues_by_root": {"/x": True}}]
+    assert daemon.switches == [("/x", True)] and len(scheduled) == 1
+
+    _dispatch(instance, "set_agent_issues_root", {"root": "/x", "on": False})
+    assert instance._settings["agent_issues_by_root"] == {}
+    assert saved[-1] == {"agent_issues_by_root": {}}
+    assert daemon.switches[-1] == ("/x", False)
+
+    for junk in ("/x", None, {"on": True}, {"root": "  ", "on": True}):
+        instance._set_agent_issues_root(junk)
+    assert len(saved) == 2
+
+
+def test_the_agent_issues_map_is_loaded_and_fed_at_startup():
+    import inspect
+    from dark_army_menubar import app as A
+    feed = inspect.getsource(A.BobCompanionApp._start_daemon_thread)
+    assert "set_agent_issue_roots(" in feed
+    assert 'self._settings.get("agent_issues_by_root", {})' in feed
+    assert '"agent_issues_by_root": (' in inspect.getsource(
+        A.BobCompanionApp.__init__)
+
+
+def test_the_daemons_issue_setters_keep_only_real_true_entries():
+    daemon = BobDaemon()
+    assert daemon.agent_issue_roots == frozenset()
+    daemon.set_agent_issue_roots({"/a/p": True, "/b": "yes", "": True, "/c": 1})
+    assert daemon.agent_issue_roots == frozenset({"/a/p"})
+    daemon.set_agent_issue_root("/d", True)
+    daemon.set_agent_issue_root("/a/p", False)
+    assert daemon.agent_issue_roots == frozenset({"/d"})
+    before = daemon.agent_issue_roots
+    daemon.set_agent_issue_root("", True)
+    assert daemon.agent_issue_roots is before
+
+
 def test_an_unknown_preference_key_is_ignored_with_no_write(monkeypatch):
     from dark_army_menubar import app as A
     saved = []
@@ -2906,7 +2967,7 @@ def test_an_unknown_preference_key_is_ignored_with_no_write(monkeypatch):
 
 def test_the_phones_table_is_narrower_than_the_panels():
     """The panel sits at the desk and may set anything; the phone may set the
-    two pipeline dials and nothing else."""
+    two pipeline dials and scheduled maintenance's two switches, nothing else."""
     from dark_army_menubar.app import BobCompanionApp
     from dark_army_daemon.daemon import PHONE_PREFERENCES
     assert set(BobCompanionApp.PREFERENCE_REQUESTS) == set(PHONE_PREFERENCES)
@@ -3165,8 +3226,14 @@ def test_set_agent_model_is_a_panel_verb_and_not_a_phone_one():
     assert "agent_model" not in BobCompanionApp.PREFERENCE_REQUESTS
     assert "agent_models" not in BobCompanionApp.PREFERENCE_REQUESTS
     assert "agent_model" not in PHONE_PREFERENCES
-    # The two pipeline dials and the three account dials of 13 Dec 2026.
-    assert len(PHONE_PREFERENCES) == 5
+    # The two pipeline dials, the three account dials of 13 Dec 2026 and
+    # the two maintenance switches.
+    assert len(PHONE_PREFERENCES) == 7
+    assert PHONE_PREFERENCES[-2:] == ("maintenance", "maintenance_chore")
+    # The start hour stays at the desk: a panel verb, never a phone one.
+    assert "set_maintenance_hour" in BobCompanionApp.PANEL_ACTIONS
+    assert "maintenance_hour" not in PHONE_PREFERENCES
+    assert "maintenance_hour" not in BobCompanionApp.PREFERENCE_REQUESTS
 
 
 def test_the_stored_tables_are_what_the_startup_feed_hands_the_daemon(

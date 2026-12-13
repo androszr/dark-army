@@ -75,7 +75,7 @@ enum SettingsSections {
     static let members: [(SettingsSectionID, [String])] = [
         (.general, ["submenu:notifications", "submenu:panel-size", "submenu:terminal", "submenu:analytics", "submenu:dictation"]),
         (.sessions, ["loose:Sessions"]),
-        (.board, ["loose:Board", "submenu:pipeline", "submenu:accounts"]),
+        (.board, ["loose:Board", "submenu:pipeline", "submenu:accounts", "submenu:maintenance"]),
         (.models, [SettingsMenuModel.agentModelsRowId]),
         (.projects, ["submenu:projects"]),
         (.devices, ["submenu:devices"]),

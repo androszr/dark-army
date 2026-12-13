@@ -54,6 +54,9 @@ def test_the_grid_holds_sections_in_order():
     # (`PhoneTab.retired`), never on a Menu page.
     assert "designSystem, terminals, files, flags" in menu
     assert 'return "Flags"' in menu
+    # Maintenance is appended after `accounts`, so the pinned order above holds.
+    assert re.search(r"\baccounts\n(?:\s*//[^\n]*\n)*\s*case maintenance\n", menu)
+    assert 'case .maintenance: return "Maintenance"' in menu
     assert '"Review"' not in menu and '"Worktrees"' not in menu
 
 
