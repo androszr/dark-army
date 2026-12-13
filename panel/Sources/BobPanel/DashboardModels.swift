@@ -461,6 +461,18 @@ enum DashboardRules {
         return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
     }
 
+    /// The working tile's line with Mission Control in it: "incl. 1 MC ·
+    /// 3 helpers · 1 idle". `missions` is Mission Control's working sessions,
+    /// `helpers` every counted row's live subagents (the fleet's and
+    /// Mission Control's); a zero half is left out.
+    static func workingLine(missions: Int, helpers: Int, idle: Int) -> String {
+        var parts: [String] = []
+        if missions > 0 { parts.append("\(missions) MC") }
+        if helpers > 0 { parts.append(helpers == 1 ? "1 helper" : "\(helpers) helpers") }
+        let lead = parts.isEmpty ? "" : "incl. " + parts.joined(separator: " · ") + " · "
+        return lead + "\(max(0, idle)) idle"
+    }
+
     // MARK: - the project rail's scope
 
     /// Whether a thing of `project` is shown under the rail's choice: the

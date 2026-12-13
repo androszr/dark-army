@@ -64,6 +64,14 @@ struct DashboardView: View {
         let working: Int
         /// The working tile's count: the scoped rows, so tile and list agree.
         let scopedWorking: Int
+        /// Every working session and helper, Mission Control's included —
+        /// the headline's number.
+        let withMission: Int
+        /// The working tile: its number, Mission Control's working sessions
+        /// and the helpers in it (Mission Control counted under All only).
+        let tileWorking: Int
+        let tileMissions: Int
+        let tileHelpers: Int
         let stages: [DashboardRules.Stage]
     }
 
@@ -78,6 +86,13 @@ struct DashboardView: View {
         let scopedWorking = scope.isEmpty ? working
             : DashboardRules.workingCount(shownLive.map(\.category),
                                           helpers: shownLive.map(\.agent.subagents))
+        // Mission Control and its helpers are working too: the headline and
+        // the tile count them under All (it is nobody's project), each
+        // session once — a Mission Control with helpers is on both lists.
+        let seen = Set(live.map(\.id))
+        let extra = scope.isEmpty ? missions.filter { !seen.contains($0.id) } : []
+        let counted = (scope.isEmpty ? live : shownLive) + extra
+        let missionIds = Set(missions.map(\.id))
         return Figures(
             snapshot: snap,
             shownInbox: shownInbox,
@@ -86,6 +101,16 @@ struct DashboardView: View {
                 != "All projects",
             working: working,
             scopedWorking: scopedWorking,
+            withMission: DashboardRules.workingCount(
+                live.map(\.category) + missions.filter { !seen.contains($0.id) }.map(\.category),
+                helpers: live.map(\.agent.subagents)
+                    + missions.filter { !seen.contains($0.id) }.map(\.agent.subagents)),
+            tileWorking: DashboardRules.workingCount(counted.map(\.category),
+                                                     helpers: counted.map(\.agent.subagents)),
+            tileMissions: counted.filter {
+                $0.category == .running && missionIds.contains($0.id)
+            }.count,
+            tileHelpers: counted.reduce(0) { $0 + max(0, $1.agent.subagents) },
             stages: cardCache.stages(board: snap.board, scope: scope, working: working,
                                      scopedWorking: scopedWorking))
     }
@@ -308,7 +333,7 @@ struct DashboardView: View {
     private func pulseWords(_ f: Figures) -> String {
         guard client.connected else { return "offline — Dark Army is not answering" }
         let across = f.narrowed ? " across all projects" : ""
-        return f.working > 0 ? "live · \(f.working) working" + across : "live · quiet" + across
+        return f.withMission > 0 ? "live · \(f.withMission) working" + across : "live · quiet" + across
     }
 
     // MARK: - headline figures
@@ -317,7 +342,6 @@ struct DashboardView: View {
 
     private func tiles(_ f: Figures) -> some View {
         let snapshot = f.snapshot
-        let scopedWorking = f.scopedWorking
         let narrowed = f.narrowed
         let spend = DashboardRules.spend(snapshot.fleetFigures, section: snapshot.spend)
         let done = f.stages.first { $0.column == "done" }?.count ?? 0
@@ -333,11 +357,11 @@ struct DashboardView: View {
                  // a waiting person look calm.
                  tone: DashboardRules.tone(warn: !inbox.isEmpty, empty: inbox.isEmpty),
                  action: onInbox)
-            Tile(label: "working", value: "\(scopedWorking)",
+            Tile(label: "working", value: "\(f.tileWorking)",
                  line: DashboardRules.workingLine(
-                    helpers: scope.isEmpty ? snapshot.counts.subagents : nil, idle: idle),
+                    missions: f.tileMissions, helpers: f.tileHelpers, idle: idle),
                  symbol: "sparkles",
-                 tone: DashboardRules.tone(warn: false, empty: scopedWorking == 0),
+                 tone: DashboardRules.tone(warn: false, empty: f.tileWorking == 0),
                  action: { onPage(.agents) })
             Tile(label: "to review", value: "\(done)",
                  line: "finished cards in Done", symbol: "checklist",
