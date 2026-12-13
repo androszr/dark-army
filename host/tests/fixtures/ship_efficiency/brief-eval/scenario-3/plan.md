@@ -61,6 +61,13 @@ No app surface, daemon loop, menu-bar strip or panel is touched; this is a comma
 1. Create `tools/line_budget.py` with `check_budget(counts: dict[str, int], budget: int) -> list[str]`: the names whose count is strictly greater than `budget`, sorted; a negative `budget` raises `ValueError`. (plain step 1)
 2. Create `host/tests/test_line_budget.py` with exactly these cases: `test_lists_names_over_budget`, `test_a_name_exactly_at_budget_is_not_over`, `test_empty_counts_is_empty` and `test_rejects_negative_budget`. (plain step 2)
 
+## Analytics
+
+- **Question:** Does anyone use what this changes?
+- **Events:** none new; the existing events already cover it.
+- **Signal:** the existing usage numbers do not drop.
+- **Evidence:** no data yet.
+
 ## Risks & footguns
 
 - The comparison is strict: a file exactly at the budget is fine.

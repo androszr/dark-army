@@ -62,6 +62,13 @@ No app surface, daemon loop, menu-bar strip or panel is touched; this is a comma
 2. Create `host/dark_army_menubar/welcome_tip.py` with `load_tip() -> str` reading `tips/welcome.txt` from the `host/` folder (one level above the package) and stripping it. (plain step 2)
 3. Create `host/tests/test_welcome_tip.py` asserting `load_tip()` is one non-empty line. (plain step 2)
 
+## Analytics
+
+- **Question:** Does anyone use what this changes?
+- **Events:** none new; the existing events already cover it.
+- **Signal:** the existing usage numbers do not drop.
+- **Evidence:** no data yet.
+
 ## Risks & footguns
 
 - The helper reads a file at runtime, so it has to find the file wherever the app runs.

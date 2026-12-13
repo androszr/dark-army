@@ -126,6 +126,7 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: "designSystem", tab: "menu"), .menuDesignSystem)
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: "usage", tab: "menu"), .usage)
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: "accounts", tab: "menu"), .other)
+        XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: "maintenance", tab: "menu"), .other)
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: nil, tab: "comm"), .comm)
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: nil, tab: "nonsense"), .other)
     }
@@ -134,7 +135,7 @@ final class PhoneAnalyticsTests: XCTestCase {
         for tab in PhoneTab.allCases {
             XCTAssertNotEqual(PhoneAnalyticsRules.derive(sheet: nil, overlay: nil, menu: nil, tab: tab.rawValue), .other)
         }
-        for section in MenuSection.onGrid where section != .accounts {
+        for section in MenuSection.onGrid where section != .accounts && section != .maintenance {
             XCTAssertNotEqual(PhoneAnalyticsRules.derive(sheet: nil, overlay: nil, menu: section.rawValue, tab: "menu"),
                               .other, section.rawValue)
         }

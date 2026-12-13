@@ -60,6 +60,13 @@ No app surface, daemon loop, menu-bar strip or panel is touched; this is a comma
 1. Create `tools/fleet_cost.py` with `total_cost(rows: list[dict]) -> float`, the sum of the rows' `cost`, and `cost_summary(rows: list[dict]) -> str` returning `$<total with two decimals> across <n> runs`. (plain step 1)
 2. Create `host/tests/test_fleet_cost.py` covering the total of three costed rows, the summary text and an empty list. (plain step 2)
 
+## Analytics
+
+- **Question:** Does anyone use what this changes?
+- **Events:** none new; the existing events already cover it.
+- **Signal:** the existing usage numbers do not drop.
+- **Evidence:** no data yet.
+
 ## Risks & footguns
 
 - Money is formatted with two decimals, never with float noise.
