@@ -204,7 +204,7 @@ rather than made for you.
 
 ## Your phone
 
-<img src="docs/images/showcase/walk-away-from-the-desk.png" alt="Walk away from the desk: three iPhone screens above the floating tab bar: Fleet with every agent on one line, Board with the cards, and an agent's card journey from idea to done." width="880">
+<img src="docs/images/showcase/walk-away-from-the-desk.png" alt="Walk away from the desk: three iPhone screens above the floating tab bar: Fleet with every agent on its own tile, Board with the cards, and an agent's card journey from idea to done." width="880">
 
 Pair once: Settings → **Devices** → *Pair a device…*, and scan the QR code with
 the phone. The app asks for Face ID on every open and has five tabs:

@@ -2,9 +2,10 @@
 
 This is the full statement of the per-session state the daemon tracks: the
 categories every surface reads, what parks a turn, when a session is evicted,
-what a finished session leaves behind, and the four things the daemon does to
+what a finished session leaves behind, and the five things the daemon does to
 a session on its own — auto-compact, alerts, typing an answer into a
-dialog, and handing a running session to another Claude account. `CLAUDE.md` restates the invariants and names the tests; the detail
+dialog, handing a running session to another Claude account, and the
+stuck-turn nudge. `CLAUDE.md` restates the invariants and names the tests; the detail
 lives here.
 
 The display-state machinery that fed the pixel-art window has been
@@ -110,7 +111,7 @@ Agents fill each Claude session's scratch folder under `/private/tmp/claude-<uid
 
 **The guard is ownership plus disuse, re-checked at the moment of deletion.** (1) The target resolves strictly inside one of the shapes, is no symlink and is this user's (`/private/tmp` is world-writable); it is emptied through an `O_NOFOLLOW` handle, children by `dir_fd`, never by name again. (2) No live session owns it — its uuid is not a live id and it is not the scratchpad a live session's transcript names — asked of the loop before each deletion (`live_ids()`, `run_coroutine_threadsafe(...).result(timeout=5)`), never taken from an earlier snapshot; a timeout or an exception keeps the folder. Live is `_session_states` ∪ `_agent_records`, the records the buckets come from. (3) No process of this user has a cwd or an open file inside it, from one `psutil` scan per pass taken only when there is a candidate; a failed scan deletes nothing. (4) It has been quiet long enough: `SETTLE_SECONDS` (5 min) after a real end, `IDLE_SECONDS` for an orphan, by an `lstat` walk that stops at the first newer entry (`_next_look` keeps a young tree from being re-walked every pass). (5) On the end path, the session's recorded pid is no longer its harness (`_still_our_process`, which errs toward alive; no pid reads as gone).
 
-**This is not a fourth place the daemon acts on a session.** It types nothing, delivers nothing and evicts nothing, never adds, removes or re-buckets a row, and runs only after `_forget_session` has already let the session go, on files Claude Code made for that session; the orphan sweep reads nothing of session state beyond the set of live ids.
+**This is not a sixth place the daemon acts on a session.** It types nothing, delivers nothing and evicts nothing, never adds, removes or re-buckets a row, and runs only after `_forget_session` has already let the session go, on files Claude Code made for that session; the orphan sweep reads nothing of session state beyond the set of live ids.
 
 **Where it runs.** `_scratch_sweeper` wakes every `SCRATCH_SWEEP_SECONDS` (300 s) and awaits one `run_pass` on its own one-worker executor (`thread_name_prefix="scratch"`, made on first use) — never the loop and never the default executor, where a multi-gigabyte delete would stall snapshot and transcript reads. `_shutdown` sets the sweeper's stop flag first (checked between folders and between a folder's children; nothing joins the worker, so a delete under way, which can be a whole scratchpad tree, ends with the process), cancels `_scratch_task` with the other `_BACKGROUND_TASKS` and shuts the executor down without waiting. **Nothing is persisted**: a restart loses the queue, and the 12-hour sweep is the backstop. **Under pytest it is inert**: `default_roots()` answers None when `pytest` is loaded, as `paths._home()` moves, so a test-built daemon never touches the real folders; the tests pass explicit `Roots` under `tmp_path`.
 
@@ -179,8 +180,8 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
 - **The quiet reply rung.** The ask's own `Stop` would raise a Needs-you card
   and a push; `_handoff_reply(sid)` — beside `_mission_reply` — withholds it
   while an episode is `asked`. Like `_mission_reply` it raises nothing, types
-  nothing and delivers nothing, so it is not a fifth place.
-- **Why a fourth place.** It types (the ask) and opens and closes terminals,
+  nothing and delivers nothing, so it is not a sixth place.
+- **Why a fourth place** (since then the stuck-turn nudge made five). It types (the ask) and opens and closes terminals,
   which only the first three did, so it is named. It starts no card, moves no
   column and never finishes one.
 - **Crash scenario.** Journal action `account_handoff` with steps `ask`,
@@ -199,3 +200,30 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
 ## Session persistence
 
 State is saved atomically to `~/.dark-army/sessions.json` on structural changes and loaded at startup with immediate stale eviction. **The question a session is stopped on rides in the same envelope**, under its own `pending_questions` key, outside the state machine: an `AskUserQuestion`'s text reaches the transcript only alongside its *answer*, so the `PreToolUse` hook is the sole reader while the dialog is up. `_restore_pending_questions` takes one back only if its session survived the startup prune **and** came back `waiting`; the slot self-corrects on the next event (`QUESTION_CLEARING_EVENTS`), and `_track_pending_question` writes through on any change. **Dark Army answers a dialog by keystroke, and the burst follows the client's widgets, read out of the installed CLI** (`answer_question` / `answer_questions` → `_type_answer_burst`): a pick-one question is its digit alone (`PICK_ONE_SUBMIT_KEYS`, empty — the digit selects and advances), a `has_preview` pick-one is digit then Enter (`PREVIEW_PICK_ONE_SUBMIT_KEYS`), a `multi_select` question is its digits then `MULTI_SELECT_SUBMIT_KEYS`, and the burst ends with one Enter wherever the client shows its "Review your answers" screen — `_dialog_has_summary`: every shape but a single pick-one question. Both flags are strict bools carried per question by the hook script and `session_stats`, defaulting to False. A CLI bump re-reads the dialog before trusting any of the tuples. Typed in its steering lane, never replayed (`docs/steering-queue.md`).
+
+## Stuck turns and the nudge
+
+The fifth place the daemon acts on a session, opt-in twice over, after three
+read-only layers.
+
+- **Counter (loop).** `daemon_repo_economy.py` reads a Claude session's
+  transcript (`tool_trail.py`) after its hook events and applies it on the
+  loop: `stuck_turn.TurnCounter` keeps the turn's highest repeat count of one
+  failing call. At three it sets `stuck_repeats` (a `run_health.COUNTER_KEYS`
+  member; absent reads 0); a UserPromptSubmit clears it. Subagents are not read.
+- **Row.** `signals.py`'s `stuck-turn` WARN and `run_health`'s `attention` and
+  `stuck` (omitted below three), never `class`; the bucket is unchanged.
+- **Nudge (executor decides, loop performs).** `_decide_stuck_nudges` (beside
+  `_decide_auto_compacts`) asks `NudgePolicy.consider` for running Claude rows
+  at three repeats with nothing up, a live channel and no judge yet this turn.
+  `_flush_stuck_nudges` **marks the turn first**, runs one cheap-model judge
+  (its only output a number) and at 70 or more queues kind `stuck_nudge`
+  (memory-only, never replayed) in the steering lane. At its turn the work
+  re-checks turn, state, prompts and channel, then pushes the fixed
+  `NUDGE_TEXT` with `push_channel_event(sid, …, {"kind": "fleet"})`.
+- **Channel only.** Typing refuses a working session and a started card has no
+  channel, so a session without one reads `no_channel` and is never typed at.
+  The nudge never stops a turn, answers a prompt or starts, moves, merges or
+  pushes anything.
+- **Evictions** go through `_forget_session` (`_economy_forget` clears the
+  counter, policy, trail offset and used-tool set).

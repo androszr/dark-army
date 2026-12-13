@@ -144,7 +144,11 @@ final class SettingsSectionsTests: XCTestCase {
         let sessions = pages.first { $0.id == .sessions }!
         XCTAssertEqual(sessions.groups.first?.entries.map(\.id),
                        ["toggle:set_channel", "toggle:set_auto_compact",
-                        "toggle:set_limit_resume"])
+                        "toggle:set_limit_resume",
+                        "toggle:set_repo_facts_enabled",
+                        "toggle:set_stuck_turn_enabled",
+                        "toggle:set_tool_suggestions_enabled",
+                        "toggle:set_stuck_nudge_enabled"])
     }
 
     func testTheFootIsTheKillSwitchRestartAndQuit() {

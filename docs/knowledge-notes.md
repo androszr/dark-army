@@ -263,3 +263,10 @@ This is **not** the seed-once rule. A project that has the file keeps it for
 ever; this repo's four copies are held byte-identical on purpose, because a
 drift here would mean the text we ship and the text we run are two different
 texts.
+
+## Learned command facts
+
+Not knowledge entries (no table, no channel verb): a command spelling that
+failed "not found" and then worked, in three separate sessions of a project
+(`repo_facts.py`), is told to new sessions there at their start. Commands only,
+never output; dropped when the failing form runs ok. Settings, on by default.

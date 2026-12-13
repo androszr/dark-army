@@ -763,6 +763,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Carry a session on by typing `continue` once its usage limit
             # has reset (limit_resume.py), instead of leaving it for you.
             "limit_resume": bool(prefs.get("limit_resume", True)),
+            # The repo-economy switches: learned command facts, the stuck-turn
+            # watch, unused-tool-server suggestions (all on) and the nudge
+            # (off until the person turns it on).
+            "repo_facts_enabled": bool(prefs.get("repo_facts_enabled", True)),
+            "stuck_turn_enabled": bool(prefs.get("stuck_turn_enabled", True)),
+            "tool_suggestions_enabled": bool(
+                prefs.get("tool_suggestions_enabled", True)),
+            "stuck_nudge_enabled": bool(prefs.get("stuck_nudge_enabled", False)),
             # Scheduled maintenance (docs/maintenance-runs.md): off until
             # the person turns it on; one switch per chore and the night
             # window's start hour.
@@ -1124,6 +1132,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             bool(self._settings.get("analytics_enabled", True)))
         self._daemon.set_analytics_review_enabled(
             bool(self._settings.get("analytics_review_enabled", True)))
+        self._daemon.set_repo_facts_enabled(
+            bool(self._settings.get("repo_facts_enabled", True)))
+        self._daemon.set_stuck_turn_enabled(
+            bool(self._settings.get("stuck_turn_enabled", True)))
+        self._daemon.set_tool_suggestions_enabled(
+            bool(self._settings.get("tool_suggestions_enabled", True)))
+        self._daemon.set_stuck_nudge_enabled(
+            bool(self._settings.get("stuck_nudge_enabled", False)))
         self._daemon.set_battery_buzz_percent(
             self._settings.get("battery_buzz_percent", 0))
 
@@ -2373,6 +2389,28 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"analytics_review_enabled": bool(enabled)})
         if self._daemon:
             self._daemon.set_analytics_review_enabled(bool(enabled))
+
+    def _set_repo_economy_switch(self, key: str, enabled: bool) -> None:
+        """The four repo-economy switches (learned command facts, the
+        stuck-turn watch, unused-tool suggestions, the stuck-turn nudge):
+        `_set_analytics_review_enabled`'s shape. Save the preference, tell the
+        daemon, whose setter writes a plain bool and never blocks."""
+        self._settings[key] = bool(enabled)
+        save_preferences(updates={key: bool(enabled)})
+        if self._daemon:
+            getattr(self._daemon, "set_" + key)(bool(enabled))
+
+    def _set_repo_facts_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("repo_facts_enabled", enabled)
+
+    def _set_stuck_turn_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("stuck_turn_enabled", enabled)
+
+    def _set_tool_suggestions_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("tool_suggestions_enabled", enabled)
+
+    def _set_stuck_nudge_enabled(self, enabled: bool) -> None:
+        self._set_repo_economy_switch("stuck_nudge_enabled", enabled)
 
     def _set_battery_buzz_percent(self, percent: int) -> None:
         """Buzz the phone once per discharge at this battery level, 0 for off.
@@ -3968,6 +4006,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_phone_push":             lambda app, v: app._set_phone_push(bool(v)),
         "set_analytics_enabled":      lambda app, v: app._set_analytics_enabled(bool(v)),
         "set_analytics_review_enabled": lambda app, v: app._set_analytics_review_enabled(bool(v)),
+        "set_repo_facts_enabled":     lambda app, v: app._set_repo_facts_enabled(bool(v)),
+        "set_stuck_turn_enabled":     lambda app, v: app._set_stuck_turn_enabled(bool(v)),
+        "set_tool_suggestions_enabled": lambda app, v: app._set_tool_suggestions_enabled(bool(v)),
+        "set_stuck_nudge_enabled":    lambda app, v: app._set_stuck_nudge_enabled(bool(v)),
         "set_battery_buzz_percent":   lambda app, v: app._set_battery_buzz_percent(int(v)),
         "set_dictation_shortcut":     lambda app, v: app._set_dictation_shortcut(v),
         "dictate":                    lambda app, _v: app._on_dictate(),

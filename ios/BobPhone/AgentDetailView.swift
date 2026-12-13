@@ -745,6 +745,18 @@ struct AgentDetailView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .phoneTile()
+                // An open question (an `AskUserQuestion` dialog) leads Main
+                // with its answers, so it is answered where the sheet opens
+                // rather than a tab away (13 Dec 2026). The answer buttons
+                // only: the free-text reply stays on Terminal and Details.
+                if questionHere {
+                    PhoneNeedsYouBox(kind: "QUESTION") {
+                        questionLead
+                        AnswerBox(agent: agent, stopped: stopped, client: client,
+                                  terminalWins: true,
+                                  retainedReply: sheetEntry?.replyDraft(for: agent.sessionId))
+                    }
+                }
                 // What needs a person leads, in amber, with its answers.
                 if needsYouHere {
                     PhoneNeedsYouBox(kind: prompts.isEmpty ? "NOTICE" : "PERMISSION") {
@@ -1329,6 +1341,11 @@ struct AgentDetailView: View {
     /// Whether Main leads with the amber box: an open permission ask or a
     /// notification card put to the person.
     private var needsYouHere: Bool { !prompts.isEmpty || !cards.isEmpty }
+    /// Whether Main leads with the question box: a dialog put to the person
+    /// is open on this session (`AnswerBox` shapes 1–3).
+    private var questionHere: Bool {
+        !agent.questionList.isEmpty || !agent.question.options.isEmpty
+    }
 
     private var hasVerbs: Bool {
         !note.isEmpty || !cards.isEmpty || !prompts.isEmpty

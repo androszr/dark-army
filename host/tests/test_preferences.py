@@ -328,3 +328,13 @@ def test_the_agent_issues_map_defaults_to_empty_and_round_trips(prefs_file):
     save_preferences(updates={"agent_issues_by_root": {"/a/p": True}},
                      path=prefs_file)
     assert _read_back(prefs_file)["agent_issues_by_root"] == {"/a/p": True}
+
+
+def test_the_repo_economy_switches_default_as_decided():
+    """Learned command facts, the stuck-turn watch and unused-tool-server
+    suggestions are on; the nudge, which sends a session a message, is off
+    until a person turns it on."""
+    assert DEFAULTS["repo_facts_enabled"] is True
+    assert DEFAULTS["stuck_turn_enabled"] is True
+    assert DEFAULTS["tool_suggestions_enabled"] is True
+    assert DEFAULTS["stuck_nudge_enabled"] is False

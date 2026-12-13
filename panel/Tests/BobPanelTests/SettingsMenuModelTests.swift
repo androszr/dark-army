@@ -111,6 +111,27 @@ final class SettingsMenuModelTests: XCTestCase {
 
     // MARK: - Inventory
 
+    func testTheRepoEconomySwitchesDefaultAsDecidedAndDecode() {
+        let s = DaemonClient.Settings()
+        XCTAssertTrue(s.repoFactsEnabled)
+        XCTAssertTrue(s.stuckTurnEnabled)
+        XCTAssertTrue(s.toolSuggestionsEnabled)
+        XCTAssertFalse(s.stuckNudgeEnabled)
+        let decoded = DaemonClient.Settings(
+            ["stuck_nudge_enabled": true, "repo_facts_enabled": false],
+            base: DaemonClient.Settings())
+        XCTAssertTrue(decoded.stuckNudgeEnabled)
+        XCTAssertFalse(decoded.repoFactsEnabled)
+        let flat = SettingsMenuModel.flattened(rows(settings: s))
+        for title in ["Learn working commands per project",
+                      "Mark sessions stuck on the same failure",
+                      "Suggest turning off unused tool servers",
+                      "Nudge a stuck session (needs the session channel)"] {
+            XCTAssertFalse(flat.first { $0.title == title }?.tooltip.isEmpty ?? true,
+                           "\(title) must carry its help text")
+        }
+    }
+
     func testDefaultTopLevelInventory() {
         // A menu bar that sends the Agent models table: the full inventory.
         let labels = SettingsMenuModel.topLevelLabels(rows(settings: modelSettings()))
@@ -122,6 +143,10 @@ final class SettingsMenuModelTests: XCTestCase {
             "Session channel (new sessions)",
             "Compact full sessions",
             "Resume after usage limit",
+            "Learn working commands per project",
+            "Mark sessions stuck on the same failure",
+            "Suggest turning off unused tool servers",
+            "Nudge a stuck session (needs the session channel)",
             "—",
             "Dark Army may start sessions",
             "Pipeline",
