@@ -11882,18 +11882,27 @@ class BoardVerbsMixin:
     #: presses made while the card's own review ran used up every try, and
     #: its SHIP then never merged (13 Dec 2026).
     _GOAL_MERGE_BUSY_REFUSALS = (merges.REVIEW_RUNNING_REFUSAL,
+                                 merges.REVIEW_MERGE_PENDING_REFUSAL,
                                  merges.MERGE_RUNNING_REFUSAL,
                                  merges.MERGE_QUEUED_REFUSAL,
                                  merges.PROJECT_MERGING_REFUSAL)
 
     def _goal_merge_busy(self, card_id: str) -> bool:
-        """A review, a Review & merge, its pending SHIP or a merge of this
-        card is already under way: the goal's press waits it out rather than
-        spend a try on a refusal."""
+        """A review, a Review & merge or its pending SHIP, any press waiting
+        for the card's finished terminal to close, a queued batch merge or a
+        merge of this card is already under way: the goal does not press
+        again. Asked when the pass picks and again just before the press —
+        pressing anyway only drew a refusal ("already waiting to merge"),
+        which the Autopilot page then listed under Trouble as if something
+        had gone wrong (13 Dec 2026)."""
         cid = str(card_id or "")
         try:
             return (self._review_running(cid)
                     or self._review_merge_running(cid)
+                    or cid in (getattr(self, "_card_press_waiting", None)
+                               or {})
+                    or cid in ((getattr(self, "_merge_batch", None) or {})
+                               .get("queue") or [])
                     or cid in (getattr(self, "_merging", None) or {}))
         except Exception:
             return False
@@ -11912,6 +11921,11 @@ class BoardVerbsMixin:
             return
         tries = dict(getattr(self, "_goal_merge_tries", None) or {})
         for card_id in picks:
+            if self._goal_merge_busy(card_id):
+                # Picked on the pass, but an earlier press has moved on since
+                # (its review ran, its SHIP now waits to merge): nothing to
+                # press, no try spent, nothing written under Trouble.
+                continue
             count, _last = tries.get(card_id, (0, 0.0))
             tries[card_id] = (count + 1, time.time())
             self._goal_merge_tries = tries
@@ -11935,8 +11949,10 @@ class BoardVerbsMixin:
                         expected_tip=str(card.get("review_tip") or ""))
                 else:
                     ok, detail = await self.review_merge_card(card_id)
-                if not ok and (detail in self._FINISHED_GOING_REFUSALS
-                               or detail in self._GOAL_MERGE_BUSY_REFUSALS):
+                waiting = not ok and (
+                    detail in self._FINISHED_GOING_REFUSALS
+                    or detail in self._GOAL_MERGE_BUSY_REFUSALS)
+                if waiting:
                     # The card's own session is still open or its folder is
                     # still being tidied: nothing was tried, so no try is
                     # spent — only the spacing applies. Counted, a person
@@ -11957,7 +11973,9 @@ class BoardVerbsMixin:
                 logger.info("autopilot %s of card %s: %s (%s)",
                             "merge of the one-way SHIP" if one_way
                             else "review & merge",
-                            card_id[:8], "started" if ok else "refused",
+                            card_id[:8],
+                            "started" if ok else
+                            "waits" if waiting else "refused",
                             detail)
             except Exception:
                 logger.info("autopilot could not review & merge a card",

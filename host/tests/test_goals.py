@@ -1013,6 +1013,56 @@ async def test_a_review_running_refusal_spends_no_merge_try(
     assert daemon._goal_merge_tries["a"][0] == 0
 
 
+@pytest.mark.asyncio
+async def test_a_pick_overtaken_by_an_earlier_press_is_not_pressed(
+        daemon, monkeypatch):
+    """Picked on the pass, then the earlier press's SHIP came to wait to
+    merge before the flush: a second press only drew "already waiting to
+    merge", listed under Trouble (13 Dec 2026). The flush asks again."""
+    pressed, logged = [], []
+    _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
+
+    async def review_merge_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "reviewing"
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    monkeypatch.setattr(daemon, "_log_card_event",
+                        lambda *a, **kw: logged.append(a))
+    for busy in ({"_review_merge_pending": {"a": {"tip": "t"}}},
+                 {"_card_press_waiting": {"a": {"verb": "merge"}}},
+                 {"_merge_batch": {"queue": ["a"]}}):
+        for name, value in busy.items():
+            setattr(daemon, name, value)
+        daemon._goal_merge_candidates = ["a"]
+        await daemon._flush_goal_merges()
+        for name in busy:
+            setattr(daemon, name, {})
+    assert pressed == []
+    assert logged == []
+    assert "a" not in (getattr(daemon, "_goal_merge_tries", None) or {})
+
+
+@pytest.mark.asyncio
+async def test_an_already_waiting_refusal_is_no_trouble(daemon, monkeypatch):
+    """A refusal that says the card's Review & merge already waits spends
+    no try and writes no `autopilot_merge_refused` for the Trouble list."""
+    from dark_army_daemon import merges
+    logged = []
+    _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
+
+    async def review_merge_card(card_id, **kw):
+        return False, merges.REVIEW_MERGE_PENDING_REFUSAL
+
+    monkeypatch.setattr(daemon, "review_merge_card", review_merge_card)
+    monkeypatch.setattr(daemon, "_log_card_event",
+                        lambda *a, **kw: logged.append(a))
+    daemon._goal_merge_candidates = ["a"]
+    await daemon._flush_goal_merges()
+    assert daemon._goal_merge_tries["a"][0] == 0
+    assert logged == []
+
+
 def test_a_ship_after_spent_tries_gets_every_try_again(daemon):
     """Presses refused while the review ran had spent every try; the SHIP
     that came back must still merge (13 Dec 2026)."""

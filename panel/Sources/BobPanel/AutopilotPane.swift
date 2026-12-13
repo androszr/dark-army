@@ -32,9 +32,11 @@ struct AutopilotPane: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.vertical, 18)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.top, 6)
+            .padding(.bottom, 18)
+            // One column with the goal strip above it (`AutopilotRail`).
+            .frame(maxWidth: AutopilotRail.columnWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.bg)

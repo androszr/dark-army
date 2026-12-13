@@ -1,38 +1,46 @@
 import SwiftUI
 
-/// The Autopilot page's column: the page header, then every goal Autopilot
-/// ran or runs, newest first, each a button with its state and a small
-/// progress bar. The chosen goal's page is `AutopilotPane`.
+/// The Autopilot page's top: the page header, then every goal Autopilot
+/// ran or runs, newest first, as a row of choices across the page — a
+/// button each with its state, its count and a small progress bar. The
+/// chosen goal's page is `AutopilotPane`, drawn below in the same single
+/// column (13 Dec 2026: a left column took too much of the window).
 struct AutopilotRail: View {
     @ObservedObject var page: AutopilotPageState
     var onRefresh: () -> Void = {}
     var onBoard: () -> Void = {}
     var boardTitle = "Board"
 
+    /// The page's one column: this strip and `AutopilotPane` share it.
+    static let columnWidth: CGFloat = 860
+    /// One goal choice's width in the strip.
+    static let choiceWidth: CGFloat = 250
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                PageColumnHeader(page: "autopilot", readAt: page.readAt,
-                                 loading: page.loading, onRefresh: onRefresh,
-                                 onBoard: onBoard, boardTitle: boardTitle)
-                Text(page.goals.isEmpty ? "" : "\(page.goals.count) goal"
-                     + (page.goals.count == 1 ? "" : "s"))
-                    .font(Theme.mono(10))
+        VStack(alignment: .leading, spacing: 10) {
+            PageColumnHeader(page: "autopilot", readAt: page.readAt,
+                             loading: page.loading, onRefresh: onRefresh,
+                             onBoard: onBoard, boardTitle: boardTitle)
+            if page.goals.isEmpty {
+                Text(page.listed ? "No goals yet. File a goal card and press START."
+                                 : "reading the goals…")
+                    .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
-                if page.goals.isEmpty {
-                    Text(page.listed ? "No goals yet. File a goal card and press START."
-                                     : "reading the goals…")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(page.goals) { goal in goalButton(goal) }
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView(.horizontal, showsIndicators: page.goals.count > 3) {
+                    HStack(spacing: 6) {
+                        ForEach(page.goals) { goal in goalButton(goal) }
+                    }
+                    .padding(.bottom, 2)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
         }
+        .padding(.horizontal, 22)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .frame(maxWidth: Self.columnWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private func goalButton(_ goal: AutopilotGoalRow) -> some View {
@@ -42,8 +50,8 @@ struct AutopilotRail: View {
                 Text(goal.displayTitle)
                     .font(Theme.mono(11, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? Theme.phosphor : Theme.text)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 HStack(spacing: 6) {
                     AutopilotChip(words: goal.stateWords, tone: AutopilotTone.state(goal.state))
                     if !goal.project.isEmpty {
@@ -52,15 +60,18 @@ struct AutopilotRail: View {
                             .foregroundStyle(Theme.faint)
                             .lineLimit(1)
                     }
+                    Spacer(minLength: 4)
+                    Text(AutopilotProgress.words(done: goal.done, total: goal.total))
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.faint)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 AutopilotBar(fraction: AutopilotProgress.fraction(done: goal.done, total: goal.total),
-                             tone: AutopilotTone.state(goal.state))
-                Text(AutopilotProgress.words(done: goal.done, total: goal.total))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
+                             tone: AutopilotTone.state(goal.state), height: 3)
             }
             .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: Self.choiceWidth, alignment: .leading)
             .background(active ? Theme.well : Color.clear)
             .overlay(Rectangle().strokeBorder(active ? Theme.phosphor : Theme.control,
                                               lineWidth: 1))
@@ -70,6 +81,7 @@ struct AutopilotRail: View {
         .clickable()
         .accessibilityLabel("\(goal.displayTitle), \(goal.stateWords), "
                             + AutopilotProgress.words(done: goal.done, total: goal.total))
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
