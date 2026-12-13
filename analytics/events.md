@@ -69,6 +69,7 @@ anonymous `distinct_id`.
 | `card_window_opened` | a card's window opens | `column` | Which columns do people read cards in? | live |
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
+| `autopilot_fix_pressed` | Fix with an agent pressed on the Autopilot page's Trouble section | `ok` | Do people hand a goal's trouble to an agent, and does it start? | live |
 | `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
 | `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
 

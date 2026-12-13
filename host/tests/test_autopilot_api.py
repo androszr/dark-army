@@ -201,3 +201,96 @@ def test_the_lan_door_admits_the_kind_and_no_action_grew():
 def test_the_marker_is_published(setup):
     _, daemon, _ = setup
     assert daemon._pipeline_writable()["autopilot_supported"] is True
+
+
+# --- Fix with an agent (`autopilot_fix`) --------------------------------
+
+
+def _post_action(api, payload, token="token"):
+    from dark_army_daemon.api_server import _Request
+    headers = {"content-type": "application/json", "host": "localhost"}
+    if token:
+        headers["x-bob-token"] = token
+    return _Request("POST", "/api/action", {}, headers,
+                    json.dumps(payload).encode())
+
+
+def test_autopilot_fix_is_on_both_phone_tuples_and_never_the_bots():
+    assert "autopilot_fix" in ApiServer.LAN_ACTIONS
+    assert "autopilot_fix" in ApiServer.REMOTE_ACTIONS
+    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
+    assert "autopilot_fix" in ApiServer.BOT_NEVER_ACTIONS
+    assert "autopilot_fix" not in ApiServer.BOARD_ACTIONS
+
+
+def test_autopilot_fix_loopback_needs_the_token(setup):
+    api, _, env = setup
+    payload = {"action": "autopilot_fix", "goal": env["goal"]}
+    assert api._autopilot_fix_request(_post_action(api, payload, None)) is None
+    assert api._autopilot_fix_request(_post_action(api, payload)) == env["goal"]
+    other = {"action": "spawn_terminal", "goal": "x"}
+    assert api._autopilot_fix_request(_post_action(api, other)) is None
+
+
+@pytest.mark.asyncio
+async def test_autopilot_fix_loopback_answers_started_never_the_handle(setup):
+    api, daemon, env = setup
+    seen = []
+
+    async def verb(goal):
+        seen.append(goal)
+        return True, "handle-9f3a"
+
+    daemon.open_autopilot_fix = verb
+    status, _, body = await api._autopilot_fix(env["goal"])
+    assert status == 200 and seen == [env["goal"]]
+    assert json.loads(body) == {"ok": True, "detail": "started"}
+
+
+@pytest.mark.asyncio
+async def test_autopilot_fix_bad_goal_is_400_and_reaches_nothing(setup):
+    api, daemon, _ = setup
+    seen = []
+
+    async def verb(goal):
+        seen.append(goal)
+        return True, ""
+
+    daemon.open_autopilot_fix = verb
+    for goal in ("", "   ", "x" * 200):
+        status, _, _ = await api._autopilot_fix(goal)
+        assert status == 400
+    status, _, _ = await api._sealed_run(
+        "action", {"action": "autopilot_fix", "goal": 5}, "device",
+        actions=api.LAN_ACTIONS, check_lease=False, record=False)
+    assert status == 400
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_autopilot_fix_refusal_is_409_in_the_daemons_words(setup):
+    api, daemon, env = setup
+
+    async def verb(goal):
+        return False, "That goal has no trouble to fix"
+
+    daemon.open_autopilot_fix = verb
+    status, _, body = await api._autopilot_fix(env["goal"])
+    assert status == 409
+    assert json.loads(body)["detail"] == "That goal has no trouble to fix"
+
+
+@pytest.mark.asyncio
+async def test_autopilot_fix_on_the_home_door_hides_the_handle(setup):
+    api, daemon, env = setup
+
+    async def verb(goal):
+        return True, "handle-9f3a"
+
+    daemon.open_autopilot_fix = verb
+    status, _, body = await api._sealed_run(
+        "action", {"action": "autopilot_fix", "goal": env["goal"]}, "device",
+        actions=api.LAN_ACTIONS, check_lease=False, record=False)
+    assert status == 200
+    assert json.loads(body) == {"ok": True, "detail": "started"}
+    assert b"handle-9f3a" not in body

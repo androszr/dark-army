@@ -67,6 +67,8 @@ ARM_SLOTS = (
     "projectHide",
     # The 3 Dec 2026 parity verbs: each its own slot.
     "spawnTerminal",
+    # Fix with an agent on an Autopilot goal's Trouble (13 Dec 2026): its own slot.
+    "autopilotFix",
     "wrapUp",
     "acceptOutcome",
     "requestRevision",

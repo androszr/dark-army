@@ -299,7 +299,11 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     `GET /api/autopilot[?goal=<id>]`, token-gated; sealed read `autopilot` on
     both doors) is `docs/sealed-reads-contract.md`'s, *`autopilot` is a sealed
     read*; its diary kinds are `autopilot_pilot_swapped`,
-    `autopilot_merge_refused` and `autopilot_merge_started`.
+    `autopilot_merge_refused` and `autopilot_merge_started`. Its **Fix with an
+    agent** verb `autopilot_fix` (`goal` id only; loopback route
+    `_autopilot_fix_request`, 200 `started` / 409 words / 400 bad id) runs
+    `open_autopilot_fix` (`docs/context-board.md`); on `LAN_ACTIONS`,
+    `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`.
 
     **The plan list and body** (`plan_index.py`, pure; loopback
     `GET /api/plans` / `GET /api/plan`; sealed `plans` / `plan`) are

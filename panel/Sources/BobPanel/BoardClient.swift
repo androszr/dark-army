@@ -243,6 +243,14 @@ extension DaemonClient {
         await post(["action": "spawn_terminal", "root": root, "tool": tool])
     }
 
+    /// **Fix with an agent** on the Autopilot page: the daemon opens a Claude
+    /// terminal in the goal's own project with a prompt it composes itself
+    /// from the goal's Trouble. The wire carries the goal's id and nothing
+    /// else; `detail` is the daemon's words (a refusal, or `started`).
+    func autopilotFix(goal: String) async -> ActionResult {
+        await post(["action": "autopilot_fix", "goal": goal])
+    }
+
     /// Open Mission Control — the one standing chief-of-staff session — or
     /// find it alive. `spawnTerminal`'s shape and door (`X-Bob-Token`
     /// through `post`); the daemon starts nothing while one is alive and

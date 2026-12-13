@@ -274,6 +274,11 @@ enum PhoneActions {
     /// happens at the person's press or not at all. Drawn only where the
     /// board says `parity_verbs_writable`.
     static let spawnTerminal = "spawn_terminal"
+    /// Route: `BobDaemon.open_autopilot_fix` — Fix with an agent on an
+    /// Autopilot goal's Trouble. The body is the goal's id only; the Mac
+    /// composes the prompt and chooses the project. Armed then confirmed,
+    /// never banked and never replayed (`ReceiptLedger.neverReplayed`).
+    static let autopilotFix = "autopilot_fix"
     /// Route: `BobDaemon.wrap_up_or_close_session` with `by_person` — close
     /// the agent's terminal and finish its card, the Mac's Wrap up. Offered
     /// where the row says `can_close`; armed then confirmed.

@@ -302,3 +302,42 @@ def test_scrub():
     assert av.scrub("and/or") == "and/or"
     assert len(av.scrub("y" * 500, 50)) == 50
     assert av.scrub(None) == ""
+
+
+# --- fix_prompt (Fix with an agent) ----------------------------------------
+
+
+def _detail(trouble, title="Goal: A layout editor", project="model-trains"):
+    return {"header": {"title": title, "project": project},
+            "trouble": trouble}
+
+
+def test_fix_prompt_is_empty_without_trouble():
+    assert av.fix_prompt(_detail([])) == ""
+    assert av.fix_prompt({}) == ""
+    assert av.fix_prompt(None) == ""
+    assert av.fix_prompt(_detail([{"words": "  "}, "junk"])) == ""
+
+
+def test_fix_prompt_names_goal_project_and_each_trouble_line():
+    text = av.fix_prompt(_detail([
+        {"words": "#2 Stations stopped on failed checks",
+         "when_words": "today 10:00", "severity": "trouble"},
+        {"words": "Merge started one-way", "severity": "note"}]))
+    assert "A layout editor" in text and "model-trains" in text
+    assert "#2 Stations stopped on failed checks" in text
+    assert "(a note, not a failure)" in text
+    for needle in ("root cause", "CLAUDE.md", "Dark Army's own autopilot"):
+        assert needle in text
+
+
+def test_fix_prompt_is_bounded_scrubbed_and_never_starts_with_a_dash():
+    from dark_army_daemon import dispatch
+    many = [{"words": f"/Users/me/secret/path {n} " + "y" * 500}
+            for n in range(40)]
+    text = av.fix_prompt(_detail(many, title="- sneaky"))
+    assert len(text) <= av.FIX_PROMPT_CHARS
+    assert "/Users/me" not in text
+    assert text.count("\n- ") <= av.FIX_PROMPT_LINES
+    assert not text.startswith("-")
+    assert dispatch.prompt_refusal("claude", text) is None

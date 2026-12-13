@@ -7448,7 +7448,8 @@ class BoardVerbsMixin:
         in_flight.extend(self._review_inflight_entries())
         return in_flight
 
-    async def open_adhoc_terminal(self, root: str, tool: str) -> tuple:
+    async def open_adhoc_terminal(self, root: str, tool: str, *,
+                                  prompt: str = "") -> tuple:
         """Start `tool` in `root` on a terminal Dark Army owns, with **no card**.
         `(ok, detail)`.
 
@@ -7478,7 +7479,17 @@ class BoardVerbsMixin:
         (`_dispatch_card_locked`). The ledger is re-read here, under the
         lock, so a folder chosen while enrolled and pressed after
         un-enrolment is refused at the press.
+
+        `prompt` is an internal-only keyword, never read off any door:
+        `open_autopilot_fix` composes it itself. With one, the argv is
+        `dispatch.argv_for` (the prompt last, verbatim) after
+        `dispatch.prompt_refusal`; every other guard is unchanged.
         """
+        prompt = str(prompt or "")
+        if prompt:
+            refusal = dispatch.prompt_refusal(str(tool or ""), prompt)
+            if refusal:
+                return False, refusal
         if not self.board_dispatch_enabled:
             # `dispatch_card`'s own first line, and the same switch: this is
             # Dark Army-as-launcher, and "off" has to mean off for every route to
@@ -7515,7 +7526,8 @@ class BoardVerbsMixin:
                 None, dispatch.resolve_executable, str(tool))
             if not executable:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
-            argv = dispatch.adhoc_argv(str(tool), executable)
+            argv = (dispatch.argv_for(str(tool), executable, prompt)
+                    if prompt else dispatch.adhoc_argv(str(tool), executable))
             # + TERMINAL with Claude follows "Sessions start on" too; Codex
             # and Grok come back untouched (`docs/launch-accounts.md`).
             argv, _account = await self._account_wrap(str(tool), argv)
@@ -7558,6 +7570,30 @@ class BoardVerbsMixin:
             self._adhoc_launches[secrets.token_hex(4)] = entry
             logger.info("opened an ad-hoc %s terminal in %s", tool, root)
             return True, spawn_detail
+
+    async def open_autopilot_fix(self, goal_id: str) -> tuple:
+        """**Fix with an agent** on the Autopilot page: a Claude terminal in
+        the goal's own project whose opening prompt names the goal's Trouble
+        and asks for the root causes. `(ok, detail)`.
+
+        The wire carried the goal's id and nothing else; the trouble is read
+        here from the same composition the page draws
+        (`_autopilot_view_sync`) and the prompt is `autopilot_view.fix_prompt`.
+        The terminal is `open_adhoc_terminal`'s, with every guard it has."""
+        goal_id = str(goal_id or "")
+        card = await self._board_call("get", goal_id) if goal_id else None
+        if not card or str(card.get("kind") or "") != goals.KIND_GOAL:
+            return False, "Dark Army has no goal with that id"
+        root = str(card.get("root") or "")
+        if not root:
+            return False, "That goal has no project folder"
+        loop = asyncio.get_running_loop()
+        view = await loop.run_in_executor(
+            None, self._autopilot_view_sync, goal_id)
+        prompt = autopilot_view.fix_prompt((view or {}).get("detail"))
+        if not prompt:
+            return False, "That goal has no trouble to fix"
+        return await self.open_adhoc_terminal(root, "claude", prompt=prompt)
 
     # ── Mission Control ─────────────────────────────────────────────────
 

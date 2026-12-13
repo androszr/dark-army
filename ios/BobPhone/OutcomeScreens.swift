@@ -28,7 +28,7 @@ struct PhoneOutcomeCard: View {
                    let outcome = report.card {
                     decisionBox(revision: outcome.revision)
                 }
-            } else { Text("Outcome information unavailable").font(Theme.mono(12)) }
+            } else { Text("Outcome information unavailable").font(Theme.Text.body.prose()).foregroundStyle(Theme.dim) }
         }
         .onDisappear { arm.disarm() }
         .task(id: "\(card.id)-\(card.outcomeRevision)") { await load() }
@@ -49,7 +49,7 @@ struct PhoneOutcomeCard: View {
                       prompt: Text("\(PhoneOutcomeDecision.acceptPrompt) or \(PhoneOutcomeDecision.revisePrompt.lowercased())")
                           .foregroundStyle(Theme.faint),
                       axis: .vertical)
-                .font(Theme.mono(13))
+                .font(Theme.Text.body.prose())
                 .foregroundStyle(Theme.phosphor)
                 .focused($noteFocused)
                 .fieldWell(focused: noteFocused, multiline: true,
@@ -70,12 +70,12 @@ struct PhoneOutcomeCard: View {
                 .disabled(!ready || deciding)
             }
             Text(PhoneOutcomeDecision.footnote)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
+                .font(Theme.Text.meta.prose())
+                .foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             if !refusal.isEmpty {
                 Text(refusal)
-                    .font(Theme.mono(12))
+                    .font(Theme.Text.body.prose())
                     .foregroundStyle(Theme.attention)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Dark Army says: \(refusal)")

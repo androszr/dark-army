@@ -1834,6 +1834,12 @@ class ApiServer:
                 status, ctype, body = await self._spawn_terminal(*spawn)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Fix with an agent opens a terminal and spends money: awaited.
+            fix = self._autopilot_fix_request(request)
+            if fix is not None:
+                status, ctype, body = await self._autopilot_fix(fix)
+                await self._respond(writer, status, ctype, body)
+                return
             # Mission Control's two verbs are awaited for the same reason:
             # open starts a session and spends money, End closes one.
             mission_action = self._mission_request(request)
@@ -2625,6 +2631,38 @@ class ApiServer:
         ok, detail = await self._daemon.open_adhoc_terminal(root, tool)
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
         return (200 if ok else 409), "application/json", body
+
+    #: The longest goal id `autopilot_fix` accepts.
+    FIX_GOAL_CHARS = 80
+
+    def _autopilot_fix_request(self, request: _Request):
+        """The goal id if this is an authorised `autopilot_fix`, else None.
+        `_spawn_terminal_request`'s shape: behind `_authorised`, and the
+        wire carries the goal's id only — the daemon composes the prompt."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") != "autopilot_fix":
+            return None
+        goal = payload.get("goal")
+        return goal if isinstance(goal, str) else ""
+
+    async def _autopilot_fix(self, goal: str):
+        """Open the Fix with an agent terminal. 400 for a missing or
+        oversized goal id, 409 for a refusal in the daemon's own words,
+        else 200 `started` (the launcher's handle never leaves)."""
+        goal = goal.strip()
+        if not goal or len(goal) > self.FIX_GOAL_CHARS:
+            return 400, "application/json", json.dumps(
+                {"ok": False, "detail": "say which goal"}).encode()
+        ok, detail = await self._daemon.open_autopilot_fix(goal)
+        if ok:
+            return 200, "application/json", json.dumps(
+                {"ok": True, "detail": "started"}).encode()
+        return 409, "application/json", json.dumps(
+            {"ok": False, "detail": detail or ""}).encode()
 
     #: The two Mission Control verbs, one name each.
     MISSION_ACTIONS = ("mission_open", "mission_end",
@@ -4183,7 +4221,7 @@ class ApiServer:
         # block.
         "spawn_terminal", "wrap_up", "board_reorder",
         "board_accept_outcome", "board_request_revision",
-        "mission_tab_rename",
+        "mission_tab_rename", "autopilot_fix",
     )
 
     #: The phone writes **from away**, and the whole set of them. It starts
@@ -4413,7 +4451,7 @@ class ApiServer:
         # fires for the other. The rest are the Mac panel's own verbs.
         "spawn_terminal", "wrap_up", "board_reorder",
         "board_accept_outcome", "board_request_revision",
-        "mission_tab_rename",
+        "mission_tab_rename", "autopilot_fix",
     )
 
     #: Verbs the paired bot never reaches, whatever its Write grant says. It
@@ -4423,6 +4461,7 @@ class ApiServer:
     #: `_lan_run` by the verified sender.
     BOT_NEVER_ACTIONS = frozenset({
         "board_accept_outcome", "board_request_revision", "spawn_terminal",
+        "autopilot_fix",
         # An answer to a one-way question is a person's decision.
         "board_decision_answer"})
 
@@ -4725,6 +4764,12 @@ class ApiServer:
                 # terminal handle; neither sealed door ever sees one.
                 body = json.dumps({"ok": True, "detail": "started"}).encode()
             return status, ctype, body
+        if action == "autopilot_fix":
+            goal = payload.get("goal")
+            if not isinstance(goal, str):
+                return 400, "application/json", json.dumps(
+                    {"error": "unknown action", "action": action}).encode()
+            return await self._autopilot_fix(goal)
         if action == "wrap_up":
             session_id = payload.get("session_id", "")
             if not isinstance(session_id, str) or not session_id:

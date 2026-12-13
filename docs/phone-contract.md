@@ -1185,6 +1185,13 @@ on `_pipeline_writable()`; absent decodes false). `ParityVerbs.swift` holds
 the pure rules and `ParityVerbsTests.swift` and `test_phone_parity_verbs.py`
 pin them.
 
+- **`autopilot_fix`** — **Fix with an agent** in the Trouble section of an
+  Autopilot goal's page (`AutopilotGoalView`), drawn only while the list is not
+  empty and `parity_verbs_writable`; armed then confirmed (`Arm.Slot.autopilotFix`,
+  armed on the goal id), sent by `post` with the goal's id only, never banked
+  and never replayed. The Mac opens a Claude terminal in the goal's project
+  and answers `started` or a refusal in words, drawn verbatim. Counted as
+  `phone_action_sent`.
 - **`spawn_terminal`** — **+ Terminal** on the Terminals screen
   (`NewTerminalSheet`): a project (the shared choice is the default), an
   assistant (the Mac's `board.tools`, as the panel offers them), an optional

@@ -107,7 +107,18 @@ charter's *Done when* outcomes with `progress.md`'s `## Next`. All words are
 composed in `autopilot_view.py`; the files are read bounded (64 KB) and inside
 the goal's root only. The event log keeps a day, so the diary half of Trouble
 is the last day's; the card half is permanent. Reads:
-`docs/sealed-reads-contract.md`.
+`docs/sealed-reads-contract.md`. **Fix with an agent** (13 Dec 2026), one
+button on a non-empty Trouble section on the Mac and the phone, is the verb
+`autopilot_fix` whose one field is the goal's `goal` id: `open_autopilot_fix`
+refuses unless the card is a goal, re-reads the Trouble from
+`_autopilot_view_sync`, composes the prompt (`autopilot_view.fix_prompt`: the
+goal's title, project and Trouble words, scrubbed and bounded, asking for root
+causes, a fix in the project, a fix that holds for later autopilot work in it
+and a plain naming of any cause in Dark Army's own autopilot) and calls
+`open_adhoc_terminal(root, "claude", prompt=...)` in the goal's own root, so
+every ad-hoc guard (the launcher switch, `_dispatch_lock`, the enrolment
+ledger, the cooldown and launch bounds) applies. The prompt goes through
+`dispatch.prompt_refusal` and `argv_for`; no prompt or path crosses a door.
 
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
