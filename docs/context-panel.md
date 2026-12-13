@@ -558,7 +558,7 @@ does not publish `clear_done_writable`.
 
 **Prepare writes a card's fields from plain words** (`card_prepare.py`),
 `session_title.py`'s pattern with two departures: its **cwd is the card's
-project root**, not `STATE_DIR`, and it has **two modes on one field**. The
+project root**, not an empty scratch folder, and it has **two modes on one field**. The
 composers open in two phases (`ComposerPhase`, banked as `expanded` on the
 draft): idea, Prepare, assistant and attachments first; the rest after
 Prepare answers or the person presses fill in myself. Without `idea` — the legacy press, byte-identical argv — it writes

@@ -5,9 +5,9 @@ line: a pure module whose command line, prompt and refusals are testable with
 dicts and strings, while the subprocess belongs to the daemon, which owns the
 event loop. Unlike `card_prepare.py`, it takes neither of that module's
 departures — a scorer
-reads a title and a plain summary and answers with a number, so it runs in
-`STATE_DIR` (it has no business loading somebody's `CLAUDE.md`) and it writes
-nothing a person typed.
+reads a title and a plain summary and answers with a number, so it has no
+tools and runs in an empty scratch folder (no `CLAUDE.md` to load, no state
+folder to read) and it writes nothing a person typed.
 
 **Scores are absolute, not relative.** The helper never sees the project's
 other cards or their numbers, so a whole board can drift a band high or low
@@ -28,8 +28,9 @@ a legitimate resting state, not an error.
 draws nothing on its face; `'0'` is a real score and draws `P 0`. The two are
 deliberately indistinguishable in the sort — see `board.CARD_ORDER_SQL`.
 
-Four flags on the command line, each for the reason `session_title.py`'s
-docstring gives: no transcript, no hooks, no MCP servers, cheap model. The
+Five flags on the command line, each for the reason `session_title.py`'s
+docstring gives: no transcript, no hooks, no MCP servers, cheap model, no
+tools (`--tools ""`). The
 instruction rides **in the prompt**, never in `--system-prompt` — that
 module's measured finding, borrowed whole.
 """
@@ -45,6 +46,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import board
+from .session_title import defang
 
 logger = logging.getLogger("dark-army")
 
@@ -100,13 +102,14 @@ def prompt_for(*, title: str, summary: str, project: str) -> str:
     **Nothing else** — no other card, no other card's score, no folder list.
     That is what makes the judgement absolute and the "once ever" honest.
     """
-    title_text = " ".join((title or "").split())[:MAX_TITLE_INPUT]
-    summary_text = " ".join((summary or "").split())[:MAX_SUMMARY_INPUT]
+    title_text = defang(" ".join((title or "").split())[:MAX_TITLE_INPUT])
+    summary_text = defang(
+        " ".join((summary or "").split())[:MAX_SUMMARY_INPUT])
     return (
         f"{PROMPT_HEAD}"
         f"TITLE: {title_text}\n"
         f"SUMMARY: {summary_text}\n"
-        f"PROJECT: {project or ''}\n"
+        f"PROJECT: {defang(project or '')}\n"
     )
 
 
@@ -128,6 +131,7 @@ def argv(claude_bin: str, **fields) -> list[str]:
         "--no-session-persistence",
         "--strict-mcp-config",
         "--setting-sources", "",
+        "--tools", "",
     ]
 
 
