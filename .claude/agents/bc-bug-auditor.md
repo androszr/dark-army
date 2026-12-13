@@ -144,6 +144,9 @@ Ranked by how often they actually bite here:
 10. **Accessibility and appearance.** Meaning carried by colour alone, an idle
     frame picking its variant from `NSApp`'s appearance rather than the status
     button's (they can disagree), or a control with no accessible name.
+11. **Board and dispatch.** A start verb skipping `dispatch.guard` under
+    `_dispatch_lock`, the daemon moving a card to Done, `revision` stepped
+    by a non-person write, a worktree removed with uncommitted work.
 
 ## Output
 
@@ -165,16 +168,15 @@ locate is not a finding — say so separately under `Unverified concerns`.
 
 ## Reading the diff on this project
 
-Work happens directly on `main` — there is usually **no feature branch**, so
-`git diff main...HEAD` is empty. Audit the **uncommitted working tree**
-(`git status --porcelain`, `git diff`, `git ls-files --others --exclude-standard`)
-plus the file contents. The tree is habitually dirty across `host/` and
-`panel/`, and the dispatch prompt gives you **baseline patches** taken
-before this ship started rather than a path list — because a plan normally
-touches files that were already dirty. Anything already present in the baseline
-is the user's in-progress work: do not report on it. What you audit is the delta.
-Start from the delta identity in the packet, but your read access is not
-bounded by it: open any file the delta reaches into, and widen when it does.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against `main`. On `main` the tree is shared and
+dirty. A file dirty at baseline and absent from `## Files to change` is
+the user's; one in both is this run's only for hunks not in the
+baseline. Never credit, blame or revert the rest. Open whatever the
+delta reaches into.
 
 ## The failure mode that matters most here
 

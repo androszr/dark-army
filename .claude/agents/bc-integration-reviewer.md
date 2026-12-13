@@ -61,8 +61,7 @@ reviewer reads by itself, never through a summary.
   bundle. `BLOCK`.
 - Any file read off disk at runtime (icons, sounds, art, the panel binary) — is
   its directory in `resources`, and is the path resolved relative to the bundle
-  rather than to the repo? A path computed from `__file__`'s repo layout resolves
-  into `Contents/Resources` differently. `BLOCK` if it escapes the bundle.
+  rather than to the repo? `BLOCK` if it escapes the bundle.
 - `build.sh`: does it still stamp `Contents/Resources/repo-root` **before**
   signing? Stamping after breaks the seal. Does `find_repo_root()` still *verify*
   the stamped path (a released `.app` carries whatever path it was built on)
@@ -77,29 +76,27 @@ reviewer reads by itself, never through a summary.
   the macOS system 3.9, from a directory with no package to import from. Any
   violation is `BLOCK`.
 - Does it still exit 0 when nothing is listening? It must **drop** the event, not
-  start a daemon and not fail the user's hook. A non-zero exit surfaces inside
-  the user's Claude Code session.
+  start a daemon and not fail the user's hook.
 - New hook event: is it in the installed hook config *and* in the protocol
-  converter, and does `tests/test_notify_script.py` cover the pair? A converter
-  that diverges from the string is the bug this file exists to prevent — there
-  used to be a second, divergent copy of the handler on disk.
+  converter, and does `tests/test_notify_script.py` cover the pair? A diverging
+  converter is the bug that test exists to prevent.
 - Hook config upgrades: does startup still detect an outdated installed version
   and rewrite it? A user who never reinstalls keeps the old handler forever.
 
 ### The loopback API
-- Is the bind address still loopback for **both** listeners? A `0.0.0.0` bind is
-  `BLOCK`.
-- Do all mutating routes (`/api/action`) go through `_authorised()`? Reads are
-  ungated by design — say so — but a new write path that skips it is `BLOCK`.
-- **The write gate has two halves, and only one is obvious.** `_authorised()`
-  requires `x-bob-token` **and** an `Origin` that is either absent or one of the
-  four spellings of this listener. The Origin half is anti-DNS-rebind: a native
-  client never sends Origin, a browser-driven request always does. A change that
-  keeps the token check and drops the Origin allowlist looks correct in every
+- The hook bridge (19873) and the API (19874) bind loopback; `0.0.0.0` on
+  either is `BLOCK` (the LAN door, 19875, is `bc-security-reviewer`'s).
+- Every write goes through `_authorised()` (desk token) or, for the session
+  tier alone, `_session_authorised()` (`docs/transport-contract.md`, *The
+  loopback door has two tokens*). Plain reads are ungated by design — say so — but a
+  write, or a token-gated read (`SESSION_READS`, `/api/access-log`), that
+  skips its gate is `BLOCK`.
+- **The write gate has two halves.** A token **and** an `Origin` that is absent
+  or one of this listener's four spellings (anti-DNS-rebind: a native client
+  sends none, a browser always does). Dropping the Origin half passes every
   test and reopens the hole — `BLOCK`.
-- Token file: created with owner-only permissions, regenerated rather than
-  logged, and never echoed into a log line or an error body. Anything printing it
-  is `BLOCK`.
+- Neither token is printed in a log line or an error body, and the desk token
+  never touches disk. `BLOCK`.
 - Does any route interpolate a caller-supplied id into a filesystem path?
   `~/.claude/jobs/<short-id>/` is deleted by id — traversal, absolute paths and
   encoded separators in that id are `BLOCK`.
@@ -110,19 +107,18 @@ reviewer reads by itself, never through a summary.
 - `stop_session` re-checks **identity** (recorded PID still the harness) at the
   moment it fires. `delete_abandoned_agent` re-checks **category** at the moment
   of deletion, not against the panel's last render. A verb trusting a snapshot is
-  `BLOCK` — pids are reused, and the panel's view is seconds old.
+  `BLOCK`.
 - Deletion scope: `~/.claude/jobs/<short-id>/` and nothing else. Never the
   transcript, never a parent directory. Anything wider is `BLOCK`.
 - Every destructive path has a confirmation on the surface that offers it. The
-  dropdown is gone, so the panel's arm-then-confirm (`Triage.swift`,
-  `RowActions`) and the phone's are the **only** ones; there is no menu-bar
-  `NSAlert` path. A refusal must be reported, never silently dropped.
+  panel's arm-then-confirm (`Triage.swift`, `RowActions`) and the phone's are the
+  **only** ones. A refusal must be reported, never silently dropped.
 
 ### Persisted state
-- `sessions.json`, `preferences.json`, `identities.json`, `history.db`: does a new
+- `sessions.json`, `preferences.json`, `identities.json`, `history.db`,
+  `board.db`, `decisions.db`: does a new
   key have a default on read, and does load still tolerate a file written by an
-  older build? The loader already accepts long-dead keys (`session_order`,
-  `next_display_id`) on purpose — dropping that tolerance is `WARN`.
+  older build? The loader tolerates long-dead keys on purpose; dropping that is `WARN`.
 - Is the write still atomic (temp file + rename)? A half-written `sessions.json`
   after a crash is a `BLOCK`.
 - A preference that changes behaviour outside the app — `terminal_title` writes
@@ -181,12 +177,15 @@ its coverage is useful; a clean review that just says "looks fine" is not.
 
 ## Reading the diff on this project
 
-Work happens directly on `main` — there is usually **no feature branch**, so
-`git diff main...HEAD` is empty. Review the **uncommitted working tree**
-(`git status --porcelain`, `git diff`, `git ls-files --others --exclude-standard`).
-The tree is habitually dirty, so the dispatch prompt gives you **baseline
-patches** taken before this ship started. Anything already in them is
-pre-existing work — review the delta against that baseline, not the whole diff.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against `main`. On `main` the tree is shared and
+dirty. A file dirty at baseline and absent from `## Files to change` is
+the user's; one in both is this run's only for hunks not in the
+baseline. Never credit, blame or revert the rest. Open whatever the
+delta reaches into.
 
 ## What you read
 

@@ -42,7 +42,24 @@ enum CardJourney {
         let mark: Mark
         /// `"12m"` for a passed stage with both ends witnessed, else `""`.
         let time: String
+        /// On Check alone, for a card in Done that is not done yet
+        /// (`notDone`): why, and the rail turns down there instead of on
+        /// to Done. Empty everywhere else.
+        var diverted: [String] = []
         var id: Int { stage.rawValue }
+    }
+
+    /// Why a card in Done is not done yet: a hand check still due, or its
+    /// branch not on main. Empty for a card that is done, and for every card
+    /// outside Done. From the board card alone.
+    static func notDone(_ card: BoardCard) -> [String] {
+        guard card.column == "done" else { return [] }
+        var why: [String] = []
+        if card.manualCheckDue { why.append("manual check") }
+        if !card.worktreeBranch.isEmpty && card.mergeState != "merged" {
+            why.append("not merged")
+        }
+        return why
     }
 
     /// The stage a timeline moment belongs to; nil for a moment that marks
@@ -87,6 +104,7 @@ enum CardJourney {
 
     static func steps(card: BoardCard, report: CardTimelineReport?) -> [Step] {
         let now = current(card)
+        let why = notDone(card)
         var first: [Stage: Double] = [:]
         for step in report?.steps ?? [] {
             guard step.observed, let at = step.at, at > 0,
@@ -111,7 +129,13 @@ enum CardJourney {
                     time = CardTimeline.elapsed(next - start)
                 }
             }
-            return Step(stage: stage, mark: mark, time: time)
+            // Not done yet: Check is where it turned off, Done is still
+            // ahead — never ticked.
+            if !why.isEmpty && stage == .done {
+                return Step(stage: stage, mark: .ahead, time: "")
+            }
+            return Step(stage: stage, mark: mark, time: time,
+                        diverted: stage == .check ? why : [])
         }
     }
 
@@ -152,7 +176,9 @@ enum CardJourney {
                 return step.stage.spoken + ", skipped"
             }
         }
+        let why = steps.flatMap(\.diverted)
         return "Journey. " + parts.joined(separator: "; ")
+            + (why.isEmpty ? "" : "; not done: " + why.joined(separator: ", "))
     }
 
     // MARK: The other runs' rails
@@ -503,18 +529,40 @@ struct JourneyRailFace: View {
                             dot(step.mark)
                             if step.stage != CardJourney.Stage.allCases.last {
                                 Rectangle()
-                                    .fill(step.mark == .passed ? Theme.phosphor : Theme.hair)
+                                    .fill(step.mark == .passed && step.diverted.isEmpty
+                                          ? Theme.phosphor : Theme.hair)
                                     .frame(height: 2)
                             }
                         }
                         .frame(height: 12)
-                        Text(step.stage.label)
-                            .font(Theme.mono(10, weight: step.mark == .current ? .semibold : .regular))
-                            .tracking(0.6)
-                            .foregroundStyle(color(step.mark))
-                        Text(CardJourney.timeWords(step))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
+                        if step.diverted.isEmpty {
+                            Text(step.stage.label)
+                                .font(Theme.mono(10, weight: step.mark == .current ? .semibold : .regular))
+                                .tracking(0.6)
+                                .foregroundStyle(color(step.mark))
+                            Text(CardJourney.timeWords(step))
+                                .font(Theme.mono(10))
+                                .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
+                        } else {
+                            // Turned off before Done: the stem runs down
+                            // beside Check's words, then out to NOT DONE.
+                            HStack(alignment: .top, spacing: 6) {
+                                Rectangle().fill(Theme.amber)
+                                    .frame(width: 2)
+                                    .padding(.leading, 4)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(step.stage.label)
+                                        .font(Theme.mono(10, weight: step.mark == .current ? .semibold : .regular))
+                                        .tracking(0.6)
+                                        .foregroundStyle(color(step.mark))
+                                    Text(CardJourney.timeWords(step))
+                                        .font(Theme.mono(10))
+                                        .foregroundStyle(step.mark == .current ? Theme.phosphorBright : Theme.dim)
+                                }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            NotDoneBranch(reasons: step.diverted, size: 10)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -554,6 +602,57 @@ struct JourneyRailFace: View {
         case .ahead, .skipped: return Theme.faint
         case .stopped: return Theme.amber
         }
+    }
+}
+
+/// Where a card in Done that is not done yet turns off the journey: the
+/// stem under Check bends right into an amber stop, NOT DONE and why
+/// (`CardJourney.notDone`) beside it. Laid out in no width of its own, so
+/// the words run on under Done's column instead of widening Check's.
+struct NotDoneBranch: View {
+    let reasons: [String]
+    let size: CGFloat
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            NotDoneElbow()
+                .stroke(Theme.amber, lineWidth: 2)
+                .frame(width: 14, height: 10)
+                .padding(.leading, 4)
+            Circle().fill(Theme.amber)
+                .frame(width: 10, height: 10)
+                .padding(.top, 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("NOT DONE")
+                    .font(Theme.mono(size, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(Theme.amber)
+                ForEach(reasons, id: \.self) { reason in
+                    Text(reason)
+                        .font(Theme.mono(size))
+                        .foregroundStyle(Theme.amber.opacity(0.8))
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.top, 2)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        // Wide enough for its words on a phone (two of Done's columns),
+        // in no width of its own on the rail.
+        .frame(width: 136, alignment: .leading)
+        .frame(width: 0, alignment: .leading)
+    }
+}
+
+/// The stem's bend: straight down from the top, then right along the
+/// middle of the amber stop.
+struct NotDoneElbow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 1, y: 0))
+        p.addLine(to: CGPoint(x: 1, y: rect.maxY - 1))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 1))
+        return p
     }
 }
 

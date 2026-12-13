@@ -127,11 +127,15 @@ lists its coverage is useful; a clean review that just says "looks fine" is not.
 
 ## Reading the diff on this project
 
-Work often happens directly on the default branch, so `git diff main...HEAD`
-may be empty. Review the **uncommitted working tree** (`git status
---porcelain`, `git diff`, `git ls-files --others --exclude-standard`). Anything
-already in the baseline patches is pre-existing work — review the delta
-against that baseline, not the whole diff.
+Review the packet's **delta identity** (`ship-delta-paths.txt`,
+`ship-delta.patch`): the tree against `baseline_head` and the baseline
+patches, staged and untracked included. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is uncommitted
+work, never the branch against the default branch. On the default
+branch the tree may be shared and dirty. A file dirty at baseline and
+absent from `## Files to change` is the user's; one in both is this
+run's only for hunks not in the baseline. Never credit, blame or revert
+the rest. Open whatever the delta reaches into.
 
 ## Surfaces the path-based trigger misses
 

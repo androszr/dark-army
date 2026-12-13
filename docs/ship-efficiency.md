@@ -192,6 +192,35 @@ growth. Offered a cut of other contract text, dropping the rule from
 `LOAD_REDUCTION = 0.24`, the 24% ceiling being 1,502,820 bytes. The
 baseline is untouched.
 
+**6 Dec 2026 — the helper load trimmed.** The aggregate went from
+1,554,509 to 1,496,697 bytes, 57,812 fewer; `inventory --check` reads
+21.4% under the 1,977,396 baseline before and 24.3% after, as information,
+not a gate. Per load set, the largest of the three scenarios:
+
+| Load set | Before | After | Difference |
+|---|---:|---:|---:|
+| parent, plan mode | 72,078 | 66,828 | −5,250 |
+| parent, implement mode | 90,007 | 78,135 | −11,872 |
+| `bc-planner` | 57,871 | 54,669 | −3,202 |
+| `bc-implementer` | 160,127 | 156,925 | −3,202 |
+| `bc-verifier` | 155,980 | 152,778 | −3,202 |
+| `bc-bug-auditor` | 152,668 | 149,466 | −3,202 |
+| `bc-integration-reviewer` | 154,265 | 151,063 | −3,202 |
+| `bc-security-reviewer` | 152,731 | 149,529 | −3,202 |
+
+The four on-demand files (`implement-questions.md` 2,770 bytes,
+`implement-check-file.md` 1,888, `implement-batch.md` 2,126,
+`implement-release.md` 1,033; 7,817 in all) are read only when
+`implement.md` sends a run there, so they are not in the default load.
+The Codex parent's loads, summed over the three scenarios, went from
+214,263 to 203,922 bytes in plan mode and from 268,050 to 235,905 in
+implement mode. `AGENTS.md` keeps its GitNexus markers with a
+`<!-- gitnexus:keep -->` line and a pointer, so `gitnexus analyze` leaves
+it alone and `CLAUDE.md` holds the one full block. Every paragraph that left
+an edited file is found in its new home by
+`host/tests/test_helper_load_trim.py`. No floor is added and the baseline
+is unchanged; the headroom is the next card's.
+
 **5 Dec 2026 — the floor moved from 26% to 25%.** The tree was already over
 the 26% ceiling (1,465,887 bytes at `23c7b7fd`), and the pages-usability,
 review-run, Comm and History-speed pointer lines took the aggregate to

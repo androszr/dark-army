@@ -611,3 +611,73 @@ def test_the_template_keeps_its_profile_guards_and_stage_limits():
     assert "## Ground truth" in common and "docs/context.md" in common
     assert "filed_followups" in common and "in-scope findings only" in common
     assert re.search(r"^## Phase 0: preconditions$", common, re.M)
+
+
+# --- on-demand parts of implement mode ----------------------------------------
+
+_ADAPTERS = (".claude/skills/buildidea/SKILL.md", ".agents/skills/buildidea/SKILL.md")
+_IMPLEMENT = ".claude/skills/buildidea/references/implement.md"
+
+
+def _on_demand_files():
+    text = (ROOT / _IMPLEMENT).read_text(encoding="utf-8")
+    names = se.on_demand_references(_IMPLEMENT, text)
+    assert len(names) >= 4
+    return names
+
+
+@pytest.mark.parametrize("adapter", _ADAPTERS)
+def test_the_per_mode_reference_set_is_still_common_plus_the_mode(adapter):
+    text = (ROOT / adapter).read_text(encoding="utf-8")
+    for mode in ("plan", "implement"):
+        refs = se.workflow_reference_set(adapter, text, mode)
+        assert [Path(r).stem for r in refs] == ["common", mode]
+    assert not any("implement-" in r for r in se.workflow_reference_set(adapter, text, None))
+    assert "references/implement-" not in text, "an adapter never names an on-demand file"
+
+
+@pytest.mark.parametrize("adapter", _ADAPTERS)
+def test_the_full_workflow_holds_each_on_demand_file_and_a_mode_does_not(adapter):
+    full = " ".join(se.resolve_workflow(ROOT, adapter, None).split())
+    default = " ".join(se.resolve_workflow(ROOT, adapter, "implement").split())
+    for name in _on_demand_files():
+        body = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+        assert body in full, name
+        assert body not in default, name
+
+
+def test_a_rendered_mapping_naming_a_missing_on_demand_file_is_refused():
+    adapter = ".agents/skills/buildidea/SKILL.md"
+    ref = ".agents/skills/buildidea/references/implement.md"
+    mapping = {adapter: b"read `references/implement.md`",
+               ref: b"then `references/implement-nope.md` when asked"}
+    assert se.resolve_rendered_workflow(mapping, adapter, "implement")
+    with pytest.raises(se.ShipEfficiencyError):
+        se.resolve_rendered_workflow(mapping, adapter, None)
+    mapping[".agents/skills/buildidea/references/implement-nope.md"] = b"here"
+    assert "here" in se.resolve_rendered_workflow(mapping, adapter, None)
+
+
+def test_inventory_reports_an_on_demand_name_with_no_file(tmp_path):
+    root, _ = _escaping_root(tmp_path)
+    refs = ("`.claude/skills/buildidea/references/common.md` "
+            "`.claude/skills/buildidea/references/plan.md` "
+            "`.claude/skills/buildidea/references/implement.md`")
+    for folder in (".claude", ".agents"):
+        (root / folder / "skills" / "buildidea").mkdir(parents=True, exist_ok=True)
+        (root / folder / "skills" / "buildidea" / "SKILL.md").write_text(refs, encoding="utf-8")
+    context = {"version": 1, "core": ["CLAUDE.md"], "references": {
+        "a": {"path": "docs/inside.md", "with": [], "paths": ["a/"]}},
+        "surfaces": {}, "cross_cutting": []}
+    (root / "docs" / "agent-context.json").write_text(json.dumps(context), encoding="utf-8")
+    base = root / ".claude" / "skills" / "buildidea" / "references"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "common.md").write_text("# c\n", encoding="utf-8")
+    (base / "plan.md").write_text("# p\n", encoding="utf-8")
+    (base / "implement.md").write_text("# i\n\nsee `references/implement-nope.md`\n", encoding="utf-8")
+    problems = se.check_inventory(root, {"documents": {}, "aggregate_bytes": 1}, None)
+    assert any("missing on-demand file .claude/skills/buildidea/references/implement-nope.md" in p
+               for p in problems), problems
+    (base / "implement-nope.md").write_text("# n\n", encoding="utf-8")
+    problems = se.check_inventory(root, {"documents": {}, "aggregate_bytes": 1}, None)
+    assert not any("on-demand" in p for p in problems), problems

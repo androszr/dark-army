@@ -696,6 +696,14 @@ def argv_git_path(path: str, *names: str) -> list:
     return argv
 
 
+def argv_status_tracked(path: str) -> list:
+    """Only the tracked files with uncommitted changes: no untracked listing,
+    so a large untracked tree costs nothing. NUL separated; read with
+    `count_status_entries`."""
+    return work_record._git(path) + [
+        "status", "--porcelain", "-z", "--untracked-files=no"]
+
+
 # --- the parsers --------------------------------------------------------------
 
 def _text(data) -> str:
@@ -757,6 +765,24 @@ def parse_status_paths(data) -> list:
             out.append(entries[i])
             i += 1
     return out
+
+
+def count_status_entries(data) -> int:
+    """How many tracked files `argv_status_tracked` lists, a rename or a copy
+    counted once (its second entry is the old path, not another file)."""
+    entries = _text(data).split("\0")
+    count = 0
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4 or entry[2] != " " or entry[:2] in ("!!", "??"):
+            continue
+        count += 1
+        code = entry[:2]
+        if ("R" in code or "C" in code) and i < len(entries) and entries[i]:
+            i += 1
+    return count
 
 
 def parse_status_untracked(data) -> list:
