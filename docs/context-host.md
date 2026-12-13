@@ -821,6 +821,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   card or the statusline named has passed (plus `MARGIN_SECONDS`), at most
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
   (`set_limit_resume`, on by default; `test_limit_resume.py`).
+  An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
+  and autopilot*) is not a fourth either: it is the goal card's own START at
+  work, typed only into the pilot Dark Army started for a running goal, only
+  when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
 
 - **`<!-- dark-army-next: rebuild -->` offers a button, never a card**
   (`rebuild_offered`, `docs/session-state-contract.md`).
