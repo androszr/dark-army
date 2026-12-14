@@ -3062,7 +3062,9 @@ enum PrepareClock {
     /// there is no usable instant (absent, zero, negative, not finite).
     static func elapsed(startedAt: Double, now: Double) -> Int? {
         guard startedAt.isFinite, startedAt > 0, now.isFinite else { return nil }
-        return max(0, Int(now - startedAt))
+        // Clamped before `Int(_:)`, which traps on a value out of its range:
+        // a damaged instant must draw a wrong time, never crash the client.
+        return Int(min(max(0, now - startedAt), 1e9))
     }
 
     /// "42s", "3m 07s", "1h 02m".
