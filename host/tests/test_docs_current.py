@@ -124,6 +124,12 @@ RETIRED = (
     ("README.md", "Settings → **Agent models**"),
     ("docs/reference.md", "one scrollable page of headed groups"),
     ("docs/kill-switch.md", "settings page's first row"),
+    # Alert suppression no longer comes from the editor extension (removed
+    # in c4499fe): it is the mute, the quiet project and the panel's own
+    # terminal pane (`_panel_focused_sessions`).
+    ("docs/session-state-contract.md", "frontmost_session_pids"),
+    ("docs/session-state-contract.md", "vscode_reveal"),
+    ("docs/session-state-contract.md", "extension 0.1.4+"),
 )
 
 # A hard-coded test count decays by the week; the commands stay, the number goes.
