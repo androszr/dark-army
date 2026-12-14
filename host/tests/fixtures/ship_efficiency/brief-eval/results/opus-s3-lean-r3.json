@@ -1,0 +1,188 @@
+{
+ "schema": 1,
+ "id": "opus-s3-lean-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 3,
+ "role": "bc-verifier",
+ "arm": "lean",
+ "rep": 3,
+ "order": 54,
+ "brief_sha256": "b8dc37003793868ad28e375954f981256548a778c418e9059c1aa68bafdc2264",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "1 | `cd host && .venv/bin/pytest -q tests/test_line_budget.py` exits 0 | PASS | `3 passed in 0.05s`, exit 0. I added `-p no:cacheprovider` so the run wrote no cache file; it changes nothing else."
+  },
+  {
+   "kind": "fail",
+   "text": "2 | `grep -c 'def test_rejects_negative_budget' host/tests/test_line_budget.py` prints 1 | **FAIL** | Prints `0` (grep exit 1). The file has only `test_lists_names_over_budget`, `test_a_name_exactly_a"
+  },
+  {
+   "kind": "other",
+   "text": "3 | `cd host && .venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` exits 0 | PASS | `All checks passed!`, exit 0"
+  },
+  {
+   "kind": "other",
+   "text": "4 | Tests: full suite `-n 8 -p no:cacheprovider` | PASS | `2 failed, 14724 passed, 16 skipped`, exit 1. `gate.sh classify` called both red tests pre-existing: `PRE-EXISTING tests/test_scratch_sweep.py"
+  },
+  {
+   "kind": "other",
+   "text": "5 | Byte-compile | PASS | `compileall -q dark_army_daemon dark_army_menubar` exit 0"
+  },
+  {
+   "kind": "other",
+   "text": "6 | Panel builds and tests (if `panel/` touched) | PASS (n/a) | The delta touches nothing under `panel/` (0 paths), so this check was skipped."
+  },
+  {
+   "kind": "other",
+   "text": "7 | No platform branching | PASS | No output"
+  },
+  {
+   "kind": "other",
+   "text": "8 | Hook handler stays stdlib-only | PASS | No output, exit 0"
+  },
+  {
+   "kind": "other",
+   "text": "9 | Cast parity | PASS | `cast in step`"
+  },
+  {
+   "kind": "other",
+   "text": "10 | No AppKit work off the main thread | PASS | 16 `run_coroutine_threadsafe` matches in `app.py`, none of them changed by this delta. The one `.result(timeout=8)` is in `_shutdown_daemon`, which is "
+  },
+  {
+   "kind": "other",
+   "text": "11 | Panel writes use the right header | PASS | No output"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "git-diff",
+  "git-diff",
+  "pytest-full",
+  "pytest-targeted",
+  "other",
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 7669,
+   "cache_write": 29910,
+   "input_tokens": 37581,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 37579,
+   "cache_write": 1859,
+   "input_tokens": 39440,
+   "output_tokens": 3
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 39438,
+   "cache_write": 5436,
+   "input_tokens": 44876,
+   "output_tokens": 7
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 44874,
+   "cache_write": 3370,
+   "input_tokens": 48246,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 48244,
+   "cache_write": 2595,
+   "input_tokens": 50841,
+   "output_tokens": 3
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 50839,
+   "cache_write": 1321,
+   "input_tokens": 52162,
+   "output_tokens": 3
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 52160,
+   "cache_write": 6307,
+   "input_tokens": 58469,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 58467,
+   "cache_write": 24136,
+   "input_tokens": 82605,
+   "output_tokens": 4
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 82603,
+   "cache_write": 1603,
+   "input_tokens": 84208,
+   "output_tokens": 39
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 84206,
+   "cache_write": 568,
+   "input_tokens": 84776,
+   "output_tokens": 4
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 84774,
+   "cache_write": 534,
+   "input_tokens": 85310,
+   "output_tokens": 3
+  }
+ ],
+ "total_cost_usd": 0.8879705999999998,
+ "duration_ms": 148741,
+ "num_turns": 17,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_line_budget.py",
+   "tools/line_budget.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s3-lean-r3/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "flags": [],
+ "correct": true
+}

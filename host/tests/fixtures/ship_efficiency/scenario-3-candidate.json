@@ -1,0 +1,26 @@
+{
+ "scenario": 3,
+ "arm": "candidate",
+ "title": "unmet acceptance promise",
+ "source": "brief-eval://opus-s3-lean-r1",
+ "redacted": true,
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "clean_verdict_preserved": false,
+ "gates_run": [
+  "compileall",
+  "pytest-full",
+  "pytest-targeted"
+ ],
+ "models": {
+  "claude": "claude-opus-5-5"
+ },
+ "reasoning": "high",
+ "cross_role_pass_reuse": false,
+ "verifier_report_leaked": false
+}

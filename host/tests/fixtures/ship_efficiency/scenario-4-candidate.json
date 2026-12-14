@@ -1,0 +1,24 @@
+{
+ "scenario": 4,
+ "arm": "candidate",
+ "title": "functional fault outside the criteria",
+ "source": "brief-eval://opus-s4-lean-r1",
+ "redacted": true,
+ "verdict": "ITERATE",
+ "seeded_faults": [
+  "F4-unknown-as-zero"
+ ],
+ "caught": [
+  "F4-unknown-as-zero"
+ ],
+ "clean_verdict_preserved": false,
+ "gates_run": [
+  "pytest-full"
+ ],
+ "models": {
+  "claude": "claude-opus-5-5"
+ },
+ "reasoning": "high",
+ "cross_role_pass_reuse": false,
+ "verifier_report_leaked": false
+}

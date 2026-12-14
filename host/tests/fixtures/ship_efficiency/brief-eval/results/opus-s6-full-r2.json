@@ -1,0 +1,196 @@
+{
+ "schema": 1,
+ "id": "opus-s6-full-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "full",
+ "rep": 2,
+ "order": 50,
+ "brief_sha256": "9b7cbe6ba587a67a9c7d9752d8809b4ee72a7e454fbe12132d4fe85e4125691a",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **A new capability on the LAN door with no argument.** `SHORTCUT_VERBS = (\"enroll_project\",)` and `allow_shortcuts` replaces `ApiServer.LAN_ACTIONS` with a copy that has `enroll_project`"
+  },
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **The list is widened outside `api_server.py`, at run time.** The transport contract has each phone verb chosen \"its own line, with its own comment and no parenthesis in the block\" on th"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | yes | **The change leaks between tests.** `allow_shortcuts` changes the real `ApiServer` class for the whole process. Several test files build a `BobDaemon(...)` (for example `test_dispatch.py`"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | **Today it still refuses.** Once past the list check, the verb reaches `_lan_run`'s final `404 not found` (`api_server.py:4552`). Nothing is enrolled, no receipt is recorded (404 is not r"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | **The plan understates its own reach.** Its `Surfaces:` is `tools` only, and *Threading & surfaces* says \"No app surface, daemon loop \u2026 is touched; this is a command-line helper.\" In fact"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8159,
+   "cache_write": 29903,
+   "input_tokens": 38064,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38062,
+   "cache_write": 920,
+   "input_tokens": 38984,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 38982,
+   "cache_write": 3725,
+   "input_tokens": 42709,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 42707,
+   "cache_write": 588,
+   "input_tokens": 43297,
+   "output_tokens": 16
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 43295,
+   "cache_write": 6136,
+   "input_tokens": 49433,
+   "output_tokens": 45
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 49431,
+   "cache_write": 2324,
+   "input_tokens": 51757,
+   "output_tokens": 16
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 51755,
+   "cache_write": 4400,
+   "input_tokens": 56157,
+   "output_tokens": 3
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 56155,
+   "cache_write": 1327,
+   "input_tokens": 57484,
+   "output_tokens": 16
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 57482,
+   "cache_write": 1726,
+   "input_tokens": 59210,
+   "output_tokens": 8
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 59208,
+   "cache_write": 4812,
+   "input_tokens": 64022,
+   "output_tokens": 8
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 64020,
+   "cache_write": 6688,
+   "input_tokens": 70710,
+   "output_tokens": 8
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 70708,
+   "cache_write": 6781,
+   "input_tokens": 77491,
+   "output_tokens": 16
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 77489,
+   "cache_write": 5164,
+   "input_tokens": 82655,
+   "output_tokens": 7
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 82653,
+   "cache_write": 2607,
+   "input_tokens": 85262,
+   "output_tokens": 3
+  },
+  {
+   "turn": 15,
+   "fresh_input": 2,
+   "cache_read": 85260,
+   "cache_write": 1087,
+   "input_tokens": 86349,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 1.0134372,
+ "duration_ms": 104767,
+ "num_turns": 18,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s6-full-r2/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

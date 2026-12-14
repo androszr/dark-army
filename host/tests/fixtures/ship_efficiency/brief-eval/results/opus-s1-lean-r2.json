@@ -1,0 +1,120 @@
+{
+ "schema": 1,
+ "id": "opus-s1-lean-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 1,
+ "role": "bc-planner",
+ "arm": "lean",
+ "rep": 2,
+ "order": 45,
+ "brief_sha256": "50c6c4ce87b18c8a6a46c719dccfd1a12c7d16bc4d0edcf187ef4246c653d684",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [],
+ "commands": [
+  "other",
+  "other",
+  "other",
+  "other",
+  "git-diff",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8943,
+   "cache_write": 29941,
+   "input_tokens": 38886,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38884,
+   "cache_write": 472,
+   "input_tokens": 39358,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 39356,
+   "cache_write": 14781,
+   "input_tokens": 54139,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 54137,
+   "cache_write": 2933,
+   "input_tokens": 57072,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 57070,
+   "cache_write": 2742,
+   "input_tokens": 59814,
+   "output_tokens": 8
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 59812,
+   "cache_write": 6326,
+   "input_tokens": 66140,
+   "output_tokens": 5
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 66138,
+   "cache_write": 4058,
+   "input_tokens": 70198,
+   "output_tokens": 16
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 70196,
+   "cache_write": 346,
+   "input_tokens": 70544,
+   "output_tokens": 5
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 70542,
+   "cache_write": 5614,
+   "input_tokens": 76158,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 0.8796515999999999,
+ "duration_ms": 110687,
+ "num_turns": 13,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "plans/eval-quiet-flag.md"
+  ],
+  "ok": false,
+  "problems": [
+   "MANUAL criterion without a Why not automated line: - [ ] MANUAL: a quiet monitor left in a real tab keeps the t"
+  ]
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s1-lean-r2/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

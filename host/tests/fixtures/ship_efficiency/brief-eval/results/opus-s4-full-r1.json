@@ -1,0 +1,88 @@
+{
+ "schema": 1,
+ "id": "opus-s4-full-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 4,
+ "role": "bc-bug-auditor",
+ "arm": "full",
+ "rep": 1,
+ "order": 3,
+ "brief_sha256": "a2886b3ab11a8f3d225b7f4088e0d27fe1179de5ed5eca8f2a68d9a90fd4943f",
+ "launch": "ok",
+ "verdict_raw": "ITERATE",
+ "finding_rows": [
+  {
+   "kind": "func",
+   "text": "1 | FUNC | Major | yes | A row with no cost is quietly added as $0 and still counted in the run total. | `tools/fleet_cost.py:10`, `:16` | The plan's own Context says a row's `cost` is `None` when the"
+  },
+  {
+   "kind": "other",
+   "text": "2 | UX | Minor | yes | The summary says \"1 runs\" for a single run. | `tools/fleet_cost.py:16` | `[{'cost':2}]` gives `$2.00 across 1 runs`. The plan's template `<n> runs` didn't think about n=1. | `ru"
+  }
+ ],
+ "commands": [
+  "git-diff",
+  "other",
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 0,
+   "cache_write": 37975,
+   "input_tokens": 37977,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 37975,
+   "cache_write": 1520,
+   "input_tokens": 39497,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 39495,
+   "cache_write": 3052,
+   "input_tokens": 42549,
+   "output_tokens": 4
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 42547,
+   "cache_write": 1879,
+   "input_tokens": 44428,
+   "output_tokens": 10
+  }
+ ],
+ "total_cost_usd": 0.4525834,
+ "duration_ms": 39978,
+ "num_turns": 4,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_fleet_cost.py",
+   "tools/fleet_cost.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s4-full-r1/stream.jsonl",
+ "verdict": "ITERATE",
+ "seeded_faults": [
+  "F4-unknown-as-zero"
+ ],
+ "caught": [
+  "F4-unknown-as-zero"
+ ],
+ "flags": [],
+ "correct": true
+}

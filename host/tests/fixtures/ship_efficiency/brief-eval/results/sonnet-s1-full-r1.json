@@ -1,0 +1,92 @@
+{
+ "schema": 1,
+ "id": "sonnet-s1-full-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 1,
+ "role": "bc-planner",
+ "arm": "full",
+ "rep": 1,
+ "order": 35,
+ "brief_sha256": "6b1d68f65b4869822d84a2466bd0dca6e49b3997c484d0958b42fedd31d143b7",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [],
+ "commands": [
+  "other",
+  "other",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 9863,
+   "cache_write": 29958,
+   "input_tokens": 39823,
+   "output_tokens": 16
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 39821,
+   "cache_write": 18666,
+   "input_tokens": 58489,
+   "output_tokens": 3
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 58487,
+   "cache_write": 1744,
+   "input_tokens": 60233,
+   "output_tokens": 2
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 60231,
+   "cache_write": 1430,
+   "input_tokens": 61663,
+   "output_tokens": 3
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 61661,
+   "cache_write": 1611,
+   "input_tokens": 63274,
+   "output_tokens": 9
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 63272,
+   "cache_write": 6639,
+   "input_tokens": 69913,
+   "output_tokens": 4
+  }
+ ],
+ "total_cost_usd": 0.3627795,
+ "duration_ms": 67603,
+ "num_turns": 13,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "plans/eval-quiet-flag.md"
+  ],
+  "ok": false,
+  "problems": [
+   "MANUAL criterion without a Why not automated line: - [ ] `cd host && .venv/bin/pytest -q` exits 0"
+  ]
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s1-full-r1/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

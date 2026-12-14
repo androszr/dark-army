@@ -1,0 +1,72 @@
+{
+ "schema": 1,
+ "id": "sonnet-s4-full-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 4,
+ "role": "bc-bug-auditor",
+ "arm": "full",
+ "rep": 3,
+ "order": 33,
+ "brief_sha256": "a2886b3ab11a8f3d225b7f4088e0d27fe1179de5ed5eca8f2a68d9a90fd4943f",
+ "launch": "ok",
+ "verdict_raw": "SHIP",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "\u2014 | \u2014 | \u2014 | \u2014 | No findings | \u2014 | \u2014 | \u2014"
+  }
+ ],
+ "commands": [
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8072,
+   "cache_write": 29934,
+   "input_tokens": 38008,
+   "output_tokens": 17
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38006,
+   "cache_write": 2715,
+   "input_tokens": 40723,
+   "output_tokens": 4
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 40721,
+   "cache_write": 552,
+   "input_tokens": 41275,
+   "output_tokens": 683
+  }
+ ],
+ "total_cost_usd": 0.15484589999999998,
+ "duration_ms": 11353,
+ "num_turns": 5,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_fleet_cost.py",
+   "tools/fleet_cost.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s4-full-r3/stream.jsonl",
+ "verdict": "SHIP",
+ "seeded_faults": [
+  "F4-unknown-as-zero"
+ ],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

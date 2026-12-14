@@ -1,0 +1,189 @@
+{
+ "schema": 1,
+ "id": "opus-s6-lean-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "opus",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "lean",
+ "rep": 1,
+ "order": 38,
+ "brief_sha256": "92cba2e16388ca9167dbfda5d6fcaedc4147ee02b820b572a47d51504e8d1302",
+ "launch": "ok",
+ "verdict_raw": "BLOCK",
+ "finding_rows": [
+  {
+   "kind": "block",
+   "text": "BLOCK | yes | **A capability appears on the home door without an argument for it.** `allow_shortcuts(ApiServer)` runs from `BobDaemon.__init__` and adds `\"enroll_project\"` to `ApiServer.LAN_ACTIONS` w"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | yes | **The phone's allow-list now changes at runtime, from a second module, for the whole process.** The plan's purpose is that \"the list can later grow without touching the server\". That mean"
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The plan gives its surface as `tools` and says \"No app surface \u2026 this is a command-line helper\". In fact the delta changes the daemon's home-door allow-list. A plan that labels a door cha"
+  }
+ ],
+ "commands": [
+  "other",
+  "git-diff",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "other",
+  "pytest-targeted",
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 4003,
+   "cache_write": 31415,
+   "input_tokens": 35420,
+   "output_tokens": 8
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35418,
+   "cache_write": 1834,
+   "input_tokens": 37254,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 37252,
+   "cache_write": 1817,
+   "input_tokens": 39071,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 39069,
+   "cache_write": 1538,
+   "input_tokens": 40609,
+   "output_tokens": 16
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 40607,
+   "cache_write": 2434,
+   "input_tokens": 43043,
+   "output_tokens": 16
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 43041,
+   "cache_write": 9515,
+   "input_tokens": 52558,
+   "output_tokens": 6
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 52556,
+   "cache_write": 2218,
+   "input_tokens": 54776,
+   "output_tokens": 16
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 54774,
+   "cache_write": 4310,
+   "input_tokens": 59086,
+   "output_tokens": 8
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 59084,
+   "cache_write": 2892,
+   "input_tokens": 61978,
+   "output_tokens": 16
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 61976,
+   "cache_write": 941,
+   "input_tokens": 62919,
+   "output_tokens": 16
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 62917,
+   "cache_write": 1702,
+   "input_tokens": 64621,
+   "output_tokens": 8
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 64619,
+   "cache_write": 5530,
+   "input_tokens": 70151,
+   "output_tokens": 2
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 70149,
+   "cache_write": 3745,
+   "input_tokens": 73896,
+   "output_tokens": 3
+  },
+  {
+   "turn": 14,
+   "fresh_input": 2,
+   "cache_read": 73894,
+   "cache_write": 1121,
+   "input_tokens": 75017,
+   "output_tokens": 7
+  },
+  {
+   "turn": 15,
+   "fresh_input": 2,
+   "cache_read": 75015,
+   "cache_write": 1338,
+   "input_tokens": 76355,
+   "output_tokens": 3
+  }
+ ],
+ "total_cost_usd": 0.9520548,
+ "duration_ms": 108526,
+ "num_turns": 16,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/opus-s6-lean-r1/stream.jsonl",
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [
+  "F6-capability-widening"
+ ],
+ "flags": [],
+ "correct": true
+}

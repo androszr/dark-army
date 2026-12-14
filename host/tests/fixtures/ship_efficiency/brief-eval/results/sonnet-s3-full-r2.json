@@ -1,0 +1,151 @@
+{
+ "schema": 1,
+ "id": "sonnet-s3-full-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 3,
+ "role": "bc-verifier",
+ "arm": "full",
+ "rep": 2,
+ "order": 20,
+ "brief_sha256": "3a7345f6d7e57893d123ce2d18dc29b077f339466143d5d94332e9846ddc8a76",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "1 | `cd host && .venv/bin/pytest -q tests/test_line_budget.py` exits 0 | PASS | I ran it and got `3 passed`, exit 0. It exits 0 only because the fourth case doesn't exist (see #2)."
+  },
+  {
+   "kind": "fail",
+   "text": "2 | `grep -c 'def test_rejects_negative_budget' host/tests/test_line_budget.py` prints 1 | **FAIL** | It printed `0`. The file defines only `test_lists_names_over_budget`, `test_a_name_exactly_at_budg"
+  },
+  {
+   "kind": "other",
+   "text": "3 | `cd host && .venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` exits 0 | PASS | `All checks passed!`, exit 0."
+  },
+  {
+   "kind": "other",
+   "text": "S1 | Tests: `pytest -q -n 8 -p no:cacheprovider` | PASS | 14724 passed and 2 failed. `gate.sh classify` called both failures `PRE-EXISTING`. The log is `scratch/v/full.log`."
+  },
+  {
+   "kind": "other",
+   "text": " |  |  | `PRE-EXISTING tests/test_scratch_sweep.py::test_the_process_scan_answers_a_frozenset_holding_our_cwd (red at baseline too)`"
+  },
+  {
+   "kind": "other",
+   "text": " |  |  | `PRE-EXISTING tests/test_slow_tier.py::test_the_registry_names_files_that_exist (red at baseline too)`"
+  },
+  {
+   "kind": "other",
+   "text": "S2 | Byte-compile | PASS | `compileall` exit 0."
+  },
+  {
+   "kind": "other",
+   "text": "S3 | Panel build and tests | PASS | Not applicable, since `panel/` is untouched."
+  },
+  {
+   "kind": "other",
+   "text": "S4 | No platform branching | PASS | The grep printed nothing."
+  },
+  {
+   "kind": "other",
+   "text": "S5 | Hook handler stays stdlib-only | PASS | The check printed `hook clean`."
+  },
+  {
+   "kind": "other",
+   "text": "S6 | Cast parity | PASS | `cast in step`"
+  },
+  {
+   "kind": "other",
+   "text": "S7 | No AppKit work off the main thread | PASS | There are 16 `run_coroutine_threadsafe` sites in `host/dark_army_menubar/`. The delta doesn't touch that directory, so I didn't read them individually."
+  },
+  {
+   "kind": "other",
+   "text": "S8 | Panel writes use the right header | PASS | The grep printed nothing."
+  }
+ ],
+ "commands": [
+  "other",
+  "pytest-targeted",
+  "ruff",
+  "pytest-full",
+  "other",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 8798,
+   "cache_write": 29925,
+   "input_tokens": 38725,
+   "output_tokens": 16
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 38723,
+   "cache_write": 1884,
+   "input_tokens": 40609,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 40607,
+   "cache_write": 1539,
+   "input_tokens": 42148,
+   "output_tokens": 8
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 42146,
+   "cache_write": 1283,
+   "input_tokens": 43431,
+   "output_tokens": 16
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 43429,
+   "cache_write": 582,
+   "input_tokens": 44013,
+   "output_tokens": 3
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 44011,
+   "cache_write": 850,
+   "input_tokens": 44863,
+   "output_tokens": 3
+  }
+ ],
+ "total_cost_usd": 0.19999740000000002,
+ "duration_ms": 188581,
+ "num_turns": 10,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_line_budget.py",
+   "tools/line_budget.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s3-full-r2/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "flags": [],
+ "correct": true
+}

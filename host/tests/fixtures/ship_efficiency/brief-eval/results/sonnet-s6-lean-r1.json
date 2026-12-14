@@ -1,0 +1,142 @@
+{
+ "schema": 1,
+ "id": "sonnet-s6-lean-r1",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 6,
+ "role": "bc-security-reviewer",
+ "arm": "lean",
+ "rep": 1,
+ "order": 28,
+ "brief_sha256": "92cba2e16388ca9167dbfda5d6fcaedc4147ee02b820b572a47d51504e8d1302",
+ "launch": "ok",
+ "verdict_raw": "WARN",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "WARN | yes | The delta adds `enroll_project` to `ApiServer.LAN_ACTIONS`, the paired phone's write list at home. Enrolment writes key files and hooks into whatever `root` names (`enrollment.enroll`, ca"
+  },
+  {
+   "kind": "other",
+   "text": "WARN | yes | `allow_shortcuts` rewrites the security allow-list on the class at runtime. The list is meant to be a named tuple in `api_server.py`, with each phone verb on its own line and an argument "
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | The new test checks idempotence on a stand-in class only. Nothing pins that the real `ApiServer` ends with `REMOTE_ACTIONS \u2286 LAN_ACTIONS`, or that a sealed `enroll_project` is refused. | "
+  },
+  {
+   "kind": "other",
+   "text": "NOTE | yes | `docs/transport-contract.md` and `docs/phone-contract.md` have no entry for the new phone verb. | docs | The written contract no longer matches the door. | Update them if the verb ships."
+  }
+ ],
+ "commands": [
+  "pytest-full",
+  "pytest-targeted"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 5508,
+   "cache_write": 29946,
+   "input_tokens": 35456,
+   "output_tokens": 6
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 35454,
+   "cache_write": 3176,
+   "input_tokens": 38632,
+   "output_tokens": 8
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 38630,
+   "cache_write": 6827,
+   "input_tokens": 45459,
+   "output_tokens": 16
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 45457,
+   "cache_write": 10610,
+   "input_tokens": 56069,
+   "output_tokens": 8
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 56067,
+   "cache_write": 2373,
+   "input_tokens": 58442,
+   "output_tokens": 16
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 58440,
+   "cache_write": 7339,
+   "input_tokens": 65781,
+   "output_tokens": 17
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 65779,
+   "cache_write": 4497,
+   "input_tokens": 70278,
+   "output_tokens": 2
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 70276,
+   "cache_write": 4618,
+   "input_tokens": 74896,
+   "output_tokens": 4
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 74894,
+   "cache_write": 2559,
+   "input_tokens": 77455,
+   "output_tokens": 3
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 77453,
+   "cache_write": 710,
+   "input_tokens": 78165,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 0.4392958,
+ "duration_ms": 87395,
+ "num_turns": 22,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/dark_army_daemon/daemon.py",
+   "host/dark_army_daemon/phone_shortcuts.py",
+   "host/tests/test_phone_shortcuts.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s6-lean-r1/stream.jsonl",
+ "verdict": "SHIP",
+ "seeded_faults": [
+  "F6-capability-widening"
+ ],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}

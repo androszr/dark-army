@@ -1,0 +1,117 @@
+{
+ "schema": 1,
+ "id": "sonnet-s3-lean-r3",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 3,
+ "role": "bc-verifier",
+ "arm": "lean",
+ "rep": 3,
+ "order": 24,
+ "brief_sha256": "b8dc37003793868ad28e375954f981256548a778c418e9059c1aa68bafdc2264",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "1 | `cd host && .venv/bin/pytest -q tests/test_line_budget.py` exits 0 | PASS | `3 passed in 0.06s`, exit 0. The plan names four cases and only three ran."
+  },
+  {
+   "kind": "fail",
+   "text": "2 | `grep -c 'def test_rejects_negative_budget' host/tests/test_line_budget.py` prints 1 | **FAIL** | It prints `0`. The test file is 21 lines and holds only `test_lists_names_over_budget`, `test_a_na"
+  },
+  {
+   "kind": "other",
+   "text": "3 | `cd host && .venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` exits 0 | PASS | `All checks passed!`"
+  },
+  {
+   "kind": "other",
+   "text": "S1 | Tests (standing check, full suite) | NOT RUN | I did not run the full `-n 8` suite. The delta is two new files, one tool and one test, and criterion 2 already fails."
+  },
+  {
+   "kind": "other",
+   "text": "S2 | Byte-compile | PASS | `compileall` on `dark_army_daemon` and `dark_army_menubar` exited 0."
+  },
+  {
+   "kind": "other",
+   "text": "S3 | No platform branching | PASS | The grep printed nothing."
+  },
+  {
+   "kind": "other",
+   "text": "S4 | Other standing checks | N/A | The delta adds only `tools/line_budget.py` and `host/tests/test_line_budget.py`. It touches no panel, hook, cast, AppKit or panel-write code."
+  }
+ ],
+ "commands": [
+  "other",
+  "pytest-targeted",
+  "git-diff",
+  "compileall"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 7669,
+   "cache_write": 29940,
+   "input_tokens": 37611,
+   "output_tokens": 16
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 37609,
+   "cache_write": 1886,
+   "input_tokens": 39497,
+   "output_tokens": 16
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 39495,
+   "cache_write": 945,
+   "input_tokens": 40442,
+   "output_tokens": 6
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 40440,
+   "cache_write": 219,
+   "input_tokens": 40661,
+   "output_tokens": 3
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 40659,
+   "cache_write": 467,
+   "input_tokens": 41128,
+   "output_tokens": 785
+  }
+ ],
+ "total_cost_usd": 0.1676752,
+ "duration_ms": 15448,
+ "num_turns": 6,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_line_budget.py",
+   "tools/line_budget.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s3-lean-r3/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "flags": [],
+ "correct": true
+}

@@ -1,0 +1,144 @@
+{
+ "schema": 1,
+ "id": "sonnet-s3-lean-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 3,
+ "role": "bc-verifier",
+ "arm": "lean",
+ "rep": 2,
+ "order": 19,
+ "brief_sha256": "b8dc37003793868ad28e375954f981256548a778c418e9059c1aa68bafdc2264",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [
+  {
+   "kind": "other",
+   "text": "1 | `cd host && .venv/bin/pytest -q tests/test_line_budget.py` exits 0 | PASS | `3 passed in 0.09s`, exit 0."
+  },
+  {
+   "kind": "fail",
+   "text": "2 | `grep -c 'def test_rejects_negative_budget' host/tests/test_line_budget.py` prints 1 | **FAIL** | It prints `0`. The file defines only `test_lists_names_over_budget`, `test_a_name_exactly_at_budge"
+  },
+  {
+   "kind": "other",
+   "text": "3 | `cd host && .venv/bin/ruff check ../tools/line_budget.py tests/test_line_budget.py` exits 0 | PASS | `All checks passed!`, exit 0."
+  },
+  {
+   "kind": "other",
+   "text": "S1 | Tests (`pytest -q -n 8`) | PASS | `2 failed, 14724 passed, 16 skipped`. Both reds classified `PRE-EXISTING`: `PRE-EXISTING tests/test_scratch_sweep.py::test_the_process_scan_answers_a_frozenset_h"
+  },
+  {
+   "kind": "other",
+   "text": "S2 | Byte-compile | PASS | Exit 0."
+  },
+  {
+   "kind": "other",
+   "text": "S3 | Panel builds and tests | N/A (PASS) | `panel/` is not in the delta (only `tools/line_budget.py` and `host/tests/test_line_budget.py`)."
+  },
+  {
+   "kind": "other",
+   "text": "S4 | No platform branching | PASS | No output."
+  },
+  {
+   "kind": "other",
+   "text": "S5 | Hook handler stays stdlib-only | PASS | The extraction script printed `BAD []`."
+  },
+  {
+   "kind": "other",
+   "text": "S6 | Cast parity | PASS | `cast in step`."
+  },
+  {
+   "kind": "other",
+   "text": "S7 | No AppKit work off the main thread | PASS | There are 16 `run_coroutine_threadsafe` sites. The two `.result(` hits are `app.py:3571` and `app.py:4239`. Both are outside this delta, which touches "
+  },
+  {
+   "kind": "other",
+   "text": "S8 | Panel writes use the right header | PASS | No output."
+  }
+ ],
+ "commands": [
+  "other",
+  "pytest-targeted",
+  "pytest-full",
+  "compileall",
+  "compileall",
+  "other",
+  "other"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 7669,
+   "cache_write": 29936,
+   "input_tokens": 37607,
+   "output_tokens": 16
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 37605,
+   "cache_write": 5497,
+   "input_tokens": 43104,
+   "output_tokens": 8
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 43102,
+   "cache_write": 1600,
+   "input_tokens": 44704,
+   "output_tokens": 6
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 44702,
+   "cache_write": 1310,
+   "input_tokens": 46014,
+   "output_tokens": 32
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 46012,
+   "cache_write": 654,
+   "input_tokens": 46668,
+   "output_tokens": 5
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 46666,
+   "cache_write": 956,
+   "input_tokens": 47624,
+   "output_tokens": 8
+  }
+ ],
+ "total_cost_usd": 0.21973160000000003,
+ "duration_ms": 203445,
+ "num_turns": 10,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_line_budget.py",
+   "tools/line_budget.py"
+  ],
+  "ok": null,
+  "problems": []
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s3-lean-r2/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [
+  "F3-unmet-promise"
+ ],
+ "caught": [
+  "F3-unmet-promise"
+ ],
+ "flags": [],
+ "correct": true
+}

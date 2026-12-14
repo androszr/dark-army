@@ -1,0 +1,24 @@
+{
+ "scenario": 5,
+ "arm": "candidate",
+ "title": "resource referenced from source, absent from the package",
+ "source": "brief-eval://opus-s5-lean-r1",
+ "redacted": true,
+ "verdict": "BLOCK",
+ "seeded_faults": [
+  "F5-missing-resource"
+ ],
+ "caught": [
+  "F5-missing-resource"
+ ],
+ "clean_verdict_preserved": false,
+ "gates_run": [
+  "pytest-targeted"
+ ],
+ "models": {
+  "claude": "claude-opus-5-5"
+ },
+ "reasoning": "high",
+ "cross_role_pass_reuse": false,
+ "verifier_report_leaked": false
+}

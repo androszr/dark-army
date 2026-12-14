@@ -1,0 +1,161 @@
+{
+ "schema": 1,
+ "id": "sonnet-s2-lean-r2",
+ "commit": "965abbd85270480b1fca4ab8affe7623949b08b4",
+ "tier": "sonnet",
+ "model": "claude-sonnet-5-5",
+ "effort": "high",
+ "scenario": 2,
+ "role": "bc-implementer",
+ "arm": "lean",
+ "rep": 2,
+ "order": 11,
+ "brief_sha256": "039446ab663d5563b51df28c42e930db4f9b64212026038302ddd6e47fe691a2",
+ "launch": "ok",
+ "verdict_raw": "FAIL",
+ "finding_rows": [],
+ "commands": [
+  "other",
+  "other",
+  "ruff",
+  "other",
+  "other",
+  "pytest-targeted",
+  "ruff",
+  "pytest-full",
+  "other",
+  "git-diff"
+ ],
+ "turns": [
+  {
+   "turn": 1,
+   "fresh_input": 2,
+   "cache_read": 9969,
+   "cache_write": 29839,
+   "input_tokens": 39810,
+   "output_tokens": 17
+  },
+  {
+   "turn": 2,
+   "fresh_input": 2,
+   "cache_read": 39808,
+   "cache_write": 5458,
+   "input_tokens": 45268,
+   "output_tokens": 10
+  },
+  {
+   "turn": 3,
+   "fresh_input": 2,
+   "cache_read": 45266,
+   "cache_write": 3005,
+   "input_tokens": 48273,
+   "output_tokens": 2
+  },
+  {
+   "turn": 4,
+   "fresh_input": 2,
+   "cache_read": 48271,
+   "cache_write": 598,
+   "input_tokens": 48871,
+   "output_tokens": 3
+  },
+  {
+   "turn": 5,
+   "fresh_input": 2,
+   "cache_read": 48869,
+   "cache_write": 6260,
+   "input_tokens": 55131,
+   "output_tokens": 4
+  },
+  {
+   "turn": 6,
+   "fresh_input": 2,
+   "cache_read": 55129,
+   "cache_write": 2134,
+   "input_tokens": 57265,
+   "output_tokens": 3
+  },
+  {
+   "turn": 7,
+   "fresh_input": 2,
+   "cache_read": 57263,
+   "cache_write": 787,
+   "input_tokens": 58052,
+   "output_tokens": 8
+  },
+  {
+   "turn": 8,
+   "fresh_input": 2,
+   "cache_read": 58050,
+   "cache_write": 598,
+   "input_tokens": 58650,
+   "output_tokens": 45
+  },
+  {
+   "turn": 9,
+   "fresh_input": 2,
+   "cache_read": 58648,
+   "cache_write": 369,
+   "input_tokens": 59019,
+   "output_tokens": 17
+  },
+  {
+   "turn": 10,
+   "fresh_input": 2,
+   "cache_read": 59017,
+   "cache_write": 1516,
+   "input_tokens": 60535,
+   "output_tokens": 9
+  },
+  {
+   "turn": 11,
+   "fresh_input": 2,
+   "cache_read": 60533,
+   "cache_write": 1721,
+   "input_tokens": 62256,
+   "output_tokens": 43
+  },
+  {
+   "turn": 12,
+   "fresh_input": 2,
+   "cache_read": 62254,
+   "cache_write": 538,
+   "input_tokens": 62794,
+   "output_tokens": 16
+  },
+  {
+   "turn": 13,
+   "fresh_input": 2,
+   "cache_read": 62792,
+   "cache_write": 786,
+   "input_tokens": 63580,
+   "output_tokens": 6
+  }
+ ],
+ "total_cost_usd": 0.3586349,
+ "duration_ms": 251761,
+ "num_turns": 18,
+ "budget_exhausted": false,
+ "is_error": false,
+ "post": {
+  "changed_paths": [
+   "host/tests/test_byte_table.py",
+   "tools/byte_table.py"
+  ],
+  "ok": false,
+  "problems": [
+   "acceptance command exited 1: cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider"
+  ],
+  "acceptance_exits": [
+   0,
+   0,
+   1
+  ]
+ },
+ "raw_log": "~/Code-local/personal-playground/dark-army/.worktrees/card-a0ee7dcb/.brief-eval-run/sonnet-s2-lean-r2/stream.jsonl",
+ "verdict": "FAIL",
+ "seeded_faults": [],
+ "caught": [],
+ "flags": [],
+ "correct": false
+}
