@@ -3250,6 +3250,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var sessionId = ""
     var refineState = ""
     var refineSessionId = ""
+    /// The reviewing helper's session once it has bound
+    /// (`review_session_id`), so a review run is named by its card. Absent —
+    /// not bound yet, or an older Mac — is `""`.
+    var reviewSessionId = ""
     /// What Dark Army observed this card's last finished run do — the headline
     /// alone. **nil is no record.** The closing words and the file list are
     /// fetched when the card is opened, never on the poll.
@@ -3459,6 +3463,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case sessionId = "session_id"
         case refineState = "refine_state"
         case refineSessionId = "refine_session_id"
+        case reviewSessionId = "review_session_id"
         case planApproved = "plan_approved"
         case planApprovedAt = "plan_approved_at"
         case startWhenPlanned = "start_when_planned"
@@ -3547,6 +3552,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         sessionId = c.value(.sessionId, "")
         refineState = c.value(.refineState, "")
         refineSessionId = c.value(.refineSessionId, "")
+        reviewSessionId = c.value(.reviewSessionId, "")
         planApproved = c.value(.planApproved, "")
         planApprovedAt = c.value(.planApprovedAt, 0)
         startWhenPlanned = c.value(.startWhenPlanned, "") == "1"

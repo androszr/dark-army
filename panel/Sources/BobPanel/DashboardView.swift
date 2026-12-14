@@ -287,8 +287,11 @@ struct DashboardView: View {
         let who = owner.isDarkArmy ? "Dark Army"
             : agent.map(name) ?? String(owner.sessionId.prefix(6))
         let project = owner.isDarkArmy ? "itself" : agent?.project ?? ""
+        // A review run is no card's own session: it is named by the card it
+        // reviews (`review_session_id`), never by its long prompt.
         let card = owner.isDarkArmy ? nil
             : cardCache.card(forSession: owner.sessionId, board: client.snapshot.board)
+                ?? client.snapshot.board.cards.first { $0.reviewSessionId == owner.sessionId }
         let what = owner.isDarkArmy ? "daemon, menu bar and panel"
             : isMission ? missionWhat(owner.sessionId, row: row)
             : card?.title ?? agent.map(doing) ?? "session ended"
