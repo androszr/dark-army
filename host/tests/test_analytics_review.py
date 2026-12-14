@@ -14,6 +14,7 @@ import time
 import pytest
 
 from dark_army_daemon import analytics_review as ar
+from dark_army_daemon import daemon_analytics_review as dar
 from dark_army_daemon import dispatch, enrollment, paths, session_io
 from dark_army_daemon.api_server import ApiServer, _Request
 from dark_army_daemon.board import BoardStore
@@ -70,6 +71,19 @@ def _at(hour, day=14):
     return time.mktime((2026, 12, day, hour, 0, 0, 0, 0, -1))
 
 
+class _FrozenTime:
+    """The `time` module with `time()` held at one instant."""
+
+    def __init__(self, now):
+        self._now = now
+
+    def time(self):
+        return self._now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     root = tmp_path / "demo"
@@ -81,6 +95,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {norm})
     pull = FakePull()
     monkeypatch.setattr(ar, "pull_module", lambda: pull)
+    # The review window opens at a fixed 14 Dec 10:00 (`_at`), but the verb
+    # and the text read the wall clock: hold that clock inside the window, or
+    # every test that opens a review fails once the real time passes it.
+    monkeypatch.setattr(dar, "time", _FrozenTime(_at(10) + 60))
 
     d = BobDaemon(headless=True)
     store = BoardStore(tmp_path / "board.db")
