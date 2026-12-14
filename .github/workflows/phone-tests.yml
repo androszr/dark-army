@@ -122,8 +122,8 @@ jobs:
           # carries the same flag and the longer note.
           #
           # No `-quiet` and no `| tail`: a failed xcodebuild run's interesting
-          # output is in the middle, and the panel job's pipe is safe only
-          # because `swift test` is quiet.
+          # output is in the middle. The panel job pipes into nothing but
+          # `tee`, under `pipefail`, for the same reason.
           xcodebuild test \
             -project ios/BobPhone.xcodeproj \
             -scheme BobPhone \
