@@ -122,6 +122,12 @@ anonymous `distinct_id`.
 | `analytics_review_ran` | the daily analytics review is sent to Mission Control, closes or is missed | `status`, `count`, `projects`, `reason` | Does the daily review run, and why does it not? | mapped |
 | `analytics_card_proposed` | Mission Control calls `dark_army_propose_card` during the review | `status`, `kind` | Are the suggested cards filed or turned down, and of which kind? Do they get taken forward? | mapped |
 
+### Agents (mapped from the diary)
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `papercut_reported` | an agent calls `dark_army_report_papercut` and the daemon answers (filed, folded into an open card, over a limit or turned down) | `status`, `kind` | Do agents report papercuts unprompted, about which kind of thing, and how often does a report fold or hit a limit? | mapped |
+
 ### Failures
 
 The failures above are `card_start_failed`, `card_merge_blocked`,
