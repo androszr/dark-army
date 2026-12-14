@@ -49,16 +49,16 @@ enum CardJourney {
         var id: Int { stage.rawValue }
     }
 
-    /// Why a card in Done is not done yet: a hand check still due, or its
-    /// branch not on main. Empty for a card that is done, and for every card
-    /// outside Done. From the board card alone.
+    /// Why a card in Done is not done yet: a hand check still due. Empty
+    /// for a card that is done, and for every card outside Done. From the
+    /// board card alone. **A branch not on main is not a reason** (14 Dec
+    /// 2026): Review & merge is its own workflow with its own rail
+    /// (`runRails`), and a card whose work is finished and waiting for that
+    /// press has reached Done — turning it off at Check read as unfinished.
     static func notDone(_ card: BoardCard) -> [String] {
         guard card.column == "done" else { return [] }
         var why: [String] = []
         if card.manualCheckDue { why.append("manual check") }
-        if !card.worktreeBranch.isEmpty && card.mergeState != "merged" {
-            why.append("not merged")
-        }
         return why
     }
 
