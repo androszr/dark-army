@@ -151,3 +151,14 @@ def test_a_v39_file_gains_both_columns_with_empty_defaults(tmp_path):
         assert row["filed_by"] == "" and row["finding_key"] == ""
     finally:
         again.close()
+
+
+def test_papercut_filed_by_and_finding_key_are_admitted():
+    assert card_source.clean_filed_by("papercut") == "papercut"
+    assert card_source.clean_filed_by("other") == ""
+    assert card_source.clean_finding_key("papercut:skill:buildidea") \
+        == "papercut:skill:buildidea"
+    assert card_source.clean_finding_key("papercut:nope:x") == ""
+    assert card_source.clean_finding_key("papercut:skill:Has Space") == ""
+    assert card_source.source_of({"filed_by": "papercut", "author": "s1"}) \
+        == "workflow"
