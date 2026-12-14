@@ -327,7 +327,10 @@ final class CommChatRedrawTests: XCTestCase {
         settle(host, f, wakes: false)
         XCTAssertTrue(f.hasCaret)
         #if DEBUG
-        XCTAssertTrue(f.overlay.ticking, "the caret breathes in the key window")
+        // Under Reduce Motion the caret holds still and runs no clock
+        // (`CyberFieldOverlay.wake`); GitHub's hosted runner has it on.
+        let breathes = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        XCTAssertEqual(f.overlay.ticking, breathes, "the caret breathes in the key window unless Reduce Motion is on")
         #endif
         // Another window takes key (Cmd-Tab, the card window, Settings).
         keyed.key = false
@@ -348,7 +351,7 @@ final class CommChatRedrawTests: XCTestCase {
         let line = reading("key back")
         #if DEBUG
         XCTAssertGreaterThan(CyberFieldOverlay.wakes, 0, line)
-        XCTAssertTrue(f.overlay.ticking, "the caret breathes again")
+        XCTAssertEqual(f.overlay.ticking, breathes, "the caret breathes again unless Reduce Motion is on")
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, line)
         XCTAssertEqual(CyberTextFieldMac.updates, 0, "no SwiftUI update was needed: \(line)")
         #endif

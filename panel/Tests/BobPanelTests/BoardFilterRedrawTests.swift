@@ -100,6 +100,7 @@ final class BoardFilterRedrawTests: XCTestCase {
             return last
         }
         settle()
+        try PanelTestTier.skipIfOCRReadsNothing(lines().joined(separator: " "))
         XCTAssertTrue(BoardColumn.allCases.allSatisfy { state.rowFolded($0) })
         XCTAssertEqual(heading("Prep", becomes: "Prep, 5 cards, folded"), "Prep, 5 cards, folded")
         state.toggleProjectFilter("beta")
@@ -168,7 +169,9 @@ final class BoardFilterRedrawTests: XCTestCase {
         settle()
         // UI audit B6: at rest the row draws no Clear control — the first
         // press is the heading's `⋯` ▸ Clear done…, which arms the gate.
-        XCTAssertFalse(screen().contains("Confirm clear all"))
+        let atRest = screen()
+        try PanelTestTier.skipIfOCRReadsNothing(atRest)
+        XCTAssertFalse(atRest.contains("Confirm clear all"))
         state.armClearDone(scope: BulkClearDoneScope(board: board))
         settle()
         let armed = screen(showing: "Confirm clear all")

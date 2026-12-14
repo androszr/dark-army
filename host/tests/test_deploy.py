@@ -9,6 +9,7 @@ enrolment ledger stood in for, `dispatch.spawn_local` stubbed, a fake pty.
 
 import inspect
 import json
+from pathlib import Path
 
 import pytest
 
@@ -733,3 +734,25 @@ def test_the_daemon_setter_clamps_and_the_deploy_reads_it():
     assert d._ci_reruns() == deploys.CI_RERUNS_MAX
     d.set_deploy_ci_reruns(0)
     assert d._ci_reruns() == 0
+
+
+def test_a_red_run_after_the_push_gets_one_repair_round():
+    # 0.3.0 and 0.4.0 both went red on CI with tests that held on the Mac;
+    # the deploy now reads the failure, fixes it once and pushes again.
+    how = deploys.steps_for(remote="origin", branch="main", vis="private")[3]["how"]
+    assert deploys.CI_REPAIR in how
+    assert "gh run view <id> --log-failed" in how
+    assert "One repair round only" in how and "never --force" in how
+    assert "Reduce Motion" in how and "OCR" in how
+    # Dark Army's own TestFlight step keeps the plain re-run rule.
+    own = review_run.steps_for(own=True, after_steps=None, has_upstream=True,
+                               ci_reruns=1)
+    tf = next(s for s in own if s["id"] == "testflight")["how"]
+    assert deploys.CI_REPAIR not in tf
+
+
+def test_the_review_skill_checks_tests_that_hold_only_on_this_mac():
+    text = (Path(__file__).resolve().parents[2]
+            / ".claude/skills/review/SKILL.md").read_text(encoding="utf-8")
+    assert "### A test that holds only on this Mac" in text
+    assert "graded **FIX**" in text.split("### A test that holds only on this Mac")[1]

@@ -301,6 +301,19 @@ a finding graded **FIX** — never BLOCK, whatever its confidence — naming the
 rule and the file and line. A taste finding never turns the verdict to STOP on
 its own.
 
+### A test that holds only on this Mac
+
+Every run, deep or not, when the project has `.github/workflows`. A test the
+change adds, or a test whose job the change newly makes count in CI (a step
+that used to swallow its failures), must also hold on the CI runner, which has
+no person, no trained screen and its own settings. Look for a test that reads
+the screen with OCR, follows Reduce Motion or another accessibility setting,
+needs a key or frontmost window or a real display, or races a wall-clock
+budget. One that neither adapts to the runner nor skips there with its reason
+is a finding graded **FIX**: concrete input → on the runner, OCR reads no
+text / the setting is on / no window takes key → the job goes red after the
+push. The fix keeps what the test proves on a Mac where it can run.
+
 ## Step 6: say it in plain language
 
 This is the point of the skill. The reader may not write code.
