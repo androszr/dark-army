@@ -1,0 +1,280 @@
+"""A session's own transcript, read for what its tools did — the tool calls an
+agent made and whether each one failed (`docs/session-state-contract.md`,
+*Stuck turns and the nudge*).
+
+The hook stream says which tool is running; it does not say that a shell
+command exited non-zero (`PostToolUseFailure` is for a tool that failed
+outright). The transcript does: a failed result is a `tool_result` block with
+`"is_error": true`, and a shell command's starts `Exit code N`. This module
+reads those blocks, incrementally, by byte offset.
+
+**The transcript is written by a process outside Dark Army**, so the open is
+`background_watch._read_tail`'s: `O_RDONLY | O_NONBLOCK` and a regular-file
+test on the descriptor, never a `stat` first — a FIFO at that name must not
+block the executor for ever. A NUL byte refuses the read.
+
+**Output text never leaves this module** beyond three things: the failure
+class, the signature (a hash) and `error_head`, the first 200 characters of
+the first line, which stays in memory for the stuck-turn judge and is never
+stored or printed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat as stat_mod
+from typing import Optional
+
+#: The most one read takes. A session that wrote more than this since the last
+#: read is skipped to the end: better blind than wrong.
+MAX_READ_BYTES = 1024 * 1024
+#: How much of a result's text is looked at for its class.
+CLASS_LOOK_BYTES = 2048
+#: How much of a command goes into a signature.
+SIGNATURE_COMMAND_CHARS = 400
+#: How much of the error's first line goes into a signature, and into the
+#: judge's `error_head`.
+SIGNATURE_ERROR_CHARS = 120
+ERROR_HEAD_CHARS = 200
+#: Pairs held waiting for the other half, per session.
+MAX_PENDING_CALLS = 200
+
+NOT_FOUND = "not_found"
+MODULE_MISSING = "module_missing"
+OTHER = "other"
+
+_EXIT_RE = re.compile(r"\A\s*Exit code (\d+)")
+#: Shell evidence only: the shell's own line (`bash: x: command not found`,
+#: `/bin/zsh: command not found: x`), never a word in a command's output.
+_SHELL_NOT_FOUND_RE = re.compile(
+    r"(?m)^(?:\S*/)?(?:ba|z)?sh: .*command not found(?::.*)?$")
+_MODULE_RE = re.compile(
+    r"(?m)^\s*(?:ModuleNotFoundError|No module named)\b")
+_HEX_RUN_RE = re.compile(r"\b[0-9a-fA-F]{6,}\b")
+_DIGITS_RE = re.compile(r"\d+")
+
+
+def _open_regular(path):
+    """A descriptor for a regular file at `path`, or `None`."""
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        st = os.fstat(fd)
+        if not stat_mod.S_ISREG(st.st_mode):
+            os.close(fd)
+            return None, 0
+        return fd, st.st_size
+    except (OSError, ValueError, TypeError):
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        return None, 0
+
+
+def read_since(path, offset: Optional[int], limit: int = MAX_READ_BYTES):
+    """`(calls, results, new_offset)` for the whole lines written after
+    `offset`.
+
+    `offset=None` means "start at the file's current end" — a session Dark
+    Army meets mid-run never has its old turns learned from. A file that
+    shrank is read from its start only when it is under `limit`, else from
+    its end. More than `limit` unread bytes are skipped (`new_offset` moves
+    past them, calls and results empty): the caller sees
+    `new_offset - offset > limit`.
+
+    `calls` is `[{"id", "name", "input"}]`, `results` is
+    `[{"tool_use_id", "is_error", "text"}]` (text clipped to
+    `CLASS_LOOK_BYTES`). A partial last line is left for the next read. A
+    missing, non-regular or NUL-carrying file reads as nothing and leaves the
+    offset where it was.
+    """
+    fd, size = _open_regular(path)
+    if fd is None:
+        return [], [], (offset if offset is not None else 0)
+    try:
+        if offset is None:
+            return [], [], size
+        if offset > size:
+            offset = 0 if size <= limit else size
+            if offset == size:
+                return [], [], size
+        if size - offset > limit:
+            return [], [], size
+        if size == offset:
+            return [], [], offset
+        try:
+            os.lseek(fd, offset, os.SEEK_SET)
+            chunks = []
+            remaining = size - offset
+            while remaining > 0:
+                block = os.read(fd, min(remaining, 262144))
+                if not block:
+                    break
+                chunks.append(block)
+                remaining -= len(block)
+        except OSError:
+            return [], [], offset
+        data = b"".join(chunks)
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    if b"\x00" in data:
+        return [], [], offset
+    end = data.rfind(b"\n")
+    if end < 0:
+        return [], [], offset
+    whole = data[:end + 1]
+    calls: list = []
+    results: list = []
+    for raw in whole.split(b"\n"):
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        _blocks(row, calls, results)
+    return calls, results, offset + len(whole)
+
+
+def _blocks(row, calls: list, results: list) -> None:
+    if not isinstance(row, dict):
+        return
+    message = row.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind == "tool_use":
+            ident = block.get("id")
+            name = block.get("name")
+            if isinstance(ident, str) and isinstance(name, str):
+                given = block.get("input")
+                calls.append({"id": ident, "name": name,
+                              "input": given if isinstance(given, dict) else {}})
+        elif kind == "tool_result":
+            ident = block.get("tool_use_id")
+            if isinstance(ident, str):
+                results.append({"tool_use_id": ident,
+                                "is_error": block.get("is_error") is True,
+                                "text": _text_of(block.get("content"))})
+
+
+def _text_of(content) -> str:
+    if isinstance(content, str):
+        return content[:CLASS_LOOK_BYTES]
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        return "\n".join(parts)[:CLASS_LOOK_BYTES]
+    return ""
+
+
+def pair(calls: list, results: list, pending: dict) -> list:
+    """`[(call, result)]` for every result whose call is known. `pending` is
+    the session's `{tool_use id: call}` carried between reads (a call and its
+    result can land in different reads); it is updated in place and bounded
+    at `MAX_PENDING_CALLS`."""
+    for call in calls:
+        pending[call["id"]] = call
+    while len(pending) > MAX_PENDING_CALLS:
+        pending.pop(next(iter(pending)))
+    out = []
+    for result in results:
+        call = pending.pop(result["tool_use_id"], None)
+        if call is not None:
+            out.append((call, result))
+    return out
+
+
+def failure_class(text) -> str:
+    """`not_found`, `module_missing` or `other`, from the first 2 KiB."""
+    head = str(text or "")[:CLASS_LOOK_BYTES]
+    if _MODULE_RE.search(head):
+        return MODULE_MISSING
+    code = _EXIT_RE.match(head)
+    if code is not None:
+        # A shell that could not find the program exits 127; any other exit
+        # code is the command's own, whatever its output says.
+        return NOT_FOUND if code.group(1) == "127" else OTHER
+    if _SHELL_NOT_FOUND_RE.search(head):
+        return NOT_FOUND
+    return OTHER
+
+
+def _first_line(text) -> str:
+    for line in str(text or "")[:CLASS_LOOK_BYTES].splitlines():
+        if line.strip() and not line.strip().startswith("Exit code"):
+            return line.strip()
+    return ""
+
+
+def error_head(text) -> str:
+    """The error's first line, at most `ERROR_HEAD_CHARS`. Memory only."""
+    return _first_line(text)[:ERROR_HEAD_CHARS]
+
+
+def _command_of(name: str, given) -> str:
+    given = given if isinstance(given, dict) else {}
+    if name == "Bash" and isinstance(given.get("command"), str):
+        return " ".join(given["command"].split())[:SIGNATURE_COMMAND_CHARS]
+    try:
+        return json.dumps(given, sort_keys=True, default=str)[
+            :SIGNATURE_COMMAND_CHARS]
+    except (TypeError, ValueError):
+        return ""
+
+
+def command_text(name, given) -> str:
+    """The agent's own command (a shell command, else the sorted-JSON input),
+    whitespace-collapsed and clipped to `SIGNATURE_COMMAND_CHARS`. Memory
+    only: it feeds a signature and the judge's prompt."""
+    return _command_of(str(name or ""), given)
+
+
+def call_key(name, given) -> str:
+    """16 hex characters naming "the same call" whatever its outcome: the tool
+    and its command or input. A later success of the same call clears the
+    repeats of its failures (`stuck_turn.TurnCounter.clear_call`)."""
+    body = "\x1f".join([str(name or ""), _command_of(str(name or ""), given)])
+    return hashlib.sha256(body.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+
+
+def signature(name, given, cls, text) -> str:
+    """16 hex characters naming "the same failing call": the tool, the
+    whitespace-collapsed command (or the sorted-JSON input) clipped to 400
+    characters, the failure class and the error's first line with digits and
+    hex runs stripped. Two failures that differ only in an exit time or a
+    count share one."""
+    line = _DIGITS_RE.sub("", _HEX_RUN_RE.sub("", _first_line(text)))
+    line = " ".join(line.split())[:SIGNATURE_ERROR_CHARS]
+    body = "\x1f".join([str(name or ""), _command_of(str(name or ""), given),
+                        str(cls or ""), line])
+    return hashlib.sha256(body.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def tool_kind(name) -> str:
+    """The analytics label: `bash`, `edit`, `mcp` or `other`."""
+    name = str(name or "")
+    if name == "Bash":
+        return "bash"
+    if name in EDIT_TOOLS:
+        return "edit"
+    if name.startswith("mcp__"):
+        return "mcp"
+    return "other"

@@ -24,6 +24,7 @@ unsaved is ever destroyed, and the card says the folder was kept.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
@@ -82,6 +83,9 @@ PREPARING_NOTE = ("Dark Army is preparing this card's own branch and folder — 
 #: its heavy-folder copy runs inside `copy` and adds no step of its own. A
 #: project with no setup script has only the first two (`prepare_steps`).
 PREPARE_STEPS = ("create", "copy", "setup")
+#: The one step long enough to need a running time; its start instant is fixed
+#: for the step and the clients age it on their own clocks.
+PREPARE_CLOCK_STEPS = ("setup",)
 PREPARE_STEP_LABELS = {
     "create": "creating the card's folder",
     "copy": "copying files in",
@@ -100,12 +104,15 @@ def prepare_steps(has_setup: bool) -> tuple:
 
 
 def prepare_view(step: str, steps, *, failed: bool = False,
-                 retry: bool = False, own_terminal: bool = False) -> dict:
+                 retry: bool = False, own_terminal: bool = False,
+                 started_at=None) -> dict:
     """What a card draws about its preparation: `{}` for a step not in
     `steps`, else `{"state": "running"|"failed", "step": n, "steps": total,
     "label": ..., "line": ...}` and, when failed, `retry` and
-    `own_terminal`. Pure, and carries no clock: a ticking value would make
-    every frame news to the phone."""
+    `own_terminal`. Pure, and carries no ticking value (it would make every
+    frame news to the phone); the one instant it may carry is fixed for the
+    step: `step_started_at`, whole epoch seconds, on a running step in
+    `PREPARE_CLOCK_STEPS` given a usable `started_at`."""
     steps = tuple(steps or ())
     if step not in steps:
         return {}
@@ -118,6 +125,13 @@ def prepare_view(step: str, steps, *, failed: bool = False,
     if failed:
         view["retry"] = bool(retry)
         view["own_terminal"] = bool(own_terminal)
+    elif step in PREPARE_CLOCK_STEPS:
+        try:
+            instant = float(started_at)
+        except (TypeError, ValueError):
+            instant = 0.0
+        if math.isfinite(instant) and instant > 0:
+            view["step_started_at"] = int(instant)
     return view
 #: A setup script that failed or ran out of time. `.format(code, log)`: the
 #: exit code (or the words "timed out") and the log's path.

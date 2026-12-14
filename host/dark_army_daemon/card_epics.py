@@ -26,6 +26,7 @@ from typing import Optional
 
 from . import board, card_priority
 from .paths import atomic_write_json
+from .session_title import defang
 
 logger = logging.getLogger("dark-army")
 
@@ -127,11 +128,12 @@ def prompt_for(project: str, cards: list, epics: list, areas=()) -> str:
         if extra:
             bits.append("(" + " ".join(extra) + ")")
         lines.append(" ".join(bits))
-    return PROMPT_HEAD + "\n".join(lines) + "\n"
+    # Card words are untrusted: the CLI inlines `@/path` even with no tools.
+    return PROMPT_HEAD + defang("\n".join(lines)) + "\n"
 
 
 def argv(claude_bin: str, prompt: str) -> list:
-    """The four flags `card_priority.argv` carries, for the reason
+    """The five flags `card_priority.argv` and `session_title.argv` carry, for the reason
     `session_title.py` gives; dropping any turns a grouping call into a
     visible session."""
     return [

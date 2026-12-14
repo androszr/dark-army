@@ -164,6 +164,17 @@ def invalidate() -> None:
     _cache = (None, None)
 
 
+#: Callbacks run after every good ledger write (enrol, unenrol, re-key — all
+#: of them end in `save`). They may run on any thread and must not raise;
+#: the daemon's repo economy rewrites its hint file from one.
+_listeners: list = []
+
+
+def add_listener(fn) -> None:
+    if fn not in _listeners:
+        _listeners.append(fn)
+
+
 def save(data: dict) -> bool:
     """Write the ledger atomically at 0600. Read-merge-write is the *caller's*
     job — everything here preserves whatever keys it was handed, top-level and
@@ -184,6 +195,11 @@ def save(data: dict) -> bool:
     # Lazy: search_scope imports this module (the shape `normalise()` uses).
     from . import search_scope
     search_scope.refresh()
+    for fn in list(_listeners):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - a listener never breaks a write
+            logger.debug("enrolment listener failed", exc_info=True)
     return True
 
 

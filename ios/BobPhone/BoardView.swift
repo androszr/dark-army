@@ -2852,10 +2852,23 @@ struct PhoneBoardCard: View {
             // Which preparation step the card is on, or where it stopped —
             // the Mac's line, verbatim; absent from an older Mac.
             if let prep = card.worktreePrepare, !prep.line.isEmpty {
-                Text(prep.line)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !prep.failed, prep.stepStartedAt > 0 {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(PrepareClock.line(
+                            prep.line, running: true,
+                            startedAt: prep.stepStartedAt,
+                            now: context.date.timeIntervalSince1970))
+                            .font(Theme.Text.micro.mono())
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Text(prep.line)
+                        .font(Theme.Text.micro.mono())
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if !card.dispatchError.isEmpty {
                 Text(card.dispatchError)
@@ -3624,8 +3637,9 @@ enum BoardEpics {
 // MARK: - BoardFilterFlow
 
 /// A wrapping row for the Filter's chips: children flow left to right and
-/// onto the next line, so nothing is cut off on a narrow screen.
-private struct BoardFilterFlow: Layout {
+/// onto the next line, so nothing is cut off on a narrow screen. Also the
+/// card screen's tab bar (`PhoneCardDetailView.tabBar`).
+struct BoardFilterFlow: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
@@ -3635,7 +3649,7 @@ private struct BoardFilterFlow: Layout {
         var widest: CGFloat = 0
         for view in subviews {
             let size = view.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > width {
+            if x > 0 && x + size.width > width + 0.5 {
                 x = 0; y += rowHeight + spacing; rowHeight = 0
             }
             x += size.width + spacing
@@ -3650,7 +3664,10 @@ private struct BoardFilterFlow: Layout {
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for view in subviews {
             let size = view.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + size.width > bounds.maxX {
+            // Half a point of slack: the bounds are the width `sizeThatFits`
+            // reported, rounded, and a strict test wrapped the last chip onto
+            // a line nobody measured.
+            if x > bounds.minX && x + size.width > bounds.maxX + 0.5 {
                 x = bounds.minX; y += rowHeight + spacing; rowHeight = 0
             }
             view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))

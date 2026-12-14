@@ -52,7 +52,10 @@ enum SettingsSearch {
         case SettingsMenuModel.killRowId:
             return "Kill switch"
         case "toggle:set_channel", "toggle:set_auto_compact",
-             "toggle:set_limit_resume":
+             "toggle:set_limit_resume", "toggle:set_repo_facts_enabled",
+             "toggle:set_stuck_turn_enabled",
+             "toggle:set_tool_suggestions_enabled",
+             "toggle:set_stuck_nudge_enabled":
             return "Sessions"
         case "toggle:set_board_dispatch", "toggle:set_board_close_terminal",
              "toggle:set_board_compact", "toggle:set_board_epics",

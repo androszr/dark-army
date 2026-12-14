@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The fourteen tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The fifteen tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -9,9 +9,9 @@ paragraph was `CLAUDE.md`'s and is reproduced unchanged.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-fourteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+fifteen; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` — the eight that write a board row and type nothing, all
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` — the nine that write a board row and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -288,6 +288,19 @@ they did not have:
   needs the project's switch, a private repository and this process's own
   `secret`. Pinned by `host/tests/test_issue_verbs.py`.
 
+- `dark_army_report_papercut` — **an agent reports friction in a skill,
+  brief, hook or tool it was given** (`docs/agent-issues.md`, *Papercuts*).
+  Claude and Codex (it writes one Prep card or note and types nothing). The
+  schema is seven strings — `subject_kind`, `subject`, `tried`, `expected`,
+  `happened`, `fix`, `excerpt` — and **no `project`, `card_id`, `root`,
+  `title` or `column`**. Three a session, five new cards a project a day;
+  a second report on the same subject adds a note to the open card. It
+  interrupts nobody. Claude is told when to call it by the channel's
+  `instructions`; Codex by this description. On `CHANNEL_MESSAGE_TYPES`,
+  `_route_channel` and the reply-on-refusal tuple as
+  `board_papercut_request`. Denied to maintenance runs through
+  `maintenance.mcp_deny_rules`. Pinned by `host/tests/test_papercut.py`.
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on
@@ -310,11 +323,11 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same fourteen verbs, spelled for a session born before the rename:
+The same fifteen verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`;
-- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`.
+- legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`.
 
 User scope means the harness spawns **both** copies in every session, and
 exactly one may speak (`channel_server.is_active`): the copy whose name the

@@ -136,7 +136,7 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   heartbeats (`CHANNEL_CLAIM_SECONDS`, 45s — over the channel's 30s
   heartbeat, under the 95s staleness window).
 
-  **Fourteen tools, the only inbound verbs here**, each scoped so that winning
+  **Fifteen tools, the only inbound verbs here**, each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -603,10 +603,10 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 
   - **`session_title.py`** — the name a row wears when Claude Code writes
     none. `ai_title.py` prefers the transcript's `ai-title`, which the env
-    flag also gates. **One `claude -p` per session**, with four flags that
-    stop the namer becoming a session on somebody's screen:
+    flag also gates. **One `claude -p` per session**, five flags so the namer
+    is no visible session and reads no file (`@` neutralised, empty cwd):
     `--no-session-persistence`, `--setting-sources ""` (**no hooks**),
-    `--strict-mcp-config`, `--model haiku` (CLI 2.1.293+ resolves it to `claude-haiku-5-5`); the instruction rides **in the
+    `--strict-mcp-config`, `--tools ""`, `--model haiku`; the instruction rides **in the
     prompt**, never `--system-prompt`. Decided on the snapshot thread
     (`_consider_title`), spawned on the loop (`_flush_session_titles`), one
     at a time, detached. **One attempt per session, ever** — a miss is
@@ -813,7 +813,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   beside `stats`. `sessions.json` carries them with the rest of the state;
   an older build reads past them. Read by `run_health.compose`
   (`docs/context-board.md`).
-- **The daemon acts on a session in exactly four places**, each decided on the
+- **The daemon acts on a session in exactly five places**, each decided on the
   executor and performed on the loop: `autocompact.py` types `/compact` on the input
   line (never the channel, Codex excluded, one attempt per episode),
   `alerts.py` decides a banner `notifier.py` delivers
@@ -826,9 +826,9 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   burst that **follows the installed CLI's widgets** — a CLI bump re-reads the
   dialog before any of the tuples are trusted, and `account_handoff.py`
   (with `daemon_handoff.py`) hands a running session to another Claude
-  account (`docs/session-state-contract.md`, *Account handoff*). Withholding
-  a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
-  `_handoff_reply`) is not a fifth: none of them types, delivers or evicts.
+  account (*Account handoff*), and the stuck-turn nudge (*Stuck turns*).
+  Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
+  `_handoff_reply`) is not a sixth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
   split, the same steering lane, the same kill-line: it types `continue` at
   a Claude session whose usage-limit card is still up once the reset the
@@ -839,7 +839,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   and autopilot*) is not a fourth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
   when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
-  The daily analytics review line (`_type_analytics_review`) is not a fifth
+  The daily analytics review line (`_type_analytics_review`) is not a sixth
   either: one fixed sentence into an idle, already-open Mission Control,
   once a day, behind its own switch (`docs/analytics.md`, *The daily review*).
 

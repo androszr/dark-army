@@ -84,6 +84,10 @@ BUDGET_MIN_AGENTS = 2            # one agent at 84% is not the same animal
 SWARM_SUBAGENTS = 6
 SWARM_MIN_BUDGET_PCT = 60.0
 
+#: The same failing call this many times in one turn (`stuck_turn.py`); pinned
+#: equal to `run_health.STUCK_REPEATS_WORRY` by `test_stuck_turn.py`.
+STUCK_REPEATS = 3
+
 # Grok-only, from signals.json. Turn-end truths — do not treat them as live.
 DOOM_LOOP_MIN = 1                # one recovery attempt is already off the rails
 CANCEL_STREAK = 2
@@ -222,6 +226,15 @@ def evaluate_agent(entry: dict, category: str) -> list[Signal]:
         if duration >= NO_METRICS_AFTER_SECONDS:
             out.append(Signal("no-metrics", INFO,
                               "cost and context unknown"))
+
+    # ── a turn repeating the same failing call ───────────────────────────────
+    # Read-only: the loop wrote `stuck_repeats` once; this only words it. A WARN
+    # never interrupts (alerts fire on `waiting` and `crit` only).
+    stuck = _num(entry.get("stuck_repeats"))
+    if category == "running" and stuck is not None and stuck >= STUCK_REPEATS:
+        out.append(Signal("stuck-turn", WARN,
+                          f"same failure {int(stuck)} times this turn — "
+                          f"check the terminal", "reveal"))
 
     # ── Grok-only: has it gone off the rails ────────────────────────────────
     # These counters arrive from signals.json, so they are turn-end truths.
