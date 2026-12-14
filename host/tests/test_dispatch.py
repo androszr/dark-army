@@ -735,7 +735,7 @@ def _live(store, **kw):
 
 
 def _close_spy(d, monkeypatch, result=(True, "")):
-    """Record `_close_session_terminal` calls without one reaching VS Code."""
+    """Record `_close_session_terminal` calls without one reaching a real terminal."""
     calls = []
 
     async def _close(session_id, **_kw):
@@ -763,7 +763,7 @@ def _wrap_up_spy(d, monkeypatch, result=(True, "")):
 
 
 def _pid_close_spy(d, monkeypatch, result=(True, "")):
-    """Record `_close_terminal_by_pid` calls without one reaching VS Code."""
+    """Record `_close_terminal_by_pid` calls without one reaching a real terminal."""
     calls = []
 
     async def _close(pid):
@@ -825,7 +825,7 @@ async def test_a_refused_close_leaves_the_terminal_alone_and_writes_no_note(
     d.board_close_terminal_enabled = True
     card = _live(store)
     closes = _close_spy(d, monkeypatch,
-                        result=(False, "no 0.1.9+ window matched"))
+                        result=(False, daemon_mod.NO_CLOSING_WINDOW_DETAIL))
     await d.update_card(card["id"], {"column_name": "done"})
     assert closes == ["sess-1"]
     got = store.get(card["id"])
@@ -982,7 +982,7 @@ async def test_close_helper_with_no_pid_refuses_and_forgets_nothing(daemon,
 @pytest.mark.asyncio
 async def test_close_helper_treats_no_matching_window_as_not_closed(daemon,
                                                                     monkeypatch):
-    """None from the fan-out means no 0.1.9+ window matched — the session must
+    """None from the fan-out means no terminal matched — the session must
     stay on the books so the caller's fallback still has something to clear."""
     d, _ = daemon
     d._session_states["sess-1"] = {"pid": 4242, "state": "idle",
