@@ -1544,7 +1544,7 @@ PUSH_GRACE_SECONDS = 30.0
 
 # How long the docked sidebar's "I am on screen" reading is trusted. The panel
 # heartbeats it every 5s while expanded, so three missed beats fit inside the
-# window before banners fail open — the same shape as the frontmost poll above
+# window before banners fail open — the same shape as the pane reading's `FRONTMOST_TRUST_SECONDS` above
 # against its trust. The TTL is one of three independent safeties on this flag
 # (with the EOF clear in panel_process and the clear on undocking): a dead or
 # hung panel costs at most this many seconds of silence, never more.
@@ -10742,7 +10742,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # Open permission prompts ride into the same evaluation rather than
         # alerting from `_handle_channel_message` directly, and the detour is
         # the point: the relay handler knows a port and a request id, while the
-        # policy's mute, the frontmost suppression and the nickname on the
+        # policy's mute, the panel-pane suppression and the nickname on the
         # banner all live here. The handler schedules a push the moment a
         # prompt lands, so "the next evaluation" is at most the push floor away
         # (AGENTS_PUSH_MIN_INTERVAL_SECONDS, ~a quarter second — accepted), and
@@ -12809,8 +12809,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         try:
             if full and (self._roster_refreshed_at is None
                          or now - self._roster_refreshed_at >= ROSTER_REFRESH_INTERVAL):
-                # Through the one in-flight task: a refresh the statusline or
-                # the frontmost poll already started is awaited, not doubled.
+                # Through the one in-flight task: a refresh
+                # `_reconciled_categories` already scheduled (from a snapshot or a
+                # statusline message) is awaited, not doubled.
                 try:
                     await self._schedule_roster_refresh(announce=False)
                 except Exception:
@@ -13646,7 +13647,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
     def _push_phone_alerts(self, pending: list) -> str:
         """One buzz per drain to every token-holding phone, at exactly the
         banner moments — this rides `_deliver_alerts`' drain, so every rule
-        upstream (transitions only, cooldowns, mutes, frontmost suppression)
+        upstream (transitions only, cooldowns, mutes, the panel's terminal-pane suppression)
         is inherited rather than reimplemented.
 
         Returns one word saying what became of the leg, for the buzz ledger
