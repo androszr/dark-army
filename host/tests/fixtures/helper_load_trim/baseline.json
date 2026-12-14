@@ -1434,8 +1434,8 @@
   },
   "14cc54baa9b3": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "across workers, eight (never one per core), about a minute on an idle Mac, several under load",
-   "why": "the full-suite gate stays in place; only its stale \"about three minutes\" figure was corrected to the measured one (dated in docs/ship-efficiency.md)"
+   "anchor": "across workers, eight (never one per core); single-process under fleet load is where the two-hour runs went",
+   "why": "the full-suite gate stays in place; its stale timing figures were removed so the text cannot go stale again"
   },
   "3640b195c010": {
    "home": ".claude/skills/buildidea/references/implement.md",
