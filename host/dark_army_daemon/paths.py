@@ -201,6 +201,10 @@ HANDOFFS_DIR = STATE_DIR / "handoffs"
 # A directory, narrowed to 0700 in ensure_state_dir() and **not** in
 # _PRIVATE_FILES (that tuple chmods to 0600).
 ISSUE_DRAFTS_DIR = STATE_DIR / "issue-drafts"
+# Prepare's helper runs in one empty `prepare-*` folder per press in here, never
+# the project (`card_prepare.py`), removed in a `finally`. A directory, narrowed
+# to 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
+PREPARE_SCRATCH_DIR = STATE_DIR / "prepare-scratch"
 # The statusLine command we displaced, if the user already had one. Our script
 # shells out to it and prints its output verbatim, so installing Dark Army never costs
 # someone the status line they built.
@@ -524,4 +528,6 @@ def ensure_state_dir() -> Path:
             _restrict(HANDOFFS_DIR, 0o700)
         if ISSUE_DRAFTS_DIR.exists():
             _restrict(ISSUE_DRAFTS_DIR, 0o700)
+        if PREPARE_SCRATCH_DIR.exists():
+            _restrict(PREPARE_SCRATCH_DIR, 0o700)
     return STATE_DIR
