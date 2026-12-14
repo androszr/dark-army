@@ -380,7 +380,11 @@ struct DashboardView: View {
         let isMission = missionRows.contains { $0.agent.sessionId == owner.sessionId }
         let who = owner.isDarkArmy ? "Dark Army"
             : agent.map(name) ?? String(owner.sessionId.prefix(6))
-        let card = owner.isDarkArmy ? nil : snapshot.board.card(forSession: owner.sessionId)
+        // A review run is no card's own session: it is named by the card it
+        // reviews (`review_session_id`), never by its long prompt.
+        let card = owner.isDarkArmy ? nil
+            : snapshot.board.card(forSession: owner.sessionId)
+                ?? snapshot.board.cards.first { $0.reviewSessionId == owner.sessionId }
         let what = owner.isDarkArmy ? "itself · daemon, menu bar, panel"
             : isMission ? missionWhat(owner.sessionId)
             : [agent?.project ?? "", card?.title ?? agent.map(doing) ?? "session ended"]
@@ -407,6 +411,7 @@ struct DashboardView: View {
                 }
                 Text(what)
                     .font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                    .lineLimit(2).truncationMode(.tail)
                 // Against the heaviest row: the biggest user is the full bar.
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
